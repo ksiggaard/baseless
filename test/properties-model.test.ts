@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  PROPERTY_TYPES, TYPE_BY_ID, isPropertyType, inferType, normalizeTypes, normalizeMeta,
+  propertyEntries, visibleEntries, isEmptyValue, TYPE_DEFAULTS, coerceValue,
+  parsePropertyValue, propertyDraft, optionsFor, statusColor, longShapeOf,
+} from "../electron/renderer/properties-model.js";
+
+test("PROPERTY_TYPES lists Notion-like types with ids/labels/icons and disabled stubs", () => {
+  const ids = PROPERTY_TYPES.map((t: any) => t.id);
+  for (const id of ["text", "number", "select", "multi_select", "status", "date", "person", "files", "checkbox", "url", "email", "phone", "long_text", "created_time", "created_by", "last_edited_time", "last_edited_by"]) {
+    assert.ok(ids.includes(id), `missing type ${id}`);
+  }
+  assert.ok((TYPE_BY_ID.select?.label.length ?? 0) > 0 && (TYPE_BY_ID.select?.icon.length ?? 0) > 0);
+  assert.equal(isPropertyType("select"), true);
+  assert.equal(isPropertyType("formula"), false, "stub types are not selectable");
+  const formula = PROPERTY_TYPES.find((t: any) => t.id === "formula");
+  assert.equal(formula?.disabled, true);
+  assert.equal(PROPERTY_TYPES.find((t: any) => t.id === "text")?.label, "Text");
+});
+
+test("inferType guesses from the stored value", () => {
+  assert.equal(inferType(true), "checkbox");
+  assert.equal(inferType(450), "number");
+  assert.equal(inferType(["a", "b"]), "multi_select");
+  assert.equal(inferType("https://example.com/x"), "url");
+  assert.equal(inferType("a@b.co"), "email");
+  assert.equal(inferType("2026-12-19"), "date");
+  assert.equal(inferType("hello"), "text");
+  assert.equal(inferType(null), "text");
+  assert.equal(inferType("12abc"), "text");
+});
+
+test("normalizeTypes / normalizeMeta keep only valid entries", () => {
+  assert.deepEqual(normalizeTypes({ status: "select", bogus: "nope", price: "number", x: 5 }), { status: "select", price: "number" });
+  assert.deepEqual(normalizeTypes(null), {});
+  assert.deepEqual(normalizeMeta({ a: { show: "hidden" }, b: { show: "nope", long: "bullets" }, c: null }), { a: { show: "hidden" }, b: { long: "bullets" } });
+  assert.deepEqual(normalizeMeta("x"), {});
+});
+
+test("propertyEntries resolves types (explicit or inferred), filters system properties, respects meta", () => {
+  const props = { title: "X", cover: "assets/a.png", status: "draft", price: 450, tags: ["a"], notes: "hello", created_at: "2026-01-01", types: { status: "select", notes: "long_text" }, prop_meta: { notes: { show: "hidden" } } };
+  const types = normalizeTypes(props.types);
+  const meta = normalizeMeta(props.prop_meta);
+  const entries = propertyEntries(props, types, meta, ["title", "cover", "created_at", "types", "prop_meta"]);
+  assert.deepEqual(entries.map((e: any) => [e.name, e.type, e.icon]), [
+    ["status", "select", TYPE_BY_ID.select?.icon],
+    ["price", "number", TYPE_BY_ID.number?.icon],
+    ["tags", "multi_select", TYPE_BY_ID.multi_select?.icon],
+    ["notes", "long_text", TYPE_BY_ID.long_text?.icon],
+  ]);
+  assert.equal(entries[3]?.show, "hidden");
+  assert.equal(entries[0]?.show, "always");
+  // visibleEntries hides hidden + hide-when-empty
+  const props2 = { a: "", b: "x", c: "y" };
+  const entries2 = propertyEntries(props2, { a: "text", b: "text", c: "text" }, normalizeMeta({ a: { show: "empty" }, b: { show: "empty" }, c: { show: "hidden" } }), []);
+  assert.deepEqual(visibleEntries(entries2).map((e: any) => e.name), ["b"], "hide-when-empty hides a, hidden hides c");
+});
+
+test("isEmptyValue / TYPE_DEFAULTS cover each type", () => {
+  assert.equal(isEmptyValue("text", ""), true);
+  assert.equal(isEmptyValue("text", null), true);
+  assert.equal(isEmptyValue("number", 0), false);
+  assert.equal(isEmptyValue("checkbox", false), false);
+  assert.equal(isEmptyValue("multi_select", []), true);
+  assert.equal(isEmptyValue("multi_select", ["a"]), false);
+  assert.equal(TYPE_DEFAULTS.number, null);
+  assert.equal(TYPE_DEFAULTS.checkbox, false);
+  assert.deepEqual(TYPE_DEFAULTS.multi_select, []);
+  assert.equal(TYPE_DEFAULTS.text, "");
+});
+
+test("coerceValue converts between types where it makes sense", () => {
+  assert.equal(coerceValue("text", "number", "42"), 42);
+  assert.equal(coerceValue("text", "number", "abc"), null);
+  assert.equal(coerceValue("number", "text", 450), "450");
+  assert.deepEqual(coerceValue("select", "multi_select", "a"), ["a"]);
+  assert.equal(coerceValue("multi_select", "select", ["a", "b"]), "a");
+  assert.equal(coerceValue("text", "checkbox", "true"), true);
+  assert.equal(coerceValue("checkbox", "text", true), "true");
+  assert.deepEqual(coerceValue("text", "multi_select", "a, b"), ["a", "b"]);
+});
+
+test("parsePropertyValue validates input per type", () => {
+  assert.deepEqual(parsePropertyValue("number", "12.5"), { ok: true, value: 12.5, error: null });
+  assert.equal(parsePropertyValue("number", "abc").ok, false);
+  assert.deepEqual(parsePropertyValue("number", ""), { ok: true, value: null, error: null });
+  assert.deepEqual(parsePropertyValue("url", "https://x.y/z"), { ok: true, value: "https://x.y/z", error: null });
+  assert.equal(parsePropertyValue("url", "not a url").ok, false);
+  assert.deepEqual(parsePropertyValue("url", ""), { ok: true, value: "", error: null });
+  assert.deepEqual(parsePropertyValue("email", "a@b.co"), { ok: true, value: "a@b.co", error: null });
+  assert.equal(parsePropertyValue("email", "nope").ok, false);
+  assert.deepEqual(parsePropertyValue("date", "2026-12-19"), { ok: true, value: "2026-12-19", error: null });
+  assert.equal(parsePropertyValue("date", "19-12-2026").ok, false);
+  assert.deepEqual(parsePropertyValue("checkbox", "true"), { ok: true, value: true, error: null });
+  assert.deepEqual(parsePropertyValue("checkbox", "false"), { ok: true, value: false, error: null });
+  assert.deepEqual(parsePropertyValue("select", "draft"), { ok: true, value: "draft", error: null });
+  assert.deepEqual(parsePropertyValue("multi_select", "a, b , a"), { ok: true, value: ["a", "b"], error: null });
+  assert.deepEqual(parsePropertyValue("text", "hi"), { ok: true, value: "hi", error: null });
+});
+
+test("propertyDraft / optionsFor / statusColor / longShapeOf", () => {
+  assert.equal(propertyDraft("number", 450), "450");
+  assert.equal(propertyDraft("checkbox", true), "true");
+  assert.equal(propertyDraft("multi_select", ["a", "b"]), "a, b");
+  assert.equal(propertyDraft("text", null), "");
+  const props = { s1: "draft", s2: "done", t1: "note", n1: 5 };
+  const types = { s1: "select", s2: "select", t1: "text", n1: "number" };
+  assert.deepEqual(optionsFor(props, types, "s1", "select"), ["done"], "other select options, excluding itself");
+  assert.deepEqual(optionsFor({ s1: "draft", s2: "done", s3: "draft" }, types, "s4", "select"), ["draft", "done"]);
+  const c = statusColor("done");
+  assert.ok(c >= 0 && c < 8);
+  assert.equal(statusColor("done"), c, "deterministic");
+  assert.equal(longShapeOf({ n: { long: "bullets" } }, "n"), "bullets");
+  assert.equal(longShapeOf({}, "n"), "paragraph");
+  assert.equal(longShapeOf({ n: { long: "oneline" } }, "n"), "oneline");
+});

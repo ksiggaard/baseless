@@ -1,0 +1,217 @@
+// Pure model for Notion-style typed page properties.
+// Types are stored in the page frontmatter as `types: {name: type}` and
+// per-property visibility/long-text shape as `prop_meta: {name: {...}}`.
+
+export const PROPERTY_TYPES = [
+  { id: "text", label: "Text", icon: "≡" },
+  { id: "number", label: "Number", icon: "#" },
+  { id: "select", label: "Select", icon: "◎" },
+  { id: "multi_select", label: "Multi-select", icon: "⋮≡" },
+  { id: "status", label: "Status", icon: "◉" },
+  { id: "date", label: "Date", icon: "▦" },
+  { id: "person", label: "Person", icon: "♟" },
+  { id: "files", label: "Files & media", icon: "🔗" },
+  { id: "checkbox", label: "Checkbox", icon: "☑" },
+  { id: "url", label: "URL", icon: "↗" },
+  { id: "email", label: "Email", icon: "@" },
+  { id: "phone", label: "Phone", icon: "☎" },
+  { id: "formula", label: "Formula", icon: "∑", disabled: true },
+  { id: "relation", label: "Relation", icon: "⇗", disabled: true },
+  { id: "rollup", label: "Rollup", icon: "🔍", disabled: true },
+  { id: "created_time", label: "Created time", icon: "◷" },
+  { id: "created_by", label: "Created by", icon: "⊕" },
+  { id: "last_edited_time", label: "Last edited time", icon: "◷" },
+  { id: "last_edited_by", label: "Last edited by", icon: "⊕" },
+  { id: "button", label: "Button", icon: "▭" },
+  { id: "place", label: "Place", icon: "📍" },
+  { id: "id", label: "ID", icon: "№" },
+  { id: "long_text", label: "Long text", icon: "≡" },
+];
+
+export const TYPE_BY_ID = Object.fromEntries(PROPERTY_TYPES.map((t) => [t.id, t]));
+
+export function isPropertyType(id) {
+  const t = TYPE_BY_ID[id];
+  return !!t && !t.disabled;
+}
+
+const typeOf = (id) => (isPropertyType(id) ? id : "text");
+
+/** Guess a property type from the stored value. */
+export function inferType(value) {
+  if (typeof value === "boolean") return "checkbox";
+  if (typeof value === "number") return "number";
+  if (Array.isArray(value)) return "multi_select";
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (/^https?:\/\//i.test(s)) return "url";
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return "email";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return "date";
+  }
+  return "text";
+}
+
+export function normalizeTypes(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string" && isPropertyType(v)) out[k] = v;
+  }
+  return out;
+}
+
+const SHOW_VALUES = ["always", "empty", "hidden"];
+const LONG_VALUES = ["paragraph", "bullets", "oneline"];
+export function normalizeMeta(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+    const m = {};
+    if (SHOW_VALUES.includes(v.show)) m.show = v.show;
+    if (LONG_VALUES.includes(v.long)) m.long = v.long;
+    if (Object.keys(m).length) out[k] = m;
+  }
+  return out;
+}
+
+export const TYPE_DEFAULTS = {
+  text: "", number: null, select: "", multi_select: [], status: "", date: "", person: [],
+  files: [], checkbox: false, url: "", email: "", phone: "", long_text: "",
+  created_time: "", created_by: "", last_edited_time: "", last_edited_by: "",
+  button: "", place: "", id: "",
+};
+
+export function isEmptyValue(type, value) {
+  if (value == null) return true;
+  if (type === "checkbox") return false;
+  if (typeof value === "number") return false;
+  if (Array.isArray(value)) return value.length === 0;
+  return String(value).trim() === "";
+}
+
+/**
+ * User property entries in insertion order with resolved types + visibility.
+ * `locked` is the list of system property names to exclude.
+ */
+export function propertyEntries(props, types, meta, locked = []) {
+  const tmap = normalizeTypes(types);
+  const mmap = normalizeMeta(meta);
+  const out = [];
+  for (const [name, value] of Object.entries(props || {})) {
+    if (locked.includes(name)) continue;
+    const type = typeOf(tmap[name] ?? inferType(value));
+    const show = mmap[name]?.show || "always";
+    const t = TYPE_BY_ID[type];
+    out.push({ name, type, value, icon: t.icon, label: t.label, show });
+  }
+  return out;
+}
+
+/** Filter rows per their visibility setting. */
+export function visibleEntries(entries) {
+  return (entries || []).filter((e) => {
+    if (e.show === "hidden") return false;
+    if (e.show === "empty" && isEmptyValue(e.type, e.value)) return false;
+    return true;
+  });
+}
+
+function splitList(raw) {
+  if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean);
+  return String(raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+}
+
+/** Best-effort conversion of a stored value when the property type changes. */
+export function coerceValue(fromType, toType, value) {
+  if (toType === "number") {
+    const n = Number(String(value ?? "").trim());
+    return String(value ?? "").trim() !== "" && Number.isFinite(n) ? n : null;
+  }
+  if (toType === "checkbox") return value === true || String(value).toLowerCase() === "true";
+  if (toType === "multi_select" || toType === "person" || toType === "files") return splitList(value);
+  if (toType === "select" || toType === "status") return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
+  if (toType === "text" || toType === "long_text" || toType === "url" || toType === "email" || toType === "phone" || toType === "date") {
+    if (value == null) return "";
+    if (Array.isArray(value)) return value.join(", ");
+    return String(value);
+  }
+  return value;
+}
+
+/** Parse/validate user input into the stored value for a type. */
+export function parsePropertyValue(type, raw) {
+  const text = String(raw ?? "").trim();
+  switch (type) {
+    case "number": {
+      if (text === "") return { ok: true, value: null, error: null };
+      const n = Number(text);
+      if (!Number.isFinite(n)) return { ok: false, value: null, error: "Enter a number." };
+      return { ok: true, value: n, error: null };
+    }
+    case "url": {
+      if (text === "") return { ok: true, value: "", error: null };
+      if (!/^https?:\/\/[^\s]+$/i.test(text)) return { ok: false, value: "", error: "Enter a URL starting with http:// or https://." };
+      return { ok: true, value: text, error: null };
+    }
+    case "email": {
+      if (text === "") return { ok: true, value: "", error: null };
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return { ok: false, value: "", error: "Enter a valid email address." };
+      return { ok: true, value: text, error: null };
+    }
+    case "date": {
+      if (text === "") return { ok: true, value: "", error: null };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return { ok: false, value: "", error: "Use YYYY-MM-DD." };
+      return { ok: true, value: text, error: null };
+    }
+    case "checkbox":
+      return { ok: true, value: text === "true" || text === "1" || text === "yes", error: null };
+    case "select":
+    case "status":
+      return { ok: true, value: text, error: null };
+    case "multi_select":
+    case "person":
+    case "files":
+      return { ok: true, value: [...new Set(splitList(text))], error: null };
+    default:
+      return { ok: true, value: String(raw ?? ""), error: null };
+  }
+}
+
+/** Value as an editable string. */
+export function propertyDraft(type, value) {
+  if (value == null) return "";
+  if (type === "checkbox") return value ? "true" : "false";
+  if (Array.isArray(value)) return value.join(", ");
+  return String(value);
+}
+
+/** Distinct existing values of same-type properties (option suggestions). */
+export function optionsFor(props, types, name, type) {
+  const tmap = normalizeTypes(types);
+  const want = type || tmap[name] || inferType((props || {})[name]);
+  const out = [];
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === name) continue;
+    const t = tmap[k] ?? inferType(v);
+    if (t !== want) continue;
+    const vals = Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
+    for (const x of vals) { const s = String(x); if (s && !out.includes(s)) out.push(s); }
+  }
+  return out;
+}
+
+const STATUS_PALETTE = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink"];
+/** Deterministic palette index (0..7) for a select/status option label. */
+export function statusColor(label) {
+  const s = String(label ?? "");
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h % STATUS_PALETTE.length;
+}
+
+/** Long-text shape: paragraph | bullets | oneline. */
+export function longShapeOf(meta, name) {
+  const m = normalizeMeta(meta)[name];
+  return m?.long || "paragraph";
+}
