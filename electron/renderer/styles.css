@@ -39,8 +39,8 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .sidebar-icon-placeholder { display: inline-block; }
 .tree-chevron { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; color: var(--muted); font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .1s; user-select: none; }
 /* Hovering the row swaps the icon for the chevron (same box, no extra space). */
-.sidebar-row:hover .tree-chevron { opacity: 1; }
-.sidebar-row:hover .sidebar-icon-wrap .sidebar-icon { opacity: 0; }
+.sidebar-row.has-children:hover .tree-chevron { opacity: 1; }
+.sidebar-row.has-children:hover .sidebar-icon-wrap .sidebar-icon { opacity: 0; }
 .tree-chevron:hover { color: var(--text); background: #232838; }
 .tree-chevron.open { color: var(--text); }
 .item {
