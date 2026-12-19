@@ -21,7 +21,7 @@ local/                disposable SQLite index (never synced)
 ## `workspace.json`
 
 ```json
-{ "name": "Acme Research", "readonly": false, "version": "0.1.0" }
+{ "name": "Acme Research", "readonly": false, "version": "0.1.0", "last_client": "0.1.1" }
 ```
 
 - `name` — the pretty name shown in the sidebar footer and the workspace
@@ -31,13 +31,21 @@ local/                disposable SQLite index (never synced)
   how the bundled **Documentation** workspace is locked.
 - `version` — the app/guide version the workspace was initialised with
   (used by the future update check).
+- `last_client` — the app version that last opened the workspace. A newer
+  `last_client` than the running app marks the workspace **broken** for this
+  client (a simple check: it can't be opened by an older version).
 
 ## Workspace menu
 
 Click the workspace name in the sidebar footer:
 
-- **Settings** — workspace folder, name and about info.
-- **Switch workspace…** — open any folder as the workspace.
+- **Settings** — for normal workspaces: rename the workspace, toggle
+  read-only, see the folder path and workspace **stats** (pages, databases,
+  rows, assets, log segments, node id). For the bundled Documentation it shows
+  a read-only note instead (no rename/edit).
+- **Switch workspace…** — pick from **recent workspaces** (missing folders
+  are hidden; existing-but-broken ones are flagged) or **Choose folder…**
+  to open any folder.
 - **New workspace…** — pick a folder, give it a name; `workspace.json`,
   `docs/` and `log/` are created there and it is opened.
 - **Documentation** — open the bundled read-only guide workspace (a copy

@@ -780,3 +780,26 @@ h1.view-title { border-bottom: 0; }
 .workspace-menu { min-width: 200px; }
 .lock-badge { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); white-space: nowrap; }
 .block-editor [contenteditable="false"] { cursor: default; }
+
+/* Switch workspace dialog + workspace settings/stats. */
+.switch-dialog { width: 520px; max-width: calc(100vw - 40px); max-height: calc(100vh - 80px); display: flex; flex-direction: column; }
+.switch-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; max-height: 50vh; margin: 6px 0; }
+.switch-empty { color: var(--muted); font-size: 13px; padding: 10px 4px; }
+.switch-row { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 2px 4px; }
+.switch-row.current { border-color: var(--accent); }
+.switch-row.broken { opacity: .7; border-color: #4a2226; }
+.switch-open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: transparent; border: 0; color: var(--text); text-align: left; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; min-width: 0; }
+.switch-open:hover:not(:disabled) { background: #232a3d; }
+.switch-open:disabled { cursor: not-allowed; }
+.switch-name { font-weight: 600; }
+.switch-current { color: var(--muted); font-weight: 400; font-size: 12px; }
+.switch-path { color: var(--muted); font-size: 11px; word-break: break-all; }
+.switch-broken { color: #ff9b9b; font-size: 11px; }
+.switch-remove { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; padding: 2px 6px; border-radius: 4px; }
+.switch-remove:hover { background: #232a3d; color: var(--text); }
+.settings-name-input { max-width: 320px; }
+.settings-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 8px 0; color: var(--text); }
+.settings-stats { display: flex; flex-direction: column; gap: 2px; }
+.settings-stat-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.settings-stat-k { color: var(--muted); }
+.settings-stat-v { font-variant-numeric: tabular-nums; text-align: right; word-break: break-all; }

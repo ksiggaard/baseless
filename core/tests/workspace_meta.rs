@@ -110,3 +110,127 @@ fn normal_workspace_allows_mutations() {
     let r = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"page","title":"X"}}));
     assert_eq!(r["ok"], true, "{r}");
 }
+
+// ---- client note + broken check + rename + stats ----
+
+#[test]
+fn meta_tracks_last_client_and_write_client_notes_current_version() {
+    let root = tmp_root("client");
+    fs::write(root.join("workspace.json"), r#"{"name":"C","readonly":false,"last_client":"0.1.0"}"#).unwrap();
+    let m = workspace::meta(&root);
+    assert_eq!(m.last_client.as_deref(), Some("0.1.0"));
+    // Recording the current client preserves name/readonly and updates last_client.
+    workspace::touch_client(&root, "0.2.0").unwrap();
+    let m = workspace::meta(&root);
+    assert_eq!(m.name, "C");
+    assert!(!m.readonly);
+    assert_eq!(m.last_client.as_deref(), Some("0.2.0"));
+    // Missing workspace.json: touch creates it (name from folder, readonly false, client set).
+    let root2 = tmp_root("fresh2");
+    workspace::touch_client(&root2, "0.2.0").unwrap();
+    let m2 = workspace::meta(&root2);
+    assert_eq!(m2.name, "fresh2");
+    assert_eq!(m2.last_client.as_deref(), Some("0.2.0"));
+}
+
+#[test]
+fn broken_check_flags_worse_than_simple_problems() {
+    // Missing folder -> broken.
+    let missing = tmp_root("gone");
+    let b = workspace::check(&missing, "0.2.0");
+    fs::remove_dir_all(&missing).unwrap();
+    let b = workspace::check(&missing, "0.2.0");
+    assert!(!b.exists, "missing folder does not exist: {b:?}");
+    assert!(b.broken, "missing folder is broken: {b:?}");
+
+    // Unparseable workspace.json -> broken.
+    let bad = tmp_root("badjson");
+    fs::write(bad.join("workspace.json"), "{not json").unwrap();
+    let b = workspace::check(&bad, "0.2.0");
+    assert!(b.exists && b.broken, "invalid json is broken: {b:?}");
+
+    // last_client newer than the running app -> broken (can't be opened by this client).
+    let newer = tmp_root("newer");
+    fs::write(newer.join("workspace.json"), r#"{"name":"N","readonly":false,"last_client":"9.0.0"}"#).unwrap();
+    let b = workspace::check(&newer, "0.2.0");
+    assert!(b.exists && b.broken, "newer last_client is broken: {b:?}");
+    assert!(b.reason.as_deref().unwrap_or("").contains("newer"), "{b:?}");
+
+    // Same or older last_client (or absent) -> not broken.
+    let ok = tmp_root("ok");
+    fs::write(ok.join("workspace.json"), r#"{"name":"O","last_client":"0.1.0"}"#).unwrap();
+    assert!(!workspace::check(&ok, "0.2.0").broken);
+    let legacy = tmp_root("legacy");
+    assert!(!workspace::check(&legacy, "0.2.0").broken, "missing workspace.json is a valid legacy folder");
+    let _ = b;
+}
+
+#[test]
+fn rename_preserves_last_client_and_readonly() {
+    let root = tmp_root("ren");
+    fs::write(root.join("workspace.json"), r#"{"name":"Old","readonly":true,"last_client":"0.1.0"}"#).unwrap();
+    let m = workspace::set_name(&root, "New Name").unwrap();
+    assert_eq!(m.name, "New Name");
+    assert!(m.readonly);
+    assert_eq!(m.last_client.as_deref(), Some("0.1.0"));
+    let bad = workspace::set_name(&root, "  ");
+    assert!(bad.is_err());
+}
+
+#[test]
+fn stats_command_counts_pages_databases_rows_and_sizes() {
+    let root = tmp_root("stats");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    // 2 pages
+    let mut call = |cmd: &str, args: Value| handle_request(&mut conn, &root, &json!({"id":1,"cmd":cmd,"args":args}));
+    call("create", json!({"kind":"page","title":"One"}));
+    call("create", json!({"kind":"page","title":"Two"}));
+    // 1 database with 1 column and 2 rows
+    let dbid = call("create", json!({"kind":"database","title":"DB"}))["result"]["id"].as_str().unwrap().to_string();
+    call("ingest", json!({}));
+    call("add_column", json!({"tableId": dbid, "key":"title"}));
+    call("add_row", json!({"tableId": dbid, "fields":{"title":"a"}}));
+    call("add_row", json!({"tableId": dbid, "fields":{"title":"b"}}));
+    // one asset + one attachment file
+    fs::create_dir_all(root.join("assets/ab")).unwrap();
+    fs::write(root.join("assets/ab/a.bin"), vec![0u8; 100]).unwrap();
+    fs::create_dir_all(root.join("attachments/cd")).unwrap();
+    fs::write(root.join("attachments/cd/c.bin"), vec![0u8; 50]).unwrap();
+    let r = call("workspace_stats", json!({}));
+    assert_eq!(r["ok"], true, "{r}");
+    let s = &r["result"];
+    assert_eq!(s["pages"], 2, "{s}");
+    assert_eq!(s["databases"], 1, "{s}");
+    assert_eq!(s["rows"], 2, "{s}");
+    assert_eq!(s["assets"], 1, "{s}");
+    assert_eq!(s["attachments"], 1, "{s}");
+    assert_eq!(s["asset_bytes"], 100, "{s}");
+    assert_eq!(s["attachment_bytes"], 50, "{s}");
+    assert!(s["log_segments"].as_u64().unwrap() >= 1, "{s}");
+    assert!(s["log_bytes"].as_u64().unwrap() > 0, "{s}");
+    assert!(s["path"].as_str().unwrap().ends_with("stats"), "{s}");
+}
+
+#[test]
+fn set_readonly_command_toggles_workspace_readonly_and_blocks_mutations() {
+    let root = tmp_root("toggle");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let r = handle_request(&mut conn, &root, &json!({"id":1,"cmd":"set_workspace_readonly","args":{"readonly":true}}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["readonly"], true, "{r}");
+    assert!(workspace::is_readonly(&root));
+    // mutating blocked
+    let c = handle_request(&mut conn, &root, &json!({"id":2,"cmd":"create","args":{"kind":"page","title":"X"}}));
+    assert_eq!(c["ok"], false, "{c}");
+    // toggling back is allowed even while read-only (it's a workspace meta command)
+    let r = handle_request(&mut conn, &root, &json!({"id":3,"cmd":"set_workspace_readonly","args":{"readonly":false}}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(!workspace::is_readonly(&root));
+    let c = handle_request(&mut conn, &root, &json!({"id":4,"cmd":"create","args":{"kind":"page","title":"X"}}));
+    assert_eq!(c["ok"], true, "{c}");
+    // name preserved on toggle
+    let n = handle_request(&mut conn, &root, &json!({"id":5,"cmd":"workspace_set_name","args":{"name":"Toggled"}}));
+    assert_eq!(n["ok"], true, "{n}");
+    handle_request(&mut conn, &root, &json!({"id":6,"cmd":"set_workspace_readonly","args":{"readonly":true}}));
+    assert_eq!(workspace::meta(&root).name, "Toggled");
+}

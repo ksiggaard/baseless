@@ -22,8 +22,12 @@ Commands that target a locked page/database are rejected with `locked`.
 
 | Command | Description |
 | --- | --- |
-| `workspace_info` | workspace root, pretty name, readonly, version |
+| `workspace_info` | workspace root, pretty name, readonly, version, last client |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
+| `set_workspace_readonly` | toggle the workspace read-only flag |
+| `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
+| `workspace_touch_client` | record the current app version as `last_client` |
+| `workspace_stats` | pages/databases/rows/assets/log counts + sizes |
 | `ping` | liveness check |
 | `ingest` | apply new `log/` segments + re-index `docs/*.md` |
 

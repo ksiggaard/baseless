@@ -24,14 +24,14 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
-            | "sidebar" | "page" | "search" | "export_snapshot"
+            | "sidebar" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info"
     )
 }
 
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_check" | "workspace_stats" | "set_workspace_readonly")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -253,9 +253,28 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             };
             Ok(json!({"id": created.id, "path": created.path}))
         }
+        "workspace_check" => {
+            let root = args.get("root").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| sync_root.to_string_lossy().to_string());
+            let app_version = args.get("appVersion").and_then(|v| v.as_str()).unwrap_or("");
+            let c = crate::workspace::check(std::path::Path::new(&root), app_version);
+            Ok(serde_json::to_value(c).map_err(|e| e.to_string())?)
+        }
+        "workspace_touch_client" => {
+            let app_version = args.get("appVersion").and_then(|v| v.as_str()).unwrap_or("");
+            let m = crate::workspace::touch_client(sync_root, app_version)?;
+            Ok(json!({"name": m.name, "readonly": m.readonly, "version": m.version, "last_client": m.last_client}))
+        }
+        "workspace_stats" => {
+            crate::workspace::stats(conn, sync_root).map_err(|e| e.to_string())
+        }
         "workspace_info" => {
             let m = crate::workspace::meta(sync_root);
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version}))
+        }
+        "set_workspace_readonly" => {
+            let readonly = args.get("readonly").and_then(|v| v.as_bool()).ok_or("set_workspace_readonly requires args.readonly")?;
+            let m = crate::workspace::set_readonly(sync_root, readonly)?;
+            Ok(json!({"name": m.name, "readonly": m.readonly}))
         }
         "workspace_set_name" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("workspace_set_name requires args.name")?;

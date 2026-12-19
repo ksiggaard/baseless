@@ -24,7 +24,7 @@ Settings. The user wants:
 ### Workspace meta — `<root>/workspace.json`
 
 ```json
-{ "name": "Acme", "readonly": false, "version": "0.1.0" }
+{ "name": "Acme", "readonly": false, "version": "0.1.0", "last_client": "0.1.1" }
 ```
 
 - Written by the app when a workspace is created (explicitly or on first
@@ -35,6 +35,20 @@ Settings. The user wants:
   `"workspace is read-only: ..."`; read commands still work.
 - `version` records which bundled guide/app version the workspace was created
   from (used for the future auto-update check).
+- `last_client` is the app version that last opened the workspace (written on
+  open via `workspace_touch_client`). A `last_client` newer than the running
+  app marks the workspace **broken** for this client: a simple check
+  (`workspace_check`: folder exists, `workspace.json` parses, `last_client`
+  not newer than this app). Not deep.
+- **Recent workspaces**: `<userData>/baseless/recent-workspaces.json` (cap 10,
+  reordered on open). The Switch workspace dialog lists recents — missing
+  folders are hidden, existing-but-broken ones are flagged and disabled —
+  plus a Choose folder… button and per-row remove.
+- **Workspace settings view** (`workspace_stats` command): for normal
+  workspaces rename (`workspace_set_name`), toggle `readonly`
+  (`set_workspace_readonly`), path and stats (pages, databases, columns, rows,
+  assets/attachments, log segments, node id, last ingest). The bundled
+  Documentation hides rename/read-only editing and stats.
 
 ### Locking
 

@@ -9,3 +9,14 @@ export declare function displayWorkspaceName(meta: { name?: string | null } | nu
 export declare function isElementLocked(el: { locked?: boolean | number } | null | undefined): boolean;
 export declare function isReadonlyMeta(meta: { readonly?: boolean } | null | undefined): boolean;
 export declare function guideVersionMatches(installedVersion: string | null | undefined, appVersion: string | null | undefined): boolean;
+export interface RecentWorkspace {
+  root: string;
+  name: string;
+  lastOpenedAt: string;
+  broken?: boolean;
+  reason?: string | null;
+}
+export declare const RECENTS_MAX: number;
+export declare function normalizeRecent(entry: any): { root: string; name: string; lastOpenedAt: string } | null;
+export declare function addRecent(list: any[], entry: any): { root: string; name: string; lastOpenedAt: string }[];
+export declare function listRecents(recents: any[], check: (root: string) => { exists: boolean; broken: boolean; reason?: string | null }): RecentWorkspace[];
