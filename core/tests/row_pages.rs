@@ -460,3 +460,48 @@ fn place_column_type_is_kept_on_row_properties() {
     assert_eq!(p["type"], "place", "{p}");
     assert_eq!(p["value"], "Café @ 55.67610,12.56830", "{p}");
 }
+
+#[test]
+fn page_and_table_responses_include_full_ancestor_breadcrumbs() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    // Root page → Outer page → Database → Row page → child page of the row page
+    let rootp = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Root"}))["id"].as_str().unwrap().to_string();
+    let outer = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Outer", "parent_id": rootp}))["id"].as_str().unwrap().to_string();
+    let db = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "My DB", "parent_id": outer}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": db, "fields": {"title": "Row one"}}));
+    let row_page = r["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let child = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Child", "parent_id": row_page}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let crumbs = |v: &Value| -> Vec<(String, String)> {
+        v["ancestors"].as_array().unwrap().iter().map(|a| (a["kind"].as_str().unwrap().to_string(), a["title"].as_str().unwrap().to_string())).collect()
+    };
+    // child page under a row page: full chain root-first
+    let c = ok(&mut conn, &root, "page", json!({"id": child}));
+    assert_eq!(crumbs(&c), vec![
+        ("page".into(), "Root".into()),
+        ("page".into(), "Outer".into()),
+        ("database".into(), "My DB".into()),
+        ("page".into(), "Row one".into()),
+    ], "{c}");
+    // the row page itself
+    let rp = ok(&mut conn, &root, "page", json!({"id": row_page}));
+    assert_eq!(crumbs(&rp), vec![
+        ("page".into(), "Root".into()), ("page".into(), "Outer".into()), ("database".into(), "My DB".into()),
+    ], "{rp}");
+    // a page nested under a database inside a page
+    let inside = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Inside", "parent_id": outer}))["id"].as_str().unwrap().to_string();
+    let ip = ok(&mut conn, &root, "page", json!({"id": inside}));
+    assert_eq!(crumbs(&ip), vec![("page".into(), "Root".into()), ("page".into(), "Outer".into())], "{ip}");
+    // the database's own ancestors (table response)
+    let t = ok(&mut conn, &root, "table", json!({"tableId": db}));
+    assert_eq!(crumbs(&t), vec![("page".into(), "Root".into()), ("page".into(), "Outer".into())], "{t}");
+    // root page: empty ancestors
+    let r0 = ok(&mut conn, &root, "page", json!({"id": rootp}));
+    assert_eq!(crumbs(&r0).len(), 0, "{r0}");
+    // each ancestor carries id/kind/title (clickable crumbs) — names match
+    assert_eq!(c["ancestors"][2]["id"], db.as_str());
+    assert_eq!(c["ancestors"][2]["kind"], "database");
+}

@@ -157,6 +157,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("section".into(), json!(section));
             out.insert("view".into(), crate::create::table_view(conn, table_id));
             out.insert("column_defs".into(), table_column_defs(conn, table_id)?);
+            out.insert("ancestors".into(), json!(crate::create::ancestor_chain(sync_root, conn, "database", table_id)));
             Ok(Value::Object(out))
         }
         "add_column" => {
@@ -333,6 +334,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 page["row"] = json!({"table_id": table_id, "row_id": row_id});
                 page["row_properties"] = json!(props);
             }
+            // Full ancestor chain for breadcrumbs (root-first), including
+            // databases and row pages that are hidden from the sidebar.
+            page["ancestors"] = json!(crate::create::ancestor_chain(sync_root, conn, "page", doc_id));
             Ok(page)
         }
         "save_page" => {

@@ -9650,11 +9650,18 @@ function openElementMenu(ev, kind, id) {
 
 /** Breadcrumbs for the current element: grandparent › parent › current, each with icon. */
 function renderBreadcrumbs(sel, currentTitle) {
-  let chain = breadcrumbChain(state.elements, sel.kind, sel.id);
-  // Pages that are database rows are not in the sidebar element list, so the
-  // chain stops at the page itself: prepend the owning database (from the row
-  // link / `parent` property) so the breadcrumb shows "... › Database › Row".
-  if (sel.kind === "page" && sel.data) {
+  // Prefer the server-provided ancestor chain (`page` / `table` responses
+  // include `ancestors`, root-first): it walks through databases, row pages
+  // (hidden from the sidebar) and pages nested under them. Fall back to the
+  // sidebar element list for anything else.
+  const current = sel.kind === "page" ? { kind: "page", id: sel.id, title: sel.data?.title || currentTitle || "" } : { kind: sel.kind, id: sel.id, title: sel.data?.name || currentTitle || "" };
+  const ancestors = Array.isArray(sel.data?.ancestors)
+    ? sel.data.ancestors.map((a) => ({ kind: a.kind || "page", id: a.id, title: a.title || "", icon: a.icon, icon_image: a.icon_image, icon_color: a.icon_color }))
+    : null;
+  let chain = ancestors
+    ? [...ancestors.filter((a) => a.id !== sel.id), current]
+    : breadcrumbChain(state.elements, sel.kind, sel.id);
+  if (!ancestors && sel.kind === "page" && sel.data) {
     const parentId = sel.data.row?.table_id || sel.data.properties?.parent;
     if (parentId && !chain.some((c) => c.id === parentId)) {
       const parentEl = state.elements.find((e) => e.id === parentId);
@@ -9666,7 +9673,7 @@ function renderBreadcrumbs(sel, currentTitle) {
     const last = i === chain.length - 1;
     if (i > 0) crumbs.push(el("span", { class: "crumb-sep" }, "›"));
     const elInfo = state.elements.find((e) => e.id === c.id);
-    const iconEl = renderIconEl(elInfo?.icon, elInfo?.icon_image, { className: "crumb-icon", color: elInfo?.icon_color });
+    const iconEl = renderIconEl(elInfo?.icon ?? c.icon, elInfo?.icon_image ?? c.icon_image, { className: "crumb-icon", color: elInfo?.icon_color ?? c.icon_color });
     const label = last ? (currentTitle || c.title || "Untitled") : (c.title || "Untitled");
     if (last) {
       crumbs.push(el("span", { class: "crumb crumb-current", title: label },
