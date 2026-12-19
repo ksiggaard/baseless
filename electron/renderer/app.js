@@ -1141,6 +1141,319 @@ function renderValue(val) {
   return el("td", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
 }
 
+// ---------------------------------------------------------------------------
+// Database view editing (Phase 2): columns, rows, cells.
+// `table` returns `column_defs` (id/key/label/field_type/config) and rows with
+// their `id`. Edits call the mutation commands and reload the table.
+// ---------------------------------------------------------------------------
+
+/** Resolve a label (as used in `rows` keys) to its column definition. */
+function columnDefByLabel(defs, label) {
+  return (defs || []).find((d) => d.label === label || d.key === label) || null;
+}
+
+/** Candidate targets for an edge_ref picker: active refs from all tables/pages. */
+async function refCandidates() {
+  // Active pages + live rows are in `refs`; rows' titles are best-effort, so
+  // show the title if present else the id.
+  const r = await api.request("query", { sql: "SELECT entity_id, kind, table_id, title FROM refs WHERE active = 1 AND deleted = 0 ORDER BY title COLLATE NOCASE" });
+  if (!r.ok) return [];
+  return r.result.rows || [];
+}
+
+function openRefPicker(anchor, onPick) {
+  const pop = el("div", { class: "ref-picker" });
+  const input = el("input", { class: "ref-picker-input", type: "text", placeholder: "Reference to row or page…" });
+  const list = el("div", { class: "ref-picker-list" });
+  let items = [];
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    list.innerHTML = "";
+    const filtered = items.filter((it) => !q || (it.title || it.entity_id).toLowerCase().includes(q) || it.entity_id.toLowerCase().includes(q));
+    for (const it of filtered.slice(0, 30)) {
+      list.append(el("button", {
+        class: "ref-picker-item",
+        onmousedown: (e) => { e.preventDefault(); close(); onPick(it.entity_id); },
+      }, el("span", { class: "ref-picker-kind" }, it.kind === "page" ? "page" : "row"),
+        el("span", {}, it.title || it.entity_id)));
+    }
+    if (filtered.length === 0) list.append(el("div", { class: "ref-picker-empty" }, "No targets"));
+  };
+  const close = () => {
+    pop.remove();
+    document.removeEventListener("mousedown", onDoc, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onDoc = (e) => { if (!pop.contains(e.target)) close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const first = list.querySelector(".ref-picker-item");
+      if (first) first.dispatchEvent(new MouseEvent("mousedown"));
+    }
+  });
+  pop.append(input, list);
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.round(r.left)}px`;
+  pop.style.top = `${Math.round(r.bottom + 4)}px`;
+  refCandidates().then((rows) => { items = rows; draw(); });
+  draw();
+  input.focus();
+  document.addEventListener("mousedown", onDoc, true);
+  document.addEventListener("keydown", onKey, true);
+}
+
+async function dbRequest(cmd, args) {
+  const r = await api.request(cmd, args);
+  if (!r.ok) { showToast(r.error || "request failed"); return null; }
+  return r.result;
+}
+
+async function reloadTable(id) {
+  await loadTable(id);
+  rerenderMain();
+}
+
+function openAddColumnDialog(tableId, tableData) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const keyInput = el("input", { class: "form-input", type: "text", placeholder: "key (e.g. owner)" });
+  const labelInput = el("input", { class: "form-input", type: "text", placeholder: "Label (optional)" });
+  const typeSelect = el("select", { class: "form-input" },
+    ...["scalar", "set", "edge_ref", "ordered_list"].map((t) => el("option", { value: t }, t)));
+  const submit = async () => {
+    const key = keyInput.value.trim();
+    if (!key) { showToast("column key is required"); return; }
+    const res = await dbRequest("add_column", { tableId, key, label: labelInput.value.trim() || undefined, field_type: typeSelect.value });
+    if (!res) return;
+    close();
+    await reloadTable(tableId);
+  };
+  const dialog = el("div", { class: "confirm-dialog" },
+    el("h3", {}, "Add column"),
+    el("label", { class: "form-label" }, "Key", keyInput),
+    el("label", { class: "form-label" }, "Label", labelInput),
+    el("label", { class: "form-label" }, "Type", typeSelect),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: submit }, "Add column"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  keyInput.focus();
+}
+
+function openColumnMenu(anchor, def, tableId) {
+  const menu = el("div", { class: "page-menu" });
+  const item = (label, danger, fn) => el("button", {
+    class: "page-menu-item" + (danger ? " danger" : ""),
+    onmousedown: (e) => { e.preventDefault(); menu.remove(); fn(); },
+  }, label);
+  menu.append(
+    item("Rename column…", false, () => {
+      const input = el("input", { class: "form-input", type: "text", value: def.label || def.key });
+      const apply = async () => {
+        const label = input.value.trim();
+        if (!label) return;
+        const res = await dbRequest("update_column", { columnId: def.id, label });
+        if (res) await reloadTable(tableId);
+      };
+      // Inline replacement: simplest is a prompt-like dialog.
+      const overlay = el("div", { class: "confirm-overlay" });
+      const close = () => overlay.remove();
+      const dialog = el("div", { class: "confirm-dialog" },
+        el("h3", {}, "Rename column"),
+        input,
+        el("div", { class: "form-actions" },
+          el("button", { class: "small-btn", onclick: close }, "Cancel"),
+          el("button", { class: "small-btn primary", onclick: async () => { await apply(); close(); } }, "Rename"),
+        ),
+      );
+      input.addEventListener("keydown", async (e) => { if (e.key === "Enter") { await apply(); close(); } if (e.key === "Escape") close(); });
+      overlay.append(dialog);
+      overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+      document.body.append(overlay);
+      input.focus(); input.select();
+    }),
+    item("Configure rollup…", false, () => openRollupDialog(def, tableId)),
+    item("Delete column", true, async () => {
+      const res = await dbRequest("delete_column", { columnId: def.id });
+      if (res) await reloadTable(tableId);
+    }),
+  );
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.round(r.left)}px`;
+  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+}
+
+/** Configure a rollup on a column (relation column + aggregate + target field). */
+function openRollupDialog(def, tableId) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const cfg = def.config || {};
+  const r = cfg.rollup || {};
+  const relInput = el("input", { class: "form-input", type: "text", placeholder: "relation column key", value: r.relation || "" });
+  const aggSelect = el("select", { class: "form-input" },
+    ...["count", "sum", "min", "max", "avg", "list"].map((a) => el("option", { value: a, selected: (r.aggregate || "count") === a }, a)));
+  const fieldInput = el("input", { class: "form-input", type: "text", placeholder: "target field key (e.g. points)", value: r.target_field || "" });
+  const submit = async () => {
+    const relation = relInput.value.trim();
+    if (!relation) { showToast("relation column key is required"); return; }
+    const rollup = { relation, aggregate: aggSelect.value };
+    if (fieldInput.value.trim()) rollup.target_field = fieldInput.value.trim();
+    const res = await dbRequest("update_column", { columnId: def.id, config: { ...cfg, rollup } });
+    if (!res) return;
+    close();
+    await reloadTable(tableId);
+  };
+  const dialog = el("div", { class: "confirm-dialog" },
+    el("h3", {}, "Configure rollup"),
+    el("label", { class: "form-label" }, "Relation column key", relInput),
+    el("label", { class: "form-label" }, "Aggregate", aggSelect),
+    el("label", { class: "form-label" }, "Target field key", fieldInput),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: submit }, "Save"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  relInput.focus();
+}
+
+function openRowMenu(anchor, rowId, tableId) {
+  const menu = el("div", { class: "page-menu" });
+  menu.append(el("button", {
+    class: "page-menu-item danger",
+    onmousedown: async (e) => { e.preventDefault(); menu.remove(); const res = await dbRequest("delete_row", { rowId }); if (res) await reloadTable(tableId); },
+  }, "Delete row"));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.round(r.left)}px`;
+  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+}
+
+function renderEditableCell(row, def, tableId) {
+  const label = def.label;
+  const val = row[label];
+  const ftype = def.field_type || "scalar";
+  const isSet = ftype === "set" || ftype === "edge_ref" || ftype === "ordered_list";
+  if (isSet) {
+    const cell = el("td", { class: "cell-edit" });
+    const chips = (val || []).map((x) => el("span", { class: "chip" }, String(x)));
+    cell.append(...chips);
+    // Add a member via an inline input (or ref picker for edge_ref).
+    if (ftype === "edge_ref") {
+      cell.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: (e) => {
+        e.preventDefault();
+        openRefPicker(cell, (targetId) => setCellMembers(tableId, row.id, def.key, targetId));
+      } }, "+"));
+    } else {
+      const input = el("input", { class: "cell-input chip-input", type: "text", placeholder: "+ tag", onkeydown: async (e) => {
+        if (e.key === "Enter" && input.value.trim()) {
+          await setCellMembers(tableId, row.id, def.key, input.value.trim());
+        }
+      } });
+      cell.append(input);
+    }
+    return cell;
+  }
+  // Scalar: inline text input on click/blur.
+  const input = el("input", { class: "cell-input", type: "text", value: val == null ? "" : String(val) });
+  input.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter") { e.preventDefault(); input.blur(); }
+    if (e.key === "Escape") { input.value = val == null ? "" : String(val); input.blur(); }
+  });
+  input.addEventListener("blur", async () => {
+    const text = input.value;
+    const newVal = text === "" ? null : text;
+    if ((val == null ? null : String(val)) === (newVal == null ? null : String(newVal))) return;
+    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: newVal });
+    if (res) await reloadTable(tableId);
+  });
+  return el("td", { class: "cell-edit" }, input);
+}
+
+/**
+ * Replace a set/edge_ref cell's members, keeping the existing member ids and
+ * adding `change`. The table view shows resolved titles for edge_ref, so the
+ * current member ids are read from the read model and only the new entry is
+ * taken verbatim (an id from the ref picker, or a tag string for a set).
+ */
+async function setCellMembers(tableId, rowId, key, change) {
+  const q = (v) => String(v).replaceAll("'", "''");
+  const cur = await api.request("query", {
+    sql: `SELECT value FROM row_field_set WHERE row_id = '${q(rowId)}' AND field_key = '${q(key)}'
+          AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node))`,
+  });
+  const ids = cur.ok ? (cur.result.rows || []).map((x) => x.value) : [];
+  if (!ids.includes(change)) ids.push(change);
+  const res = await dbRequest("set_cell", { rowId, key, value: ids });
+  if (res) await reloadTable(tableId);
+}
+
+/**
+ * Editable table for a database view: `column_defs` carries the keys/labels
+ * and row ids are in `rows[i].id`. `renderTable` stays read-only for the SQL
+ * console and fuzzy previews.
+ */
+function renderEditableTable(tableId, data) {
+  const defs = data.column_defs || [];
+  const columns = (data.columns || []).filter((c) => c !== "id");
+  const rows = data.rows || [];
+  const table = el("table", {});
+  const headRow = el("tr", {});
+  for (const c of columns) {
+    const def = columnDefByLabel(defs, c);
+    const th = el("th", {}, el("span", { class: "th-label" }, c));
+    if (def) {
+      th.append(el("button", { class: "th-menu-btn", title: "Column actions", onmousedown: (e) => {
+        e.preventDefault();
+        openColumnMenu(th, def, tableId);
+      } }, "⋯"));
+    }
+    headRow.append(th);
+  }
+  headRow.append(el("th", { class: "th-actions" }, el("button", { class: "th-add-btn", title: "Add column", onmousedown: (e) => {
+    e.preventDefault();
+    openAddColumnDialog(tableId, data);
+  } }, "+")));
+  table.append(el("thead", {}, headRow));
+  const tbody = el("tbody", {});
+  for (const row of rows) {
+    const tr = el("tr", { "data-row-id": row.id });
+    for (const c of columns) {
+      const def = columnDefByLabel(defs, c);
+      if (def) {
+        tr.append(renderEditableCell(row, def, tableId));
+      } else {
+        tr.append(renderValue(row[c]));
+      }
+    }
+    tr.append(el("td", { class: "row-actions" }, el("button", { class: "row-menu-btn", title: "Row actions", onmousedown: (e) => {
+      e.preventDefault();
+      openRowMenu(tr, row.id, tableId);
+    } }, "⋯")));
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  const addRow = el("button", { class: "small-btn add-row-btn", onmousedown: async (e) => {
+    e.preventDefault();
+    const res = await dbRequest("add_row", { tableId });
+    if (res) await reloadTable(tableId);
+  } }, "+ New row");
+  const wrap = el("div", { class: "tablewrap" }, table);
+  return el("div", { class: "db-table-editor" }, wrap,
+    rows.length === 0 ? el("div", { class: "placeholder" }, "No rows.") : null,
+    el("div", { class: "db-table-footer" }, addRow));
+}
+
 function renderTable(columns, rows) {
   if (!rows.length) return el("div", { class: "placeholder" }, "No rows.");
   return el(
@@ -6210,7 +6523,7 @@ function renderMainContent(opts = {}) {
     if (!d) return el("main", { class: "main" }, el("div", { class: "placeholder" }, "Loading…"));
     const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
     const dbData = { ...d, favorite: !!sidEl?.favorite, cover: d.cover ?? sidEl?.cover ?? null, cover_pos: d.cover_pos ?? sidEl?.cover_pos ?? null };
-    const content = el("div", { class: "view-content" }, renderTable(d.columns, d.rows));
+    const content = el("div", { class: "view-content" }, renderEditableTable(sel.id, d));
     const titleNode = el("div", { class: "view-title-row" }, el("h1", { class: "view-title" }, d.name || "Untitled database"));
     const chrome = renderViewChrome(sel, {
       kind: "database", id: sel.id, data: dbData,
