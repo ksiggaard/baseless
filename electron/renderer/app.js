@@ -11,6 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
+import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
@@ -18,6 +19,74 @@ import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js"
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 
 const api = window.baseless;
+
+// Page undo/redo history: per page id, snapshots of {title, blocks} (runtime
+// __uid fields stripped). Recorded on every page save; typing coalesces.
+const pageHistories = new Map();
+let applyingHistory = false;
+
+function stripBlockRuntime(block) {
+  const out = {};
+  for (const [k, v] of Object.entries(block || {})) {
+    if (k.startsWith("__")) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+function pageSnapshotFrom(title, blocks) {
+  return JSON.parse(JSON.stringify({
+    title: title || "",
+    blocks: (blocks || []).map(stripBlockRuntime),
+  }));
+}
+
+function historyForPage(id) {
+  let h = pageHistories.get(id);
+  if (!h) { h = createHistory(100); pageHistories.set(id, h); }
+  return h;
+}
+
+/** Record the page's current content snapshot (skipped while applying undo/redo
+ *  and when unchanged). `coalesce` ms folds rapid typing into one undo step. */
+function recordPageHistory(id, title, blocks, coalesce = 0) {
+  if (applyingHistory) return;
+  historyForPage(id).record(pageSnapshotFrom(title, blocks), { coalesce });
+}
+
+/** Apply a restored snapshot to the open page and persist it. */
+async function applyPageSnapshot(id, snap) {
+  const sel = state.selection;
+  if (!(sel.kind === "page" && sel.id === id && sel.data)) return;
+  applyingHistory = true;
+  try {
+    const blocks = JSON.parse(JSON.stringify(snap.blocks || []));
+    blocks.forEach((b) => { b.__uid = blockEditorData().__uid.next++; });
+    sel.data.blocks = blocks;
+    sel.data.title = snap.title || "";
+    clearTimeout(bodySaveTimer);
+    await savePage(id, sel.data.title, blocks);
+    const tab = state.tabs.find((t) => t.kind === "page" && t.id === id);
+    if (tab) tab.title = sel.data.title;
+    render();
+  } finally {
+    applyingHistory = false;
+  }
+}
+
+async function undoPage(id) {
+  const h = pageHistories.get(id);
+  if (!h || !h.canUndo()) { showToast("Nothing to undo"); return; }
+  const snap = h.undo();
+  await applyPageSnapshot(id, snap);
+}
+
+async function redoPage(id) {
+  const h = pageHistories.get(id);
+  if (!h || !h.canRedo()) { showToast("Nothing to redo"); return; }
+  const snap = h.redo();
+  await applyPageSnapshot(id, snap);
+}
 
 /** True when the whole workspace is read-only (workspace.json readonly). */
 function workspaceReadonly() {
@@ -247,6 +316,13 @@ async function loadPage(id) {
   const r = await api.request("page", { id });
   state.pendingBody = undefined;
   state.selection = { kind: "page", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
+  if (r.ok && r.result) {
+    const h = historyForPage(id);
+    // First load of this page: establish the baseline snapshot. Later reloads
+    // (e.g. after an external change) update the current state without adding
+    // an undo step.
+    if (h.current() === null) h.record(pageSnapshotFrom(r.result.title, r.result.blocks));
+  }
 }
 
 async function loadTable(id) {
@@ -264,7 +340,7 @@ async function toggleLocked(kind, id, locked) {
   showToast(locked ? "Locked (read-only)" : "Unlocked");
 }
 
-async function savePage(id, title, blocks, properties) {
+async function savePage(id, title, blocks, properties, historyOpts = {}) {
   const r = await api.request("save_page", { id, title, blocks, ...(properties ? { properties } : {}) });
   if (r.ok) {
     const sel = state.selection;
@@ -276,6 +352,8 @@ async function savePage(id, title, blocks, properties) {
       sel.data.properties = r.result.properties;
       sel.data.body = r.result.body;
     }
+    // Record the saved content for page undo/redo (typing coalesces).
+    recordPageHistory(id, r.result.title, (sel.kind === "page" && sel.id === id && sel.data ? sel.data.blocks : blocks), historyOpts.coalesce || 0);
     await refresh();
   } else {
     state.queryError = r.error;
@@ -289,7 +367,7 @@ function scheduleBodySave() {
   bodySaveTimer = setTimeout(async () => {
     const sel = state.selection;
     if (sel.kind !== "page" || !sel.data) return;
-    await savePage(sel.id, sel.data.title || "", sel.data.blocks || []);
+    await savePage(sel.id, sel.data.title || "", sel.data.blocks || [], undefined, { coalesce: 1200 });
     // Do not re-render the editor: the editable is the source of focus/cursor.
     // Refresh only the sidebar so the title/order follows.
     await refresh();
@@ -2054,10 +2132,10 @@ function renderPageMenu() {
   const kind = state.pageMenu.kind || "page";
   const id = state.pageMenu.id || state.selection.id;
   const menu = el("div", { class: "page-menu", style: `left:${x}px; top:${y}px` });
-  const item = (label, onClick, checked) =>
+  const item = (label, onClick, checked, disabled) =>
     el("button", {
-      class: "page-menu-item",
-      onmousedown: (e) => { e.preventDefault(); onClick(); },
+      class: `page-menu-item${disabled ? " disabled" : ""}`,
+      onmousedown: (e) => { e.preventDefault(); if (disabled) return; onClick(); },
     }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), el("span", {}, label));
   const sel = state.selection;
   const onCurrent = sel.kind === kind && sel.id === id && sel.data;
@@ -2085,7 +2163,11 @@ function renderPageMenu() {
   };
   if (kind === "page" && onCurrent) {
     const fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
+    const hist = pageHistories.get(id);
     menu.append(
+      item("Undo", () => { closePageMenu(); undoPage(id); }, false, !(hist && hist.canUndo())),
+      item("Redo", () => { closePageMenu(); redoPage(id); }, false, !(hist && hist.canRedo())),
+      el("div", { class: "menu-sep" }),
       item("Full width", () => { closePageMenu(); toggleFullWidth(id); }, fullWidth),
       lockItem,
       el("div", { class: "menu-sep" }),
@@ -8247,6 +8329,18 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     openNewPageMenu();
     return;
+  }
+  // Ctrl/Cmd+Z: undo a page edit; Ctrl/Cmd+Shift+Z or Ctrl+Y: redo.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+    const ae = document.activeElement;
+    if (ae?.matches?.("input, textarea")) return; // let native input undo work
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.data && !currentReadonly()) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === "y" || e.shiftKey) redoPage(sel.id);
+      else undoPage(sel.id);
+      return;
+    }
   }
   if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); clearBlockSelection(); }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
