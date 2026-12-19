@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS refs (
   PRIMARY KEY (entity_id, overlay)
 );
 CREATE INDEX IF NOT EXISTS idx_refs_active ON refs (kind, active);
+CREATE TABLE IF NOT EXISTS page_links (
+  from_id TEXT NOT NULL, to_id TEXT NOT NULL,
+  PRIMARY KEY (from_id, to_id)
+);
 CREATE TABLE IF NOT EXISTS row_field_rollup (
   row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL,
   value_json TEXT, computed_at TEXT NOT NULL,
@@ -1216,6 +1220,27 @@ pub fn parse_frontmatter_pub(text: &str) -> (bool, serde_json::Map<String, serde
     crate::frontmatter::parse(text)
 }
 
+/// Extract `[[<id>]]` page-link targets from a markdown body. Ids are
+/// alphanumeric with `-`/`_` (the same rule as `remove_page_links`); deduped,
+/// first-seen order. Malformed openings are skipped.
+pub fn extract_page_links(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("[[") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("]]") else { break };
+        let id = after[..end].trim();
+        if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            let owned = id.to_string();
+            if !out.contains(&owned) {
+                out.push(owned);
+            }
+        }
+        rest = &after[end + 2..];
+    }
+    out
+}
+
 pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<DocScanStats> {
     let docs_dir = sync_root.join("docs");
     let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
@@ -1246,17 +1271,19 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         mtime: String,
         updated_at: Option<String>,
         valid: bool,
+        body_links: Vec<String>,
     }
     let mut docs: Vec<Doc> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for (rel, path) in &files {
         let Ok(bytes) = fs::read(path) else { continue };
         let text = String::from_utf8_lossy(&bytes).to_string();
-        let (valid, fm, _body) = crate::frontmatter::parse(&text);
+        let (valid, fm, body) = crate::frontmatter::parse(&text);
         let id = fm.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if id.is_empty() {
             continue;
         }
+        let body_links = extract_page_links(&body);
         let mtime = fs::metadata(path)
             .ok()
             .and_then(|m| m.modified().ok())
@@ -1284,7 +1311,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         let mut properties = fm.clone();
         properties.remove("id");
         seen.push(rel.clone());
-        docs.push(Doc { id, rel: rel.clone(), title, summary, tags, fm: serde_json::Value::Object(fm), properties: serde_json::Value::Object(properties), mtime, updated_at, valid });
+        docs.push(Doc { id, rel: rel.clone(), title, summary, tags, fm: serde_json::Value::Object(fm), properties: serde_json::Value::Object(properties), mtime, updated_at, valid, body_links });
     }
 
     // Group by id.
@@ -1305,9 +1332,10 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
             tx.execute("DELETE FROM doc_ref WHERE id = ?1 AND path = ?2", params![id, path])?;
         }
     }
+    tx.execute("DELETE FROM page_links", [])?;
 
     let mut conflicts = 0usize;
-    for (_id, mut group) in groups {
+    for (id, mut group) in groups {
         let is_conflict = if group.len() > 1 { conflicts += 1; 1 } else { 0 };
         // Winner: valid frontmatter first, then highest updated_at (missing last),
         // then newest mtime, then lexicographically smallest path.
@@ -1323,6 +1351,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
             .unwrap_or(0);
         for (i, d) in group.iter_mut().enumerate() {
             let active = if i == winner_idx { 1 } else { 0 };
+
             tx.execute(
                 "INSERT INTO doc_ref (id, path, title, summary, tags_json, frontmatter_json, mtime, is_conflict, active, updated_at, properties_json)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
@@ -1331,6 +1360,11 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
                    active = excluded.active, updated_at = excluded.updated_at, properties_json = excluded.properties_json",
                 params![d.id, d.rel, d.title, d.summary, d.tags.to_string(), d.fm.to_string(), d.mtime, is_conflict, active, d.updated_at, d.properties.to_string()],
             )?;
+        }
+        // Derived body links: only the winner copy's links count.
+        tx.execute("DELETE FROM page_links WHERE from_id = ?1", params![id])?;
+        for to_id in &group[winner_idx].body_links {
+            tx.execute("INSERT OR IGNORE INTO page_links (from_id, to_id) VALUES (?1, ?2)", params![id, to_id])?;
         }
     }
     // Refresh page refs from the freshly upserted doc_ref rows: the active
