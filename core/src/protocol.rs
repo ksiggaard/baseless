@@ -180,6 +180,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("delete_column requires args.columnId")?;
             crate::create::delete_column(sync_root, conn, column_id)
         }
+        "move_row" => {
+            let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("move_row requires args.rowId")?;
+            let index = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            crate::create::move_row(sync_root, conn, row_id, index)
+        }
         "add_row" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("add_row requires args.tableId")?;
             crate::create::add_row(sync_root, conn, table_id, args.get("fields"))
@@ -531,11 +536,8 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
 
     // For table sources, assemble rows in Rust from the normalized tables.
     if table == "rows" {
-        let row_ids: Vec<String> = {
-            let mut s = conn.prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''").map_err(|e| e.to_string())?;
-            let out: Vec<String> = s.query_map(rusqlite::params![table_id], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(|r| r.ok()).collect();
-            out
-        };
+        // Rows in custom row order (`position` row-field, then insertion order).
+        let row_ids: Vec<String> = crate::create::ordered_row_ids(conn, table_id);
         let mut out_rows: Vec<Value> = Vec::new();
         for row_id in row_ids {
             let mut obj = Map::new();

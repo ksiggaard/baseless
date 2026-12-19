@@ -365,3 +365,58 @@ fn row_properties_expose_column_id_config_and_visibility_and_duplicate_column() 
     let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "duplicate_column", "args": {"columnId": "COL-nope"}}));
     assert_eq!(bad["ok"], false, "{bad}");
 }
+
+#[test]
+fn move_row_changes_custom_row_order_and_persists() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Order"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let mut rids = Vec::new();
+    for t in ["A", "B", "C"] {
+        let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+        ok(&mut conn, &root, "set_cell", json!({"rowId": r["id"], "key": "title", "value": t}));
+        rids.push(r["id"].as_str().unwrap().to_string());
+    }
+    let titles = |conn: &mut rusqlite::Connection, root: &std::path::Path| -> Vec<String> {
+        ok(conn, root, "table", json!({"tableId": tid}))["rows"].as_array().unwrap().iter().map(|r| r["Name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(titles(&mut conn, &root), vec!["A", "B", "C"]);
+    // move C to the top
+    ok(&mut conn, &root, "move_row", json!({"rowId": rids[2], "index": 0}));
+    assert_eq!(titles(&mut conn, &root), vec!["C", "A", "B"]);
+    // move A to the end
+    ok(&mut conn, &root, "move_row", json!({"rowId": rids[0], "index": 2}));
+    assert_eq!(titles(&mut conn, &root), vec!["C", "B", "A"]);
+    // move B down by one (index 1 -> 2)
+    ok(&mut conn, &root, "move_row", json!({"rowId": rids[1], "index": 2}));
+    assert_eq!(titles(&mut conn, &root), vec!["C", "A", "B"]);
+    // out-of-range index clamps (append): C moves from the top to the end
+    ok(&mut conn, &root, "move_row", json!({"rowId": rids[2], "index": 99}));
+    assert_eq!(titles(&mut conn, &root), vec!["A", "B", "C"]);
+    // and back to the top
+    ok(&mut conn, &root, "move_row", json!({"rowId": rids[2], "index": 0}));
+    assert_eq!(titles(&mut conn, &root), vec!["C", "A", "B"]);
+    // order survives a fresh index replay (positions are ops)
+    let root2 = tempfile::tempdir().unwrap().keep();
+    fs::create_dir_all(root2.join("log")).unwrap();
+    for e in fs::read_dir(root.join("log")).unwrap().flatten() {
+        fs::copy(e.path(), root2.join("log").join(e.file_name())).unwrap();
+    }
+    fs::create_dir_all(root2.join("docs")).unwrap();
+    let mut conn2 = db::open(&root2.join("local/index.sqlite")).unwrap();
+    ok(&mut conn2, &root2, "ingest", json!({}));
+    let t2 = ok(&mut conn2, &root2, "table", json!({"tableId": tid}));
+    let names: Vec<&str> = t2["rows"].as_array().unwrap().iter().map(|r| r["Name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["C", "A", "B"], "order replays from the op log: {t2}");
+    // new row appends at the end
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": r["id"], "key": "title", "value": "D"}));
+    assert_eq!(titles(&mut conn, &root), vec!["C", "A", "B", "D"]);
+    // unknown row / row of a locked table
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "move_row", "args": {"rowId": "ROW-nope", "index": 0}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    ok(&mut conn, &root, "set_locked", json!({"kind": "database", "id": tid, "locked": true}));
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "move_row", "args": {"rowId": r["id"], "index": 0}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}

@@ -1172,3 +1172,8 @@ th.col-open, td.col-open { width: 30px; min-width: 30px; padding: 0 !important; 
 .db-row-controls { position: fixed; z-index: 45; left: 0; top: 0; display: none; height: 24px; padding-right: 0; opacity: 1; }
 .db-table-editor tbody tr[data-row-id]:hover { background: rgba(255,255,255,0.025); }
 .row-menu { width: 170px; }
+
+/* Database row drag reorder. */
+.db-table-editor tr.row-dragging { opacity: 0.4; }
+body.dragging-row, body.dragging-row * { cursor: grabbing !important; user-select: none !important; }
+.db-row-controls .block-handle { cursor: grab; }

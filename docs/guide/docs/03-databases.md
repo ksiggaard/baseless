@@ -65,9 +65,12 @@ optional `config` JSON (used by rollups and relation settings).
 
 - **Add / rename / change type / delete column** via the header menu (`⋯` on
   a column header, `+` in the header row).
-- **Add / delete row** via the `+ New row` button, or the hover handle `⋮⋮` at
-  the left edge of a row (like block handles on pages) which opens a popover
-  with **Delete row**.
+- **Add / delete / reorder rows** via the `+ New row` button and the hover
+  handle `⋮⋮` at the left edge of a row (like block handles on pages):
+  **click** it to open the popover with **Delete row**, **drag** it to move
+  the row to a new position in the table's custom order (a drop line shows
+  where it lands; stored as the row's `position` field and applied with
+  `move_row`; new rows append at the end).
 - **Edit a cell** inline: click and type; Enter commits, Escape cancels.
   Scalars accept text; `null` clears a value. Sets take one entry at a
   time. Relation cells open a picker listing active rows and pages.
