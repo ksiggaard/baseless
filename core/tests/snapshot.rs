@@ -51,7 +51,7 @@ fn op(id: &str, n: u32, entity: &str, etype: &str, kind: &str, rest: Value) -> V
 
 /// Build a workspace with tables, edges, pages, a rollup, and assets/attachments.
 fn seed(root: &std::path::Path) -> Vec<u8> {
-    fs::write(root.join("docs/one.md"), "---\nid: DOC-1\ntitle: One\n---\nhello\n").unwrap();
+    fs::write(root.join("docs/one.md"), "---\nid: DOC-1\ntitle: One\n---\nhello ![](attachments/ef/ef_other.webp)\n").unwrap();
     // Two different bytes; one duplicated across an asset and an attachment.
     let png: Vec<u8> = b"\x89PNG\r\n\x1a\nFAKE-PNG-BYTES-1".to_vec();
     let webp: Vec<u8> = b"RIFF....FAKE-WEBP-BYTES-2".to_vec();
@@ -174,4 +174,22 @@ fn export_snapshot_is_repeatable_over_existing_dest() {
     let snap = rusqlite::Connection::open(&snapshot_path).unwrap();
     let integrity: String = snap.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
     assert_eq!(integrity, "ok");
+}
+
+#[test]
+fn export_snapshot_skips_unreferenced_orphan_files() {
+    let root = tmp_root();
+    seed(&root);
+    // An orphan in assets/ not mentioned by any doc/table/row/column.
+    fs::create_dir_all(root.join("assets/zz")).unwrap();
+    fs::write(root.join("assets/zz/zz_orphan.bin"), b"ORPHAN-BYTES").unwrap();
+    // An orphan in attachments/ referenced only by an attachment entity.
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let dest = root.join("out");
+    ok(&mut conn, &root, "export_snapshot", json!({"dest": dest.to_string_lossy()}));
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(dest.join("manifest.json")).unwrap()).unwrap();
+    let blobs = manifest["blobs"].as_array().unwrap();
+    let paths: Vec<&str> = blobs.iter().map(|b| b["path"].as_str().unwrap()).collect();
+    assert!(paths.iter().all(|p| !p.contains("orphan")), "orphans excluded: {paths:?}");
+    assert_eq!(blobs.len(), 2, "{blobs:?}");
 }
