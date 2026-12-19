@@ -230,10 +230,10 @@ import { normalizeDateConfig, dateConfigForColumn, formatDateDisplay, DATE_DYNAM
 test("normalizeDateConfig / dateConfigForColumn validate date options", () => {
   assert.deepEqual(DATE_FORMATS.map((f: any) => f.id), ["date", "datetime", "range"]);
   assert.deepEqual(DATE_DYNAMICS.map((d: any) => d.id), ["today", "tomorrow", "yesterday", "in_1_week", "in_1_month", "in_1_year"]);
-  assert.deepEqual(normalizeDateConfig(null), { format: "date", default: "none", value: "", dynamic: "" });
-  assert.deepEqual(normalizeDateConfig({ format: "datetime", default: "dynamic", dynamic: "today" }), { format: "datetime", default: "dynamic", value: "", dynamic: "today" });
-  assert.deepEqual(normalizeDateConfig({ format: "range", default: "static", value: "2026-01-01/2026-01-05" }), { format: "range", default: "static", value: "2026-01-01/2026-01-05", dynamic: "" });
-  assert.deepEqual(normalizeDateConfig({ format: "bogus", default: "bogus", dynamic: "bogus" }), { format: "date", default: "none", value: "", dynamic: "" });
+  assert.deepEqual(normalizeDateConfig(null), { format: "date", default: "none", value: "", dynamic: "", display: "friendly", pattern: "" });
+  assert.deepEqual(normalizeDateConfig({ format: "datetime", default: "dynamic", dynamic: "today" }), { format: "datetime", default: "dynamic", value: "", dynamic: "today", display: "friendly", pattern: "" });
+  assert.deepEqual(normalizeDateConfig({ format: "range", default: "static", value: "2026-01-01/2026-01-05" }), { format: "range", default: "static", value: "2026-01-01/2026-01-05", dynamic: "", display: "friendly", pattern: "" });
+  assert.deepEqual(normalizeDateConfig({ format: "bogus", default: "bogus", dynamic: "bogus" }), { format: "date", default: "none", value: "", dynamic: "", display: "friendly", pattern: "" });
   assert.equal(dateConfigForColumn({ config: { date: { format: "range" } } })?.format, "range");
   assert.equal(dateConfigForColumn({ config: {} })?.format, "date");
 });
@@ -254,4 +254,29 @@ test("dateValueForInput converts stored values for HTML date/datetime inputs", (
   assert.equal(dateValueForInput(null, "date"), "");
   assert.equal(dateValueForInput("2026-12-19/2026-12-23", "range"), "2026-12-19/2026-12-23");
   assert.equal(dateValueForInput("garbage", "date"), "");
+});
+
+import { formatDateValue, DATE_DISPLAYS } from "../electron/renderer/properties-model.js";
+test("date display styles: human readable, ISO and custom patterns", () => {
+  assert.deepEqual(DATE_DISPLAYS.map((d: any) => d.id), ["friendly", "iso", "pattern"]);
+  const cfg = (format: string, display = "friendly", pattern = "") => ({ format, display, pattern });
+  // human readable (default)
+  assert.equal(formatDateValue("2026-12-19", cfg("date")), "Dec 19, 2026");
+  assert.equal(formatDateValue("2026-12-19T14:30", cfg("datetime")), "Dec 19, 2026, 14:30");
+  assert.equal(formatDateValue("2026-12-19/2026-12-23", cfg("range")), "Dec 19, 2026 → Dec 23, 2026");
+  // ISO-ish notation
+  assert.equal(formatDateValue("2026-12-19", cfg("date", "iso")), "2026-12-19");
+  assert.equal(formatDateValue("2026-12-19T14:30", cfg("datetime", "iso")), "2026-12-19 14:30:00");
+  assert.equal(formatDateValue("2026-12-19/2026-12-23", cfg("range", "iso")), "2026-12-19 → 2026-12-23");
+  // custom pattern
+  assert.equal(formatDateValue("2026-03-05T09:07:08", cfg("datetime", "pattern", "YYYY-MM-DD HH:mm:ss")), "2026-03-05 09:07:08");
+  assert.equal(formatDateValue("2026-03-05", cfg("date", "pattern", "DD/MM/YYYY")), "05/03/2026");
+  assert.equal(formatDateValue("2026-03-05", cfg("date", "pattern", "YYYY MMM D")), "2026 Mar 5");
+  assert.equal(formatDateValue("2026-03-05/2026-03-08", cfg("range", "pattern", "DD.MM.YYYY")), "05.03.2026 → 08.03.2026");
+  assert.equal(formatDateValue("2026-12-19T09:05", cfg("date", "iso")), "2026-12-19", "date format drops the time");
+  assert.equal(formatDateValue("", cfg("date")), "");
+  // normalizeDateConfig keeps display/pattern (defaults friendly)
+  assert.deepEqual(normalizeDateConfig({ format: "datetime", display: "iso" }), { format: "datetime", default: "none", value: "", dynamic: "", display: "iso", pattern: "" });
+  assert.deepEqual(normalizeDateConfig({ format: "date", display: "pattern", pattern: "YYYY/MM/DD" }).pattern, "YYYY/MM/DD");
+  assert.equal(normalizeDateConfig({ display: "bogus" }).display, "friendly");
 });

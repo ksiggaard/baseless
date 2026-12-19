@@ -371,13 +371,21 @@ export const DATE_DYNAMICS = [
   { id: "in_1_year", label: "One year from now" },
 ];
 /** Validate/normalize a column's `config.date = {format, default, value, dynamic}`. */
+export const DATE_DISPLAYS = [
+  { id: "friendly", label: "Human readable (Dec 19, 2026)" },
+  { id: "iso", label: "ISO (2026-12-19 14:30:00)" },
+  { id: "pattern", label: "Custom pattern…" },
+];
+export const DEFAULT_DATE_PATTERN = "YYYY-MM-DD HH:mm:ss";
 export function normalizeDateConfig(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const format = DATE_FORMATS.some((f) => f.id === r.format) ? r.format : "date";
   const def = ["none", "static", "dynamic"].includes(r.default) ? r.default : "none";
   const value = def === "static" && typeof r.value === "string" ? r.value : "";
   const dynamic = def === "dynamic" && DATE_DYNAMICS.some((d) => d.id === r.dynamic) ? r.dynamic : "";
-  return { format, default: def, value, dynamic };
+  const display = DATE_DISPLAYS.some((d) => d.id === r.display) ? r.display : "friendly";
+  const pattern = display === "pattern" && typeof r.pattern === "string" && r.pattern.trim() ? r.pattern : "";
+  return { format, default: def, value, dynamic, display, pattern };
 }
 export function dateConfigForColumn(def) {
   return normalizeDateConfig(def && def.config ? def.config.date : null);
@@ -390,22 +398,63 @@ function prettyDate(d) {
   const mi = Number(m[2]) - 1;
   return `${MONTHS[mi] || m[2]} ${Number(m[3])}, ${m[1]}`;
 }
-/** Human display of a stored date value for the column's format. */
-export function formatDateDisplay(value, format = "date") {
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Parse a stored date/datetime part ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM[:SS]"). */
+function splitDatePart(part) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(part || "").trim());
+  if (!m) return null;
+  return { y: m[1], mo: m[2], d: m[3], h: m[4] || "00", mi: m[5] || "00", s: m[6] || "00" };
+}
+/** Apply a custom date pattern with tokens YYYY YY MMMM MMM MM M DD D HH mm ss. */
+export function formatDatePattern(part, pattern) {
+  const p = splitDatePart(part);
+  if (!p) return String(part || "");
+  const mi = Math.max(0, Math.min(11, Number(p.mo) - 1));
+  const tokens = [
+    ["YYYY", p.y], ["YY", p.y.slice(2)], ["MMMM", MONTHS_LONG[mi] || p.mo], ["MMM", MONTHS[mi] || p.mo],
+    ["MM", p.mo], ["M", String(Number(p.mo))], ["DD", p.d], ["D", String(Number(p.d))],
+    ["HH", p.h], ["mm", p.mi], ["ss", p.s],
+  ];
+  const map = Object.fromEntries(tokens);
+  // Tokenize in one pass (longest tokens first) so substituted values (e.g.
+  // "Mar") are never re-scanned for single-letter tokens.
+  return String(pattern || "").replace(/YYYY|YY|MMMM|MMM|MM|M|DD|D|HH|mm|ss/g, (tok) => map[tok] ?? tok);
+}
+function formatOneDate(part, format, display, pattern) {
+  if (!part) return "";
+  if (display === "iso") {
+    const p = splitDatePart(part);
+    if (!p) return String(part);
+    return format === "datetime" ? `${p.y}-${p.mo}-${p.d} ${p.h}:${p.mi}:${p.s}` : `${p.y}-${p.mo}-${p.d}`;
+  }
+  if (display === "pattern") {
+    const pat = pattern && pattern.trim() ? pattern : (format === "datetime" ? DEFAULT_DATE_PATTERN : "YYYY-MM-DD");
+    return formatDatePattern(part, pat);
+  }
+  // friendly (human readable)
+  if (format === "datetime") {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(part);
+    if (!m) return String(part);
+    return m[2] ? `${prettyDate(m[1])}, ${m[2]}` : prettyDate(m[1]);
+  }
+  return prettyDate(part.slice(0, 10));
+}
+/** Human display of a stored date value for the column's format + display style. */
+export function formatDateDisplay(value, format = "date", display = "friendly", pattern = "") {
   const v = value == null ? "" : String(value).trim();
   if (!v) return "";
   if (format === "range") {
     const [a, b] = v.split("/");
-    const sa = prettyDate(a || "");
-    const sb = b ? prettyDate(b) : "…";
+    const sa = formatOneDate(a || "", "date", display, pattern);
+    const sb = b ? formatOneDate(b, "date", display, pattern) : "…";
     return `${sa || "…"} → ${sb}`;
   }
-  if (format === "datetime") {
-    const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
-    if (!m) return v;
-    return m[2] ? `${prettyDate(m[1])}, ${m[2]}` : prettyDate(m[1]);
-  }
-  return prettyDate(v);
+  return formatOneDate(v, format, display, pattern);
+}
+/** Format a stored value using a normalized date config ({format, display, pattern}). */
+export function formatDateValue(value, cfg) {
+  const c = cfg && typeof cfg === "object" ? cfg : {};
+  return formatDateDisplay(value, c.format || "date", c.display || "friendly", c.pattern || "");
 }
 /** Value prepared for an HTML date / datetime-local input. */
 export function dateValueForInput(value, format = "date") {

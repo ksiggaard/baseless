@@ -100,6 +100,11 @@ fn invalid_date_config_is_rejected() {
     assert_eq!(bad(json!({"format": "date", "default": "static", "value": "not-a-date"})).get("ok"), Some(&Value::Bool(false)), "bad static date");
     assert_eq!(bad(json!({"format": "datetime", "default": "static", "value": "2026-01-15"})).get("ok"), Some(&Value::Bool(false)), "datetime needs a time");
     assert_eq!(bad(json!({"format": "range", "default": "static", "value": "2026-01-15"})).get("ok"), Some(&Value::Bool(false)), "range needs start/end");
+    // display style validation: friendly / iso / pattern (pattern requires tokens text)
+    assert_eq!(bad(json!({"format": "date", "display": "bogus"})).get("ok"), Some(&Value::Bool(false)), "bad display style");
+    assert_eq!(bad(json!({"format": "date", "display": "pattern"})).get("ok"), Some(&Value::Bool(false)), "pattern display without pattern");
+    let okd = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": "x"}}));
+    assert_eq!(okd["ok"], false, "unknown column");
     // valid configs pass
     let okc = call(&mut conn, &root, json!({"id": 1, "cmd": "add_column", "args": {"tableId": tid, "key": "d", "field_type": "scalar", "config": {"prop_type": "date", "date": {"format": "datetime", "default": "dynamic", "dynamic": "today"}}}}));
     assert_eq!(okc["ok"], true, "{okc}");
@@ -107,8 +112,12 @@ fn invalid_date_config_is_rejected() {
     // update_column validates too
     let badu = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": cid, "config": {"prop_type": "date", "date": {"format": "range", "default": "static", "value": "x"}}}}));
     assert_eq!(badu["ok"], false, "{badu}");
-    let oku = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": cid, "config": {"prop_type": "date", "date": {"format": "range", "default": "static", "value": "2026-01-15/2026-01-20"}}}}));
+    let oku = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": cid, "config": {"prop_type": "date", "date": {"format": "range", "default": "static", "value": "2026-01-15/2026-01-20", "display": "iso"}}}}));
     assert_eq!(oku["ok"], true, "{oku}");
+    let okp = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": cid, "config": {"prop_type": "date", "date": {"format": "datetime", "display": "pattern", "pattern": "YYYY-MM-DD HH:mm:ss"}}}}));
+    assert_eq!(okp["ok"], true, "{okp}");
+    let badp = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": cid, "config": {"prop_type": "date", "date": {"format": "datetime", "display": "pattern"}}}}));
+    assert_eq!(badp["ok"], false, "{badp}");
 }
 
 #[test]
