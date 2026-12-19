@@ -1495,7 +1495,34 @@ pub fn search_elements(sync_root: &Path, conn: &Connection, query: &str, limit: 
         .collect();
     for (id, title, path, props_json) in pages {
         let title = title.unwrap_or_default();
-        let body = fs::read_to_string(sync_root.join("docs").join(&path)).unwrap_or_default();
+        let raw = fs::read_to_string(sync_root.join("docs").join(&path)).unwrap_or_default();
+        // Search the markdown body only — never the raw frontmatter (which
+        // would leak ids/internal keys into results and snippets).
+        let (_valid, fm, body) = crate::db::parse_frontmatter_pub(&raw);
+        // Row pages: the database columns/cells are their properties — include
+        // them in the searchable text (and a readable snippet) too.
+        let mut extra = String::new();
+        if let Some((table_id, row_id)) = page_row_link(conn, &fm) {
+            if let Ok(props) = row_properties(conn, &table_id, &row_id) {
+                for p in props {
+                    let label = p["label"].as_str().unwrap_or("");
+                    let name = p["name"].as_str().unwrap_or("");
+                    if name == "title" || name == "name" { continue; }
+                    let v = &p["value"];
+                    let text = match v {
+                        Value::Null => String::new(),
+                        Value::String(s) => s.clone(),
+                        Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "),
+                        other => other.to_string(),
+                    };
+                    if !text.trim().is_empty() {
+                        extra.push_str(&format!("{label}: {text}\n"));
+                    }
+                }
+            }
+        }
+        let search_text = if extra.is_empty() { body.clone() } else { format!("{body}\n{extra}") };
+        let body = search_text;
         let title_l = title.to_lowercase();
         let body_l = body.to_lowercase();
         // Every token must appear in title or body.
@@ -1523,9 +1550,23 @@ pub fn search_elements(sync_root: &Path, conn: &Connection, query: &str, limit: 
         let icon = props.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
         let icon_image = props.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
         let icon_color = props.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        // Parent (page title or database name) so the finder can show where a
+        // row page lives.
+        let parent_id = fm.get("parent").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        let parent_title: Value = match parent_id.as_str() {
+            None => Value::Null,
+            Some(pid) => {
+                let pt: Option<String> = conn
+                    .query_row("SELECT COALESCE(name, '') FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![pid], |r| r.get(0))
+                    .ok()
+                    .or_else(|| read_page(sync_root, pid).ok().and_then(|p| p.get("title").and_then(|t| t.as_str()).map(|s| s.to_string())));
+                pt.map(Value::String).unwrap_or(Value::Null)
+            }
+        };
         hits.push((score, json!({
             "kind": "page", "id": id, "title": title, "icon": icon, "icon_image": icon_image, "icon_color": icon_color,
             "path": path, "snippet": snippet, "score": score,
+            "parent_id": parent_id, "parent_title": parent_title,
         })));
     }
 
@@ -1852,7 +1893,17 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
             f.insert(tkey, json!("Untitled"));
         }
     }
+    let title_at_creation: Option<String> = title_column_key(conn, table_id)
+        .and_then(|tkey| f.get(&tkey).and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .filter(|t| !t.trim().is_empty());
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f))])?;
+    // The row page's title mirrors the title column (including a title given
+    // at creation time).
+    if let Some(t) = title_at_creation {
+        let _ = write_row_page_title(sync_root, conn, &page_id, &t);
+    }
+    // Index the new row page so it is immediately searchable/openable.
+    let _ = crate::db::scan_docs(conn, sync_root);
     Ok(json!({"id": id, "table_id": table_id, "page": page_id}))
 }
 

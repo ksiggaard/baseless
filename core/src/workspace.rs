@@ -182,7 +182,8 @@ pub fn set_name(sync_root: &Path, name: &str) -> Result<WorkspaceMeta, String> {
 pub fn stats(conn: &Connection, sync_root: &Path) -> Result<serde_json::Value, String> {
     use rusqlite::OptionalExtension;
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0) };
-    let pages: i64 = count("SELECT COUNT(*) FROM doc_ref WHERE active = 1");
+    // Row pages (pages backing database rows) count as rows, not pages.
+    let pages: i64 = count("SELECT COUNT(*) FROM doc_ref d WHERE d.active = 1 AND NOT EXISTS (SELECT 1 FROM rows r JOIN row_field_scalar f ON f.row_id = r.id AND f.overlay = '' AND f.field_key = 'page' AND f.deleted = 0 WHERE r.deleted = 0 AND r.overlay = '' AND json_extract(f.value_json, '$') = d.id)");
     let databases: i64 = count("SELECT COUNT(*) FROM tables WHERE deleted = 0 AND overlay = ''");
     let rows: i64 = count("SELECT COUNT(*) FROM rows WHERE deleted = 0 AND overlay = ''");
     let columns: i64 = count("SELECT COUNT(*) FROM columns WHERE deleted = 0 AND overlay = ''");

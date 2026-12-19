@@ -10653,7 +10653,10 @@ function fuzzyHighlightedTitle(title, positions) {
 }
 
 function fuzzySubtitle(hit) {
-  if (hit.snippet) return hit.snippet;
+  // Row pages: show the database they belong to, then the matched property/content.
+  const head = hit.parent_title ? `${hit.parent_title} › ` : "";
+  if (hit.snippet) return `${head}${hit.snippet}`;
+  if (hit.parent_title) return `${hit.parent_title} › Row`;
   const chain = breadcrumbChain(state.elements, hit.kind, hit.id);
   if (chain.length > 1) return chain.slice(0, -1).map((c) => c.title || "Untitled").join(" › ");
   return hit.kind === "database" ? "Database" : "Page";
@@ -10765,10 +10768,44 @@ async function loadFuzzyPreview() {
   if (hit.kind === "page") {
     const iconEl = renderIconEl(d.properties?.icon ?? hit.icon, d.properties?.icon_image ?? hit.icon_image, { className: "fuzzy-pv-icon", color: d.properties?.icon_color ?? hit.icon_color });
     const blocks = d.blocks || [];
-    fuzzy.previewEl.replaceChildren(
+    const isRowPage = !!d.row;
+    const parts = [
       el("div", { class: "fuzzy-pv-head" }, iconEl || defaultTypeIcon("page", "fuzzy-pv-icon"), el("span", { class: "fuzzy-pv-title" }, d.title || hit.title || "Untitled")),
-      blocks.length ? renderPreviewBlocks(blocks) : el("div", { class: "fuzzy-pv-placeholder" }, "Empty page"),
-    );
+    ];
+    if (isRowPage) {
+      // A row page's properties are the database columns: show label + value.
+      const dbName = hit.parent_title || state.elements.find((e) => e.id === d.row.table_id)?.title || "";
+      if (dbName) parts.push(el("div", { class: "fuzzy-pv-meta" }, `Row in ${dbName}`));
+      const props = d.row_properties || [];
+      if (props.length) {
+        const meta = {};
+        for (const p of props) if (p.config && p.config.options) meta[p.name] = optionColorMap(p.config.options);
+        parts.push(el("div", { class: "fuzzy-pv-props" }, ...props.map((p) => {
+          const v = p.value;
+          let valEl;
+          if (Array.isArray(v)) {
+            const pills = v.map((x) => (p.type === "multi_select" || p.type === "select" || p.type === "status" ? propertyPill(String(x), meta[p.name]?.[String(x)]) : el("span", { class: "chip" }, String(x))));
+            valEl = el("span", { class: "fuzzy-pv-prop-v" }, pills.length ? pills : "—");
+          } else if (typeof v === "boolean") {
+            valEl = el("span", { class: "fuzzy-pv-prop-v" }, v ? "✓" : "—");
+          } else if (v != null && v !== "") {
+            valEl = el("span", { class: "fuzzy-pv-prop-v" }, String(v));
+          } else {
+            valEl = el("span", { class: "fuzzy-pv-prop-v muted" }, "—");
+          }
+          const typeDef = PROPERTY_TYPES.find((t) => t.id === p.type);
+          const icon = (p.config && p.config.icon) || typeDef?.icon || "segment";
+          return el("div", { class: "fuzzy-pv-prop" },
+            el("span", { class: "fuzzy-pv-prop-k" }, el("span", { class: "prop-type-icon mi" }, icon), " ", p.label || p.name),
+            valEl,
+          );
+        })));
+      }
+    }
+    if (blocks.length) parts.push(renderPreviewBlocks(blocks));
+    else if (!isRowPage) parts.push(el("div", { class: "fuzzy-pv-placeholder" }, "Empty page"));
+    else parts.push(el("div", { class: "fuzzy-pv-placeholder" }, "No content"));
+    fuzzy.previewEl.replaceChildren(...parts);
   } else {
     const sidEl = state.elements.find((e) => e.kind === "database" && e.id === hit.id);
     const iconEl = renderIconEl(d.icon ?? hit.icon, d.icon_image ?? hit.icon_image, { className: "fuzzy-pv-icon", color: sidEl?.icon_color ?? hit.icon_color });

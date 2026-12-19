@@ -1296,3 +1296,10 @@ table.db-grid col.col-actions-col { width: 34px; }
 .db-table-footer { margin-top: 4px; }
 .db-table-footer .add-row-btn { border: 0; background: transparent; color: var(--muted); padding: 8px 12px; font-size: 13.5px; }
 .db-table-footer .add-row-btn:hover { color: var(--text); background: rgba(255,255,255,0.03); border-color: transparent; border-radius: 0; }
+
+/* Fuzzy preview: row page properties. */
+.fuzzy-pv-props { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.fuzzy-pv-prop { display: flex; align-items: baseline; gap: 12px; font-size: 13px; padding: 3px 0; }
+.fuzzy-pv-prop-k { width: 130px; flex: none; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fuzzy-pv-prop-v { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.fuzzy-pv-prop-v .prop-pill, .fuzzy-pv-prop-v .chip { margin-right: 4px; }
