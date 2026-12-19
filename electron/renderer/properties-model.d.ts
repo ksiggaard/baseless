@@ -23,3 +23,4 @@ export declare function columnKeyFor(name: string, existingKeys?: string[]): str
 export declare const OPTION_COLORS: string[];
 export declare function optionColorMap(options: any): Record<string, string | null>;
 export declare function optionNames(options: any): string[];
+export declare function unlistedOptionValues(rows: any[], label: string, options: any): string[];
