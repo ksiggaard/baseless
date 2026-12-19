@@ -1201,7 +1201,7 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             // Copy columns and remember field types by key.
             let col_rows: Vec<(String, String, Option<String>, String, Option<String>)> = {
                 let mut stmt = conn
-                    .prepare("SELECT id, key, label, field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+                    .prepare("SELECT id, key, label, field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
                     .map_err(|e| e.to_string())?;
                 let it = stmt.query_map(rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
                     .map_err(|e| e.to_string())?;
@@ -1745,11 +1745,11 @@ fn table_exists_id(conn: &Connection, table_id: &str) -> bool {
     conn.query_row("SELECT 1 FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |_| Ok(true)).unwrap_or(false)
 }
 
-fn column_row(conn: &Connection, column_id: &str) -> Option<(String, String, String, String, Option<String>)> {
+fn column_row(conn: &Connection, column_id: &str) -> Option<(String, String, String, String, Option<String>, Option<i64>)> {
     conn.query_row(
-        "SELECT table_id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE id = ?1 AND deleted = 0 AND overlay = ''",
+        "SELECT table_id, key, COALESCE(label, key), field_type, config_json, sort_order FROM columns WHERE id = ?1 AND deleted = 0 AND overlay = ''",
         rusqlite::params![column_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )
     .ok()
 }
@@ -1794,13 +1794,14 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
 }
 
 pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>) -> Result<Value, String> {
-    let Some((table_id, key, old_label, old_type, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, old_label, old_type, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
     let mut fields = serde_json::Map::new();
     fields.insert("table_id".into(), json!(table_id));
     fields.insert("key".into(), json!(key));
+    if let Some(so) = sort_order { fields.insert("sort_order".into(), json!(so)); }
     let new_label = label.map(|s| s.to_string()).unwrap_or(old_label);
     fields.insert("label".into(), json!(new_label));
     fields.insert("field_type".into(), json!(field_type.unwrap_or(&old_type)));
@@ -1914,7 +1915,7 @@ pub fn page_row_link(conn: &Connection, fm: &serde_json::Map<String, Value>) -> 
 /// set/edge_ref/ordered_list → multi_select, rollup → inferred from value.
 pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result<Vec<Value>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
         .map_err(|e| e.to_string())?;
     let cols: Vec<(String, String, String, String, Option<String>)> = stmt
         .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
@@ -2402,7 +2403,7 @@ pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
 /// Duplicate a column: new key `<key>_copy` (uniquified), label `<label> copy`,
 /// same field_type/config (minus visibility), and copy the current cells' values.
 pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
-    let Some((table_id, key, old_label, field_type, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, old_label, field_type, old_config, _sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
@@ -2597,12 +2598,13 @@ fn column_options_of(cfg: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn write_column_options(sync_root: &Path, conn: &mut Connection, column_id: &str, table_id: &str, key: &str, old_cfg: &Value, options: &[Value]) -> Result<(), String> {
+fn write_column_options(sync_root: &Path, conn: &mut Connection, column_id: &str, table_id: &str, key: &str, old_cfg: &Value, options: &[Value], sort_order: Option<i64>) -> Result<(), String> {
     let mut cfg = old_cfg.as_object().cloned().unwrap_or_default();
     cfg.insert("options".into(), Value::Array(options.to_vec()));
     let mut fields = serde_json::Map::new();
     fields.insert("table_id".into(), json!(table_id));
     fields.insert("key".into(), json!(key));
+    if let Some(so) = sort_order { fields.insert("sort_order".into(), json!(so)); }
     let label: String = conn.query_row("SELECT COALESCE(label, key) FROM columns WHERE id = ?1 AND overlay = ''", rusqlite::params![column_id], |r| r.get(0)).unwrap_or_else(|_| key.to_string());
     fields.insert("label".into(), json!(label));
     let ftype: String = conn.query_row("SELECT field_type FROM columns WHERE id = ?1 AND overlay = ''", rusqlite::params![column_id], |r| r.get(0)).unwrap_or_else(|_| "scalar".into());
@@ -2651,7 +2653,7 @@ pub fn add_column_option(sync_root: &Path, conn: &mut Connection, column_id: &st
     if name.is_empty() {
         return Err("option name is required".into());
     }
-    let Some((table_id, key, _label, _ftype, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, _ftype, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
@@ -2667,7 +2669,7 @@ pub fn add_column_option(sync_root: &Path, conn: &mut Connection, column_id: &st
     }
     let color = color.unwrap_or_else(|| option_color_for(name));
     options.push(json!({"name": name, "color": color}));
-    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options, sort_order)?;
     Ok(json!({"options": options}))
 }
 
@@ -2677,7 +2679,7 @@ pub fn rename_column_option(sync_root: &Path, conn: &mut Connection, column_id: 
     if to.is_empty() {
         return Err("option name is required".into());
     }
-    let Some((table_id, key, _label, ftype, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, ftype, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
@@ -2690,7 +2692,7 @@ pub fn rename_column_option(sync_root: &Path, conn: &mut Connection, column_id: 
         return Err(format!("option '{to}' already exists"));
     }
     options[idx]["name"] = json!(to);
-    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options, sort_order)?;
     // Cascade to every row that has the old option.
     let mut affected = 0usize;
     for rid in table_row_ids(conn, &table_id) {
@@ -2715,7 +2717,7 @@ pub fn rename_column_option(sync_root: &Path, conn: &mut Connection, column_id: 
 
 /// Delete an option from the column's list and from every row that uses it.
 pub fn delete_column_option(sync_root: &Path, conn: &mut Connection, column_id: &str, name: &str) -> Result<Value, String> {
-    let Some((table_id, key, _label, ftype, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, ftype, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
@@ -2726,7 +2728,7 @@ pub fn delete_column_option(sync_root: &Path, conn: &mut Connection, column_id: 
     if options.len() == before {
         return Err(format!("option '{name}' not found"));
     }
-    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options, sort_order)?;
     let mut affected = 0usize;
     for rid in table_row_ids(conn, &table_id) {
         if ftype == "set" || ftype == "edge_ref" || ftype == "ordered_list" {
@@ -2749,7 +2751,7 @@ pub fn set_column_option_color(sync_root: &Path, conn: &mut Connection, column_i
     if !OPTION_COLORS.contains(&color) {
         return Err(format!("invalid color '{color}' (expected one of {})", OPTION_COLORS.join("|")));
     }
-    let Some((table_id, key, _label, _ftype, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, _ftype, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
@@ -2759,14 +2761,14 @@ pub fn set_column_option_color(sync_root: &Path, conn: &mut Connection, column_i
         return Err(format!("option '{name}' not found"));
     };
     options[idx]["color"] = json!(color);
-    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options, sort_order)?;
     Ok(json!({"options": options}))
 }
 
 /// Reorder the option list to the given name order (unknown names ignored,
 /// options not listed keep their relative order after the listed ones).
 pub fn reorder_column_options(sync_root: &Path, conn: &mut Connection, column_id: &str, names: &[String]) -> Result<Value, String> {
-    let Some((table_id, key, _label, _ftype, old_config)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, _ftype, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
@@ -2788,6 +2790,56 @@ pub fn reorder_column_options(sync_root: &Path, conn: &mut Connection, column_id
             out.push(o.clone());
         }
     }
-    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &out)?;
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &out, sort_order)?;
     Ok(json!({"options": out}))
+}
+
+/// Reorder a table's columns: given column ids come first in that order
+/// (unknown ids ignored, duplicates dropped); unlisted columns keep their
+/// relative order after them. Writes `sort_order` on every column op.
+pub fn reorder_columns(sync_root: &Path, conn: &mut Connection, table_id: &str, ids: &[String]) -> Result<Value, String> {
+    if !table_exists_id(conn, table_id) {
+        return Err(format!("table {table_id} not found"));
+    }
+    ensure_table_unlocked(conn, table_id)?;
+    let current: Vec<(String, String, String, String, Option<String>, Option<i64>)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json, sort_order FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .map_err(|e| e.to_string())?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    let mut ordered: Vec<(String, String, String, String, Option<String>, Option<i64>)> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
+    for id in ids {
+        if used.contains(id) { continue; }
+        if let Some(c) = current.iter().find(|c| &c.0 == id) {
+            ordered.push(c.clone());
+            used.push(id.clone());
+        }
+    }
+    for c in &current {
+        if !used.contains(&c.0) { ordered.push(c.clone()); }
+    }
+    let mut ops: Vec<Value> = Vec::new();
+    for (i, (cid, key, label, ftype, cfg, old_so)) in ordered.iter().enumerate() {
+        if *old_so == Some(i as i64) { continue; }
+        let mut fields = serde_json::Map::new();
+        fields.insert("table_id".into(), json!(table_id));
+        fields.insert("key".into(), json!(key));
+        fields.insert("label".into(), json!(label));
+        fields.insert("field_type".into(), json!(ftype));
+        if let Some(c) = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) {
+            fields.insert("config".into(), c);
+        }
+        fields.insert("sort_order".into(), json!(i));
+        ops.push(local_op_node(sync_root, cid, "column", "upsert", Value::Object(fields)));
+    }
+    if !ops.is_empty() {
+        write_and_ingest(sync_root, conn, ops)?;
+    }
+    let order: Vec<String> = ordered.iter().map(|c| c.0.clone()).collect();
+    Ok(json!({"ids": order}))
 }

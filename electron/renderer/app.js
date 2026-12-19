@@ -13,7 +13,7 @@ import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks 
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -2556,7 +2556,20 @@ function renderEditableTable(tableId, data) {
   const defs = data.column_defs || [];
   const columns = (data.columns || []).filter((c) => c !== "id");
   const rows = data.rows || [];
-  const table = el("table", { "data-table-id": tableId });
+  const table = el("table", { class: "db-grid", "data-table-id": tableId });
+  // Column widths: <colgroup> with the saved `config.width` (fixed layout so
+  // resizing feels stable); columns without a width share the remaining space.
+  const colgroup = el("colgroup", {});
+  colgroup.append(el("col", { class: "col-open-col" }));
+  for (const c of columns) {
+    const def = columnDefByLabel(defs, c);
+    const w = columnWidth(def);
+    const col = el("col", { "data-key": c });
+    if (w != null) col.style.width = `${w}px`;
+    colgroup.append(col);
+  }
+  colgroup.append(el("col", { class: "col-actions-col" }));
+  table.append(colgroup);
   const headRow = el("tr", {});
   // View-level sort (client-side): click a header to toggle asc → desc → off
   // (off = the custom row order stored in the core).
@@ -2570,7 +2583,9 @@ function renderEditableTable(tableId, data) {
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const sorted = sortSpec && sortSpec.key === c ? sortSpec.dir : null;
-    const th = el("th", { class: `th-sortable${sorted ? " sorted" : ""}`, title: sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"}` : "Column options" });
+    const th = el("th", { class: `th-sortable${sorted ? " sorted" : ""}`, title: sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"}` : "Column options", "data-col-key": c, "data-col-id": def ? def.id : "" });
+    const w = columnWidth(def);
+    if (w != null) th.style.width = `${w}px`;
     if (def) {
       const pt = propTypeForColumn(def);
       const tdef = PROPERTY_TYPES.find((t) => t.id === pt);
@@ -2579,17 +2594,23 @@ function renderEditableTable(tableId, data) {
     th.append(el("span", { class: "th-label" }, c));
     if (sorted) th.append(el("span", { class: `th-sort-arrow${sorted === "desc" ? " desc" : ""}`, "aria-hidden": "true" }, "↑"));
     if (def && !ro) {
-      // Clicking the header opens the column (property) menu (Notion-style);
-      // sort lives in its Sort ▸ submenu.
+      // Header: click opens the column menu; drag reorders columns; drag the
+      // right-edge handle resizes the column.
       th.classList.add("th-clickable");
-      th.addEventListener("click", (e) => {
-        if (e.target.closest?.(".th-menu-btn")) return;
-        openColumnMenu(th, def, tableId, c);
+      th.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest?.(".th-menu-btn, .th-resize")) return;
+        startColumnDrag(e, th, def, tableId, c);
       });
       th.append(el("button", { class: "th-menu-btn", title: "Column options", onmousedown: (e) => {
         e.preventDefault(); e.stopPropagation();
         openColumnMenu(th, def, tableId, c);
       } }, "⋯"));
+      th.append(el("span", {
+        class: "th-resize", title: "Drag to resize · double-click to reset",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); startColumnResize(e, th, def, tableId, c); },
+        ondblclick: async (e) => { e.preventDefault(); e.stopPropagation(); await resetColumnWidth(def, tableId); },
+      }));
     }
     headRow.append(th);
   }
@@ -10800,6 +10821,116 @@ function openFuzzyFinder(opts = {}) {
   }
   render();
 })();
+
+/** Persist a column width (`config.width`) or clear it (null → default). */
+async function setColumnWidth(def, tableId, width) {
+  const cfg = { ...(def.config || {}) };
+  if (width == null) delete cfg.width; else cfg.width = width;
+  const res = await dbRequest("update_column", { columnId: def.id, config: cfg });
+  if (res) await reloadTable(tableId);
+}
+async function resetColumnWidth(def, tableId) {
+  if (def.config && def.config.width != null) await setColumnWidth(def, tableId, null);
+}
+
+/** Drag the right edge of a column header to resize the column (live preview
+ *  on the <col>; persisted on release). */
+function startColumnResize(e, th, def, tableId, colLabel) {
+  const col = document.querySelector(`.db-table-editor table.db-grid col[data-key="${CSS.escape(colLabel)}"]`);
+  const startX = e.clientX;
+  const startW = Math.round(th.getBoundingClientRect().width);
+  let width = startW;
+  let moved = false;
+  const onMove = (ev) => {
+    const dx = ev.clientX - startX;
+    if (!moved && Math.abs(dx) < 2) return;
+    moved = true;
+    const w = clampColumnWidth(startW + dx);
+    if (w == null) return;
+    width = w;
+    if (col) col.style.width = `${w}px`;
+    th.style.width = `${w}px`;
+  };
+  const onUp = async () => {
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    document.body.classList.remove("resizing-column");
+    if (!moved || width === startW) return;
+    await setColumnWidth(def, tableId, width);
+  };
+  document.body.classList.add("resizing-column");
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+}
+
+/**
+ * Drag a column header to reorder columns (`reorder_columns`); a click without
+ * dragging opens the column menu. A vertical drop line shows the target slot.
+ */
+function startColumnDrag(e, th, def, tableId, colLabel) {
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let dragging = false;
+  let dropIndex = null;
+  let indicator = null;
+  const headers = () => [...document.querySelectorAll(`.db-table-editor table[data-table-id="${CSS.escape(tableId)}"] thead th[data-col-id]`)].filter((h) => h.dataset.colId);
+  const cleanup = () => {
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    indicator?.remove();
+    indicator = null;
+    document.querySelectorAll("th.col-dragging").forEach((h) => h.classList.remove("col-dragging"));
+    document.body.classList.remove("dragging-column");
+  };
+  const onMove = (ev) => {
+    if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+    if (!dragging) {
+      dragging = true;
+      closePropPopover();
+      document.querySelectorAll(".column-menu").forEach((n) => n.remove());
+      document.body.classList.add("dragging-column");
+      th.classList.add("col-dragging");
+    }
+    ev.preventDefault();
+    // Slot = number of columns whose horizontal midpoint is left of the pointer.
+    const list = headers();
+    let slot = 0;
+    for (const h of list) {
+      const r = h.getBoundingClientRect();
+      if (ev.clientX >= r.left + r.width / 2) slot++;
+    }
+    const cur = list.indexOf(th);
+    dropIndex = cur >= 0 && slot > cur ? slot - 1 : slot;
+    if (!indicator) { indicator = el("div", { class: "col-reorder-line" }); document.body.append(indicator); }
+    const first = list[0]?.getBoundingClientRect();
+    const last = list[list.length - 1]?.getBoundingClientRect();
+    if (!first || !last) return;
+    const x = slot <= 0 ? first.left : (slot >= list.length ? last.right : list[slot].getBoundingClientRect().left);
+    const top = Math.min(...list.map((h) => h.getBoundingClientRect().top));
+    const bottom = Math.max(...list.map((h) => h.getBoundingClientRect().bottom));
+    indicator.style.left = `${Math.round(x - 1)}px`;
+    indicator.style.top = `${Math.round(top)}px`;
+    indicator.style.height = `${Math.round(bottom - top)}px`;
+    indicator.style.display = "block";
+  };
+  const onUp = async () => {
+    cleanup();
+    if (!dragging) { openColumnMenu(th, def, tableId, colLabel); return; }
+    const index = dropIndex;
+    dropIndex = null;
+    if (index == null) return;
+    const list = headers();
+    const cur = list.indexOf(th);
+    if (cur < 0) return;
+    const ids = list.map((h) => h.dataset.colId);
+    ids.splice(cur, 1);
+    ids.splice(Math.max(0, Math.min(ids.length, index)), 0, th.dataset.colId);
+    const res = await dbRequest("reorder_columns", { tableId, ids });
+    if (res) await reloadTable(tableId);
+  };
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+}
 
 /**
  * Drag the row handle to reorder rows (custom row order, `move_row`); a click

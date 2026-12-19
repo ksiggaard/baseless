@@ -1242,3 +1242,17 @@ th.th-sortable.sorted { color: var(--text); }
 /* Persistent checkboxes for selected rows (outside the hover group). */
 .db-row-sel-checks { position: fixed; inset: 0; z-index: 44; pointer-events: none; }
 .db-row-sel-check { position: fixed; pointer-events: auto; z-index: 44; }
+
+/* Database table: resizable columns (colgroup + fixed layout) and drag reorder. */
+table.db-grid { table-layout: fixed; }
+table.db-grid col.col-open-col { width: 30px; }
+table.db-grid col.col-actions-col { width: 30px; }
+table.db-grid td, table.db-grid th { overflow: hidden; text-overflow: ellipsis; }
+table.db-grid td.cell-edit { overflow: hidden; }
+table.db-grid .cell-input, table.db-grid .prop-input { max-width: 100%; box-sizing: border-box; }
+th .th-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 3; }
+th .th-resize:hover { background: rgba(111,140,255,0.55); }
+body.resizing-column, body.resizing-column * { cursor: col-resize !important; user-select: none !important; }
+th.col-dragging { opacity: .5; }
+body.dragging-column, body.dragging-column * { cursor: grabbing !important; user-select: none !important; }
+.col-reorder-line { position: fixed; z-index: 96; width: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; box-shadow: 0 0 8px rgba(111,140,255,0.7); }

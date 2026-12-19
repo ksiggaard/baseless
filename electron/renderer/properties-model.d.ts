@@ -25,3 +25,7 @@ export declare function optionColorMap(options: any): Record<string, string | nu
 export declare function optionNames(options: any): string[];
 export declare function unlistedOptionValues(rows: any[], label: string, options: any): string[];
 export declare function columnIcon(def: any): string;
+export declare const COLUMN_WIDTH_MIN: number;
+export declare const COLUMN_WIDTH_MAX: number;
+export declare function clampColumnWidth(w: unknown): number | null;
+export declare function columnWidth(def: any): number | null;

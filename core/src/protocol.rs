@@ -201,6 +201,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let names: Vec<String> = names.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
             crate::create::reorder_column_options(sync_root, conn, column_id, &names)
         }
+        "reorder_columns" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_columns requires args.tableId")?;
+            let ids = args.get("ids").and_then(|v| v.as_array()).ok_or("reorder_columns requires args.ids")?;
+            let ids: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+            crate::create::reorder_columns(sync_root, conn, table_id, &ids)
+        }
         "duplicate_column" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("duplicate_column requires args.columnId")?;
             crate::create::duplicate_column(sync_root, conn, column_id)
@@ -431,7 +437,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
 /// Column definitions of a table for editing UI (id/key/label/type/config).
 fn table_column_defs(conn: &Connection, table_id: &str) -> Result<Value, String> {
     let mut stmt = conn
-        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json, sort_order FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
         .map_err(|e| e.to_string())?;
     let defs: Vec<Value> = stmt
         .query_map(rusqlite::params![table_id], |r| {
@@ -443,6 +449,7 @@ fn table_column_defs(conn: &Connection, table_id: &str) -> Result<Value, String>
             Ok(json!({
                 "id": id, "key": key, "label": label, "field_type": ftype,
                 "config": cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()),
+                "sort_order": r.get::<_, Option<i64>>(5)?,
             }))
         })
         .map_err(|e| e.to_string())?
@@ -546,7 +553,7 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
     // Columns available: from the columns table for a table source.
     let mut col_defs: Vec<(String, String)> = Vec::new();
     let mut stmt = conn
-        .prepare("SELECT id, key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .prepare("SELECT id, key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
         .map_err(|e| e.to_string())?;
     let ids: Vec<String> = stmt
         .query_map(rusqlite::params![table_id], |r| r.get(0))

@@ -203,3 +203,15 @@ test("columnIcon uses config.icon when set, else the type's default icon", () =>
   assert.equal(entries[0]?.icon, "paid", "row page honours the column icon");
   assert.equal(entries[1]?.icon, "segment");
 });
+
+import { clampColumnWidth, columnWidth, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX } from "../electron/renderer/properties-model.js";
+test("column width helpers clamp and read config.width", () => {
+  assert.equal(clampColumnWidth(220), 220);
+  assert.equal(clampColumnWidth(10), COLUMN_WIDTH_MIN);
+  assert.equal(clampColumnWidth(99999), COLUMN_WIDTH_MAX);
+  assert.equal(clampColumnWidth("abc"), null);
+  assert.equal(clampColumnWidth(120.6), 121);
+  assert.equal(columnWidth({ config: { width: 300 } }), 300);
+  assert.equal(columnWidth({ config: {} }), null);
+  assert.equal(columnWidth(null), null);
+});
