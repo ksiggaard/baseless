@@ -1276,3 +1276,23 @@ table.db-grid td.cell-ov-resize .cell-input { text-overflow: clip; }
 .cell-pills { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; max-width: 100%; vertical-align: middle; }
 td.cell-ov-wrap .cell-pills { flex-wrap: wrap; }
 .cell-pills .prop-pill, .cell-pills .chip { margin: 0; }
+
+/* Database table: Notion-like flat look — no boxed frame, content-width
+   columns, hairline row separators. */
+.db-table-editor .tablewrap { border: 0; border-radius: 0; overflow-x: auto; overflow-y: visible; }
+table.db-grid { border-collapse: collapse; }
+table.db-grid thead th { background: transparent; color: var(--muted); font-weight: 500; font-size: 12.5px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+table.db-grid thead th:hover { background: rgba(255,255,255,0.03); }
+table.db-grid thead th.th-sortable.sorted { color: var(--text); }
+table.db-grid tbody td { padding: 6px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.db-grid tbody tr:last-child td { border-bottom: 1px solid var(--line); }
+table.db-grid tbody tr:hover { background: rgba(255,255,255,0.025); }
+table.db-grid td.col-open { padding: 0 0 0 4px !important; width: 28px; }
+table.db-grid th.col-open { width: 28px; padding: 0 !important; }
+table.db-grid col.col-open-col { width: 28px; }
+table.db-grid col.col-actions-col { width: 34px; }
+.row-open-btn { color: var(--muted); font-size: 16px; width: 24px; height: 24px; }
+.db-table-editor thead th.th-actions { border-bottom: 1px solid var(--line); }
+.db-table-footer { margin-top: 4px; }
+.db-table-footer .add-row-btn { border: 0; background: transparent; color: var(--muted); padding: 8px 12px; font-size: 13.5px; }
+.db-table-footer .add-row-btn:hover { color: var(--text); background: rgba(255,255,255,0.03); border-color: transparent; border-radius: 0; }

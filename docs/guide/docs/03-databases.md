@@ -96,9 +96,14 @@ there or in the row page popover also stores it on the column. Commands:
   **Ellipsis** (default — single line, clipped with …), **Wrap** (text wraps
   within the column width; the row grows taller; Shift+Enter adds a line) or
   **Resize to fit** (the column widens to fit its widest cell). Stored as
-  `config.overflow` (`ellipsis` | `wrap` | `resize`). Columns have minimum widths
-  (default 180px, the title column 280px, or the saved width), so a wide
-  table scrolls horizontally inside its frame instead of squashing columns.
+  `config.overflow` (`ellipsis` | `wrap` | `resize`). A database table does
+  not stretch to fill the view: columns without a saved width are sized to
+  their content, the table takes the sum of its column widths (empty space is
+  left to the right), and a table wider than the content area scrolls
+  horizontally. The table is flat — no outer frame or header block, hairline
+  row separators, a page icon per row to open its page, `+ New page` to add a
+  row, and `+` at the end of the header to add a column; clicking a header
+  opens the column menu.
 - **Add / delete / reorder / select rows** via the hover controls at the left
   edge of a row (like block controls on pages): **+** inserts a new row below
   (Ctrl/Cmd+click: above; placed with `move_row`); the **⋮⋮ handle** opens the
