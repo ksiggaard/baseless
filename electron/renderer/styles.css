@@ -1312,3 +1312,10 @@ table.db-grid td.cell-actions { padding: 0 !important; width: 34px; }
 /* Multi-select cell: pills act as the popover trigger (no "+" button). */
 .cell-pills-btn { cursor: pointer; border-radius: 4px; padding: 2px 2px; margin: -2px -2px; min-height: 24px; }
 .cell-pills-btn:hover { background: rgba(255,255,255,0.05); }
+
+/* Title column: shows the row page's icon next to the title. */
+table.db-grid .cell-title-inner { display: flex; align-items: center; gap: 6px; min-width: 0; }
+table.db-grid .cell-title-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--muted); }
+table.db-grid .cell-title-icon .cell-page-icon { font-size: 16px; width: 16px; height: 16px; }
+table.db-grid .cell-title-icon .cell-page-icon.el-icon-img { object-fit: cover; border-radius: 3px; }
+table.db-grid .cell-title-inner .cell-input { flex: 1; min-width: 0; }

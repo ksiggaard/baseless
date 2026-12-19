@@ -2358,6 +2358,11 @@ function renderEditableCell(row, def, tableId) {
     if (ptype === "checkbox") return cell({}, val === true ? "✓" : "—");
     if (val == null || val === "") return cell({ class: "empty" }, "—");
     if (Array.isArray(val)) return cell({}, el("div", { class: "cell-pills" }, ...val.map((x) => el("span", { class: "chip" }, String(x)))));
+    if (isTitle) {
+      const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
+        || defaultTypeIcon("page", "cell-page-icon");
+      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), typeof val === "object" ? JSON.stringify(val) : String(val)));
+    }
     return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
 
@@ -2503,6 +2508,13 @@ function renderEditableCell(row, def, tableId) {
     const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: newVal });
     if (res) await reloadTable(tableId);
   });
+  if (isTitle) {
+    // The title column shows the row page's icon (emoji/material/image, or the
+    // default page glyph) next to the editable title.
+    const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
+      || defaultTypeIcon("page", "cell-page-icon");
+    return cell({ class: "cell-edit cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), input));
+  }
   return cell({ class: "cell-edit" }, input);
 }
 
@@ -2754,7 +2766,8 @@ function fitResizeColumns(tableId) {
       const td = tr.cells[idx];
       if (!td) continue;
       const inp = td.querySelector(".cell-input");
-      const w = inp ? inp.scrollWidth + 26 : td.scrollWidth + 10;
+      const ico = td.querySelector(".cell-title-icon") ? 40 : 0;
+      const w = inp ? inp.scrollWidth + 26 + ico : td.scrollWidth + 10 + ico;
       if (w > need) need = w;
     }
     const w = clampColumnWidth(need);

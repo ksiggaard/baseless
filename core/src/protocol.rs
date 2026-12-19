@@ -581,6 +581,16 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             // ADR-0010: every row references a page (row field `page`, hidden from columns).
             if let Some(pid) = crate::create::row_page_id(conn, &row_id) {
                 obj.insert("page".into(), json!(pid));
+                // The row page's icon (frontmatter, via the doc_ref index) so
+                // the table can show it next to the title.
+                let props: Option<String> = conn
+                    .query_row("SELECT properties_json FROM doc_ref WHERE id = ?1 AND active = 1", rusqlite::params![pid], |r| r.get(0))
+                    .ok()
+                    .flatten();
+                let pv: Value = props.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
+                obj.insert("page_icon".into(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert("page_icon_image".into(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert("page_icon_color".into(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
             } else {
                 obj.insert("page".into(), Value::Null);
             }
@@ -671,6 +681,9 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 if !explicit_select {
                     o.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
                     o.insert("page".into(), row.get("page").cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon".into(), row.get("page_icon").cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon_image".into(), row.get("page_icon_image").cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon_color".into(), row.get("page_icon_color").cloned().unwrap_or(Value::Null));
                 }
                 for (i, key) in select.iter().enumerate() {
                     o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));
