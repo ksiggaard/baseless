@@ -70,7 +70,25 @@ with a new one.
 
 Report the commands and their results; "should pass" is not evidence.
 
-## 6. Repo conventions
+## 6. Keep the bundled guide current (mandatory)
+
+`docs/guide/` is a real read-only workspace bundled with the app and copied to
+`<userData>/guide` on version change (`workspace.json.version` mirrors
+`package.json`). It is the in-app documentation ("Documentation" in the
+workspace menu).
+
+- Any change to protocol commands, file formats (`log/`, `docs/*.md`,
+  `workspace.json`, `.baseless/`), locking/read-only rules, or user-visible
+  features must update the matching page(s) in `docs/guide/docs/` in the same
+  change. New protocol commands must be added to `07-commands.md`.
+- `core/tests/guide_docs.rs` guards drift: it loads the guide through the core
+  (must ingest with zero quarantine/conflicts, read-only) and asserts the guide
+  text mentions every command the protocol dispatcher accepts.
+- Bump `docs/guide/workspace.json` `version` (and `package.json` `version`)
+  when shipping a changed guide so installed copies refresh.
+- See ADR-0009.
+
+## 7. Repo conventions
 
 - **Core** (`core/`): Rust, `rusqlite` (bundled), `yaml-rust2`. Modules:
   `reducer` (in-memory reference), `db` (SQLite materializer + schema),
@@ -92,8 +110,15 @@ Report the commands and their results; "should pass" is not evidence.
   values into segments.
 - **Frontmatter**: parse with `frontmatter::parse`, emit with
   `frontmatter::emit` (deterministic key order). Don't hand-quote YAML.
+- **Workspace meta**: `workspace.json` (`name`, `readonly`, `version`) is read
+  by `core/src/workspace.rs`; `readonly: true` blocks every mutating command
+  in `protocol.rs::dispatch`. Locks: page frontmatter `locked: true`,
+  database `tables.locked`; `set_locked` toggles them; checks live in
+  `create.rs`. See ADR-0009.
+- **Bundled guide**: `docs/guide/` (read-only workspace) is copied to
+  `<userData>/guide` by `electron/guide-sync.js`; update it with code changes.
 
-## 7. Commit checklist
+## 8. Commit checklist
 
 - [ ] Failing test existed and was seen failing before the fix/feature.
 - [ ] Full Rust + TS suites green; typecheck clean.

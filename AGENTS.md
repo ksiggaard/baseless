@@ -16,6 +16,11 @@ Non-negotiables:
 - **Verify before claiming done**: `cargo test --manifest-path core/Cargo.toml`,
   `npm run test:ts`, `npm run typecheck`, and run the app when touching
   protocol/UI (`BASELESS_ROOT=$(pwd)/samples/acme npm start -- --prod`).
+- **Bundled guide**: `docs/guide/` is the in-app read-only documentation
+  workspace. Any change to protocol commands, file formats, locking/read-only
+  rules or user-facing features must update it in the same change
+  (`core/tests/guide_docs.rs` checks the command reference covers every
+  protocol command). See `docs/how-we-work.md` §6 and ADR-0009.
 - **Do not commit**: `core/target/`, `node_modules/`, `*.sqlite*`,
   `.baseless/`, `dist/`.
 

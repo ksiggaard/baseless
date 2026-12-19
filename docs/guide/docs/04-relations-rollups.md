@@ -1,0 +1,43 @@
+---
+id: DOC-GUIDE-RELATIONS
+title: Relations & rollups
+parent: DOC-GUIDE-WELCOME
+order: 4
+icon: "material:hub"
+---
+# Relations & rollups
+
+## Refs and edges
+
+Every page and row is registered in the `refs` table
+(`entity_id, overlay, kind, table_id, title, active, deleted`). A relation
+(`edge_ref`) column stores its member ids as a set of elements **and**
+mirrors them into the `edges` table with a deterministic id
+`EDGE-{row_id}-{field_key}-{target}`. Removals tombstone both the set member
+and the edge; later re-adds win.
+
+## Rollups
+
+A rollup is a **computed column** whose definition lives in
+`columns.config_json`:
+
+```json
+{ "rollup": { "relation": "project", "aggregate": "sum", "target_field": "points" } }
+```
+
+- `relation` is the key of the relation column (on the pointing table) that
+  points **at** the rolled-up row;
+- `aggregate` is `count`, `sum`, `min`, `max`, `avg` or `list`;
+- `target_field` is the column on the pointing rows to aggregate
+  (`count` ignores it).
+
+The computed value is stored only in the read-model table
+`row_field_rollup` and is never written to the operation log. Values are
+recomputed on `ingest` whenever a row or column operation is applied; a
+fresh replay therefore produces the same rollups.
+
+## Reading rollups
+
+`table`/`view` results include rollup columns with their computed value.
+Deleted or dangling relation targets are ignored by the aggregate. `list`
+results are sorted numerically for deterministic output.

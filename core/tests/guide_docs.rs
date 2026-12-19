@@ -1,0 +1,138 @@
+//! The bundled guide workspace (`docs/guide`) must load cleanly through the
+//! core and its command reference must cover every protocol command. This is
+//! the drift guard for "docs always up to date with the code".
+use baseless_core::db;
+use baseless_core::protocol::handle_request;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+
+fn guide_src() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/guide")
+}
+
+fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
+    fs::create_dir_all(dst).unwrap();
+    for e in fs::read_dir(src).unwrap() {
+        let e = e.unwrap();
+        let p = e.path();
+        if p.is_dir() {
+            copy_dir(&p, &dst.join(e.file_name()));
+        } else {
+            fs::copy(&p, dst.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+fn call(conn: &mut rusqlite::Connection, root: &std::path::Path, req: Value) -> Value {
+    handle_request(conn, root, &req)
+}
+
+/// All guide markdown text concatenated.
+fn guide_text() -> String {
+    let mut out = String::new();
+    let docs = guide_src().join("docs");
+    let mut stack = vec![docs];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                out.push_str(&fs::read_to_string(&p).unwrap_or_default());
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// Command names from the top-level `dispatch` match arms in protocol.rs.
+fn protocol_commands() -> Vec<String> {
+    let src = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/protocol.rs")).unwrap();
+    // Only the top-level `dispatch` function: from `fn dispatch(` to the next
+    // top-level `fn `.
+    let start = src.find("fn dispatch(").expect("dispatch fn");
+    let rest = &src[start..];
+    let end = rest[1..].find("\nfn ").map(|i| i + 1).unwrap_or(rest.len());
+    let dispatch = &rest[..end];
+    let mut out = Vec::new();
+    // Arms are indented 8 spaces exactly at the dispatch level.
+    for line in dispatch.lines() {
+        let trimmed = line.trim_start_matches(' ');
+        if line.len() - trimmed.len() == 8 {
+            if let Some(rest) = trimmed.strip_prefix('"') {
+                if let Some(name) = rest.split('"').next() {
+                    if !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                        out.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[test]
+fn guide_loads_cleanly_as_a_readonly_workspace() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("guide");
+    copy_dir(&guide_src(), &root);
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let r = call(&mut conn, &root, json!({"id":1,"cmd":"ingest"}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["quarantined"], 0, "{r}");
+    assert_eq!(r["result"]["doc_conflicts"], 0, "{r}");
+    assert!(r["result"]["docs_indexed"].as_u64().unwrap() >= 8, "{r}");
+
+    // Workspace meta: readonly + name + version.
+    let meta = baseless_core::workspace::meta(&root);
+    assert!(meta.readonly, "guide workspace must be read-only");
+    assert_eq!(meta.name, "Baseless Guide");
+    assert!(meta.version.is_some());
+
+    // All pages present with unique ids and a connected parent chain.
+    let q = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1 ORDER BY id"}}));
+    let rows = q["result"]["rows"].as_array().unwrap();
+    let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(rows.len(), 9, "guide pages indexed: {ids:?}");
+    assert!(ids.contains(&"DOC-GUIDE-WELCOME"), "{ids:?}");
+    for id in &ids {
+        let p = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id": id}}));
+        assert_eq!(p["ok"], true, "{p}");
+        let res = &p["result"];
+        assert!(!res["body"].as_str().unwrap_or("").trim().is_empty(), "page {id} has content");
+        assert!(!res["locked"].as_bool().unwrap_or(true), "page {id} is not individually locked");
+    }
+    // Root page lists the child pages via id references.
+    let welcome = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id":"DOC-GUIDE-WELCOME"}}));
+    assert!(welcome["result"]["body"].as_str().unwrap().contains("DOC-GUIDE-GETTING-STARTED"));
+
+    // Mutations are rejected in the read-only guide workspace.
+    let w = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"page","title":"X"}}));
+    assert_eq!(w["ok"], false, "{w}");
+    assert!(w["error"].as_str().unwrap().contains("read-only"), "{w}");
+}
+
+#[test]
+fn guide_command_reference_covers_every_protocol_command() {
+    let text = guide_text();
+    let cmds = protocol_commands();
+    assert!(cmds.len() >= 30, "parser found too few commands: {cmds:?}");
+    for cmd in &cmds {
+        // The command reference page lists commands as `cmd` in table rows /
+        // inline code; require a word-boundary mention.
+        let needle = format!("`{cmd}`");
+        assert!(
+            text.contains(&needle) || text.contains(&format!("{cmd} ")) || text.contains(&format!("{cmd}\n")),
+            "docs/guide is missing protocol command `{cmd}` — update docs/guide/docs/07-commands.md"
+        );
+    }
+    // Mention locking + read-only rules somewhere in the guide.
+    assert!(text.contains("readonly"), "guide mentions workspace readonly");
+    assert!(text.contains("set_locked"), "guide mentions locking");
+    assert!(text.contains("locked"), "guide mentions locked pages/databases");
+}
