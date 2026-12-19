@@ -34,7 +34,15 @@ row page property panel both render by it: checkbox toggles, select/status
 are coloured pills with an option popover (options come from the other rows'
 values; type to create a new one), dates use a date input, numbers validate,
 URL/email validate, multi-select/person/files are tag sets. **Change type…**
-in the column `⋯` menu switches an existing column's property type.
+in the column `⋯` menu switches an existing column's property type, and the
+same menu has **Duplicate column**.
+
+On a row page the property list is the database's columns; clicking a
+property's **name** (or its icon) opens the property context menu — Rename,
+Edit property ▸ (change type), Property visibility ▸ (Always show / Hide when
+empty / Always hide — stored as `config.show` on the column), Duplicate
+property (copies the column and the row's current value), Delete property
+(removes the column) and Customize layout (opens the page's Layout submenu).
 
 Storage-level `field_type`:
 

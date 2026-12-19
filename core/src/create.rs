@@ -1914,22 +1914,29 @@ pub fn page_row_link(conn: &Connection, fm: &serde_json::Map<String, Value>) -> 
 /// set/edge_ref/ordered_list → multi_select, rollup → inferred from value.
 pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result<Vec<Value>, String> {
     let mut stmt = conn
-        .prepare("SELECT key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
         .map_err(|e| e.to_string())?;
-    let cols: Vec<(String, String, String, Option<String>)> = stmt
-        .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+    let cols: Vec<(String, String, String, String, Option<String>)> = stmt
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
         .map_err(|e| e.to_string())?
         .filter_map(|r| r.ok())
         .collect();
     let mut out: Vec<Value> = Vec::new();
-    for (key, label, ftype, cfg_json) in cols {
+    for (col_id, key, label, ftype, cfg_json) in cols {
+        let cfg_val: Option<Value> = cfg_json.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok());
         // A column's Notion-style property type comes from `config.prop_type`
         // when present (set by "Add column"); otherwise it is inferred.
-        let cfg_ptype: Option<String> = cfg_json
-            .as_deref()
-            .and_then(|c| serde_json::from_str::<Value>(c).ok())
+        let cfg_ptype: Option<String> = cfg_val
+            .as_ref()
             .and_then(|v| v.get("prop_type").and_then(|x| x.as_str()).map(|s| s.to_string()))
             .filter(|s| COLUMN_PROPERTY_TYPES.contains(&s.as_str()));
+        // Column visibility (`config.show`): always | empty | hidden.
+        let show: String = cfg_val
+            .as_ref()
+            .and_then(|v| v.get("show").and_then(|x| x.as_str()))
+            .filter(|s| ["always", "empty", "hidden"].contains(s))
+            .unwrap_or("always")
+            .to_string();
         // Scalar value?
         let scalar: Option<(Option<String>, i64)> = conn
             .query_row(
@@ -1991,7 +1998,10 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
         } else {
             value
         };
-        out.push(json!({"name": key, "label": label, "type": ptype, "value": v, "field_type": ftype}));
+        out.push(json!({
+            "id": col_id, "name": key, "label": label, "type": ptype, "value": v,
+            "field_type": ftype, "config": cfg_val.unwrap_or(Value::Null), "show": show,
+        }));
     }
     Ok(out)
 }
@@ -2387,4 +2397,73 @@ pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
         )
         .ok()
     })
+}
+
+/// Duplicate a column: new key `<key>_copy` (uniquified), label `<label> copy`,
+/// same field_type/config (minus visibility), and copy the current cells' values.
+pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
+    let Some((table_id, key, old_label, field_type, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let existing: Vec<String> = conn
+        .prepare("SELECT key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
+    let mut new_key = format!("{key}_copy");
+    let mut i = 2;
+    while existing.iter().any(|k| k == &new_key) {
+        new_key = format!("{key}_copy_{i}");
+        i += 1;
+    }
+    let label = if old_label.is_empty() { format!("{key} copy") } else { format!("{old_label} copy") };
+    let cfg: Option<Value> = old_config
+        .as_deref()
+        .and_then(|c| serde_json::from_str::<Value>(c).ok())
+        .map(|mut v| {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("show");
+            }
+            v
+        });
+    let created = add_column(sync_root, conn, &table_id, &new_key, Some(&label), Some(&field_type), cfg.as_ref())?;
+    // Copy cell values (scalar + set) from the source column for every row.
+    let row_ids: Vec<String> = conn
+        .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
+    for rid in row_ids {
+        let scalar: Option<Value> = conn
+            .query_row(
+                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
+                rusqlite::params![rid, key],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        if let Some(v) = scalar {
+            if !v.is_null() {
+                let _ = set_cell(sync_root, conn, &rid, &new_key, &v);
+            }
+            continue;
+        }
+        let vals: Vec<Value> = conn
+            .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
+            .and_then(|mut st| {
+                let it = st.query_map(rusqlite::params![rid, key], |r| r.get::<_, String>(0))?;
+                Ok(it.filter_map(|r| r.ok()).map(Value::String).collect())
+            })
+            .unwrap_or_default();
+        if !vals.is_empty() {
+            let _ = set_cell(sync_root, conn, &rid, &new_key, &Value::Array(vals));
+        }
+    }
+    Ok(json!({"id": created["id"].clone(), "key": new_key, "label": label, "columnId": created["id"]}))
 }

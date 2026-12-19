@@ -16,7 +16,7 @@ export declare function propertyDraft(type: string, value: unknown): string;
 export declare function optionsFor(props: any, types: any, name: string, type?: string, includeOwn?: boolean): string[];
 export declare function statusColor(label: string): number;
 export declare function longShapeOf(meta: any, name: string): string;
-export declare function rowPropertyEntries(rowProperties: any): Array<PropertyEntry & { fieldType: string }>;
+export declare function rowPropertyEntries(rowProperties: any): Array<PropertyEntry & { fieldType: string; columnId: string | null; config: Record<string, any> | null }>;
 export declare function columnSpecFor(propType: string): { field_type: string; config?: Record<string, string> };
 export declare function propTypeForColumn(def: any): string;
 export declare function columnKeyFor(name: string, existingKeys?: string[]): string;

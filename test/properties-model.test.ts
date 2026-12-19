@@ -133,6 +133,10 @@ test("rowPropertyEntries maps database columns + cell values to property entries
     ["points", "Points", "number", TYPE_BY_ID.number?.icon],
   ]);
   assert.equal(entries[0]?.value, "Write spec");
+  const withMeta = rowPropertyEntries([{ id: "COL-1", name: "site", label: "Site", type: "url", value: "", field_type: "scalar", config: { prop_type: "url", show: "hidden" }, show: "hidden" }]);
+  assert.equal(withMeta[0]?.columnId, "COL-1");
+  assert.equal(withMeta[0]?.show, "hidden");
+  assert.equal(withMeta[0]?.config?.prop_type, "url");
   assert.deepEqual(entries[1]?.value, ["open"]);
   assert.equal((entries[1] as any)?.fieldType, "set");
   assert.deepEqual(rowPropertyEntries(null), []);
