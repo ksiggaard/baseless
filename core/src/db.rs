@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS tables (
 );
 CREATE TABLE IF NOT EXISTS columns (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', table_id TEXT NOT NULL, key TEXT NOT NULL,
-  label TEXT, field_type TEXT NOT NULL, config_json TEXT, deleted INTEGER NOT NULL DEFAULT 0,
+  label TEXT, field_type TEXT NOT NULL, config_json TEXT, sort_order INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (id, overlay)
 );
 CREATE TABLE IF NOT EXISTS rows (
@@ -205,6 +205,12 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_section {
         conn.execute_batch("ALTER TABLE tables ADD COLUMN section TEXT")?;
+    }
+    let has_col_sort: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('columns') WHERE name = 'sort_order'")?
+        .exists([])?;
+    if !has_col_sort {
+        conn.execute_batch("ALTER TABLE columns ADD COLUMN sort_order INTEGER")?;
     }
     register_functions(&conn)?;
     Ok(conn)
@@ -548,8 +554,8 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                     let is_winner = cur.map(|(h, n)| h == hlc && n == node).unwrap_or(true);
                     if is_winner {
                         conn.execute(
-                            "INSERT INTO columns (id, overlay, table_id, key, label, field_type, config_json, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,0)
-                             ON CONFLICT(id, overlay) DO UPDATE SET table_id = excluded.table_id, key = excluded.key, label = excluded.label, field_type = excluded.field_type, config_json = excluded.config_json, deleted = 0",
+                            "INSERT INTO columns (id, overlay, table_id, key, label, field_type, config_json, sort_order, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0)
+                             ON CONFLICT(id, overlay) DO UPDATE SET table_id = excluded.table_id, key = excluded.key, label = excluded.label, field_type = excluded.field_type, config_json = excluded.config_json, sort_order = excluded.sort_order, deleted = 0",
                             params![
                                 entity_id, overlay,
                                 fields.get("table_id").and_then(|v| v.as_str()).unwrap_or(""),
@@ -557,6 +563,7 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                                 fields.get("label").and_then(|v| v.as_str()),
                                 fields.get("field_type").and_then(|v| v.as_str()).unwrap_or("scalar"),
                                 fields.get("config").map(|v| v.to_string()),
+                                fields.get("sort_order").and_then(|v| v.as_i64()),
                             ],
                         )?;
                     }
@@ -827,7 +834,7 @@ fn row_ref_title(conn: &Connection, row_id: &str, overlay: &str) -> Option<Strin
         // A row without a `title`/`name` column displays its first scalar
         // string field instead (the same order the table view lists columns).
         let mut candidates: Vec<String> = vec!["title".into(), "name".into()];
-        if let Ok(mut stmt) = conn.prepare("SELECT key FROM columns WHERE table_id = ?1 AND overlay = ?2 AND deleted = 0 ORDER BY rowid") {
+        if let Ok(mut stmt) = conn.prepare("SELECT key FROM columns WHERE table_id = ?1 AND overlay = ?2 AND deleted = 0 ORDER BY (sort_order IS NULL), sort_order, rowid") {
             if let Ok(rows) = stmt.query_map(params![table_id, overlay], |r| r.get::<_, String>(0)) {
                 for k in rows.flatten() {
                     if !candidates.contains(&k) {
@@ -1029,7 +1036,7 @@ pub fn recompute_all_rollups(conn: &Connection) -> rusqlite::Result<()> {
 pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlite::Result<()> {
     // Rollup column definitions on this table.
     let cols: Vec<(String, Option<String>)> = {
-        let mut stmt = conn.prepare("SELECT key, config_json FROM columns WHERE table_id = ?1 AND overlay = '' AND deleted = 0 AND config_json IS NOT NULL ORDER BY rowid")?;
+        let mut stmt = conn.prepare("SELECT key, config_json FROM columns WHERE table_id = ?1 AND overlay = '' AND deleted = 0 AND config_json IS NOT NULL ORDER BY (sort_order IS NULL), sort_order, rowid")?;
         let rows = stmt.query_map(params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
         rows.filter_map(|r| r.ok()).collect()
     };

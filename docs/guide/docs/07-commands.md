@@ -71,6 +71,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `delete_column_option` | delete an option and remove it from every row |
 | `set_column_option_color` | set an option's background color |
 | `reorder_column_options` | reorder a column's option list (`names`) |
+| `reorder_columns` | reorder a table's columns (`tableId`, `ids`), stored as `sort_order` |
 | `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, copies values) |
 | `delete_column` | soft-delete a column |
 | `add_row` | add a row (optional initial fields) |

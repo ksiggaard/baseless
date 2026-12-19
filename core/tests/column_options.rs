@@ -177,3 +177,76 @@ fn scalar_select_options_rename_and_delete_cascade_too() {
     let v = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == r2).unwrap()["State"].clone();
     assert!(v.is_null() || v == json!(""), "cleared: {v}");
 }
+
+#[test]
+fn reorder_columns_and_column_width_persist() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Cols"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let a = ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "a", "label": "A"}))["id"].as_str().unwrap().to_string();
+    let b = ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "b", "label": "B"}))["id"].as_str().unwrap().to_string();
+    let c = ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "c", "label": "C"}))["id"].as_str().unwrap().to_string();
+    let keys = |conn: &mut rusqlite::Connection, root: &std::path::Path| -> Vec<String> {
+        let t = ok(conn, root, "table", json!({"tableId": tid}));
+        t["column_defs"].as_array().unwrap().iter().map(|d| d["key"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(keys(&mut conn, &root), vec!["title", "a", "b", "c"]);
+    // move "c" first, then the rest
+    ok(&mut conn, &root, "reorder_columns", json!({"tableId": tid, "ids": [c, a, b]}));
+    assert_eq!(keys(&mut conn, &root), vec!["c", "a", "b", "title"], "listed ids first, unlisted keep order");
+    let t_id = title_id(&mut conn, &root, &tid);
+    ok(&mut conn, &root, "reorder_columns", json!({"tableId": tid, "ids": [c, a, b, t_id]}));
+    assert_eq!(keys(&mut conn, &root), vec!["c", "a", "b", "title"]);
+    // row page properties follow the column order
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": r["page"]}));
+    let names: Vec<&str> = pg["row_properties"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["c", "a", "b", "title"], "{pg}");
+    // query/table columns follow the order too
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let cols: Vec<&str> = t["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert_eq!(cols, vec!["C", "A", "B", "Name"], "{t}");
+    // unknown ids ignored, duplicates dropped
+    ok(&mut conn, &root, "reorder_columns", json!({"tableId": tid, "ids": [b, "COL-nope", b]}));
+    assert_eq!(keys(&mut conn, &root), vec!["b", "c", "a", "title"]);
+    // order survives a fresh replay (sort_order is in the column ops)
+    let root2 = tempfile::tempdir().unwrap().keep();
+    fs::create_dir_all(root2.join("log")).unwrap();
+    fs::create_dir_all(root2.join("docs")).unwrap();
+    for e in fs::read_dir(root.join("log")).unwrap().flatten() { fs::copy(e.path(), root2.join("log").join(e.file_name())).unwrap(); }
+    let mut conn2 = db::open(&root2.join("local/index.sqlite")).unwrap();
+    ok(&mut conn2, &root2, "ingest", json!({}));
+    let t2 = ok(&mut conn2, &root2, "table", json!({"tableId": tid}));
+    let keys2: Vec<&str> = t2["column_defs"].as_array().unwrap().iter().map(|d| d["key"].as_str().unwrap()).collect();
+    assert_eq!(keys2, vec!["b", "c", "a", "title"], "order replays from the op log: {t2}");
+    // updating a column (e.g. label or width in config) keeps its position and config
+    ok(&mut conn, &root, "update_column", json!({"columnId": a, "label": "A2", "config": {"width": 220}}));
+    ok(&mut conn, &root, "update_column", json!({"columnId": b, "label": "B2"}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let defs = t["column_defs"].as_array().unwrap();
+    let ks: Vec<&str> = defs.iter().map(|d| d["key"].as_str().unwrap()).collect();
+    assert_eq!(ks, vec!["b", "c", "a", "title"], "labels updates keep positions: {t}");
+    let adef = defs.iter().find(|d| d["key"] == "a").unwrap();
+    assert_eq!(adef["config"]["width"], 220, "width stored in config: {adef}");
+    assert_eq!(adef["label"], "A2");
+    // option-list writes also keep the width/order
+    let cid = adef["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": "x", "color": "red"}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let defs = t["column_defs"].as_array().unwrap();
+    let ks: Vec<&str> = defs.iter().map(|d| d["key"].as_str().unwrap()).collect();
+    assert_eq!(ks, vec!["b", "c", "a", "title"], "option write keeps position: {t}");
+    let adef = defs.iter().find(|d| d["key"] == "a").unwrap();
+    assert_eq!(adef["config"]["width"], 220, "option write keeps width: {adef}");
+    assert_eq!(adef["config"]["options"][0]["name"], "x");
+    // locked table rejects reorder
+    ok(&mut conn, &root, "set_locked", json!({"kind": "database", "id": tid, "locked": true}));
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "reorder_columns", "args": {"tableId": tid, "ids": [a]}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}
+
+fn title_id(conn: &mut rusqlite::Connection, root: &std::path::Path, tid: &str) -> String {
+    let t = ok(conn, root, "table", json!({"tableId": tid}));
+    t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "title").unwrap()["id"].as_str().unwrap().to_string()
+}

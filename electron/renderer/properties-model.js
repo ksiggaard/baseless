@@ -332,3 +332,17 @@ export function unlistedOptionValues(rows, label, options) {
   }
   return out;
 }
+
+/** Column width limits (px) and helpers for the resizable database table. */
+export const COLUMN_WIDTH_MIN = 60;
+export const COLUMN_WIDTH_MAX = 1600;
+export function clampColumnWidth(w) {
+  const n = Number(w);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(COLUMN_WIDTH_MIN, Math.min(COLUMN_WIDTH_MAX, Math.round(n)));
+}
+/** Width stored on a column (`config.width`), clamped, or null for default. */
+export function columnWidth(def) {
+  const w = def && def.config ? def.config.width : null;
+  return w == null ? null : clampColumnWidth(w);
+}
