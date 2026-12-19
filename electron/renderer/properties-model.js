@@ -254,15 +254,18 @@ export function rowPropertyEntries(rowProperties) {
  * id a column def exposes to the UI (config.prop_type or inferred).
  */
 export function columnSpecFor(propType) {
+  // Select-like columns always carry a persisted option list (`config.options`),
+  // even when empty, so options exist independently of the rows' values.
+  const withOptions = (cfg) => (["select", "multi_select", "status"].includes(propType) ? { ...cfg, options: [] } : cfg);
   switch (propType) {
     case "multi_select":
     case "person":
     case "files":
-      return { field_type: "set", config: { prop_type: propType } };
+      return { field_type: "set", config: withOptions({ prop_type: propType }) };
     case "relation":
       return { field_type: "edge_ref", config: { prop_type: "relation" } };
     default:
-      return { field_type: "scalar", config: { prop_type: propType } };
+      return { field_type: "scalar", config: withOptions({ prop_type: propType }) };
   }
 }
 
@@ -302,4 +305,20 @@ export function optionColorMap(options) {
 /** Ordered option names from a config.options array. */
 export function optionNames(options) {
   return (Array.isArray(options) ? options : []).filter((o) => o && typeof o.name === "string" && o.name).map((o) => o.name);
+}
+
+/**
+ * Row values used by a select-like column that are not in its option list
+ * (legacy data or values typed before the option list existed). Returns
+ * names in first-seen order.
+ */
+export function unlistedOptionValues(rows, label, options) {
+  const known = new Set(optionNames(options));
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const v = row ? row[label] : null;
+    const vals = Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
+    for (const x of vals) { const s = String(x); if (s && !known.has(s) && !out.includes(s)) out.push(s); }
+  }
+  return out;
 }

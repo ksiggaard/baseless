@@ -63,14 +63,18 @@ optional `config` JSON (used by rollups and relation settings).
 
 ### Option lists (select / multi-select / status)
 
-Select, Multi-select and Status columns keep their **options on the column**
-(`config.options: [{name, color}]`, array order = display order), so options
-exist even when no row uses them. **Edit options…** in the column `⋯` menu
-opens the option editor: add, rename (renames the option on every row that
-has it), delete (removes it from every row), pick a background color from the
-palette (gray, brown, orange, yellow, green, blue, purple, pink, red) and
-reorder by dragging a row or with ↑/↓. Typing a new value in a cell's option
-popover or tag input also adds it to the column's options. Commands:
+Select, Multi-select and Status columns keep their full **option list on
+the column** (`config.options: [{name, color}]`, array order = display
+order); the list is the source of truth and persists even when no row uses an
+option. New select-like columns start with an empty list. **Edit options…**
+in the column `⋯` menu opens the option editor: add, rename (renames the
+option on every row that has it), delete (removes it from every row), pick a
+background color from the palette (gray, brown, orange, yellow, green, blue,
+purple, pink, red) and reorder by dragging a row or with ↑/↓. Values used by
+rows that are missing from the list show under "Used in rows but not in the
+list" with an **Add** button. Multi-select cells in the table open the same
+checkbox option popover as row pages (search, create); creating an option
+there or in the row page popover also stores it on the column. Commands:
 `add_column_option`, `rename_column_option`, `delete_column_option`,
 `set_column_option_color`, `reorder_column_options`.
 
