@@ -9,7 +9,7 @@ import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
-import { appendPageRef, pageRefLine } from "./page-refs.js";
+import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -2063,15 +2063,22 @@ function renderPageRefHtml(id) {
 }
 
 function renderInlineHtml(text) {
+  // Copied app links (`baseless://page/<id>` / `baseless://database/<id>`) are
+  // page references: convert them before tokenizing so they render as chips.
+  const src = convertBaselessLinks(text);
   // Recursive tokenizer (mirrors core/src/blocks.rs inline_tokens): wrappers
   // recurse into their inner text and combine flags on the produced tokens,
   // so nested formats (bold+underline, highlight+bold, ...) work.
   const tokens = [];
-  tokenizeInline(text, tokens);
+  tokenizeInline(src, tokens);
   return tokens.map((t) => {
     let html = escapeHtml(t.text);
     if (t.code) return `<code>${html}</code>`;
     if (t.pageRef) return renderPageRefHtml(t.pageRef);
+    if (t.link && /^baseless:\/\/(?:page|database)\//.test(t.link)) {
+      const id = t.link.replace(/^baseless:\/\/(?:page|database)\//, "");
+      return renderPageRefHtml(id);
+    }
     if (t.link) html = `<a href="${escapeHtml(t.link)}" target="_blank" rel="noopener">${html}</a>`;
     if (t.strike) html = `<s>${html}</s>`;
     if (t.highlight) html = `<mark data-color="${t.highlight}" class="hl-${t.highlight}">${html}</mark>`;
@@ -5932,9 +5939,41 @@ function renderBlockRow(block, index, blocks) {
       }
       // Plain-text paste keeps the block model clean.
       e.preventDefault();
-      const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+      const rawText = (e.clipboardData || window.clipboardData).getData("text/plain");
       const sel = window.getSelection();
       if (!sel.rangeCount) return;
+      // A copied app link (baseless://page/<id> or baseless://database/<id>)
+      // becomes a page reference: whole-block paste turns the block into a
+      // page-link card; inline paste inserts a `[[id]]` reference chip.
+      if (!isCode) {
+        const linkedId = isSingleBaselessLink(rawText);
+        if (linkedId) {
+          const whole = String(block.text || "").trim() === "" || window.getSelection()?.toString() === String(block.text || "");
+          const blocks = editorBlocks();
+          const at = blocks.indexOf(block);
+          if (whole && at >= 0) {
+            const linked = newBlock("pagelink", pageRefLine(linkedId));
+            linked.__uid = block.__uid;
+            blocks.splice(at, 1, linked);
+            clearTimeout(bodySaveTimer);
+            blocksCommit();
+            rerenderMain();
+            focusBlock(linked.__uid, "end");
+            return;
+          }
+          // Inline: insert the `[[id]]` reference into the text at the caret.
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          range.insertNode(document.createTextNode(pageRefLine(linkedId)));
+          range.collapse(false);
+          const md = domToMarkdown(e.target);
+          e.target.__raw = md;
+          block.text = md;
+          blocksCommit();
+          return;
+        }
+      }
+      const text = convertBaselessLinks(rawText);
       // Pasting a lone URL: ask how to embed it (card / URL / title).
       const pastedUrl = !isCode ? isSingleUrl(text) : null;
       if (pastedUrl) {
@@ -6033,6 +6072,24 @@ function slashQueryAtEnd(text) {
 }
 
 function onBlockInput(block, text, editable, blocks) {
+  // A typed/pasted `baseless://page|database/<id>` link converts into a page
+  // reference (`[[id]]`; whole-block link becomes a page-link block).
+  if (block.type !== "code" && block.type !== "raw" && block.type !== "divider" && text.includes("baseless://")) {
+    const converted = convertBaselessLinks(text);
+    if (converted !== text) {
+      if (/^\[\[[A-Za-z0-9_-]+\]\]$/.test(converted.trim())) {
+        block.type = "pagelink";
+        block.text = converted.trim();
+      } else {
+        block.text = converted;
+      }
+      const editableEl = document.querySelector(`[data-block-uid="${block.__uid}"]`);
+      if (editableEl) editableEl.replaceWith(renderBlockRow(block, blocks.indexOf(block), blocks));
+      focusBlock(block.__uid, "end");
+      blocksCommit();
+      return;
+    }
+  }
   block.text = text;
   // Slash menu: opens when the text ends with "/" or "/query", and continues
   // while it stays a command query. Closes if the slash trigger is gone.
