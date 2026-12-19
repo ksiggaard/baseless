@@ -6,5 +6,5 @@ export declare function densityLabel(v: string): string;
 export declare function fontLabel(v: string): string;
 export declare function viewClasses(raw: any): string[];
 export declare const MAX_WIDTH_MIN: number;
-export declare const MAX_WIDTH_MAX: number;
+export declare function validateMaxWidth(raw: string | number | null | undefined): { ok: boolean; value: number | null; error: string | null };
 export declare function containerMaxWidth(kind: string, raw: any, fullWidth?: boolean): number | null;

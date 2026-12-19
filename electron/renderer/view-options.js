@@ -18,7 +18,6 @@ const DENSITY_VALUES = DENSITIES.map((d) => d.value);
 const FONT_VALUES = FONTS.map((f) => f.value);
 
 export const MAX_WIDTH_MIN = 320;
-export const MAX_WIDTH_MAX = 4000;
 
 /** Normalise stored/raw options to { density, font, toc, maxWidth }. */
 export function normalizeViewOptions(raw) {
@@ -29,8 +28,24 @@ export function normalizeViewOptions(raw) {
   if (r.toc === false || r.toc === 0 || r.toc === "false" || r.toc === "0") toc = false;
   const rawW = r.max_width ?? r.maxWidth;
   const w = Number(rawW);
-  const maxWidth = Number.isFinite(w) && w >= MAX_WIDTH_MIN && w <= MAX_WIDTH_MAX ? Math.round(w) : null;
+  const maxWidth = Number.isFinite(w) && w >= MAX_WIDTH_MIN ? Math.round(w) : null;
   return { density, font, toc, maxWidth };
+}
+
+/**
+ * Validate a typed max-width value. Empty input means "use the default"
+ * (value null). Returns { ok, value, error }: ok=false with a user-facing
+ * error when invalid (e.g. not a number, or below the minimum width).
+ */
+export function validateMaxWidth(raw) {
+  const text = String(raw ?? "").trim();
+  if (text === "") return { ok: true, value: null, error: null };
+  const n = Number(text);
+  if (!Number.isFinite(n)) return { ok: false, value: null, error: `Enter a width in pixels (e.g. 1200).` };
+  if (!Number.isInteger(n) && !/^\d+(\.\d+)?$/.test(text)) return { ok: false, value: null, error: `Enter a width in pixels (e.g. 1200).` };
+  const v = Math.round(n);
+  if (v < MAX_WIDTH_MIN) return { ok: false, value: null, error: `Too narrow — the minimum width is ${MAX_WIDTH_MIN}px.` };
+  return { ok: true, value: v, error: null };
 }
 
 /**
