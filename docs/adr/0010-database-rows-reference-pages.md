@@ -39,6 +39,10 @@ that had nothing to do with the table's columns, and rows had no page at all.
    only its built-in properties.
 3a. **Title sync**: editing the row's `title`/`name` cell renames the row
    page; renaming the row page writes the row's `title`/`name` cell.
+3b. **Row titles are required**: the `title`/`name` column is non-nullable —
+   `set_cell` rejects null/empty/whitespace, new rows default to "Untitled",
+   and the row page title cannot be cleared. The database table's first
+   column is an **open-page icon button** that opens the row's page.
 4. **Sidebar:** row pages are not listed in the sidebar tree (they are
    reached from the row in the table and the row's `⋯` menu → "Open page" /
    double-click the row's first cell).

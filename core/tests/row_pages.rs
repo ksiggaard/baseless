@@ -78,7 +78,7 @@ fn row_page_properties_are_the_database_columns_with_cell_values() {
     assert_eq!(get("points")["value"], 3);
     // a second row's page is empty-valued for the same columns
     let pg2 = ok(&mut conn, &root, "page", json!({"id": pid}));
-    assert_eq!(pg2["row_properties"][0]["value"], "");
+    assert_eq!(pg2["row_properties"][0]["value"], "Untitled", "title defaults to non-empty");
     assert_eq!(pg2["row_properties"][1]["value"], json!([]));
     // Other pages' frontmatter properties are not shown as row_properties.
     let other = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Plain"}))["id"].as_str().unwrap().to_string();
@@ -175,4 +175,44 @@ fn row_page_title_and_title_column_stay_in_sync() {
     ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "points", "value": 9}));
     let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
     assert_eq!(pg["title"], "Ship it", "{pg}");
+}
+
+#[test]
+fn row_title_cannot_be_null_or_empty() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    // new rows start with a non-empty title (the title column + the page title)
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Name"], "Untitled", "{row}");
+    let pid = row["page"].as_str().unwrap().to_string();
+    assert_eq!(ok(&mut conn, &root, "page", json!({"id": pid}))["title"], "Untitled");
+    // clearing the title column is rejected (null, empty, whitespace)
+    for v in [json!(null), json!(""), json!("   ")] {
+        let r = call(&mut conn, &root, json!({"id": 1, "cmd": "set_cell", "args": {"rowId": rid, "key": "title", "value": v}}));
+        assert_eq!(r["ok"], false, "title {v} must be rejected: {r}");
+    }
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Name"], "Untitled", "title unchanged after rejected writes: {row}");
+    // through the row page too
+    let r = call(&mut conn, &root, json!({"id": 1, "cmd": "set_row_property", "args": {"pageId": pid, "name": "title", "value": null}}));
+    assert_eq!(r["ok"], false, "{r}");
+    // renaming the row page to empty keeps the old title (save_page ignores empty)
+    ok(&mut conn, &root, "save_page", json!({"id": pid, "title": "", "blocks": []}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Name"], "Untitled", "{row}");
+    // a table whose title column is keyed `name` is protected the same way
+    let t2 = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "T2"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": t2, "key": "name", "label": "Name", "field_type": "scalar"}));
+    let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": t2}));
+    let rid2 = r2["id"].as_str().unwrap();
+    assert_eq!(ok(&mut conn, &root, "table", json!({"tableId": t2}))["rows"][0]["Name"], "Untitled");
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_cell", "args": {"rowId": rid2, "key": "name", "value": ""}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    // non-title columns still accept null
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "points", "value": null}));
 }

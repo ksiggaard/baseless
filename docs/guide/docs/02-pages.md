@@ -60,8 +60,9 @@ user property.
 Every database row references a **row page**: adding a row also creates a
 page (hidden from the sidebar tree) whose properties are the database's
 columns — editing a property on the row page writes the row's cell and vice
-versa, and the page title mirrors the `title`/`name` column. Open a row's
-page from the row's `⋯` menu (**Open page**). Ordinary pages keep their
+versa, and the page title mirrors the required `title`/`name` column (it
+cannot be cleared). Open a row's page with the open-page icon button in the
+table's first column. Ordinary pages keep their
 built-in properties only and have no editable property list.
 
 Row page properties are Notion-style typed. Each row shows a type icon, the name

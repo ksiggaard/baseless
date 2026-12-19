@@ -1147,3 +1147,8 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .prop-add-typesearch .mi { font-size: 15px; color: var(--muted); }
 .prop-add-typesearch .prop-type-search { border: 0; flex: 1; }
 .prop-pop-add .prop-type-list { max-height: 300px; }
+
+/* Database table: leading open-page icon column. */
+th.col-open, td.col-open { width: 28px; min-width: 28px; padding: 0 2px !important; text-align: center; }
+.row-open-btn { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 17px; width: 26px; height: 26px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.row-open-btn:hover { color: var(--text); background: #232838; }
