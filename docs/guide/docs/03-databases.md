@@ -86,7 +86,12 @@ there or in the row page popover also stores it on the column. Commands:
   **Edit options…** for select-like columns, **icon next to the name** (click
   it to pick a Material icon for the column — defaults to the type's standard
   icon; "Default icon" resets it; stored as `config.icon`), **Duplicate
-  property**, **Configure rollup…**, **Delete property**. `+` in the header row adds a column.
+  property**, **Configure rollup…**, **Delete property**. `+` in the header
+  row adds a column. Drag a column header to reorder columns (a drop line
+  shows where it lands; stored as `sort_order` via `reorder_columns` — row
+  pages and queries follow the same order). Drag the right edge of a header
+  to resize the column (60–1600 px, stored as `config.width`; double-click
+  the handle to reset to the default width).
 - **Add / delete / reorder / select rows** via the hover controls at the left
   edge of a row (like block controls on pages): **+** inserts a new row below
   (Ctrl/Cmd+click: above; placed with `move_row`); the **⋮⋮ handle** opens the
