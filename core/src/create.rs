@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 const RESERVED_FRONTMATTER: &[&str] = &["id", "title", "summary", "tags", "created_at", "updated_at", "created_by", "last_edited_by"];
+const DEFAULT_FM_ORDER: &[&str] = &["title", "created_at", "updated_at", "created_by", "last_edited_by"];
 
 /// The local user name recorded as created_by / last_edited_by.
 fn current_user() -> String {
@@ -29,38 +30,6 @@ fn rand_hex(n: usize) -> String {
         }
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Quote a YAML scalar only when needed (colon, leading special chars, etc.).
-fn yaml_scalar(v: &Value) -> String {
-    match v {
-        Value::String(s) => {
-            let needs = s.is_empty()
-                || s.contains(':')
-                || s.contains('#')
-                || s.starts_with([' ', '-', '[', '{', '"', '\'', '*', '&', '!', '|', '>', '%', '@', '`'])
-                || s.contains('\n');
-            if needs {
-                format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-            } else {
-                s.clone()
-            }
-        }
-        Value::Number(n) => n.to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Null => "null".into(),
-        other => format!("\"{}\"", other.to_string().replace('"', "\\\"")),
-    }
-}
-
-fn frontmatter_value_line(key: &str, v: &Value) -> String {
-    match v {
-        Value::Array(items) if items.iter().all(|x| x.is_string()) => {
-            let parts: Vec<String> = items.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect();
-            format!("{key}: [{}]", parts.join(", "))
-        }
-        _ => format!("{key}: {}", yaml_scalar(v)),
-    }
 }
 
 fn now_iso() -> String {
@@ -123,28 +92,30 @@ fn create_page_inner(sync_root: &Path, title: &str, custom: &Value, parent_id: O
     }
 
     // Order: id, title, defaults, then custom properties.
-    let mut lines: Vec<String> = Vec::new();
-    lines.push("---".into());
-    lines.push(format!("id: {id}"));
-    lines.push(format!("title: {}", yaml_scalar(&Value::String(title.to_string()))));
-    lines.push(format!("created_at: {now}"));
-    lines.push(format!("updated_at: {now}"));
-    lines.push(format!("created_by: {}", yaml_scalar(&Value::String(user.clone()))));
-    lines.push(format!("last_edited_by: {}", yaml_scalar(&Value::String(user))));
+    let mut props: serde_json::Map<String, Value> = serde_json::Map::new();
+    props.insert("title".into(), Value::String(title.to_string()));
+    props.insert("created_at".into(), Value::String(now.clone()));
+    props.insert("updated_at".into(), Value::String(now));
+    props.insert("created_by".into(), Value::String(user.clone()));
+    props.insert("last_edited_by".into(), Value::String(user));
     if let Some(pid) = parent_id {
-        lines.push(format!("parent: {pid}"));
+        props.insert("parent".into(), Value::String(pid.to_string()));
     }
     if let Some(obj) = custom.as_object() {
         for (k, v) in obj {
             if RESERVED_FRONTMATTER.contains(&k.as_str()) {
                 continue;
             }
-            lines.push(frontmatter_value_line(k, v));
+            props.insert(k.clone(), v.clone());
         }
     }
-    lines.push("---".into());
-    lines.push(String::new()); // empty body after frontmatter
-    let content = lines.join("\n");
+    let content = format!(
+        "{}\n",
+        crate::frontmatter::emit(&id, &props, DEFAULT_FM_ORDER)
+            .trim_end_matches('\n')
+            // trailing newline after closing `---` delimits the empty body
+            .to_string()
+    );
     fs::write(docs_dir.join(&rel), content).map_err(|e| e.to_string())?;
 
     Ok(Created { id, path: rel })
@@ -380,20 +351,9 @@ pub fn save_page(sync_root: &Path, doc_id: &str, title: &str, body: &str, overri
 
     // Deterministic frontmatter order: id, title, created_at, updated_at,
     // created_by, last_edited_by, rest.
-    let mut lines: Vec<String> = vec!["---".into(), format!("id: {doc_id}")];
-    for key in ["title", "created_at", "updated_at", "created_by", "last_edited_by"] {
-        if let Some(v) = props.get(key) {
-            lines.push(frontmatter_value_line(key, v));
-        }
-    }
-    for (k, v) in &props {
-        if ["title", "created_at", "updated_at", "created_by", "last_edited_by"].contains(&k.as_str()) { continue; }
-        lines.push(frontmatter_value_line(k, v));
-    }
-    lines.push("---".into());
     // Body follows the closing `---\n` verbatim (no extra blank line), matching
     // the parser's body offset so a read→save round-trip is byte-stable.
-    let content = format!("{}\n{}", lines.join("\n"), body);
+    let content = format!("{}{}", crate::frontmatter::emit(doc_id, &props, DEFAULT_FM_ORDER), body);
     fs::write(&path, content).map_err(|e| e.to_string())?;
 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
@@ -770,7 +730,6 @@ fn child_elements(conn: &Connection, parent: &str) -> Vec<(String, String)> {
     if let Ok(mut stmt) = conn.prepare("SELECT id FROM doc_ref WHERE active = 1") {
         if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
             for pid in rows.flatten() {
-                if let Ok(pg) = read_page(std::path::Path::new("/"), &pid) { let _ = pg; }
                 let parent_of = page_parent(conn, &pid);
                 if parent_of.as_deref() == Some(parent) { out.push(("page".into(), pid)); }
             }

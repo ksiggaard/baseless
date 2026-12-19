@@ -88,3 +88,33 @@ fn view_returns_columns_and_rows() {
     assert_eq!(rows[0]["Title"], "Alpha");
     assert_eq!(rows[0]["Tags"], json!(["backend", "v1"]));
 }
+
+#[test]
+fn mutating_commands_reject_non_empty_overlay() {
+    let dir = tempfile::tempdir().unwrap();
+    setup(dir.path());
+    let mut conn = db::open(&dir.path().join("local/index.sqlite")).unwrap();
+    let r = call(&mut conn, dir.path(), json!({"id":1,"cmd":"create","args":{"kind":"page","title":"X","overlay":"draft"}}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("overlay"), "{r}");
+    // Empty overlay is the default and accepted.
+    let ok = call(&mut conn, dir.path(), json!({"id":2,"cmd":"create","args":{"kind":"page","title":"Y","overlay":""}}));
+    assert_eq!(ok["ok"], true, "{ok}");
+}
+
+#[test]
+fn ingest_still_accepts_overlay_tagged_ops() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("log")).unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    let ops = [json!({"op_id":"o1","hlc":"2026-12-17T20:00:01Z-0001-n","node_id":"n","entity_id":"TBL-9","entity_type":"table","op":"upsert","overlay":"branch-a","fields":{"name":"Branched"}})];
+    let body = ops.iter().map(|o| serde_json::to_string(o).unwrap()).collect::<Vec<_>>().join("\n");
+    let header = json!({"segment_id":"seg-ov","origin_node":"n","created_at":"2026-12-17T20:00:00Z","prev_segment_ids":[],"sha256": sha256_hex(&body)});
+    fs::write(dir.path().join("log/seg-ov.ndjson"), format!("{}\n{}", header, body)).unwrap();
+    let mut conn = db::open(&dir.path().join("local/index.sqlite")).unwrap();
+    let ing = call(&mut conn, dir.path(), json!({"id":1,"cmd":"ingest"}));
+    assert_eq!(ing["ok"], true, "{ing}");
+    assert_eq!(ing["result"]["applied"], 1, "{ing}");
+    let q = call(&mut conn, dir.path(), json!({"id":2,"cmd":"query","args":{"sql":"SELECT entity_id, overlay FROM entity_state WHERE entity_id = 'TBL-9'"}}));
+    assert_eq!(q["result"]["rows"][0]["overlay"], "branch-a", "{q}");
+}
