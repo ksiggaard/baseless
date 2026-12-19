@@ -29,15 +29,14 @@ test("viewClasses returns the CSS classes to put on main", () => {
   assert.deepEqual(viewClasses({}), ["density-normal", "font-sans"]);
 });
 
-import { MAX_WIDTH_MIN, MAX_WIDTH_MAX, containerMaxWidth } from "../electron/renderer/view-options.js";
+import { MAX_WIDTH_MIN, containerMaxWidth, validateMaxWidth } from "../electron/renderer/view-options.js";
 test("normalizeViewOptions carries maxWidth with validation", () => {
   assert.equal(normalizeViewOptions({}).maxWidth, null);
   assert.equal(normalizeViewOptions({ max_width: 1200 }).maxWidth, 1200);
   assert.equal(normalizeViewOptions({ maxWidth: 1000 }).maxWidth, 1000);
   assert.equal(normalizeViewOptions({ max_width: 50 }).maxWidth, null, "too small ignored");
-  assert.equal(normalizeViewOptions({ max_width: 99999 }).maxWidth, null, "too large ignored");
+  assert.equal(normalizeViewOptions({ max_width: 99999 }).maxWidth, 99999, "no arbitrary upper cap");
   assert.equal(MAX_WIDTH_MIN, 320);
-  assert.equal(MAX_WIDTH_MAX, 4000);
 });
 
 test("containerMaxWidth: page default 920, full width none, custom max_width; database default none", () => {
@@ -47,4 +46,19 @@ test("containerMaxWidth: page default 920, full width none, custom max_width; da
   assert.equal(containerMaxWidth("page", { max_width: 1200 }, true), null, "full_width overrides custom");
   assert.equal(containerMaxWidth("database", {}), null, "databases default full width");
   assert.equal(containerMaxWidth("database", { max_width: 1100 }), 1100);
+});
+
+
+test("validateMaxWidth enforces rules before apply (empty = default, min width, numbers only)", () => {
+  assert.deepEqual(validateMaxWidth(""), { ok: true, value: null, error: null });
+  assert.deepEqual(validateMaxWidth("  "), { ok: true, value: null, error: null });
+  assert.deepEqual(validateMaxWidth("1200"), { ok: true, value:1200, error: null });
+  assert.deepEqual(validateMaxWidth(8000), { ok: true, value: 8000, error: null }, "no upper limit");
+  assert.equal(validateMaxWidth("100").ok, false);
+  assert.equal(validateMaxWidth("0").ok, false);
+  assert.equal(validateMaxWidth("-20").ok, false);
+  assert.equal(validateMaxWidth("abc").ok, false);
+  assert.deepEqual(validateMaxWidth("1200.5"), { ok: true, value: 1201, error: null });
+  assert.ok(validateMaxWidth("100").error?.includes("320"), "error mentions the minimum");
+  assert.ok((validateMaxWidth("abc").error?.length ?? 0) > 0);
 });

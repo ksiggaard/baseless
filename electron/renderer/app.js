@@ -8,7 +8,7 @@ import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
-import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, MAX_WIDTH_MAX } from "./view-options.js";
+import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { createHistory } from "./page-history.js";
@@ -2189,16 +2189,23 @@ function renderPageMenu() {
     closePageMenu();
     const overlay = el("div", { class: "confirm-overlay" });
     const close = () => overlay.remove();
-    const input = el("input", { class: "form-input", type: "number", min: String(MAX_WIDTH_MIN), max: String(MAX_WIDTH_MAX), placeholder: kind === "page" ? "e.g. 920" : "e.g. 1200", value: maxWidthNow != null ? String(maxWidthNow) : "" });
-    const hint = el("div", { class: "form-hint" }, `Width in pixels (${MAX_WIDTH_MIN}–${MAX_WIDTH_MAX}). ${kind === "page" ? "Leave empty for the default narrow width." : "Leave empty for full width."}`);
+    const input = el("input", { class: "form-input", type: "text", inputmode: "numeric", placeholder: kind === "page" ? "e.g. 1200" : "e.g. 1400", value: maxWidthNow != null ? String(maxWidthNow) : "" });
+    const warning = el("div", { class: "form-warning", role: "alert" });
+    const hint = el("div", { class: "form-hint" }, `Width in pixels, minimum ${MAX_WIDTH_MIN}px. ${kind === "page" ? "Leave empty for the default narrow width." : "Leave empty for full width."}`);
+    let valid = true;
+    const applyBtn = el("button", { class: "small-btn primary", onclick: () => { if (!valid) return; apply(); } }, "Apply");
+    const validate = () => {
+      const res = validateMaxWidth(input.value);
+      valid = res.ok;
+      warning.textContent = res.ok ? "" : (res.error || "Invalid width");
+      input.classList.toggle("invalid", !res.ok);
+      if (res.ok) applyBtn.removeAttribute("disabled"); else applyBtn.setAttribute("disabled", "");
+      return res;
+    };
     const apply = async () => {
-      const raw = input.value.trim();
-      let value = null;
-      if (raw !== "") {
-        const n = Number(raw);
-        if (!Number.isFinite(n) || n < MAX_WIDTH_MIN || n > MAX_WIDTH_MAX) { showToast(`Width must be ${MAX_WIDTH_MIN}–${MAX_WIDTH_MAX} px`); return; }
-        value = Math.round(n);
-      }
+      const res = validateMaxWidth(input.value);
+      if (!res.ok) { validate(); return; }
+      const value = res.value;
       close();
       // Turning on a custom max width on a "Full width" page disables full width.
       if (kind === "page" && value != null && fullWidthNow) await toggleFullWidth(id);
@@ -2206,16 +2213,18 @@ function renderPageMenu() {
     };
     overlay.append(el("div", { class: "confirm-dialog" },
       el("h3", {}, "Max width"),
-      input, hint,
+      input, warning, hint,
       el("div", { class: "form-actions" },
         el("button", { class: "small-btn", onclick: async () => { close(); if (maxWidthNow != null) await applyViewOption(kind, id, { max_width: null }); } }, "Default"),
         el("button", { class: "small-btn", onclick: close }, "Cancel"),
-        el("button", { class: "small-btn primary", onclick: apply }, "Apply"),
+        applyBtn,
       ),
     ));
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } if (e.key === "Escape") close(); });
+    input.addEventListener("input", validate);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (valid) apply(); else validate(); } if (e.key === "Escape") close(); });
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
     document.body.append(overlay);
+    validate();
     input.focus(); input.select();
   };
   const submenuSide = { side: "right" };

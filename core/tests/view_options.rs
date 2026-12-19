@@ -156,4 +156,8 @@ fn max_width_view_option_for_pages_and_databases() {
     assert_eq!(bad["ok"], false, "{bad}");
     let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_view_options", "args": {"kind": "page", "id": pid, "max_width": -5}}));
     assert_eq!(bad["ok"], false, "{bad}");
+    // very wide is allowed (no arbitrary upper cap)
+    let wide = call(&mut conn, &root, json!({"id": 1, "cmd": "set_view_options", "args": {"kind": "page", "id": pid, "max_width": 9000}}));
+    assert_eq!(wide["ok"], true, "{wide}");
+    assert_eq!(wide["result"]["max_width"], 9000, "{wide}");
 }

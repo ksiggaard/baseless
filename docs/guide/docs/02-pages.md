@@ -63,9 +63,10 @@ Every page can set, from the `⋯` menu (View section):
 - **Font** — Sans Serif (default), Serif or Monospace;
 - **Show table of contents** — on by default; the TOC rail appears when the
   page has at least two headings;
-- **Max width…** — set a custom maximum content width in pixels
-  (320–4000) for this page or database, or reset to the default (narrow page
-  / full-width database); **Full width** (pages) removes the max width.
+- **Max width…** — set a custom maximum content width in pixels (minimum
+  320px, no upper limit; invalid input is flagged before Apply) for this page
+  or database, or reset to the default (narrow page / full-width database);
+  **Full width** (pages) removes the max width.
 
 These are stored in the page frontmatter (`density`, `font`, `toc`) and are
 hidden from the normal properties list. Databases have the same options

@@ -221,7 +221,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                     "density": r.get::<_, Option<String>>(11)?.filter(|s| DENSITIES.contains(&s.as_str())).unwrap_or_else(|| "normal".into()),
                     "font": r.get::<_, Option<String>>(12)?.filter(|s| FONTS.contains(&s.as_str())).unwrap_or_else(|| "sans".into()),
                     "toc": r.get::<_, i64>(13)? != 0,
-                    "max_width": r.get::<_, Option<i64>>(14)?.filter(|w| (MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(w)),
+                    "max_width": r.get::<_, Option<i64>>(14)?.filter(|w| *w >= MIN_MAX_WIDTH),
                 },
             }))
         })
@@ -279,7 +279,7 @@ pub fn page_view(fm: &serde_json::Map<String, Value>) -> Value {
     let density = fm.get("density").and_then(|v| v.as_str()).filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = fm.get("font").and_then(|v| v.as_str()).filter(|s| FONTS.contains(s)).unwrap_or("sans");
     let toc = fm.get("toc").and_then(|v| v.as_bool()).unwrap_or(true);
-    let max_width = fm.get("max_width").and_then(|v| v.as_i64()).filter(|w| (MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(w));
+    let max_width = fm.get("max_width").and_then(|v| v.as_i64()).filter(|w| *w >= MIN_MAX_WIDTH);
     json!({"density": density, "font": font, "toc": toc, "max_width": max_width})
 }
 
@@ -291,13 +291,12 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
     let (density, font, toc, max_width) = row.unwrap_or((None, None, 1, None));
     let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
-    let max_width = max_width.filter(|w| (MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(w));
+    let max_width = max_width.filter(|w| *w >= MIN_MAX_WIDTH);
     json!({"density": density, "font": font, "toc": toc != 0, "max_width": max_width})
 }
 
-/// Allowed range for a per-view manual max width (px).
+/// Minimum allowed per-view manual max width (px). There is no upper limit.
 pub const MIN_MAX_WIDTH: i64 = 320;
-pub const MAX_MAX_WIDTH: i64 = 4000;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
@@ -313,8 +312,8 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
         }
     }
     if let Some(Some(w)) = max_width {
-        if !(MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(&w) {
-            return Err(format!("invalid max_width '{w}' (expected {MIN_MAX_WIDTH}..{MAX_MAX_WIDTH} px)"));
+        if w < MIN_MAX_WIDTH {
+            return Err(format!("invalid max_width '{w}' (minimum {MIN_MAX_WIDTH} px)"));
         }
     }
     match kind {

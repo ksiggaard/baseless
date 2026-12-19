@@ -960,3 +960,6 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .page-menu-chevron { color: var(--muted); font-size: 16px; line-height: 1; margin-left: 6px; }
 .page-submenu { width: 200px; }
 .form-hint { font-size: 12px; color: var(--muted); margin: -4px 0 6px; }
+.form-warning { font-size: 12px; color: #ff9b9b; min-height: 15px; margin-top: 4px; }
+.form-input.invalid { border-color: #c0505a; box-shadow: 0 0 0 2px rgba(192,80,90,0.25); }
+.small-btn:disabled { opacity: .45; cursor: default; }
