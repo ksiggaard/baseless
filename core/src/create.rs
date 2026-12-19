@@ -836,6 +836,10 @@ pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
             _ => {}
         }
     }
+    // Remove references to the deleted elements (and descendants) from all
+    // other pages' bodies so no dangling page links remain.
+    let deleted_ids: Vec<String> = order.iter().map(|(_, e)| e.clone()).collect();
+    cleanup_links_to_deleted(sync_root, &deleted_ids);
     crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
     // Automatic orphan cleanup with a 24h grace period (assets only referenced
     // by deleted pages/databases become orphans).
@@ -870,6 +874,135 @@ fn remap_page_links(body: &str, map: &std::collections::HashMap<String, String>)
     }
     out.push_str(rest);
     out
+}
+
+/// Remove `[[id]]` references to any id in `ids` from a markdown body:
+/// - a line that is a standalone page-link block (`[[id]]`) is dropped
+///   entirely (with its surrounding blank-line gap collapsed);
+/// - an inline `[[id]]` inside text is removed, keeping the surrounding text
+///   (collapsing the double space it leaves).
+fn remove_page_links(body: &str, ids: &[String]) -> String {
+    if ids.is_empty() {
+        return body.to_string();
+    }
+    let is_target = |id: &str| ids.iter().any(|x| x == id);
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in body.split('\n') {
+        let trimmed = line.trim();
+        // Standalone page-link block line: drop the whole line.
+        if trimmed.starts_with("[[") && trimmed.ends_with("]]") && trimmed.len() > 4 {
+            let id = &trimmed[2..trimmed.len() - 2];
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') && is_target(id) {
+                continue;
+            }
+        }
+        // Inline references: remove `[[id]]` occurrences.
+        let mut s = line.to_string();
+        loop {
+            let mut changed = false;
+            let mut search_from = 0usize;
+            while let Some(rel) = s[search_from..].find("[[") {
+                let start = search_from + rel;
+                let Some(end_rel) = s[start + 2..].find("]]") else { break };
+                let end = start + 2 + end_rel;
+                let id = &s[start + 2..end];
+                let valid = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+                if valid && is_target(id) {
+                    let before = &s[..start];
+                    let after = &s[end + 2..];
+                    // Removing an inline reference between two spaces leaves a
+                    // double space: keep a single space.
+                    let mut after2 = after;
+                    if before.ends_with(' ') && after.starts_with(' ') {
+                        after2 = after.trim_start_matches(' ');
+                    }
+                    let joined = format!("{}{}", before, after2);
+                    let next_from = before.len();
+                    s = joined;
+                    changed = true;
+                    search_from = next_from;
+                } else {
+                    search_from = end + 2;
+                }
+            }
+            if !changed { break; }
+        }
+        // Trim a trailing space introduced by removing a reference at line end.
+        let cleaned = s.trim_end().to_string();
+        out_lines.push(cleaned);
+    }
+    // Collapse runs of blank lines produced by dropped standalone link lines
+    // into a single blank line, and drop leading/trailing blank lines.
+    let mut out: Vec<String> = Vec::new();
+    for line in out_lines {
+        if line.trim().is_empty() && out.last().map(|l: &String| l.trim().is_empty()).unwrap_or(true) {
+            continue;
+        }
+        out.push(line);
+    }
+    while out.last().map(|l| l.trim().is_empty()).unwrap_or(false) {
+        out.pop();
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    let mut result = out.join("\n");
+    if body.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
+/// Remove references to the deleted ids from all remaining pages' bodies.
+/// Locked pages are left untouched (their content is read-only). Returns the
+/// ids of pages that were updated.
+fn cleanup_links_to_deleted(sync_root: &Path, deleted: &[String]) -> Vec<String> {
+    let docs_dir = sync_root.join("docs");
+    let mut updated: Vec<String> = Vec::new();
+    fn walk(dir: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                if let Ok(rel) = p.strip_prefix(dir).or_else(|_| p.strip_prefix(p.parent().unwrap_or(dir))) {
+                    let _ = rel;
+                }
+                out.push((p.to_string_lossy().to_string(), p));
+            }
+        }
+    }
+    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    walk(&docs_dir, &mut files);
+    files.sort();
+    for (_name, path) in files {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let (valid, fm, old_body) = crate::db::parse_frontmatter_pub(&text);
+        if !valid {
+            continue;
+        }
+        let Some(id) = fm.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()) else { continue };
+        if deleted.contains(&id) {
+            continue;
+        }
+        // Never write to locked pages.
+        if fm.get("locked").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
+        if !old_body.contains("[[") {
+            continue;
+        }
+        let new_body = remove_page_links(&old_body, deleted);
+        if new_body != old_body {
+            let title = fm.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            // save_page touches updated_at and re-emits frontmatter; keep it.
+            if save_page(sync_root, &id, &title, &new_body, None, None).is_ok() {
+                updated.push(id);
+            }
+        }
+    }
+    updated
 }
 
 /// Children (pages and databases) whose parent_id == `parent`.
