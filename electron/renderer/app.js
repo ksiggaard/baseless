@@ -6733,6 +6733,13 @@ function renderBlockRow(block, index, blocks) {
       }
     },
     onblur: (e) => {
+      // If the block was converted/re-rendered meanwhile (e.g. the slash menu
+      // turned this block into a table/image/heading) or the editable was
+      // detached, its stale text must not overwrite the new block content.
+      if (!e.target.isConnected || block.type !== type) {
+        if (slash && slash.blockUid === uid) closeSlash();
+        return;
+      }
       // Leaving the block: commit current text (avoid clobbering rendered inline markup)
       if (e.target.__raw !== undefined) block.text = e.target.__raw;
       else if (isCode) block.text = e.target.innerText.replace(/\n$/, "");
