@@ -2162,11 +2162,15 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
     if cardinality != "one" && cardinality != "many" {
         return Err(format!("invalid relation cardinality '{cardinality}' (expected one|many)"));
     }
+    // A target table that no longer resolves (deleted database) is inert:
+    // existing columns whose target was deleted stay editable (rename,
+    // re-target, change type, duplicate). A *new* relation (no self column)
+    // must name a live target table.
     if let Some(tt) = rel.get("target_table") {
         let Some(tt) = tt.as_str().filter(|s| !s.is_empty()) else {
             return Err("relation target_table must be a table id".into());
         };
-        if !table_exists_id(conn, tt) {
+        if !table_exists_id(conn, tt) && _self_column_id.is_none() {
             return Err(format!("relation target_table {tt} not found"));
         }
     }
@@ -2181,7 +2185,9 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
             return Err("a relation column cannot be paired with itself".into());
         }
         let Some((p_table, _p_key, _p_label, p_type, p_cfg, _)) = column_row(conn, pair) else {
-            return Err(format!("relation paired_column {pair} not found"));
+            // A partner column that no longer exists (deleted database or
+            // column) is inert: keep editing the column, the pair is gone.
+            return Ok(());
         };
         let _ = p_table;
         if p_type != "edge_ref" {
@@ -2252,14 +2258,21 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
         return Err(format!("column '{key}' already exists in table {table_id}"));
     }
     let ftype = field_type.unwrap_or("scalar");
+    let allow_stale = opts.get("_allow_stale_relation").and_then(|v| v.as_bool()).unwrap_or(false);
     if let Some(c) = config {
         validate_date_config(c)?;
-        validate_relation_config(c, table_id, None, conn)?;
+        if allow_stale {
+            // Internal: duplicating a column whose relation target database
+            // was deleted keeps the copy valid (stale target is inert).
+            validate_relation_config(c, table_id, Some("__duplicate__"), conn)?;
+        } else {
+            validate_relation_config(c, table_id, None, conn)?;
+        }
     }
     let id = format!("COL-{}", rand_hex(6));
     let create_reverse = opts.get("create_reverse_column").and_then(|v| v.as_bool()).unwrap_or(false);
     let mut fwd_config = config.cloned();
-    let mut reverse: Option<(String, String, String, Value)> = None; // (col_id, table_id, key, config)
+    let mut reverse: Option<(String, String, String, String, Value)> = None; // (col_id, table_id, key, label, config)
     if create_reverse {
         let target = config
             .and_then(|c| c.pointer("/relation/target_table"))
@@ -2283,7 +2296,12 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
             .filter(|s| !s.is_empty())
             .unwrap_or(&source_name)
             .to_string();
-        let existing = table_column_keys(conn, target);
+        let mut existing = table_column_keys(conn, target);
+        // A self-relation adds the reverse column to the same table, so the
+        // forward key (about to be written) must count for collision suffixing.
+        if target == table_id && !existing.iter().any(|k| k == key) {
+            existing.push(key.to_string());
+        }
         let rev_key = opts
             .get("reverse_key")
             .and_then(|v| v.as_str())
@@ -2309,7 +2327,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
             }
         }
         fwd_config = Some(fc);
-        reverse = Some((rev_id, target.to_string(), rev_key, rev_cfg));
+        reverse = Some((rev_id, target.to_string(), rev_key, rev_label, rev_cfg));
     }
 
     let mut ops: Vec<Value> = Vec::new();
@@ -2324,10 +2342,11 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
         fields.insert("config".into(), c.clone());
     }
     ops.push(local_op_node(sync_root, &id, "column", "upsert", Value::Object(fields)));
-    let reverse_out = if let Some((rev_id, rev_table, rev_key, rev_cfg)) = reverse {
+    let reverse_out = if let Some((rev_id, rev_table, rev_key, rev_label, rev_cfg)) = reverse {
         let mut rf = serde_json::Map::new();
         rf.insert("table_id".into(), json!(rev_table));
         rf.insert("key".into(), json!(rev_key));
+        rf.insert("label".into(), json!(rev_label));
         rf.insert("field_type".into(), json!("edge_ref"));
         rf.insert("config".into(), rev_cfg);
         ops.push(local_op_node(sync_root, &rev_id, "column", "upsert", Value::Object(rf)));
@@ -2365,10 +2384,21 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         if c.is_null() {
             fields.insert("config".into(), Value::Null);
         } else {
-            validate_date_config(c)?;
-            validate_relation_config(c, &table_id, Some(column_id), conn)?;
-            fields.insert("config".into(), c.clone());
-            new_cfg_val = Some(c.clone());
+            // Type changed away from edge_ref: the relation block is dropped
+            // (and the old partner unlinked below) so no stale pair survives.
+            let mut cfg = c.clone();
+            if new_type != "edge_ref" {
+                if let Some(o) = cfg.as_object_mut() {
+                    o.remove("relation");
+                    if o.get("prop_type").and_then(|v| v.as_str()) == Some("relation") {
+                        o.remove("prop_type");
+                    }
+                }
+            }
+            validate_date_config(&cfg)?;
+            validate_relation_config(&cfg, &table_id, Some(column_id), conn)?;
+            fields.insert("config".into(), cfg.clone());
+            new_cfg_val = Some(cfg);
         }
     } else if let Some(oc) = old_config.clone() {
         if let Ok(v) = serde_json::from_str::<Value>(&oc) {
@@ -2392,7 +2422,10 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
     if let Some(op) = &old_pair {
-        if new_pair.as_deref() == Some(op.as_str()) && old_target != new_target {
+        // Only a live partner can be re-targeted against; when the partner
+        // (or its table) was deleted the old pair is already inert.
+        let partner_alive = column_row(conn, op).is_some();
+        if partner_alive && new_pair.as_deref() == Some(op.as_str()) && old_target != new_target {
             return Err("unpair the relation before changing its target database".into());
         }
     }
@@ -2473,7 +2506,10 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
             .filter(|s| !s.is_empty())
             .unwrap_or(&source_name)
             .to_string();
-        let existing = table_column_keys(conn, target);
+        let mut existing = table_column_keys(conn, target);
+        if target == table_id && !existing.iter().any(|k| k == &key) {
+            existing.push(key.clone());
+        }
         let rev_key = opts
             .get("reverse_key")
             .and_then(|v| v.as_str())
@@ -2502,6 +2538,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         let mut rf = serde_json::Map::new();
         rf.insert("table_id".into(), json!(target));
         rf.insert("key".into(), json!(rev_key));
+        rf.insert("label".into(), json!(rev_label));
         rf.insert("field_type".into(), json!("edge_ref"));
         rf.insert("config".into(), rev_cfg);
         ops.push(local_op_node(sync_root, &rev_id, "column", "upsert", Value::Object(rf)));
@@ -2846,17 +2883,24 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 Value::String(s) if !s.is_empty() => vec![s.clone()],
                 _ => return Err("set column value must be an array of strings or null".into()),
             };
-            // Relation cardinality "one": the cell holds at most a single id.
-            let rel = if ftype == "edge_ref" { relation_block_of(conn, &table_id, key) } else { None };
-            if let Some(rel) = &rel {
-                if rel.get("cardinality").and_then(|v| v.as_str()) == Some("one") && new_members.len() > 1 {
-                    return Err(format!("relation column '{key}' holds a single item"));
-                }
-            }
-            // Dedupe while keeping order.
+            // Dedupe while keeping order (before the cardinality check, so a
+            // repeated single id is still one item).
             {
                 let mut seen: Vec<String> = Vec::new();
                 new_members.retain(|m| { if seen.contains(m) { false } else { seen.push(m.clone()); true } });
+            }
+            // Relation cardinality "one": the cell holds at most a single id.
+            // Cardinality only applies to a configured relation (with a
+            // target_table); a bare relation block without one keeps the old
+            // unlimited behaviour.
+            let rel = if ftype == "edge_ref" { relation_block_of(conn, &table_id, key) } else { None };
+            let rel_cardinality: &str = rel
+                .as_ref()
+                .filter(|r| r.get("target_table").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).is_some())
+                .and_then(|r| r.get("cardinality").and_then(|v| v.as_str()))
+                .unwrap_or("many");
+            if rel_cardinality == "one" && new_members.len() > 1 {
+                return Err(format!("relation column '{key}' holds a single item"));
             }
             let current: Vec<String> = {
                 let mut stmt = conn.prepare(
@@ -2873,6 +2917,12 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 .and_then(|pc| column_row(conn, pc))
                 .filter(|(pt, _, _, ptype, _, _)| ptype == "edge_ref" && table_exists_id(conn, pt))
                 .map(|(pt, pk, _, _, _, _)| (pt, pk));
+            // A paired write touches rows of the partner table: it must be
+            // unlocked too (otherwise a locked table could be edited via the
+            // other side of the relation).
+            if let Some((p_table, _)) = &pair {
+                ensure_table_unlocked(conn, p_table)?;
+            }
             let mut removed: Vec<String> = current.iter().filter(|m| !new_members.contains(m)).cloned().collect();
             let mut added: Vec<String> = new_members.iter().filter(|m| !current.contains(m)).cloned().collect();
             removed.sort();
@@ -3230,7 +3280,7 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             }
             v
         });
-    let created = add_column(sync_root, conn, &table_id, &new_key, Some(&label), Some(&field_type), cfg.as_ref(), &json!({}))?;
+    let created = add_column(sync_root, conn, &table_id, &new_key, Some(&label), Some(&field_type), cfg.as_ref(), &json!({"_allow_stale_relation": true}))?;
     // Copy cell values (scalar + set) from the source column for every row.
     let row_ids: Vec<String> = conn
         .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
