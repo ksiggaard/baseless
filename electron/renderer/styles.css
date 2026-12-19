@@ -920,9 +920,14 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-td:hover .col-resize-handle, .col-resize-handle:hover { opacity: 1; }
 .row-resize-handle { position: absolute; left: 0; bottom: 0; width: 100%; height: 6px; cursor: row-resize; opacity: 0; z-index: 4; }
 .table-td:hover .row-resize-handle, .row-resize-handle:hover { opacity: 1; }
+.table-inner { display: flex; align-items: stretch; width: 100%; box-sizing: border-box; }
+.table-inner .table-grid { flex: 1 1 0; min-width: 0; width: auto; }
 .table-add-row { display: block; margin: 2px auto 0; width: 100%; box-sizing: border-box; border: 1px dashed transparent; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 16px; line-height: 1.2; padding: 2px 0; border-radius: 6px; opacity: 0; transition: opacity .12s; }
 .table-block:hover .table-add-row, .table-add-row:hover { opacity: 1; border-color: var(--line); }
 .table-add-row:hover { color: var(--text); background: var(--chip); }
+.table-add-col { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; margin-left: 2px; border: 1px dashed transparent; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 16px; line-height: 1; padding: 0; border-radius: 6px; opacity: 0; transition: opacity .12s; align-self: stretch; }
+.table-block:hover .table-add-col, .table-add-col:hover { opacity: 1; border-color: var(--line); }
+.table-add-col:hover { color: var(--text); background: var(--chip); }
 table.rendered-table, .view-content table th, .view-content table td { }
 
 /* Table size picker (grid chooser). */

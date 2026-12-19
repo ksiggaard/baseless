@@ -6450,8 +6450,19 @@ function renderTableBlock(block, uid, blocks) {
   });
   table.append(tbody);
 
-  const wrap = el("div", { class: "table-block" }, table);
+  const inner = el("div", { class: "table-inner" }, table);
+  const wrap = el("div", { class: "table-block" }, inner);
   if (!ro) {
+    const addCol = el("button", {
+      class: "table-add-col",
+      title: "Add column",
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const next = insertCol(parseTable(block.text), model.columns.length);
+        tableCommit(block, next); tableRerender(block);
+      },
+    }, "+");
+    inner.append(addCol);
     const addRow = el("button", {
       class: "table-add-row",
       title: "Add row",
