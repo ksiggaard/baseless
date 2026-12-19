@@ -836,7 +836,28 @@ main.main.density-comfy .block-row { padding: 5px 0; }
 main.main.density-comfy .block-editable { line-height: 1.85; }
 main.main.density-compact table th, main.main.density-compact table td { padding: 4px 8px; }
 main.main.density-comfy table th, main.main.density-comfy table td { padding: 11px 14px; }
-main.main.font-sans .block-editor, main.main.font-sans .view-content { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-main.main.font-serif .block-editor, main.main.font-serif .view-content { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }
-main.main.font-mono .block-editor, main.main.font-mono .view-content { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* Font family applies to the whole view: title, properties, content, table. */
+main.main.font-sans { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+main.main.font-serif { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }
+main.main.font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+main.main.font-sans .block-editor, main.main.font-sans .view-content { font-family: inherit; }
+main.main.font-serif .block-editor, main.main.font-serif .view-content { font-family: inherit; }
+main.main.font-mono .block-editor, main.main.font-mono .view-content { font-family: inherit; }
+main.main.font-serif .view-title, main.main.font-serif .page-title, main.main.font-serif .props, main.main.font-serif .view-props, main.main.font-serif .view-props-panel { font-family: inherit; }
+/* Density scales the view chrome: title, cover height, properties spacing. */
+main.main .view-title, main.main .page-title { font-size: calc(28px * var(--vt-scale, 1)); }
+main.main.density-compact .view-title-row { margin: 0 0 6px; }
+main.main.density-comfy .view-title-row { margin: 6px 0 16px; }
+main.main .view-cover { height: calc(225px * var(--vt-scale, 1)); }
+main.main.density-compact .view-cover-slot:not(:empty) { margin-bottom: 2px; }
+main.main.density-comfy .view-cover-slot:not(:empty) { margin-bottom: 12px; }
+main.main.density-compact .props { margin-bottom: 8px; }
+main.main.density-comfy .props { margin-bottom: 22px; }
+main.main.density-compact .props, main.main.density-compact .view-props { font-size: 12px; }
+main.main.density-compact .props .prop { padding: 3px 10px; }
+main.main.density-compact .prop-key { font-size: 11px; }
+main.main.density-comfy .props { font-size: 14px; }
+main.main.density-comfy .props .prop { padding: 10px 14px; }
+main.main.density-comfy .prop-key { font-size: 13px; }
+main.main .view-props-head { font-size: calc(12px * (var(--vt-scale, 1) * 0.5 + 0.5)); }
 main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; }
