@@ -946,3 +946,5 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .table-chooser-cell { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: transparent; cursor: pointer; }
 .table-chooser-cell.on { background: rgba(111,140,255,0.35); border-color: var(--accent); }
 .table-chooser-size { text-align: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.page-menu-item.disabled { opacity: .4; pointer-events: none; }
