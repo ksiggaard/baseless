@@ -56,11 +56,13 @@ export function validateMaxWidth(raw) {
  */
 export function containerMaxWidth(kind, raw, fullWidth = false) {
   const o = normalizeViewOptions(raw);
+  // Pages: default narrow (920px), "Full width" disables the max, a manual
+  // max_width overrides the default. Databases are always full width.
   if (kind === "page") {
     if (fullWidth) return null;
     return o.maxWidth ?? 920;
   }
-  return o.maxWidth ?? null;
+  return null;
 }
 
 export function densityLabel(v) {

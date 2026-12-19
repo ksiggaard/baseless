@@ -139,10 +139,11 @@ Duplicating a locked database yields an unlocked copy.
 
 ## Layout options
 
-Databases share the per-view layout options with pages: from the database
-`⋯` menu pick **Density** (Compact / Normal / Comfy), **Font** (Sans Serif /
-Serif / Monospace) or **Show table of contents**. They are stored on the
-table (`density`, `font`, `toc`) and returned as `view` by `table`.
+From the database `⋯` menu pick **Density** (Compact / Normal / Comfy) and
+**Font** (Sans Serif / Serif / Monospace); they are stored on the table
+(`density`, `font`) and returned as `view` by `table`. A database view is
+always full width — there is no max width, full-width toggle or table of
+contents for databases (those are page layout options).
 
 ## Views
 

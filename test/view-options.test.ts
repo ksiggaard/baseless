@@ -45,7 +45,7 @@ test("containerMaxWidth: page default 920, full width none, custom max_width; da
   assert.equal(containerMaxWidth("page", { max_width: 1200 }), 1200);
   assert.equal(containerMaxWidth("page", { max_width: 1200 }, true), null, "full_width overrides custom");
   assert.equal(containerMaxWidth("database", {}), null, "databases default full width");
-  assert.equal(containerMaxWidth("database", { max_width: 1100 }), 1100);
+  assert.equal(containerMaxWidth("database", { max_width: 1100 }), null, "databases are always full width (no max width)");
 });
 
 

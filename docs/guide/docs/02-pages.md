@@ -99,13 +99,13 @@ Every page can set, from the `⋯` menu (View section):
 - **Show table of contents** — on by default; the TOC rail appears when the
   page has at least two headings;
 - **Max width…** — set a custom maximum content width in pixels (minimum
-  320px, no upper limit; invalid input is flagged before Apply) for this page
-  or database, or reset to the default (narrow page / full-width database);
-  **Full width** (pages) removes the max width.
+  320px, no upper limit; invalid input is flagged before Apply) for this page,
+  or reset to the default narrow width; **Full width** removes the max width.
 
-These are stored in the page frontmatter (`density`, `font`, `toc`) and are
-hidden from the normal properties list. Databases have the same options
-(stored on the table) in their `⋯` menu.
+These are stored in the page frontmatter (`density`, `font`, `toc`,
+`max_width`) and are hidden from the normal properties list. Databases share
+only **Density** and **Font** in their `⋯` menu (stored on the table); a
+database view is always full width and has no table of contents.
 
 ## Page tree
 
