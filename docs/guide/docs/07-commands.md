@@ -36,7 +36,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | Command | Description |
 | --- | --- |
 | `sidebar` | root/element list (pages + databases) with metadata |
-| `page` | read a page: title, properties, body, blocks, locked |
+| `page` | read a page: title, properties, body, blocks, locked, `view` options |
 | `save_page` | write title/body/blocks/properties back to the `.md` file |
 | `create` | create a `page` or `database` (optional `parent_id`) |
 | `rename_element` | rename a page or database |
@@ -47,6 +47,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |
 | `set_locked` | toggle the lock on a page or database |
+| `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off |
 | `store_asset` | store bytes as a content-addressed asset |
 | `clean_orphaned_assets` | remove unreferenced assets older than a grace period |
 
@@ -56,7 +57,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | --- | --- |
 | `tables` | list databases |
 | `views` | list saved views |
-| `table` | rows + column labels + `column_defs` + `locked` for one table |
+| `table` | rows + column labels + `column_defs` + `locked` + `view` options for one table |
 | `view` | materialize a saved view |
 | `add_column` | add a column (key, label, `field_type`, config) |
 | `update_column` | change label, type or config (incl. rollup) |

@@ -40,6 +40,19 @@ Every page can have a **cover** image (with vertical position), an **icon**
 `order`, `favorite`, `full_width`, `locked`. Anything else you add is a
 user property.
 
+## Layout density, font and table of contents
+
+Every page can set, from the `⋯` menu (View section):
+
+- **Density** — Compact, Normal (default) or Comfy;
+- **Font** — Sans Serif (default), Serif or Monospace;
+- **Show table of contents** — on by default; the TOC rail appears when the
+  page has at least two headings.
+
+These are stored in the page frontmatter (`density`, `font`, `toc`) and are
+hidden from the normal properties list. Databases have the same options
+(stored on the table) in their `⋯` menu.
+
 ## Page tree
 
 Pages and databases live in a tree ordered by `order`. Drag elements in the

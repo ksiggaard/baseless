@@ -52,6 +52,13 @@ locked, `set_cell`, `add_row`, `delete_row`, `add_column`, `update_column`,
 the core. Read commands (`table`, `query`, `search`) keep working.
 Duplicating a locked database yields an unlocked copy.
 
+## Layout options
+
+Databases share the per-view layout options with pages: from the database
+`⋯` menu pick **Density** (Compact / Normal / Comfy), **Font** (Sans Serif /
+Serif / Monospace) or **Show table of contents**. They are stored on the
+table (`density`, `font`, `toc`) and returned as `view` by `table`.
+
 ## Views
 
 Views (`views` entities) save a `QueryDef` over a table: either a structured
