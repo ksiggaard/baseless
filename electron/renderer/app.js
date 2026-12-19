@@ -1736,10 +1736,42 @@ function openColumnMenu(anchor, def, tableId) {
     }),
   );
   for (const n of [...menu.childNodes]) if (n.nodeType === 3) n.remove();
+  // Close on outside click, Escape, scroll or resize (and clean up listeners).
+  const closeMenu = () => {
+    document.removeEventListener("mousedown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onScroll);
+    menu.remove();
+  };
+  const onDown = (e) => {
+    if (!menu.isConnected) { closeMenu(); return; }
+    if (e.target.closest?.(".page-menu")) return;
+    closeMenu();
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeMenu(); } };
+  const onScroll = () => closeMenu();
+  // Rebind items to use closeMenu so listeners are cleaned up on action too.
+  menu.querySelectorAll(".page-menu-item").forEach((btn) => {
+    btn.addEventListener("mousedown", () => closeMenu(), { once: true });
+  });
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
   menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+  });
+  // Defer so the opening mousedown does not immediately close it.
+  setTimeout(() => {
+    if (!menu.isConnected) return;
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+  }, 0);
 }
 
 /** "Edit options…": manage a select / multi-select column's option list —
