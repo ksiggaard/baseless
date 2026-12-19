@@ -45,7 +45,8 @@ Commands that target a locked page/database are rejected with `locked`.
 | `save_page` | write title/body/blocks/properties back to the `.md` file |
 | `create` | create a `page` or `database` (optional `parent_id`) |
 | `rename_element` | rename a page or database |
-| `delete_element` | delete an element (and its descendants) |
+| `delete_element` | delete an element (and its descendants); optional `mode`: `cascade` (default) or `orphan` |
+| `library` | flat list of every page and database with parent (Source) and `parentless` / `unreferenced` flags |
 | `duplicate_element` | duplicate a page/database with descendants |
 | `move_element` | set parent and sibling order |
 | `set_icon` | emoji/material icon, uploaded image icon, or color; `kind: "workspace"` sets the workspace icon in `workspace.json` |

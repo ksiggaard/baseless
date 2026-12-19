@@ -267,6 +267,206 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
     Ok(json!({"elements": elements}))
 }
 
+/// Flat Library: every live page and database (row pages excluded) with its
+/// parent (Source) and two orphan flags:
+/// - `parentless`: no parent (`parent` absent/empty, `parent_id` NULL/empty);
+/// - `unreferenced`: not reachable from the root sidebar seed (parentless or
+///   sectioned elements) through parent edges, page-body `[[id]]` links and
+///   live relation edges (row-sourced edges count from the owning database).
+pub fn library(conn: &Connection) -> Result<Value, String> {
+    use std::collections::{BTreeSet, HashMap};
+
+    struct Cand {
+        id: String,
+        kind: &'static str,
+        title: String,
+        parent_id: Option<String>,
+        created_at: Value,
+        updated_at: Value,
+        icon: Value,
+        icon_image: Value,
+        icon_color: Value,
+        favorite: bool,
+        section: Option<String>,
+        /// True when the candidate is a root sidebar element (seed).
+        anchored: bool,
+    }
+
+    let mut cands: Vec<Cand> = Vec::new();
+
+    // Pages (active winner copies only).
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, title, properties_json FROM doc_ref WHERE active = 1 ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows: Vec<(String, Option<String>, Option<String>)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| e.to_string())?
+            .filter_map(|r| r.ok())
+            .collect();
+        for (id, title, props_json) in rows {
+            let props: Value = props_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or(Value::Null);
+            let fm = props.as_object().cloned().unwrap_or_default();
+            // ADR-0010: row pages belong to their row; not Library candidates.
+            if page_row_link(conn, &fm).is_some() {
+                continue;
+            }
+            let parent = fm.get("parent").and_then(|v| v.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty());
+            let section = fm.get("section").and_then(|v| v.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty());
+            let anchored = parent.is_none() || section.is_some();
+            cands.push(Cand {
+                id,
+                kind: "page",
+                title: title.unwrap_or_default(),
+                parent_id: parent,
+                created_at: fm.get("created_at").cloned().unwrap_or(Value::Null),
+                updated_at: fm.get("updated_at").cloned().unwrap_or(Value::Null),
+                icon: fm.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+                icon_image: fm.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+                icon_color: fm.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+                favorite: fm.get("favorite").and_then(|v| v.as_bool()).unwrap_or(false),
+                section,
+                anchored,
+            });
+        }
+    }
+
+    // Databases.
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, name, icon, icon_image, icon_color, favorite, parent_id, section FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>, i64, Option<String>, Option<String>)> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(|r| r.ok())
+            .collect();
+        for (id, name, icon, icon_image, icon_color, favorite, parent_id, section) in rows {
+            let parent = parent_id.filter(|s| !s.is_empty());
+            let section = section.filter(|s| !s.is_empty());
+            let anchored = parent.is_none() || section.is_some();
+            cands.push(Cand {
+                id,
+                kind: "database",
+                title: name.unwrap_or_default(),
+                parent_id: parent,
+                created_at: Value::Null,
+                updated_at: Value::Null,
+                icon: icon.map(Value::String).unwrap_or(Value::Null),
+                icon_image: icon_image.map(Value::String).unwrap_or(Value::Null),
+                icon_color: icon_color.map(Value::String).unwrap_or(Value::Null),
+                favorite: favorite != 0,
+                section,
+                anchored,
+            });
+        }
+    }
+
+    let by_id: HashMap<String, usize> = cands.iter().enumerate().map(|(i, c)| (c.id.clone(), i)).collect();
+
+    // Reference edges source -> targets (only candidate endpoints).
+    let mut edges: Vec<(String, String)> = Vec::new();
+    for c in &cands {
+        if let Some(p) = &c.parent_id {
+            if by_id.contains_key(p) {
+                edges.push((p.clone(), c.id.clone()));
+            }
+        }
+    }
+    if let Ok(mut stmt) = conn.prepare("SELECT from_id, to_id FROM page_links") {
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+            for (from, to) in rows.flatten() {
+                if by_id.contains_key(&from) && by_id.contains_key(&to) {
+                    edges.push((from, to));
+                }
+            }
+        }
+    }
+    if let Ok(mut stmt) = conn.prepare("SELECT from_id, to_id FROM edges WHERE deleted = 0 AND overlay = ''") {
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+            for (from, to) in rows.flatten() {
+                if !by_id.contains_key(&to) {
+                    continue;
+                }
+                let source = if by_id.contains_key(&from) {
+                    Some(from)
+                } else if from.starts_with("ROW-") {
+                    // Row-sourced edge: counts from the row's owning database.
+                    conn.query_row(
+                        "SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''",
+                        rusqlite::params![from],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .ok()
+                    .filter(|t| by_id.contains_key(t))
+                } else {
+                    None
+                };
+                if let Some(s) = source {
+                    edges.push((s, to));
+                }
+            }
+        }
+    }
+
+    // Fixpoint: anchored (root sidebar) elements are the seed; unanchored
+    // candidates stay unreferenced unless some non-orphan references them.
+    let mut orphans: BTreeSet<String> = cands.iter().filter(|c| !c.anchored).map(|c| c.id.clone()).collect();
+    if !orphans.is_empty() {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            let deps: Vec<String> = orphans.iter().cloned().collect();
+            for id in deps {
+                if edges.iter().any(|(s, t)| t == &id && !orphans.contains(s)) {
+                    orphans.remove(&id);
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    let mut elements: Vec<Value> = cands
+        .iter()
+        .map(|c| {
+            let (pt, pk) = match c.parent_id.as_ref().and_then(|p| by_id.get(p)).map(|i| &cands[*i]) {
+                Some(p) => (Value::String(p.title.clone()), Value::String(p.kind.to_string())),
+                None => (Value::Null, Value::Null),
+            };
+            json!({
+                "id": c.id,
+                "kind": c.kind,
+                "title": c.title,
+                "parent_id": c.parent_id,
+                "parent_title": pt,
+                "parent_kind": pk,
+                "created_at": c.created_at,
+                "updated_at": c.updated_at,
+                "parentless": c.parent_id.is_none(),
+                "unreferenced": orphans.contains(&c.id),
+                "icon": c.icon,
+                "icon_image": c.icon_image,
+                "icon_color": c.icon_color,
+                "favorite": c.favorite,
+                "section": c.section,
+            })
+        })
+        .collect();
+    elements.sort_by(|a, b| {
+        let ta = a["title"].as_str().unwrap_or("").to_lowercase();
+        let tb = b["title"].as_str().unwrap_or("").to_lowercase();
+        ta.cmp(&tb).then_with(|| a["id"].as_str().unwrap_or("").cmp(b["id"].as_str().unwrap_or("")))
+    });
+    Ok(json!({"elements": elements}))
+}
+
 fn find_page_file(docs_dir: &Path, doc_id: &str) -> Option<(String, std::path::PathBuf, serde_json::Map<String, Value>, String)> {
     fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
         let Ok(rd) = fs::read_dir(dir) else { return };
@@ -3077,3 +3277,4 @@ fn table_date_defaults(conn: &Connection, table_id: &str) -> Vec<(String, String
     }
     out
 }
+

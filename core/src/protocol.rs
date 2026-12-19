@@ -24,7 +24,7 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
-            | "sidebar" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info"
+            | "sidebar" | "library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info"
     )
 }
 
@@ -326,6 +326,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             crate::create::set_favorite(sync_root, conn, kind, id, favorite)
         }
         "sidebar" => crate::create::sidebar(conn),
+        "library" => crate::create::library(conn),
         "page" => {
             let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("page requires args.id")?;
             let mut page = crate::create::read_page(sync_root, doc_id)?;
