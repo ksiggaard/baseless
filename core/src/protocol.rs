@@ -86,6 +86,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let Some((name, icon, icon_image, cover, cover_pos)) = row else {
                 return Err(format!("table {table_id} not found"));
             };
+            // No explicit projection: execute_ast projects the row id first
+            // (as "id") then every column key (labelled), so editing UI has
+            // stable row ids; renderTable skips the `id` column in display.
             let ast = json!({"source": {"kind": "table", "table_id": table_id}});
             let result = execute_ast(conn, &ast, &[])?;
             let mut out = result.as_object().cloned().unwrap_or_default();
@@ -95,7 +98,39 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("icon_image".into(), json!(icon_image));
             out.insert("cover".into(), json!(cover));
             out.insert("cover_pos".into(), json!(cover_pos));
+            out.insert("column_defs".into(), table_column_defs(conn, table_id)?);
             Ok(Value::Object(out))
+        }
+        "add_column" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("add_column requires args.tableId")?;
+            let key = args.get("key").and_then(|v| v.as_str()).ok_or("add_column requires args.key")?;
+            let label = args.get("label").and_then(|v| v.as_str());
+            let field_type = args.get("field_type").and_then(|v| v.as_str());
+            crate::create::add_column(sync_root, conn, table_id, key, label, field_type, args.get("config"))
+        }
+        "update_column" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("update_column requires args.columnId")?;
+            let label = args.get("label").and_then(|v| v.as_str());
+            let field_type = args.get("field_type").and_then(|v| v.as_str());
+            crate::create::update_column(sync_root, conn, column_id, label, field_type, args.get("config"))
+        }
+        "delete_column" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("delete_column requires args.columnId")?;
+            crate::create::delete_column(sync_root, conn, column_id)
+        }
+        "add_row" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("add_row requires args.tableId")?;
+            crate::create::add_row(sync_root, conn, table_id, args.get("fields"))
+        }
+        "delete_row" => {
+            let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("delete_row requires args.rowId")?;
+            crate::create::delete_row(sync_root, conn, row_id)
+        }
+        "set_cell" => {
+            let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("set_cell requires args.rowId")?;
+            let key = args.get("key").and_then(|v| v.as_str()).ok_or("set_cell requires args.key")?;
+            let value = args.get("value").cloned().unwrap_or(Value::Null);
+            crate::create::set_cell(sync_root, conn, row_id, key, &value)
         }
         "set_icon" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_icon requires args.kind")?;
@@ -190,6 +225,29 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         _ => Err(format!("unknown cmd: {cmd}")),
     }
+}
+
+/// Column definitions of a table for editing UI (id/key/label/type/config).
+fn table_column_defs(conn: &Connection, table_id: &str) -> Result<Value, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .map_err(|e| e.to_string())?;
+    let defs: Vec<Value> = stmt
+        .query_map(rusqlite::params![table_id], |r| {
+            let id: String = r.get(0)?;
+            let key: String = r.get(1)?;
+            let label: String = r.get(2)?;
+            let ftype: String = r.get(3)?;
+            let cfg: Option<String> = r.get(4)?;
+            Ok(json!({
+                "id": id, "key": key, "label": label, "field_type": ftype,
+                "config": cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()),
+            }))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    Ok(Value::Array(defs))
 }
 
 fn query_rows(conn: &Connection, sql: &str) -> Result<Value, String> {
@@ -342,22 +400,35 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 if !vals.is_empty() {
                     // Relation fields show the target's title/cell (or the raw
                     // id for a dangling target) rather than internal ids.
-                    let ftype: String = conn
-                        .query_row(
+                    let ftype = col_defs.iter().find(|(k, _)| k == key).map(|_| {
+                        conn.query_row(
                             "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = '' AND deleted = 0 ORDER BY rowid LIMIT 1",
                             rusqlite::params![table_id, key],
-                            |r| r.get(0),
+                            |r| r.get::<_, String>(0),
                         )
-                        .unwrap_or_default();
+                        .unwrap_or_default()
+                    }).unwrap_or_default();
                     if ftype == "edge_ref" {
                         let resolved: Vec<String> = vals
                             .iter()
                             .map(|id| crate::db::resolve_ref_title(conn, id, "").unwrap_or_else(|| id.clone()))
                             .collect();
+                        // The UI picks targets by id, so keep the member ids
+                        // alongside the display titles: {id, title} per member,
+                        // displayed as titles in columns.
                         obj.insert(key.clone(), json!(resolved));
                     } else {
                         obj.insert(key.clone(), json!(vals));
                     }
+                    continue;
+                }
+                // Rollup columns read their computed value from the read model.
+                if let Ok(Some(vj)) = conn.query_row(
+                    "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                    rusqlite::params![row_id, key],
+                    |r| r.get::<_, Option<String>>(0),
+                ) {
+                    obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
                 }
             }
             out_rows.push(Value::Object(obj));
@@ -372,16 +443,23 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
         let label_of = |key: &str| -> String {
             col_defs.iter().find(|(k, _)| k == key).map(|(_, l)| l.clone()).unwrap_or_else(|| key.to_string())
         };
-        let select: Vec<String> = ast
-            .get("select")
-            .and_then(|v| v.as_array())
-            .map(|s| s.iter().filter_map(|v| v.as_str().map(|x| x.to_string())).collect())
-            .unwrap_or_else(|| col_defs.iter().map(|(k, _)| k.clone()).collect());
+        // Explicit `select` lists project exactly those keys. With no
+        // `select`, every column key is projected and the row id is carried
+        // alongside as the `id` key (outside `columns`) so the editing UI can
+        // address rows without mixing the id into the visible columns.
+        let explicit_select = ast.get("select").and_then(|v| v.as_array()).is_some();
+        let select: Vec<String> = match ast.get("select").and_then(|v| v.as_array()) {
+            Some(s) => s.iter().filter_map(|v| v.as_str().map(|x| x.to_string())).collect(),
+            None => col_defs.iter().map(|(k, _)| k.clone()).collect(),
+        };
         let labels: Vec<String> = select.iter().map(|k| label_of(k)).collect();
         let rows: Vec<Value> = out_rows
             .into_iter()
             .map(|row| {
                 let mut o = Map::new();
+                if !explicit_select {
+                    o.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
+                }
                 for (i, key) in select.iter().enumerate() {
                     o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));
                 }

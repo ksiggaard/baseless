@@ -1405,3 +1405,198 @@ pub fn move_element(
     crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
     Ok(json!({"id": id, "parent_id": parent_id, "index": at}))
 }
+
+// ---------------------------------------------------------------------------
+// Database mutation commands: columns, rows, cells. Each is a short op
+// segment appended to `log/` and ingested immediately.
+// ---------------------------------------------------------------------------
+
+fn table_exists_id(conn: &Connection, table_id: &str) -> bool {
+    conn.query_row("SELECT 1 FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |_| Ok(true)).unwrap_or(false)
+}
+
+fn column_row(conn: &Connection, column_id: &str) -> Option<(String, String, String, String, Option<String>)> {
+    conn.query_row(
+        "SELECT table_id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE id = ?1 AND deleted = 0 AND overlay = ''",
+        rusqlite::params![column_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )
+    .ok()
+}
+
+fn field_type_of(conn: &Connection, table_id: &str, key: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' ORDER BY rowid LIMIT 1",
+        rusqlite::params![table_id, key],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>) -> Result<Value, String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("column key is required".into());
+    }
+    if !table_exists_id(conn, table_id) {
+        return Err(format!("table {table_id} not found"));
+    }
+    let dup: bool = conn
+        .query_row("SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id, key], |_| Ok(true))
+        .unwrap_or(false);
+    if dup {
+        return Err(format!("column '{key}' already exists in table {table_id}"));
+    }
+    let id = format!("COL-{}", rand_hex(6));
+    let mut fields = serde_json::Map::new();
+    fields.insert("table_id".into(), json!(table_id));
+    fields.insert("key".into(), json!(key));
+    if let Some(l) = label.filter(|l| !l.is_empty()) {
+        fields.insert("label".into(), json!(l));
+    }
+    fields.insert("field_type".into(), json!(field_type.unwrap_or("scalar")));
+    if let Some(c) = config {
+        fields.insert("config".into(), c.clone());
+    }
+    write_and_ingest(sync_root, conn, vec![local_op(&id, "column", "upsert", Value::Object(fields))])?;
+    Ok(json!({"id": id, "table_id": table_id, "key": key}))
+}
+
+pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>) -> Result<Value, String> {
+    let Some((table_id, key, old_label, old_type, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    let mut fields = serde_json::Map::new();
+    fields.insert("table_id".into(), json!(table_id));
+    fields.insert("key".into(), json!(key));
+    let new_label = label.map(|s| s.to_string()).unwrap_or(old_label);
+    fields.insert("label".into(), json!(new_label));
+    fields.insert("field_type".into(), json!(field_type.unwrap_or(&old_type)));
+    if let Some(c) = config {
+        if c.is_null() {
+            fields.insert("config".into(), Value::Null);
+        } else {
+            fields.insert("config".into(), c.clone());
+        }
+    } else if let Some(oc) = old_config {
+        if let Ok(v) = serde_json::from_str::<Value>(&oc) {
+            fields.insert("config".into(), v);
+        }
+    }
+    // Refresh row ref titles for rows of this table in case the label changed
+    // nothing about keys; rollup recompute happens on ingest.
+    write_and_ingest(sync_root, conn, vec![local_op(column_id, "column", "upsert", Value::Object(fields))])?;
+    Ok(json!({"id": column_id}))
+}
+
+pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
+    if column_row(conn, column_id).is_none() {
+        return Err(format!("column {column_id} not found"));
+    }
+    write_and_ingest(sync_root, conn, vec![local_op(column_id, "column", "del", json!({}))])?;
+    Ok(json!({"id": column_id, "deleted": true}))
+}
+
+pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: Option<&Value>) -> Result<Value, String> {
+    if !table_exists_id(conn, table_id) {
+        return Err(format!("table {table_id} not found"));
+    }
+    let id = format!("ROW-{}", rand_hex(6));
+    let mut f = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    f.insert("table_id".into(), json!(table_id));
+    write_and_ingest(sync_root, conn, vec![local_op(&id, "row", "upsert", Value::Object(f))])?;
+    Ok(json!({"id": id, "table_id": table_id}))
+}
+
+pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Result<Value, String> {
+    let exists: bool = conn
+        .query_row("SELECT 1 FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |_| Ok(true))
+        .unwrap_or(false);
+    if !exists {
+        return Err(format!("row {row_id} not found"));
+    }
+    write_and_ingest(sync_root, conn, vec![local_op(row_id, "row", "del", json!({}))])?;
+    Ok(json!({"id": row_id, "deleted": true}))
+}
+
+/// Set one cell. Scalar-ish columns overwrite via an upsert with `field_hlcs`;
+/// set/edge_ref/ordered_list columns replace their member list: members added
+/// get `add_element` ops, members dropped get `remove_element` ops.
+pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str, value: &Value) -> Result<Value, String> {
+    let row: Option<(String, String)> = conn
+        .query_row("SELECT table_id, overlay FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .ok();
+    let Some((table_id, _overlay)) = row else {
+        return Err(format!("row {row_id} not found"));
+    };
+    let Some(ftype) = field_type_of(conn, &table_id, key) else {
+        return Err(format!("column '{key}' not found in table {table_id}"));
+    };
+    let hlc = hlc_now();
+    match ftype.as_str() {
+        "set" | "edge_ref" | "ordered_list" => {
+            let new_members: Vec<String> = match value {
+                Value::Null => Vec::new(),
+                Value::Array(items) => items.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect(),
+                Value::String(s) if !s.is_empty() => vec![s.clone()],
+                _ => return Err("set column value must be an array of strings or null".into()),
+            };
+            let current: Vec<String> = {
+                let mut stmt = conn.prepare(
+                    "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
+                     AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+                ).map_err(|e| e.to_string())?;
+                let it = stmt.query_map(rusqlite::params![row_id, key], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+                it.filter_map(|r| r.ok()).collect()
+            };
+            let mut ops: Vec<Value> = Vec::new();
+            for m in &current {
+                if !new_members.contains(m) {
+                    ops.push(json!({
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": "local",
+                        "entity_id": row_id, "entity_type": "row", "op": "remove_element",
+                        "field": key, "element": m,
+                    }));
+                }
+            }
+            for m in &new_members {
+                if !current.contains(m) {
+                    ops.push(json!({
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": "local",
+                        "entity_id": row_id, "entity_type": "row", "op": "add_element",
+                        "field": key, "element": m,
+                    }));
+                }
+            }
+            if !ops.is_empty() {
+                write_and_ingest(sync_root, conn, ops)?;
+            }
+        }
+        _ => {
+            // Scalar: a null value unsets the field; anything else is a plain upsert.
+            let op = if value.is_null() {
+                json!({
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": "local",
+                    "entity_id": row_id, "entity_type": "row", "op": "unset", "fields": [key],
+                })
+            } else {
+                let mut f = serde_json::Map::new();
+                f.insert(key.to_string(), value.clone());
+                let mut fh = serde_json::Map::new();
+                fh.insert(key.to_string(), json!(hlc));
+                json!({
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": "local",
+                    "entity_id": row_id, "entity_type": "row", "op": "upsert",
+                    "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
+                })
+            };
+            write_and_ingest(sync_root, conn, vec![op])?;
+        }
+    }
+    Ok(json!({"row_id": row_id, "key": key, "value": value}))
+}
+
+/// Public wrapper for tests/other modules: resolve a row's table id.
+pub fn row_table(conn: &Connection, row_id: &str) -> Option<String> {
+    conn.query_row("SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| r.get(0)).ok()
+}
