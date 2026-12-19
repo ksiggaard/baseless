@@ -1,0 +1,2 @@
+{"created_at":"2026-12-19T11:31:37Z","origin_node":"8fa80b3ed9c70179cf409a3ecf7f1288","prev_segment_ids":[],"segment_id":"seg-4dbe2edbfe91","sha256":"a3b01c5aa711cddfd5db966e531ca773e088950a797d25116699ad292d416081"}
+{"entity_id":"TBL-1","entity_type":"table","fields":{},"hlc":"2026-12-19T11:31:37.303Z-0000-local","node_id":"8fa80b3ed9c70179cf409a3ecf7f1288","op":"del","op_id":"op-cf3084b432e0"}
