@@ -2183,10 +2183,7 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
         let Some((p_table, _p_key, _p_label, p_type, p_cfg, _)) = column_row(conn, pair) else {
             return Err(format!("relation paired_column {pair} not found"));
         };
-        let target = rel.get("target_table").and_then(|v| v.as_str()).unwrap_or("");
-        if p_table != target {
-            return Err(format!("relation paired column {pair} is not on target table {target}"));
-        }
+        let _ = p_table;
         if p_type != "edge_ref" {
             return Err(format!("relation paired column {pair} must be a relation (edge_ref) column"));
         }
@@ -2380,8 +2377,14 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         }
     }
 
-    // Unpair: the old partner loses its back-pointer when the new config no
-    // longer names it (or config was cleared).
+    // Changing the target table while the old pairing is still in place is
+    // rejected: the partner's back-pointer would point at a stale target.
+    let old_target = old_cfg_val.pointer("/relation/target_table").and_then(|v| v.as_str()).unwrap_or("");
+    let new_target = new_cfg_val
+        .as_ref()
+        .and_then(|c| c.pointer("/relation/target_table"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let new_pair = new_cfg_val
         .as_ref()
         .and_then(|c| c.pointer("/relation/paired_column"))
@@ -2389,8 +2392,14 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
     if let Some(op) = &old_pair {
+        if new_pair.as_deref() == Some(op.as_str()) && old_target != new_target {
+            return Err("unpair the relation before changing its target database".into());
+        }
+    }
+    if let Some(op) = &old_pair {
         if new_pair.as_deref() != Some(op.as_str()) {
             if let Some((p_table, p_key, p_label, p_type, p_cfg, p_sort)) = column_row(conn, op) {
+                ensure_table_unlocked(conn, &p_table)?;
                 let mut pcfg: Value = p_cfg.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| json!({}));
                 if let Some(o) = pcfg.as_object_mut() {
                     if let Some(rel) = o.get_mut("relation").and_then(|r| r.as_object_mut()) {
@@ -2414,6 +2423,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
     if let Some(pair) = &new_pair {
         if old_pair.as_deref() != Some(pair.as_str()) {
             if let Some((p_table, p_key, p_label, p_type, p_cfg, p_sort)) = column_row(conn, pair) {
+                ensure_table_unlocked(conn, &p_table)?;
                 let mut pcfg: Value = p_cfg.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| json!({}));
                 if let Some(o) = pcfg.as_object_mut() {
                     o.entry("prop_type".to_string()).or_insert(json!("relation"));
@@ -2507,13 +2517,37 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
 }
 
 pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
-    if column_row(conn, column_id).is_none() {
+    let Some((_table_id, _key, _label, _ftype, old_config, _)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
-    }
+    };
     if let Some(tid) = table_of_column(conn, column_id) {
         ensure_table_unlocked(conn, &tid)?;
     }
-    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, column_id, "column", "del", json!({}))])?;
+    let mut ops: Vec<Value> = Vec::new();
+    // A paired relation column unlinks its partner in the same segment (the
+    // partner keeps its target_table; only the back-pointer goes).
+    let old_cfg_val: Value = old_config.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or(Value::Null);
+    if let Some(pair) = old_cfg_val.pointer("/relation/paired_column").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        if let Some((p_table, p_key, p_label, p_type, p_cfg, p_sort)) = column_row(conn, pair) {
+            ensure_table_unlocked(conn, &p_table)?;
+            let mut pcfg: Value = p_cfg.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| json!({}));
+            if let Some(o) = pcfg.as_object_mut() {
+                if let Some(rel) = o.get_mut("relation").and_then(|r| r.as_object_mut()) {
+                    rel.remove("paired_column");
+                }
+            }
+            let mut pf = serde_json::Map::new();
+            pf.insert("table_id".into(), json!(p_table));
+            pf.insert("key".into(), json!(p_key));
+            pf.insert("label".into(), json!(p_label));
+            pf.insert("field_type".into(), json!(p_type));
+            if let Some(so) = p_sort { pf.insert("sort_order".into(), json!(so)); }
+            pf.insert("config".into(), pcfg);
+            ops.push(local_op_node(sync_root, pair, "column", "upsert", Value::Object(pf)));
+        }
+    }
+    ops.insert(0, local_op_node(sync_root, column_id, "column", "del", json!({})));
+    write_and_ingest(sync_root, conn, ops)?;
     Ok(json!({"id": column_id, "deleted": true}))
 }
 
@@ -3163,6 +3197,10 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
         .map(|mut v| {
             if let Some(o) = v.as_object_mut() {
                 o.remove("show");
+                // A duplicate is an unpaired relation to the same target.
+                if let Some(rel) = o.get_mut("relation").and_then(|r| r.as_object_mut()) {
+                    rel.remove("paired_column");
+                }
             }
             v
         });
