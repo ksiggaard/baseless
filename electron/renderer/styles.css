@@ -1219,7 +1219,9 @@ th.th-sortable.sorted { color: var(--text); }
 .opt-unlisted-head { font-size: 11px; color: var(--muted); margin: 6px 2px 2px; }
 /* Column (property) menu: inline name input, submenus, icon picker. */
 .th-clickable { cursor: pointer; }
-.col-menu-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.col-menu-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 8px; margin-bottom: 2px; }
+.col-menu-icon { width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; cursor: pointer; font-size: 17px; flex: none; }
+.col-menu-icon:hover { background: #232838; color: var(--text); }
 .col-menu-name { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; color: var(--text); font: inherit; font-size: 13px; padding: 5px 8px; outline: none; }
 .column-submenu { width: 220px; }
 .col-icon-picker { width: 320px; padding: 8px; gap: 6px; }
