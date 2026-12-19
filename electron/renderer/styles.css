@@ -1401,3 +1401,29 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .props-color-swatch.sel { border-color: var(--accent); }
 .props-color-none { font-size: 11px; color: var(--muted); }
 .props-panel-locked { margin: 4px 0 0; }
+
+/* ---- Library view: flat list of all pages & databases -------------------- */
+.library-page { padding-top: 8px; padding-bottom: 60px; max-width: none; }
+.library-title { font-size: 28px; margin: 6px 0 14px; }
+.library-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.library-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.library-chip { background: var(--panel, transparent); color: var(--fg, inherit); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+.library-chip:hover { background: var(--hover, rgba(255,255,255,0.06)); }
+.library-chip.active { background: var(--accent, #2383e2); border-color: var(--accent, #2383e2); color: #fff; }
+.library-search { flex: 1 1 220px; max-width: 360px; margin-left: auto; }
+.library-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.library-table th { text-align: left; font-weight: 500; color: var(--muted, #888); padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.library-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.library-row { cursor: pointer; }
+.library-row:hover { background: var(--hover, rgba(255,255,255,0.04)); }
+.library-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.library-icon { font-size: 16px; flex: none; }
+.library-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-tag { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted, #888); }
+.library-tag-unreferenced { border-color: #b7791f; color: #d69e2e; }
+.library-source { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.library-source:hover { color: var(--accent, #2383e2); }
+.library-source-empty { color: var(--muted, #888); }
+.library-date { color: var(--muted, #888); white-space: nowrap; }
+.library-empty { padding: 30px 10px; }
+.sidebar-library-row { margin-bottom: 4px; }

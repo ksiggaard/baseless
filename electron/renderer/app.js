@@ -12,6 +12,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
+import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
@@ -158,6 +159,7 @@ const state = {
   root: "",
   meta: { name: "", readonly: false, version: null, appVersion: "", lastClient: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
+  library: { elements: [], filter: "all", query: "" }, // flat Library view: all pages + databases
   selection: { kind: "welcome" },
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
   activeTab: -1,
@@ -251,15 +253,35 @@ function revealInSidebar(kind, id) {
 }
 
 async function loadElement(kind, id) {
+  if (kind === "library") { await loadLibrary(); return; }
   if (kind === "page") await loadPage(id);
   else await loadTable(id);
   revealInSidebar(kind, id);
   syncActiveTabTitle();
 }
 
+/** Re-fetch the flat Library list (all pages + databases). */
+async function loadLibrary() {
+  const r = await api.request("library");
+  state.library.elements = r.ok ? (r.result.elements || []) : [];
+  state.selection = { kind: "library" };
+  render();
+}
+
+/** Open the Library view in the current tab (or a new tab). */
+async function openLibrary({ newTab = false } = {}) {
+  if (newTab || state.activeTab < 0 || !state.tabs[state.activeTab]) {
+    state.tabs.push({ kind: "library", id: "library", title: "Library" });
+    state.activeTab = state.tabs.length - 1;
+  } else {
+    state.tabs[state.activeTab] = { kind: "library", id: "library", title: "Library" };
+  }
+  await loadLibrary();
+}
+
 function syncActiveTabTitle() {
   const t = state.tabs[state.activeTab];
-  if (!t) return;
+  if (!t || t.kind === "library") return;
   if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
   const d = state.selection.data;
   if (!d) return;
@@ -301,6 +323,10 @@ const el = (tag, attrs = {}, ...children) => {
 async function refresh() {
   const r = await api.request("sidebar");
   state.elements = r.ok ? r.result.elements : [];
+  if (state.selection.kind === "library") {
+    const lr = await api.request("library");
+    state.library.elements = lr.ok ? (lr.result.elements || []) : [];
+  }
 }
 
 async function reload() {
@@ -317,6 +343,7 @@ async function reload() {
 
 async function reopenSelection() {
   const sel = state.selection;
+  if (sel.kind === "library") { const r = await api.request("library"); state.library.elements = r.ok ? (r.result.elements || []) : []; return; }
   if (sel.kind === "page") await loadPage(sel.id);
   else if (sel.kind === "database") await loadTable(sel.id);
   if (sel.kind === "page" || sel.kind === "database") revealInSidebar(sel.kind, sel.id);
@@ -937,8 +964,31 @@ function confirmDialog({ title, message, confirmLabel = "Delete", danger = true 
   });
 }
 
-async function deleteElement(kind, id) {
-  const r = await api.request("delete_element", { kind, id });
+/** Delete-choice dialog when the element has descendants. Resolves
+ *  "cascade" | "orphan" | null (cancel). Deliberately no default focus on
+ *  delete: both buttons act explicitly on pointer press. */
+function confirmDeleteDialog({ title, message }) {
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay" });
+    const close = (v) => { overlay.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); } };
+    overlay.append(el("div", { class: "confirm-dialog", role: "dialog" },
+      el("div", { class: "confirm-title" }, title),
+      el("div", { class: "confirm-msg" }, message),
+      el("div", { class: "confirm-actions" },
+        el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(null); } }, "Cancel"),
+        el("button", { class: "small-btn", title: "Delete only this element; its children stay in the Library", onmousedown: (e) => { e.preventDefault(); close("orphan"); } }, "Keep child elements in Library"),
+        el("button", { class: "small-btn confirm-danger", onmousedown: (e) => { e.preventDefault(); close("cascade"); } }, "Delete child elements"),
+      ),
+    ));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+  });
+}
+
+async function deleteElement(kind, id, mode = "cascade") {
+  const r = await api.request("delete_element", { kind, id, mode });
   if (!r.ok) { state.queryError = r.error; console.warn(r.error); return; }
   const gone = new Set(r.result?.deleted_ids || [id]);
   gone.add(id);
@@ -959,13 +1009,15 @@ async function sidebarAction(action, kind, id, element) {
     const descendants = descendantIds(id);
     const name = element?.title || element?.name || id;
     if (descendants.length > 0) {
-      const ok = await confirmDialog({
+      const mode = await confirmDeleteDialog({
         title: `Delete “${name}”?`,
-        message: `This also deletes ${descendants.length} child element${descendants.length === 1 ? "" : "s"} (pages and databases inside it). This can't be undone.`,
+        message: `It has ${descendants.length} child element${descendants.length === 1 ? "" : "s"} (pages and databases inside it). Delete them too, or keep them in the Library as parentless pages/databases? This can't be undone.`,
       });
-      if (!ok) return;
+      if (!mode) return;
+      await deleteElement(kind, id, mode);
+      return;
     }
-    await deleteElement(kind, id);
+    await deleteElement(kind, id, "cascade");
     return;
   }
   if (action === "rename") {
@@ -1174,7 +1226,7 @@ function renderSidebarSection(key, label, count, body, opts = {}) {
 
 /** Default type icon (Material, monochrome white): page vs database. */
 function defaultTypeIcon(kind, extraClass = "") {
-  const name = kind === "database" ? "table_chart" : "description";
+  const name = kind === "database" ? "table_chart" : kind === "library" ? "library_books" : "description";
   return el("span", { class: `el-icon mi sidebar-icon sidebar-default-icon ${extraClass}`.trim() }, name);
 }
 
@@ -2910,6 +2962,14 @@ function renderSidebar() {
     "aside",
     { class: "sidebar" },
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
+    el("div", { class: "items sidebar-library-row" },
+      el("div", { class: `sidebar-row${state.selection.kind === "library" ? " active" : ""}` },
+        el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
+          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "library_books")),
+          el("span", { class: "item-label" }, "Library"),
+        ),
+      ),
+    ),
     renderSidebarItems(),
     el("div", { class: "spacer" }),
     el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
@@ -7443,7 +7503,7 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
     { id: "delete", label: "Delete", icon: TBL_ICON.trash, danger: true,
       run: () => { tableSel = null; tableCommit(block, isCol ? deleteCol(model, index) : deleteRow(model, index)); } },
   ];
-  const renderList = () => {
+  const renderLibraryList = () => {
     const q = search.value.trim().toLowerCase();
     list.replaceChildren();
     for (const a of actions) {
@@ -10570,7 +10630,9 @@ function renderTopStrip() {
       { class: "tabbar" },
       ...state.tabs.map((t, i) => {
         const elInfo = state.elements.find((e) => e.kind === t.kind && e.id === t.id);
-        const iconEl = elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
+        const iconEl = t.kind === "library"
+          ? el("span", { class: "el-icon mi tab-icon sidebar-default-icon" }, "library_books")
+          : elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
         return el(
           "div",
           {
@@ -10685,6 +10747,10 @@ function renderMainContent(opts = {}) {
       state.queryError ? el("div", { class: "error" }, state.queryError) : null,
       state.queryResult ? renderTable(state.queryResult.columns, state.queryResult.rows) : el("div", { class: "placeholder" }, "Results appear here."),
     );
+  }
+
+  if (sel.kind === "library") {
+    return renderLibraryView();
   }
 
   if (sel.kind === "settings") {
@@ -10813,6 +10879,59 @@ function renderSettingsView() {
 async function refreshWorkspaceMeta() {
   const info = await api.workspaceInfo?.();
   if (info && info.root) adoptMeta(info);
+}
+
+/** Flat Library: every page and database with Source (parent) and orphan filters. */
+function renderLibraryView() {
+  const lib = state.library;
+  const chips = el("div", { class: "library-filters" },
+    ...libraryFilters().map((f) => el("button", {
+      class: `library-chip${lib.filter === f.id ? " active" : ""}`,
+      onclick: () => { lib.filter = f.id; render(); },
+    }, f.label)),
+  );
+  const queryInput = el("input", {
+    class: "form-input library-search", type: "search", placeholder: "Search the Library", value: lib.query || "",
+    oninput: (e) => { lib.query = e.target.value; renderLibraryList(); },
+  });
+  const rowFor = (e) => {
+    const source = e.parent_id && e.parent_title
+      ? el("button", { class: "library-source", onclick: (ev) => { ev.stopPropagation(); openElement(e.parent_kind || "page", e.parent_id); } },
+          e.parent_title)
+      : el("span", { class: "library-source-empty" }, "—");
+    return el("tr", { class: "library-row", onclick: () => openElement(e.kind, e.id) },
+      el("td", { class: "library-name-cell" },
+        renderIconEl(e.icon, e.icon_image, { className: "library-icon", color: e.icon_color }) || defaultTypeIcon(e.kind, "library-icon"),
+        el("span", { class: "library-title" }, e.title || "Untitled"),
+        e.unreferenced ? el("span", { class: "library-tag library-tag-unreferenced", title: "Not referenced from any page, database or sidebar root" }, "Unreferenced") : null,
+        e.parentless ? el("span", { class: "library-tag", title: "No parent — a root Library element" }, "Parentless") : null,
+      ),
+      el("td", {}, source),
+      el("td", { class: "library-date" }, formatLibraryDate(e.created_at)),
+      el("td", { class: "library-date" }, formatLibraryDate(e.updated_at)),
+    );
+  };
+  const listHost = el("div", { class: "library-list" });
+  const renderLibraryList = () => {
+    const rows = sortLibraryElements(filterLibraryElements(state.library.elements, { filter: state.library.filter, query: state.library.query }));
+    if (rows.length === 0) {
+      listHost.replaceChildren(el("div", { class: "placeholder library-empty" }, state.library.elements.length === 0 ? "The Library is empty — every page and database in the workspace will appear here." : "No elements match this filter."));
+      return;
+    }
+    listHost.replaceChildren(el("table", { class: "library-table" },
+      el("thead", {}, el("tr", {},
+        el("th", {}, "Name"), el("th", {}, "Source"), el("th", {}, "Created"), el("th", {}, "Last edited"))),
+      el("tbody", {}, ...rows.map(rowFor)),
+    ));
+  };
+  renderLibraryList();
+  return el("main", { class: "main" },
+    el("div", { class: "page-container library-page", style: "max-width:none" },
+      el("h1", { class: "library-title" }, "Library"),
+      el("div", { class: "library-toolbar" }, chips, queryInput),
+      listHost,
+    ),
+  );
 }
 
 /** Default view when nothing is selected: workspace picker, getting started, shortcuts. */
