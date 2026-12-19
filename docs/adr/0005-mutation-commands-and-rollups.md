@@ -1,6 +1,6 @@
 # ADR-0005: Database mutations are command→ops; rollups are read-model-only
 
-- **Status:** accepted
+- **Status:** accepted (rollup direction/display extended by ADR-0013)
 - **Date:** 2026-12-19
 - **Deciders:** Kasper, implementation agent
 

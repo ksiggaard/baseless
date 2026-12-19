@@ -43,3 +43,4 @@ status line.
 | [0010](0010-database-rows-reference-pages.md) | Every database row references a page; row page properties are the database columns | accepted |
 | [0011](0011-library-and-orphan-delete.md) | Flat Library view of all pages & databases; parentless/unreferenced orphans; orphan delete mode | accepted |
 | [0012](0012-database-relations-and-reverse-columns.md) | Database relations: target database, one/many, paired reverse column synced on every write | accepted |
+| [0013](0013-rollup-property-and-display.md) | Rollup property: forward/inbound direction, list default, inline/multi-line display, picker dialog | accepted |

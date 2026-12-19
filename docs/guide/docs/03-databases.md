@@ -27,13 +27,16 @@ querying.
 **+ Add column** opens the Notion-style property picker: enter a property
 name (the column label; its key is derived from it, e.g. `Due date` →
 `due_date`) and pick a type — Text, Number, Select, Multi-select, Status,
-Date, Person, Files & media, Checkbox, URL, Email, Phone, Long text or
-Relation (Formula and Rollup stubs show as "soon"). Picking **Relation** opens
+Date, Person, Files & media, Checkbox, URL, Email, Phone, Long text,
+Relation or Rollup (Formula shows as "soon"). Picking **Relation** opens
 the relation setup: choose the **related database**, tick **Limit to one
 item** for a one-cardinality relation (otherwise many), and keep **Show on
 the linked item** ticked to add a reverse column on the related database
 (with its name, default = this database's name, and an optional one-item
-limit). The type is stored as `config.prop_type` on the column, and the table cell editor and the
+limit). Picking **Rollup** opens the rollup setup: pick the **relation
+property** to source from, the **property to get** on the related table,
+an **aggregate** (**List** by default; also Count, Sum, Min, Max, Avg) and,
+for List, the display (**Inline** or **Multiple lines**). The type is stored as `config.prop_type` on the column, and the table cell editor and the
 row page property panel both render by it: checkbox toggles, select/status
 are coloured pills with an option popover (options come from the other rows'
 values; type to create a new one), dates use a date input, numbers validate,
@@ -134,8 +137,9 @@ there or in the row page popover also stores it on the column. Commands:
 - **Edit a cell** inline: click and type; Enter commits, Escape cancels.
   Scalars accept text; `null` clears a value. Sets take one entry at a
   time. Relation cells open a picker listing active rows and pages.
-- **Rollup columns** are configured from the column menu (relation column,
-  aggregate, target field).
+- **Rollup columns** are read-only computed values, configured from the
+  column menu (**Configure rollup…**) or created with the Rollup type; the
+  value is a list by default (inline comma-joined or one value per line).
 - **Sort** a view from a column header's menu: **Sort ▸** → Ascending /
   Descending / Custom order. A sorted header shows an arrow; a small bar
   reads "Sorted by <column>" with a **↺ Custom order** button to return to

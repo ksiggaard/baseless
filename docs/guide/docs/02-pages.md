@@ -69,8 +69,8 @@ Row page properties are Notion-style typed. Each row shows a type icon, the name
 and an editable value. `+ Add property` opens a picker (property name + type):
 Text, Number, Select, Multi-select, Status, Date, Person, Files & media,
 Checkbox, URL, Email, Phone, Long text (Paragraph / Bullets / One-liner),
-Created time/by, Last edited time/by, Button, Place, ID (Formula, Relation and
-Rollup are shown as soon).
+Created time/by, Last edited time/by, Button, Place, ID (Formula is shown as
+soon).
 
 **Date** properties have options (column `⋯` menu → **Date options…**) for
 the display **format** — Date (`2026-12-19`), Date & time (`2026-12-19T14:30`)

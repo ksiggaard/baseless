@@ -36,23 +36,40 @@ leaves pair pointers that are treated as unpaired.
 
 ## Rollups
 
-A rollup is a **computed column** whose definition lives in
+A rollup is a **computed, read-only column** whose definition lives in
 `columns.config_json`:
 
 ```json
-{ "rollup": { "relation": "project", "aggregate": "sum", "target_field": "points" } }
+{ "prop_type": "rollup",
+  "rollup": { "relation": "project", "direction": "forward",
+              "target_field": "budget", "aggregate": "list", "display": "lines" } }
 ```
 
-- `relation` is the key of the relation column (on the pointing table) that
-  points **at** the rolled-up row;
-- `aggregate` is `count`, `sum`, `min`, `max`, `avg` or `list`;
-- `target_field` is the column on the pointing rows to aggregate
-  (`count` ignores it).
+- `relation` is the key of the relation column to follow;
+- `direction` is `forward` (the relation column lives on this table: the
+  rollup reads the linked rows' property — e.g. a Task's Project budget) or
+  `inbound` (a relation column on another table points at this row: the
+  rollup aggregates those rows' property — e.g. a Project's total points,
+  the original behaviour). When omitted it is inferred: forward when this
+  table's relation column is unambiguous, otherwise inbound;
+- `aggregate` is `list` (the default), `count`, `sum`, `min`, `max` or `avg`;
+- `target_field` is the property on the other table to read (`count`
+  ignores it);
+- `display` (for `list`) is `inline` (comma-joined) or `lines` (one value
+  per line).
+
+In the UI, pick these in the rollup dialog (Add property → Rollup,
+Change type → Rollup, or the column menu's **Configure rollup…**): the
+*Relation property* dropdown lists this table's relations and relations on
+other tables that point here; the *Property to get* dropdown lists the
+related table's columns. Rollup cells and row page properties are
+read-only.
 
 The computed value is stored only in the read-model table
 `row_field_rollup` and is never written to the operation log. Values are
 recomputed on `ingest` whenever a row or column operation is applied; a
-fresh replay therefore produces the same rollups.
+fresh replay therefore produces the same rollups. An empty list shows
+nothing, a sum of no rows is `0`, and an average of no rows is empty.
 
 ## Reading rollups
 
