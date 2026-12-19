@@ -37,8 +37,10 @@ URL/email validate, multi-select/person/files are tag sets. **Change type…**
 in the column `⋯` menu switches an existing column's property type, and the
 same menu has **Duplicate column**.
 
-On a row page the property list is the database's columns; clicking a
-property's **name** (or its icon) opens the property context menu — Rename,
+On a row page the property list is the database's columns (with a **+ Add
+property** action adding a column to the database and a **Show N hidden
+properties** toggle for columns hidden by their visibility setting); clicking
+a property's **name** (or its icon) opens the property context menu — Rename,
 Edit property ▸ (change type), Property visibility ▸ (Always show / Hide when
 empty / Always hide — stored as `config.show` on the column), Duplicate
 property (copies the column and the row's current value), Delete property
