@@ -61,6 +61,19 @@ from their values. Column headers show the type icon next to the label.
 Columns carry a `key` (stable identifier), a `label` (display name) and
 optional `config` JSON (used by rollups and relation settings).
 
+### Option lists (select / multi-select / status)
+
+Select, Multi-select and Status columns keep their **options on the column**
+(`config.options: [{name, color}]`, array order = display order), so options
+exist even when no row uses them. **Edit options…** in the column `⋯` menu
+opens the option editor: add, rename (renames the option on every row that
+has it), delete (removes it from every row), pick a background color from the
+palette (gray, brown, orange, yellow, green, blue, purple, pink, red) and
+reorder by dragging a row or with ↑/↓. Typing a new value in a cell's option
+popover or tag input also adds it to the column's options. Commands:
+`add_column_option`, `rename_column_option`, `delete_column_option`,
+`set_column_option_color`, `reorder_column_options`.
+
 ## Editing
 
 - **Add / rename / change type / delete column** via the header menu (`⋯` on

@@ -66,6 +66,11 @@ Commands that target a locked page/database are rejected with `locked`.
 | `view` | materialize a saved view |
 | `add_column` | add a column (key, label, `field_type`, config) |
 | `update_column` | change label, type or config (incl. rollup) |
+| `add_column_option` | append an option to a select/multi-select column's `config.options` |
+| `rename_column_option` | rename an option and every row using it |
+| `delete_column_option` | delete an option and remove it from every row |
+| `set_column_option_color` | set an option's background color |
+| `reorder_column_options` | reorder a column's option list (`names`) |
 | `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, copies values) |
 | `delete_column` | soft-delete a column |
 | `add_row` | add a row (optional initial fields) |

@@ -1188,3 +1188,30 @@ th.th-sortable.sorted { color: var(--text); }
 .db-sort-info strong { color: var(--text); font-weight: 600; }
 .db-sort-clear { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 11px; cursor: pointer; }
 .db-sort-clear:hover { color: var(--text); border-color: #39404f; background: #232838; }
+
+/* Option background colors (column option lists: select / multi-select / status). */
+.pill-color-gray { background: #3a4052; color: #fff; }
+.pill-color-brown { background: #5a4636; color: #fff; }
+.pill-color-orange { background: #a8622c; color: #fff; }
+.pill-color-yellow { background: #8a7a2a; color: #fff; }
+.pill-color-green { background: #2f7a4f; color: #fff; }
+.pill-color-blue { background: #2f5fa8; color: #fff; }
+.pill-color-purple { background: #6a4ba8; color: #fff; }
+.pill-color-pink { background: #a83f6a; color: #fff; }
+.pill-color-red { background: #a83f3f; color: #fff; }
+
+/* Edit options dialog. */
+.edit-options-dialog { width: 460px; max-width: calc(100vw - 40px); }
+.opt-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; margin: 6px 0 10px; }
+.opt-row { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 7px; padding: 3px 6px; }
+.opt-row.dragging { opacity: .45; }
+.opt-row.drag-over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.opt-drag { color: var(--muted); cursor: grab; font-size: 12px; letter-spacing: -2px; user-select: none; }
+.opt-swatch-btn { width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.18); cursor: pointer; padding: 0; flex: none; }
+.opt-name-input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 5px; color: var(--text); font: inherit; font-size: 13px; padding: 4px 6px; outline: none; }
+.opt-name-input:hover { border-color: var(--line); }
+.opt-name-input:focus { border-color: var(--accent); background: var(--bg); }
+.opt-color-pop { position: fixed; z-index: 90; display: grid; grid-template-columns: repeat(9, 22px); gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+.opt-color-swatch { width: 22px; height: 22px; border-radius: 5px; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.opt-color-swatch.on { border-color: #fff; }
+.icon-btn.danger-btn:hover { color: #ffb3b3; background: #3a2226; }

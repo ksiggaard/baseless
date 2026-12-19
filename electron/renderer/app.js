@@ -13,7 +13,7 @@ import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks 
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1724,6 +1724,7 @@ function openColumnMenu(anchor, def, tableId) {
       input.focus(); input.select();
     }),
     item("Change type…", false, () => openChangeColumnTypeDialog(def, tableId)),
+    (["select", "multi_select", "status"].includes(propTypeForColumn(def)) ? item("Edit options…", false, () => openEditOptionsDialog(def, tableId)) : null),
     item("Duplicate column", false, async () => {
       const res = await dbRequest("duplicate_column", { columnId: def.id });
       if (res) await reloadTable(tableId);
@@ -1734,10 +1735,155 @@ function openColumnMenu(anchor, def, tableId) {
       if (res) await reloadTable(tableId);
     }),
   );
+  for (const n of [...menu.childNodes]) if (n.nodeType === 3) n.remove();
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
   menu.style.top = `${Math.round(r.bottom + 4)}px`;
+}
+
+/** "Edit options…": manage a select / multi-select column's option list —
+ *  ordered options with color swatches, inline rename (cascades to every row),
+ *  delete, reorder (drag or ↑/↓) and add. Stored on the column config. */
+function openEditOptionsDialog(def, tableId) {
+  const overlay = el("div", { class: "confirm-overlay edit-options-overlay" });
+  const close = () => overlay.remove();
+  let cur = def;
+  let palette = null;
+  const closePalette = () => { palette?.remove(); palette = null; };
+  const listEl = el("div", { class: "opt-list" });
+  const addInput = el("input", { class: "form-input", type: "text", placeholder: "New option name" });
+  let dragFrom = -1;
+
+  const refreshDef = async () => {
+    // `table` is a read command: ingest first so the just-written option ops are indexed.
+    await dbRequest("ingest", {});
+    await loadTable(tableId);
+    rerenderMain();
+    const fresh = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data : null;
+    const nd = (fresh?.column_defs || []).find((d) => d.id === cur.id);
+    if (nd) { cur = nd; titleEl.textContent = `Options — ${cur.label || cur.key}`; }
+  };
+  const opts = () => (cur.config && Array.isArray(cur.config.options) ? cur.config.options : []);
+  // The whole `table` payload is re-read after each write anyway; the config
+  // options are also returned by add/rename/reorder commands (`{options}`),
+  // so adopt them immediately for the redraw.
+  const adoptOptions = (res) => {
+    const o = res && res.options;
+    if (Array.isArray(o)) cur = { ...cur, config: { ...(cur.config || {}), options: o } };
+  };
+
+  const openColorPalette = (anchor, name, color) => {
+    closePalette();
+    const r = anchor.getBoundingClientRect();
+    const pop = el("div", { class: "opt-color-pop", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` },
+      ...OPTION_COLORS.map((c) => el("button", {
+        class: `opt-color-swatch pill-color-${c}${c === color ? " on" : ""}`, title: c,
+        onmousedown: async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          closePalette();
+          const res = await dbRequest("set_column_option_color", { columnId: cur.id, name, color: c });
+          if (res) { await refreshDef(); draw(); }
+        },
+      })));
+    document.body.append(pop);
+    palette = pop;
+    setTimeout(() => {
+      const onDown = (e) => {
+        if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
+        if (e.target.closest?.(".opt-color-pop, .opt-swatch-btn")) return;
+        closePalette(); document.removeEventListener("mousedown", onDown, true);
+      };
+      document.addEventListener("mousedown", onDown, true);
+    }, 0);
+  };
+
+  const draw = () => {
+    listEl.replaceChildren();
+    const list = opts();
+    if (list.length === 0) listEl.append(el("div", { class: "form-hint" }, "No options yet — add one below."));
+    list.forEach((o, idx) => {
+      const row = el("div", {
+        class: "opt-row",
+        draggable: "true",
+        ondragstart: (e) => { dragFrom = idx; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", o.name); } catch {} row.classList.add("dragging"); },
+        ondragend: () => { dragFrom = -1; row.classList.remove("dragging"); listEl.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over")); },
+        ondragover: (e) => { if (dragFrom >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; row.classList.add("drag-over"); } },
+        ondragleave: () => row.classList.remove("drag-over"),
+        ondrop: async (e) => {
+          e.preventDefault(); row.classList.remove("drag-over");
+          const from = dragFrom; dragFrom = -1;
+          if (from < 0 || from === idx) return;
+          const names = opts().map((x) => x.name);
+          const [moved] = names.splice(from, 1);
+          names.splice(idx, 0, moved);
+          const res = await dbRequest("reorder_column_options", { columnId: cur.id, names });
+          if (res) { adoptOptions(res); await refreshDef(); draw(); }
+        },
+      },
+        el("span", { class: "opt-drag", title: "Drag to reorder" }, "⋮⋮"),
+        el("button", {
+          class: `opt-swatch-btn pill-color-${o.color || "gray"}`, title: "Background color",
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openColorPalette(e.currentTarget, o.name, o.color); },
+        }),
+        (() => {
+          const inp = el("input", { class: "opt-name-input", type: "text", value: o.name, "aria-label": "Option name" });
+          const commit = async () => {
+            const to = inp.value.trim();
+            if (!to || to === o.name) { inp.value = o.name; return; }
+            const res = await api.request("rename_column_option", { columnId: cur.id, from: o.name, to });
+            if (!res.ok) { showToast(res.error || "Rename failed"); inp.value = o.name; return; }
+            adoptOptions(res.result);
+            await refreshDef(); draw();
+          };
+          inp.addEventListener("blur", commit);
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { e.preventDefault(); inp.value = o.name; inp.blur(); } });
+          return inp;
+        })(),
+        el("button", { class: "small-btn icon-btn", title: "Move up", disabled: idx === 0 ? "" : null, onclick: async () => {
+          const names = opts().map((x) => x.name); [names[idx - 1], names[idx]] = [names[idx], names[idx - 1]];
+          const res = await dbRequest("reorder_column_options", { columnId: cur.id, names });
+          if (res) { adoptOptions(res); await refreshDef(); draw(); }
+        } }, "↑"),
+        el("button", { class: "small-btn icon-btn", title: "Move down", disabled: idx === list.length - 1 ? "" : null, onclick: async () => {
+          const names = opts().map((x) => x.name); [names[idx + 1], names[idx]] = [names[idx], names[idx + 1]];
+          const res = await dbRequest("reorder_column_options", { columnId: cur.id, names });
+          if (res) { adoptOptions(res); await refreshDef(); draw(); }
+        } }, "↓"),
+        el("button", { class: "small-btn icon-btn danger-btn", title: "Delete option (removed from every row)", onclick: async () => {
+          const res = await api.request("delete_column_option", { columnId: cur.id, name: o.name });
+          if (!res.ok) { showToast(res.error || "Delete failed"); return; }
+          adoptOptions(res.result);
+          await refreshDef(); draw();
+        } }, "✕"),
+      );
+      listEl.append(row);
+    });
+  };
+  const add = async () => {
+    const name = addInput.value.trim();
+    if (!name) return;
+    const res = await api.request("add_column_option", { columnId: cur.id, name });
+    if (!res.ok) { showToast(res.error || "Add failed"); return; }
+    addInput.value = "";
+    adoptOptions(res.result);
+    await refreshDef(); draw();
+    addInput.focus();
+  };
+  addInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") close(); });
+  const titleEl = el("h3", {}, `Options — ${cur.label || cur.key}`);
+  const dialog = el("div", { class: "confirm-dialog edit-options-dialog" },
+    titleEl,
+    el("p", { class: "form-hint" }, "Rename an option to rename it on every row. Drag or use ↑/↓ to reorder. Deleting removes it from every row."),
+    listEl,
+    el("div", { class: "customize-add-row" }, addInput, el("button", { class: "small-btn primary", onclick: add }, "Add option")),
+    el("div", { class: "form-actions" }, el("button", { class: "small-btn", onclick: close }, "Done")),
+  );
+  draw();
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) { closePalette(); close(); } });
+  document.body.append(overlay);
+  addInput.focus();
 }
 
 /** Configure a rollup on a column (relation column + aggregate + target field). */
@@ -1928,14 +2074,24 @@ function renderEditableCell(row, def, tableId) {
 
   if (ptype === "select" || ptype === "status") {
     const shown = val == null || val === "" ? null : String(val);
+    const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
+    const colorMap = optionColorMap(cfgOptions || []);
     return el("td", { class: "cell-edit" }, el("button", {
       class: "prop-select cell-select",
       onmousedown: (e) => {
         e.preventDefault(); e.stopPropagation();
-        const options = [...new Set((state.selection.data?.rows || []).map((r) => r[label]).filter((x) => x != null && x !== "").map(String))];
-        openCellSelectPopover(e.currentTarget, shown, options, (v) => { closePropPopover(); commit(v === "" ? null : v); });
+        const rowVals = (state.selection.data?.rows || []).map((r) => (r[label] == null || r[label] === "" ? null : String(r[label]))).filter(Boolean);
+        const options = [...new Set([...(cfgOptions ? optionNames(cfgOptions) : []), ...rowVals])];
+        openCellSelectPopover(e.currentTarget, shown, options, async (v) => {
+          closePropPopover();
+          if (v !== "" && !options.includes(v)) {
+            const add = await dbRequest("add_column_option", { columnId: def.id, name: v });
+            if (add && def.config) def.config.options = add.options;
+          }
+          commit(v === "" ? null : v);
+        }, colorMap);
       },
-    }, shown != null ? propertyPill(shown) : el("span", { class: "prop-placeholder" }, "Empty")));
+    }, shown != null ? propertyPill(shown, colorMap[shown]) : el("span", { class: "prop-placeholder" }, "Empty")));
   }
 
   if (ptype === "date") {
@@ -1962,7 +2118,8 @@ function renderEditableCell(row, def, tableId) {
 
   if (isSet) {
     const cell = el("td", { class: "cell-edit" });
-    const chips = (val || []).map((x) => el("span", { class: "chip" }, String(x)));
+    const colorMap = optionColorMap(def.config && def.config.options);
+    const chips = (val || []).map((x) => (ptype === "multi_select" ? propertyPill(String(x), colorMap[String(x)]) : el("span", { class: "chip" }, String(x))));
     cell.append(...chips);
     // Add a member via an inline input (or ref picker for relation).
     if (ftype === "edge_ref") {
@@ -1973,7 +2130,15 @@ function renderEditableCell(row, def, tableId) {
     } else {
       const input = el("input", { class: "cell-input chip-input", type: "text", placeholder: "+ tag", onkeydown: async (e) => {
         if (e.key === "Enter" && input.value.trim()) {
-          await setCellMembers(tableId, row.id, def.key, input.value.trim());
+          const v = input.value.trim();
+          if (ptype === "multi_select") {
+            const known = optionNames(def.config && def.config.options);
+            if (!known.includes(v)) {
+              const add = await dbRequest("add_column_option", { columnId: def.id, name: v });
+              if (add && def.config) def.config.options = add.options;
+            }
+          }
+          await setCellMembers(tableId, row.id, def.key, v);
         }
       } });
       cell.append(input);
@@ -2008,7 +2173,7 @@ function renderEditableCell(row, def, tableId) {
 }
 
 /** Small select/status option popover for a database table cell. */
-function openCellSelectPopover(anchor, current, options, onPick) {
+function openCellSelectPopover(anchor, current, options, onPick, colorMap = {}) {
   const list = el("div", { class: "prop-pop-list" });
   const input = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search or create an option…" });
   const draw = () => {
@@ -2016,7 +2181,7 @@ function openCellSelectPopover(anchor, current, options, onPick) {
     const opts = options.filter((o) => !q || o.toLowerCase().includes(q));
     const exact = options.some((o) => o.toLowerCase() === q);
     const kids = [
-      ...opts.map((o) => el("button", { class: `prop-pop-item${current === o ? " on" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(o); } }, propertyPill(o))),
+      ...opts.map((o) => el("button", { class: `prop-pop-item${current === o ? " on" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(o); } }, propertyPill(o, colorMap[o]))),
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
       current ? el("button", { class: "prop-pop-item prop-pop-clear", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(""); } }, "Clear") : null,
@@ -7933,7 +8098,10 @@ function withTypes(props, name, type /* null removes */) {
 }
 
 /** A colored pill for a select/status option value. */
-function propertyPill(label) {
+function propertyPill(label, color) {
+  if (typeof color === "string" && OPTION_COLORS.includes(color)) {
+    return el("span", { class: `prop-pill pill-color-${color}` }, String(label));
+  }
   const c = statusColor(label);
   return el("span", { class: `prop-pill prop-pill-${c}` }, String(label));
 }
@@ -8052,23 +8220,28 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
   const sel = state.selection;
   if (sel.kind !== "page" || !sel.data) return;
   const current = multi ? (Array.isArray(entry.value) ? entry.value : []) : (entry.value == null ? "" : String(entry.value));
+  const cfgOptions = entry.config && Array.isArray(entry.config.options) ? entry.config.options : null;
+  const colorMap = optionColorMap(cfgOptions || []);
   let options;
   if (ctx && ctx.rowMode) {
-    const set = new Set();
-    if (multi) for (const v of (Array.isArray(entry.value) ? entry.value : [])) set.add(String(v));
-    for (const rp of state.selection.data?.row_properties || []) {
-      if (rp.name === entry.name || rp.type !== entry.type) continue;
-      const vals = Array.isArray(rp.value) ? rp.value : (rp.value == null || rp.value === "" ? [] : [rp.value]);
-      for (const v of vals) set.add(String(v));
-    }
+    const set = new Set(cfgOptions ? optionNames(cfgOptions) : []);
+    // Values present in the row (not yet in the column's option list) stay selectable.
+    for (const v of (multi ? current : (current ? [current] : []))) set.add(String(v));
     options = [...set];
   } else {
-    options = optionsFor(props, props.types, entry.name, entry.type, multi);
+    options = cfgOptions ? [...new Set([...optionNames(cfgOptions), ...optionsFor(props, props.types, entry.name, entry.type, multi)])] : optionsFor(props, props.types, entry.name, entry.type, multi);
   }
   const list = el("div", { class: "prop-pop-list" });
   const input = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search or create an option…" });
   const close = () => closePropPopover();
-  const commit = async (value) => { close(); await savePageProperties(pageId, { [entry.name]: value }); };
+  // Creating a new option on a row page also records it on the column config.
+  const ensureOption = async (name) => {
+    if (ctx && ctx.rowMode && entry.columnId && cfgOptions && !options.includes(name)) {
+      await api.request("add_column_option", { columnId: entry.columnId, name });
+    }
+  };
+  const commitValue = async (value) => { close(); await savePageProperties(pageId, { [entry.name]: value }); };
+  const commit = async (value) => { await ensureOption(String(value)); await commitValue(value); };
   const draw = () => {
     const q = input.value.trim().toLowerCase();
     const opts = options.filter((o) => !q || o.toLowerCase().includes(q));
@@ -8080,11 +8253,11 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
           e.preventDefault(); e.stopPropagation();
           if (multi) await commit(on ? current.filter((x) => x !== o) : [...current, o]);
           else await commit(o);
-        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : propertyPill(o), el("span", { class: "prop-pop-label" }, o));
+        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : propertyPill(o, colorMap[o]), el("span", { class: "prop-pop-label" }, o));
       }),
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); if (multi) await commit([...current, input.value.trim()]); else await commit(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
-      !multi && current ? el("button", { class: "prop-pop-item prop-pop-clear", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await commit(""); } }, "Clear") : null,
+      !multi && current ? el("button", { class: "prop-pop-item prop-pop-clear", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await commitValue(""); } }, "Clear") : null,
     ].filter((x) => x != null);
     list.replaceChildren(...kids);
   };

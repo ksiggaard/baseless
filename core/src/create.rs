@@ -2555,3 +2555,239 @@ pub fn move_row(sync_root: &Path, conn: &mut Connection, row_id: &str, index: us
     }
     Ok(json!({"row_id": row_id, "table_id": table_id, "index": at}))
 }
+
+// ---- Column option lists (Notion-style select / multi-select options) ------
+// Options live on the column's config: `config.options = [{name, color}]`
+// (array order = display order). Colors come from OPTION_COLORS.
+
+pub const OPTION_COLORS: [&str; 9] = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+
+fn option_color_for(name: &str) -> &'static str {
+    let mut h: u32 = 0;
+    for b in name.bytes() {
+        h = h.wrapping_mul(31).wrapping_add(b as u32);
+    }
+    OPTION_COLORS[(h as usize) % OPTION_COLORS.len()]
+}
+
+fn column_config(conn: &Connection, table_id: &str, key: &str) -> Value {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT config_json FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' ORDER BY rowid LIMIT 1",
+            rusqlite::params![table_id, key],
+            |r| r.get(0),
+        )
+        .ok()
+        .flatten();
+    raw.and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_else(|| json!({}))
+}
+
+fn column_options_of(cfg: &Value) -> Vec<Value> {
+    cfg.get("options")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|o| {
+                    let name = o.get("name").and_then(|n| n.as_str())?;
+                    let color = o.get("color").and_then(|c| c.as_str()).filter(|c| OPTION_COLORS.contains(c)).unwrap_or_else(|| option_color_for(name));
+                    Some(json!({"name": name, "color": color}))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn write_column_options(sync_root: &Path, conn: &mut Connection, column_id: &str, table_id: &str, key: &str, old_cfg: &Value, options: &[Value]) -> Result<(), String> {
+    let mut cfg = old_cfg.as_object().cloned().unwrap_or_default();
+    cfg.insert("options".into(), Value::Array(options.to_vec()));
+    let mut fields = serde_json::Map::new();
+    fields.insert("table_id".into(), json!(table_id));
+    fields.insert("key".into(), json!(key));
+    let label: String = conn.query_row("SELECT COALESCE(label, key) FROM columns WHERE id = ?1 AND overlay = ''", rusqlite::params![column_id], |r| r.get(0)).unwrap_or_else(|_| key.to_string());
+    fields.insert("label".into(), json!(label));
+    let ftype: String = conn.query_row("SELECT field_type FROM columns WHERE id = ?1 AND overlay = ''", rusqlite::params![column_id], |r| r.get(0)).unwrap_or_else(|_| "scalar".into());
+    fields.insert("field_type".into(), json!(ftype));
+    fields.insert("config".into(), Value::Object(cfg));
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, column_id, "column", "upsert", Value::Object(fields))])?;
+    Ok(())
+}
+
+fn current_cell_members(conn: &Connection, row_id: &str, key: &str) -> Vec<String> {
+    let mut stmt = match conn.prepare(
+        "SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+    ) {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    stmt.query_map(rusqlite::params![row_id, key], |r| r.get::<_, String>(0))
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default()
+}
+
+fn current_scalar_value(conn: &Connection, row_id: &str, key: &str) -> Option<Value> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
+            rusqlite::params![row_id, key],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten();
+    raw.and_then(|t| serde_json::from_str::<Value>(&t).ok())
+}
+
+fn table_row_ids(conn: &Connection, table_id: &str) -> Vec<String> {
+    conn.prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Add an option to a column's option list (rejects duplicates).
+pub fn add_column_option(sync_root: &Path, conn: &mut Connection, column_id: &str, name: &str, color: Option<&str>) -> Result<Value, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("option name is required".into());
+    }
+    let Some((table_id, key, _label, _ftype, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let cfg = old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or_else(|| json!({}));
+    if let Some(c) = color {
+        if !OPTION_COLORS.contains(&c) {
+            return Err(format!("invalid color '{c}' (expected one of {})", OPTION_COLORS.join("|")));
+        }
+    }
+    let mut options = column_options_of(&cfg);
+    if options.iter().any(|o| o["name"].as_str() == Some(name)) {
+        return Err(format!("option '{name}' already exists"));
+    }
+    let color = color.unwrap_or_else(|| option_color_for(name));
+    options.push(json!({"name": name, "color": color}));
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    Ok(json!({"options": options}))
+}
+
+/// Rename an option and rename it in every row that uses it.
+pub fn rename_column_option(sync_root: &Path, conn: &mut Connection, column_id: &str, from: &str, to: &str) -> Result<Value, String> {
+    let to = to.trim();
+    if to.is_empty() {
+        return Err("option name is required".into());
+    }
+    let Some((table_id, key, _label, ftype, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let cfg = old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or_else(|| json!({}));
+    let mut options = column_options_of(&cfg);
+    let Some(idx) = options.iter().position(|o| o["name"].as_str() == Some(from)) else {
+        return Err(format!("option '{from}' not found"));
+    };
+    if from != to && options.iter().any(|o| o["name"].as_str() == Some(to)) {
+        return Err(format!("option '{to}' already exists"));
+    }
+    options[idx]["name"] = json!(to);
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    // Cascade to every row that has the old option.
+    let mut affected = 0usize;
+    for rid in table_row_ids(conn, &table_id) {
+        if ftype == "set" || ftype == "edge_ref" || ftype == "ordered_list" {
+            let cur = current_cell_members(conn, &rid, &key);
+            if cur.iter().any(|m| m == from) {
+                let mut next: Vec<String> = Vec::new();
+                for m in &cur {
+                    let v = if m == from { to.to_string() } else { m.clone() };
+                    if !next.contains(&v) { next.push(v); }
+                }
+                set_cell(sync_root, conn, &rid, &key, &json!(next))?;
+                affected += 1;
+            }
+        } else if current_scalar_value(conn, &rid, &key).and_then(|v| v.as_str().map(|s| s.to_string())).as_deref() == Some(from) {
+            set_cell(sync_root, conn, &rid, &key, &json!(to))?;
+            affected += 1;
+        }
+    }
+    Ok(json!({"renamed": affected, "options": options}))
+}
+
+/// Delete an option from the column's list and from every row that uses it.
+pub fn delete_column_option(sync_root: &Path, conn: &mut Connection, column_id: &str, name: &str) -> Result<Value, String> {
+    let Some((table_id, key, _label, ftype, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let cfg = old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or_else(|| json!({}));
+    let mut options = column_options_of(&cfg);
+    let before = options.len();
+    options.retain(|o| o["name"].as_str() != Some(name));
+    if options.len() == before {
+        return Err(format!("option '{name}' not found"));
+    }
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    let mut affected = 0usize;
+    for rid in table_row_ids(conn, &table_id) {
+        if ftype == "set" || ftype == "edge_ref" || ftype == "ordered_list" {
+            let cur = current_cell_members(conn, &rid, &key);
+            if cur.iter().any(|m| m == name) {
+                let next: Vec<String> = cur.into_iter().filter(|m| m != name).collect();
+                set_cell(sync_root, conn, &rid, &key, &json!(next))?;
+                affected += 1;
+            }
+        } else if current_scalar_value(conn, &rid, &key).and_then(|v| v.as_str().map(|s| s.to_string())).as_deref() == Some(name) {
+            set_cell(sync_root, conn, &rid, &key, &Value::Null)?;
+            affected += 1;
+        }
+    }
+    Ok(json!({"affected": affected, "options": options}))
+}
+
+/// Set the background color of an option.
+pub fn set_column_option_color(sync_root: &Path, conn: &mut Connection, column_id: &str, name: &str, color: &str) -> Result<Value, String> {
+    if !OPTION_COLORS.contains(&color) {
+        return Err(format!("invalid color '{color}' (expected one of {})", OPTION_COLORS.join("|")));
+    }
+    let Some((table_id, key, _label, _ftype, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let cfg = old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or_else(|| json!({}));
+    let mut options = column_options_of(&cfg);
+    let Some(idx) = options.iter().position(|o| o["name"].as_str() == Some(name)) else {
+        return Err(format!("option '{name}' not found"));
+    };
+    options[idx]["color"] = json!(color);
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options)?;
+    Ok(json!({"options": options}))
+}
+
+/// Reorder the option list to the given name order (unknown names ignored,
+/// options not listed keep their relative order after the listed ones).
+pub fn reorder_column_options(sync_root: &Path, conn: &mut Connection, column_id: &str, names: &[String]) -> Result<Value, String> {
+    let Some((table_id, key, _label, _ftype, old_config)) = column_row(conn, column_id) else {
+        return Err(format!("column {column_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let cfg = old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or_else(|| json!({}));
+    let options = column_options_of(&cfg);
+    let mut out: Vec<Value> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
+    for n in names {
+        if !used.contains(n) {
+            if let Some(o) = options.iter().find(|o| o["name"].as_str() == Some(n.as_str())) {
+                out.push(o.clone());
+                used.push(n.clone());
+            }
+        }
+    }
+    for o in &options {
+        let n = o["name"].as_str().unwrap_or("");
+        if !used.iter().any(|u| u == n) {
+            out.push(o.clone());
+        }
+    }
+    write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &out)?;
+    Ok(json!({"options": out}))
+}
