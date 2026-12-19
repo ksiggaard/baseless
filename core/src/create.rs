@@ -2712,21 +2712,32 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
                 }
             }
         }
-        let ptype: &str = match &cfg_ptype {
-            Some(p) => p.as_str(),
-            None => match ftype.as_str() {
-                "set" | "edge_ref" | "ordered_list" => "multi_select",
-                _ => match &value {
-                    Value::Number(_) => "number",
-                    Value::Bool(_) => "checkbox",
-                    Value::Array(_) => "multi_select",
-                    _ => "text",
+        // A relation column (`edge_ref` + `prop_type: "relation"`, or an
+        // `edge_ref` with a `relation` config block) is exposed as type
+        // "relation" with its raw member ids in `value` and resolved display
+        // titles in `titles` (raw id fallback for dangling targets).
+        let is_relation = ftype == "edge_ref"
+            && (cfg_ptype.as_deref() == Some("relation")
+                || cfg_val.as_ref().map(|c| c.get("relation").map(|r| r.is_object()).unwrap_or(false)).unwrap_or(false));
+        let ptype: &str = if is_relation {
+            "relation"
+        } else {
+            match &cfg_ptype {
+                Some(p) => p.as_str(),
+                None => match ftype.as_str() {
+                    "set" | "edge_ref" | "ordered_list" => "multi_select",
+                    _ => match &value {
+                        Value::Number(_) => "number",
+                        Value::Bool(_) => "checkbox",
+                        Value::Array(_) => "multi_select",
+                        _ => "text",
+                    },
                 },
-            },
+            }
         };
         let v = if value.is_null() {
             match ptype {
-                "multi_select" | "person" | "files" => json!([]),
+                "multi_select" | "person" | "files" | "relation" => json!([]),
                 "number" => Value::Null,
                 "checkbox" => json!(false),
                 _ => json!(""),
@@ -2734,10 +2745,25 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
         } else {
             value
         };
-        out.push(json!({
+        let mut entry = json!({
             "id": col_id, "name": key, "label": label, "type": ptype, "value": v,
             "field_type": ftype, "config": cfg_val.unwrap_or(Value::Null), "show": show,
-        }));
+        });
+        if ptype == "relation" {
+            let titles: Vec<String> = entry["value"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            let id = x.as_str().unwrap_or("");
+                            crate::db::resolve_ref_title(conn, id, "").unwrap_or_else(|| id.to_string())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            entry["titles"] = json!(titles);
+        }
+        out.push(entry);
     }
     Ok(out)
 }

@@ -481,3 +481,77 @@ fn duplicate_column_strips_pairing() {
     assert_eq!(copy["config"]["relation"]["target_table"], _emp.as_str(), "{copy}");
     assert!(copy["config"]["relation"].get("paired_column").is_none(), "{copy}");
 }
+
+// ---------------------------------------------------------------------------
+// Read path: row properties
+// ---------------------------------------------------------------------------
+
+#[test]
+fn row_properties_expose_relation_type_ids_and_titles() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (_emp, proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0], emp_rows[1]]}));
+    // a plain edge_ref column (no relation config) stays multi_select
+    ok(&mut conn, &root, "add_column", json!({"tableId": proj, "key": "loose", "label": "Loose", "field_type": "edge_ref"}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "loose", "value": [emp_rows[0]]}));
+
+    let t = table(&mut conn, &root, &proj);
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == proj_row.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let props = pg["row_properties"].as_array().unwrap();
+    let team = props.iter().find(|p| p["name"] == "team").unwrap();
+    assert_eq!(team["type"], "relation", "{team}");
+    let mut ids: Vec<&str> = team["value"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    ids.sort();
+    let mut want_ids = vec![emp_rows[0].as_str(), emp_rows[1].as_str()];
+    want_ids.sort();
+    assert_eq!(ids, want_ids, "{team}");
+    let mut titles: Vec<&str> = team["titles"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    titles.sort();
+    assert_eq!(titles, vec!["Ada", "Grace"], "{team}");
+
+    let loose = props.iter().find(|p| p["name"] == "loose").unwrap();
+    assert_eq!(loose["type"], "multi_select", "{loose}");
+    assert!(loose.get("titles").is_none(), "{loose}");
+}
+
+#[test]
+fn row_properties_relation_titles_fall_back_to_raw_id_for_dangling_targets() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (_emp, proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0]]}));
+    ok(&mut conn, &root, "delete_row", json!({"rowId": emp_rows[0]}));
+    let t = table(&mut conn, &root, &proj);
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == proj_row.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let team = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "team").unwrap();
+    assert_eq!(team["titles"], json!([emp_rows[0]]), "dangling target keeps raw id: {team}");
+}
+
+#[test]
+fn set_row_property_relation_writes_through_and_mirrors() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, emp_rows) = setup_two_tables(&mut conn, &root);
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "team", "label": "Team", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "Projects"
+    }));
+    let proj_row = project_row(&mut conn, &root, &proj);
+    let t = table(&mut conn, &root, &proj);
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == proj_row.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_row_property", json!({"pageId": pid, "name": "team", "value": [emp_rows[0]]}));
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "team"), vec![emp_rows[0].clone()]);
+    assert_eq!(live_members(&mut conn, &root, &emp_rows[0], "projects"), vec![proj_row.clone()], "mirrored");
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let team = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "team").unwrap();
+    assert_eq!(team["titles"], json!(["Ada"]), "{team}");
+    // single string also accepted
+    ok(&mut conn, &root, "set_row_property", json!({"pageId": pid, "name": "team", "value": emp_rows[1]}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let team = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "team").unwrap();
+    assert_eq!(team["titles"], json!(["Grace"]), "{team}");
+}
