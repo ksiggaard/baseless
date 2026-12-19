@@ -34,6 +34,9 @@ function adoptMeta(info) {
     appVersion: info.appVersion || "",
     lastClient: info.lastClient || null,
     guideRoot: info.guideRoot || "",
+    icon: info.icon || null,
+    iconColor: info.icon_color || info.iconColor || null,
+    iconImage: info.icon_image || info.iconImage || null,
   };
 }
 
@@ -1571,7 +1574,19 @@ function closeWorkspaceMenu() {
 function renderSidebarFoot() {
   const name = displayWorkspaceName(state.meta, state.root);
   const ro = workspaceReadonly();
-  const btn = el("button", {
+  const iconEl = renderIconEl(state.meta.icon, state.meta.iconImage, { className: "workspace-icon", color: state.meta.iconColor });
+  const iconBtn = el("button", {
+    class: `workspace-icon-btn${ro ? " disabled" : ""}`,
+    title: ro ? "Workspace icon" : (iconEl ? "Change workspace icon" : "Add workspace icon"),
+    onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (ro) return;
+      openIconPicker("workspace", null, e.currentTarget);
+    },
+  }, iconEl || el("span", { class: "workspace-icon-empty" }, "▢"));
+  // No nested buttons: a wrapper holds the icon button + the name button
+  // (which opens the workspace popup menu).
+  const nameBtn = el("button", {
     class: "workspace-btn",
     title: state.root || "",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleWorkspaceMenu(e.currentTarget); },
@@ -1579,7 +1594,7 @@ function renderSidebarFoot() {
     el("span", { class: "workspace-btn-name" }, name),
     ro ? el("span", { class: "workspace-ro-badge", title: "Read-only workspace" }, "read-only") : null,
   );
-  return el("div", { class: "sidebar-foot" }, btn);
+  return el("div", { class: "sidebar-foot" }, el("div", { class: "workspace-row" }, iconBtn, nameBtn));
 }
 
 function toggleWorkspaceMenu(anchor) {
@@ -1688,7 +1703,7 @@ async function openSwitchWorkspaceDialog() {
             if (info && info.root) await applyWorkspaceInfo(info);
           },
         },
-          el("span", { class: "switch-name" }, r.name, r.root === state.root ? el("span", { class: "switch-current" }, " (current)") : null),
+          el("span", { class: "switch-name" }, renderIconEl(r.icon, r.iconImage, { className: "switch-icon", color: r.iconColor }), " ", r.name, r.root === state.root ? el("span", { class: "switch-current" }, " (current)") : null),
           el("span", { class: "switch-path" }, r.root),
           r.broken ? el("span", { class: "switch-broken" }, `broken — ${r.reason || "unavailable"}`) : null,
         ),
@@ -2266,10 +2281,17 @@ function closeIconPicker() {
 }
 
 async function applyIcon(kind, id, payload) {
-  const r = await api.request("set_icon", { kind, id, ...payload });
+  const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...payload } : { kind, id, ...payload });
   if (!r.ok) { state.queryError = r.error; console.error(r.error); return; }
   if (payload.icon) rememberIcon(payload.icon);
   closeIconPicker();
+  if (kind === "workspace") {
+    state.meta.icon = r.result.icon || null;
+    state.meta.iconImage = r.result.icon_image || null;
+    state.meta.iconColor = r.result.icon_color || null;
+    render();
+    return;
+  }
   await refresh();
   if (state.selection.kind === "page" && state.selection.id === id) {
     if (state.selection.data) {
@@ -2518,7 +2540,9 @@ function renderIconPicker() {
 
 function openIconPicker(kind, id, anchor) {
   const r = anchor.getBoundingClientRect();
-  const element = state.elements.find((e) => e.kind === kind && e.id === id);
+  const element = kind === "workspace"
+    ? { icon: state.meta.icon, icon_image: state.meta.iconImage, icon_color: state.meta.iconColor }
+    : state.elements.find((e) => e.kind === kind && e.id === id);
   const curIcon = element?.icon || "";
   const tab = element?.icon_image ? "image" : curIcon.startsWith("material:") ? "material" : "emoji";
   const color = element?.icon_color || null;
@@ -6836,6 +6860,11 @@ function renderSettingsView() {
     value: displayWorkspaceName(meta, state.root),
     placeholder: "Workspace name",
   });
+  const wsIconBtn = docs || ro ? null : el("button", {
+    class: "workspace-icon-btn settings-icon-btn",
+    title: meta.icon || meta.iconImage ? "Change workspace icon" : "Add workspace icon",
+    onmousedown: (e) => { e.preventDefault(); openIconPicker("workspace", null, e.currentTarget); },
+  }, renderIconEl(meta.icon, meta.iconImage, { className: "workspace-icon", color: meta.iconColor }) || el("span", { class: "workspace-icon-empty" }, "▢"));
   const saveName = async () => {
     if (!nameInput) return;
     const name = nameInput.value.trim();
@@ -6898,8 +6927,10 @@ function renderSettingsView() {
             ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.")
             : null,
           nameInput
-            ? el("label", { class: "form-label" }, "Name", nameInput,
-                el("button", { class: "small-btn", style: "margin-left:8px", onclick: saveName }, "Rename"))
+            ? el("div", { class: "settings-name-row" },
+                wsIconBtn,
+                el("label", { class: "form-label settings-name-label" }, "Name", nameInput,
+                  el("button", { class: "small-btn", style: "margin-left:8px", onclick: saveName }, "Rename")))
             : null,
           roToggle
             ? el("label", { class: "settings-check" }, roToggle, el("span", {}, "Read-only (blocks all edits in this workspace)"))

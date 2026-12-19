@@ -118,15 +118,23 @@ function cmpVersions(a, b) {
 function readWorkspaceMeta(root) {
   try {
     const v = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
-    return { name: typeof v.name === "string" && v.name.trim() ? v.name : basename(root), readonly: v.readonly === true, version: v.version || null, last_client: typeof v.last_client === "string" ? v.last_client : null };
+    return {
+      name: typeof v.name === "string" && v.name.trim() ? v.name : basename(root),
+      readonly: v.readonly === true,
+      version: v.version || null,
+      last_client: typeof v.last_client === "string" ? v.last_client : null,
+      icon: typeof v.icon === "string" && v.icon ? v.icon : null,
+      icon_color: typeof v.icon_color === "string" && v.icon_color ? v.icon_color : null,
+      icon_image: typeof v.icon_image === "string" && v.icon_image ? v.icon_image : null,
+    };
   } catch {
-    return { name: basename(root), readonly: false, version: null, last_client: null };
+    return { name: basename(root), readonly: false, version: null, last_client: null, icon: null, icon_color: null, icon_image: null };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, lastClient: meta.last_client, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, lastClient: meta.last_client, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, appVersion, guideRoot: guideDestDir() };
 }
 
 function openRoot(root) {
@@ -143,7 +151,7 @@ function openRoot(root) {
   try {
     const meta = readWorkspaceMeta(root);
     if (!meta.readonly) core.request("workspace_touch_client", { appVersion }).catch(() => {});
-    touchRecent(recentsFile(), { root, name: meta.name });
+    touchRecent(recentsFile(), { root, name: meta.name, icon: meta.icon, iconColor: meta.icon_color, iconImage: meta.icon_image });
   } catch { /* best effort */ }
 }
 

@@ -803,3 +803,15 @@ h1.view-title { border-bottom: 0; }
 .settings-stat-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .settings-stat-k { color: var(--muted); }
 .settings-stat-v { font-variant-numeric: tabular-nums; text-align: right; word-break: break-all; }
+
+/* Workspace icon (footer button + settings). */
+.workspace-row { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.workspace-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex: none; background: transparent; border: 0; border-radius: 6px; cursor: pointer; padding: 0; color: var(--text); }
+.workspace-icon-btn:hover:not(.disabled) { background: var(--chip); }
+.workspace-icon-btn.disabled { cursor: default; }
+.workspace-icon { font-size: 16px; line-height: 1; }
+.workspace-icon-empty { color: var(--muted); font-size: 15px; line-height: 1; }
+.settings-name-row { display: flex; align-items: flex-end; gap: 8px; }
+.settings-icon-btn { width: 34px; height: 34px; border: 1px solid var(--line); margin-bottom: 10px; }
+.settings-name-label { flex: 1; }
+.switch-icon { font-size: 14px; line-height: 1; vertical-align: -2px; }
