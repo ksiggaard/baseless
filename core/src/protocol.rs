@@ -89,10 +89,10 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "table" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("table requires args.tableId")?;
-            let row: Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>)> = conn
-                .query_row("SELECT name, icon, icon_image, cover, cover_pos FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            let row: Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<String>)> = conn
+                .query_row("SELECT name, icon, icon_image, cover, cover_pos, icon_color FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
                 .ok();
-            let Some((name, icon, icon_image, cover, cover_pos)) = row else {
+            let Some((name, icon, icon_image, cover, cover_pos, icon_color)) = row else {
                 return Err(format!("table {table_id} not found"));
             };
             // Heal column-less databases (created before databases got a title
@@ -149,6 +149,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("name".into(), json!(name));
             out.insert("icon".into(), json!(icon));
             out.insert("icon_image".into(), json!(icon_image));
+            out.insert("icon_color".into(), json!(icon_color));
             out.insert("cover".into(), json!(cover));
             out.insert("cover_pos".into(), json!(cover_pos));
             let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);

@@ -1384,3 +1384,20 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .date-pattern-error:empty { display: none; }
 .date-range-pop .form-hint { font-size: 12px; color: var(--muted); margin: -2px 0 6px; }
 .date-range-pop .form-hint code { background: var(--bg, #eee); color: var(--text); padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+
+/* Database page properties panel: editable (non-system) database properties. */
+.props-panel .prow-editable { gap: 4px; }
+.props-panel-key { font-size: 11px; color: var(--muted); }
+.props-panel-input { width: 100%; box-sizing: border-box; }
+.props-panel-btn { width: 100%; justify-content: flex-start; min-height: 24px; }
+.props-panel-cover { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.props-cover-thumb { display: inline-block; width: 48px; height: 28px; border-radius: 4px; border: 1px solid var(--line); background-size: cover; background-position: center; flex-shrink: 0; }
+.props-color-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; }
+.props-color-name { margin-left: 6px; font-size: 12px; color: var(--muted); }
+.props-color-pop { width: auto; }
+.props-color-swatches { display: flex; flex-wrap: wrap; gap: 2px; max-width: 220px; }
+.props-color-swatch { background: transparent; border: 1px solid transparent; border-radius: 50%; padding: 2px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; width: 24px; height: 24px; }
+.props-color-swatch:hover { border-color: var(--line); }
+.props-color-swatch.sel { border-color: var(--accent); }
+.props-color-none { font-size: 11px; color: var(--muted); }
+.props-panel-locked { margin: 4px 0 0; }

@@ -132,7 +132,9 @@ Every page can set, from the `⋯` menu (View section):
   new column to the row's database (shown in the table too), and a **Show N
   hidden properties** toggle that reveals columns hidden by their property
   visibility setting (Always hide / Hide when empty); internal system
-  properties are never listed.
+  properties are never listed. On a database page the same **Show properties
+  panel** entry lists the database's editable properties (Name, Icon, Icon
+  color, Cover) — internal bookkeeping fields are never shown.
 - **Show table of contents** — on by default; the TOC rail appears when the
   page has at least two headings;
 - **Max width…** — set a custom maximum content width in pixels (minimum

@@ -95,17 +95,62 @@ export function isEmptyValue(type, value) {
  * `locked` is the list of system property names to exclude.
  */
 /** Row-page column entries that are hidden by their property visibility
- * setting (always filter out system properties). `show === "empty"` counts
- * as hidden once the row has a value for it; empty ones are hidden too since
- * they don't appear in the visible list either. */
+ * setting. `system` properties (never switchable) are excluded. */
 export function hiddenRowEntries(entries) {
-  return (entries || []).filter((e) => e && (e.show === "hidden" || e.show === "empty"));
+  return (entries || []).filter((e) => e && !e.system && (e.show === "hidden" || e.show === "empty"));
+}
+/** Split a row page's property entries into visible + hidden (by visibility
+ * setting, ignoring system properties). */
+export function rowPropertyVisibility(entries) {
+  const list = (entries || []).filter((e) => e && !e.system);
+  return {
+    visible: list.filter((e) => visibleEntries([e]).length > 0),
+    hidden: hiddenRowEntries(list),
+  };
 }
 /** Counts of visible vs hidden column properties for a row page. */
 export function rowVisibilitySummary(entries) {
   const list = entries || [];
   const hidden = hiddenRowEntries(list).length;
   return { total: list.length, visible: list.length - hidden, hidden };
+}
+/** Editable, non-system properties of a database page (the database's own
+ * metadata shown in the properties panel): name (title), icon (emoji or
+ * material icon), icon colour and cover. Internal bookkeeping fields (id,
+ * locked, favorite, section, density, font, toc, max_width, cover_pos, …) are
+ * system properties and never listed. */
+export function databasePropertyEntries(db) {
+  const d = db && typeof db === "object" ? db : {};
+  const icon = d.icon == null ? "" : String(d.icon);
+  const color = d.icon_color == null ? "" : String(d.icon_color);
+  return [
+    { name: "name", label: "Name", kind: "title", type: "text", value: d.name == null ? "" : String(d.name) },
+    { name: "icon", label: "Icon", kind: "icon", type: "text", value: icon },
+    { name: "icon_color", label: "Icon color", kind: "select", type: "select", value: color, options: ["yellow", "orange", "red", "pink", "purple", "blue", "cyan", "green", "gray", "brown"] },
+    { name: "cover", label: "Cover", kind: "cover", type: "text", value: d.cover == null ? "" : String(d.cover) },
+  ];
+}
+const ICON_COLOR_NAMES = ["yellow", "orange", "red", "pink", "purple", "blue", "cyan", "green", "gray", "brown"];
+/** Validate a single property edit on a database page and describe the
+ * request to persist it: { op: "rename", value } | { op: "set_icon", icon_color }
+ * | { op: "set_cover", cover }. Returns null for invalid edits or a locked
+ * database. */
+export function editableDatabasePropsPatch(patch, locked = false) {
+  if (locked || !patch || typeof patch !== "object") return null;
+  if ("name" in patch) {
+    const v = String(patch.name ?? "").trim();
+    return v ? { op: "rename", value: v } : null;
+  }
+  if ("icon_color" in patch) {
+    const v = patch.icon_color == null ? "" : String(patch.icon_color);
+    if (v === "") return { op: "set_icon", icon_color: null };
+    return ICON_COLOR_NAMES.includes(v) ? { op: "set_icon", icon_color: v } : null;
+  }
+  if ("cover" in patch) {
+    const v = patch.cover == null || patch.cover === "" ? null : String(patch.cover);
+    return { op: "set_cover", cover: v };
+  }
+  return null;
 }
 /** Whether a row page's columns include the required title column. */
 export function hasTitleColumn(entries) {
