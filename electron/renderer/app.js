@@ -2125,6 +2125,25 @@ function favoriteStarButton(kind, id, favorite) {
   }, favorite ? "★" : "☆");
 }
 
+// White monochrome icons for the page/database menu items (16px, currentColor).
+const PAGE_ICONS = {
+  layout: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
+  lock: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>',
+  unlock: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0"/></svg>',
+  image: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><circle cx="6" cy="6.5" r="1.1" fill="currentColor" stroke="none"/><path d="m2.8 11.5 3.2-3 2.5 2.2 2-1.8 2.7 2.4"/></svg>',
+  coverOff: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="m6.5 6.5 3 3m0-3-3 3"/></svg>',
+  panel: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M9.5 3v10"/></svg>',
+  clean: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h10M4.5 13 9.8 4l1.8 1.1L6.3 13M11.6 2.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
+  openFile: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h3"/></svg>',
+  fullWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3"/></svg>',
+  toc: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h7M3 11.5h9"/></svg>',
+  densityCompact: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 5h10M3 8h10M3 11h10"/></svg>',
+  densityNormal: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h10"/></svg>',
+  densityComfy: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M3 2.5h10M3 8h10M3 13.5h10"/></svg>',
+  font: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13 6.5 3.5 10.5 13M4 9.8h5"/><path d="M11 10.5c0-1.2 1-1.9 2.4-1.9.4 0 .8 0 1.1.2v2.9c0 .8-.6 1.3-1.5 1.3-1 0-1.7-.6-1.7-1.3 0-.9.9-1.3 2-1.3h1.2" stroke-width="1.1"/></svg>',
+  check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+};
+
 function renderPageMenu() {
   document.querySelectorAll(".page-menu").forEach((n) => n.remove());
   if (!state.pageMenu) return;
@@ -2132,61 +2151,79 @@ function renderPageMenu() {
   const kind = state.pageMenu.kind || "page";
   const id = state.pageMenu.id || state.selection.id;
   const menu = el("div", { class: "page-menu", style: `left:${x}px; top:${y}px` });
-  const item = (label, onClick, checked, disabled, extra) =>
-    el("button", {
+  const iconEl = (svg) => {
+    const s = el("span", { class: "page-menu-icon" });
+    if (svg) s.innerHTML = svg;
+    return s;
+  };
+  const item = (label, onClick, checked, disabled, extra, icon) => {
+    const btn = el("button", {
       class: `page-menu-item${disabled ? " disabled" : ""}${extra ? " " + extra : ""}`,
       onmousedown: (e) => { e.preventDefault(); if (disabled) return; onClick(); },
-    }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), el("span", { class: "page-menu-label" }, label));
+    }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), iconEl(icon), el("span", { class: "page-menu-label" }, label));
+    return btn;
+  };
   const sel = state.selection;
   const onCurrent = sel.kind === kind && sel.id === id && sel.data;
   const cover = kind === "page" ? sel.data?.properties?.cover : (sel.data?.cover ?? state.elements.find((e) => e.kind === "database" && e.id === id)?.cover);
   const elCfg = state.elements.find((e) => e.kind === kind && e.id === id);
   const isLocked = !!(onCurrent ? isElementLocked(sel.data) : elCfg && isElementLocked(elCfg));
-  const lockItem = item(isLocked ? "Unlock page" : "Lock page", () => {
+  const lockItem = item(isLocked ? (kind === "page" ? "Unlock page" : "Unlock database") : (kind === "page" ? "Lock page" : "Lock database"), () => {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
-  }, isLocked);
+  }, isLocked, false, null, isLocked ? PAGE_ICONS.unlock : PAGE_ICONS.lock);
   // View / layout options (density, font, TOC — and full width for pages) live
-  // in a "Layout ▸" submenu.
+  // in a "Layout" submenu.
   const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
   const fullWidthNow = !!(onCurrent && kind === "page" && sel.data.properties && sel.data.properties.full_width);
+  const submenuSide = { side: "right" };
   const renderLayoutSubmenu = () => {
     if (state.pageMenu?.submenu !== "layout") return;
     const sub = el("div", { class: "page-menu page-submenu" });
     const closeBoth = (fn) => { closePageMenu(); fn(); };
     sub.append(
       el("div", { class: "menu-label" }, "Density"),
-      ...DENSITIES.map((d) => item(d.label, () => closeBoth(() => applyViewOption(kind, id, { density: d.value })), viewNow.density === d.value)),
+      ...DENSITIES.map((d) => item(d.label, () => closeBoth(() => applyViewOption(kind, id, { density: d.value })), viewNow.density === d.value, false, null,
+        d.value === "compact" ? PAGE_ICONS.densityCompact : d.value === "comfy" ? PAGE_ICONS.densityComfy : PAGE_ICONS.densityNormal)),
       el("div", { class: "menu-label" }, "Font"),
-      ...FONTS.map((f) => item(f.label, () => closeBoth(() => applyViewOption(kind, id, { font: f.value })), viewNow.font === f.value)),
+      ...FONTS.map((f) => item(f.label, () => closeBoth(() => applyViewOption(kind, id, { font: f.value })), viewNow.font === f.value, false, null, PAGE_ICONS.font)),
       el("div", { class: "menu-sep" }),
-      kind === "page" ? item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow) : "",
-      item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc),
+      kind === "page" ? item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow, false, null, PAGE_ICONS.fullWidth) : "",
+      item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc, false, null, PAGE_ICONS.toc),
     );
     document.body.append(sub);
     const mr = menu.getBoundingClientRect();
     const sr = sub.getBoundingClientRect();
     let sx = mr.right + 4, sy = mr.top;
-    if (sx + sr.width > window.innerWidth - 8) sx = Math.max(8, mr.left - sr.width - 4);
+    if (sx + sr.width > window.innerWidth - 8) {
+      sx = Math.max(8, mr.left - sr.width - 4);
+      submenuSide.side = "left";
+    } else {
+      submenuSide.side = "right";
+    }
     if (sy + sr.height > window.innerHeight - 8) sy = Math.max(8, window.innerHeight - sr.height - 8);
     sub.style.left = `${Math.round(sx)}px`;
     sub.style.top = `${Math.round(sy)}px`;
+    const chev = menu.querySelector(".page-menu-chevron");
+    if (chev) chev.textContent = submenuSide.side === "left" ? "‹" : "›";
   };
   const layoutItem = item("Layout", () => {
     state.pageMenu.submenu = state.pageMenu.submenu === "layout" ? null : "layout";
     renderPageMenu();
-  }, false, false, "has-submenu");
-  layoutItem.append(el("span", { class: "page-menu-chevron" }, "›"));
+  }, false, false, "has-submenu", PAGE_ICONS.layout);
+  layoutItem.append(el("span", { class: "page-menu-chevron" }, state.pageMenu.submenu === "layout" ? "‹" : "›"));
   if (kind === "page" && onCurrent) {
     const hist = pageHistories.get(id);
-    // Undo / redo as icon buttons in the top row.
-    const iconBtn = (title, disabled, svg, fn) =>
-      el("button", {
+    // Undo / redo as icon buttons in the top row (white monochrome svgs).
+    const iconBtn = (title, disabled, svg, fn) => {
+      const b = el("button", {
         class: `page-menu-icon-btn${disabled ? " disabled" : ""}`,
         title,
         "aria-label": title,
         onmousedown: (e) => { e.preventDefault(); if (disabled) return; closePageMenu(); fn(); },
-      }, el("span", { class: "page-menu-icon", html: svg }));
+      }, iconEl(svg));
+      return b;
+    };
     const undoIcon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 2.5 7 6 10.5"/><path d="M2.5 7h6.8a3.7 3.7 0 0 1 0 7.4H6.5"/></svg>';
     const redoIcon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 13.5 7 10 10.5"/><path d="M13.5 7H6.7a3.7 3.7 0 0 0 0 7.4h2.8"/></svg>';
     menu.append(
@@ -2198,14 +2235,14 @@ function renderPageMenu() {
       layoutItem,
       lockItem,
       el("div", { class: "menu-sep" }),
-      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }) : "",
-      cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
+      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }, false, false, null, PAGE_ICONS.image) : "",
+      cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
         togglePropsPanel();
-      }, state.propsPanelOpen),
+      }, state.propsPanelOpen, false, null, PAGE_ICONS.panel),
       el("div", { class: "menu-sep" }),
       item("Clean unused assets", async () => {
         closePageMenu();
@@ -2213,7 +2250,7 @@ function renderPageMenu() {
         if (!r.ok) { showToast(`Clean failed: ${r.error}`); return; }
         const n = (r.result?.removed || []).length;
         showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
-      }, false),
+      }, false, false, null, PAGE_ICONS.clean),
       item("Open file in default app", () => {
         closePageMenu();
         if (!sel.data.path) return;
@@ -2221,18 +2258,15 @@ function renderPageMenu() {
         api.openPath(rel).then((r) => {
           if (r && !r.ok) showToast(`Couldn't open file: ${r.error || "unknown error"}`);
         }).catch((err) => showToast(`Couldn't open file: ${err?.message || err}`));
-      }, false),
+      }, false, false, null, PAGE_ICONS.openFile),
     );
   } else if (kind === "database") {
     menu.append(
       layoutItem,
-      item(isLocked ? "Unlock database" : "Lock database", () => {
-        closePageMenu();
-        toggleLocked("database", id, !isLocked);
-      }, isLocked),
+      lockItem,
       el("div", { class: "menu-sep" }),
-      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }) : "",
-      cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
+      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }, false, false, null, PAGE_ICONS.image) : "",
+      cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
       item("Clean unused assets", async () => {
         closePageMenu();
@@ -2240,7 +2274,7 @@ function renderPageMenu() {
         if (!r.ok) { showToast(`Clean failed: ${r.error}`); return; }
         const n = (r.result?.removed || []).length;
         showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
-      }, false),
+      }, false, false, null, PAGE_ICONS.clean),
     );
   }
   document.body.append(menu);
