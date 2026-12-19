@@ -2,7 +2,7 @@
 id: DOC-2
 title: Hej
 created_at: "2026-12-17T20:57:15Z"
-updated_at: "2026-12-19T12:08:04Z"
+updated_at: "2026-12-19T12:08:59Z"
 created_by: kasper
 last_edited_by: kasper
 density: normal
@@ -43,4 +43,10 @@ overwrites a set. Removing is an explicit tombstone op.
     1. HGejsa
 
 - [x] Hejsa
-- [ ] 
+- [x] Hejsa
+- [ ] Hejsa igen
+- [x] Hej sa
+
+
+
+Hejsa 
