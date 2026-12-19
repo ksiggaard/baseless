@@ -56,8 +56,9 @@ Click the workspace name in the sidebar footer:
 
 ## Sidebar sections & search
 
-The sidebar has a search box at the top that filters pages and databases as
-you type (Enter opens the fuzzy finder). **Customize sidebar** creates
+The sidebar header has a **search icon** button (next to the reload workspace
+button) that opens the fuzzy finder (also `Ctrl/Cmd+P`) to search pages and
+databases; the **reload** button re-scans the workspace files from disk. **Customize sidebar** creates
 collapsible custom sections (drag a row or use ↑/↓ to change their order); drag a root-level page or database onto a
 section (or its header) to move it there, and drag it onto the Pages header
 to put it back. Each section header has a **+** button to create a page or
