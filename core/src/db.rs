@@ -1001,21 +1001,56 @@ fn apply_set_tombstone(conn: &Connection, row_id: &str, overlay: &str, key: &str
 // are ignored.
 // ---------------------------------------------------------------------------
 
-/// Parse the rollup spec out of a column's `config_json` text.
+/// Parse the rollup spec out of a column's `config_json` text (direction
+/// left empty: use `parse_rollup_spec` to resolve it against a table).
 pub fn rollup_spec(config_json: Option<&str>) -> Option<RollupSpec> {
     let v: serde_json::Value = serde_json::from_str(config_json?).ok()?;
     let r = v.get("rollup")?;
     let relation = r.get("relation").and_then(|x| x.as_str())?.to_string();
-    let aggregate = r.get("aggregate").and_then(|x| x.as_str()).unwrap_or("count").to_string();
+    let aggregate = r.get("aggregate").and_then(|x| x.as_str()).unwrap_or("list").to_string();
     let target_field = r.get("target_field").and_then(|x| x.as_str()).map(|s| s.to_string());
-    Some(RollupSpec { relation, aggregate, target_field })
+    let direction = r.get("direction").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let display = r.get("display").and_then(|x| x.as_str()).unwrap_or("inline").to_string();
+    Some(RollupSpec { relation, direction, aggregate, target_field, display })
+}
+
+/// Resolve the rollup direction for a column on `table_id`: explicit
+/// `forward`/`inbound` wins; otherwise `forward` only when this table has an
+/// `edge_ref` column named `relation` and no other table has an `edge_ref`
+/// column of that key (unambiguous); else `inbound` (legacy behaviour).
+pub fn parse_rollup_spec(config_json: Option<&str>, table_id: &str, conn: &Connection) -> Option<RollupSpec> {
+    let mut spec = rollup_spec(config_json)?;
+    if spec.direction == "forward" || spec.direction == "inbound" {
+        return Some(spec);
+    }
+    let local_edge: bool = conn
+        .query_row(
+            "SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND field_type = 'edge_ref' AND deleted = 0 AND overlay = ''",
+            params![table_id, &spec.relation],
+            |_| Ok(()),
+        )
+        .is_ok();
+    let other_edge: bool = conn
+        .query_row(
+            "SELECT 1 FROM columns WHERE table_id != ?1 AND key = ?2 AND field_type = 'edge_ref' AND deleted = 0 AND overlay = ''",
+            params![table_id, &spec.relation],
+            |_| Ok(()),
+        )
+        .is_ok();
+    spec.direction = if local_edge && !other_edge { "forward".into() } else { "inbound".into() };
+    Some(spec)
 }
 
 #[derive(Debug, Clone)]
 pub struct RollupSpec {
     pub relation: String,
+    /// "forward" (follow this table's relation) or "inbound" (rows pointing at
+    /// this row); resolved by `parse_rollup_spec`.
+    pub direction: String,
     pub aggregate: String,
     pub target_field: Option<String>,
+    /// List display: "inline" or "lines".
+    pub display: String,
 }
 
 pub fn has_rollup_columns(conn: &Connection) -> rusqlite::Result<bool> {
@@ -1047,7 +1082,7 @@ pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlit
     };
     let rollups: Vec<(String, RollupSpec)> = cols
         .into_iter()
-        .filter_map(|(key, cfg)| rollup_spec(cfg.as_deref()).map(|spec| (key, spec)))
+        .filter_map(|(key, cfg)| parse_rollup_spec(cfg.as_deref(), table_id, conn).map(|spec| (key, spec)))
         .collect();
     if rollups.is_empty() {
         return Ok(());
@@ -1066,17 +1101,34 @@ pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlit
         // relation = relation key). Both are derived from the same ops, so
         // either works; the set is consulted first, edges as the fallback.
         for (rollup_key, spec) in &rollups {
-            let mut members: Vec<String> = {
-                let mut stmt = conn.prepare(
+            // forward: this row's own link members (row_field_set on the row,
+            // edges fallback). inbound: rows pointing AT this row.
+            let (member_sql, member_params): (&str, Vec<String>) = if spec.direction == "forward" {
+                (
+                    "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
+                     AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+                    vec![row_id.clone(), spec.relation.clone()],
+                )
+            } else {
+                (
                     "SELECT row_id FROM row_field_set WHERE overlay = '' AND field_key = ?2 AND value = ?1
                      AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY row_id",
-                )?;
-                let rows = stmt.query_map(params![row_id, &spec.relation], |r| r.get::<_, String>(0))?;
+                    vec![row_id.clone(), spec.relation.clone()],
+                )
+            };
+            let mut members: Vec<String> = {
+                let mut stmt = conn.prepare(member_sql)?;
+                let rows = stmt.query_map(params![member_params[0], member_params[1]], |r| r.get::<_, String>(0))?;
                 rows.filter_map(|r| r.ok()).collect()
             };
             if members.is_empty() {
-                let mut stmt = conn.prepare("SELECT from_id FROM edges WHERE to_id = ?1 AND overlay = '' AND relation = ?2 AND deleted = 0 ORDER BY from_id")?;
-                let rows = stmt.query_map(params![row_id, &spec.relation], |r| r.get::<_, String>(0))?;
+                let (edge_sql, a, b) = if spec.direction == "forward" {
+                    ("SELECT to_id FROM edges WHERE from_id = ?1 AND overlay = '' AND relation = ?2 AND deleted = 0 ORDER BY to_id", row_id.clone(), spec.relation.clone())
+                } else {
+                    ("SELECT from_id FROM edges WHERE to_id = ?1 AND overlay = '' AND relation = ?2 AND deleted = 0 ORDER BY from_id", row_id.clone(), spec.relation.clone())
+                };
+                let mut stmt = conn.prepare(edge_sql)?;
+                let rows = stmt.query_map(params![a, b], |r| r.get::<_, String>(0))?;
                 members = rows.filter_map(|r| r.ok()).collect();
             }
             // Resolve source rows (deleted rows are ignored).
@@ -1123,7 +1175,16 @@ fn target_scalar(conn: &Connection, row_id: &str, key: &str) -> Option<serde_jso
         .map(serde_json::Value::String)
         .collect();
     if vals.is_empty() {
-        None
+        // A rollup target field reads the computed rollup value.
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                params![row_id, key],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten();
+        raw.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
     } else {
         Some(serde_json::Value::Array(vals))
     }
