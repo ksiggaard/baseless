@@ -1,0 +1,178 @@
+//! ADR-0010: every database row references a page; the row page exposes the
+//! database's columns as its typed properties (values from the row's cells).
+use baseless_core::db;
+use baseless_core::protocol::handle_request;
+use serde_json::{json, Value};
+use std::fs;
+
+fn tmp_root() -> std::path::PathBuf {
+    let d = tempfile::tempdir().unwrap().keep();
+    fs::create_dir_all(d.join("log")).unwrap();
+    fs::create_dir_all(d.join("docs")).unwrap();
+    d
+}
+
+fn call(conn: &mut rusqlite::Connection, root: &std::path::Path, req: Value) -> Value {
+    handle_request(conn, root, &req)
+}
+fn ok(conn: &mut rusqlite::Connection, root: &std::path::Path, cmd: &str, args: Value) -> Value {
+    let r = call(conn, root, json!({"id": 1, "cmd": cmd, "args": args}));
+    assert_eq!(r["ok"], true, "{cmd}: {r}");
+    r["result"].clone()
+}
+
+fn setup(conn: &mut rusqlite::Connection, root: &std::path::Path) -> (String, String) {
+    let tid = ok(conn, root, "create", json!({"kind": "database", "title": "Tasks"}))["id"].as_str().unwrap().to_string();
+    ok(conn, root, "ingest", json!({}));
+    ok(conn, root, "add_column", json!({"tableId": tid, "key": "title", "label": "Name", "field_type": "scalar"}));
+    ok(conn, root, "add_column", json!({"tableId": tid, "key": "status", "label": "Status", "field_type": "set"}));
+    ok(conn, root, "add_column", json!({"tableId": tid, "key": "points", "label": "Points", "field_type": "scalar"}));
+    let rid = ok(conn, root, "add_row", json!({"tableId": tid}))["id"].as_str().unwrap().to_string();
+    (tid, rid)
+}
+
+#[test]
+fn add_row_creates_a_linked_page_and_table_rows_expose_it() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    // table exposes the row's page id (and does not list it as a column).
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    let pid = row["page"].as_str().expect("row.page").to_string();
+    assert!(pid.starts_with("DOC-"), "{pid}");
+    assert!(!t["columns"].as_array().unwrap().iter().any(|c| c == "page"), "page is not a visible column: {t}");
+    // the page exists on disk with parent = table and row = row id.
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["properties"]["parent"], tid.as_str(), "{pg}");
+    assert_eq!(pg["row"]["row_id"], rid.as_str(), "{pg}");
+    assert_eq!(pg["row"]["table_id"], tid.as_str(), "{pg}");
+    // Row pages are not listed in the sidebar.
+    let s = ok(&mut conn, &root, "sidebar", json!({}));
+    assert!(!s["elements"].as_array().unwrap().iter().any(|e| e["id"] == pid.as_str()), "row page hidden from sidebar: {s}");
+}
+
+#[test]
+fn row_page_properties_are_the_database_columns_with_cell_values() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let pid = ok(&mut conn, &root, "add_row", json!({"tableId": tid}))["page"].as_str().unwrap().to_string();
+    // first row's page
+    let t1 = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let p1 = t1["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "title", "value": "Write spec"}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "status", "value": ["open"]}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "points", "value": 3}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": p1}));
+    let props = pg["row_properties"].as_array().expect("row_properties");
+    let names: Vec<&str> = props.iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["title", "status", "points"], "{pg}");
+    let get = |n: &str| props.iter().find(|p| p["name"] == n).unwrap().clone();
+    assert_eq!(get("title")["type"], "text");
+    assert_eq!(get("title")["value"], "Write spec");
+    assert_eq!(get("title")["label"], "Name");
+    assert_eq!(get("status")["type"], "multi_select");
+    assert_eq!(get("status")["value"], json!(["open"]));
+    assert_eq!(get("points")["type"], "number");
+    assert_eq!(get("points")["value"], 3);
+    // a second row's page is empty-valued for the same columns
+    let pg2 = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg2["row_properties"][0]["value"], "");
+    assert_eq!(pg2["row_properties"][1]["value"], json!([]));
+    // Other pages' frontmatter properties are not shown as row_properties.
+    let other = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Plain"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "save_page", json!({"id": other, "title": "Plain", "blocks": [], "properties": {"summary": "x"}}));
+    let op = ok(&mut conn, &root, "page", json!({"id": other}));
+    assert!(op.get("row_properties").map(|v| v.is_null()).unwrap_or(true), "plain page has no row_properties: {op}");
+}
+
+#[test]
+fn setting_a_row_page_property_writes_the_cell() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let t1 = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let pid = t1["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    // set a cell from the row page (scalar + set)
+    ok(&mut conn, &root, "set_row_property", json!({"pageId": pid, "name": "title", "value": "Ship it"}));
+    ok(&mut conn, &root, "set_row_property", json!({"pageId": pid, "name": "status", "value": ["open", "urgent"]}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Name"], "Ship it", "{row}");
+    // set columns come back as arrays (display may resolve ids for edge_ref)
+    let p = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let st = p["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "status").unwrap().clone();
+    assert_eq!(st["value"].as_array().unwrap().len(), 2, "{st}");
+    // unknown page or non-row page rejected
+    let plain = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Plain"}))["id"].as_str().unwrap().to_string();
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_row_property", "args": {"pageId": plain, "name": "title", "value": "x"}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}
+
+#[test]
+fn deleting_a_row_deletes_its_page_and_deleting_the_page_clears_the_link() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let pid = ok(&mut conn, &root, "table", json!({"tableId": tid}))["rows"][0]["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "delete_row", json!({"rowId": rid}));
+    // page file is gone
+    let has_page = call(&mut conn, &root, json!({"id": 1, "cmd": "page", "args": {"id": pid}}));
+    assert_eq!(has_page["ok"], false, "row page removed with the row: {has_page}");
+    // new row → delete its page → row keeps cells, page link becomes null
+    let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let rid2 = r2["id"].as_str().unwrap().to_string();
+    let pid2 = r2["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid2, "key": "title", "value": "Kept"}));
+    ok(&mut conn, &root, "delete_element", json!({"kind": "page", "id": pid2}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row2 = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid2.as_str()).unwrap().clone();
+    assert_eq!(row2["Name"], "Kept", "{row2}");
+    assert!(row2.get("page").map(|v| v.is_null()).unwrap_or(true), "page link cleared: {row2}");
+}
+
+#[test]
+fn existing_rows_without_a_page_get_one_lazily() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "T"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "title", "label": "Name", "field_type": "scalar"}));
+    // Simulate a legacy row written without a page (raw op path).
+    ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let rid = t["rows"][0]["id"].as_str().unwrap().to_string();
+    // remove the page link by deleting the page (keeps a row without page)
+    let pid = t["rows"][0]["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "delete_element", json!({"kind": "page", "id": pid}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert!(t["rows"][0].get("page").map(|v| v.is_null()).unwrap_or(true));
+    // setting a cell on a row without a page recreates the page (lazy ensure)
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "title", "value": "hello"}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let pid = t["rows"][0]["page"].as_str().expect("page recreated on cell write").to_string();
+    assert!(pid.starts_with("DOC-"));
+    assert_eq!(t["rows"][0]["Name"], "hello");
+}
+
+#[test]
+fn row_page_title_and_title_column_stay_in_sync() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let pid = ok(&mut conn, &root, "table", json!({"tableId": tid}))["rows"][0]["page"].as_str().unwrap().to_string();
+    // editing the title cell renames the row page
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "title", "value": "Write spec"}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["title"], "Write spec", "{pg}");
+    // renaming the row page updates the title cell
+    ok(&mut conn, &root, "save_page", json!({"id": pid, "title": "Ship it", "blocks": []}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Name"], "Ship it", "{row}");
+    // non-title column edits do not touch the page title
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "points", "value": 9}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["title"], "Ship it", "{pg}");
+}

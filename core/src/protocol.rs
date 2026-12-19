@@ -140,6 +140,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("delete_row requires args.rowId")?;
             crate::create::delete_row(sync_root, conn, row_id)
         }
+        "set_row_property" => {
+            let page_id = args.get("pageId").and_then(|v| v.as_str()).ok_or("set_row_property requires args.pageId")?;
+            let name = args.get("name").and_then(|v| v.as_str()).ok_or("set_row_property requires args.name")?;
+            let value = args.get("value").cloned().unwrap_or(Value::Null);
+            crate::create::set_row_property(sync_root, conn, page_id, name, &value)
+        }
         "set_cell" => {
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("set_cell requires args.rowId")?;
             let key = args.get("key").and_then(|v| v.as_str()).ok_or("set_cell requires args.key")?;
@@ -232,13 +238,27 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "sidebar" => crate::create::sidebar(conn),
         "page" => {
             let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("page requires args.id")?;
-            crate::create::read_page(sync_root, doc_id)
+            let mut page = crate::create::read_page(sync_root, doc_id)?;
+            // ADR-0010: a row page's properties are the database columns.
+            if let Some((table_id, row_id)) = crate::create::page_row_link(conn, page["properties"].as_object().unwrap_or(&Map::new())) {
+                let props = crate::create::row_properties(conn, &table_id, &row_id)?;
+                page["row"] = json!({"table_id": table_id, "row_id": row_id});
+                page["row_properties"] = json!(props);
+            }
+            Ok(page)
         }
         "save_page" => {
             let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("save_page requires args.id")?;
             let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
             let body = args.get("body").and_then(|v| v.as_str()).unwrap_or("");
             let saved = crate::create::save_page(sync_root, doc_id, title, body, args.get("properties"), args.get("blocks"))?;
+            // ADR-0010: renaming a row page updates the row's title column.
+            if let Some(props) = saved.get("properties").and_then(|v| v.as_object()) {
+                let t = saved.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                if !t.is_empty() {
+                    let _ = crate::create::sync_row_title_from_page(sync_root, conn, props, t);
+                }
+            }
             db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
             Ok(saved)
         }
@@ -472,6 +492,12 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
         for row_id in row_ids {
             let mut obj = Map::new();
             obj.insert("id".into(), json!(row_id));
+            // ADR-0010: every row references a page (row field `page`, hidden from columns).
+            if let Some(pid) = crate::create::row_page_id(conn, &row_id) {
+                obj.insert("page".into(), json!(pid));
+            } else {
+                obj.insert("page".into(), Value::Null);
+            }
             for (key, _label) in &col_defs {
                 let scalar: Option<(Option<String>, i64)> = conn
                     .query_row(
@@ -558,6 +584,7 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 let mut o = Map::new();
                 if !explicit_select {
                     o.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
+                    o.insert("page".into(), row.get("page").cloned().unwrap_or(Value::Null));
                 }
                 for (i, key) in select.iter().enumerate() {
                     o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));

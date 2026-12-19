@@ -57,11 +57,14 @@ user property.
 
 ### Typed properties
 
-Only **pages that are children of a database** (row pages, including pages
-nested under one) show the editable property list and `+ Add property`;
-ordinary pages keep their built-in properties only.
+Every database row references a **row page**: adding a row also creates a
+page (hidden from the sidebar tree) whose properties are the database's
+columns — editing a property on the row page writes the row's cell and vice
+versa, and the page title mirrors the `title`/`name` column. Open a row's
+page from the row's `⋯` menu (**Open page**). Ordinary pages keep their
+built-in properties only and have no editable property list.
 
-User properties are Notion-style typed. Each row shows a type icon, the name
+Row page properties are Notion-style typed. Each row shows a type icon, the name
 and an editable value. `+ Add property` opens a picker (property name + type):
 Text, Number, Select, Multi-select, Status, Date, Person, Files & media,
 Checkbox, URL, Email, Phone, Long text (Paragraph / Bullets / One-liner),
@@ -90,8 +93,8 @@ Every page can set, from the `⋯` menu (View section):
   appear on hover when missing; **Add cover** opens a popover with three tabs: **Upload**
   (click to pick a file, drag an image onto the box, or paste from the clipboard),
   **Link** (download an image from an http(s) URL), and **Gradient** (pick a
-  color gradient). **+ Add property** (below the title, or under the properties
-  table) adds a user property by name and value.
+  color gradient). **+ Add property** is not shown on row pages (add columns from the database
+  table instead).
 - **Show table of contents** — on by default; the TOC rail appears when the
   page has at least two headings;
 - **Max width…** — set a custom maximum content width in pixels (minimum

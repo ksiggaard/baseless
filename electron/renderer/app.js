@@ -2,7 +2,7 @@ import { EMOJI_KEYWORDS } from "./emoji-data.js";
 import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
-import { breadcrumbChain, isDatabaseChildPage } from "./view-chrome.js";
+import { breadcrumbChain } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible } from "./workspace-ui.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
@@ -12,7 +12,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1723,8 +1723,14 @@ function openRollupDialog(def, tableId) {
   relInput.focus();
 }
 
-function openRowMenu(anchor, rowId, tableId) {
+function openRowMenu(anchor, rowId, tableId, pageId) {
   const menu = el("div", { class: "page-menu" });
+  if (pageId) {
+    menu.append(el("button", {
+      class: "page-menu-item",
+      onmousedown: (e) => { e.preventDefault(); menu.remove(); openElement("page", pageId, { newTab: true }); },
+    }, "Open page"));
+  }
   menu.append(el("button", {
     class: "page-menu-item danger",
     onmousedown: async (e) => { e.preventDefault(); menu.remove(); const res = await dbRequest("delete_row", { rowId }); if (res) await reloadTable(tableId); },
@@ -1841,7 +1847,7 @@ function renderEditableTable(tableId, data) {
     }
     if (!ro) tr.append(el("td", { class: "row-actions" }, el("button", { class: "row-menu-btn", title: "Row actions", onmousedown: (e) => {
       e.preventDefault();
-      openRowMenu(tr, row.id, tableId);
+      openRowMenu(tr, row.id, tableId, row.page || null);
     } }, "⋯")));
     tbody.append(tr);
   }
@@ -7586,10 +7592,28 @@ async function toggleFullWidth(id) {
 // Model helpers live in properties-model.js; types are stored in frontmatter
 // `types: {name: type}` and visibility/shape in `prop_meta: {name: {...}}`.
 
-/** Persist property overrides on the current page (null deletes a key). */
+/**
+ * Persist property overrides on the current page (null deletes a key).
+ * ADR-0010: a row page's properties are the database columns — writes go
+ * through `set_row_property` (i.e. the row's cells), single key at a time.
+ */
 async function savePageProperties(pageId, overrides) {
   const sel = state.selection;
   if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return false;
+  if (sel.data.row) {
+    const keys = Object.keys(overrides || {});
+    if (keys.length === 0) return false;
+    for (const name of keys) {
+      const value = overrides[name];
+      const r = await api.request("set_row_property", { pageId, name, value: value === undefined ? null : value });
+      if (!r.ok) { showToast(r.error); return false; }
+    }
+    const pg = await api.request("page", { id: pageId });
+    if (pg.ok && sel.data && state.selection.id === pageId) sel.data.row_properties = pg.result.row_properties || [];
+    await refresh();
+    rerenderMain();
+    return true;
+  }
   const r = await api.request("save_page", {
     id: pageId, title: sel.data.title || "", blocks: sel.data.blocks || [],
     properties: overrides,
@@ -7630,12 +7654,14 @@ function propertyPill(label) {
   return el("span", { class: `prop-pill prop-pill-${c}` }, String(label));
 }
 
-function propertyValueElement(entry, pageId, props, ro) {
+function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
   const { name, type, value } = entry;
   const commit = async (next) => {
     if (ro) return;
     await savePageProperties(pageId, { [name]: next });
   };
+  const openSelect = (anchor, isStatus, multi) => openSelectPopover(anchor, pageId, entry, props, isStatus, multi, ctx);
+  const commitName = name;
   if (type === "checkbox") {
     const box = el("button", {
       class: `prop-check${value === true ? " checked" : ""}`, title: value ? "Checked" : "Unchecked",
@@ -7648,12 +7674,12 @@ function propertyValueElement(entry, pageId, props, ro) {
     const shown = value == null || value === "" ? null : String(value);
     return el("button", {
       class: "prop-select", disabled: ro ? "" : null,
-      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openSelectPopover(e.currentTarget, pageId, entry, props, type === "status"); },
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openSelect(e.currentTarget, type === "status", false); },
     }, shown ? propertyPill(shown) : el("span", { class: "prop-placeholder" }, "Empty"));
   }
   if (type === "multi_select") {
     const vals = Array.isArray(value) ? value : (value ? [String(value)] : []);
-    return el("div", { class: "prop-multi", onmousedown: (e) => { if (ro) return; if (e.target.closest?.(".prop-pill-x")) return; e.preventDefault(); e.stopPropagation(); openSelectPopover(e.currentTarget, pageId, entry, props, false, true); } },
+    return el("div", { class: "prop-multi", onmousedown: (e) => { if (ro) return; if (e.target.closest?.(".prop-pill-x")) return; e.preventDefault(); e.stopPropagation(); openSelect(e.currentTarget, false, true); } },
       ...vals.map((v) => propertyPill(v)),
       vals.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
     );
@@ -7738,11 +7764,23 @@ function showPropPopover(anchor, content, opts = {}) {
   return pop;
 }
 
-function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false) {
+function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false, ctx = null) {
   const sel = state.selection;
   if (sel.kind !== "page" || !sel.data) return;
   const current = multi ? (Array.isArray(entry.value) ? entry.value : []) : (entry.value == null ? "" : String(entry.value));
-  const options = optionsFor(props, props.types, entry.name, entry.type, multi);
+  let options;
+  if (ctx && ctx.rowMode) {
+    const set = new Set();
+    if (multi) for (const v of (Array.isArray(entry.value) ? entry.value : [])) set.add(String(v));
+    for (const rp of state.selection.data?.row_properties || []) {
+      if (rp.name === entry.name || rp.type !== entry.type) continue;
+      const vals = Array.isArray(rp.value) ? rp.value : (rp.value == null || rp.value === "" ? [] : [rp.value]);
+      for (const v of vals) set.add(String(v));
+    }
+    options = [...set];
+  } else {
+    options = optionsFor(props, props.types, entry.name, entry.type, multi);
+  }
   const list = el("div", { class: "prop-pop-list" });
   const input = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search or create an option…" });
   const close = () => closePropPopover();
@@ -8006,22 +8044,26 @@ function openPropertyMenu(x, y, pageId, entry, props) {
 }
 
 /** Inline typed property list for a page (Notion-style rows + "+ Add property"). */
-function renderProperties(props, pageId, ro = false) {
-  const entries = pagePropertyEntries(props);
+function renderProperties(props, pageId, ro = false, opts = {}) {
+  const rowMode = !!opts.rowMode;
+  const entries = rowMode ? (opts.entries || []) : pagePropertyEntries(props);
   if (entries.length === 0) return null;
-  const visible = visibleEntries(entries).filter((e) => !["created_time", "created_by", "last_edited_time", "last_edited_by"].includes(e.type) || true);
-  const hiddenCount = entries.length - visibleEntries(entries).length;
+  const visible = visibleEntries(entries);
+  const hiddenCount = entries.length - visible.length;
   const rowFor = (entry) => {
+    // Row pages: the type icon is the table column's field type; no property
+    // menu (columns are managed from the database table), labels from the
+    // column label.
     const row = el("div", { class: "prop-row", "data-prop": entry.name },
-      el("span", { class: "prop-row-grip", title: "Property options", onmousedown: (e) => {
+      rowMode ? null : el("span", { class: "prop-row-grip", title: "Property options", onmousedown: (e) => {
         if (ro) return;
         e.preventDefault(); e.stopPropagation();
         const r = e.currentTarget.getBoundingClientRect();
         openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
       } }, "⋮⋮"),
-      el("span", { class: "prop-type-icon mi", title: entry.label }, entry.icon),
+      el("span", { class: "prop-type-icon mi", title: entry.label || entry.name }, entry.icon),
       el("span", { class: "prop-name", title: entry.name }, entry.name),
-      el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro)),
+      el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro, { rowMode })),
     );
     return row;
   };
@@ -8411,25 +8453,15 @@ function renderViewChrome(sel, opts) {
   // Title belongs to the content (not the breadcrumbs).
   const titleEl = opts.titleNode || null;
 
-  // Typed properties belong to pages that are children of a database (row
-  // pages); plain pages have no user-editable property list.
-  const showProps = isPage && isDatabaseChildPage(state.elements, "page", opts.id);
+  // Typed properties belong to database row pages (ADR-0010): a row page's
+  // properties are the database's columns with the row's cell values. Plain
+  // pages have no user-editable property list.
   let propsEl = null;
-  if (showProps) {
-    const entries = Object.keys(data.properties || {}).filter((k) => !LOCKED_PROPERTIES.includes(k));
-    const addPropBtn = ro ? null : el("button", {
-      class: "view-props-add",
-      title: "Add a property",
-      onmousedown: (e) => { e.preventDefault(); openAddPropertyDialog(opts.id, e.currentTarget); },
-    }, "＋ Add property");
-    if (entries.length === 0) {
-      // Empty page: just the "+ Add property" affordance under the title.
-      propsEl = ro ? null : el("div", { class: "view-props view-props-addonly" }, addPropBtn);
-    } else {
-      propsEl = el("div", { class: "view-props open" },
-        el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro), addPropBtn),
-      );
-    }
+  const rowEntries = isPage && data.row ? rowPropertyEntries(data.row_properties) : null;
+  if (rowEntries && rowEntries.length > 0) {
+    propsEl = el("div", { class: "view-props open view-props-rowpage" },
+      el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro, { entries: rowEntries, rowMode: true })),
+    );
   }
 
   return el("div", { class: `view-chrome${opts.fullWidth ? " full" : ""}` },

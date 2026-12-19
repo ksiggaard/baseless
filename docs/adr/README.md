@@ -40,3 +40,4 @@ status line.
 | [0007](0007-compaction.md) | Explicit compaction per origin node; quarantine untouched | accepted |
 | [0008](0008-mobile-snapshot.md) | Read-only mobile snapshot: VACUUM INTO + manifest + referenced blobs | accepted |
 | [0009](0009-workspace-meta-readonly-lock-and-bundled-guide.md) | Workspace meta, read-only/lock enforcement, workspace popup, bundled guide | accepted |
+| [0010](0010-database-rows-reference-pages.md) | Every database row references a page; row page properties are the database columns | accepted |

@@ -118,3 +118,22 @@ test("propertyDraft / optionsFor / statusColor / longShapeOf", () => {
   assert.equal(longShapeOf({}, "n"), "paragraph");
   assert.equal(longShapeOf({ n: { long: "oneline" } }, "n"), "oneline");
 });
+
+import { rowPropertyEntries } from "../electron/renderer/properties-model.js";
+test("rowPropertyEntries maps database columns + cell values to property entries", () => {
+  const entries = rowPropertyEntries([
+    { name: "title", label: "Name", type: "text", value: "Write spec", field_type: "scalar" },
+    { name: "status", label: "Status", type: "multi_select", value: ["open"], field_type: "set" },
+    { name: "points", label: "Points", type: "number", value: 3, field_type: "scalar" },
+    { type: "text" },
+  ]);
+  assert.deepEqual(entries.map((e: any) => [e.name, e.label, e.type, e.icon]), [
+    ["title", "Name", "text", TYPE_BY_ID.text?.icon],
+    ["status", "Status", "multi_select", TYPE_BY_ID.multi_select?.icon],
+    ["points", "Points", "number", TYPE_BY_ID.number?.icon],
+  ]);
+  assert.equal(entries[0]?.value, "Write spec");
+  assert.deepEqual(entries[1]?.value, ["open"]);
+  assert.equal((entries[1] as any)?.fieldType, "set");
+  assert.deepEqual(rowPropertyEntries(null), []);
+});

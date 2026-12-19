@@ -225,3 +225,19 @@ export function longShapeOf(meta, name) {
   const m = normalizeMeta(meta)[name];
   return m?.long || "paragraph";
 }
+
+/**
+ * Normalise a row page's `row_properties` (database columns + cell values,
+ * from the core's `page` response) into the same entry shape as
+ * `propertyEntries`: [{ name, label, type, value, icon, show, fieldType }].
+ */
+export function rowPropertyEntries(rowProperties) {
+  if (!Array.isArray(rowProperties)) return [];
+  return rowProperties
+    .filter((p) => p && typeof p.name === "string" && p.name)
+    .map((p) => {
+      const type = typeOf(p.type);
+      const t = TYPE_BY_ID[type];
+      return { name: p.name, label: p.label || p.name, type, value: p.value, icon: t.icon, show: "always", fieldType: p.field_type || "scalar" };
+    });
+}
