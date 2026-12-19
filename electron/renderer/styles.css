@@ -1271,3 +1271,8 @@ table.db-grid td.cell-ov-wrap .prop-pill, table.db-grid td.cell-ov-wrap .chip { 
 .cell-textarea:focus { outline: none; border-color: var(--accent); background: var(--panel); }
 table.db-grid td.cell-ov-resize { white-space: nowrap; }
 table.db-grid td.cell-ov-resize .cell-input { text-overflow: clip; }
+
+/* Multi-select / set cells: option pills laid out with a gap. */
+.cell-pills { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; max-width: 100%; vertical-align: middle; }
+td.cell-ov-wrap .cell-pills { flex-wrap: wrap; }
+.cell-pills .prop-pill, .cell-pills .chip { margin: 0; }
