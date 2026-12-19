@@ -36,6 +36,16 @@ npm test          # TS reducer oracle + Rust conformance/db/protocol tests
 npm run typecheck
 ```
 
+## Contributing / how we work
+
+- **`docs/how-we-work.md`** — the working agreement: TDD is mandatory, how
+  decisions are recorded, verification checklist, repo conventions.
+- **`docs/adr/`** — Architecture Decision Records: the *why* behind formats,
+  protocol semantics, libraries and deferred work. Index in
+  [`docs/adr/README.md`](docs/adr/README.md), template in `docs/adr/TEMPLATE.md`.
+  Add an ADR for every durable decision; never delete one, supersede it.
+- `AGENTS.md` — short agent-facing pointer to the same rules.
+
 ## Workspace format
 
 - `log/*.ndjson` — immutable, checksummed op segments (each file: a header line + op lines)
@@ -50,6 +60,6 @@ The core exposes an NDJSON request/response protocol over stdio:
 {"id":3,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1"}}
 ```
 
-Commands: `ping`, `ingest`, `query`, `view`, `tables`, `views`, `sidebar`, `page`, `table`, `create`.
+Commands: `ping`, `ingest`, `query`, `view`, `tables`, `views`, `sidebar`, `page`, `table`, `create`, `save_page`, `set_icon`, `store_asset`, `clean_orphaned_assets`, `move_element`, `rename_element`, `delete_element`, `duplicate_element`, `search`, `set_cover`, `set_favorite`, `add_column`, `update_column`, `delete_column`, `add_row`, `delete_row`, `set_cell`, `compact`, `export_snapshot`.
 
 The sidebar lists root-level **elements** only: pages (`docs/*.md`) and databases (`table` entities). Pages have a title plus arbitrary frontmatter properties, with `created_at`, `updated_at`, `created_by` and `last_edited_by` by default. `create` writes a new page file or a new log segment.

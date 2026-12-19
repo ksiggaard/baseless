@@ -1,0 +1,41 @@
+# Architecture Decision Records (ADRs)
+
+This directory records **why** the codebase is the way it is. ADRs are for
+decisions — not tutorials, not status reports.
+
+## When to write an ADR
+
+Write (or update) an ADR when you:
+
+- choose or replace a library/dependency (e.g. `yaml-rust2`, `rusqlite`);
+- change the **on-disk format** (`log/*.ndjson`, `docs/*.md`, `.baseless/`, assets);
+- change the **protocol** between shell and core in a way a future reader could
+  get wrong (new command semantics, overlay rules, error shapes);
+- pick a non-obvious semantic (LWW tie-break, rollup relation direction,
+  set vs edge_ref behaviour, compaction ordering);
+- defer or reject an option that a future contributor would reasonably try.
+
+If it is a routine bug fix or UI tweak, skip it. If someone later asks
+"why is it like this?", it needs an ADR.
+
+## Format
+
+One file per decision: `docs/adr/NNNN-kebab-title.md` (4-digit number, zero-padded,
+never reused). Copy `docs/adr/TEMPLATE.md`.
+
+Status values: `proposed`, `accepted`, `superseded by ADR-NNNN`, `rejected`.
+Never delete an ADR; supersede it with a new one and update the old record's
+status line.
+
+## Index
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [0001](0001-op-log-and-disposable-index.md) | Op-log is the source of truth; SQLite is disposable | accepted |
+| [0002](0002-overlay-gate.md) | Non-empty overlays rejected at the write boundary until branching exists | accepted |
+| [0003](0003-frontmatter-yaml-rust2.md) | Frontmatter parsed by yaml-rust2; deterministic hand-written emitter | accepted |
+| [0004](0004-refs-and-edges.md) | Unified `refs` table and `edges` materialization for `edge_ref` | accepted |
+| [0005](0005-mutation-commands-and-rollups.md) | Database mutations are command→ops; rollups are read-model-only | accepted |
+| [0006](0006-node-identity-and-chaining.md) | Per-install node identity, segment chaining, segment_id-keyed applied_segments | accepted |
+| [0007](0007-compaction.md) | Explicit compaction per origin node; quarantine untouched | accepted |
+| [0008](0008-mobile-snapshot.md) | Read-only mobile snapshot: VACUUM INTO + manifest + referenced blobs | accepted |
