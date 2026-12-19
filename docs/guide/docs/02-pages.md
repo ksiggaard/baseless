@@ -25,7 +25,7 @@ and page reference is a **block**. The editor supports:
   by path; annotate with pen/arrow/crop;
 - **links** — paste a URL to get a link card with title/description/image;
   YouTube links embed a player;
-- **tables** — type `/table` to insert a table (choose rows × columns). Click a
+- **tables** — type `/table` to insert a table: hover the grid to pick rows × columns (default 3×3, fills the block width). Click a
   cell to edit it (inline formatting and `[[page]]` refs work); Tab / Shift+Tab
   and Enter / arrows move between cells. Drag across cells to select a range;
   right-click for insert/delete row & column, merge/split cells and header

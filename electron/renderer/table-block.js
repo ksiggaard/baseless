@@ -14,9 +14,19 @@ function uid(prefix) {
   return `${prefix}${Date.now().toString(36)}${seq.toString(36)}`;
 }
 
+export const TABLE_MAX_ROWS = 40;
+export const TABLE_MAX_COLS = 20;
+
+/** Clamp a requested rows/cols pair (grid picker) to sensible bounds. */
+export function clampTableSize(rows, cols) {
+  const rn = Number(rows), cn = Number(cols);
+  const r = Number.isFinite(rn) ? Math.max(1, Math.min(TABLE_MAX_ROWS, Math.floor(rn))) : 3;
+  const c = Number.isFinite(cn) ? Math.max(1, Math.min(TABLE_MAX_COLS, Math.floor(cn))) : 3;
+  return { rows: r, cols: c };
+}
+
 export function createTable(rows = 3, cols = 3) {
-  const r = Math.max(1, Math.min(100, rows | 0));
-  const c = Math.max(1, Math.min(50, cols | 0));
+  const { rows: r, cols: c } = clampTableSize(rows, cols);
   const columns = [];
   for (let i = 0; i < c; i++) columns.push({ key: uid("c") });
   const rowList = [];

@@ -11,7 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged } from "./table-block.js";
+import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -5948,13 +5948,23 @@ function tableMoveCell(uid, r, c, dr, dc) {
 }
 
 function openTableChooser(slashUid) {
+  // Notion/Word-style size picker: hover the grid to choose rows x columns.
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
-  const rowsIn = el("input", { class: "form-input", type: "number", min: "1", max: "100", value: "3" });
-  const colsIn = el("input", { class: "form-input", type: "number", min: "1", max: "50", value: "3" });
-  const insert = () => {
-    const r = Math.max(1, Math.min(100, Number(rowsIn.value) || 3));
-    const c = Math.max(1, Math.min(50, Number(colsIn.value) || 3));
+  const VISIBLE = 8;
+  const sizeLabel = el("div", { class: "table-chooser-size" }, "3 × 3");
+  let hoverR = 3, hoverC = 3;
+  const grid = el("div", { class: "table-chooser-grid" });
+  const cells = [];
+  const paint = () => {
+    for (const cellEl of cells) {
+      const r = Number(cellEl.dataset.r), c = Number(cellEl.dataset.c);
+      cellEl.classList.toggle("on", r <= hoverR && c <= hoverC);
+    }
+    sizeLabel.textContent = `${hoverR} × ${hoverC}`;
+  };
+  const insert = (rows, cols) => {
+    const { rows: r, cols: c } = clampTableSize(rows, cols);
     close();
     const blocks = editorBlocks();
     const cur = blocks.find((x) => x.__uid === slashUid) || null;
@@ -5963,10 +5973,7 @@ function openTableChooser(slashUid) {
     if (cur) {
       const stripped = String(cur.text || "").replace(/\s*\/[^\s]*$/, "").trim();
       if (stripped === "") {
-        // The block only held the "/table" trigger: convert it in place.
-        cur.type = "table";
-        cur.text = tb.text;
-        targetUid = cur.__uid;
+        cur.type = "table"; cur.text = tb.text; targetUid = cur.__uid;
       } else {
         cur.text = stripped;
         tb.__uid = blockEditorData().__uid.next++;
@@ -5985,20 +5992,29 @@ function openTableChooser(slashUid) {
       if (first) focusTableCell(first, "end");
     });
   };
-  const dialog = el("div", { class: "confirm-dialog" },
+  for (let r = 1; r <= VISIBLE; r++) {
+    for (let c = 1; c <= VISIBLE; c++) {
+      const cellEl = el("button", {
+        class: "table-chooser-cell",
+        "data-r": String(r), "data-c": String(c),
+        title: `${r} × ${c}`,
+        onmouseenter: () => { hoverR = r; hoverC = c; paint(); },
+        onmousedown: (e) => { e.preventDefault(); insert(r, c); },
+      });
+      cells.push(cellEl);
+      grid.append(cellEl);
+    }
+  }
+  const dialog = el("div", { class: "confirm-dialog table-chooser" },
     el("h3", {}, "Insert table"),
-    el("label", { class: "form-label" }, "Rows", rowsIn),
-    el("label", { class: "form-label" }, "Columns", colsIn),
-    el("div", { class: "form-actions" },
-      el("button", { class: "small-btn", onclick: close }, "Cancel"),
-      el("button", { class: "small-btn primary", onclick: insert }, "Insert"),
-    ),
+    grid,
+    sizeLabel,
   );
-  for (const inp of [rowsIn, colsIn]) inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); insert(); } if (e.key === "Escape") close(); });
+  grid.addEventListener("mouseleave", () => { hoverR = 3; hoverC = 3; paint(); });
+  paint();
   overlay.append(dialog);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   document.body.append(overlay);
-  rowsIn.focus(); rowsIn.select();
 }
 
 /** Context menu for a table cell / selected cell range. */
