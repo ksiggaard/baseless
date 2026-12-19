@@ -124,3 +124,29 @@ fn delete_section_moves_members_back_to_pages() {
     assert!(p["properties"].get("section").is_none(), "{p}");
     assert_eq!(workspace::sections(&root).len(), 1);
 }
+
+#[test]
+fn reorder_sections_changes_workspace_json_and_info_order() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let a = ok(&mut conn, &root, "add_section", json!({"name": "A"}))["id"].as_str().unwrap().to_string();
+    let b = ok(&mut conn, &root, "add_section", json!({"name": "B"}))["id"].as_str().unwrap().to_string();
+    let c = ok(&mut conn, &root, "add_section", json!({"name": "C"}))["id"].as_str().unwrap().to_string();
+    let r = ok(&mut conn, &root, "reorder_sections", json!({"ids": [c, a, b]}));
+    let names: Vec<&str> = r["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["C", "A", "B"], "{r}");
+    let info = ok(&mut conn, &root, "workspace_info", json!({}));
+    let names: Vec<&str> = info["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["C", "A", "B"], "{info}");
+    // Partial list: listed ids first in given order, remaining keep their order.
+    let r = ok(&mut conn, &root, "reorder_sections", json!({"ids": [b]}));
+    let names: Vec<&str> = r["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["B", "C", "A"], "{r}");
+    // Unknown ids are ignored; duplicates dropped.
+    let r = ok(&mut conn, &root, "reorder_sections", json!({"ids": [a, "SEC-nope", a]}));
+    let names: Vec<&str> = r["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["A", "B", "C"], "{r}");
+    // missing ids arg → error
+    let bad = call(&mut conn, &root, json!({"id":1,"cmd":"reorder_sections","args":{}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}

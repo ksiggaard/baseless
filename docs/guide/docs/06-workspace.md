@@ -58,7 +58,7 @@ Click the workspace name in the sidebar footer:
 
 The sidebar has a search box at the top that filters pages and databases as
 you type (Enter opens the fuzzy finder). **Customize sidebar** creates
-collapsible custom sections; drag a root-level page or database onto a
+collapsible custom sections (drag a row or use ↑/↓ to change their order); drag a root-level page or database onto a
 section (or its header) to move it there, and drag it onto the Pages header
 to put it back. Each section header has a **+** button to create a page or
 database directly in it. A section's membership is stored as a hidden

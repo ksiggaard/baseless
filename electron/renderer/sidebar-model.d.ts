@@ -8,3 +8,4 @@ export declare function partitionSidebar(elements: any[], sections: any[], query
   pages: any[];
   showPages: boolean;
 };
+export declare function moveSection<T>(sections: T[], from: number, to: number): T[];

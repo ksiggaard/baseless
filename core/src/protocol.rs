@@ -275,6 +275,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("rename_section requires args.name")?;
             crate::workspace::rename_section(sync_root, id, name)
         }
+        "reorder_sections" => {
+            let ids = args.get("ids").and_then(|v| v.as_array()).ok_or("reorder_sections requires args.ids")?;
+            let ids: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+            let list = crate::workspace::reorder_sections(sync_root, &ids)?;
+            Ok(json!({"sections": list}))
+        }
         "delete_section" => {
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("delete_section requires args.id")?;
             crate::create::delete_section(sync_root, conn, id)

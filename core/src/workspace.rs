@@ -370,3 +370,31 @@ pub fn remove_section(sync_root: &Path, id: &str) -> Result<bool, String> {
     }
     Ok(removed)
 }
+
+/// Reorder the sidebar sections to the given id order. Ids that don't exist
+/// are ignored, duplicates dropped; sections not listed keep their relative
+/// order after the listed ones.
+pub fn reorder_sections(sync_root: &Path, ids: &[String]) -> Result<Vec<Value>, String> {
+    let mut v = read_doc(sync_root);
+    let list = v.get("sections").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    let mut out: Vec<Value> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
+    for id in ids {
+        if used.iter().any(|u| u == id) {
+            continue;
+        }
+        if let Some(sec) = list.iter().find(|s| s.get("id").and_then(|x| x.as_str()) == Some(id.as_str())) {
+            out.push(sec.clone());
+            used.push(id.clone());
+        }
+    }
+    for sec in &list {
+        let id = sec.get("id").and_then(|x| x.as_str()).unwrap_or("");
+        if !used.iter().any(|u| u == id) {
+            out.push(sec.clone());
+        }
+    }
+    v["sections"] = Value::Array(out.clone());
+    write_doc(sync_root, &v)?;
+    Ok(out)
+}

@@ -31,6 +31,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `add_section` | add a custom sidebar section (`workspace.json` `sections`) |
 | `rename_section` | rename a sidebar section |
 | `delete_section` | delete a section; its pages/databases move back to Pages |
+| `reorder_sections` | reorder sidebar sections (`ids` array order) |
 | `set_element_section` | set/clear a page's or database's sidebar section (hidden `section` property) |
 | `ping` | liveness check |
 | `ingest` | apply new `log/` segments + re-index `docs/*.md` |
