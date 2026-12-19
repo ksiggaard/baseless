@@ -152,6 +152,39 @@ Pages and databases live in a tree ordered by `order`. Drag elements in the
 sidebar to reparent/reorder. Duplicate a page (with its descendants)
 rewrites internal `[[…]]` links to the copies.
 
+## Library & orphans
+
+**Library** (in the sidebar, under the brand) is a flat list of **every page and
+database** in the workspace — in its own tab, regardless of where it sits in
+the tree. Columns: **Name** (click to open), **Source** (parent, click to open
+the parent; "—" when it has none), **Created**, **Last edited**. New pages and
+databases created from the root still get a root parent and the sidebar tree is
+unchanged; parentless items live in the Library.
+
+Filter chips narrow the list:
+
+- **All** — every page and database (row pages are hidden: they are reached
+  from their row in the database).
+- **Parentless** — elements with no parent (page frontmatter `parent` absent,
+  database `parent_id` empty). These are the root Library elements.
+- **Unreferenced** — elements the root sidebar can no longer reach by any
+  reference: a page/database is referenced when something referenced links to
+  it or is its parent. References are parent edges, `[[id]]` links in page
+  bodies, and relation links from database rows (a row's relation counts from
+  its database). The root sidebar is the seed: parentless or sectioned
+  elements are always reachable; a chain that is only linked from an
+  unreferenced element, or a pure link/parent cycle with no root member, is
+  unreferenced too.
+
+Deleting an element that has children asks what to do with them:
+
+- **Delete child elements** (cascade) — removes the element, its descendants
+  and links to them, as before.
+- **Keep child elements in Library** (orphan) — removes only the element; its
+  descendants stay and become parentless (their parent is cleared), and links
+  to them are kept. Locked children are left untouched. Deleting a database
+  still removes its rows and their row pages; other children are kept.
+
 ## Locked pages
 
 A page with `locked: true` in its frontmatter is **read-only** — the editor
