@@ -16,7 +16,7 @@ export const PROPERTY_TYPES = [
   { id: "email", label: "Email", icon: "alternate_email" },
   { id: "phone", label: "Phone", icon: "call" },
   { id: "formula", label: "Formula", icon: "functions", disabled: true },
-  { id: "relation", label: "Relation", icon: "hub", disabled: true },
+  { id: "relation", label: "Relation", icon: "hub" },
   { id: "rollup", label: "Rollup", icon: "query_stats", disabled: true },
   { id: "created_time", label: "Created time", icon: "schedule" },
   { id: "created_by", label: "Created by", icon: "account_circle" },
@@ -306,7 +306,7 @@ export function rowPropertyEntries(rowProperties) {
       return {
         name: p.name, label: p.label || p.name, type, value: p.value, icon: customIcon || t.icon, show,
         fieldType: p.field_type || "scalar", columnId: p.id || null,
-        config,
+        config, titles: Array.isArray(p.titles) ? p.titles : null,
       };
     });
 }
