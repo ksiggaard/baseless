@@ -1,0 +1,70 @@
+// Pure sidebar model: custom sections + search filtering.
+// Elements are /sidebar entries ({kind,id,title,path,parent_id,favorite,section,...}).
+
+/** Keep only valid {id,name} section entries from workspace_info.sections. */
+export function normalizeSections(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((s) => s && typeof s.id === "string" && s.id && typeof s.name === "string" && s.name)
+    .map((s) => ({ id: s.id, name: s.name }));
+}
+
+/**
+ * Search filter over sidebar elements: case-insensitive substring on title or
+ * id. When a page/database matches, all its descendants are kept too (so the
+ * tree is shown under the hit).
+ */
+export function filterSidebarElements(elements, query) {
+  const list = Array.isArray(elements) ? elements : [];
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!q) return list.slice();
+  const byId = new Map(list.map((e) => [e.id, e]));
+  const keep = new Set();
+  const parentOf = (e) => e.parent_id || null;
+  for (const e of list) {
+    const hit = String(e.title || "").toLowerCase().includes(q) || String(e.id || "").toLowerCase().includes(q);
+    if (!hit) continue;
+    keep.add(e.id);
+    // Descendants of a hit stay visible.
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const x of list) {
+        const p = parentOf(x);
+        if (p && keep.has(p) && !keep.has(x.id)) { keep.add(x.id); changed = true; }
+      }
+    }
+  }
+  void byId;
+  return list.filter((e) => keep.has(e.id));
+}
+
+/**
+ * Partition sidebar elements into favorites, custom section groups and the
+ * default Pages group. Only root-level elements (no existing parent) are
+ * placed in a section/Pages; children follow their parent. Unknown section
+ * ids fall back to Pages. `showPages` is false when Pages has no items.
+ */
+export function partitionSidebar(elements, sections, query = "") {
+  const all = Array.isArray(elements) ? elements : [];
+  const ids = new Set(all.map((e) => e.id));
+  const filtered = filterSidebarElements(all, query);
+  const sectionsOut = normalizeSections(sections).map((s) => ({ ...s, items: [], hasItems: false }));
+  const byId = new Map(sectionsOut.map((s) => [s.id, s]));
+  const pages = [];
+  for (const e of filtered) {
+    const p = e.parent_id || null;
+    if (p && ids.has(p)) continue; // child: rendered under its parent
+    const sec = e.section && byId.get(e.section);
+    if (sec) { sec.items.push(e); sec.hasItems = true; }
+    else pages.push(e);
+  }
+  const favorites = filtered.filter((e) => e.favorite);
+  return {
+    favorites,
+    showFavorites: favorites.length > 0,
+    sections: sectionsOut,
+    pages,
+    showPages: pages.length > 0,
+  };
+}

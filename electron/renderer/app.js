@@ -11,6 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
+import { normalizeSections, partitionSidebar } from "./sidebar-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -137,6 +138,7 @@ function adoptMeta(info) {
     icon: info.icon || null,
     iconColor: info.icon_color || info.iconColor || null,
     iconImage: info.icon_image || info.iconImage || null,
+    sections: normalizeSections(info.sections),
   };
 }
 
@@ -158,6 +160,7 @@ const state = {
   activeTab: -1,
   expanded: new Set(), // sidebar tree: ids of expanded pages
   sidebarSections: { favorites: true, pages: true }, // collapsible sidebar sections
+  sidebarSearch: "", // sidebar search box query
   sidebarCollapsed: false,
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
@@ -1131,13 +1134,22 @@ function toggleSidebarSection(key) {
   if (items) items.replaceWith(renderSidebarItems());
 }
 
-function renderSidebarSection(key, label, count, body) {
+function renderSidebarSection(key, label, count, body, opts = {}) {
   const open = state.sidebarSections[key] !== false;
-  return el("div", { class: `sidebar-section${open ? " open" : ""}` },
-    el("button", {
-      class: "sidebar-section-head",
-      onmousedown: (e) => { e.preventDefault(); toggleSidebarSection(key); },
-    }, el("span", { class: "sidebar-section-chevron" }, open ? "▾" : "▸"), el("span", {}, label), el("span", { class: "sidebar-section-count" }, String(count))),
+  const head = el("button", {
+    class: "sidebar-section-head",
+    onmousedown: (e) => { e.preventDefault(); toggleSidebarSection(key); },
+  }, el("span", { class: "sidebar-section-chevron" }, open ? "▾" : "▸"), el("span", { class: "sidebar-section-label" }, label), el("span", { class: "sidebar-section-count" }, String(count)));
+  const headRow = el("div", { class: "sidebar-section-headrow" }, head);
+  if (opts.plus) {
+    headRow.append(el("button", {
+      class: "sidebar-section-plus",
+      title: opts.plusTitle || "New page in this section",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openNewPageMenu({ currentTarget: e.currentTarget, preventDefault() {} }, opts.plus); },
+    }, "＋"));
+  }
+  return el("div", { class: `sidebar-section${open ? " open" : ""}`, "data-sidebar-section": key },
+    headRow,
     open ? body : null,
   );
 }
@@ -1155,17 +1167,20 @@ function startSidebarDrag(e, element, depth) {
   const startX = e.clientX;
   const startY = e.clientY;
   let dragging = false;
-  let drop = null; // computed by computeSidebarDrop (see sidebar-drag.js)
+  let drop = null; // tree drop (computeSidebarDrop) or { kind: "section", sectionKey }
   let ghost = null;
   let childTargetRow = null;
+  let sectionTarget = null;
 
-  const treeRows = () => [...document.querySelectorAll('.sidebar-row[data-tree="1"]')];
+  const treeRows = (scope) => [...(scope || document).querySelectorAll('.sidebar-row[data-tree="1"]')];
 
   const cleanup = () => {
     ghost?.remove();
     ghost = null;
     childTargetRow?.classList.remove("sd-child-target");
     childTargetRow = null;
+    sectionTarget?.classList.remove("sd-section-target");
+    sectionTarget = null;
     document.body.classList.remove("dragging-sidebar-item");
     document.querySelectorAll(".sidebar-row.sd-dragging").forEach((r) => r.classList.remove("sd-dragging"));
   };
@@ -1183,9 +1198,25 @@ function startSidebarDrag(e, element, depth) {
   };
 
   const computeDrop = (cx, cy) => {
-    const domRows = treeRows();
-    if (domRows.length === 0) return null;
-    const container = domRows[0].closest(".items");
+    const under = document.elementFromPoint(cx, cy);
+    if (!under) return null;
+    // Dropping onto a section header or a section's empty area assigns the
+    // element to that section (Pages section clears the section).
+    const sectionEl = under.closest?.("[data-sidebar-section]");
+    const rowEl = under.closest?.('.sidebar-row[data-tree="1"]');
+    if (sectionEl && !rowEl) {
+      const secKey = sectionEl.getAttribute("data-sidebar-section");
+      // Only root-level elements can be moved into sections.
+      if (element.parent_id) return null;
+      const currentSection = element.section ? `sec:${element.section}` : "pages";
+      if (secKey === currentSection) return null;
+      const rect = sectionEl.getBoundingClientRect();
+      return { kind: "section", sectionKey: secKey, x: rect.left, y: Math.max(rect.top + 8, Math.min(cy, rect.bottom - 8)), left: rect.left, width: rect.width };
+    }
+    if (!sectionEl) return null;
+    const domRows = treeRows(sectionEl);
+    if (domRows.length === 0 || !rowEl) return null;
+    const container = sectionEl.querySelector(".items") || sectionEl;
     const treeRect = container.getBoundingClientRect();
     const rows = domRows.map((r) => {
       const rect = r.getBoundingClientRect();
@@ -1198,17 +1229,27 @@ function startSidebarDrag(e, element, depth) {
         height: rect.height,
       };
     });
-    return computeSidebarDrop({ x: cx, y: cy, rows, dragged: { id: element.id }, treeRect });
+    const d = computeSidebarDrop({ x: cx, y: cy, rows, dragged: { id: element.id }, treeRect });
+    if (d) { d.kind = "tree"; }
+    return d;
   };
 
   const updateHighlight = (d) => {
-    const next = d && d.mode === "child"
+    const next = d && d.kind === "tree" && d.mode === "child"
       ? document.querySelector(`.sidebar-row[data-tree="1"][data-kind="page"][data-id="${CSS.escape(d.targetId)}"]`)
       : null;
     if (childTargetRow !== next) {
       childTargetRow?.classList.remove("sd-child-target");
       childTargetRow = next;
       childTargetRow?.classList.add("sd-child-target");
+    }
+    const nextSec = d && d.kind === "section"
+      ? document.querySelector(`[data-sidebar-section="${CSS.escape(d.sectionKey)}"]`)
+      : null;
+    if (sectionTarget !== nextSec) {
+      sectionTarget?.classList.remove("sd-section-target");
+      sectionTarget = nextSec;
+      sectionTarget?.classList.add("sd-section-target");
     }
   };
 
@@ -1234,8 +1275,17 @@ function startSidebarDrag(e, element, depth) {
     if (!dragging || !drop) { drop = null; return; }
     sidebarDragJustHappened = true;
     setTimeout(() => { sidebarDragJustHappened = false; }, 50);
-    const { parentId, index } = drop;
+    const d = drop;
     drop = null;
+    if (d.kind === "section") {
+      const section = d.sectionKey === "pages" ? null : d.sectionKey.replace(/^sec:/, "");
+      const r = await api.request("set_element_section", { kind: element.kind, id: element.id, section });
+      if (!r.ok) { console.warn(r.error); return; }
+      await refresh();
+      render();
+      return;
+    }
+    const { parentId, index } = d;
     const r = await api.request("move_element", { kind: element.kind, id: element.id, parent_id: parentId, index });
     if (!r.ok) { console.warn(r.error); return; }
     if (parentId) state.expanded.add(parentId);
@@ -1249,20 +1299,30 @@ function startSidebarDrag(e, element, depth) {
 
 function renderSidebarItems() {
   const sel = state.selection;
-  // Parent links are page ids (ids are a global namespace). An element whose
-  // parent no longer exists falls back to the root so nothing gets lost.
-  const elementIds = new Set(state.elements.map((e) => e.id));
-  const roots = state.elements.filter((e) => !e.parent_id || !elementIds.has(e.parent_id));
-  const childrenOf = (id) => state.elements.filter((e) => e.parent_id === id);
+  const all = state.elements;
+  // Children of any element (in search mode, partitionSidebar keeps the
+  // descendants of matching parents too).
+  const childrenOf = (id) => all.filter((e) => e.parent_id === id);
   const isActive = (e) =>
     (sel.kind === "page" && e.kind === "page" && sel.id === e.id) ||
     (sel.kind === "database" && e.kind === "database" && sel.id === e.id);
+  const q = (state.sidebarSearch || "").trim();
+  const part = partitionSidebar(all, state.meta.sections || [], q);
+  // Tree children lookup must respect the search filter too.
+  const visibleIds = (() => {
+    if (!q) return null;
+    const keep = new Set();
+    for (const s of part.sections) for (const e of s.items) { keep.add(e.id); const stack = [e.id]; while (stack.length) { const id = stack.pop(); for (const c of childrenOf(id)) { if (!keep.has(c.id)) { keep.add(c.id); stack.push(c.id); } } } }
+    for (const e of part.pages) { keep.add(e.id); const stack = [e.id]; while (stack.length) { const id = stack.pop(); for (const c of childrenOf(id)) { if (!keep.has(c.id)) { keep.add(c.id); stack.push(c.id); } } } }
+    for (const e of part.favorites) keep.add(e.id);
+    return keep;
+  })();
 
   // One sidebar row. In the tree (`treeMode`) a page with children gets the
   // hover chevron that replaces its icon; favourite rows are flat.
   const rowFor = (e, depth, treeMode = true) => {
     const active = isActive(e);
-    const kids = treeMode ? childrenOf(e.id) : [];
+    const kids = treeMode ? childrenOf(e.id).filter((k) => !visibleIds || visibleIds.has(k.id)) : [];
     const expanded = state.expanded.has(e.id);
     const iconEl = renderIconEl(e.icon, e.icon_image, { className: "sidebar-icon", color: e.icon_color });
     const nodes = [];
@@ -1334,20 +1394,44 @@ function renderSidebarItems() {
     return nodes;
   };
 
-  const favorites = state.elements.filter((e) => e.favorite);
-  const showFavorites = favoritesSectionVisible(state.elements);
-  const favBody = showFavorites
-    ? el("div", { class: "items" }, ...favorites.flatMap((e) => rowFor(e, 0, false)))
+  const itemsBody = (list, treeMode) => el("div", { class: "items" }, ...list.flatMap((e) => rowFor(e, 0, treeMode)));
+
+  // "+ New page" as a page-like row at the top of the sidebar.
+  const newPageRow = workspaceReadonly() ? null : el("div", {
+    class: "sidebar-row sidebar-newpage",
+    title: "New page or database",
+    onmousedown: (e) => { e.preventDefault(); openNewPageMenu({ currentTarget: e.currentTarget, preventDefault() {} }); },
+  },
+    el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "newpage-icon mi" }, "edit_square")),
+    el("span", { class: "item-label" }, "New page"),
+  );
+
+  const sectionsEls = [];
+  for (const sec of part.sections) {
+    const key = `sec:${sec.id}`;
+    sectionsEls.push(renderSidebarSection(key, sec.name, sec.items.length,
+      sec.items.length ? itemsBody(sec.items, true) : el("div", { class: "sidebar-section-empty" }, "Drag pages here"),
+      { plus: { section: sec.id }, plusTitle: `New page in ${sec.name}` }));
+  }
+  const pagesSection = part.showPages
+    ? renderSidebarSection("pages", "Pages", part.pages.length, itemsBody(part.pages, true), { plus: {}, plusTitle: "New page" })
     : null;
-  const pagesBody = state.elements.length === 0
-    ? el("div", { class: "rootline" }, "Empty workspace — create a page or database above.")
-    : el("div", { class: "items" }, ...roots.flatMap((e) => rowFor(e, 0, true)));
+  const favSection = part.showFavorites
+    ? renderSidebarSection("favorites", "Favorites", part.favorites.length, itemsBody(part.favorites, false))
+    : null;
+
+  const emptyNote = part.favorites.length === 0 && part.sections.every((s) => s.items.length === 0) && !part.showPages
+    ? el("div", { class: "rootline sidebar-empty-note" }, state.sidebarSearch ? "No matches." : "Empty workspace — create a page or database above.")
+    : null;
 
   return el(
     "div",
     { class: "items sidebar-sections" },
-    showFavorites ? renderSidebarSection("favorites", "Favorites", favorites.length, favBody) : null,
-    renderSidebarSection("pages", "Pages", state.elements.length, pagesBody),
+    newPageRow,
+    emptyNote,
+    favSection,
+    ...sectionsEls,
+    pagesSection,
   );
 }
 
@@ -1368,12 +1452,13 @@ function closeNewPageMenu() {
  * shortcut (Ctrl/Cmd+N), or the "New page" menu; keys P / D / arrows / Enter
  * also work while it is open.
  */
-function openNewPageMenu(evOrAnchor, anchorRect) {
+function openNewPageMenu(evOrAnchor, opts = {}) {
   if (evOrAnchor?.preventDefault) evOrAnchor.preventDefault();
   closeNewPageMenu();
-  const r = anchorRect || evOrAnchor?.currentTarget?.getBoundingClientRect?.() || evOrAnchor?.getBoundingClientRect?.() || { left: 14, top: 90, bottom: 112 };
+  const section = (opts && opts.section) || null;
+  const r = evOrAnchor?.getBoundingClientRect?.() || evOrAnchor?.currentTarget?.getBoundingClientRect?.() || { left: 14, top: 90, bottom: 112 };
   const pop = el("div", { class: "sidebar-menu new-page-menu", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` });
-  const choose = (kind) => { closeNewPageMenu(); createElement(kind); };
+  const choose = (kind) => { closeNewPageMenu(); createElement(kind, section ? { section } : {}); };
   const items = [
     { key: "p", label: "Page", hint: "A blank page with blocks", hintKey: "P", fn: () => choose("page") },
     { key: "d", label: "Database", hint: "A table of rows", hintKey: "D", fn: () => choose("database") },
@@ -1405,20 +1490,24 @@ function openNewPageMenu(evOrAnchor, anchorRect) {
   };
   const onDown = (e) => {
     if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
-    if (e.target.closest?.(".new-page-menu, .new-page-btn")) return;
+    if (e.target.closest?.(".new-page-menu, .new-page-btn, .sidebar-newpage, .sidebar-section-plus")) return;
     closeNewPageMenu();
     document.removeEventListener("mousedown", onDown, true);
   };
   setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
 }
 
-async function createElement(kind) {
+async function createElement(kind, opts = {}) {
   const title = kind === "page" ? "Untitled" : "Untitled database";
   const r = await api.request("create", { kind, title });
   if (!r.ok) {
     state.queryError = r.error;
     render();
     return;
+  }
+  if (opts.section) {
+    // Put the new element in the sidebar section it was created from.
+    await api.request("set_element_section", { kind, id: r.result.id, section: opts.section });
   }
   await reload();
   await openElement(kind, r.result.id);
@@ -1801,20 +1890,107 @@ function brandSvg() {
 }
 
 function renderSidebar() {
+  const searchInput = el("input", {
+    class: "sidebar-search-input", type: "text", placeholder: "Search or ask…", spellcheck: "false", autocomplete: "off",
+    value: state.sidebarSearch || "",
+    oninput: (e) => {
+      state.sidebarSearch = e.target.value;
+      refreshSidebarItems();
+      const clear = document.querySelector(".sidebar-search-clear");
+      if (clear) clear.style.display = state.sidebarSearch ? "" : "none";
+    },
+    onkeydown: (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const q = e.target.value.trim();
+        openFuzzyFinder(q ? { query: q } : {});
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (e.target.value) { e.target.value = ""; state.sidebarSearch = ""; refreshSidebarItems(); }
+        e.target.blur();
+      }
+    },
+  });
+  const searchBox = el("div", { class: "sidebar-search" },
+    el("span", { class: "sidebar-search-icon mi" }, "search"),
+    searchInput,
+    el("button", { class: "sidebar-search-clear", title: "Clear search", style: state.sidebarSearch ? "" : "display:none", onmousedown: (e) => {
+      e.preventDefault();
+      state.sidebarSearch = "";
+      const inp = document.querySelector(".sidebar-search-input");
+      if (inp) { inp.value = ""; inp.focus(); }
+      refreshSidebarItems();
+      const clear = document.querySelector(".sidebar-search-clear");
+      if (clear) clear.style.display = "none";
+    } }, "×"),
+    el("span", { class: "sidebar-search-hint" }, "Ctrl+P"),
+  );
   return el(
     "aside",
     { class: "sidebar" },
-    el("div", { class: "brand" }, brandSvg(), "Baseless"),
-    el(
-      "div",
-      { class: "new-row" },
-      workspaceReadonly() ? null : el("button", { class: "small-btn new-page-btn", onmousedown: (e) => openNewPageMenu(e) }, "+ New page"),
-      el("button", { class: "small-btn", onclick: reload }, "↻"),
-    ),
+    el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), el("button", { class: "sidebar-reload-btn", title: "Reload workspace", onclick: reload }, "↻")),
+    searchBox,
     renderSidebarItems(),
     el("div", { class: "spacer" }),
+    el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
+      el("span", { class: "page-menu-icon", html: PAGE_ICONS.layout }), el("span", {}, "Customize sidebar")),
     renderSidebarFoot(),
   );
+}
+
+// ---- Custom sections: add / rename / delete dialog -------------------------
+function openCustomizeSidebarDialog() {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const listEl = el("div", { class: "customize-sections-list" });
+  const nameInput = el("input", { class: "form-input", type: "text", placeholder: "New section name" });
+  const draw = () => {
+    listEl.replaceChildren();
+    const secs = state.meta.sections || [];
+    if (secs.length === 0) listEl.append(el("div", { class: "switch-empty" }, "No custom sections yet."));
+    for (const sec of secs) {
+      listEl.append(el("div", { class: "customize-section-row" },
+        el("span", { class: "customize-section-name" }, sec.name),
+        el("button", { class: "small-btn", onclick: async () => {
+          const name = await promptText("Rename section", "Name", sec.name);
+          if (name === null || !name.trim()) return;
+          const r = await api.request("rename_section", { id: sec.id, name: name.trim() });
+          if (!r.ok) { showToast(r.error); return; }
+          await refreshWorkspaceMeta(); refreshSidebarItems(); draw();
+        } }, "Rename"),
+        el("button", { class: "small-btn", onclick: async () => {
+          const ok = await confirmDialog({ title: `Delete section “${sec.name}”?`, message: "Pages and databases in it move back to Pages." });
+          if (!ok) return;
+          const r = await api.request("delete_section", { id: sec.id });
+          if (!r.ok) { showToast(r.error); return; }
+          await refreshWorkspaceMeta();
+          await refresh();
+          refreshSidebarItems(); draw();
+        } }, "Delete"),
+      ));
+    }
+  };
+  const add = async () => {
+    const name = nameInput.value.trim();
+    if (!name) { showToast("Section name is required"); return; }
+    const r = await api.request("add_section", { name });
+    if (!r.ok) { showToast(r.error); return; }
+    nameInput.value = "";
+    await refreshWorkspaceMeta(); refreshSidebarItems(); draw();
+  };
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") close(); });
+  const dialog = el("div", { class: "confirm-dialog customize-sidebar-dialog" },
+    el("h3", {}, "Customize sidebar"),
+    el("p", { class: "form-hint" }, "Create sections and drag pages or databases into them in the sidebar."),
+    listEl,
+    el("div", { class: "customize-add-row" }, nameInput, el("button", { class: "small-btn primary", onclick: add }, "Add section")),
+    el("div", { class: "form-actions" }, el("button", { class: "small-btn", onclick: close }, "Done")),
+  );
+  draw();
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  nameInput.focus();
 }
 
 // Workspace popup menu (footer): Settings, Switch workspace, New workspace,
@@ -2003,7 +2179,7 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "locked"];
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "locked", "section"];
 
 function renderProperties(props) {
   // Role only for user-defined properties; locked/system ones live in the right panel.
@@ -2025,7 +2201,7 @@ function renderProperties(props) {
 }
 
 // System properties that are so internal they aren't shown in the panel at all.
-const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "locked"];
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "locked", "section"];
 
 function lockedPropertyEntries(d) {
   const p = d.properties || {};
@@ -8962,6 +9138,7 @@ function openFuzzyFinder(opts = {}) {
   const input = el("input", {
     class: "fuzzy-input", type: "text", spellcheck: "false", autocomplete: "off",
     placeholder: "Search pages and databases…",
+    value: opts.query || "",
   });
   const listEl = el("div", { class: "fuzzy-list" });
   const previewEl = el("div", { class: "fuzzy-preview" },
@@ -8979,7 +9156,7 @@ function openFuzzyFinder(opts = {}) {
   overlay.append(panel);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeFuzzyFinder(); });
   document.body.append(overlay);
-  fuzzy = { overlay, input, listEl, previewEl, results: [], selected: -1, seq: 0, previewSeq: 0, query: "", searchTimer: null, previewTimer: null, openInNewTab: !!opts.openInNewTab };
+  fuzzy = { overlay, input, listEl, previewEl, results: [], selected: -1, seq: 0, previewSeq: 0, query: opts.query || "", searchTimer: null, previewTimer: null, openInNewTab: !!opts.openInNewTab };
 
   input.addEventListener("input", () => {
     if (!fuzzy) return;
@@ -9000,7 +9177,7 @@ function openFuzzyFinder(opts = {}) {
     if (e.key === "Escape") { e.preventDefault(); closeFuzzyFinder(); return; }
     e.stopPropagation();
   });
-  runFuzzySearch("");
+  runFuzzySearch(opts.query || "");
   requestAnimationFrame(() => input.focus());
 }
 
