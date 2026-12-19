@@ -17,14 +17,35 @@ export const FONTS = [
 const DENSITY_VALUES = DENSITIES.map((d) => d.value);
 const FONT_VALUES = FONTS.map((f) => f.value);
 
-/** Normalise stored/raw options to { density, font, toc } with defaults. */
+export const MAX_WIDTH_MIN = 320;
+export const MAX_WIDTH_MAX = 4000;
+
+/** Normalise stored/raw options to { density, font, toc, maxWidth }. */
 export function normalizeViewOptions(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const density = DENSITY_VALUES.includes(r.density) ? r.density : "normal";
   const font = FONT_VALUES.includes(r.font) ? r.font : "sans";
   let toc = true;
   if (r.toc === false || r.toc === 0 || r.toc === "false" || r.toc === "0") toc = false;
-  return { density, font, toc };
+  const rawW = r.max_width ?? r.maxWidth;
+  const w = Number(rawW);
+  const maxWidth = Number.isFinite(w) && w >= MAX_WIDTH_MIN && w <= MAX_WIDTH_MAX ? Math.round(w) : null;
+  return { density, font, toc, maxWidth };
+}
+
+/**
+ * Effective max content width (px) for the view container, or null for none.
+ * Pages default to 920 (narrow); databases default to full width. `fullWidth`
+ * (page "Full width" toggle) removes any max width. A manual max_width sets
+ * the container width.
+ */
+export function containerMaxWidth(kind, raw, fullWidth = false) {
+  const o = normalizeViewOptions(raw);
+  if (kind === "page") {
+    if (fullWidth) return null;
+    return o.maxWidth ?? 920;
+  }
+  return o.maxWidth ?? null;
 }
 
 export function densityLabel(v) {

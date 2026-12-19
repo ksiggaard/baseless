@@ -8,7 +8,7 @@ import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
-import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
+import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, MAX_WIDTH_MAX } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { createHistory } from "./page-history.js";
@@ -111,6 +111,8 @@ async function applyViewOption(kind, id, patch) {
       if (r.result.density !== undefined) sel.data.properties.density = r.result.density;
       if (r.result.font !== undefined) sel.data.properties.font = r.result.font;
       if (r.result.toc !== undefined) sel.data.properties.toc = r.result.toc;
+      if (r.result.max_width === null) delete sel.data.properties.max_width;
+      else if (r.result.max_width !== undefined) sel.data.properties.max_width = r.result.max_width;
     }
   }
   // The sidebar element carries a `view` too (not critical to refresh here).
@@ -2136,6 +2138,7 @@ const PAGE_ICONS = {
   clean: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h10M4.5 13 9.8 4l1.8 1.1L6.3 13M11.6 2.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
   openFile: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h3"/></svg>',
   fullWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3"/></svg>',
+  maxWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3v10M12.5 3v10M3.5 8h9M6 6 4 8l2 2M10 6l2 2-2 2"/></svg>',
   toc: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h7M3 11.5h9"/></svg>',
   densityCompact: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 5h10M3 8h10M3 11h10"/></svg>',
   densityNormal: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h10"/></svg>',
@@ -2181,6 +2184,40 @@ function renderPageMenu() {
   // in a "Layout" submenu.
   const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
   const fullWidthNow = !!(onCurrent && kind === "page" && sel.data.properties && sel.data.properties.full_width);
+  const maxWidthNow = viewNow.maxWidth ?? null;
+  const openMaxWidthDialog = () => {
+    closePageMenu();
+    const overlay = el("div", { class: "confirm-overlay" });
+    const close = () => overlay.remove();
+    const input = el("input", { class: "form-input", type: "number", min: String(MAX_WIDTH_MIN), max: String(MAX_WIDTH_MAX), placeholder: kind === "page" ? "e.g. 920" : "e.g. 1200", value: maxWidthNow != null ? String(maxWidthNow) : "" });
+    const hint = el("div", { class: "form-hint" }, `Width in pixels (${MAX_WIDTH_MIN}–${MAX_WIDTH_MAX}). ${kind === "page" ? "Leave empty for the default narrow width." : "Leave empty for full width."}`);
+    const apply = async () => {
+      const raw = input.value.trim();
+      let value = null;
+      if (raw !== "") {
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < MAX_WIDTH_MIN || n > MAX_WIDTH_MAX) { showToast(`Width must be ${MAX_WIDTH_MIN}–${MAX_WIDTH_MAX} px`); return; }
+        value = Math.round(n);
+      }
+      close();
+      // Turning on a custom max width on a "Full width" page disables full width.
+      if (kind === "page" && value != null && fullWidthNow) await toggleFullWidth(id);
+      await applyViewOption(kind, id, { max_width: value });
+    };
+    overlay.append(el("div", { class: "confirm-dialog" },
+      el("h3", {}, "Max width"),
+      input, hint,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", onclick: async () => { close(); if (maxWidthNow != null) await applyViewOption(kind, id, { max_width: null }); } }, "Default"),
+        el("button", { class: "small-btn", onclick: close }, "Cancel"),
+        el("button", { class: "small-btn primary", onclick: apply }, "Apply"),
+      ),
+    ));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } if (e.key === "Escape") close(); });
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+    document.body.append(overlay);
+    input.focus(); input.select();
+  };
   const submenuSide = { side: "right" };
   const renderLayoutSubmenu = () => {
     if (state.pageMenu?.submenu !== "layout") return;
@@ -2193,6 +2230,7 @@ function renderPageMenu() {
       el("div", { class: "menu-label" }, "Font"),
       ...FONTS.map((f) => item(f.label, () => closeBoth(() => applyViewOption(kind, id, { font: f.value })), viewNow.font === f.value, false, null, PAGE_ICONS.font)),
       el("div", { class: "menu-sep" }),
+      item(maxWidthNow != null ? `Max width: ${maxWidthNow}px` : "Max width…", () => openMaxWidthDialog(), maxWidthNow != null, false, null, PAGE_ICONS.maxWidth),
       kind === "page" ? item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow, false, null, PAGE_ICONS.fullWidth) : "",
       item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc, false, null, PAGE_ICONS.toc),
     );
@@ -7719,12 +7757,16 @@ function renderPageEditor(d, sel) {
     content: editor,
   });
   const view = viewOptionsOf(d, "page");
+  // Dynamic width: a manual max-width (Layout → Max width…) or the default
+  // narrow (920px) / full width toggle.
+  const pageMaxW = containerMaxWidth("page", view, fullWidth);
+  const pageMaxStyle = pageMaxW != null ? `max-width:${pageMaxW}px` : "max-width:none";
   // The TOC rail sits below the cover (so it starts under it) and sticks to
   // the top of the scroll viewport once the page scrolls past the cover.
   return el("main", { class: `main ${viewClasses(view).join(" ")}`.trim() },
     el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
     view.toc ? renderPageToc(editorBlocks()) : null,
-    el("div", { class: `page-container${fullWidth ? " full" : " narrow"}` }, chrome),
+    el("div", { class: "page-container", style: pageMaxStyle }, chrome),
   );
 }
 
@@ -8012,9 +8054,10 @@ function renderMainContent(opts = {}) {
       content,
     });
     const dbView = viewOptionsOf(d, "database");
+    const dbMaxW = containerMaxWidth("database", dbView);
     return el("main", { class: `main ${viewClasses(dbView).join(" ")}`.trim() },
       el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
-      el("div", { class: "page-container full" }, chrome),
+      el("div", { class: "page-container", style: dbMaxW != null ? `max-width:${dbMaxW}px` : "max-width:none" }, chrome),
     );
   }
 

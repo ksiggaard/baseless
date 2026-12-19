@@ -199,7 +199,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
     elements.extend(pages);
 
     let mut tstmt = conn
-        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
+        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc, max_width FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
         .map_err(|e| e.to_string())?;
     let dbs: Vec<Value> = tstmt
         .query_map([], |r| {
@@ -221,6 +221,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                     "density": r.get::<_, Option<String>>(11)?.filter(|s| DENSITIES.contains(&s.as_str())).unwrap_or_else(|| "normal".into()),
                     "font": r.get::<_, Option<String>>(12)?.filter(|s| FONTS.contains(&s.as_str())).unwrap_or_else(|| "sans".into()),
                     "toc": r.get::<_, i64>(13)? != 0,
+                    "max_width": r.get::<_, Option<i64>>(14)?.filter(|w| (MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(w)),
                 },
             }))
         })
@@ -278,23 +279,29 @@ pub fn page_view(fm: &serde_json::Map<String, Value>) -> Value {
     let density = fm.get("density").and_then(|v| v.as_str()).filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = fm.get("font").and_then(|v| v.as_str()).filter(|s| FONTS.contains(s)).unwrap_or("sans");
     let toc = fm.get("toc").and_then(|v| v.as_bool()).unwrap_or(true);
-    json!({"density": density, "font": font, "toc": toc})
+    let max_width = fm.get("max_width").and_then(|v| v.as_i64()).filter(|w| (MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(w));
+    json!({"density": density, "font": font, "toc": toc, "max_width": max_width})
 }
 
 /// View options of a database from its `tables` row (defaults normal/sans/toc on).
 pub fn table_view(conn: &Connection, table_id: &str) -> Value {
-    let row: Option<(Option<String>, Option<String>, i64)> = conn
-        .query_row("SELECT density, font, toc FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    let row: Option<(Option<String>, Option<String>, i64, Option<i64>)> = conn
+        .query_row("SELECT density, font, toc, max_width FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .ok();
-    let (density, font, toc) = row.unwrap_or((None, None, 1));
+    let (density, font, toc, max_width) = row.unwrap_or((None, None, 1, None));
     let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
-    json!({"density": density, "font": font, "toc": toc != 0})
+    let max_width = max_width.filter(|w| (MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(w));
+    json!({"density": density, "font": font, "toc": toc != 0, "max_width": max_width})
 }
+
+/// Allowed range for a per-view manual max width (px).
+pub const MIN_MAX_WIDTH: i64 = 320;
+pub const MAX_MAX_WIDTH: i64 = 4000;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
-pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>) -> Result<Value, String> {
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>) -> Result<Value, String> {
     if let Some(d) = density {
         if !DENSITIES.contains(&d) {
             return Err(format!("invalid density '{d}' (expected compact|normal|comfy)"));
@@ -303,6 +310,11 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
     if let Some(f) = font {
         if !FONTS.contains(&f) {
             return Err(format!("invalid font '{f}' (expected sans|serif|mono)"));
+        }
+    }
+    if let Some(Some(w)) = max_width {
+        if !(MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(&w) {
+            return Err(format!("invalid max_width '{w}' (expected {MIN_MAX_WIDTH}..{MAX_MAX_WIDTH} px)"));
         }
     }
     match kind {
@@ -318,6 +330,7 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(d) = density { ov.insert("density".into(), json!(d)); }
             if let Some(f) = font { ov.insert("font".into(), json!(f)); }
             if let Some(t) = toc { ov.insert("toc".into(), json!(t)); }
+            if let Some(mw) = max_width { ov.insert("max_width".into(), match mw { Some(w) => json!(w), None => Value::Null }); }
             let saved = save_page(sync_root, id, &title, &body, Some(&Value::Object(ov)), None)?;
             crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
             Ok(saved.get("view").cloned().unwrap_or_else(|| page_view(&serde_json::Map::new())))
@@ -331,6 +344,7 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(d) = density { fields.insert("density".into(), json!(d)); }
             if let Some(f) = font { fields.insert("font".into(), json!(f)); }
             if let Some(t) = toc { fields.insert("toc".into(), json!(t)); }
+            if let Some(mw) = max_width { fields.insert("max_width".into(), match mw { Some(w) => json!(w), None => Value::Null }); }
             if !fields.is_empty() {
                 write_table_fields_segment(sync_root, id, Value::Object(fields))?;
                 crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
@@ -1146,10 +1160,11 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             table_fields.insert("favorite".into(), json!(false));
             table_fields.insert("locked".into(), json!(false));
             // Keep the original view options on the copy.
-            if let Ok((density, font, toc)) = conn.query_row("SELECT density, font, toc FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))) {
+            if let Ok((density, font, toc, max_width)) = conn.query_row("SELECT density, font, toc, max_width FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?))) {
                 if let Some(d) = density { table_fields.insert("density".into(), json!(d)); }
                 if let Some(f) = font { table_fields.insert("font".into(), json!(f)); }
                 table_fields.insert("toc".into(), json!(toc != 0));
+                if let Some(w) = max_width { table_fields.insert("max_width".into(), json!(w)); }
             }
             if let Some(p) = &parent_id { table_fields.insert("parent_id".into(), json!(p)); }
             ops.push(local_op_node(sync_root, &new_tid, "table", "upsert", Value::Object(table_fields)));

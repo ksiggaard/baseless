@@ -47,7 +47,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |
 | `set_locked` | toggle the lock on a page or database |
-| `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off |
+| `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off, `max_width` px (null clears) |
 | `store_asset` | store bytes as a content-addressed asset |
 | `clean_orphaned_assets` | remove unreferenced assets older than a grace period |
 
