@@ -14,7 +14,7 @@ import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -282,8 +282,9 @@ async function closeTab(i) {
 }
 
 const el = (tag, attrs = {}, ...children) => {
+  if (attrs == null) attrs = {};
   const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
+  for (const [k, v] of Object.entries(attrs ?? {})) {
     if (k === "class") node.className = v;
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else if (v === null || v === undefined || v === false) continue; // e.g. disabled: null → not disabled
@@ -8619,24 +8620,67 @@ function dateEditorControl(value, dcfgOrFormat, ro, onCommit) {
     const [s0, e0] = cur.split("/");
     return el("button", { class: "prop-select date-range-btn", title: "Edit date range", onmousedown: (e) => {
       e.preventDefault(); e.stopPropagation();
-      openDateRangePopover(e.currentTarget, s0 || "", e0 || "", (v) => { if (v !== cur) onCommit(v === "" ? null : v); });
+      openDateRangePopover(e.currentTarget, s0 || "", e0 || "", dcfg, (v) => { if (v !== cur) onCommit(v === "" ? null : v); });
     } }, shown ? el("span", { class: "date-range-text" }, shown) : el("span", { class: "prop-placeholder" }, "Empty"));
   }
   // Date / Date & time: show the value in the configured display style; click
-  // opens a small popover with the native date / datetime-local input.
+  // opens a small popover with the native date / datetime-local input — or,
+  // when a custom pattern is set, a text input in that same pattern order.
   return el("button", { class: "prop-select date-btn", title: "Edit date", onmousedown: (e) => {
     e.preventDefault(); e.stopPropagation();
-    openDateSinglePopover(e.currentTarget, cur, format, (v) => { if (v !== cur) onCommit(v === "" ? null : v); });
+    openDateSinglePopover(e.currentTarget, cur, dcfg, (v) => { if (v !== cur) onCommit(v === "" ? null : v); });
   } }, shown ? el("span", { class: "date-text" }, shown) : el("span", { class: "prop-placeholder" }, "Empty"));
 }
 
-/** Popover with a native date / datetime-local input for one date value. */
-function openDateSinglePopover(anchor, cur, format, onCommit) {
+/** Text input for a date value typed in the column's custom pattern order
+ * (e.g. "19-12-2026" for pattern "DD-MM-YYYY"). Returns the input + an inline
+ * validation message element; `read()` gives "" or the stored value, and the
+ * message shows when the text is not a valid date. */
+function patternDateInput(cur, dcfg) {
+  const pat = dateInputPattern(dcfg);
+  const fmt = dcfg.format === "datetime" ? "datetime" : "date";
   const inp = el("input", {
-    class: "form-input", type: format === "datetime" ? "datetime-local" : "date",
-    value: dateValueForInput(cur, format),
+    class: "form-input pattern-date-input", type: "text", spellcheck: "false", autocomplete: "off",
+    placeholder: pat, value: cur ? formatDateValue(cur, { format: fmt, display: "pattern", pattern: pat }) : "",
   });
+  const msg = el("div", { class: "date-pattern-error" }, "");
+  const check = () => {
+    const raw = inp.value.trim();
+    if (!raw) { msg.textContent = ""; return; }
+    const v = parseDateWithPattern(raw, dcfg);
+    msg.textContent = v ? "" : `Enter a date as ${pat}`;
+  };
+  inp.addEventListener("input", check);
+  return { inp, msg, pat, read: () => { const raw = inp.value.trim(); return raw ? parseDateWithPattern(raw, dcfg) : ""; } };
+}
+
+/** Popover with a native date / datetime-local input for one date value. */
+function openDateSinglePopover(anchor, cur, dcfgOrFormat, onCommit) {
+  const dcfg = typeof dcfgOrFormat === "string" ? normalizeDateConfig({ format: dcfgOrFormat }) : normalizeDateConfig(dcfgOrFormat);
+  const format = dcfg.format;
+  const usePattern = dateInputFollowsPattern(dcfg) && format !== "range";
+  let inp, extra = null, vmsg = null;
+  const patIn = usePattern ? patternDateInput(cur, dcfg) : null;
+  if (patIn) {
+    inp = patIn.inp; vmsg = patIn.msg;
+    const hint2 = el("div", { class: "form-hint" }, format === "datetime" ? "Type the date and time in this order: " : "Type the date in this order: ", el("code", {}, patIn.pat));
+    extra = hint2;
+  } else {
+    inp = el("input", {
+      class: "form-input", type: format === "datetime" ? "datetime-local" : "date",
+      value: dateValueForInput(cur, format),
+    });
+  }
   const apply = () => {
+    if (patIn) {
+      const raw = patIn.inp.value.trim();
+      if (!raw) { closePropPopover(); onCommit(""); return; }
+      const v = parseDateWithPattern(raw, dcfg);
+      if (!v) { patIn.msg.textContent = `Enter a date as ${patIn.pat}`; patIn.inp.focus(); return; }
+      closePropPopover();
+      onCommit(v);
+      return;
+    }
     const raw = inp.value || "";
     const v = format === "datetime" ? (raw ? raw.slice(0, 16) : "") : raw;
     closePropPopover();
@@ -8644,6 +8688,8 @@ function openDateSinglePopover(anchor, cur, format, onCommit) {
   };
   const pop = showPropPopover(anchor, [
     el("label", { class: "form-label" }, format === "datetime" ? "Date & time" : "Date", inp),
+    ...(extra ? [extra] : []),
+    ...(vmsg ? [vmsg] : []),
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); closePropPopover(); onCommit(""); } }, "Clear"),
       el("button", { class: "small-btn primary", onclick: apply }, "Done"),
@@ -8652,25 +8698,51 @@ function openDateSinglePopover(anchor, cur, format, onCommit) {
   pop?.addEventListener("mousedown", (e) => e.stopPropagation());
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
   inp.focus();
+  inp.select?.();
 }
 
 /** Popover to edit a date range: start + end date inputs. */
-function openDateRangePopover(anchor, start, end, onCommit) {
-  const sIn = el("input", { class: "form-input", type: "date", value: start || "" });
-  const eIn = el("input", { class: "form-input", type: "date", value: end || "" });
-  const apply = () => { const a = sIn.value || "", b = eIn.value || ""; closePropPopover(); onCommit(a || b ? `${a}/${b}` : ""); };
+function openDateRangePopover(anchor, start, end, dcfgOrFormat, onCommit) {
+  const dcfg = typeof dcfgOrFormat === "string" ? normalizeDateConfig({ format: "range" }) : normalizeDateConfig({ ...dcfgOrFormat, format: "range" });
+  const usePattern = dateInputFollowsPattern(dcfg);
+  const dcfgDate = { ...dcfg, format: "date" };
+  const sPat = usePattern ? patternDateInput(start || "", dcfgDate) : null;
+  const ePat = usePattern ? patternDateInput(end || "", dcfgDate) : null;
+  const sIn = sPat ? sPat.inp : el("input", { class: "form-input", type: "date", value: dateValueForInput(start || "", "date") });
+  const eIn = ePat ? ePat.inp : el("input", { class: "form-input", type: "date", value: dateValueForInput(end || "", "date") });
+  const readOne = (pat, inp) => {
+    if (pat) return pat.read();
+    return inp.value || "";
+  };
+  const apply = () => {
+    const a = readOne(sPat, sIn), b = readOne(ePat, eIn);
+    const errEl = sPat?.msg || ePat?.msg;
+    const rawA = sIn.value.trim(), rawB = eIn.value.trim();
+    if ((rawA && !a) || (rawB && !b)) {
+      if (sPat) sPat.msg.textContent = rawA && !a ? `Enter a date as ${sPat.pat}` : "";
+      if (ePat) ePat.msg.textContent = rawB && !b ? `Enter a date as ${ePat.pat}` : "";
+      return;
+    }
+    if (errEl) errEl.textContent = "";
+    closePropPopover();
+    onCommit(a || b ? `${a}/${b}` : "");
+  };
+  const hint = usePattern && sPat ? el("div", { class: "form-hint" }, "Type dates in this order: ", el("code", {}, sPat.pat)) : null;
   const pop = showPropPopover(anchor, [
     el("label", { class: "form-label" }, "Start", sIn),
+    ...(sPat ? [sPat.msg] : []),
     el("label", { class: "form-label" }, "End", eIn),
+    ...(ePat ? [ePat.msg] : []),
+    ...(hint ? [hint] : []),
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); closePropPopover(); onCommit(""); } }, "Clear"),
       el("button", { class: "small-btn primary", onclick: apply }, "Done"),
     ),
   ], { cls: "date-range-pop" });
   pop?.addEventListener("mousedown", (e) => e.stopPropagation());
-  sIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
-  eIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
+  for (const input of [sIn, eIn]) input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
   sIn.focus();
+  sIn.select?.();
 }
 
 /** "Date options…" — display format and default value (static or dynamic). */
@@ -8689,22 +8761,48 @@ function openDateOptionsDialog(def, tableId) {
   })();
   const staticHost = el("div", { class: "date-static-host" });
   const dynSel = el("select", { class: "form-input" }, ...DATE_DYNAMICS.map((d) => el("option", { value: d.id, selected: cur.dynamic === d.id }, d.label)));
-  const drawStatic = () => {
-    staticHost.replaceChildren();
-    const fmt = formatSel.value;
-    if (fmt === "range") {
-      staticHost.append(
-        el("label", { class: "form-label" }, "Start", el("input", { class: "form-input", type: "date", value: st.a || "" })),
-        el("label", { class: "form-label" }, "End", el("input", { class: "form-input", type: "date", value: st.b || "" })),
-      );
-    } else {
-      staticHost.append(el("label", { class: "form-label" }, fmt === "datetime" ? "Date & time" : "Date", el("input", { class: "form-input", type: fmt === "datetime" ? "datetime-local" : "date", value: st.a || "" })));
-    }
-  };
-  const dynHost = el("label", { class: "form-label" }, "Relative to today", dynSel);
   // Display style: human readable / ISO / custom pattern (+ live preview).
   const displaySel = el("select", { class: "form-input" }, ...DATE_DISPLAYS.map((d) => el("option", { value: d.id, selected: cur.display === d.id }, d.label)));
   const patternInput = el("input", { class: "form-input", type: "text", spellcheck: "false", placeholder: DEFAULT_DATE_PATTERN, value: cur.pattern || DEFAULT_DATE_PATTERN });
+  // Static default inputs follow the custom pattern too, so the default is
+  // typed in the same order as the values are displayed.
+  const staticInputs = [];
+  let staticPat = "";
+  const drawStatic = () => {
+    staticHost.replaceChildren();
+    staticInputs.length = 0;
+    const fmt = formatSel.value;
+    const patCfg = { format: fmt === "range" ? "date" : fmt, display: displaySel.value, pattern: patternInput.value.trim() };
+    const usePattern = dateInputFollowsPattern(patCfg);
+    staticPat = usePattern ? dateInputPattern(patCfg) : "";
+    const makeInput = (key) => {
+      if (usePattern) {
+        const p = patternDateInput(st[key] || "", patCfg);
+        // Keep the raw (possibly partial) text when the pattern changes, so
+        // re-rendering the inputs does not wipe what the user is typing;
+        // it is only parsed when saving.
+        p.inp.value = st[key] || "";
+        p.inp.addEventListener("input", () => { st[key] = p.inp.value; });
+        staticInputs.push({ key, pat: p });
+        return p.inp;
+      }
+      const inp = el("input", { class: "form-input", type: fmt === "datetime" ? "datetime-local" : "date", value: st[key] || "" });
+      staticInputs.push({ key, inp });
+      return inp;
+    };
+    const label = (key, text) => el("label", { class: "form-label" }, text, makeInput(key));
+    if (fmt === "range") {
+      staticHost.append(label("a", "Start"), label("b", "End"));
+    } else {
+      staticHost.append(label("a", fmt === "datetime" ? "Date & time" : "Date"));
+    }
+    if (usePattern) {
+      const hint = el("div", { class: "form-hint" }, "Type the default in this order: ", el("code", {}, staticPat));
+      staticHost.append(hint);
+    }
+    for (const item of staticInputs) if (item.pat) staticHost.append(item.pat.msg);
+  };
+  const dynHost = el("label", { class: "form-label" }, "Relative to today", dynSel);
   const displayHost = el("label", { class: "form-label" }, "Date display", displaySel);
   const patternHost = el("label", { class: "form-label date-pattern-host" }, "Pattern", patternInput,
     el("div", { class: "form-hint" }, "Tokens: YYYY YY MMMM MMM MM M DD D HH mm ss — e.g. YYYY-MM-DD HH:mm:ss or DD/MM/YYYY"));
@@ -8728,16 +8826,29 @@ function openDateOptionsDialog(def, tableId) {
   };
   formatSel.addEventListener("change", () => { st.a = ""; st.b = ""; drawDefault(); });
   defaultSel.addEventListener("change", drawDefault);
-  displaySel.addEventListener("change", drawDisplay);
-  patternInput.addEventListener("input", drawPreview);
-  // re-read the static inputs into st before saving
+  displaySel.addEventListener("change", () => { drawDisplay(); drawStatic(); });
+  patternInput.addEventListener("input", () => { drawPreview(); drawStatic(); });
+  // Re-read the static inputs into st before saving (parsing pattern text).
+  // Returns false when typed pattern text is not a valid date.
   const readStatic = () => {
-    const inputs = [...staticHost.querySelectorAll("input")];
-    if (formatSel.value === "range") { st.a = inputs[0]?.value || ""; st.b = inputs[1]?.value || ""; }
-    else { st.a = inputs[0]?.value || ""; st.b = ""; }
+    const fmt = formatSel.value;
+    const out = {};
+    let ok = true;
+    for (const item of staticInputs) {
+      if (item.pat) {
+        const raw = item.pat.inp.value.trim();
+        const parsed = raw ? parseDateWithPattern(raw, { format: fmt === "range" ? "date" : fmt, display: "pattern", pattern: patternInput.value.trim() }) : "";
+        if (raw && !parsed) { item.pat.msg.textContent = `Enter a date as ${item.pat.pat}`; ok = false; }
+        out[item.key] = parsed;
+      } else out[item.key] = item.inp.value || "";
+    }
+    if (fmt === "range") { st.a = out.a || ""; st.b = out.b || ""; } else { st.a = out.a || ""; st.b = ""; }
+    return ok;
   };
   drawDefault();
   const submit = async () => {
+    for (const item of staticInputs) if (item.pat) item.pat.msg.textContent = "";
+    if (defaultSel.value === "static" && !readStatic()) return;
     readStatic();
     const fmt = formatSel.value, d = defaultSel.value;
     const dateCfg = { format: fmt, default: d, display: displaySel.value };
@@ -8748,7 +8859,10 @@ function openDateOptionsDialog(def, tableId) {
     }
     if (d === "static") {
       dateCfg.value = fmt === "range" ? `${st.a}/${st.b}` : st.a;
-      if (!(fmt === "range" ? (st.a && st.b) : st.a)) { showToast("Pick a static date first"); return; }
+      if (!(fmt === "range" ? (st.a && st.b) : st.a)) {
+        showToast(displaySel.value === "pattern" ? "Enter a valid static date in the pattern order" : "Pick a static date first");
+        return;
+      }
     } else if (d === "dynamic") dateCfg.dynamic = dynSel.value;
     const cfg = { ...(def.config || {}), date: dateCfg };
     const res = await dbRequest("update_column", { columnId: def.id, config: cfg });

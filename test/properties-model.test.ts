@@ -280,3 +280,81 @@ test("date display styles: human readable, ISO and custom patterns", () => {
   assert.deepEqual(normalizeDateConfig({ format: "date", display: "pattern", pattern: "YYYY/MM/DD" }).pattern, "YYYY/MM/DD");
   assert.equal(normalizeDateConfig({ display: "bogus" }).display, "friendly");
 });
+
+import { dateInputFollowsPattern, dateInputPattern, parseDateWithPattern } from "../electron/renderer/properties-model.js";
+test("pattern dates: input follows the custom display pattern order", () => {
+  // Only custom pattern displays drive the input order; human readable / ISO keep native input.
+  assert.equal(dateInputFollowsPattern({ format: "date", display: "friendly" }), false);
+  assert.equal(dateInputFollowsPattern({ format: "date", display: "iso" }), false);
+  assert.equal(dateInputFollowsPattern({ format: "date", display: "pattern", pattern: "DD-MM-YYYY" }), true);
+
+  const dmy = { format: "date", display: "pattern", pattern: "DD-MM-YYYY" };
+  assert.equal(dateInputPattern(dmy), "DD-MM-YYYY");
+  assert.equal(parseDateWithPattern("19-12-2026", dmy), "2026-12-19");
+  // separators are flexible: slashes, dots, spaces or none
+  assert.equal(parseDateWithPattern("19/12/2026", dmy), "2026-12-19");
+  assert.equal(parseDateWithPattern("19.12.2026", dmy), "2026-12-19");
+  assert.equal(parseDateWithPattern("19 12 2026", dmy), "2026-12-19");
+  assert.equal(parseDateWithPattern("19122026", dmy), "2026-12-19");
+  assert.equal(parseDateWithPattern("5-3-2026", dmy), "2026-03-05");
+  // invalid inputs
+  assert.equal(parseDateWithPattern("", dmy), "");
+  assert.equal(parseDateWithPattern("2026-12-19", dmy), "", "month 19 is invalid for DD-MM-YYYY");
+  assert.equal(parseDateWithPattern("31-02-2026", dmy), "", "Feb 31 does not exist");
+  assert.equal(parseDateWithPattern("29-02-2025", dmy), "", "2025 is not a leap year");
+  assert.equal(parseDateWithPattern("29-02-2024", dmy), "2024-02-29");
+  assert.equal(parseDateWithPattern("19-12-2026 extra", dmy), "");
+  assert.equal(parseDateWithPattern("19-13-2026", dmy), "");
+
+  // ISO-like custom pattern with a two-digit year and month names
+  const ymd = { format: "date", display: "pattern", pattern: "YYYY/MM/DD" };
+  assert.equal(parseDateWithPattern("2026/12/19", ymd), "2026-12-19");
+  const mmm = { format: "date", display: "pattern", pattern: "DD MMM YYYY" };
+  assert.equal(parseDateWithPattern("19 Dec 2026", mmm), "2026-12-19");
+  assert.equal(parseDateWithPattern("19 December 2026", mmm), "2026-12-19");
+  assert.equal(parseDateWithPattern("19 Xyz 2026", mmm), "");
+  const yy = { format: "date", display: "pattern", pattern: "DD-MM-YY" };
+  assert.equal(parseDateWithPattern("19-12-26", yy), "2026-12-19");
+  assert.equal(parseDateWithPattern("19-12-99", yy), "1999-12-19");
+
+  // date format drops the time even if the pattern has time tokens
+  const dateWithTime = { format: "date", display: "pattern", pattern: "DD-MM-YYYY HH:mm" };
+  assert.equal(dateInputPattern(dateWithTime), "DD-MM-YYYY");
+  assert.equal(parseDateWithPattern("19-12-2026", dateWithTime), "2026-12-19");
+
+  // datetime keeps the time in pattern order
+  const dt = { format: "datetime", display: "pattern", pattern: "DD-MM-YYYY HH:mm" };
+  assert.equal(dateInputPattern(dt), "DD-MM-YYYY HH:mm");
+  assert.equal(parseDateWithPattern("19-12-2026 14:30", dt), "2026-12-19T14:30");
+  assert.equal(parseDateWithPattern("19-12-2026 14:30:45", { format: "datetime", display: "pattern", pattern: "DD-MM-YYYY HH:mm:ss" }), "2026-12-19T14:30");
+  assert.equal(parseDateWithPattern("19-12-2026 25:00", dt), "");
+  // round-trip: formatDateValue gives what the user types back
+  assert.equal(formatDateValue("2026-12-19", dmy), "19-12-2026");
+  assert.equal(formatDateValue(parseDateWithPattern("19-12-2026 09:05", dt), dt), "19-12-2026 09:05");
+});
+
+test("pattern dates: edge cases (ISO pattern, invalid calendar dates, no-time pattern on datetime)", () => {
+  // ISO-style custom pattern: typing in the same order as display
+  const iso = { format: "date", display: "pattern", pattern: "YYYY-MM-DD" };
+  assert.equal(parseDateWithPattern("2026-12-19", iso), "2026-12-19");
+  assert.equal(parseDateWithPattern("2026-1-5", iso), "2026-01-05");
+  assert.equal(parseDateWithPattern("2026-13-01", iso), "");
+  assert.equal(parseDateWithPattern("2026-02-30", iso), "");
+  // pattern with dots and spaces
+  const dots = { format: "date", display: "pattern", pattern: "DD.MM.YYYY" };
+  assert.equal(parseDateWithPattern("19.12.2026", dots), "2026-12-19");
+  assert.equal(parseDateWithPattern("19 12 2026", dots), "2026-12-19");
+  // trailing text is rejected
+  assert.equal(parseDateWithPattern("19-12-2026abc", { format: "date", display: "pattern", pattern: "DD-MM-YYYY" }), "");
+  // datetime format with a date-only custom pattern → midnight
+  const dtDateOnly = { format: "datetime", display: "pattern", pattern: "DD-MM-YYYY" };
+  assert.equal(dateInputPattern(dtDateOnly), "DD-MM-YYYY");
+  assert.equal(parseDateWithPattern("19-12-2026", dtDateOnly), "2026-12-19T00:00");
+  // range input pattern uses the date part
+  const rng = { format: "range", display: "pattern", pattern: "DD-MM-YYYY" };
+  assert.equal(dateInputPattern(rng), "DD-MM-YYYY");
+  // four-digit year only
+  const yearOnly = { format: "date", display: "pattern", pattern: "YYYY" };
+  assert.equal(dateInputPattern(yearOnly), "YYYY");
+  assert.equal(parseDateWithPattern("2026", yearOnly), "", "a year alone is not a full date");
+});
