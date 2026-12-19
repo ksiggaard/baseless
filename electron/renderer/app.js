@@ -168,6 +168,7 @@ const state = {
   propsPanelOpen: false, // right-side locked page properties panel (hidden by default)
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
+  rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
   sidebarWidth: (() => {
     const saved = Number(localStorage.getItem("baseless.sidebarWidth"));
@@ -2149,9 +2150,21 @@ function dbRowControlsEl() {
   let ctl = document.querySelector(".db-row-controls");
   if (!ctl) {
     ctl = el("div", { class: "block-controls db-row-controls" },
+      // "+" inserts a row below this one (Ctrl/Cmd-click: above), like blocks.
       el("button", {
-        class: "block-ctl block-handle",
-        title: "Row actions",
+        class: "block-ctl db-row-plus",
+        title: "Add row below (Ctrl/Cmd+click for above)",
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const row = ctl.dataset.rowId;
+          const tableId = ctl.dataset.tableId;
+          if (!row) return;
+          addRowNear(tableId, row, e.ctrlKey || e.metaKey);
+        },
+      }, "+"),
+      el("button", {
+        class: "block-ctl block-handle db-row-handle",
+        title: "Drag to reorder · click for actions",
         onmousedown: (e) => {
           e.preventDefault(); e.stopPropagation();
           const row = ctl.dataset.rowId;
@@ -2161,10 +2174,67 @@ function dbRowControlsEl() {
           startRowDrag(e, row, tableId, ctl);
         },
       }, el("span", { class: "block-handle-dots", "aria-hidden": "true" })),
+      // Multi-select checkbox: select rows for bulk delete.
+      el("button", {
+        class: "prop-check db-row-check",
+        title: "Select row",
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const row = ctl.dataset.rowId;
+          const tableId = ctl.dataset.tableId;
+          if (!row || !tableId) return;
+          toggleRowSelection(tableId, row);
+        },
+      }),
     );
     document.body.append(ctl);
   }
   return ctl;
+}
+
+/** Selected row ids for a table (session state). */
+function rowSelectionFor(tableId) {
+  if (!state.rowSelection[tableId]) state.rowSelection[tableId] = new Set();
+  return state.rowSelection[tableId];
+}
+
+function toggleRowSelection(tableId, rowId) {
+  const sel = rowSelectionFor(tableId);
+  if (sel.has(rowId)) sel.delete(rowId); else sel.add(rowId);
+  const tr = document.querySelector(`.db-table-editor tr[data-row-id="${CSS.escape(rowId)}"]`);
+  tr?.classList.toggle("row-selected", sel.has(rowId));
+  const ctl = document.querySelector(".db-row-controls");
+  if (ctl && ctl.dataset.rowId === rowId) {
+    ctl.querySelector(".db-row-check")?.classList.toggle("checked", sel.has(rowId));
+    ctl.querySelector(".db-row-check").textContent = sel.has(rowId) ? "✓" : "";
+  }
+  rerenderMain();
+}
+
+async function deleteSelectedRows(tableId) {
+  const sel = rowSelectionFor(tableId);
+  const ids = [...sel];
+  for (const id of ids) {
+    const res = await dbRequest("delete_row", { rowId: id });
+    if (res) sel.delete(id);
+  }
+  rerenderMain();
+  await reloadTable(tableId);
+}
+
+/** Insert a new row right below `rowId` (or above with `above`). The new row
+ *  is appended by the core, then moved into place in the custom order. */
+async function addRowNear(tableId, rowId, above) {
+  const data = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data : null;
+  const order = (data?.rows || []).map((r) => r.id);
+  const idx = order.indexOf(rowId);
+  const target = idx < 0 ? (above ? 0 : order.length) : (above ? idx : idx + 1);
+  const res = await dbRequest("add_row", { tableId });
+  if (!res) return;
+  if (target < order.length) {
+    await dbRequest("move_row", { rowId: res.id, index: target });
+  }
+  await reloadTable(tableId);
 }
 
 /** Attach hover controls to a database table editor (called once per render). */
@@ -2182,8 +2252,12 @@ function attachDbRowControls(editorEl) {
     ctl.dataset.tableId = tableId;
     ctl.style.display = "flex";
     ctl.style.top = `${Math.round(r.top + r.height / 2 - 12)}px`;
-    ctl.style.left = `${Math.round(r.left - 26)}px`;
+    ctl.style.left = `${Math.round(r.left - 62)}px`;
+    const on = rowSelectionFor(tableId).has(row);
+    const chk = ctl.querySelector(".db-row-check");
+    if (chk) { chk.classList.toggle("checked", on); chk.textContent = on ? "✓" : ""; }
     activeRow = tr;
+    void tableId;
   };
   editorEl.addEventListener("mouseover", (e) => {
     const tr = e.target.closest?.("tbody tr[data-row-id]");
@@ -2486,7 +2560,7 @@ function renderEditableTable(tableId, data) {
   const tbody = el("tbody", {});
   const displayRows = sortTableRows(rows, sortSpec?.key || null, sortSpec?.dir || null);
   for (const row of displayRows) {
-    const tr = el("tr", { "data-row-id": row.id });
+    const tr = el("tr", { "data-row-id": row.id, class: (state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id)) ? "row-selected" : "" });
     tr.append(el("td", { class: "col-open" },
       row.page
         ? el("button", {
@@ -2520,7 +2594,18 @@ function renderEditableTable(tableId, data) {
         el("button", { class: "db-sort-clear", title: "Back to the custom row order (drag rows to change it)", onmousedown: (e) => { e.preventDefault(); setSort(null); } }, "↺ Custom order"),
       )
     : null;
-  const editor = el("div", { class: "db-table-editor" }, sortBar, wrap,
+  const sel = state.rowSelection[tableId] || new Set();
+  // Drop stale ids from the selection (rows deleted elsewhere).
+  const rowIds = new Set(rows.map((r) => r.id));
+  for (const id of [...sel]) if (!rowIds.has(id)) sel.delete(id);
+  const selBar = !ro && sel.size > 0
+    ? el("div", { class: "db-sel-bar" },
+        el("span", { class: "db-sel-info" }, `${sel.size} row${sel.size === 1 ? "" : "s"} selected`),
+        el("button", { class: "small-btn danger-btn", onmousedown: (e) => { e.preventDefault(); deleteSelectedRows(tableId); } }, "Delete selected"),
+        el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); state.rowSelection[tableId] = new Set(); rerenderMain(); } }, "Clear"),
+      )
+    : null;
+  const editor = el("div", { class: "db-table-editor" }, sortBar, selBar, wrap,
     rows.length === 0 ? el("div", { class: "placeholder" }, "No rows.") : null,
     ro ? null : el("div", { class: "db-table-footer" }, addRow));
   if (!ro) attachDbRowControls(editor);

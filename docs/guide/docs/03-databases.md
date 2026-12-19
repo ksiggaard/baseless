@@ -87,12 +87,13 @@ there or in the row page popover also stores it on the column. Commands:
   it to pick a Material icon for the column — defaults to the type's standard
   icon; "Default icon" resets it; stored as `config.icon`), **Duplicate
   property**, **Configure rollup…**, **Delete property**. `+` in the header row adds a column.
-- **Add / delete / reorder rows** via the `+ New row` button and the hover
-  handle `⋮⋮` at the left edge of a row (like block handles on pages):
-  **click** it to open the popover with **Delete row**, **drag** it to move
-  the row to a new position in the table's custom order (a drop line shows
-  where it lands; stored as the row's `position` field and applied with
-  `move_row`; new rows append at the end).
+- **Add / delete / reorder / select rows** via the hover controls at the left
+  edge of a row (like block controls on pages): **+** inserts a new row below
+  (Ctrl/Cmd+click: above; placed with `move_row`); the **⋮⋮ handle** opens the
+  **Delete row** popover on click and reorders on drag (a drop line shows
+  where the row lands; stored as the row's `position` field); the **checkbox**
+  selects rows (a bar shows "N rows selected" with **Delete selected** /
+  **Clear**). `+ New row` at the bottom still appends a row.
 - **Edit a cell** inline: click and type; Enter commits, Escape cancels.
   Scalars accept text; `null` clears a value. Sets take one entry at a
   time. Relation cells open a picker listing active rows and pages.
