@@ -20,3 +20,5 @@ export declare const RECENTS_MAX: number;
 export declare function normalizeRecent(entry: any): { root: string; name: string; lastOpenedAt: string } | null;
 export declare function addRecent(list: any[], entry: any): { root: string; name: string; lastOpenedAt: string }[];
 export declare function listRecents(recents: any[], check: (root: string) => { exists: boolean; broken: boolean; reason?: string | null }): RecentWorkspace[];
+export declare function favoriteElements<T extends { id?: string; favorite?: unknown }>(elements: T[] | null | undefined): T[];
+export declare function favoritesSectionVisible(elements: Array<{ id?: string; favorite?: unknown }> | null | undefined): boolean;

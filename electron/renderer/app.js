@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible } from "./workspace-ui.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
@@ -1077,9 +1077,10 @@ function renderSidebarItems() {
   };
 
   const favorites = state.elements.filter((e) => e.favorite);
-  const favBody = favorites.length
+  const showFavorites = favoritesSectionVisible(state.elements);
+  const favBody = showFavorites
     ? el("div", { class: "items" }, ...favorites.flatMap((e) => rowFor(e, 0, false)))
-    : el("div", { class: "rootline sidebar-empty-note" }, "No favorites yet — right-click an item to add one.");
+    : null;
   const pagesBody = state.elements.length === 0
     ? el("div", { class: "rootline" }, "Empty workspace — create a page or database above.")
     : el("div", { class: "items" }, ...roots.flatMap((e) => rowFor(e, 0, true)));
@@ -1087,7 +1088,7 @@ function renderSidebarItems() {
   return el(
     "div",
     { class: "items sidebar-sections" },
-    renderSidebarSection("favorites", "Favorites", favorites.length, favBody),
+    showFavorites ? renderSidebarSection("favorites", "Favorites", favorites.length, favBody) : null,
     renderSidebarSection("pages", "Pages", state.elements.length, pagesBody),
   );
 }

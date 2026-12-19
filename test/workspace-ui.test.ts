@@ -37,3 +37,17 @@ test("guideVersionMatches compares bundled guide version with app version", () =
   assert.equal(guideVersionMatches("0.1.0", "0.2.0"), false);
   assert.equal(guideVersionMatches(null, "0.1.0"), false);
 });
+
+import { favoriteElements, favoritesSectionVisible } from "../electron/renderer/workspace-ui.js";
+test("favorites section is visible only when at least one element is favorited", () => {
+  const els = [
+    { kind: "page", id: "P1", title: "A", favorite: true },
+    { kind: "database", id: "D1", title: "B", favorite: false },
+  ];
+  assert.deepEqual(favoriteElements(els).map((e: any) => e.id), ["P1"]);
+  assert.equal(favoritesSectionVisible(els), true);
+  assert.equal(favoritesSectionVisible([{ id: "X", favorite: false }]), false);
+  assert.equal(favoritesSectionVisible([]), false);
+  assert.equal(favoritesSectionVisible(null), false);
+  assert.equal(favoritesSectionVisible([{ id: "Y", favorite: 1 }]), true, "truthy flag counts");
+});

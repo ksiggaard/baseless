@@ -77,3 +77,14 @@ export function listRecents(recents, check) {
   }
   return out;
 }
+
+// ---- Sidebar favorites section ------------------------------------------
+/** Elements marked favorite (truthy `favorite`). */
+export function favoriteElements(elements) {
+  return (Array.isArray(elements) ? elements : []).filter((e) => e && e.favorite);
+}
+
+/** The Favorites sidebar section is shown only when something is favorited. */
+export function favoritesSectionVisible(elements) {
+  return favoriteElements(elements).length > 0;
+}
