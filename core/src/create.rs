@@ -173,6 +173,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
             let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
             let parent = props.get("parent").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let order = props.get("order").cloned().unwrap_or(Value::Null);
+            let view = page_view(props.as_object().unwrap_or(&serde_json::Map::new()));
             let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let cover_pos = props.get("cover_pos").cloned().unwrap_or(Value::Null);
             Ok(json!({
@@ -189,6 +190,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "parent_id": parent,
                 "order": order,
                 "locked": locked,
+                "view": view,
             }))
         })
         .map_err(|e| e.to_string())?
@@ -197,7 +199,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
     elements.extend(pages);
 
     let mut tstmt = conn
-        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
+        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
         .map_err(|e| e.to_string())?;
     let dbs: Vec<Value> = tstmt
         .query_map([], |r| {
@@ -215,6 +217,11 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "cover_pos": r.get::<_, Option<i64>>(9)?,
                 "order": r.get::<_, Option<i64>>(7)?.map(Value::from).unwrap_or(Value::Null),
                 "locked": r.get::<_, i64>(10)? != 0,
+                "view": {
+                    "density": r.get::<_, Option<String>>(11)?.filter(|s| DENSITIES.contains(&s.as_str())).unwrap_or_else(|| "normal".into()),
+                    "font": r.get::<_, Option<String>>(12)?.filter(|s| FONTS.contains(&s.as_str())).unwrap_or_else(|| "sans".into()),
+                    "toc": r.get::<_, i64>(13)? != 0,
+                },
             }))
         })
         .map_err(|e| e.to_string())?
@@ -260,6 +267,78 @@ fn find_page_file(docs_dir: &Path, doc_id: &str) -> Option<(String, std::path::P
         }
     }
     None
+}
+
+/// Valid layout option values.
+pub const DENSITIES: [&str; 3] = ["compact", "normal", "comfy"];
+pub const FONTS: [&str; 3] = ["sans", "serif", "mono"];
+
+/// View options of a page from its frontmatter map (defaults normal/sans/toc on).
+pub fn page_view(fm: &serde_json::Map<String, Value>) -> Value {
+    let density = fm.get("density").and_then(|v| v.as_str()).filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
+    let font = fm.get("font").and_then(|v| v.as_str()).filter(|s| FONTS.contains(s)).unwrap_or("sans");
+    let toc = fm.get("toc").and_then(|v| v.as_bool()).unwrap_or(true);
+    json!({"density": density, "font": font, "toc": toc})
+}
+
+/// View options of a database from its `tables` row (defaults normal/sans/toc on).
+pub fn table_view(conn: &Connection, table_id: &str) -> Value {
+    let row: Option<(Option<String>, Option<String>, i64)> = conn
+        .query_row("SELECT density, font, toc FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .ok();
+    let (density, font, toc) = row.unwrap_or((None, None, 1));
+    let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
+    let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
+    json!({"density": density, "font": font, "toc": toc != 0})
+}
+
+/// Set per-view layout options on a page (frontmatter) or database (table op).
+/// Only the provided fields are updated; values are validated. Respects locks.
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>) -> Result<Value, String> {
+    if let Some(d) = density {
+        if !DENSITIES.contains(&d) {
+            return Err(format!("invalid density '{d}' (expected compact|normal|comfy)"));
+        }
+    }
+    if let Some(f) = font {
+        if !FONTS.contains(&f) {
+            return Err(format!("invalid font '{f}' (expected sans|serif|mono)"));
+        }
+    }
+    match kind {
+        "page" => {
+            if find_page_file(&sync_root.join("docs"), id).is_none() {
+                return Err(format!("page {id} not found"));
+            }
+            ensure_page_unlocked(sync_root, id)?;
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let mut ov = serde_json::Map::new();
+            if let Some(d) = density { ov.insert("density".into(), json!(d)); }
+            if let Some(f) = font { ov.insert("font".into(), json!(f)); }
+            if let Some(t) = toc { ov.insert("toc".into(), json!(t)); }
+            let saved = save_page(sync_root, id, &title, &body, Some(&Value::Object(ov)), None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(saved.get("view").cloned().unwrap_or_else(|| page_view(&serde_json::Map::new())))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            ensure_table_unlocked(conn, id)?;
+            let mut fields = serde_json::Map::new();
+            if let Some(d) = density { fields.insert("density".into(), json!(d)); }
+            if let Some(f) = font { fields.insert("font".into(), json!(f)); }
+            if let Some(t) = toc { fields.insert("toc".into(), json!(t)); }
+            if !fields.is_empty() {
+                write_table_fields_segment(sync_root, id, Value::Object(fields))?;
+                crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            }
+            Ok(table_view(conn, id))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
 }
 
 /// True when a page's frontmatter says `locked: true`.
@@ -313,6 +392,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
     props.remove("id");
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(&body).iter().map(crate::blocks::block_to_json).collect();
     let locked = fm.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+    let view = page_view(&fm);
     Ok(json!({
         "id": doc_id,
         "path": rel,
@@ -321,6 +401,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
         "body": body,
         "blocks": blocks,
         "locked": locked,
+        "view": view,
     }))
 }
 
@@ -385,6 +466,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
     let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+    let view = page_view(&props);
     Ok(json!({
         "id": doc_id,
         "path": rel,
@@ -393,6 +475,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
         "body": body,
         "blocks": blocks,
         "locked": locked,
+        "view": view,
     }))
 }
 
@@ -929,6 +1012,12 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             table_fields.insert("name".into(), json!(new_name.clone()));
             table_fields.insert("favorite".into(), json!(false));
             table_fields.insert("locked".into(), json!(false));
+            // Keep the original view options on the copy.
+            if let Ok((density, font, toc)) = conn.query_row("SELECT density, font, toc FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))) {
+                if let Some(d) = density { table_fields.insert("density".into(), json!(d)); }
+                if let Some(f) = font { table_fields.insert("font".into(), json!(f)); }
+                table_fields.insert("toc".into(), json!(toc != 0));
+            }
             if let Some(p) = &parent_id { table_fields.insert("parent_id".into(), json!(p)); }
             ops.push(local_op_node(sync_root, &new_tid, "table", "upsert", Value::Object(table_fields)));
 

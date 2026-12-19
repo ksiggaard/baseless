@@ -109,6 +109,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("cover_pos".into(), json!(cover_pos));
             let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
             out.insert("locked".into(), json!(locked != 0));
+            out.insert("view".into(), crate::create::table_view(conn, table_id));
             out.insert("column_defs".into(), table_column_defs(conn, table_id)?);
             Ok(Value::Object(out))
         }
@@ -252,6 +253,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 other => return Err(format!("unknown kind: {other}")),
             };
             Ok(json!({"id": created.id, "path": created.path}))
+        }
+        "set_view_options" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_view_options requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_view_options requires args.id")?;
+            let density = args.get("density").and_then(|v| v.as_str());
+            let font = args.get("font").and_then(|v| v.as_str());
+            let toc = args.get("toc").and_then(|v| v.as_bool());
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc)
         }
         "workspace_check" => {
             let root = args.get("root").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| sync_root.to_string_lossy().to_string());

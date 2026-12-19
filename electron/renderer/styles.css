@@ -822,3 +822,21 @@ h1.view-title { border-bottom: 0; }
 .tab.tab-drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .tab.tab-drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; user-select: none !important; }
+
+/* Per-view options: density, font family, TOC visibility (classes on main.main). */
+.menu-label { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 6px 8px 2px; }
+main.main { --vt-scale: 1; }
+main.main.density-compact { --vt-scale: 0.86; }
+main.main.density-comfy { --vt-scale: 1.16; }
+main.main.density-compact .block-editor { gap: 0; }
+main.main.density-compact .block-row { padding: 0; }
+main.main.density-compact .block-editable { line-height: 1.5; font-size: 13px; min-height: 1.5em; }
+main.main.density-comfy .block-editor { gap: 6px; }
+main.main.density-comfy .block-row { padding: 5px 0; }
+main.main.density-comfy .block-editable { line-height: 1.85; }
+main.main.density-compact table th, main.main.density-compact table td { padding: 4px 8px; }
+main.main.density-comfy table th, main.main.density-comfy table td { padding: 11px 14px; }
+main.main.font-sans .block-editor, main.main.font-sans .view-content { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+main.main.font-serif .block-editor, main.main.font-serif .view-content { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }
+main.main.font-mono .block-editor, main.main.font-mono .view-content { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; }

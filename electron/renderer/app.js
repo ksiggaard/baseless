@@ -8,6 +8,7 @@ import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
+import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -18,6 +19,30 @@ const api = window.baseless;
 /** True when the whole workspace is read-only (workspace.json readonly). */
 function workspaceReadonly() {
   return isReadonlyMeta(state.meta);
+}
+
+/** View options (density/font/toc) of the current selection's data. */
+function viewOptionsOf(data, kind) {
+  if (!data) return normalizeViewOptions({});
+  if (kind === "page") return normalizeViewOptions(data.view || data.properties || {});
+  return normalizeViewOptions(data.view || {});
+}
+
+/** Change one or more view options on the currently open element. */
+async function applyViewOption(kind, id, patch) {
+  const r = await api.request("set_view_options", { kind, id, ...patch });
+  if (!r.ok) { showToast(`View option failed: ${r.error}`); return; }
+  const sel = state.selection;
+  if (sel.kind === kind && sel.id === id && sel.data) {
+    sel.data.view = r.result;
+    if (kind === "page" && sel.data.properties) {
+      if (r.result.density !== undefined) sel.data.properties.density = r.result.density;
+      if (r.result.font !== undefined) sel.data.properties.font = r.result.font;
+      if (r.result.toc !== undefined) sel.data.properties.toc = r.result.toc;
+    }
+  }
+  // The sidebar element carries a `view` too (not critical to refresh here).
+  rerenderMain();
 }
 
 /** True when the current workspace is the bundled read-only Documentation. */
@@ -1749,7 +1774,7 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order"];
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc"];
 
 function renderProperties(props) {
   // Role only for user-defined properties; locked/system ones live in the right panel.
@@ -1771,7 +1796,7 @@ function renderProperties(props) {
 }
 
 // System properties that are so internal they aren't shown in the panel at all.
-const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite"];
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc"];
 
 function lockedPropertyEntries(d) {
   const p = d.properties || {};
@@ -1898,11 +1923,25 @@ function renderPageMenu() {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
   }, isLocked);
+  // View options (density, font, TOC) for both pages and databases.
+  const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
+  const viewItems = () => {
+    const out = [];
+    out.push(el("div", { class: "menu-label" }, "Density"));
+    for (const d of DENSITIES) out.push(item(d.label, () => { closePageMenu(); applyViewOption(kind, id, { density: d.value }); }, viewNow.density === d.value));
+    out.push(el("div", { class: "menu-label" }, "Font"));
+    for (const f of FONTS) out.push(item(f.label, () => { closePageMenu(); applyViewOption(kind, id, { font: f.value }); }, viewNow.font === f.value));
+    out.push(item("Show table of contents", () => { closePageMenu(); applyViewOption(kind, id, { toc: !viewNow.toc }); }, viewNow.toc));
+    return out;
+  };
   if (kind === "page" && onCurrent) {
     const fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
     menu.append(
       item("Full width", () => { closePageMenu(); toggleFullWidth(id); }, fullWidth),
       lockItem,
+      el("div", { class: "menu-sep" }),
+      ...viewItems(),
+      el("div", { class: "menu-sep" }),
       ...coverItems,
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
@@ -1932,6 +1971,9 @@ function renderPageMenu() {
         closePageMenu();
         toggleLocked("database", id, !isLocked);
       }, isLocked),
+      el("div", { class: "menu-sep" }),
+      ...viewItems(),
+      el("div", { class: "menu-sep" }),
       ...coverItems,
       el("div", { class: "menu-sep" }),
       item("Clean unused assets", async () => {
@@ -6583,11 +6625,12 @@ function renderPageEditor(d, sel) {
     titleNode,
     content: editor,
   });
+  const view = viewOptionsOf(d, "page");
   // The TOC rail sits below the cover (so it starts under it) and sticks to
   // the top of the scroll viewport once the page scrolls past the cover.
-  return el("main", { class: "main" },
+  return el("main", { class: `main ${viewClasses(view).join(" ")}`.trim() },
     el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
-    renderPageToc(editorBlocks()),
+    view.toc ? renderPageToc(editorBlocks()) : null,
     el("div", { class: `page-container${fullWidth ? " full" : " narrow"}` }, chrome),
   );
 }
@@ -6875,7 +6918,8 @@ function renderMainContent(opts = {}) {
       titleNode,
       content,
     });
-    return el("main", { class: "main" },
+    const dbView = viewOptionsOf(d, "database");
+    return el("main", { class: `main ${viewClasses(dbView).join(" ")}`.trim() },
       el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
       el("div", { class: "page-container full" }, chrome),
     );
