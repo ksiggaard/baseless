@@ -1,7 +1,6 @@
 ---
 id: DOC-GUIDE-GETTING-STARTED
 title: Getting started
-parent: DOC-GUIDE-WELCOME
 order: 1
 icon: "material:rocket_launch"
 ---

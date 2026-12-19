@@ -1,7 +1,6 @@
 ---
 id: DOC-GUIDE-SEARCH
 title: Search & SQL console
-parent: DOC-GUIDE-WELCOME
 order: 5
 icon: "material:search"
 ---

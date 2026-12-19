@@ -1,11 +1,14 @@
 ---
 id: DOC-GUIDE-DATABASES
 title: Databases
-parent: DOC-GUIDE-WELCOME
 order: 3
 icon: "material:table_chart"
 ---
 # Databases
+
+> This workspace includes a read-only **Demo: Projects** and **Demo: Tasks**
+> database (in the sidebar) so you can see columns, tag sets, relations and a
+> rollup in action.
 
 A **database** is a table of rows. Its schema is a list of columns; each
 row stores values per column key. Databases are stored as opaque operation

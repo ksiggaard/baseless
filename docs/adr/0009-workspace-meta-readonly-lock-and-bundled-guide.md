@@ -84,10 +84,12 @@ Settings. The user wants:
 
 - Source of truth: **`docs/guide/`** in the repo (a normal workspace:
   `docs/*.md` pages tree, `workspace.json` with `readonly: true` and
-  `version` matching `package.json`). Content: a "Baseless Guide" root page
-  with child pages — Welcome / Getting Started, Pages & Editing, Databases,
-  Relations & Rollups, Search, Workspace & Files, Locking & Read-only,
-  Commands & Protocol reference, Architecture.
+  `version` matching `package.json`). Content: a flat workspace named
+  **Documentation** — a Welcome root page plus sibling root pages (Getting
+  Started, Pages & Editing, Databases, Relations & Rollups, Search, Workspace
+  & Files, Commands & Protocol reference, Architecture) linked with
+  `[[page-id]]` page-link blocks, plus read-only **demo databases**
+  (`Demo: Projects`, `Demo: Tasks`) showing sets, relations and rollups.
 - On startup (main process), the bundled guide is copied from the app bundle
   (dev: repo `docs/guide`; packaged: extraResources `guide/`) to
   `<userData>/guide` when the installed copy is missing or its

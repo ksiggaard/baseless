@@ -1,7 +1,6 @@
 ---
 id: DOC-GUIDE-ARCHITECTURE
 title: Architecture
-parent: DOC-GUIDE-WELCOME
 order: 8
 icon: "material:account_tree"
 ---

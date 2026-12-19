@@ -91,7 +91,7 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     // Workspace meta: readonly + name + version.
     let meta = baseless_core::workspace::meta(&root);
     assert!(meta.readonly, "guide workspace must be read-only");
-    assert_eq!(meta.name, "Baseless Guide");
+    assert_eq!(meta.name, "Documentation");
     assert!(meta.version.is_some());
 
     // All pages present with unique ids and a connected parent chain.
@@ -107,9 +107,36 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
         assert!(!res["body"].as_str().unwrap_or("").trim().is_empty(), "page {id} has content");
         assert!(!res["locked"].as_bool().unwrap_or(true), "page {id} is not individually locked");
     }
-    // Root page lists the child pages via id references.
+    // The guide is flat: every page is a root page (no `parent`).
+    for row in rows {
+        let id = row["id"].as_str().unwrap();
+        let p = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id": id}}));
+        assert!(p["result"]["properties"].get("parent").is_none(), "page {id} must not be nested: {}", p["result"]["properties"]);
+    }
+    // Links between pages use real page-link blocks (standalone `[[DOC-id]]`
+    // lines) that the app renders as clickable cards, not markdown links.
     let welcome = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id":"DOC-GUIDE-WELCOME"}}));
-    assert!(welcome["result"]["body"].as_str().unwrap().contains("DOC-GUIDE-GETTING-STARTED"));
+    let wblocks = welcome["result"]["blocks"].as_array().unwrap();
+    let linked: Vec<&str> = wblocks
+        .iter()
+        .filter(|b| b["type"] == "pagelink")
+        .filter_map(|b| b["text"].as_str())
+        .collect();
+    assert!(linked.contains(&"[[DOC-GUIDE-GETTING-STARTED]]"), "welcome links to getting started as a pagelink: {linked:?}");
+    assert!(linked.len() >= 7, "welcome links every guide page as pagelinks: {linked:?}");
+    assert!(!welcome["result"]["body"].as_str().unwrap().contains("](DOC-GUIDE-"), "no markdown-link syntax to page ids");
+
+    // The guide demos features: a demo database with a relation and a rollup.
+    let tables = call(&mut conn, &root, json!({"id":1,"cmd":"tables","args":{}}));
+    let names: Vec<&str> = tables["result"]["tables"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(names.contains(&"Demo: Projects") && names.contains(&"Demo: Tasks"), "demo databases present: {names:?}");
+    let proj = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
+    let prow = proj["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-P1").expect("demo project row");
+    assert_eq!(prow["Total points"], 8, "demo rollup sums task points (3 + 5): {prow}");
+    let tasks = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-TASKS"}}));
+    let trow = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T1").expect("demo task row");
+    assert_eq!(trow["Project"], json!(["Website redesign"]), "demo relation resolves the target title: {trow}");
+    assert_eq!(trow["Tags"], json!(["design"]), "demo set column: {trow}");
 
     // Mutations are rejected in the read-only guide workspace.
     let w = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"page","title":"X"}}));

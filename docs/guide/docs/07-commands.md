@@ -1,7 +1,6 @@
 ---
 id: DOC-GUIDE-COMMANDS
 title: Commands & protocol
-parent: DOC-GUIDE-WELCOME
 order: 7
 icon: "material:terminal"
 ---
