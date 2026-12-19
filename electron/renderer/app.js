@@ -13,7 +13,7 @@ import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks 
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1691,70 +1691,132 @@ function openChangeColumnTypeDialog(def, tableId) {
   search.focus();
 }
 
-function openColumnMenu(anchor, def, tableId) {
-  const menu = el("div", { class: "page-menu" });
-  const item = (label, danger, fn) => el("button", {
-    class: "page-menu-item" + (danger ? " danger" : ""),
-    onmousedown: (e) => { e.preventDefault(); menu.remove(); fn(); },
-  }, label);
-  menu.append(
-    item("Rename column…", false, () => {
-      const input = el("input", { class: "form-input", type: "text", value: def.label || def.key });
-      const apply = async () => {
-        const label = input.value.trim();
-        if (!label) return;
-        const res = await dbRequest("update_column", { columnId: def.id, label });
-        if (res) await reloadTable(tableId);
-      };
-      // Inline replacement: simplest is a prompt-like dialog.
-      const overlay = el("div", { class: "confirm-overlay" });
-      const close = () => overlay.remove();
-      const dialog = el("div", { class: "confirm-dialog" },
-        el("h3", {}, "Rename column"),
-        input,
-        el("div", { class: "form-actions" },
-          el("button", { class: "small-btn", onclick: close }, "Cancel"),
-          el("button", { class: "small-btn primary", onclick: async () => { await apply(); close(); } }, "Rename"),
-        ),
-      );
-      input.addEventListener("keydown", async (e) => { if (e.key === "Enter") { await apply(); close(); } if (e.key === "Escape") close(); });
-      overlay.append(dialog);
-      overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
-      document.body.append(overlay);
-      input.focus(); input.select();
-    }),
-    item("Change type…", false, () => openChangeColumnTypeDialog(def, tableId)),
-    (["select", "multi_select", "status"].includes(propTypeForColumn(def)) ? item("Edit options…", false, () => openEditOptionsDialog(def, tableId)) : null),
-    item("Duplicate column", false, async () => {
-      const res = await dbRequest("duplicate_column", { columnId: def.id });
-      if (res) await reloadTable(tableId);
-    }),
-    item("Configure rollup…", false, () => openRollupDialog(def, tableId)),
-    item("Delete column", true, async () => {
-      const res = await dbRequest("delete_column", { columnId: def.id });
-      if (res) await reloadTable(tableId);
-    }),
-  );
-  for (const n of [...menu.childNodes]) if (n.nodeType === 3) n.remove();
-  // Close on outside click, Escape, scroll or resize (and clean up listeners).
+/** Column (property) menu opened by clicking the column header. Notion-style:
+ *  inline name input, Change type ▸, Sort ▸, Edit options…, Icon…, Duplicate,
+ *  Configure rollup…, Delete property. */
+function openColumnMenu(anchor, def, tableId, colLabel) {
+  closePropPopover();
+  document.querySelectorAll(".column-menu").forEach((n) => n.remove());
+  const label = colLabel || def.label || def.key;
+  const menu = el("div", { class: "page-menu column-menu" });
+  let sub = null;
+  const closeSub = () => { sub?.remove(); sub = null; };
+
   const closeMenu = () => {
     document.removeEventListener("mousedown", onDown, true);
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("scroll", onScroll, true);
     window.removeEventListener("resize", onScroll);
+    closeSub();
     menu.remove();
   };
   const onDown = (e) => {
     if (!menu.isConnected) { closeMenu(); return; }
-    if (e.target.closest?.(".page-menu")) return;
+    if (e.target.closest?.(".column-menu, .prop-popover, .confirm-overlay")) return;
     closeMenu();
   };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeMenu(); } };
   const onScroll = () => closeMenu();
-  // Rebind items to use closeMenu so listeners are cleaned up on action too.
-  menu.querySelectorAll(".page-menu-item").forEach((btn) => {
-    btn.addEventListener("mousedown", () => closeMenu(), { once: true });
-  });
+
+  const openSub = (items) => {
+    closeSub();
+    const r = menu.getBoundingClientRect();
+    sub = el("div", { class: "page-menu column-menu column-submenu", style: `left:${Math.round(Math.min(window.innerWidth - 230, r.right + 2))}px; top:${Math.round(r.top)}px` }, ...items);
+    document.body.append(sub);
+    requestAnimationFrame(() => {
+      if (!sub || !sub.isConnected) return;
+      const sr = sub.getBoundingClientRect();
+      if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
+    });
+  };
+
+  const item = (text, fn, opts = {}) =>
+    el("button", {
+      class: `page-menu-item prop-menu-item${opts.danger ? " danger" : ""}${opts.sub ? " sub-arrow" : ""}${opts.checked ? " checked" : ""}`,
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (opts.sub) { opts.sub(e); return; }
+        closeMenu(); fn();
+      },
+    },
+      opts.icon ? el("span", { class: "prop-menu-icon mi" }, opts.icon) : null,
+      el("span", { class: "prop-menu-label" }, text),
+      opts.checked ? el("span", { class: "prop-menu-check" }, "✓") : null,
+      opts.sub ? el("span", { class: "prop-menu-arrow" }, "›") : null,
+    );
+
+  const setType = async (propType) => {
+    const spec = columnSpecFor(propType);
+    const cfg = { ...(def.config || {}), ...(spec.config || {}) };
+    delete cfg.rollup;
+    const res = await dbRequest("update_column", { columnId: def.id, field_type: spec.field_type, config: cfg });
+    if (res) await reloadTable(tableId);
+  };
+  const applySort = (dir) => {
+    if (dir) state.tableSort[tableId] = { key: label, dir };
+    else delete state.tableSort[tableId];
+    rerenderMain();
+  };
+  const rename = async (newLabel) => {
+    const v = String(newLabel || "").trim();
+    if (!v || v === (def.label || def.key)) return;
+    const res = await dbRequest("update_column", { columnId: def.id, label: v });
+    if (res) {
+      // Keep an active sort attached to the renamed column.
+      if (state.tableSort[tableId] && state.tableSort[tableId].key === label) state.tableSort[tableId].key = v;
+      await reloadTable(tableId);
+    }
+  };
+
+  // Inline property name input (Notion style), with the property icon.
+  const nameInput = el("input", { class: "col-menu-name", type: "text", value: label, "aria-label": "Property name" });
+  nameInput.addEventListener("blur", () => { const v = nameInput.value.trim(); if (v && v !== label) rename(v); });
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); nameInput.blur(); } if (e.key === "Escape") { e.preventDefault(); closeMenu(); } });
+  nameInput.addEventListener("mousedown", (e) => e.stopPropagation());
+  menu.append(
+    el("div", { class: "col-menu-head" },
+      el("span", { class: "prop-type-icon mi", title: "Property icon" }, columnIcon(def)),
+      nameInput,
+    ),
+  );
+
+  const sortSpec = state.tableSort[tableId] || null;
+  const isSortedHere = sortSpec && sortSpec.key === label;
+  const pt = propTypeForColumn(def);
+  const selectLike = ["select", "multi_select", "status"].includes(pt);
+
+  menu.append(
+    item("Change type", () => {}, { icon: "swap_horiz", sub: () => {
+      const { search, list } = propertyTypeList((type) => { closeMenu(); setType(type); }, pt);
+      openSub([el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search), list]);
+      search.focus();
+    } }),
+    item("Sort", () => {}, { icon: "swap_vert", sub: () => {
+      openSub([
+        item("Ascending", () => { closeMenu(); applySort("asc"); }, { icon: "arrow_upward", checked: isSortedHere && sortSpec.dir === "asc" }),
+        item("Descending", () => { closeMenu(); applySort("desc"); }, { icon: "arrow_downward", checked: isSortedHere && sortSpec.dir === "desc" }),
+        item("Custom order", () => { closeMenu(); applySort(null); }, { icon: "close", checked: !sortSpec || !isSortedHere }),
+      ]);
+    } }),
+    selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
+    item("Icon…", () => openColumnIconPicker(anchor, def, tableId, label), { icon: "emoji_symbols" }),
+    el("div", { class: "prop-menu-sep" }),
+    item("Duplicate property", async () => {
+      const res = await dbRequest("duplicate_column", { columnId: def.id });
+      if (res) await reloadTable(tableId);
+    }, { icon: "content_copy" }),
+    item("Configure rollup…", () => openRollupDialog(def, tableId), { icon: "functions" }),
+    item("Delete property", async () => {
+      const res = await dbRequest("delete_column", { columnId: def.id });
+      if (res) {
+        if (state.tableSort[tableId] && state.tableSort[tableId].key === label) delete state.tableSort[tableId];
+        await reloadTable(tableId);
+      }
+    }, { icon: "delete", danger: true }),
+  );
+  // Drop the null placeholder (non-select columns have no Edit options item).
+  for (const n of [...menu.childNodes]) if (n.nodeType === 3) n.remove();
+
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
@@ -1772,6 +1834,53 @@ function openColumnMenu(anchor, def, tableId) {
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onScroll);
   }, 0);
+}
+
+/** Searchable Material Symbols picker for a database property's icon (stored
+ *  as `config.icon` on the column; default is the property type's icon). */
+function openColumnIconPicker(anchor, def, tableId, label, after = null) {
+  document.querySelectorAll(".column-menu, .prop-menu").forEach((n) => n.remove());
+  document.querySelectorAll(".col-icon-picker").forEach((n) => n.remove());
+  const r = anchor.getBoundingClientRect();
+  const pop = el("div", { class: "prop-popover col-icon-picker", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` });
+  const search = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search icons…" });
+  const grid = el("div", { class: "col-icon-grid" });
+  const current = def.config && def.config.icon;
+  const closeColIconPicker = () => { pop.remove(); document.removeEventListener("mousedown", onDown, true); document.removeEventListener("keydown", onKey, true); };
+  const setColumnIcon = async (icon) => {
+    const cfg = { ...(def.config || {}) };
+    if (icon) cfg.icon = icon; else delete cfg.icon;
+    closeColIconPicker();
+    const res = await dbRequest("update_column", { columnId: def.id, config: cfg });
+    if (res) { if (after) await after(); else await reloadTable(tableId); }
+  };
+  const onDown = (e) => { if (!pop.isConnected) { closeColIconPicker(); return; } if (e.target.closest?.(".col-icon-picker, .column-menu")) return; closeColIconPicker(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeColIconPicker(); } };
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const list = (q ? MATERIAL_ICONS.filter((n) => n.includes(q)) : MATERIAL_ICONS).slice(0, 240);
+    grid.replaceChildren(...list.map((n) => el("button", {
+      class: `col-icon-item mi${n === current ? " on" : ""}`, title: n,
+      onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await setColumnIcon(n); },
+    }, n)));
+  };
+  search.addEventListener("input", draw);
+  const resetBtn = el("button", { class: "small-btn", title: "Use the default icon for the property type", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setColumnIcon(null); } }, "Default icon");
+  pop.append(
+    el("div", { class: "col-icon-head" }, el("span", { class: "col-icon-title" }, `Icon — ${label}`), resetBtn),
+    search,
+    grid,
+  );
+  draw();
+  document.body.append(pop);
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+  });
+  setTimeout(() => { document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey, true); }, 0);
+  pop.addEventListener("mousedown", (e) => e.stopPropagation());
+  search.focus();
 }
 
 /** "Edit options…": manage a select / multi-select column's option list —
@@ -2344,22 +2453,25 @@ function renderEditableTable(tableId, data) {
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const sorted = sortSpec && sortSpec.key === c ? sortSpec.dir : null;
-    const th = el("th", { class: `th-sortable${sorted ? " sorted" : ""}`, title: sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"} — click to ${sorted === "asc" ? "reverse" : "clear sort"}` : "Click to sort" });
-    th.addEventListener("click", (e) => {
-      if (e.target.closest?.(".th-menu-btn")) return;
-      setSort(nextSort(state.tableSort[tableId] || null, c));
-    });
+    const th = el("th", { class: `th-sortable${sorted ? " sorted" : ""}`, title: sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"}` : "Column options" });
     if (def) {
       const pt = propTypeForColumn(def);
       const tdef = PROPERTY_TYPES.find((t) => t.id === pt);
-      if (tdef) th.append(el("span", { class: "prop-type-icon mi th-type-icon", title: tdef.label }, tdef.icon));
+      th.append(el("span", { class: "prop-type-icon mi th-type-icon", title: tdef ? tdef.label : "" }, columnIcon(def)));
     }
     th.append(el("span", { class: "th-label" }, c));
     if (sorted) th.append(el("span", { class: `th-sort-arrow${sorted === "desc" ? " desc" : ""}`, "aria-hidden": "true" }, "↑"));
     if (def && !ro) {
-      th.append(el("button", { class: "th-menu-btn", title: "Column actions", onmousedown: (e) => {
+      // Clicking the header opens the column (property) menu (Notion-style);
+      // sort lives in its Sort ▸ submenu.
+      th.classList.add("th-clickable");
+      th.addEventListener("click", (e) => {
+        if (e.target.closest?.(".th-menu-btn")) return;
+        openColumnMenu(th, def, tableId, c);
+      });
+      th.append(el("button", { class: "th-menu-btn", title: "Column options", onmousedown: (e) => {
         e.preventDefault(); e.stopPropagation();
-        openColumnMenu(th, def, tableId);
+        openColumnMenu(th, def, tableId, c);
       } }, "⋯"));
     }
     headRow.append(th);
@@ -8598,6 +8710,11 @@ function openRowPropertyMenu(x, y, pageId, entry, tableId) {
         item("Always hide", () => { close(); closeSub(); setShow("hidden"); }, { checked: cur === "hidden" }),
       ]);
     } }),
+    item("Icon…", () => {
+      close();
+      if (!colId) return;
+      openColumnIconPicker(pop, { id: colId, config: entry.config || {} }, tableId, entry.label || entry.name, () => reloadRowPage(pageId));
+    }, { icon: "emoji_symbols" }),
     el("div", { class: "prop-menu-sep" }),
     item("Duplicate property", duplicate, { icon: "content_copy" }),
     item("Delete property", remove, { icon: "delete" }),

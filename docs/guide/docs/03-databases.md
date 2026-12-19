@@ -80,8 +80,13 @@ there or in the row page popover also stores it on the column. Commands:
 
 ## Editing
 
-- **Add / rename / change type / delete column** via the header menu (`⋯` on
-  a column header, `+` in the header row).
+- **Column menu** — clicking a column header (or its `⋯`) opens the property
+  menu: an inline name input (rename), **Change type ▸** (pick the Notion
+  style property type), **Sort ▸** (Ascending / Descending / Custom order),
+  **Edit options…** for select-like columns, **Icon…** (pick a Material icon
+  for the column — it defaults to the type's standard icon; "Default icon"
+  resets it; stored as `config.icon`), **Duplicate property**, **Configure
+  rollup…**, **Delete property**. `+` in the header row adds a column.
 - **Add / delete / reorder rows** via the `+ New row` button and the hover
   handle `⋮⋮` at the left edge of a row (like block handles on pages):
   **click** it to open the popover with **Delete row**, **drag** it to move
@@ -93,12 +98,12 @@ there or in the row page popover also stores it on the column. Commands:
   time. Relation cells open a picker listing active rows and pages.
 - **Rollup columns** are configured from the column menu (relation column,
   aggregate, target field).
-- **Sort** a view by clicking a column header: ascending → descending →
-  off (custom row order). A sorted header shows an arrow; a small bar reads
-  "Sorted by <column>" with a **↺ Custom order** button to return to the
-  custom order (drag rows by their handle to change it). Sorting is a view
-  setting and never changes the stored row order; while a sort is active row
-  dragging is disabled until you clear it.
+- **Sort** a view from a column header's menu: **Sort ▸** → Ascending /
+  Descending / Custom order. A sorted header shows an arrow; a small bar
+  reads "Sorted by <column>" with a **↺ Custom order** button to return to
+  the custom order (drag rows by their handle to change it). Sorting is a
+  view setting and never changes the stored row order; while a sort is active
+  row dragging is disabled until you clear it.
 
 ## Relation columns
 

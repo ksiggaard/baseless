@@ -239,12 +239,22 @@ export function rowPropertyEntries(rowProperties) {
       const type = typeOf(p.type);
       const t = TYPE_BY_ID[type];
       const show = ["always", "empty", "hidden"].includes(p.show) ? p.show : "always";
+      const config = p.config && typeof p.config === "object" ? p.config : null;
+      const customIcon = config && typeof config.icon === "string" && config.icon ? config.icon : null;
       return {
-        name: p.name, label: p.label || p.name, type, value: p.value, icon: t.icon, show,
+        name: p.name, label: p.label || p.name, type, value: p.value, icon: customIcon || t.icon, show,
         fieldType: p.field_type || "scalar", columnId: p.id || null,
-        config: p.config && typeof p.config === "object" ? p.config : null,
+        config,
       };
     });
+}
+
+/** A column's property icon: `config.icon` when set, else the type's default. */
+export function columnIcon(def) {
+  const custom = def && def.config && typeof def.config.icon === "string" && def.config.icon ? def.config.icon : null;
+  if (custom) return custom;
+  const t = TYPE_BY_ID[propTypeForColumn(def)];
+  return t ? t.icon : "segment";
 }
 
 /**
