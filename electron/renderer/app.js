@@ -381,6 +381,19 @@ function scheduleBodySave() {
   }, 500);
 }
 
+/** Rename a database from its in-view title input (rename_element). */
+async function renameDatabase(id, name) {
+  const r = await api.request("rename_element", { kind: "database", id, title: name });
+  if (!r.ok) { showToast(r.error || "Rename failed"); return; }
+  if (state.selection.kind === "database" && state.selection.id === id && state.selection.data) {
+    state.selection.data.name = name;
+  }
+  const tab = state.tabs.find((t) => t.kind === "database" && t.id === id);
+  if (tab) tab.title = name;
+  await refresh();
+  render();
+}
+
 function saveTitle(id, title) {
   const sel = state.selection;
   if (sel.kind !== "page" || !sel.data) return;
@@ -8877,7 +8890,29 @@ function renderMainContent(opts = {}) {
     const content = el("div", { class: "view-content" }, renderEditableTable(sel.id, d));
     const dbRo = currentReadonly();
     const titleNode = el("div", { class: "view-title-row" },
-      el("h1", { class: "view-title" }, d.name || "Untitled database"),
+      dbRo
+        ? el("h1", { class: "view-title" }, d.name || "Untitled database")
+        : el("input", {
+            class: "page-title view-title db-title-input",
+            type: "text",
+            value: d.name || "",
+            placeholder: "Untitled database",
+            "aria-label": "Database name",
+            onblur: async (e) => {
+              const name = e.target.value.trim();
+              if (!name) {
+                // Database names are required: restore the previous one.
+                e.target.value = d.name || "";
+                return;
+              }
+              if (name === (d.name || "")) return;
+              await renameDatabase(sel.id, name);
+            },
+            onkeydown: (e) => {
+              if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+              if (e.key === "Escape") { e.preventDefault(); e.target.value = d.name || ""; e.target.blur(); }
+            },
+          }),
       dbRo ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
     );
     const chrome = renderViewChrome(sel, {
