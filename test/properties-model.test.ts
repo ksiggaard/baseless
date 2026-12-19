@@ -172,3 +172,12 @@ test("columnKeyFor derives a unique key from the property name", () => {
   assert.equal(columnKeyFor("Name", ["name", "name_2"]), "name_3");
   assert.equal(columnKeyFor("Name", ["title"]), "name");
 });
+
+import { OPTION_COLORS, optionColorMap, optionNames } from "../electron/renderer/properties-model.js";
+test("optionColorMap / optionNames read column config.options", () => {
+  const opts = [{ name: "urgent", color: "red" }, { name: "work", color: "purple" }, { name: "x", color: "bogus" }, { name: "" }, null];
+  assert.deepEqual(optionColorMap(opts), { urgent: "red", work: "purple", x: null });
+  assert.deepEqual(optionNames(opts), ["urgent", "work", "x"]);
+  assert.deepEqual(optionColorMap(null), {});
+  assert.ok(OPTION_COLORS.includes("red") && OPTION_COLORS.includes("gray"));
+});

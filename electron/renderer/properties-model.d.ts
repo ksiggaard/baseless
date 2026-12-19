@@ -20,3 +20,6 @@ export declare function rowPropertyEntries(rowProperties: any): Array<PropertyEn
 export declare function columnSpecFor(propType: string): { field_type: string; config?: Record<string, string> };
 export declare function propTypeForColumn(def: any): string;
 export declare function columnKeyFor(name: string, existingKeys?: string[]): string;
+export declare const OPTION_COLORS: string[];
+export declare function optionColorMap(options: any): Record<string, string | null>;
+export declare function optionNames(options: any): string[];

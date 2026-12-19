@@ -172,6 +172,35 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let field_type = args.get("field_type").and_then(|v| v.as_str());
             crate::create::update_column(sync_root, conn, column_id, label, field_type, args.get("config"))
         }
+        "add_column_option" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("add_column_option requires args.columnId")?;
+            let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_column_option requires args.name")?;
+            let color = args.get("color").and_then(|v| v.as_str());
+            crate::create::add_column_option(sync_root, conn, column_id, name, color)
+        }
+        "rename_column_option" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("rename_column_option requires args.columnId")?;
+            let from = args.get("from").and_then(|v| v.as_str()).ok_or("rename_column_option requires args.from")?;
+            let to = args.get("to").and_then(|v| v.as_str()).ok_or("rename_column_option requires args.to")?;
+            crate::create::rename_column_option(sync_root, conn, column_id, from, to)
+        }
+        "delete_column_option" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("delete_column_option requires args.columnId")?;
+            let name = args.get("name").and_then(|v| v.as_str()).ok_or("delete_column_option requires args.name")?;
+            crate::create::delete_column_option(sync_root, conn, column_id, name)
+        }
+        "set_column_option_color" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("set_column_option_color requires args.columnId")?;
+            let name = args.get("name").and_then(|v| v.as_str()).ok_or("set_column_option_color requires args.name")?;
+            let color = args.get("color").and_then(|v| v.as_str()).ok_or("set_column_option_color requires args.color")?;
+            crate::create::set_column_option_color(sync_root, conn, column_id, name, color)
+        }
+        "reorder_column_options" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("reorder_column_options requires args.columnId")?;
+            let names = args.get("names").and_then(|v| v.as_array()).ok_or("reorder_column_options requires args.names")?;
+            let names: Vec<String> = names.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+            crate::create::reorder_column_options(sync_root, conn, column_id, &names)
+        }
         "duplicate_column" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("duplicate_column requires args.columnId")?;
             crate::create::duplicate_column(sync_root, conn, column_id)

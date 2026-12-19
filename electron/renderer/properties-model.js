@@ -286,3 +286,20 @@ export function columnKeyFor(name, existingKeys = []) {
   while (taken.has(`${base}_${i}`)) i++;
   return `${base}_${i}`;
 }
+
+/** Notion-style option background colors (mirrors core OPTION_COLORS). */
+export const OPTION_COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+
+/** Map option name → color from a column's config.options array. */
+export function optionColorMap(options) {
+  const out = {};
+  for (const o of Array.isArray(options) ? options : []) {
+    if (o && typeof o.name === "string" && o.name) out[o.name] = typeof o.color === "string" && OPTION_COLORS.includes(o.color) ? o.color : null;
+  }
+  return out;
+}
+
+/** Ordered option names from a config.options array. */
+export function optionNames(options) {
+  return (Array.isArray(options) ? options : []).filter((o) => o && typeof o.name === "string" && o.name).map((o) => o.name);
+}
