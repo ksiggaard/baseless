@@ -1000,8 +1000,16 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .view-icon-row.no-cover-empty { align-items: center; gap: 14px; }
 .view-icon-row.over-cover { align-items: center; gap: 12px; }
 .view-icon-row.over-cover .view-cover-add-inline { color: var(--text); background: rgba(18,20,26,0.72); padding: 4px 10px; border-radius: 6px; }
-.view-cover-add-inline { opacity: 1; border: 0; padding: 2px 2px; font-size: 13px; color: var(--muted); background: transparent; }
-.view-cover-add-inline:hover { color: var(--text); border: 0; text-decoration: underline; }
+/* "+ Add icon" and "+ Add cover" only show while the pointer is over their row. */
+.view-icon-row .icon-btn, .view-cover-add-inline { opacity: 0; transition: opacity .12s; }
+.view-icon-row:hover .icon-btn, .view-icon-row:hover .view-cover-add-inline,
+.view-icon-row:focus-within .icon-btn, .view-icon-row:focus-within .view-cover-add-inline,
+.view-icon-row .icon-btn:focus-visible, .view-cover-add-inline:focus-visible { opacity: 1; }
+/* When the icon exists (or a cover banner is present) the icon row's icon is
+   always visible; only the "+ Add cover" affordance hides until hover. */
+.view-icon-row .icon-btn.has-icon, .view-icon-row.over-cover .icon-btn { opacity: 1; }
+.view-cover-add-inline { border: 0; padding: 2px 2px; font-size: 13px; color: var(--muted); background: transparent; }
+.view-cover-add-inline:hover { color: var(--text); border: 0; text-decoration: none; }
 .view-props-addonly { margin: 2px 0 8px; }
 .view-props-add { display: inline-block; background: transparent; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
 .view-props-add:hover { color: var(--text); background: #1f2430; }
