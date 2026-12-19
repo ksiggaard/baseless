@@ -6125,6 +6125,9 @@ function renderTableBlock(block, uid, blocks) {
           blocksCommit();
         },
         onkeydown: (e) => {
+          // The cell owns its keys: don't let Enter/Tab/arrows bubble to the
+          // block-level keydown handler (which would split the block).
+          e.stopPropagation();
           if (e.key === "Tab") {
             e.preventDefault();
             if (e.shiftKey) { if (!tableMoveCell(uid, r, c, 0, -1)) focusTitleEnd(); }
