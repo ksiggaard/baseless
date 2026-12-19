@@ -2361,7 +2361,7 @@ function renderEditableCell(row, def, tableId) {
     if (isTitle) {
       const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
         || defaultTypeIcon("page", "cell-page-icon");
-      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), typeof val === "object" ? JSON.stringify(val) : String(val)));
+      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val)), rowOpenButton(row)));
     }
     return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
@@ -2513,9 +2513,20 @@ function renderEditableCell(row, def, tableId) {
     // default page glyph) next to the editable title.
     const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
       || defaultTypeIcon("page", "cell-page-icon");
-    return cell({ class: "cell-edit cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), input));
+    return cell({ class: "cell-edit cell-title" }, el("div", { class: "cell-title-inner" },
+      el("span", { class: "cell-title-icon" }, iconNode), input, rowOpenButton(row)));
   }
   return cell({ class: "cell-edit" }, input);
+}
+
+/** Hover "OPEN" button in the title cell: opens the row's page in a new tab. */
+function rowOpenButton(row) {
+  if (!row || !row.page) return null;
+  return el("button", {
+    class: "title-open-btn",
+    title: "Open page in a new tab",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", row.page, { newTab: true }); },
+  }, el("span", { class: "mi" }, "open_in_new"), el("span", {}, "OPEN"));
 }
 
 /** Multi-select option popover for a database table cell: checkboxes over the
@@ -2614,11 +2625,10 @@ function renderEditableTable(tableId, data) {
   // Column widths: <colgroup> with the saved `config.width` (fixed layout so
   // resizing feels stable); columns without a width share the remaining space.
   const colgroup = el("colgroup", {});
-  colgroup.append(el("col", { class: "col-open-col" }));
   // Minimum width per column: an explicit `config.width`, else a default
   // (wider for the title column). The table's width becomes the sum of these,
   // so wide tables scroll horizontally instead of squashing columns.
-  let totalMin = 30 + 30;
+  let totalMin = 30;
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const w = columnWidth(def);
@@ -2647,8 +2657,6 @@ function renderEditableTable(tableId, data) {
     if (next) state.tableSort[tableId] = next; else delete state.tableSort[tableId];
     rerenderMain();
   };
-  // First column: open-page icon button (opens the row's page).
-  headRow.append(el("th", { class: "col-open" }));
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const sorted = sortSpec && sortSpec.key === c ? sortSpec.dir : null;
@@ -2689,16 +2697,6 @@ function renderEditableTable(tableId, data) {
   const displayRows = sortTableRows(rows, sortSpec?.key || null, sortSpec?.dir || null);
   for (const row of displayRows) {
     const tr = el("tr", { "data-row-id": row.id, class: (state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id)) ? "row-selected" : "" });
-    tr.append(el("td", { class: "col-open" },
-      row.page
-        ? el("button", {
-            class: "row-open-btn mi",
-            title: "Open page",
-            "aria-label": "Open page",
-            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", row.page, { newTab: true }); },
-          }, "description")
-        : null,
-    ));
     for (const c of columns) {
       const def = columnDefByLabel(defs, c);
       if (def) {

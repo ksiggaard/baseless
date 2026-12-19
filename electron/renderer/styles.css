@@ -1319,3 +1319,11 @@ table.db-grid .cell-title-icon { flex: none; display: inline-flex; align-items: 
 table.db-grid .cell-title-icon .cell-page-icon { font-size: 16px; width: 16px; height: 16px; }
 table.db-grid .cell-title-icon .cell-page-icon.el-icon-img { object-fit: cover; border-radius: 3px; }
 table.db-grid .cell-title-inner .cell-input { flex: 1; min-width: 0; }
+
+/* Title cell: hover "OPEN" button replaces the old open-page column. */
+table.db-grid .cell-title-inner { position: relative; }
+.title-open-btn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; flex: none; background: var(--panel); border: 1px solid var(--line); color: var(--muted); border-radius: 5px; padding: 2px 7px; font: inherit; font-size: 10.5px; font-weight: 650; letter-spacing: .06em; cursor: pointer; opacity: 0; transition: opacity .1s; pointer-events: none; }
+.title-open-btn .mi { font-size: 13px; }
+.db-table-editor tbody tr[data-row-id]:hover .title-open-btn, .title-open-btn:focus-visible { opacity: 1; pointer-events: auto; }
+.title-open-btn:hover { color: var(--text); border-color: #39404f; background: #232838; }
+table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
