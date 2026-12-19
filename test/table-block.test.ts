@@ -156,3 +156,11 @@ test("rowIds/colKeys helpers and structural immutability", () => {
   insertRow(m, 0); deleteCol(m, 0); mergeCells(m, 0, 0, 1, 1);
   assert.equal(JSON.stringify(m), before, "operations do not mutate the input model");
 });
+
+import { clampTableSize, TABLE_MAX_ROWS, TABLE_MAX_COLS } from "../electron/renderer/table-block.js";
+test("clampTableSize bounds the grid-picker size", () => {
+  assert.deepEqual(clampTableSize(0, 0), { rows: 1, cols: 1 });
+  assert.deepEqual(clampTableSize(3, 4), { rows: 3, cols: 4 });
+  assert.deepEqual(clampTableSize(999, 999), { rows: TABLE_MAX_ROWS, cols: TABLE_MAX_COLS });
+  assert.deepEqual(clampTableSize(NaN, 2), { rows: 3, cols: 2 }, "NaN rows falls back to the default 3");
+});

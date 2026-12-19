@@ -21,3 +21,6 @@ export declare function cellCoverage(model: TableModel): { byTop: Map<string, { 
 export declare function isMerged(model: TableModel, row: number, col: number): boolean;
 export declare function mergeCells(model: TableModel, r0: number, c0: number, r1: number, c1: number): TableModel;
 export declare function splitCell(model: TableModel, row: number, col: number): TableModel;
+export declare const TABLE_MAX_ROWS: number;
+export declare const TABLE_MAX_COLS: number;
+export declare function clampTableSize(rows: number, cols: number): { rows: number; cols: number };

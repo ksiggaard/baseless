@@ -869,7 +869,7 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 
 /* ---- Page table block ---- */
 .table-block { position: relative; padding-bottom: 20px; max-width: 100%; overflow-x: auto; }
-.table-grid { border-collapse: collapse; table-layout: fixed; width: max-content; min-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.table-grid { border-collapse: collapse; table-layout: fixed; width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .table-grid td.table-td { position: relative; border: 1px solid var(--line); padding: 0; vertical-align: top; height: 36px; background: var(--bg); }
 .table-grid td.table-header { background: #1b1f2a; font-weight: 650; }
 .table-grid td.cell-selected { background: rgba(111,140,255,0.16); outline: 1px solid var(--accent); outline-offset: -1px; }
@@ -889,3 +889,10 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-block:hover .table-add-row, .table-add-row:hover { opacity: 1; border-color: var(--line); }
 .table-add-row:hover { color: var(--text); background: var(--chip); }
 table.rendered-table, .view-content table th, .view-content table td { }
+
+/* Table size picker (grid chooser). */
+.table-chooser { width: auto; }
+.table-chooser-grid { display: grid; grid-template-columns: repeat(8, 22px); gap: 3px; margin: 6px 0 8px; }
+.table-chooser-cell { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: transparent; cursor: pointer; }
+.table-chooser-cell.on { background: rgba(111,140,255,0.35); border-color: var(--accent); }
+.table-chooser-size { text-align: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
