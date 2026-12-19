@@ -273,3 +273,100 @@ pub fn set_icon_fields(sync_root: &Path, props: &serde_json::Map<String, Value>)
     fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
     Ok(meta(sync_root))
 }
+
+// ---- Sidebar custom sections (workspace.json `sections`) -------------------
+fn read_doc(sync_root: &Path) -> Value {
+    let mut v: Value = fs::read_to_string(sync_root.join("workspace.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    if v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true) {
+        v["name"] = Value::String(basename(sync_root));
+    }
+    if v.get("readonly").is_none() {
+        v["readonly"] = Value::Bool(false);
+    }
+    v
+}
+
+fn write_doc(sync_root: &Path, v: &Value) -> Result<(), String> {
+    fs::create_dir_all(sync_root).map_err(|e| e.to_string())?;
+    fs::write(sync_root.join("workspace.json"), format!("{}\n", serde_json::to_string_pretty(v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())
+}
+
+/// Ordered sidebar sections: `[{id, name}]`.
+pub fn sections(sync_root: &Path) -> Vec<Value> {
+    let v = read_doc(sync_root);
+    v.get("sections")
+        .and_then(|s| s.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| {
+                    let id = s.get("id").and_then(|x| x.as_str())?;
+                    let name = s.get("name").and_then(|x| x.as_str())?;
+                    Some(serde_json::json!({"id": id, "name": name}))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn section_exists(sync_root: &Path, id: &str) -> bool {
+    sections(sync_root).iter().any(|s| s.get("id").and_then(|v| v.as_str()) == Some(id))
+}
+
+/// Add a new custom section with a generated `SEC-<hex>` id.
+pub fn add_section(sync_root: &Path, name: &str) -> Result<Value, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("section name is required".into());
+    }
+    let mut v = read_doc(sync_root);
+    let mut list = v.get("sections").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    let id = format!("SEC-{}", crate::node::random_hex(6));
+    list.push(serde_json::json!({"id": id, "name": name}));
+    v["sections"] = Value::Array(list);
+    write_doc(sync_root, &v)?;
+    Ok(serde_json::json!({"id": id, "name": name}))
+}
+
+/// Rename a section in place.
+pub fn rename_section(sync_root: &Path, id: &str, name: &str) -> Result<Value, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("section name is required".into());
+    }
+    let mut v = read_doc(sync_root);
+    let mut list = v.get("sections").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    let mut found = false;
+    for s in list.iter_mut() {
+        if s.get("id").and_then(|x| x.as_str()) == Some(id) {
+            s["name"] = Value::String(name.to_string());
+            found = true;
+        }
+    }
+    if !found {
+        return Err(format!("section {id} not found"));
+    }
+    v["sections"] = Value::Array(list);
+    write_doc(sync_root, &v)?;
+    Ok(serde_json::json!({"id": id, "name": name}))
+}
+
+/// Remove a section from workspace.json (membership cleanup on elements is
+/// done by create::delete_section). Returns false when the id did not exist.
+pub fn remove_section(sync_root: &Path, id: &str) -> Result<bool, String> {
+    let mut v = read_doc(sync_root);
+    let list = v.get("sections").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    let before = list.len();
+    let filtered: Vec<Value> = list.into_iter().filter(|s| s.get("id").and_then(|x| x.as_str()) != Some(id)).collect();
+    let removed = filtered.len() != before;
+    if removed {
+        v["sections"] = Value::Array(filtered);
+        write_doc(sync_root, &v)?;
+    }
+    Ok(removed)
+}

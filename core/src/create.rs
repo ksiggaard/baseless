@@ -173,6 +173,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
             let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
             let parent = props.get("parent").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let order = props.get("order").cloned().unwrap_or(Value::Null);
+            let section = props.get("section").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let view = page_view(props.as_object().unwrap_or(&serde_json::Map::new()));
             let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let cover_pos = props.get("cover_pos").cloned().unwrap_or(Value::Null);
@@ -190,6 +191,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "parent_id": parent,
                 "order": order,
                 "locked": locked,
+                "section": section,
                 "view": view,
             }))
         })
@@ -199,7 +201,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
     elements.extend(pages);
 
     let mut tstmt = conn
-        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc, max_width FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
+        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc, max_width, section FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
         .map_err(|e| e.to_string())?;
     let dbs: Vec<Value> = tstmt
         .query_map([], |r| {
@@ -217,6 +219,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "cover_pos": r.get::<_, Option<i64>>(9)?,
                 "order": r.get::<_, Option<i64>>(7)?.map(Value::from).unwrap_or(Value::Null),
                 "locked": r.get::<_, i64>(10)? != 0,
+                "section": r.get::<_, Option<String>>(15)?,
                 "view": {
                     "density": r.get::<_, Option<String>>(11)?.filter(|s| DENSITIES.contains(&s.as_str())).unwrap_or_else(|| "normal".into()),
                     "font": r.get::<_, Option<String>>(12)?.filter(|s| FONTS.contains(&s.as_str())).unwrap_or_else(|| "sans".into()),
@@ -406,6 +409,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(&body).iter().map(crate::blocks::block_to_json).collect();
     let locked = fm.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
     let view = page_view(&fm);
+    let section = fm.get("section").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
     Ok(json!({
         "id": doc_id,
         "path": rel,
@@ -414,6 +418,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
         "body": body,
         "blocks": blocks,
         "locked": locked,
+        "section": section,
         "view": view,
     }))
 }
@@ -480,6 +485,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
     let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
     let view = page_view(&props);
+    let section = props.get("section").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
     Ok(json!({
         "id": doc_id,
         "path": rel,
@@ -488,6 +494,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
         "body": body,
         "blocks": blocks,
         "locked": locked,
+        "section": section,
         "view": view,
     }))
 }
@@ -1936,4 +1943,115 @@ pub fn set_locked(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str,
         }
         other => Err(format!("unknown kind: {other}")),
     }
+}
+
+/// Set (or clear with null) the sidebar section of a page (frontmatter
+/// `section`) or database (`tables.section`). Validates that the section
+/// exists. Locked elements and read-only workspaces are rejected.
+pub fn set_element_section(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, section: Option<&str>) -> Result<Value, String> {
+    if let Some(sec) = section {
+        if !crate::workspace::section_exists(sync_root, sec) {
+            return Err(format!("section {sec} not found"));
+        }
+    }
+    match kind {
+        "page" => {
+            if find_page_file(&sync_root.join("docs"), id).is_none() {
+                return Err(format!("page {id} not found"));
+            }
+            ensure_page_unlocked(sync_root, id)?;
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let ov = json!({"section": match section { Some(s) => json!(s), None => Value::Null }});
+            let saved = save_page(sync_root, id, &title, &body, Some(&ov), None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "section": saved.get("section").cloned().unwrap_or(Value::Null)}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            ensure_table_unlocked(conn, id)?;
+            write_table_fields_segment(sync_root, id, json!({"section": match section { Some(s) => json!(s), None => Value::Null }}))?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "section": section}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
+
+/// Delete a custom sidebar section. Pages and databases (not locked) that were
+/// in it move back to the Pages category (their `section` is cleared).
+pub fn delete_section(sync_root: &Path, conn: &mut Connection, id: &str) -> Result<Value, String> {
+    if !crate::workspace::remove_section(sync_root, id)? {
+        return Err(format!("section {id} not found"));
+    }
+    let mut moved = 0usize;
+    // Pages: scan docs for pages with this section (skip locked ones).
+    let docs_dir = sync_root.join("docs");
+    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, root, out);
+            } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                if let Ok(rel) = p.strip_prefix(root) {
+                    out.push((rel.to_string_lossy().replace('\\', "/"), p));
+                }
+            }
+        }
+    }
+    walk(&docs_dir, &docs_dir, &mut files);
+    let mut page_ids: Vec<String> = Vec::new();
+    for (_rel, path) in files {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let (valid, fm, _body) = crate::db::parse_frontmatter_pub(&text);
+        if !valid {
+            continue;
+        }
+        if fm.get("section").and_then(|v| v.as_str()) != Some(id) {
+            continue;
+        }
+        if fm.get("locked").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
+        if let Some(pid) = fm.get("id").and_then(|v| v.as_str()) {
+            page_ids.push(pid.to_string());
+        }
+    }
+    for pid in page_ids {
+        let Ok(current) = read_page(sync_root, &pid) else { continue };
+        let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if save_page(sync_root, &pid, &title, &body, Some(&json!({"section": Value::Null})), None).is_ok() {
+            moved += 1;
+        }
+    }
+    // Databases: clear section on unlocked tables that referenced it.
+    let dbs: Vec<(String, i64)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, locked FROM tables WHERE deleted = 0 AND overlay = '' AND section = ?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    let any_dbs = !dbs.is_empty();
+    for (tid, locked) in dbs {
+        if locked != 0 {
+            continue;
+        }
+        if write_table_fields_segment(sync_root, &tid, json!({"section": Value::Null})).is_ok() {
+            moved += 1;
+        }
+    }
+    if any_dbs {
+        let _ = crate::db::ingest_log(conn, sync_root);
+    }
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    Ok(json!({"id": id, "deleted": true, "moved": moved}))
 }
