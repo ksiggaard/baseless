@@ -324,3 +324,46 @@ export function clearRow(model, at) {
   for (const [k, v] of Object.entries(model.cells)) if (!k.startsWith(`${id}|`)) cells[k] = v;
   return { ...model, cells };
 }
+
+/**
+ * Direction-aware cell navigation. Returns the target cell's top-left grid
+ * position `{r, c}`, `"next-block"` / `"prev-block"` at the vertical edges
+ * (table block then hands off to the next/prev page block), or null at the
+ * horizontal edges (native caret movement).
+ */
+export function moveCell(model, r, c, dir) {
+  const cov = cellCoverage(model);
+  // Find the real cell covering (r,c): a merge's top-left + spans.
+  let top = { row: r, col: c, rowspan: 1, colspan: 1 };
+  for (const m of model.merges) {
+    if (r >= m.row && r < m.row + m.rowspan && c >= m.col && c < m.col + m.colspan) { top = m; break; }
+  }
+  const at = (rr, cc) => {
+    for (const m of model.merges) {
+      if (rr >= m.row && rr < m.row + m.rowspan && cc >= m.col && cc < m.col + m.colspan) return { r: m.row, c: m.col };
+    }
+    return { r: rr, c: cc };
+  };
+  if (dir === "down") {
+    const nr = top.row + top.rowspan;
+    if (nr >= model.rows.length) return "next-block";
+    return at(nr, top.col);
+  }
+  if (dir === "up") {
+    const nr = top.row - 1;
+    if (nr < 0) return "prev-block";
+    return at(nr, top.col);
+  }
+  if (dir === "right") {
+    const nc = top.col + top.colspan;
+    if (nc >= model.columns.length) return null;
+    return at(top.row, nc);
+  }
+  if (dir === "left") {
+    const nc = top.col - 1;
+    if (nc < 0) return null;
+    return at(top.row, nc);
+  }
+  void cov;
+  return null;
+}

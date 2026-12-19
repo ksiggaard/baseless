@@ -11,7 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow } from "./table-block.js";
+import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -6276,20 +6276,53 @@ function renderTableBlock(block, uid, blocks) {
             return;
           }
           if (e.key === "Escape") { e.preventDefault(); e.target.blur(); return; }
-          // Arrow keys at the text boundary move between cells.
+          // Arrow keys: follow the direction through the grid — Down/Up move
+          // to the cell below/above in the same column (and to the next/prev
+          // page block at the table's vertical edges); Left/Right stay in the
+          // row. Within multi-line cell text arrows move the caret normally.
           if ((e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
             const s2 = window.getSelection();
             if (!s2 || !s2.rangeCount || !s2.isCollapsed) return;
             const range = s2.getRangeAt(0);
             const pre = document.createRange(); pre.selectNodeContents(e.target); pre.setEnd(range.startContainer, range.startOffset);
             const post = document.createRange(); post.selectNodeContents(e.target); post.setStart(range.endContainer, range.endOffset);
-            const atStart = pre.toString() === "", atEnd = post.toString() === "";
-            const dirMap = { ArrowUp: [-1, 0, "end"], ArrowDown: [1, 0, "start"], ArrowLeft: [0, -1, "end"], ArrowRight: [0, 1, "start"] };
-            const [dr, dc, where] = dirMap[e.key];
-            if ((dr < 0 || dc < 0) && !atStart) return;
-            if ((dr > 0 || dc > 0) && !atEnd) return;
+            const atTextStart = pre.toString() === "", atTextEnd = post.toString() === "";
+            const dir = e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
+            let atBoundary = false;
+            if (dir === "left") atBoundary = atTextStart;
+            else if (dir === "right") atBoundary = atTextEnd;
+            else {
+              // First / last visual line of the cell's text.
+              let caret = range.getClientRects()[0];
+              if (!caret || (caret.top === 0 && caret.bottom === 0)) caret = range.getBoundingClientRect();
+              const box = e.target.getBoundingClientRect();
+              const lh = parseFloat(getComputedStyle(e.target).lineHeight) || 20;
+              const caretTop = caret.top || box.top;
+              const caretBottom = caret.bottom || caretTop + lh;
+              const onFirstLine = caretTop - box.top < lh / 2;
+              const onLastLine = box.bottom - caretBottom < lh / 2;
+              atBoundary = dir === "up" ? onFirstLine : onLastLine;
+            }
+            if (!atBoundary) return;
             e.preventDefault();
-            tableMoveCell(uid, r, c, dr, dc);
+            const target = moveCell(parseTable(block.text), r, c, dir);
+            if (target && typeof target === "object") {
+              const cellEl = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${target.r}"][data-c="${target.c}"]`);
+              if (cellEl) focusTableCell(cellEl, dir === "down" || dir === "right" ? "start" : "end");
+              return;
+            }
+            if (target === "next-block" || target === "prev-block") {
+              const all = editorBlocks();
+              const idx = all.indexOf(block);
+              if (idx < 0) return;
+              const res = moveBlock(all, idx, target === "next-block" ? "down" : "up");
+              applyBlockNav(all, res);
+              return;
+            }
+            // Horizontal edge: put the caret at the text edge in THIS cell
+            // (the native default would be prevented otherwise).
+            if (dir === "left") focusTableCell(editable, "start");
+            else focusTableCell(editable, "end");
           }
         },
         onmousedown: (e) => {
