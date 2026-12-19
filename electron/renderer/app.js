@@ -2640,6 +2640,41 @@ function renderEditableCell(row, def, tableId) {
     return cell({ class: "cell-edit" }, inp);
   }
 
+  if (ftype === "edge_ref" && (relationConfig(def) || ptype === "relation")) {
+    // Relation cell: resolved titles as chips; a one-cardinality column shows
+    // at most one chip. Chips have a × to remove; "+" opens the ref picker
+    // limited to the relation's target database. Current ids come from the
+    // read model because the row value carries resolved titles.
+    const rel = relationConfig(def) || { target_table: null, cardinality: "many", paired_column: null };
+    const titles = Array.isArray(val) ? val.map(String) : (val == null || val === "" ? [] : [String(val)]);
+    const shown = rel.cardinality === "one" ? titles.slice(0, 1) : titles;
+    const td = cell({ class: "cell-edit" });
+    // Removal resolves the id that actually carries this title (the display
+    // list comes from the table read; ids come from the read model).
+    const removeByTitle = async (title) => {
+      const members = await liveRelationMembers(row.id, def.key);
+      const hit = members.find((m) => String(m.title) === title) || members.find((m) => m.id === title);
+      if (!hit) return;
+      const ids = members.map((m) => m.id).filter((id) => id !== hit.id);
+      await setRelationValue(tableId, row.id, def.key, ids, rel.cardinality);
+    };
+    td.append(el("div", { class: "cell-pills" },
+      ...shown.map((t) => el("span", { class: "chip chip-removable" }, t,
+        el("span", { class: "chip-x", title: "Remove reference", onmousedown: async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          await removeByTitle(t);
+        } }, "×")))));
+    td.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const ids = (await liveRelationMembers(row.id, def.key)).map((m) => m.id);
+      openRefPicker(td, async (targetId) => {
+        const next = rel.cardinality === "one" ? [targetId] : [...ids, targetId];
+        await setRelationValue(tableId, row.id, def.key, next, rel.cardinality);
+      }, { tableId: rel.target_table, excludeIds: ids, single: rel.cardinality === "one" });
+    } }, "+"));
+    return td;
+  }
+
   if (isSet) {
     const td = cell({ class: "cell-edit" });
     const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
@@ -2822,14 +2857,42 @@ function openCellSelectPopover(anchor, current, options, onPick, colorMap = {}) 
  * taken verbatim (an id from the ref picker, or a tag string for a set).
  */
 async function setCellMembers(tableId, rowId, key, change) {
+  const ids = await liveSetMembers(rowId, key);
+  if (!ids.includes(change)) ids.push(change);
+  const res = await dbRequest("set_cell", { rowId, key, value: ids });
+  if (res) await reloadTable(tableId);
+}
+
+/** Current live member ids of a set/edge_ref cell (read model query). */
+async function liveSetMembers(rowId, key) {
   const q = (v) => String(v).replaceAll("'", "''");
   const cur = await api.request("query", {
     sql: `SELECT value FROM row_field_set WHERE row_id = '${q(rowId)}' AND field_key = '${q(key)}'
-          AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node))`,
+          AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value`,
   });
-  const ids = cur.ok ? (cur.result.rows || []).map((x) => x.value) : [];
-  if (!ids.includes(change)) ids.push(change);
-  const res = await dbRequest("set_cell", { rowId, key, value: ids });
+  return cur.ok ? (cur.result.rows || []).map((x) => x.value) : [];
+}
+
+/** A relation cell's live members as `{id, title}` in the same order as the
+ *  resolved titles shown by `table` (value order = member id order; the
+ *  title is the refs title, raw id fallback). The read-model id order is the
+ *  canonical one, so removing by id is always correct. */
+async function liveRelationMembers(rowId, key) {
+  const q = (v) => String(v).replaceAll("'", "''");
+  const cur = await api.request("query", {
+    sql: `SELECT s.value AS id, COALESCE(NULLIF(r.title, ''), s.value) AS title
+          FROM row_field_set s LEFT JOIN refs r ON r.entity_id = s.value AND r.overlay = ''
+          WHERE s.row_id = '${q(rowId)}' AND s.field_key = '${q(key)}'
+            AND (s.tomb_hlc IS NULL OR s.add_hlc > s.tomb_hlc OR (s.add_hlc = s.tomb_hlc AND s.add_node > s.tomb_node))
+          ORDER BY s.value`,
+  });
+  return cur.ok ? (cur.result.rows || []) : [];
+}
+
+/** Set a relation cell's member ids (one-cardinality clamps to one id). */
+async function setRelationValue(tableId, rowId, key, ids, cardinality) {
+  const next = relationSetValue([], ids, cardinality);
+  const res = await dbRequest("set_cell", { rowId, key, value: next.length ? next : null });
   if (res) await reloadTable(tableId);
 }
 
@@ -9467,6 +9530,40 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
       ...vals.map((v) => propertyPill(v)),
       vals.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
     );
+  }
+  if (type === "relation") {
+    // Relation property on a row page: chips show resolved titles (titles
+    // from the core, raw id fallback); the picker is limited to the relation's
+    // target database; edits write the id array through set_row_property.
+    const ids = Array.isArray(value) ? value.map(String) : (value == null || value === "" ? [] : [String(value)]);
+    const titles = Array.isArray(entry.titles) ? entry.titles.map(String) : ids.slice();
+    const rel = relationConfig({ field_type: "edge_ref", config: entry.config || {} }) || { target_table: null, cardinality: "many", paired_column: null };
+    const shownCount = rel.cardinality === "one" ? 1 : ids.length;
+    const setIds = async (next) => {
+      const v = relationSetValue(ids, next, rel.cardinality);
+      await savePageProperties(pageId, { [name]: v.length ? v : null });
+    };
+    const chipsHost = el("div", { class: "prop-multi prop-relation" });
+    const drawChips = () => {
+      chipsHost.replaceChildren(
+        ...ids.slice(0, shownCount).map((id, i) => el("span", { class: "chip chip-removable" }, titles[i] ?? id,
+          ro ? null : el("span", { class: "chip-x", title: "Remove reference", onmousedown: async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            await setIds(ids.filter((x) => x !== id));
+          } }, "×"))),
+        ids.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
+      );
+    };
+    drawChips();
+    if (ro) return chipsHost;
+    const add = el("button", { class: "cell-add-btn prop-relation-add", title: "Add reference", onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openRefPicker(e.currentTarget, async (targetId) => {
+        const next = rel.cardinality === "one" ? [targetId] : [...ids, targetId];
+        await setIds(next);
+      }, { tableId: rel.target_table, excludeIds: ids, single: rel.cardinality === "one" });
+    } }, "+");
+    return el("div", { class: "prop-relation-wrap" }, chipsHost, add);
   }
   if (type === "date") {
     const dcfg = normalizeDateConfig(entry.config && entry.config.date);

@@ -310,6 +310,11 @@ tr:last-child td { border-bottom: 0; }
 td.empty { color: var(--muted); font-style: italic; }
 .chip { display: inline-block; background: var(--chip); color: #c7d0ff; border-radius: 999px; padding: 1px 8px; margin-right: 4px; font-size: 12px; }
 .chip.warn { background: #3a2a1e; color: #ffcf9a; }
+.chip-removable { display: inline-flex; align-items: center; }
+.chip-x { margin-left: 4px; opacity: .6; cursor: pointer; font-size: 11px; line-height: 1; }
+.chip-x:hover { opacity: 1; }
+.prop-relation-wrap { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.prop-relation { cursor: default; }
 .muted { color: var(--muted); }
 .placeholder { color: var(--muted); padding: 30px 6px; }
 .error { color: #ff9b9b; background: #2a1618; border: 1px solid #4a2226; border-radius: 6px; padding: 8px 12px; margin: 10px 0; white-space: pre-wrap; }
