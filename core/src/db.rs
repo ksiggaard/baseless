@@ -100,6 +100,11 @@ CREATE TABLE IF NOT EXISTS refs (
   PRIMARY KEY (entity_id, overlay)
 );
 CREATE INDEX IF NOT EXISTS idx_refs_active ON refs (kind, active);
+CREATE TABLE IF NOT EXISTS row_field_rollup (
+  row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL,
+  value_json TEXT, computed_at TEXT NOT NULL,
+  PRIMARY KEY (row_id, overlay, field_key)
+);
 "#;
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -294,6 +299,28 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
         for op in &ops {
             apply_op(&tx, op)?;
             apply_row_fields(&tx, op)?;
+        }
+        for op in &ops {
+            if op.get("entity_type").and_then(|v| v.as_str()) == Some("row")
+                || op.get("entity_type").and_then(|v| v.as_str()) == Some("column")
+            {
+                let table_id = op
+                    .get("fields")
+                    .and_then(|f| f.get("table_id"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| {
+                        let id = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
+                        tx.query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ''", params![id], |r| r.get(0)).ok()
+                    })
+                    .or_else(|| {
+                        let id = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
+                        tx.query_row("SELECT table_id FROM columns WHERE id = ?1 AND overlay = ''", params![id], |r| r.get(0)).ok()
+                    });
+                if let Some(tid) = table_id {
+                    recompute_rollups_for_table(&tx, &tid)?;
+                }
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO applied_segments (sha256, segment_id, origin_node, created_at, prev_segment_ids, applied_at)
@@ -541,6 +568,16 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
                     }
                     _ => {
                         apply_scalar_write(conn, &entity_id, overlay, key, value, f_hlc, &node)?;
+                        if key == "title" || key == "name" {
+                            if let Some(s) = value.as_str() {
+                                if !s.is_empty() {
+                                    conn.execute(
+                                        "UPDATE refs SET title = ?1 WHERE entity_id = ?2 AND overlay = ?3 AND kind = 'row'",
+                                        params![s, entity_id, overlay],
+                                    )?;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -688,34 +725,55 @@ fn apply_edge_del(conn: &Connection, row_id: &str, overlay: &str, field: &str, t
 /// (`title`, else `name`), falling back to its id. Column definitions are
 /// looked up per the row's table so a set/edge_ref column is never chosen.
 fn row_ref_title(conn: &Connection, row_id: &str, overlay: &str) -> Option<String> {
-    if let Ok(Some(t)) = conn.query_row("SELECT title FROM refs WHERE entity_id = ?1 AND overlay = ?2", params![row_id, overlay], |r| r.get::<_, Option<String>>(0)) {
-        if !t.is_empty() {
-            return Some(t);
-        }
-    }
     let table_id: Option<String> = conn
         .query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ?2 AND deleted = 0", params![row_id, overlay], |r| r.get(0))
         .ok();
-    let table_id = table_id?;
-    for key in ["title", "name"] {
-        let field_type: Option<String> = conn
-            .query_row("SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1", params![table_id, key, overlay], |r| r.get(0))
-            .ok();
-        if matches!(field_type.as_deref(), Some("set") | Some("edge_ref") | Some("ordered_list")) {
-            continue;
+    if let Some(table_id) = table_id {
+        // A row without a `title`/`name` column displays its first scalar
+        // string field instead (the same order the table view lists columns).
+        let mut candidates: Vec<String> = vec!["title".into(), "name".into()];
+        if let Ok(mut stmt) = conn.prepare("SELECT key FROM columns WHERE table_id = ?1 AND overlay = ?2 AND deleted = 0 ORDER BY rowid") {
+            if let Ok(rows) = stmt.query_map(params![table_id, overlay], |r| r.get::<_, String>(0)) {
+                for k in rows.flatten() {
+                    if !candidates.contains(&k) {
+                        candidates.push(k);
+                    }
+                }
+            }
         }
-        let val: Option<Option<String>> = conn
-            .query_row("SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND deleted = 0", params![row_id, overlay, key], |r| r.get(0))
-            .ok();
-        if let Some(Some(raw)) = val {
-            if let Ok(serde_json::Value::String(s)) = serde_json::from_str::<serde_json::Value>(&raw) {
-                if !s.is_empty() {
-                    return Some(s);
+        for key in candidates {
+            let field_type: Option<String> = conn
+                .query_row(
+                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
+                    params![table_id, key, overlay],
+                    |r| r.get(0),
+                )
+                .ok();
+            if matches!(field_type.as_deref(), Some("set") | Some("edge_ref") | Some("ordered_list")) {
+                continue;
+            }
+            let val: Option<Option<String>> = conn
+                .query_row(
+                    "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND deleted = 0",
+                    params![row_id, overlay, key],
+                    |r| r.get(0),
+                )
+                .ok();
+            if let Some(Some(raw)) = val {
+                if let Ok(serde_json::Value::String(s)) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if !s.is_empty() {
+                        return Some(s);
+                    }
                 }
             }
         }
     }
-    None
+    // Fall back to the title recorded on the ref row (pages, or rows whose
+    // title was set inline on the upsert).
+    conn.query_row("SELECT title FROM refs WHERE entity_id = ?1 AND overlay = ?2", params![row_id, overlay], |r| r.get::<_, Option<String>>(0))
+        .ok()
+        .flatten()
+        .filter(|t| !t.is_empty())
 }
 
 fn upsert_row_ref(conn: &Connection, row_id: &str, overlay: &str, fields: Option<&serde_json::Map<String, serde_json::Value>>) -> rusqlite::Result<()> {
@@ -757,11 +815,16 @@ pub fn resolve_ref_title(conn: &Connection, entity_id: &str, overlay: &str) -> O
     if deleted != 0 || active == 0 {
         return None;
     }
+    if kind == "row" {
+        if let Some(t) = row_ref_title(conn, entity_id, overlay) {
+            return Some(t);
+        }
+    }
     if let Some(t) = title.filter(|t| !t.is_empty()) {
         return Some(t);
     }
     if kind == "row" {
-        return Some(row_ref_title(conn, entity_id, overlay).unwrap_or_else(|| entity_id.to_string()));
+        return Some(entity_id.to_string());
     }
     None
 }
@@ -819,6 +882,153 @@ fn apply_set_tombstone(conn: &Connection, row_id: &str, overlay: &str, key: &str
         )?;
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Rollups: computed read-model values (never written to the op-log).
+// A rollup column is a `columns` row whose `config_json` carries
+// {"rollup": {"relation": "<edge_ref column key>", "aggregate":
+// "count"|"sum"|"min"|"max"|"avg"|"list", "target_field"?: "<target key>"}}.
+// The relation column points at rows of another table; the aggregate runs
+// over that field's values on the live target rows. Dangling/deleted targets
+// are ignored.
+// ---------------------------------------------------------------------------
+
+/// Parse the rollup spec out of a column's `config_json` text.
+pub fn rollup_spec(config_json: Option<&str>) -> Option<RollupSpec> {
+    let v: serde_json::Value = serde_json::from_str(config_json?).ok()?;
+    let r = v.get("rollup")?;
+    let relation = r.get("relation").and_then(|x| x.as_str())?.to_string();
+    let aggregate = r.get("aggregate").and_then(|x| x.as_str()).unwrap_or("count").to_string();
+    let target_field = r.get("target_field").and_then(|x| x.as_str()).map(|s| s.to_string());
+    Some(RollupSpec { relation, aggregate, target_field })
+}
+
+#[derive(Debug, Clone)]
+pub struct RollupSpec {
+    pub relation: String,
+    pub aggregate: String,
+    pub target_field: Option<String>,
+}
+
+/// Recompute every rollup column of `table_id` for the default overlay.
+pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlite::Result<()> {
+    // Rollup column definitions on this table.
+    let cols: Vec<(String, Option<String>)> = {
+        let mut stmt = conn.prepare("SELECT key, config_json FROM columns WHERE table_id = ?1 AND overlay = '' AND deleted = 0 AND config_json IS NOT NULL ORDER BY rowid")?;
+        let rows = stmt.query_map(params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    let rollups: Vec<(String, RollupSpec)> = cols
+        .into_iter()
+        .filter_map(|(key, cfg)| rollup_spec(cfg.as_deref()).map(|spec| (key, spec)))
+        .collect();
+    if rollups.is_empty() {
+        return Ok(());
+    }
+    let row_ids: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT id FROM rows WHERE table_id = ?1 AND overlay = '' AND deleted = 0")?;
+        let rows = stmt.query_map(params![table_id], |r| r.get::<_, String>(0))?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    let now = now_utc();
+    for row_id in &row_ids {
+        // The relation column's live members (row_field_set, same semantics as
+        // edge_ref); fall back to live edges if the member rows are absent.
+        for (rollup_key, spec) in &rollups {
+            let mut members: Vec<String> = {
+                let mut stmt = conn.prepare(
+                    "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
+                     AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+                )?;
+                let rows = stmt.query_map(params![row_id, &spec.relation], |r| r.get::<_, String>(0))?;
+                rows.filter_map(|r| r.ok()).collect()
+            };
+            if members.is_empty() {
+                let mut stmt = conn.prepare("SELECT to_id FROM edges WHERE from_id = ?1 AND overlay = '' AND relation = ?2 AND deleted = 0 ORDER BY to_id")?;
+                let rows = stmt.query_map(params![row_id, &spec.relation], |r| r.get::<_, String>(0))?;
+                members = rows.filter_map(|r| r.ok()).collect();
+            }
+            // Resolve target rows (deleted/non-row targets are ignored).
+            let target_ids: Vec<String> = members
+                .into_iter()
+                .filter(|id| {
+                    conn.query_row("SELECT 1 FROM rows WHERE id = ?1 AND overlay = '' AND deleted = 0", params![id], |_| Ok(())).is_ok()
+                })
+                .collect();
+            let value = aggregate_rows(conn, &target_ids, &spec)?;
+            conn.execute(
+                "INSERT INTO row_field_rollup (row_id, overlay, field_key, value_json, computed_at) VALUES (?1,'',?2,?3,?4)
+                 ON CONFLICT(row_id, overlay, field_key) DO UPDATE SET value_json = excluded.value_json, computed_at = excluded.computed_at",
+                params![row_id, rollup_key, value.map(|v| v.to_string()), now],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn target_scalar(conn: &Connection, row_id: &str, key: &str) -> Option<serde_json::Value> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND overlay = '' AND field_key = ?2 AND deleted = 0",
+            params![row_id, key],
+            |r| r.get(0),
+        )
+        .ok()
+        .flatten();
+    raw.and_then(|t| serde_json::from_str(&t).ok())
+}
+
+fn aggregate_rows(conn: &Connection, target_ids: &[String], spec: &RollupSpec) -> rusqlite::Result<Option<serde_json::Value>> {
+    if spec.aggregate == "count" {
+        return Ok(Some(serde_json::json!(target_ids.len())));
+    }
+    let key = spec.target_field.as_deref().unwrap_or("");
+    let mut values: Vec<serde_json::Value> = Vec::new();
+    for id in target_ids {
+        if let Some(v) = target_scalar(conn, id, key) {
+            if !v.is_null() {
+                values.push(v);
+            }
+        }
+    }
+    let nums: Vec<f64> = values.iter().filter_map(|v| v.as_f64()).collect();
+    let out: Option<serde_json::Value> = match spec.aggregate.as_str() {
+        "sum" => {
+            let s: f64 = nums.iter().sum();
+            if nums.is_empty() {
+                Some(serde_json::json!(0))
+            } else if s.fract() == 0.0 && nums.iter().all(|n| n.fract() == 0.0) {
+                Some(serde_json::json!(s as i64))
+            } else {
+                Some(serde_json::json!(s))
+            }
+        }
+        "min" => {
+            if let Some(min) = values.iter().filter_map(|v| v.as_f64()).reduce(f64::min) {
+                Some(serde_json::json!(min))
+            } else {
+                values.iter().min_by(|a, b| a.to_string().cmp(&b.to_string())).cloned()
+            }
+        }
+        "max" => {
+            if let Some(max) = values.iter().filter_map(|v| v.as_f64()).reduce(f64::max) {
+                Some(serde_json::json!(max))
+            } else {
+                values.iter().max_by(|a, b| a.to_string().cmp(&b.to_string())).cloned()
+            }
+        }
+        "avg" => {
+            if nums.is_empty() {
+                None
+            } else {
+                Some(serde_json::json!(nums.iter().sum::<f64>() / nums.len() as f64))
+            }
+        }
+        "list" => Some(serde_json::Value::Array(values)),
+        _ => None,
+    };
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
