@@ -10,6 +10,7 @@ import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
+import { moveBlock } from "./block-nav.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -663,6 +664,46 @@ function focusBlock(uid, where = "end") {
       sel.addRange(range);
     } catch { /* the block may have been re-rendered between scheduling and now */ }
   });
+}
+
+/** Select a single non-text block (pagelink/image/link) for keyboard nav. */
+function selectBlockForKeyboard(uid) {
+  // Drop any caret/selection left in a previously focused editable.
+  window.getSelection()?.removeAllRanges?.();
+  state.selectedBlocks = new Set([String(uid)]);
+  for (const row of document.querySelectorAll(".block-editor .block-row")) {
+    row.classList.toggle("block-selected", state.selectedBlocks.has(String(row.dataset.blockUid)));
+  }
+  setActiveBlock(uid);
+  const row = document.querySelector(`[data-block-uid="${uid}"]`);
+  if (row) {
+    try { row.focus({ preventScroll: false }); } catch { /* ignore */ }
+    row.scrollIntoView?.({ block: "nearest" });
+  }
+}
+
+/** Move keyboard focus/caret to the page title (caret at the end). */
+function focusTitleEnd() {
+  const t = document.querySelector(".page-title");
+  if (!t) return;
+  t.focus();
+  try { t.setSelectionRange(t.value.length, t.value.length); } catch { /* ignore */ }
+}
+
+/**
+ * Apply an arrow-key navigation result from `moveBlock`:
+ * - focus a text block with the caret at the start (down) or end (up);
+ * - select a non-text block (page-link, image, link) as a block;
+ * - go back to the title (up from the first block).
+ */
+function applyBlockNav(blocks, result) {
+  if (!result) return;
+  if (result.mode === "title") { focusTitleEnd(); return; }
+  const b = blocks[result.index];
+  if (!b) return;
+  if (result.mode === "select") { selectBlockForKeyboard(b.__uid); return; }
+  clearBlockSelection();
+  focusBlock(b.__uid, result.caret);
 }
 
 // ---- Sidebar element context menu (Delete / Rename / Copy link / Duplicate /
@@ -5831,15 +5872,22 @@ function renderBlockRow(block, index, blocks) {
     },
   });
 
+  // Non-text blocks can be keyboard-selected (ArrowUp/Down) and focused.
+  const selectableAttrs = () => ({
+    ...rowAttrs(),
+    tabindex: "-1",
+    onkeydown: (e) => onBlockKeydown(e, block, index, blocks),
+    onfocus: () => setActiveBlock(uid),
+  });
   if (type === "divider") {
     return el("div", rowAttrs(), controls(), marker(), el("hr", { class: "block-divider" }));
   }
   if (type === "image") {
     // Image blocks have no text editable, so the marker/placeholder is skipped.
-    return el("div", rowAttrs(), controls(), renderImageBlock(block, uid, blocks));
+    return el("div", selectableAttrs(), controls(), renderImageBlock(block, uid, blocks));
   }
   if (type === "link") {
-    return el("div", rowAttrs(), controls(), renderLinkBlock(block));
+    return el("div", selectableAttrs(), controls(), renderLinkBlock(block));
   }
   if (type === "pagelink") {
     // Page link block: a non-editable reference card (click opens the page).
@@ -5855,7 +5903,7 @@ function renderBlockRow(block, index, blocks) {
       iconEl || defaultTypeIcon(target?.kind || "page", "pagelink-block-icon"),
       el("span", { class: "pagelink-block-title" }, target?.title || pageId || "Missing page"),
     );
-    return el("div", rowAttrs(), controls(), card);
+    return el("div", selectableAttrs(), controls(), card);
   }
 
   if (type === "code") {
@@ -6132,6 +6180,24 @@ function selectAllBlocks() {
 
 function onBlockKeydown(e, block, index, blocks) {
   const editable = e.target;
+  // A non-text block (page-link, image, link) selected by keyboard: arrow keys
+  // keep moving through blocks; text blocks get the caret again.
+  const keyboardSelected = state.selectedBlocks.has(String(block.__uid)) && !(editable?.closest?.('[contenteditable="true"], .code-input'));
+  if (keyboardSelected && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
+    e.preventDefault();
+    applyBlockNav(blocks, moveBlock(blocks, index, e.key === "ArrowUp" ? "up" : "down"));
+    return;
+  }
+  if (keyboardSelected && e.key === "Escape") {
+    e.preventDefault();
+    clearBlockSelection();
+    return;
+  }
+  if (keyboardSelected && (e.key === "Backspace" || e.key === "Delete")) {
+    e.preventDefault();
+    deleteSelectedBlocks();
+    return;
+  }
   // Ctrl/Cmd+A: first press selects the current block's text, a second press
   // (right after) selects all blocks.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
@@ -6271,19 +6337,13 @@ function onBlockKeydown(e, block, index, blocks) {
       const caretBottom = caret.bottom || caretTop + lineHeight;
       const onFirstLine = caretTop - box.top < lineHeight / 2;
       const onLastLine = box.bottom - caretBottom < lineHeight / 2;
-      if (e.key === "ArrowUp" && onFirstLine && index > 0) {
-        const prev = blocks[index - 1];
-        if (prev.type === "divider") return;
-        e.preventDefault();
-        focusBlock(prev.__uid, "end");
-        return;
+      if (e.key === "ArrowUp" && onFirstLine) {
+        const r = moveBlock(blocks, index, "up");
+        if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
       }
-      if (e.key === "ArrowDown" && onLastLine && index < blocks.length - 1) {
-        const next = blocks[index + 1];
-        if (next.type === "divider") return;
-        e.preventDefault();
-        focusBlock(next.__uid, "start");
-        return;
+      if (e.key === "ArrowDown" && onLastLine) {
+        const r = moveBlock(blocks, index, "down");
+        if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
       }
     }
   }
@@ -6714,11 +6774,12 @@ function renderPageEditor(d, sel) {
       onkeydown: (e) => {
         if (e.key === "Enter") { e.target.blur(); return; }
         if (e.key === "ArrowDown" && !ro) {
-          // ArrowDown from the title moves the caret into the first block.
+          // ArrowDown from the title moves into the first block: caret at the
+          // start of a text block, or selects a non-text block (page-link).
           e.preventDefault();
           e.target.blur();
           const blocks = editorBlocks();
-          if (blocks.length > 0) focusBlock(blocks[0].__uid, "start");
+          applyBlockNav(blocks, moveBlock(blocks, -1, "down"));
         }
       },
     }),
