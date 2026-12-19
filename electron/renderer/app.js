@@ -3296,10 +3296,14 @@ function renderPageMenu() {
         d.value === "compact" ? PAGE_ICONS.densityCompact : d.value === "comfy" ? PAGE_ICONS.densityComfy : PAGE_ICONS.densityNormal)),
       el("div", { class: "menu-label" }, "Font"),
       ...FONTS.map((f) => item(f.label, () => closeBoth(() => applyViewOption(kind, id, { font: f.value })), viewNow.font === f.value, false, null, PAGE_ICONS.font)),
-      el("div", { class: "menu-sep" }),
-      item(maxWidthNow != null ? `Max width: ${maxWidthNow}px` : "Max width…", () => openMaxWidthDialog(), maxWidthNow != null, false, null, PAGE_ICONS.maxWidth),
-      kind === "page" ? item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow, false, null, PAGE_ICONS.fullWidth) : "",
-      item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc, false, null, PAGE_ICONS.toc),
+      // Databases are always full width: no max width, full width toggle or
+      // table of contents for them (those are page layout options).
+      ...(kind === "page" ? [
+        el("div", { class: "menu-sep" }),
+        item(maxWidthNow != null ? `Max width: ${maxWidthNow}px` : "Max width…", () => openMaxWidthDialog(), maxWidthNow != null, false, null, PAGE_ICONS.maxWidth),
+        item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow, false, null, PAGE_ICONS.fullWidth),
+        item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc, false, null, PAGE_ICONS.toc),
+      ] : []),
     );
     document.body.append(sub);
     const mr = menu.getBoundingClientRect();
@@ -9930,10 +9934,9 @@ function renderMainContent(opts = {}) {
       content,
     });
     const dbView = viewOptionsOf(d, "database");
-    const dbMaxW = containerMaxWidth("database", dbView);
     return el("main", { class: `main ${viewClasses(dbView).join(" ")}`.trim() },
       el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
-      el("div", { class: "page-container", style: dbMaxW != null ? `max-width:${dbMaxW}px` : "max-width:none" }, chrome),
+      el("div", { class: "page-container", style: "max-width:none" }, chrome),
     );
   }
 
