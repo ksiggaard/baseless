@@ -67,6 +67,11 @@ fn read_valid_segment(path: &Path) -> Option<(Value, Vec<Value>)> {
 /// collapsed into a single `CMP-*` segment; its source segments are removed
 /// after the compacted segment is recorded in `applied_segments`.
 pub fn compact(conn: &mut Connection, sync_root: &Path, min_segments: usize) -> Result<CompactStats, String> {
+    // Make sure the current index reflects every source segment before any is
+    // removed: a compacted batch is recorded as applied, so the state it
+    // represents must already be in the index (or replayable from the CMP file,
+    // which it is — but this keeps the live index correct immediately).
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
     let log_dir = sync_root.join("log");
     let mut files: Vec<std::path::PathBuf> = match fs::read_dir(&log_dir) {
         Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().and_then(|s| s.to_str()) == Some("ndjson")).collect(),

@@ -406,3 +406,18 @@ fn compact_below_threshold_is_a_no_op() {
     assert_eq!(r["created_files"], 0, "{r}");
     assert_eq!(segment_file_names(&root), before);
 }
+
+#[test]
+fn compact_ingests_before_removing_sources_so_fresh_index_is_never_empty() {
+    let root = tmp_root();
+    seed_many_segments(&root, "nodeX", 6);
+    // Fresh DB, never ingested: compact must still leave the index populated.
+    let mut conn = db::open(&root.join("local/never.sqlite")).unwrap();
+    let r = ok(&mut conn, &root, "compact", json!({"min_segments": 5}));
+    assert_eq!(r["compacted_nodes"], json!(["nodeX"]), "{r}");
+    let c = ok(&mut conn, &root, "query", json!({"sql": "SELECT COUNT(*) AS c FROM rows"}));
+    assert_eq!(c["rows"][0]["c"], 9, "{c}");
+    // Re-ingesting the compacted log on the same DB skips (id/sha already applied).
+    let ing = ok(&mut conn, &root, "ingest", json!({}));
+    assert_eq!(ing["applied"], 0, "{ing}");
+}
