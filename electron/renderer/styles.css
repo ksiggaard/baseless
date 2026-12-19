@@ -869,7 +869,7 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 
 /* ---- Page table block ---- */
 .table-block { position: relative; padding: 26px 0 20px 22px; max-width: 100%; overflow-x: auto; }
-.table-grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; border: 1px solid #333a4d; border-radius: 10px; background: var(--bg); }
+.table-grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; box-sizing: border-box; width: 100%; border: 1px solid #333a4d; border-radius: 10px; background: var(--bg); }
 .table-grid td.table-td { position: relative; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; vertical-align: top; height: 36px; background: var(--bg); transition: background .1s; }
 .table-grid td.table-td:not(.td-last-col) { border-right: 1px solid var(--line); }
 .table-grid td.td-last-col { border-right: 0; }
