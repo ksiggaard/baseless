@@ -13,11 +13,10 @@ use std::path::Path;
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS applied_segments (
-  sha256 TEXT PRIMARY KEY,
-  segment_id TEXT NOT NULL,
+  segment_id TEXT PRIMARY KEY,
   origin_node TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  prev_segment_ids TEXT,
+  sha256 TEXT NOT NULL,
+  op_count INTEGER NOT NULL DEFAULT 0,
   applied_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS quarantine (
@@ -113,6 +112,26 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     }
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    // Migration: older indexes keyed applied_segments by sha256 and lack
+    // op_count; rebuild it keyed by segment_id before SCHEMA runs.
+    let legacy_applied: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('applied_segments') WHERE name = 'sha256' AND pk = 1")?
+        .exists([])?;
+    if legacy_applied {
+        conn.execute_batch(
+            "ALTER TABLE applied_segments RENAME TO applied_segments_old;
+             CREATE TABLE applied_segments (
+               segment_id TEXT PRIMARY KEY,
+               origin_node TEXT NOT NULL,
+               sha256 TEXT NOT NULL,
+               op_count INTEGER NOT NULL DEFAULT 0,
+               applied_at TEXT NOT NULL
+             );
+             INSERT OR IGNORE INTO applied_segments (segment_id, origin_node, sha256, op_count, applied_at)
+               SELECT segment_id, origin_node, sha256, 0, applied_at FROM applied_segments_old;
+             DROP TABLE applied_segments_old;",
+        )?;
+    }
     conn.execute_batch(SCHEMA)?;
     // Migration: older indexes predate the generic properties map.
     let has_props: bool = conn
@@ -267,14 +286,23 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
             stats.quarantined += 1;
             continue;
         }
-        let already: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM applied_segments WHERE sha256 = ?1",
-            params![actual],
-            |r| r.get(0),
-        )?;
-        if already > 0 {
-            stats.skipped += 1;
-            continue;
+        // Dedupe by segment_id: identical sha -> already applied (skip);
+        // same segment_id with a different body/sha -> conflicting copy
+        // (quarantine, do not apply).
+        let existing_sha: Option<String> = conn
+            .query_row("SELECT sha256 FROM applied_segments WHERE segment_id = ?1", params![segment_id], |r| r.get(0))
+            .ok();
+        match existing_sha {
+            Some(sha) if sha == actual => {
+                stats.skipped += 1;
+                continue;
+            }
+            Some(_) => {
+                quarantine(conn, &path, Some(&segment_id), "segment_id_conflict:different sha256")?;
+                stats.quarantined += 1;
+                continue;
+            }
+            None => {}
         }
 
         // Parse all ops first so a malformed op quarantines the whole segment.
@@ -336,11 +364,11 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
             recompute_all_rollups(&tx)?;
         }
         tx.execute(
-            "INSERT OR REPLACE INTO applied_segments (sha256, segment_id, origin_node, created_at, prev_segment_ids, applied_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![actual, segment_id, origin_node, created_at,
-                header.get("prev_segment_ids").map(|v| v.to_string()), now_utc()],
+            "INSERT OR REPLACE INTO applied_segments (segment_id, origin_node, sha256, op_count, applied_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![segment_id, origin_node, actual, ops.len() as i64, now_utc()],
         )?;
+        let _ = created_at;
         tx.commit()?;
         stats.applied += 1;
     }
