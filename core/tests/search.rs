@@ -132,3 +132,57 @@ fn non_ascii_body_with_case_changing_chars_does_not_panic() {
     let snip = hits[0]["snippet"].as_str().unwrap();
     assert!(snip.contains("findme"), "snippet: {snip}");
 }
+
+#[test]
+fn page_search_ignores_frontmatter_and_never_leaks_ids_in_snippets() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let id = mk_page(&mut conn, &root, "Gift list", "Buy a soundcore headphone for the party");
+    let hits = search(&mut conn, &root, "soundcore");
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let snip = hits[0]["snippet"].as_str().unwrap();
+    assert!(snip.contains("soundcore"), "snippet: {snip}");
+    assert!(!snip.contains("id:"), "no raw frontmatter in the snippet: {snip}");
+    assert!(!snip.contains(&id), "the page id is not in the snippet: {snip}");
+    // searching inside raw frontmatter keys/values must not hit (title, created_at...)
+    let hits = search(&mut conn, &root, "created_at");
+    assert!(hits.iter().all(|h| h["id"] != id.as_str()), "frontmatter is not searchable: {hits:?}");
+    // searching for the id itself does not surface a raw-id snippet
+    let hits = search(&mut conn, &root, &id);
+    assert!(hits.iter().all(|h| !h["snippet"].as_str().unwrap_or("").contains(&id)), "{hits:?}");
+}
+
+#[test]
+fn row_pages_are_found_by_their_property_values_with_a_readable_snippet() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"database","title":"Gifts"}}))["result"]["id"].as_str().unwrap().to_string();
+    call(&mut conn, &root, json!({"id":2,"cmd":"ingest"}));
+    call(&mut conn, &root, json!({"id":3,"cmd":"add_column","args":{"tableId": tid, "key": "gift", "label": "Gave", "field_type": "scalar"}}));
+    call(&mut conn, &root, json!({"id":4,"cmd":"add_column","args":{"tableId": tid, "key": "tags", "label": "Tags", "field_type": "set"}}));
+    let r = call(&mut conn, &root, json!({"id":5,"cmd":"add_row","args":{"tableId": tid,"fields":{"title":"Bjørk"}}}));
+    let rid = r["result"]["id"].as_str().unwrap().to_string();
+    let pid = r["result"]["page"].as_str().unwrap().to_string();
+    call(&mut conn, &root, json!({"id":6,"cmd":"set_cell","args":{"rowId": rid, "key": "gift", "value": "Soundcore håretelefoner"}}));
+    call(&mut conn, &root, json!({"id":7,"cmd":"set_cell","args":{"rowId": rid, "key": "tags", "value": ["familietræ"]}}));
+    // the row's page is found by a property value
+    let hits = search(&mut conn, &root, "soundcore");
+    let hit = hits.iter().find(|h| h["kind"] == "page" && h["id"] == pid.as_str()).cloned();
+    assert!(hit.is_some(), "row page found by property value: {hits:?}");
+    let hit = hit.unwrap();
+    assert_eq!(hit["title"], "Bjørk", "{hit}");
+    let snip = hit["snippet"].as_str().unwrap();
+    assert!(snip.contains("Soundcore"), "snippet from the property value: {snip}");
+    assert!(!snip.contains("id:"), "{snip}");
+    assert!(!snip.contains(&pid), "{snip}");
+    // and by a multi-select option value
+    let hits = search(&mut conn, &root, "familietræ");
+    assert!(hits.iter().any(|h| h["kind"] == "page" && h["id"] == pid.as_str()), "{hits:?}");
+    // the hit carries the database info for the preview (parent database name)
+    assert_eq!(hit["parent_id"], tid.as_str(), "{hit}");
+    assert_eq!(hit["parent_title"], "Gifts", "{hit}");
+    // the page's own blocks/body are still searched
+    call(&mut conn, &root, json!({"id":8,"cmd":"save_page","args":{"id": pid, "title": "Bjørk", "body": "Wrap it carefully please"}}));
+    let hits = search(&mut conn, &root, "wrap it");
+    assert!(hits.iter().any(|h| h["kind"] == "page" && h["id"] == pid.as_str()), "{hits:?}");
+}

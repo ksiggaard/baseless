@@ -10,12 +10,17 @@ icon: "material:search"
 
 `Ctrl/Cmd + P` opens the fuzzy finder. It searches:
 
-- page titles, paths, frontmatter properties and **body markdown**;
+- page titles and **body markdown** (the raw YAML frontmatter — ids,
+  timestamps, internal keys — is never searched and never shown in snippets);
+- database row pages by their **property values** (the database columns'
+  cells);
 - database names, column labels/keys and row values.
 
 Every query word must match; title matches score higher than body matches.
-Each hit shows a snippet; the right side previews the page blocks or a
-small table of the database rows. `Enter` opens it, `Ctrl/Cmd + Enter`
+Each hit shows a readable snippet (never a raw id); a row page's hit shows
+the database it belongs to. The right side previews the page blocks, a row
+page's **properties** (column label + value, with option pills) and content,
+or a small table of the database rows. `Enter` opens it, `Ctrl/Cmd + Enter`
 opens in a new tab.
 
 ## SQL console
