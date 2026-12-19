@@ -1099,7 +1099,15 @@ fn aggregate_rows(conn: &Connection, target_ids: &[String], spec: &RollupSpec) -
                 Some(num_json(nums.iter().sum::<f64>() / nums.len() as f64))
             }
         }
-        "list" => Some(serde_json::Value::Array(values)),
+        "list" => {
+            // Deterministic order independent of member-id hash order.
+            values.sort_by(|a, b| {
+                let ka = a.as_f64().unwrap_or(f64::INFINITY);
+                let kb = b.as_f64().unwrap_or(f64::INFINITY);
+                ka.partial_cmp(&kb).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.to_string().cmp(&b.to_string()))
+            });
+            Some(serde_json::Value::Array(values))
+        }
         _ => None,
     };
     Ok(out)
