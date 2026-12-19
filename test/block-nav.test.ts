@@ -54,3 +54,14 @@ test("ArrowDown from the title goes to the first meaningful block (text focus, n
   assert.deepEqual(moveBlock([B("divider"), B("paragraph")], -1, "down"), { index: 1, mode: "focus", caret: "start" });
   assert.equal(moveBlock([], -1, "down"), null);
 });
+
+import { moveBlockForSelection } from "../electron/renderer/block-nav.js";
+
+test("Shift+Arrow selection jumps to the next/previous TEXT block (skipping non-text)", () => {
+  const blocks = [B("paragraph"), B("pagelink"), B("image"), B("paragraph"), B("divider"), B("h2")];
+  assert.equal(moveBlockForSelection(blocks, 0, "down"), 3);
+  assert.equal(moveBlockForSelection(blocks, 3, "up"), 0);
+  assert.equal(moveBlockForSelection(blocks, 3, "down"), 5);
+  assert.equal(moveBlockForSelection(blocks, 0, "up"), null, "no block above the first");
+  assert.equal(moveBlockForSelection(blocks, 5, "down"), null, "no block below the last");
+});
