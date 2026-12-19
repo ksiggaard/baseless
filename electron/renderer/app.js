@@ -9436,7 +9436,17 @@ function openElementMenu(ev, kind, id) {
 
 /** Breadcrumbs for the current element: grandparent › parent › current, each with icon. */
 function renderBreadcrumbs(sel, currentTitle) {
-  const chain = breadcrumbChain(state.elements, sel.kind, sel.id);
+  let chain = breadcrumbChain(state.elements, sel.kind, sel.id);
+  // Pages that are database rows are not in the sidebar element list, so the
+  // chain stops at the page itself: prepend the owning database (from the row
+  // link / `parent` property) so the breadcrumb shows "... › Database › Row".
+  if (sel.kind === "page" && sel.data) {
+    const parentId = sel.data.row?.table_id || sel.data.properties?.parent;
+    if (parentId && !chain.some((c) => c.id === parentId)) {
+      const parentEl = state.elements.find((e) => e.id === parentId);
+      chain = [{ kind: parentEl?.kind || "database", id: parentId, title: parentEl?.title || "" }, ...chain];
+    }
+  }
   const crumbs = [];
   chain.forEach((c, i) => {
     const last = i === chain.length - 1;
