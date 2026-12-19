@@ -2,7 +2,7 @@ import { EMOJI_KEYWORDS } from "./emoji-data.js";
 import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
-import { breadcrumbChain } from "./view-chrome.js";
+import { breadcrumbChain, isDatabaseChildPage } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible } from "./workspace-ui.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
@@ -8411,10 +8411,11 @@ function renderViewChrome(sel, opts) {
   // Title belongs to the content (not the breadcrumbs).
   const titleEl = opts.titleNode || null;
 
-  // Properties: on pages, the section is always available (even with no
-  // user-defined properties) so "+ Add property" can create the first one.
+  // Typed properties belong to pages that are children of a database (row
+  // pages); plain pages have no user-editable property list.
+  const showProps = isPage && isDatabaseChildPage(state.elements, "page", opts.id);
   let propsEl = null;
-  if (isPage) {
+  if (showProps) {
     const entries = Object.keys(data.properties || {}).filter((k) => !LOCKED_PROPERTIES.includes(k));
     const addPropBtn = ro ? null : el("button", {
       class: "view-props-add",

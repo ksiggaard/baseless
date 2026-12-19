@@ -39,3 +39,24 @@ test("unknown current id returns a single placeholder crumb", () => {
   const chain = breadcrumbChain(els, "page", "nope");
   assert.deepEqual(chain, [{ kind: "page", id: "nope", title: "" }]);
 });
+
+import { isDatabaseChildPage } from "../electron/renderer/view-chrome.js";
+const tree = [
+  { kind: "page", id: "root", parent_id: null },
+  { kind: "database", id: "db", parent_id: "root" },
+  { kind: "page", id: "rowpage", parent_id: "db" },
+  { kind: "page", id: "subpage", parent_id: "rowpage" },
+  { kind: "page", id: "normal", parent_id: "root" },
+  { kind: "database", id: "db2", parent_id: null },
+  { kind: "page", id: "orphan", parent_id: "missing" },
+];
+test("isDatabaseChildPage: only pages under a database (or nested under one) are database children", () => {
+  assert.equal(isDatabaseChildPage(tree, "page", "rowpage"), true);
+  assert.equal(isDatabaseChildPage(tree, "page", "subpage"), true, "descendant of a database-child page");
+  assert.equal(isDatabaseChildPage(tree, "page", "normal"), false, "child of a plain page");
+  assert.equal(isDatabaseChildPage(tree, "page", "root"), false, "root page");
+  assert.equal(isDatabaseChildPage(tree, "database", "db"), false, "databases have no property list");
+  assert.equal(isDatabaseChildPage(tree, "page", "orphan"), false, "missing parent");
+  assert.equal(isDatabaseChildPage(tree, "page", "nope"), false);
+  assert.equal(isDatabaseChildPage([], "page", "x"), false);
+});
