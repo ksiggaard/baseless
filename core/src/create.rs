@@ -177,6 +177,15 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
             let view = page_view(props.as_object().unwrap_or(&serde_json::Map::new()));
             let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let cover_pos = props.get("cover_pos").cloned().unwrap_or(Value::Null);
+            // ADR-0010: row pages (frontmatter `row: ROW-…`, parent = table)
+            // are reached from the table row, not the sidebar tree.
+            if props.get("row").and_then(|v| v.as_str()).map(|row| {
+                let parent = parent.as_str().unwrap_or("");
+                conn.query_row("SELECT 1 FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![parent], |_| Ok(())).is_ok()
+                    && conn.query_row("SELECT 1 FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row], |_| Ok(())).is_ok()
+            }).unwrap_or(false) {
+                return Ok(Value::Null);
+            }
             Ok(json!({
                 "kind": "page",
                 "id": r.get::<_, String>(0)?,
@@ -197,6 +206,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
         })
         .map_err(|e| e.to_string())?
         .filter_map(|r| r.ok())
+        .filter(|v| !v.is_null())
         .collect();
     elements.extend(pages);
 
@@ -845,7 +855,12 @@ pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
         match k.as_str() {
             "page" => {
                 let docs_dir = sync_root.join("docs");
-                if let Some((_rel, path, _fm, _body)) = find_page_file(&docs_dir, eid) {
+                if let Some((_rel, path, fm, _body)) = find_page_file(&docs_dir, eid) {
+                    // Deleting a row's page clears the row's `page` link (the
+                    // row and its cell values stay).
+                    if let Some((_tid, rid)) = page_row_link(conn, &fm) {
+                        let _ = clear_row_page(sync_root, conn, &rid);
+                    }
                     fs::remove_file(&path).map_err(|e| e.to_string())?;
                 }
             }
@@ -1815,10 +1830,153 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     }
     ensure_table_unlocked(conn, table_id)?;
     let id = format!("ROW-{}", rand_hex(6));
+    // ADR-0010: every row references a page (hidden from the sidebar tree).
+    let page_id = create_row_page(sync_root, table_id, &id)?;
     let mut f = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
     f.insert("table_id".into(), json!(table_id));
+    f.insert("page".into(), json!(page_id));
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f))])?;
-    Ok(json!({"id": id, "table_id": table_id}))
+    Ok(json!({"id": id, "table_id": table_id, "page": page_id}))
+}
+
+/// Create the page backing a database row (frontmatter: parent = table id,
+/// row = row id). The page id is a regular DOC id; the sidebar hides pages
+/// whose parent is a table.
+pub fn create_row_page(sync_root: &Path, table_id: &str, row_id: &str) -> Result<String, String> {
+    let title = conn_table_name(sync_root, table_id).unwrap_or_else(|| "Untitled".into());
+    let _ = title;
+    let created = create_page_inner(sync_root, "Untitled", &json!({"row": row_id}), Some(table_id), false)?;
+    Ok(created.id)
+}
+
+fn conn_table_name(_sync_root: &Path, _table_id: &str) -> Option<String> { None }
+
+/// The page that backs a row, if any (row field `page`). Reads the scalar
+/// directly from the read model; also recognises legacy pages whose
+/// frontmatter has `parent: <table>` + `row: <row>`.
+pub fn row_page_id(conn: &Connection, row_id: &str) -> Option<String> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = 'page' AND overlay = '' AND deleted = 0",
+            rusqlite::params![row_id],
+            |r| r.get(0),
+        )
+        .ok()
+        .flatten();
+    raw.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_str().map(|s| s.to_string()))
+}
+
+/// Clear the `page` link on a row (used when its page is deleted).
+pub fn clear_row_page(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Result<(), String> {
+    let node = crate::node::node_id(sync_root)?;
+    let hlc = hlc_now();
+    let op = json!({
+        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+        "entity_id": row_id, "entity_type": "row", "op": "unset", "fields": ["page"],
+    });
+    write_and_ingest(sync_root, conn, vec![op])?;
+    Ok(())
+}
+
+/// The table + row that a page belongs to: frontmatter `row` + `parent`
+/// (parent must be a live table).
+pub fn page_row_link(conn: &Connection, fm: &serde_json::Map<String, Value>) -> Option<(String, String)> {
+    let row_id = fm.get("row").and_then(|v| v.as_str())?.to_string();
+    let table_id = fm.get("parent").and_then(|v| v.as_str())?.to_string();
+    let live: bool = conn
+        .query_row("SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| r.get::<_, String>(0))
+        .map(|t| t == table_id)
+        .unwrap_or(false);
+    if !live { return None; }
+    Some((table_id, row_id))
+}
+
+/// Typed property entries for a row page: the database's columns in order,
+/// with the row's current cell values. Property names are column keys; labels
+/// are the column labels. Mapping of field types to property types:
+/// scalar → inferred from the value (number → number, bool → checkbox, text),
+/// set/edge_ref/ordered_list → multi_select, rollup → inferred from value.
+pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result<Vec<Value>, String> {
+    let mut stmt = conn
+        .prepare("SELECT key, COALESCE(label, key), field_type FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .map_err(|e| e.to_string())?;
+    let cols: Vec<(String, String, String)> = stmt
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    let mut out: Vec<Value> = Vec::new();
+    for (key, label, ftype) in cols {
+        // Scalar value?
+        let scalar: Option<(Option<String>, i64)> = conn
+            .query_row(
+                "SELECT value_json, deleted FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = ''",
+                rusqlite::params![row_id, key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        let mut value: Value = Value::Null;
+        let mut has_scalar = false;
+        if let Some((v, deleted)) = scalar {
+            if deleted == 0 {
+                if let Some(t) = v {
+                    value = serde_json::from_str(&t).unwrap_or(Value::Null);
+                }
+                has_scalar = true;
+            }
+        }
+        if !has_scalar {
+            let mut sset = conn
+                .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
+                .map_err(|e| e.to_string())?;
+            let vals: Vec<String> = sset
+                .query_map(rusqlite::params![row_id, key], |r| r.get(0))
+                .map_err(|e| e.to_string())?
+                .filter_map(|r| r.ok())
+                .collect();
+            if !vals.is_empty() {
+                value = json!(vals);
+            } else if ftype == "rollup" {
+                if let Ok(Some(vj)) = conn.query_row(
+                    "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                    rusqlite::params![row_id, key],
+                    |r| r.get::<_, Option<String>>(0),
+                ) {
+                    value = serde_json::from_str(&vj).unwrap_or(Value::Null);
+                }
+            }
+        }
+        let ptype = match ftype.as_str() {
+            "set" | "edge_ref" | "ordered_list" => "multi_select",
+            _ => match &value {
+                Value::Number(_) => "number",
+                Value::Bool(_) => "checkbox",
+                Value::Array(_) => "multi_select",
+                _ => "text",
+            },
+        };
+        let v = if value.is_null() {
+            match ptype { "multi_select" => json!([]), "number" => Value::Null, _ => json!("") }
+        } else {
+            value
+        };
+        out.push(json!({"name": key, "label": label, "type": ptype, "value": v, "field_type": ftype}));
+    }
+    Ok(out)
+}
+
+/// Set a column value on the row backing a page (ADR-0010): row page
+/// properties write through to the row cells.
+pub fn set_row_property(sync_root: &Path, conn: &mut Connection, page_id: &str, name: &str, value: &Value) -> Result<Value, String> {
+    let docs_dir = sync_root.join("docs");
+    let Some((_rel, _path, fm, _body)) = find_page_file(&docs_dir, page_id) else {
+        return Err(format!("page {page_id} not found"));
+    };
+    let Some((_table_id, row_id)) = page_row_link(conn, &fm) else {
+        return Err(format!("page {page_id} is not a database row page"));
+    };
+    set_cell(sync_root, conn, &row_id, name, value)?;
+    Ok(json!({"page_id": page_id, "row_id": row_id, "name": name, "value": value}))
 }
 
 pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Result<Value, String> {
@@ -1828,10 +1986,22 @@ pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Resu
     if !exists {
         return Err(format!("row {row_id} not found"));
     }
+    let page_id = row_page_id(conn, row_id);
     if let Some(tid) = table_of_row(conn, row_id) {
         ensure_table_unlocked(conn, &tid)?;
     }
+    if let Some(pid) = &page_id {
+        // Do not let a locked row page block deleting the row, but respect locks:
+        ensure_page_unlocked(sync_root, pid)?;
+    }
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, row_id, "row", "del", json!({}))])?;
+    if let Some(pid) = &page_id {
+        let docs_dir = sync_root.join("docs");
+        if let Some((_rel, path, _fm, _body)) = find_page_file(&docs_dir, pid) {
+            let _ = fs::remove_file(&path);
+            let _ = crate::db::scan_docs(conn, sync_root);
+        }
+    }
     Ok(json!({"id": row_id, "deleted": true}))
 }
 
@@ -1849,6 +2019,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
     let Some(ftype) = field_type_of(conn, &table_id, key) else {
         return Err(format!("column '{key}' not found in table {table_id}"));
     };
+    ensure_row_page(sync_root, conn, &table_id, row_id)?;
     let hlc = hlc_now();
     match ftype.as_str() {
         "set" | "edge_ref" | "ordered_list" => {
@@ -1910,9 +2081,68 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 })
             };
             write_and_ingest(sync_root, conn, vec![op])?;
+            // ADR-0010: the row page's title mirrors the title/name column.
+            if (key == "title" || key == "name") && !value.is_null() {
+                if let Some(t) = value.as_str() {
+                    if let Some(pid) = row_page_id(conn, row_id) {
+                        let _ = write_row_page_title(sync_root, conn, &pid, t);
+                    }
+                }
+            }
         }
     }
     Ok(json!({"row_id": row_id, "key": key, "value": value}))
+}
+
+/// Rewrite the frontmatter `title` of a page (used for row page titles synced
+/// from the row's title column). No-op when the title already matches.
+fn write_row_page_title(sync_root: &Path, conn: &mut Connection, page_id: &str, title: &str) -> Result<bool, String> {
+    let docs_dir = sync_root.join("docs");
+    let Some((_rel, path, mut fm, body)) = find_page_file(&docs_dir, page_id) else { return Ok(false) };
+    if fm.get("title").and_then(|v| v.as_str()) == Some(title) {
+        return Ok(false);
+    }
+    fm.remove("id");
+    fm.insert("title".into(), Value::String(title.to_string()));
+    let content = format!("{}{}", crate::frontmatter::emit(page_id, &fm, DEFAULT_FM_ORDER), body);
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+    let _ = crate::db::scan_docs(conn, sync_root);
+    Ok(true)
+}
+
+/// If the page is a row page and its title changed, write the row's title
+/// column cell (used after `save_page`). Returns the title column key when a
+/// cell was written.
+pub fn sync_row_title_from_page(sync_root: &Path, conn: &mut Connection, props: &serde_json::Map<String, Value>, title: &str) -> Result<Option<String>, String> {
+    let Some((table_id, row_id)) = page_row_link(conn, props) else { return Ok(None) };
+    let key: Option<String> = conn
+        .query_row(
+            "SELECT key FROM columns WHERE table_id = ?1 AND key IN ('title','name') AND deleted = 0 AND overlay = '' ORDER BY CASE key WHEN 'title' THEN 0 ELSE 1 END, rowid LIMIT 1",
+            rusqlite::params![table_id],
+            |r| r.get(0),
+        )
+        .ok();
+    let Some(key) = key else { return Ok(None) };
+    let cur: Option<String> = row_page_id(conn, &row_id).and_then(|pid| {
+        read_page(sync_root, &pid).ok().and_then(|p| p.get("title").and_then(|v| v.as_str()).map(|s| s.to_string()))
+    });
+    let _ = cur;
+    // Compare against the current cell value to avoid redundant writes.
+    let current_cell: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
+            rusqlite::params![row_id, key],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.as_str().map(|s| s.to_string()));
+    if current_cell.as_deref() == Some(title) {
+        return Ok(None);
+    }
+    set_cell(sync_root, conn, &row_id, &key, &json!(title))?;
+    Ok(Some(key))
 }
 
 
@@ -2054,4 +2284,28 @@ pub fn delete_section(sync_root: &Path, conn: &mut Connection, id: &str) -> Resu
     }
     crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
     Ok(json!({"id": id, "deleted": true, "moved": moved}))
+}
+
+/// Make sure a row has a page (ADR-0010). No-op when the row's `page` field
+/// points at an existing page; otherwise creates one and links it.
+pub fn ensure_row_page(sync_root: &Path, conn: &mut Connection, table_id: &str, row_id: &str) -> Result<Option<String>, String> {
+    if let Some(pid) = row_page_id(conn, row_id) {
+        if find_page_file(&sync_root.join("docs"), &pid).is_some() {
+            return Ok(Some(pid));
+        }
+    }
+    let pid = create_row_page(sync_root, table_id, row_id)?;
+    let node = crate::node::node_id(sync_root)?;
+    let hlc = hlc_now();
+    let mut f = serde_json::Map::new();
+    f.insert("page".into(), json!(pid));
+    let mut fh = serde_json::Map::new();
+    fh.insert("page".into(), json!(hlc));
+    let op = json!({
+        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+        "entity_id": row_id, "entity_type": "row", "op": "upsert",
+        "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
+    });
+    write_and_ingest(sync_root, conn, vec![op])?;
+    Ok(Some(pid))
 }

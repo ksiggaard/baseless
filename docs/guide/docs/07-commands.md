@@ -70,6 +70,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `add_row` | add a row (optional initial fields) |
 | `delete_row` | soft-delete a row |
 | `set_cell` | set one cell (scalar, set, relation, ordered list) |
+| `set_row_property` | set a column value from a row page (`pageId`, `name`, `value`) |
 
 ## Querying & sync
 
