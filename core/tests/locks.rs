@@ -76,7 +76,6 @@ fn locked_database_rejects_cell_row_column_mutations_and_unlocks() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
     let tid = new_db(&mut conn, &root, "Locked DB");
-    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "title", "label": "Title"}));
     ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "tags", "label": "Tags", "field_type": "set"}));
     let rid = ok(&mut conn, &root, "add_row", json!({"tableId": tid, "fields": {"title": "Row"}}))["id"].as_str().unwrap().to_string();
 

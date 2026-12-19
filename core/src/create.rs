@@ -141,7 +141,15 @@ pub fn create_database(sync_root: &Path, title: &str, parent_id: Option<&str>) -
         fields.insert("parent_id".into(), json!(pid));
     }
     let op = local_op_node(sync_root, &id, "table", "upsert", Value::Object(fields));
-    let filename = write_segment_ops_returning(sync_root, vec![op])?;
+    // Every database starts with a required title column (`title`, first column).
+    let col_id = format!("COL-{}", rand_hex(6));
+    let mut col_fields = serde_json::Map::new();
+    col_fields.insert("table_id".into(), json!(id));
+    col_fields.insert("key".into(), json!("title"));
+    col_fields.insert("label".into(), json!("Name"));
+    col_fields.insert("field_type".into(), json!("scalar"));
+    let col_op = local_op_node(sync_root, &col_id, "column", "upsert", Value::Object(col_fields));
+    let filename = write_segment_ops_returning(sync_root, vec![op, col_op])?;
     Ok(Created { id, path: format!("log/{filename}") })
 }
 

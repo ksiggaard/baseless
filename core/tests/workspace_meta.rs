@@ -188,7 +188,6 @@ fn stats_command_counts_pages_databases_rows_and_sizes() {
     // 1 database with 1 column and 2 rows
     let dbid = call("create", json!({"kind":"database","title":"DB"}))["result"]["id"].as_str().unwrap().to_string();
     call("ingest", json!({}));
-    call("add_column", json!({"tableId": dbid, "key":"title"}));
     call("add_row", json!({"tableId": dbid, "fields":{"title":"a"}}));
     call("add_row", json!({"tableId": dbid, "fields":{"title":"b"}}));
     // one asset + one attachment file

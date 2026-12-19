@@ -95,6 +95,50 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let Some((name, icon, icon_image, cover, cover_pos)) = row else {
                 return Err(format!("table {table_id} not found"));
             };
+            // Heal column-less databases (created before databases got a title
+            // column): add the default required `title` column on read.
+            let col_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+                .unwrap_or(0);
+            if col_count == 0 && !crate::workspace::is_readonly(sync_root) {
+                let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
+                if locked == 0 {
+                    let _ = crate::create::add_column(sync_root, conn, table_id, "title", Some("Name"), Some("scalar"), None);
+                }
+            }
+            // Backfill rows whose title is null/empty (legacy data): every row
+            // must have a non-empty title (ADR-0010).
+            let tlocked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
+            if tlocked == 0 && !crate::workspace::is_readonly(sync_root) {
+                if let Some(tkey) = crate::create::title_column_key(conn, table_id) {
+                    let row_ids: Vec<String> = conn
+                        .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+                        .and_then(|mut st| {
+                            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+                            Ok(it.filter_map(|r| r.ok()).collect())
+                        })
+                        .unwrap_or_default();
+                    for rid in row_ids {
+                        let cur: Option<String> = conn
+                            .query_row(
+                                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
+                                rusqlite::params![rid, tkey],
+                                |r| r.get::<_, Option<String>>(0),
+                            )
+                            .ok()
+                            .flatten();
+                        let empty = cur.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_str().map(|x| x.trim().is_empty())).unwrap_or(true);
+                        if empty {
+                            let title = crate::create::row_page_id(conn, &rid)
+                                .and_then(|pid| crate::create::read_page(sync_root, &pid).ok())
+                                .and_then(|p| p.get("title").and_then(|v| v.as_str()).map(|x| x.to_string()))
+                                .filter(|t| !t.trim().is_empty())
+                                .unwrap_or_else(|| "Untitled".to_string());
+                            let _ = crate::create::set_cell(sync_root, conn, &rid, &tkey, &json!(title));
+                        }
+                    }
+                }
+            }
             // No explicit projection: execute_ast projects the row id first
             // (as "id") then every column key (labelled), so editing UI has
             // stable row ids; renderTable skips the `id` column in display.
