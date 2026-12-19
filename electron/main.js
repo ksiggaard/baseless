@@ -9,6 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = join(__dirname, "..");
 import { mkdirSync, readFileSync, writeFileSync, existsSync, watch } from "node:fs";
 import { syncGuide } from "./guide-sync.js";
+import { workspaceIndexPath } from "./workspace-index.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 
 // On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
@@ -100,7 +101,10 @@ function workspaceInfo(root = currentRoot) {
 
 function openRoot(root) {
   mkdirSync(root, { recursive: true });
-  const index = join(app.getPath("userData"), "index", "index.sqlite");
+  // One index per workspace: the index is derived from that workspace's own
+  // files, so sharing one across workspaces leaks stale rows between them.
+  const index = workspaceIndexPath(root);
+  mkdirSync(join(root, "local"), { recursive: true });
   core?.stop();
   core = new CoreClient({ root, index, bin: resolveCoreBin(appDir) }).start();
   currentRoot = root;
