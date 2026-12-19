@@ -1,0 +1,2 @@
+{"created_at":"2026-12-17T20:57:42Z","origin_node":"local","prev_segment_ids":[],"segment_id":"seg-08e40addbaa9","sha256":"a0e01fd13fd51750f455153714bcd97f0658dfca7348125430e26cf19be7c2e4"}
+{"entity_id":"TBL-2d854f23c82a","entity_type":"table","fields":{"description":"","name":"Untitled database"},"hlc":"2026-12-17T20:57:42Z-0001-local","node_id":"local","op":"upsert","op_id":"op-43d3c795d86f"}

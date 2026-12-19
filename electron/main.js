@@ -1,0 +1,313 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from "electron";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { basename, extname, normalize } from "node:path";
+import { readFile as readFileAsync } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve, sep } from "node:path";
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const appDir = join(__dirname, "..");
+import { mkdirSync, watch } from "node:fs";
+import { CoreClient, resolveCoreBin } from "./core-client.js";
+
+// On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
+// via argv — app.commandLine is too late for the browser process. Disable GPU
+// acceleration here as a belt-and-braces measure for software rendering.
+if (process.platform === "linux") {
+  app.disableHardwareAcceleration();
+}
+
+app.setName("Baseless");
+
+// Loopback wrapper host for YouTube embeds: YouTube rejects the player (error
+// 153) when the embedding page has no http(s) origin. A tiny local HTTP server
+// serves a wrapper page per video; the renderer iframes the wrapper, which
+// iframes the nocookie player with the matching `origin` param.
+let embedOrigin = "";
+function startEmbedHost() {
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      try {
+        const hostHdr = req.headers.host || "";
+        if (req.method !== "GET" || hostHdr !== new URL(embedOrigin).host) { res.writeHead(404).end(); return; }
+        const u = new URL(req.url || "/", embedOrigin);
+        const m = /^\/youtube\/([A-Za-z0-9_-]{11})$/.exec(u.pathname);
+        if (!m) { res.writeHead(404).end(); return; }
+        const player = new URL(`/embed/${m[1]}`, "https://www.youtube-nocookie.com");
+        for (const k of ["rel", "start"]) { const v = u.searchParams.get(k); if (v && /^\d+$/.test(v)) player.searchParams.set(k, v); }
+        player.searchParams.set("origin", embedOrigin);
+        const allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen";
+        const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{margin:0;width:100%;height:100%;border:0;display:block;background:#000}</style></head><body><iframe src="${player.toString().replaceAll("&", "&amp;")}" allow="${allow}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="YouTube embed"></iframe></body></html>`;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com" });
+        res.end(html);
+      } catch { res.writeHead(404).end(); }
+    });
+    server.on("error", () => resolve(null));
+    server.listen(0, "127.0.0.1", () => {
+      const port = server.address().port;
+      embedOrigin = `http://127.0.0.1:${port}`;
+      resolve(embedOrigin);
+    });
+  });
+}
+let win;
+let core;
+let currentRoot = null;
+
+function dataDir() {
+  return join(app.getPath("userData"), "baseless");
+}
+
+function openRoot(root) {
+  mkdirSync(root, { recursive: true });
+  const index = join(app.getPath("userData"), "index", "index.sqlite");
+  core?.stop();
+  core = new CoreClient({ root, index, bin: resolveCoreBin(appDir) }).start();
+  currentRoot = root;
+}
+
+let cascade = 0; // cascading offset counter for new windows
+
+/** Bounds for a new window: offset (cascaded) from the window that opened it,
+ *  clamped to the display work area so it never lands off-screen. */
+function offsetBounds(fromWindow) {
+  const WIDTH = 1200;
+  const HEIGHT = 820;
+  const STEP = 32;
+  const anchor = fromWindow && !fromWindow.isDestroyed() ? fromWindow.getBounds() : null;
+  const area = screen.getDisplayMatching(anchor || screen.getPrimaryDisplay().workArea).workArea;
+  cascade = (cascade + 1) % 8; // cycle within 8 steps
+  const base = anchor || { x: Math.round(area.x + (area.width - WIDTH) / 2), y: Math.round(area.y + (area.height - HEIGHT) / 2) };
+  let x = base.x + STEP * cascade;
+  let y = base.y + STEP * cascade;
+  // Keep the window inside the work area.
+  if (x + WIDTH > area.x + area.width) x = Math.max(area.x, area.x + area.width - WIDTH);
+  if (y + HEIGHT > area.y + area.height) y = Math.max(area.y, area.y + area.height - HEIGHT);
+  return { x: Math.round(x), y: Math.round(y), width: WIDTH, height: HEIGHT };
+}
+
+function createWindow(openTarget, fromWindow) {
+  const bounds = fromWindow ? offsetBounds(fromWindow) : {};
+  win = new BrowserWindow({
+    width: 1200,
+    height: 820,
+    ...bounds,
+    backgroundColor: "#12141a",
+    title: "Baseless",
+    icon: join(appDir, "electron", "assets", process.platform === "win32" ? "icon.ico" : "icon.png"),
+    webPreferences: {
+      preload: join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  const hash = openTarget ? `#open=${encodeURIComponent(openTarget.kind)}:${encodeURIComponent(openTarget.id)}` : "";
+  win.loadFile(join(__dirname, "renderer", "index.html"), hash ? { hash } : undefined);
+  // Never navigate the app window to a dropped file/URL.
+  win.webContents.on("will-navigate", (e, url) => {
+    if (!url.startsWith("file://" + join(__dirname, "renderer"))) e.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  return win;
+}
+
+// Dev mode (launcher passes --watch-dev): reload the window when renderer or
+// preload files change, so the running app stays current without a restart.
+function startRendererWatcher() {
+  const reload = debounce(() => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed()) w.webContents.reloadIgnoringCache();
+    }
+  }, 150);
+  const targets = [join(__dirname, "renderer"), join(__dirname, "preload.cjs")];
+  for (const p of targets) {
+    try {
+      watch(p, { recursive: true }, reload).on("error", () => {});
+    } catch {
+      try { watch(p, reload).on("error", () => {}); } catch { /* ignore */ }
+    }
+  }
+}
+
+function debounce(fn, ms) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+app.whenReady().then(() => {
+  const defaultRoot = process.env.BASELESS_ROOT || join(dataDir(), "workspace");
+  openRoot(defaultRoot);
+
+  startEmbedHost();
+  ipcMain.handle("links:embed-origin", () => embedOrigin);
+  ipcMain.handle("core:request", async (_e, cmd, args) => {
+    try {
+      return { ok: true, result: await core.request(cmd, args) };
+    } catch (e) {
+      return { ok: false, error: String(e.message || e) };
+    }
+  });
+  ipcMain.handle("window:open", (e, kind, id) => {
+    const from = BrowserWindow.fromWebContents(e.sender) || win;
+    const w = createWindow({ kind, id }, from);
+    return { opened: true, id: w.id };
+  });
+  ipcMain.handle("workspace:info", () => ({ root: currentRoot, defaultRoot: join(dataDir(), "workspace") }));
+  ipcMain.handle("workspace:open", async (_e, root) => {
+    openRoot(root);
+    return { root: currentRoot };
+  });
+  ipcMain.handle("assets:pick-image", async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose an image",
+      properties: ["openFile"],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const p = res.filePaths[0];
+    try {
+      const buf = await readFile(p);
+      return { name: basename(p), base64: buf.toString("base64") };
+    } catch (e) {
+      return { error: String(e.message || e) };
+    }
+  });
+  ipcMain.handle("links:preview", async (_e, rawUrl) => {
+    const url = String(rawUrl || "");
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: "only http(s) links" };
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      let res;
+      try {
+        res = await fetch(url, {
+          signal: ctrl.signal, redirect: "follow",
+          headers: { "user-agent": "Mozilla/5.0 (compatible; Baseless/0.1)", accept: "text/html,application/xhtml+xml" },
+        });
+      } finally { clearTimeout(timer); }
+      const finalUrl = res.url || url;
+      const ct = res.headers.get("content-type") || "";
+      if (ct.startsWith("image/")) {
+        return { ok: true, url: finalUrl, title: "", description: "", site: new URL(finalUrl).hostname, imageBase64: null, imageName: null, isImage: true };
+      }
+      if (!ct.includes("html")) return { ok: true, url: finalUrl, title: "", description: "", site: new URL(finalUrl).hostname, imageBase64: null, imageName: null, isImage: false };
+      const html = (await res.text()).slice(0, 500_000);
+      const decode = (s) => s
+        .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+        .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)));
+      const meta = (prop) => {
+        const patterns = [
+          new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']*)["']`, "i"),
+          new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${prop}["']`, "i"),
+        ];
+        for (const re of patterns) { const m = re.exec(html); if (m) return decode(m[1]).trim(); }
+        return "";
+      };
+      const titleTag = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+      const title = meta("og:title") || (titleTag ? decode(titleTag[1]).replace(/\s+/g, " ").trim() : "") || new URL(finalUrl).hostname;
+      const description = meta("og:description") || meta("description");
+      const site = meta("og:site_name") || new URL(finalUrl).hostname;
+      let imageBase64 = null, imageName = null;
+      const ogImage = meta("og:image") || meta("twitter:image");
+      if (ogImage) {
+        try {
+          const imgUrl = new URL(ogImage, finalUrl).toString();
+          if (/^https?:/i.test(imgUrl)) {
+            const cls = new AbortController();
+            const it = setTimeout(() => cls.abort(), 6000);
+            let ir;
+            try { ir = await fetch(imgUrl, { signal: cls.signal, redirect: "follow" }); } finally { clearTimeout(it); }
+            const ict = ir.headers.get("content-type") || "image/png";
+            if (ir.ok && ict.startsWith("image/")) {
+              const buf = Buffer.from(await ir.arrayBuffer());
+              if (buf.length <= 5 * 1024 * 1024) {
+                imageBase64 = buf.toString("base64");
+                const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" })[ict.split(";")[0]] || "img";
+                imageName = `link-preview.${ext}`;
+              }
+            }
+          }
+        } catch { /* image optional */ }
+      }
+      return { ok: true, url: finalUrl, title, description, site, imageBase64, imageName };
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    }
+  });
+  // Download a remote image URL and return it as base64 (for pasting/embedding
+  // image links as local assets).
+  ipcMain.handle("links:image", async (_e, rawUrl) => {
+    const url = String(rawUrl || "");
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: "only http(s) links" };
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      let res;
+      try {
+        res = await fetch(url, { signal: ctrl.signal, redirect: "follow", headers: { "user-agent": "Mozilla/5.0 (compatible; Baseless/0.1)" } });
+      } finally { clearTimeout(timer); }
+      const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!res.ok || !ct.startsWith("image/")) return { ok: false, error: res.ok ? `not an image (${ct || "unknown type"})` : `HTTP ${res.status}`, contentType: ct };
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 10 * 1024 * 1024) return { ok: false, error: "image too large" };
+      const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/bmp": "bmp", "image/avif": "avif" })[ct] || "img";
+      let base = "image";
+      try { base = decodeURIComponent(new URL(res.url || url).pathname.split("/").filter(Boolean).pop() || "image").replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60); } catch { /* ignore */ }
+      if (!/\.[A-Za-z0-9]+$/.test(base)) base = `${base}.${ext}`;
+      return { ok: true, name: base, base64: buf.toString("base64"), contentType: ct };
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    }
+  });
+  ipcMain.handle("links:open", async (_e, rawUrl) => {
+    const url = String(rawUrl || "");
+    if (!/^https?:\/\//i.test(url)) return { ok: false };
+    await shell.openExternal(url);
+    return { ok: true };
+  });
+  ipcMain.handle("workspace:open-path", async (_e, rel) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    const abs = resolve(currentRoot, String(rel || ""));
+    // Stay inside the workspace folder.
+    const rootAbs = resolve(currentRoot);
+    if (abs !== rootAbs && !abs.startsWith(rootAbs + sep)) return { ok: false, error: "path outside workspace" };
+    const error = await shell.openPath(abs);
+    return error ? { ok: false, error } : { ok: true };
+  });
+  ipcMain.handle("workspace:choose", async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose a synced workspace folder",
+      properties: ["openDirectory", "createDirectory"],
+      defaultPath: currentRoot,
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    openRoot(res.filePaths[0]);
+    return { root: currentRoot };
+  });
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { label: "Baseless", submenu: [
+        { label: "New page…", accelerator: "CmdOrCtrl+N", click: () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("menu:new-page"); } },
+        { label: "Go to page…", accelerator: "CmdOrCtrl+P", click: () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("menu:fuzzy-finder"); } },
+        { label: "Close tab", accelerator: "CmdOrCtrl+W", click: () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("menu:close-tab"); } },
+        { type: "separator" },
+        { role: "quit" },
+      ] },
+      { label: "View", submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "togglefullscreen" }] },
+    ]),
+  );
+
+  createWindow();
+  if (process.argv.includes("--watch-dev")) startRendererWatcher();
+  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on("window-all-closed", () => {
+  core?.stop();
+  if (process.platform !== "darwin") app.quit();
+});

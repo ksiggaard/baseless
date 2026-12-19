@@ -1,0 +1,417 @@
+//! NDJSON request/response protocol between shell and core.
+//! The shell writes one JSON request per line to stdin; the core replies
+//! with one JSON response line per request on stdout.
+use crate::db;
+use rusqlite::Connection;
+use serde_json::{json, Map, Value};
+use std::path::Path;
+
+pub fn handle_request(conn: &mut Connection, sync_root: &Path, req: &Value) -> Value {
+    let id = req.get("id").cloned().unwrap_or(Value::Null);
+    let cmd = req.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
+    let args = req.get("args").cloned().unwrap_or_else(|| json!({}));
+    let result = match dispatch(conn, sync_root, cmd, &args) {
+        Ok(v) => json!({"id": id, "ok": true, "result": v}),
+        Err(e) => json!({"id": id, "ok": false, "error": e}),
+    };
+    result
+}
+
+fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
+    match cmd {
+        "ping" => Ok(json!({"pong": true})),
+        "ingest" => {
+            let stats = db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            let docs = db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "applied": stats.applied, "skipped": stats.skipped, "quarantined": stats.quarantined,
+                "docs_indexed": docs.indexed, "doc_conflicts": docs.conflicts,
+            }))
+        }
+        "query" => {
+            let sql = args.get("sql").and_then(|v| v.as_str()).ok_or("query requires args.sql")?;
+            query_rows(conn, sql)
+        }
+        "view" => {
+            let view_id = args.get("viewId").and_then(|v| v.as_str()).ok_or("view requires args.viewId")?;
+            render_view(conn, view_id)
+        }
+        "tables" => {
+            let mut stmt = conn
+                .prepare("SELECT id, name, description, icon, icon_image FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name")
+                .map_err(|e| e.to_string())?;
+            let rows: Vec<Value> = stmt
+                .query_map([], |r| {
+                    Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, Option<String>>(1)?, "description": r.get::<_, Option<String>>(2)?, "icon": r.get::<_, Option<String>>(3)?, "icon_image": r.get::<_, Option<String>>(4)?}))
+                })
+                .map_err(|e| e.to_string())?
+                .filter_map(|r| r.ok())
+                .collect();
+            Ok(json!({"tables": rows}))
+        }
+        "views" => {
+            let mut stmt = conn
+                .prepare("SELECT id, name, layout FROM views WHERE deleted = 0 AND overlay = '' ORDER BY name")
+                .map_err(|e| e.to_string())?;
+            let rows: Vec<Value> = stmt
+                .query_map([], |r| Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "layout": r.get::<_, String>(2)?})))
+                .map_err(|e| e.to_string())?
+                .filter_map(|r| r.ok())
+                .collect();
+            Ok(json!({"views": rows}))
+        }
+        "table" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("table requires args.tableId")?;
+            let row: Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>)> = conn
+                .query_row("SELECT name, icon, icon_image, cover, cover_pos FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                .ok();
+            let Some((name, icon, icon_image, cover, cover_pos)) = row else {
+                return Err(format!("table {table_id} not found"));
+            };
+            let ast = json!({"source": {"kind": "table", "table_id": table_id}});
+            let result = execute_ast(conn, &ast, &[])?;
+            let mut out = result.as_object().cloned().unwrap_or_default();
+            out.insert("id".into(), json!(table_id));
+            out.insert("name".into(), json!(name));
+            out.insert("icon".into(), json!(icon));
+            out.insert("icon_image".into(), json!(icon_image));
+            out.insert("cover".into(), json!(cover));
+            out.insert("cover_pos".into(), json!(cover_pos));
+            Ok(Value::Object(out))
+        }
+        "set_icon" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_icon requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_icon requires args.id")?;
+            let icon = args.get("icon");
+            let image_b64 = args.get("image_base64").and_then(|v| v.as_str());
+            let filename = args.get("filename").and_then(|v| v.as_str());
+            crate::create::set_icon(sync_root, conn, kind, id, icon, image_b64, filename, args.get("icon_color"))
+        }
+        "store_asset" => {
+            let filename = args.get("filename").and_then(|v| v.as_str()).unwrap_or("file");
+            let b64 = args.get("data_base64").and_then(|v| v.as_str()).ok_or("store_asset requires args.data_base64")?;
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| format!("bad base64: {e}"))?;
+            let path = crate::create::store_asset(sync_root, &bytes, filename)?;
+            Ok(json!({"path": path}))
+        }
+        "clean_orphaned_assets" => {
+            let grace = args.get("grace_secs").and_then(|v| v.as_u64()).unwrap_or(0);
+            let removed = crate::create::clean_orphaned_assets(sync_root, conn, grace)?;
+            Ok(json!({"removed": removed}))
+        }
+        "move_element" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("move_element requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("move_element requires args.id")?;
+            let parent_id = args.get("parent_id").and_then(|v| v.as_str());
+            let index = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            crate::create::move_element(sync_root, conn, kind, id, parent_id, index)
+        }
+        "rename_element" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("rename_element requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("rename_element requires args.id")?;
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            crate::create::rename_element(sync_root, conn, kind, id, title)
+        }
+        "delete_element" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("delete_element requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("delete_element requires args.id")?;
+            crate::create::delete_element(sync_root, conn, kind, id)
+        }
+        "duplicate_element" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("duplicate_element requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("duplicate_element requires args.id")?;
+            crate::create::duplicate_element(sync_root, conn, kind, id)
+        }
+        "search" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
+            let results = crate::create::search_elements(sync_root, conn, query, limit)?;
+            Ok(json!({"results": results}))
+        }
+        "set_cover" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_cover requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_cover requires args.id")?;
+            let cover = args.get("cover").and_then(|v| v.as_str());
+            let pos_given = args.get("pos").map(|v| !v.is_null()).unwrap_or(false);
+            let pos = args.get("pos").and_then(|v| v.as_i64());
+            crate::create::set_cover_with_pos(sync_root, conn, kind, id, cover, pos, pos_given)
+        }
+        "set_favorite" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_favorite requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_favorite requires args.id")?;
+            let favorite = args.get("favorite").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::create::set_favorite(sync_root, conn, kind, id, favorite)
+        }
+        "sidebar" => crate::create::sidebar(conn),
+        "page" => {
+            let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("page requires args.id")?;
+            crate::create::read_page(sync_root, doc_id)
+        }
+        "save_page" => {
+            let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("save_page requires args.id")?;
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let body = args.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            let saved = crate::create::save_page(sync_root, doc_id, title, body, args.get("properties"), args.get("blocks"))?;
+            db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(saved)
+        }
+        "create" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let parent_id = args.get("parent_id").and_then(|v| v.as_str());
+            let created = match kind {
+                "page" => {
+                    let props = args.get("properties").cloned().unwrap_or_else(|| json!({}));
+                    crate::create::create_page(sync_root, title, &props, parent_id)?
+                }
+                "database" => crate::create::create_database(sync_root, title, parent_id)?,
+                other => return Err(format!("unknown kind: {other}")),
+            };
+            Ok(json!({"id": created.id, "path": created.path}))
+        }
+        _ => Err(format!("unknown cmd: {cmd}")),
+    }
+}
+
+fn query_rows(conn: &Connection, sql: &str) -> Result<Value, String> {
+    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let col_names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
+    let rows: Vec<Value> = stmt
+        .query_map([], |row| {
+            let mut obj = Map::new();
+            for (i, name) in col_names.iter().enumerate() {
+                let v = row.get_ref(i).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                let jv = match v {
+                    rusqlite::types::ValueRef::Null => Value::Null,
+                    rusqlite::types::ValueRef::Integer(n) => json!(n),
+                    rusqlite::types::ValueRef::Real(f) => json!(f),
+                    rusqlite::types::ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).to_string()),
+                    rusqlite::types::ValueRef::Blob(_) => Value::String("<blob>".into()),
+                };
+                obj.insert(name.clone(), jv);
+            }
+            Ok(Value::Object(obj))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    Ok(json!({"columns": col_names, "rows": rows}))
+}
+
+/// Materialize one view: resolve its QueryDef, assemble rows over active
+/// overlays, and return display-ready columns + rows. AST and SQL paths are
+/// supported; SQL takes precedence when non-empty.
+fn render_view(conn: &Connection, view_id: &str) -> Result<Value, String> {
+    let (name, layout, query_json, visible_json, active_json): (String, String, String, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT name, layout, query_json, visible_columns_json, active_overlays_json FROM views WHERE id = ?1 AND deleted = 0",
+            rusqlite::params![view_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .map_err(|e| format!("view {view_id}: {e}"))?;
+    let query: Value = serde_json::from_str(&query_json).map_err(|e| e.to_string())?;
+    let active_overlays: Vec<String> = active_json
+        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.to_string())
+        .collect();
+
+    let result = if let Some(sql) = query.get("sql").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        query_rows(conn, sql)?
+    } else if let Some(ast) = query.get("ast") {
+        execute_ast(conn, ast, &active_overlays)?
+    } else {
+        return Err(format!("view {view_id} has no query"));
+    };
+
+    // visible_columns optionally projects/renames; if absent, show all columns.
+    let visible: Option<Vec<String>> = visible_json.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok());
+    let result = match visible {
+        Some(vc) if !vc.is_empty() => project_columns(&result, &vc),
+        _ => result,
+    };
+
+    Ok(json!({
+        "id": view_id, "name": name, "layout": layout, "active_overlays": active_overlays,
+        "columns": result.get("columns").cloned().unwrap_or(json!([])),
+        "rows": result.get("rows").cloned().unwrap_or(json!([])),
+    }))
+}
+
+fn project_columns(result: &Value, visible: &[String]) -> Value {
+    let rows = result.get("rows").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let projected: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut obj = Map::new();
+            for key in visible {
+                obj.insert(key.clone(), row.get(key).cloned().unwrap_or(Value::Null));
+            }
+            Value::Object(obj)
+        })
+        .collect();
+    json!({"columns": visible, "rows": projected})
+}
+
+/// Minimal AST executor for a single-table source: filter → sort → select.
+/// (Join/group_by/aggregates come next; SQL is the escape hatch meanwhile.)
+fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> Result<Value, String> {
+    let source = ast.get("source").ok_or("ast requires source")?;
+    let kind = source.get("kind").and_then(|v| v.as_str()).unwrap_or("table");
+    let (table, table_id) = match kind {
+        "table" => ("rows", source.get("table_id").and_then(|v| v.as_str()).ok_or("source.table_id")?),
+        "doc_ref" => ("doc_ref", ""),
+        other => return Err(format!("source kind not yet supported: {other}")),
+    };
+
+    // Columns available: from the columns table for a table source.
+    let mut col_defs: Vec<(String, String)> = Vec::new();
+    let mut stmt = conn
+        .prepare("SELECT id, key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .map_err(|e| e.to_string())?;
+    let ids: Vec<String> = stmt
+        .query_map(rusqlite::params![table_id], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    for col_id in ids {
+        let key: String = conn
+            .query_row("SELECT key FROM columns WHERE id = ?1", rusqlite::params![col_id], |r| r.get(0))
+            .unwrap_or_default();
+        let label: String = conn
+            .query_row("SELECT COALESCE(label, key) FROM columns WHERE id = ?1", rusqlite::params![col_id], |r| r.get(0))
+            .unwrap_or_else(|_| key.clone());
+        col_defs.push((key, label));
+    }
+
+    // For table sources, assemble rows in Rust from the normalized tables.
+    if table == "rows" {
+        let row_ids: Vec<String> = {
+            let mut s = conn.prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''").map_err(|e| e.to_string())?;
+            let out: Vec<String> = s.query_map(rusqlite::params![table_id], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(|r| r.ok()).collect();
+            out
+        };
+        let mut out_rows: Vec<Value> = Vec::new();
+        for row_id in row_ids {
+            let mut obj = Map::new();
+            obj.insert("id".into(), json!(row_id));
+            for (key, _label) in &col_defs {
+                let scalar: Option<(Option<String>, i64)> = conn
+                    .query_row(
+                        "SELECT value_json, deleted FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = ''",
+                        rusqlite::params![row_id, key],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .ok();
+                if let Some((v, deleted)) = scalar {
+                    if deleted == 0 {
+                        if let Some(t) = v {
+                            obj.insert(key.clone(), serde_json::from_str(&t).unwrap_or(Value::Null));
+                        }
+                    }
+                    continue;
+                }
+                let mut sset = conn
+                    .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
+                    .map_err(|e| e.to_string())?;
+                let vals: Vec<String> = sset
+                    .query_map(rusqlite::params![row_id, key], |r| r.get(0))
+                    .map_err(|e| e.to_string())?
+                    .filter_map(|r| r.ok())
+                    .collect();
+                if !vals.is_empty() {
+                    obj.insert(key.clone(), json!(vals));
+                }
+            }
+            out_rows.push(Value::Object(obj));
+        }
+        // Apply AST filters/sort/select.
+        if let Some(filters) = ast.get("filters").and_then(|v| v.as_array()) {
+            out_rows.retain(|row| filters.iter().all(|f| match_filter(row, f)));
+        }
+        if let Some(sort) = ast.get("sort").and_then(|v| v.as_array()) {
+            sort_rows(&mut out_rows, sort);
+        }
+        let label_of = |key: &str| -> String {
+            col_defs.iter().find(|(k, _)| k == key).map(|(_, l)| l.clone()).unwrap_or_else(|| key.to_string())
+        };
+        let select: Vec<String> = ast
+            .get("select")
+            .and_then(|v| v.as_array())
+            .map(|s| s.iter().filter_map(|v| v.as_str().map(|x| x.to_string())).collect())
+            .unwrap_or_else(|| col_defs.iter().map(|(k, _)| k.clone()).collect());
+        let labels: Vec<String> = select.iter().map(|k| label_of(k)).collect();
+        let rows: Vec<Value> = out_rows
+            .into_iter()
+            .map(|row| {
+                let mut o = Map::new();
+                for (i, key) in select.iter().enumerate() {
+                    o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));
+                }
+                Value::Object(o)
+            })
+            .collect();
+        return Ok(json!({"columns": labels, "rows": rows}));
+    }
+
+    // doc_ref source: simple SQL over the shadow table.
+    query_rows(conn, "SELECT id, title, summary, tags_json FROM doc_ref WHERE active = 1 ORDER BY title")
+}
+
+fn match_filter(row: &Value, f: &Value) -> bool {
+    let Some(field) = f.get("field").and_then(|v| v.as_str()) else { return true };
+    let op = f.get("op").and_then(|v| v.as_str()).unwrap_or("=");
+    let cur = row.get(field).cloned().unwrap_or(Value::Null);
+    let target = f.get("value").cloned().unwrap_or(Value::Null);
+    match op {
+        "=" => cur == target,
+        "!=" => cur != target,
+        "is_null" => cur.is_null(),
+        "not_null" => !cur.is_null(),
+        "contains" => match cur {
+            Value::Array(a) => a.iter().any(|x| x == &target),
+            Value::String(s) => target.as_str().map(|t| s.contains(t)).unwrap_or(false),
+            _ => false,
+        },
+        "in" => match target {
+            Value::Array(a) => a.iter().any(|x| x == &cur),
+            _ => false,
+        },
+        "not_in" => match target {
+            Value::Array(a) => !a.iter().any(|x| x == &cur),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+fn sort_rows(rows: &mut [Value], sort: &[Value]) {
+    rows.sort_by(|a, b| {
+        for s in sort {
+            let Some(field) = s.get("field").and_then(|v| v.as_str()) else { continue };
+            let _ = field;
+            let av = a.get(field).cloned().unwrap_or(Value::Null);
+            let bv = b.get(field).cloned().unwrap_or(Value::Null);
+            let ord = compare_values(&av, &bv);
+            let ord = if s.get("direction").and_then(|v| v.as_str()) == Some("desc") { ord.reverse() } else { ord };
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+        }
+        std::cmp::Ordering::Equal
+    });
+}
+
+fn compare_values(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64().partial_cmp(&y.as_f64()).unwrap_or(std::cmp::Ordering::Equal),
+        (Value::String(x), Value::String(y)) => x.cmp(y),
+        (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        (Value::Null, Value::Null) => std::cmp::Ordering::Equal,
+        (Value::Null, _) => std::cmp::Ordering::Greater,
+        (_, Value::Null) => std::cmp::Ordering::Less,
+        _ => a.to_string().cmp(&b.to_string()),
+    }
+}

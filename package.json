@@ -1,0 +1,27 @@
+{
+  "name": "baseless",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node scripts/launch.mjs",
+    "test": "node --test --import tsx \"test/**/*.test.ts\" && cargo test --manifest-path core/Cargo.toml",
+    "test:ts": "node --test --import tsx \"test/**/*.test.ts\"",
+    "test:rust": "cargo test --manifest-path core/Cargo.toml",
+    "typecheck": "tsc --noEmit",
+    "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "electron": "^45.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "emojilib": "^4.0.3",
+    "highlight.js": "^11.13.0",
+    "material-symbols": "^0.51.0"
+  }
+}

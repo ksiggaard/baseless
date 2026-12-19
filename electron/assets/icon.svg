@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none" stroke="#6f8cff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#12141a" stroke="none"/>
+  <path d="M52 72 V54 a8 8 0 0 1 8 -8 h46 a8 8 0 0 1 6 2.8 l8 9.2 a8 8 0 0 0 6 2.8 H192 a8 8 0 0 1 8 8 V100" />
+  <line x1="68" y1="68" x2="180" y2="68" stroke-width="8" />
+  <path d="M40 96 V78 a8 8 0 0 1 8 -8 h46 a8 8 0 0 1 6 2.8 l8 9.2 a8 8 0 0 0 6 2.8 H204 a8 8 0 0 1 8 8 V124" />
+  <line x1="56" y1="92" x2="192" y2="92" stroke-width="8" />
+  <path d="M28 106 a10 10 0 0 1 10 -10 h48 a8 8 0 0 1 6 2.8 l8 9.2 a8 8 0 0 0 6 2.8 H218 a10 10 0 0 1 10 10 V198 a10 10 0 0 1 -10 10 H38 a10 10 0 0 1 -10 -10 Z" fill="#181b22" />
+  <rect x="48" y="113" width="12" height="12" rx="2" fill="#6f8cff" stroke="none" />
+  <line x1="44" y1="136" x2="212" y2="136" stroke-width="8" />
+  <line x1="44" y1="152" x2="212" y2="152" stroke-width="8" />
+  <line x1="44" y1="168" x2="212" y2="168" stroke-width="8" />
+  <line x1="44" y1="184" x2="212" y2="184" stroke-width="8" />
+</svg>

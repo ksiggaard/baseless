@@ -1,0 +1,848 @@
+//! SQLite materializer. The index is a disposable read model rebuilt from
+//! `log/` segments + `docs/*.md`; this module owns the schema and ingest.
+use rusqlite::{params, Connection};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::Path;
+
+pub const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS applied_segments (
+  sha256 TEXT PRIMARY KEY,
+  segment_id TEXT NOT NULL,
+  origin_node TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  prev_segment_ids TEXT,
+  applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quarantine (
+  path TEXT PRIMARY KEY,
+  segment_id TEXT,
+  reason TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS entity_state (
+  entity_id TEXT NOT NULL,
+  overlay TEXT NOT NULL DEFAULT '',
+  entity_type TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  last_hlc TEXT NOT NULL,
+  last_node TEXT NOT NULL,
+  PRIMARY KEY (entity_id, overlay)
+);
+CREATE TABLE IF NOT EXISTS tables (
+  id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT, description TEXT,
+  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER,
+  deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
+);
+CREATE TABLE IF NOT EXISTS columns (
+  id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', table_id TEXT NOT NULL, key TEXT NOT NULL,
+  label TEXT, field_type TEXT NOT NULL, config_json TEXT, deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (id, overlay)
+);
+CREATE TABLE IF NOT EXISTS rows (
+  id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', table_id TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
+);
+CREATE TABLE IF NOT EXISTS edges (
+  id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', from_id TEXT NOT NULL, to_id TEXT NOT NULL,
+  relation TEXT NOT NULL, meta_json TEXT, deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (id, overlay)
+);
+CREATE INDEX IF NOT EXISTS idx_edges_from ON edges (from_id, relation, overlay);
+CREATE INDEX IF NOT EXISTS idx_edges_to ON edges (to_id, relation, overlay);
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', filename TEXT NOT NULL,
+  relative_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
+);
+CREATE TABLE IF NOT EXISTS views (
+  id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, layout TEXT NOT NULL,
+  query_json TEXT NOT NULL, visible_columns_json TEXT, active_overlays_json TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
+);
+CREATE TABLE IF NOT EXISTS row_field_scalar (
+  row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL,
+  value_json TEXT, hlc TEXT NOT NULL, node_id TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (row_id, overlay, field_key)
+);
+CREATE TABLE IF NOT EXISTS row_field_set (
+  row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL, value TEXT NOT NULL,
+  add_hlc TEXT NOT NULL, add_node TEXT NOT NULL, tomb_hlc TEXT, tomb_node TEXT,
+  PRIMARY KEY (row_id, overlay, field_key, value)
+);
+CREATE INDEX IF NOT EXISTS idx_rfset_live ON row_field_set (field_key, value, overlay) WHERE tomb_hlc IS NULL;
+CREATE TABLE IF NOT EXISTS row_field_list (
+  row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL, item_id TEXT NOT NULL,
+  pos TEXT NOT NULL, hlc TEXT NOT NULL, node_id TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (row_id, overlay, field_key, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_rflist_order ON row_field_list (row_id, overlay, field_key, pos) WHERE deleted = 0;
+CREATE TABLE IF NOT EXISTS doc_ref (
+  id TEXT NOT NULL, path TEXT NOT NULL, title TEXT, summary TEXT, tags_json TEXT,
+  frontmatter_json TEXT, mtime TEXT NOT NULL, is_conflict INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 0, updated_at TEXT, properties_json TEXT,
+  PRIMARY KEY (id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_docref_active ON doc_ref (id, active);
+"#;
+
+pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.execute_batch(SCHEMA)?;
+    // Migration: older indexes predate the generic properties map.
+    let has_props: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('doc_ref') WHERE name = 'properties_json'")?
+        .exists([])?;
+    if !has_props {
+        conn.execute_batch("ALTER TABLE doc_ref ADD COLUMN properties_json TEXT")?;
+    }
+    // Migration: older indexes predate entity icons.
+    for col in ["icon", "icon_image", "icon_color", "cover"] {
+        let has: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = ?1")?
+            .exists([col])?;
+        if !has {
+            conn.execute_batch(&format!("ALTER TABLE tables ADD COLUMN {col} TEXT"))?;
+        }
+    }
+    let has_cover_pos: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'cover_pos'")?
+        .exists([])?;
+    if !has_cover_pos {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN cover_pos INTEGER")?;
+    }
+    let has_fav: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'favorite'")?
+        .exists([])?;
+    if !has_fav {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")?;
+    }
+    let has_parent: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'parent_id'")?
+        .exists([])?;
+    if !has_parent {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN parent_id TEXT")?;
+    }
+    let has_sort: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'sort_order'")?
+        .exists([])?;
+    if !has_sort {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN sort_order INTEGER")?;
+    }
+    register_functions(&conn)?;
+    Ok(conn)
+}
+
+/// SQLite user functions for the SQL escape hatch:
+/// - `jd(text)` unwraps a JSON-encoded scalar (`"Alpha"` -> `Alpha`, `42` -> `42`, `null` -> NULL)
+pub fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function("jd", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        let raw: Option<String> = ctx.get(0)?;
+        let Some(raw) = raw else { return Ok(rusqlite::types::Value::Null) };
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+        Ok(match v {
+            serde_json::Value::Null => rusqlite::types::Value::Null,
+            serde_json::Value::String(s) => rusqlite::types::Value::Text(s),
+            serde_json::Value::Number(n) => n
+                .as_i64()
+                .map(rusqlite::types::Value::Integer)
+                .or_else(|| n.as_f64().map(rusqlite::types::Value::Real))
+                .unwrap_or(rusqlite::types::Value::Null),
+            other => rusqlite::types::Value::Text(other.to_string()),
+        })
+    })?;
+    Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    format!("{:x}", h.finalize())
+}
+
+pub fn now_utc() -> String {
+    // Coarse UTC ISO-8601; fine for index bookkeeping.
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    now_utc_for(secs as i64)
+}
+
+/// Format unix seconds as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SSZ`).
+pub fn now_utc_for(secs: i64) -> String {
+    let (y, mo, d, h, mi, s) = civil_from_unix(secs);
+    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+}
+
+fn civil_from_unix(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (y, m, d, rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+pub struct IngestStats {
+    pub applied: usize,
+    pub skipped: usize,
+    pub quarantined: usize,
+}
+
+/// Ingest every `*.ndjson` segment under `<sync_root>/log`, verifying each
+/// segment's checksum, skipping already-applied ones, quarantining failures.
+pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<IngestStats> {
+    let log_dir = sync_root.join("log");
+    let mut files: Vec<_> = match fs::read_dir(&log_dir) {
+        Ok(rd) => rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("ndjson"))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    files.sort();
+
+    let mut stats = IngestStats { applied: 0, skipped: 0, quarantined: 0 };
+    for path in files {
+        let bytes = match fs::read(&path) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        if lines.is_empty() {
+            quarantine(conn, &path, None, "parse_or_apply_error:empty segment")?;
+            stats.quarantined += 1;
+            continue;
+        }
+        let header: serde_json::Value = match serde_json::from_str(lines[0]) {
+            Ok(v) => v,
+            Err(e) => {
+                quarantine(conn, &path, None, &format!("parse_or_apply_error:{e}"))?;
+                stats.quarantined += 1;
+                continue;
+            }
+        };
+        let segment_id = header.get("segment_id").and_then(|v| v.as_str()).unwrap_or("<unknown>").to_string();
+        let origin_node = header.get("origin_node").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let created_at = header.get("created_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let body = lines[1..].join("\n");
+        let actual = sha256_hex(body.as_bytes());
+        let expected = header.get("sha256").and_then(|v| v.as_str()).unwrap_or("");
+        if actual != expected {
+            quarantine(conn, &path, Some(&segment_id), "checksum_mismatch")?;
+            stats.quarantined += 1;
+            continue;
+        }
+        let already: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM applied_segments WHERE sha256 = ?1",
+            params![actual],
+            |r| r.get(0),
+        )?;
+        if already > 0 {
+            stats.skipped += 1;
+            continue;
+        }
+
+        // Parse all ops first so a malformed op quarantines the whole segment.
+        let mut ops: Vec<serde_json::Value> = Vec::new();
+        let mut parse_err = None;
+        for line in &lines[1..] {
+            match serde_json::from_str::<serde_json::Value>(line) {
+                Ok(v) => ops.push(v),
+                Err(e) => {
+                    parse_err = Some(e.to_string());
+                    break;
+                }
+            }
+        }
+        if let Some(e) = parse_err {
+            quarantine(conn, &path, Some(&segment_id), &format!("parse_or_apply_error:{e}"))?;
+            stats.quarantined += 1;
+            continue;
+        }
+
+        let tx = conn.transaction()?;
+        for op in &ops {
+            apply_op(&tx, op)?;
+            apply_row_fields(&tx, op)?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO applied_segments (sha256, segment_id, origin_node, created_at, prev_segment_ids, applied_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![actual, segment_id, origin_node, created_at,
+                header.get("prev_segment_ids").map(|v| v.to_string()), now_utc()],
+        )?;
+        tx.commit()?;
+        stats.applied += 1;
+    }
+    Ok(stats)
+}
+
+fn quarantine(conn: &Connection, path: &Path, segment_id: Option<&str>, reason: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO quarantine (path, segment_id, reason, first_seen_at) VALUES (?1, ?2, ?3, ?4)",
+        params![path.to_string_lossy().to_string(), segment_id, reason, now_utc()],
+    )?;
+    Ok(())
+}
+
+fn gt(a: &str, an: &str, b: &str, bn: &str) -> bool {
+    if a != b { a > b } else { an > bn }
+}
+
+fn s(v: &serde_json::Value, key: &str) -> String {
+    v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+/// Apply one op idempotently and commutatively against the SQLite index.
+pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<()> {
+    let overlay = op.get("overlay").and_then(|v| v.as_str()).unwrap_or("");
+    let entity_id = s(op, "entity_id");
+    let entity_type = s(op, "entity_type");
+    let kind = s(op, "op");
+    let hlc = s(op, "hlc");
+    let node = s(op, "node_id");
+
+    // entity_state: LWW bookkeeping (deleted flag + last write).
+    let existing: Option<(i64, String, String)> = conn
+        .query_row(
+            "SELECT deleted, last_hlc, last_node FROM entity_state WHERE entity_id = ?1 AND overlay = ?2",
+            params![entity_id, overlay],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok();
+    let wins = match &existing {
+        None => true,
+        Some((_, h, n)) => gt(&hlc, &node, h, n),
+    };
+    if kind == "del" {
+        if wins {
+            conn.execute(
+                "INSERT INTO entity_state (entity_id, overlay, entity_type, deleted, last_hlc, last_node)
+                 VALUES (?1, ?2, ?3, 1, ?4, ?5)
+                 ON CONFLICT(entity_id, overlay) DO UPDATE SET deleted = 1, last_hlc = excluded.last_hlc, last_node = excluded.last_node",
+                params![entity_id, overlay, entity_type, hlc, node],
+            )?;
+            match entity_type.as_str() {
+                "table" => { conn.execute("UPDATE tables SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                "column" => { conn.execute("UPDATE columns SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                "row" => { conn.execute("UPDATE rows SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                "edge" => { conn.execute("UPDATE edges SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                "attachment" => { conn.execute("UPDATE attachments SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                "view" => { conn.execute("UPDATE views SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                _ => {}
+            }
+        }
+        return Ok(());
+    }
+
+    if wins {
+        conn.execute(
+            "INSERT INTO entity_state (entity_id, overlay, entity_type, deleted, last_hlc, last_node)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5)
+             ON CONFLICT(entity_id, overlay) DO UPDATE SET deleted = 0, last_hlc = excluded.last_hlc, last_node = excluded.last_node",
+            params![entity_id, overlay, entity_type, hlc, node],
+        )?;
+    }
+
+    // Entity shells (created on first upsert; fields applied below).
+    if kind == "upsert" {
+        if let Some(fields) = op.get("fields").and_then(|v| v.as_object()) {
+            match entity_type.as_str() {
+                "table" => {
+                    let favorite: Option<i64> = fields.get("favorite").and_then(|v| v.as_bool()).map(|b| if b { 1 } else { 0 });
+                    let sort_order: Option<i64> = fields.get("sort_order").and_then(|v| v.as_i64());
+                    // An explicit empty-string parent_id clears the parent (null can't be set via COALESCE).
+                    let parent_field = fields.get("parent_id").and_then(|v| v.as_str());
+                    let parent_value: Option<&str> = match parent_field {
+                        Some("") => None,
+                        Some(p) => Some(p),
+                        None => None,
+                    };
+                    let clears_parent = parent_field == Some("");
+                    // Explicit null cover (or absent field with `"cover": null`) clears it: an
+                    // upsert carrying the `cover` key with null writes NULL, otherwise COALESCE keeps.
+                    let cover_field = fields.get("cover");
+                    let clears_cover = cover_field == Some(&serde_json::Value::Null);
+                    let cover_pos_field = fields.get("cover_pos");
+                    let clears_cover_pos = cover_pos_field == Some(&serde_json::Value::Null);
+                    let cover_pos: Option<i64> = cover_pos_field.and_then(|v| v.as_i64());
+                    conn.execute(
+                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, deleted = 0",
+                        params![entity_id, overlay,
+                            fields.get("name").and_then(|v| v.as_str()),
+                            fields.get("description").and_then(|v| v.as_str()),
+                            fields.get("icon").and_then(|v| v.as_str()),
+                            fields.get("icon_image").and_then(|v| v.as_str()),
+                            favorite,
+                            parent_value,
+                            fields.get("icon_color").and_then(|v| v.as_str()),
+                            sort_order,
+                            clears_parent,
+                            cover_field.and_then(|v| v.as_str()),
+                            clears_cover,
+                            cover_pos,
+                            clears_cover_pos],
+                    )?;
+                }
+                "column" => {
+                    // Column schema fields are LWW by (hlc,node) — only the winner writes the definition.
+                    let cur: Option<(String, String)> = conn
+                        .query_row("SELECT last_hlc, last_node FROM entity_state WHERE entity_id = ?1 AND overlay = ?2", params![entity_id, overlay], |r| Ok((r.get(0)?, r.get(1)?)))
+                        .ok();
+                    let is_winner = cur.map(|(h, n)| h == hlc && n == node).unwrap_or(true);
+                    if is_winner {
+                        conn.execute(
+                            "INSERT INTO columns (id, overlay, table_id, key, label, field_type, config_json, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,0)
+                             ON CONFLICT(id, overlay) DO UPDATE SET table_id = excluded.table_id, key = excluded.key, label = excluded.label, field_type = excluded.field_type, config_json = excluded.config_json, deleted = 0",
+                            params![
+                                entity_id, overlay,
+                                fields.get("table_id").and_then(|v| v.as_str()).unwrap_or(""),
+                                fields.get("key").and_then(|v| v.as_str()).unwrap_or(""),
+                                fields.get("label").and_then(|v| v.as_str()),
+                                fields.get("field_type").and_then(|v| v.as_str()).unwrap_or("scalar"),
+                                fields.get("config").map(|v| v.to_string()),
+                            ],
+                        )?;
+                    }
+                }
+                "row" => {
+                    conn.execute(
+                        "INSERT INTO rows (id, overlay, table_id, deleted) VALUES (?1,?2,?3,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET table_id = COALESCE(NULLIF(excluded.table_id,''), rows.table_id), deleted = 0",
+                        params![entity_id, overlay, fields.get("table_id").and_then(|v| v.as_str()).unwrap_or("")],
+                    )?;
+                }
+                "edge" => {
+                    conn.execute(
+                        "INSERT INTO edges (id, overlay, from_id, to_id, relation, deleted) VALUES (?1,?2,?3,?4,?5,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET from_id = COALESCE(NULLIF(excluded.from_id,''), edges.from_id), to_id = COALESCE(NULLIF(excluded.to_id,''), edges.to_id), relation = COALESCE(NULLIF(excluded.relation,''), edges.relation), deleted = 0",
+                        params![entity_id, overlay,
+                            fields.get("from_id").and_then(|v| v.as_str()).unwrap_or(""),
+                            fields.get("to_id").and_then(|v| v.as_str()).unwrap_or(""),
+                            fields.get("relation").and_then(|v| v.as_str()).unwrap_or("")],
+                    )?;
+                }
+                "attachment" => {
+                    conn.execute(
+                        "INSERT INTO attachments (id, overlay, filename, relative_path, mime_type, size_bytes, sha256, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET filename = excluded.filename, relative_path = excluded.relative_path, mime_type = excluded.mime_type, size_bytes = excluded.size_bytes, sha256 = excluded.sha256, deleted = 0",
+                        params![entity_id, overlay,
+                            fields.get("filename").and_then(|v| v.as_str()).unwrap_or(""),
+                            fields.get("relative_path").and_then(|v| v.as_str()).unwrap_or(""),
+                            fields.get("mime_type").and_then(|v| v.as_str()).unwrap_or(""),
+                            fields.get("size_bytes").and_then(|v| v.as_i64()).unwrap_or(0),
+                            fields.get("sha256").and_then(|v| v.as_str()).unwrap_or("")],
+                    )?;
+                }
+                "view" => {
+                    conn.execute(
+                        "INSERT INTO views (id, overlay, name, layout, query_json, visible_columns_json, active_overlays_json, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = excluded.name, layout = excluded.layout, query_json = excluded.query_json, visible_columns_json = excluded.visible_columns_json, active_overlays_json = excluded.active_overlays_json, deleted = 0",
+                        params![entity_id, overlay,
+                            fields.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                            fields.get("layout").and_then(|v| v.as_str()).unwrap_or("table"),
+                            fields.get("query").map(|v| v.to_string()).unwrap_or_else(|| "{}".into()),
+                            fields.get("visible_columns").map(|v| v.to_string()),
+                            fields.get("active_overlays").map(|v| v.to_string())],
+                    )?;
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Apply row field values for an upsert (`row` entities only). Field types are
+/// resolved from the row's table_id via `columns`. This is the SQL mirror of
+/// the reducer's `applyOp` upsert branch.
+pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<()> {
+    let kind = op.get("op").and_then(|v| v.as_str()).unwrap_or("");
+    let entity_type = op.get("entity_type").and_then(|v| v.as_str()).unwrap_or("");
+    if entity_type != "row" {
+        return Ok(());
+    }
+    let overlay = op.get("overlay").and_then(|v| v.as_str()).unwrap_or("");
+    let entity_id = s(op, "entity_id");
+    let hlc = s(op, "hlc");
+    let node = s(op, "node_id");
+
+    let table_id: String = conn
+        .query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay], |r| r.get(0))
+        .unwrap_or_default();
+
+    match kind {
+        "upsert" => {
+            let Some(fields) = op.get("fields").and_then(|v| v.as_object()) else { return Ok(()) };
+            let field_hlcs = op.get("field_hlcs").and_then(|v| v.as_object());
+            for (key, value) in fields {
+                if key == "table_id" { continue; }
+                let f_hlc = field_hlcs.and_then(|m| m.get(key)).and_then(|v| v.as_str()).unwrap_or(&hlc);
+                let field_type: String = conn
+                    .query_row(
+                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                        params![table_id, key, overlay],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or_else(|_| if value.is_array() { "set".into() } else { "scalar".into() });
+                match field_type.as_str() {
+                    "set" | "edge_ref" => {
+                        if let Some(items) = value.as_array() {
+                            for item in items {
+                                if let Some(v) = item.as_str() {
+                                    apply_set_add(conn, &entity_id, overlay, key, v, f_hlc, &node)?;
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        apply_scalar_write(conn, &entity_id, overlay, key, value, f_hlc, &node)?;
+                    }
+                }
+            }
+        }
+        "unset" => {
+            let Some(fields) = op.get("fields").and_then(|v| v.as_array()) else { return Ok(()) };
+            for f in fields {
+                let Some(key) = f.as_str() else { continue };
+                let field_type: String = conn
+                    .query_row(
+                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                        params![table_id, key, overlay],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or_else(|_| "scalar".into());
+                match field_type.as_str() {
+                    "set" | "edge_ref" => {
+                        let mut stmt = conn.prepare(
+                            "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND tomb_hlc IS NULL",
+                        )?;
+                        let live: Vec<String> = stmt
+                            .query_map(params![entity_id, overlay, key], |r| r.get(0))?
+                            .filter_map(|r| r.ok())
+                            .collect();
+                        for v in live {
+                            apply_set_tombstone(conn, &entity_id, overlay, key, &v, &hlc, &node)?;
+                        }
+                    }
+                    _ => {
+                        let cur: Option<(String, String)> = conn
+                            .query_row(
+                                "SELECT hlc, node_id FROM row_field_scalar WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3",
+                                params![entity_id, overlay, key],
+                                |r| Ok((r.get(0)?, r.get(1)?)),
+                            )
+                            .ok();
+                        if cur.map(|(h, n)| gt(&hlc, &node, &h, &n)).unwrap_or(true) {
+                            conn.execute(
+                                "INSERT INTO row_field_scalar (row_id, overlay, field_key, value_json, hlc, node_id, deleted) VALUES (?1,?2,?3,NULL,?4,?5,1)
+                                 ON CONFLICT(row_id, overlay, field_key) DO UPDATE SET value_json = NULL, hlc = excluded.hlc, node_id = excluded.node_id, deleted = 1",
+                                params![entity_id, overlay, key, hlc, node],
+                            )?;
+                        }
+                    }
+                }
+            }
+        }
+        "add_element" => {
+            let key = s(op, "field");
+            let element = s(op, "element");
+            let field_type: String = conn
+                .query_row(
+                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                    params![table_id, key, overlay],
+                    |r| r.get(0),
+                )
+                .unwrap_or_else(|_| "set".into());
+            if field_type == "ordered_list" {
+                let pos = s(op, "pos");
+                conn.execute(
+                    "INSERT INTO row_field_list (row_id, overlay, field_key, item_id, pos, hlc, node_id, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,0)
+                     ON CONFLICT(row_id, overlay, field_key, item_id) DO UPDATE SET pos = excluded.pos, hlc = excluded.hlc, node_id = excluded.node_id, deleted = 0",
+                    params![entity_id, overlay, key, element, pos, hlc, node],
+                )?;
+            } else {
+                apply_set_add(conn, &entity_id, overlay, &key, &element, &hlc, &node)?;
+            }
+        }
+        "remove_element" => {
+            let key = s(op, "field");
+            let element = s(op, "element");
+            let field_type: String = conn
+                .query_row(
+                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                    params![table_id, key, overlay],
+                    |r| r.get(0),
+                )
+                .unwrap_or_else(|_| "set".into());
+            if field_type == "ordered_list" {
+                conn.execute(
+                    "UPDATE row_field_list SET deleted = 1 WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND item_id = ?4 AND (hlc < ?5 OR (hlc = ?5 AND node_id < ?6))",
+                    params![entity_id, overlay, key, element, hlc, node],
+                )?;
+            } else {
+                apply_set_tombstone(conn, &entity_id, overlay, &key, &element, &hlc, &node)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn apply_scalar_write(conn: &Connection, row_id: &str, overlay: &str, key: &str, value: &serde_json::Value, hlc: &str, node: &str) -> rusqlite::Result<()> {
+    let cur: Option<(String, String)> = conn
+        .query_row(
+            "SELECT hlc, node_id FROM row_field_scalar WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3",
+            params![row_id, overlay, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    if cur.map(|(h, n)| gt(hlc, node, &h, &n)).unwrap_or(true) {
+        conn.execute(
+            "INSERT INTO row_field_scalar (row_id, overlay, field_key, value_json, hlc, node_id, deleted) VALUES (?1,?2,?3,?4,?5,?6,0)
+             ON CONFLICT(row_id, overlay, field_key) DO UPDATE SET value_json = excluded.value_json, hlc = excluded.hlc, node_id = excluded.node_id, deleted = 0",
+            params![row_id, overlay, key, value.to_string(), hlc, node],
+        )?;
+    }
+    Ok(())
+}
+
+fn apply_set_add(conn: &Connection, row_id: &str, overlay: &str, key: &str, value: &str, hlc: &str, node: &str) -> rusqlite::Result<()> {
+    let cur: Option<(String, String)> = conn
+        .query_row(
+            "SELECT add_hlc, add_node FROM row_field_set WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND value = ?4",
+            params![row_id, overlay, key, value],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    if cur.map(|(h, n)| gt(hlc, node, &h, &n)).unwrap_or(true) {
+        conn.execute(
+            "INSERT INTO row_field_set (row_id, overlay, field_key, value, add_hlc, add_node, tomb_hlc, tomb_node) VALUES (?1,?2,?3,?4,?5,?6,NULL,NULL)
+             ON CONFLICT(row_id, overlay, field_key, value) DO UPDATE SET add_hlc = excluded.add_hlc, add_node = excluded.add_node",
+            params![row_id, overlay, key, value, hlc, node],
+        )?;
+    }
+    Ok(())
+}
+
+fn apply_set_tombstone(conn: &Connection, row_id: &str, overlay: &str, key: &str, value: &str, hlc: &str, node: &str) -> rusqlite::Result<()> {
+    let cur: Option<(String, String)> = conn
+        .query_row(
+            "SELECT tomb_hlc, tomb_node FROM row_field_set WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND value = ?4",
+            params![row_id, overlay, key, value],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    let wins = cur.map(|(h, n)| h.is_empty() || gt(hlc, node, &h, &n)).unwrap_or(true);
+    if wins {
+        conn.execute(
+            "INSERT INTO row_field_set (row_id, overlay, field_key, value, add_hlc, add_node, tomb_hlc, tomb_node) VALUES (?1,?2,?3,?4,'','',?5,?6)
+             ON CONFLICT(row_id, overlay, field_key, value) DO UPDATE SET tomb_hlc = excluded.tomb_hlc, tomb_node = excluded.tomb_node",
+            params![row_id, overlay, key, value, hlc, node],
+        )?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Docs scanner: docs/*.md -> doc_ref
+// ---------------------------------------------------------------------------
+
+pub struct DocScanStats {
+    pub indexed: usize,
+    pub conflicts: usize,
+}
+
+pub fn parse_frontmatter_pub(text: &str) -> (bool, serde_json::Map<String, serde_json::Value>, String) {
+    parse_frontmatter(text)
+}
+
+fn parse_frontmatter(text: &str) -> (bool, serde_json::Map<String, serde_json::Value>, String) {
+    // Deliberately tiny YAML subset: `key: value` lines, arrays `[a, b]`.
+    // Anything else is preserved raw in frontmatter_json.
+    let mut map = serde_json::Map::new();
+    let trimmed = text.trim_start_matches('\u{feff}');
+    if let Some(rest) = trimmed.strip_prefix("---\n").or_else(|| trimmed.strip_prefix("---\r\n")) {
+        let mut end = None;
+        let mut body_start = None;
+        let mut offset = 0usize;
+        for line in rest.split_inclusive('\n') {
+            if line.trim_end_matches(['\r', '\n']) == "---" {
+                end = Some(offset);
+                body_start = Some(offset + line.len());
+                break;
+            }
+            offset += line.len();
+        }
+        if let (Some(end), Some(bs)) = (end, body_start) {
+            let yaml = &rest[..end];
+            for line in yaml.lines() {
+                if let Some((k, v)) = line.split_once(':') {
+                    let k = k.trim().to_string();
+                    let v = v.trim();
+                    let parsed = if v.starts_with('[') && v.ends_with(']') {
+                        serde_json::Value::Array(
+                            v[1..v.len() - 1]
+                                .split(',')
+                                .map(|x| x.trim().trim_matches(['"', '\'']))
+                                .filter(|x| !x.is_empty())
+                                .map(|x| serde_json::Value::String(x.to_string()))
+                                .collect(),
+                        )
+                    } else if v.starts_with('"') && v.ends_with('"') && v.len() >= 2 {
+                        serde_json::Value::String(v[1..v.len() - 1].to_string())
+                    } else if v == "true" || v == "false" {
+                        serde_json::Value::Bool(v == "true")
+                    } else if v == "null" {
+                        serde_json::Value::Null
+                    } else if let Ok(n) = v.parse::<i64>() {
+                        serde_json::Value::Number(n.into())
+                    } else if let Ok(f) = v.parse::<f64>() {
+                        serde_json::Number::from_f64(f).map(serde_json::Value::Number).unwrap_or_else(|| serde_json::Value::String(v.to_string()))
+                    } else {
+                        serde_json::Value::String(v.to_string())
+                    };
+                    map.insert(k, parsed);
+                }
+            }
+            return (true, map, rest[bs..].to_string());
+        }
+    }
+    (false, map, text.to_string())
+}
+
+pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<DocScanStats> {
+    let docs_dir = sync_root.join("docs");
+    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.filter_map(|e| e.ok()) {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, root, out);
+            } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                if let Ok(rel) = p.strip_prefix(root) {
+                    out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));
+                }
+            }
+        }
+    }
+    walk(&docs_dir, &docs_dir, &mut files);
+    files.sort();
+
+    struct Doc {
+        id: String,
+        rel: String,
+        title: String,
+        summary: String,
+        tags: serde_json::Value,
+        fm: serde_json::Value,
+        properties: serde_json::Value,
+        mtime: String,
+        updated_at: Option<String>,
+        valid: bool,
+    }
+    let mut docs: Vec<Doc> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for (rel, path) in &files {
+        let Ok(bytes) = fs::read(path) else { continue };
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        let (valid, fm, _body) = parse_frontmatter(&text);
+        let id = fm.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if id.is_empty() {
+            continue;
+        }
+        let mtime = fs::metadata(path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs().to_string())
+            .unwrap_or_default();
+        let title = fm
+            .get("title")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                std::path::Path::new(rel)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(rel)
+                    .to_string()
+            });
+        let summary = fm.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let tags = fm.get("tags").cloned().unwrap_or(serde_json::Value::Array(vec![]));
+        let updated_at = fm.get("updated_at").and_then(|v| v.as_str()).map(|s| s.to_string());
+        // Generic page properties = every frontmatter key that isn't structural
+        // (`id` is identity; `title`/`summary`/`tags` have their own columns and
+        // are also exposed in the properties map for uniform page rendering).
+        let mut properties = fm.clone();
+        properties.remove("id");
+        seen.push(rel.clone());
+        docs.push(Doc { id, rel: rel.clone(), title, summary, tags, fm: serde_json::Value::Object(fm), properties: serde_json::Value::Object(properties), mtime, updated_at, valid });
+    }
+
+    // Group by id.
+    let mut groups: std::collections::BTreeMap<String, Vec<Doc>> = std::collections::BTreeMap::new();
+    for d in docs {
+        groups.entry(d.id.clone()).or_default().push(d);
+    }
+
+    let tx = conn.transaction()?;
+    // Delete doc_ref rows whose file disappeared.
+    let existing: Vec<(String, String)> = {
+        let mut stmt = tx.prepare("SELECT id, path FROM doc_ref")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    for (id, path) in existing {
+        if !seen.contains(&path) {
+            tx.execute("DELETE FROM doc_ref WHERE id = ?1 AND path = ?2", params![id, path])?;
+        }
+    }
+
+    let mut conflicts = 0usize;
+    for (_id, mut group) in groups {
+        let is_conflict = if group.len() > 1 { conflicts += 1; 1 } else { 0 };
+        // Winner: valid frontmatter first, then highest updated_at (missing last),
+        // then newest mtime, then lexicographically smallest path.
+        let winner_idx = group
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| {
+                let ka = (a.valid, a.updated_at.clone().unwrap_or_default(), a.mtime.clone());
+                let kb = (b.valid, b.updated_at.clone().unwrap_or_default(), b.mtime.clone());
+                ka.cmp(&kb).then_with(|| b.rel.cmp(&a.rel)) // smaller rel wins
+            })
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        for (i, d) in group.iter_mut().enumerate() {
+            let active = if i == winner_idx { 1 } else { 0 };
+            tx.execute(
+                "INSERT INTO doc_ref (id, path, title, summary, tags_json, frontmatter_json, mtime, is_conflict, active, updated_at, properties_json)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                 ON CONFLICT(id, path) DO UPDATE SET title = excluded.title, summary = excluded.summary, tags_json = excluded.tags_json,
+                   frontmatter_json = excluded.frontmatter_json, mtime = excluded.mtime, is_conflict = excluded.is_conflict,
+                   active = excluded.active, updated_at = excluded.updated_at, properties_json = excluded.properties_json",
+                params![d.id, d.rel, d.title, d.summary, d.tags.to_string(), d.fm.to_string(), d.mtime, is_conflict, active, d.updated_at, d.properties.to_string()],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(DocScanStats { indexed: seen.len(), conflicts })
+}

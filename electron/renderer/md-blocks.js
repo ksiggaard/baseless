@@ -1,0 +1,133 @@
+// Markdown → block list, for pasting markdown into a page. Mirrors the block
+// subset parsed by core/src/blocks.rs (headings, lists, todo, quote, code
+// fences, divider, standalone image / page-link lines, paragraphs).
+
+const LIST_DEPTH = (line) => {
+  let n = 0;
+  for (const ch of line) {
+    if (ch === " ") n += 1;
+    else if (ch === "\t") n += 4;
+    else break;
+  }
+  return Math.min(8, Math.floor(n / 2));
+};
+
+/**
+ * @param {string} md
+ * @returns {Array<{type:string, text:string, checked?:boolean, depth?:number, lang?:string}>}
+ */
+export function parseMarkdownBlocks(md) {
+  const trimmed = String(md ?? "").replace(/^\n+/, "");
+  if (!trimmed.trim()) return [];
+  const lines = trimmed.replace(/\n+$/, "").split("\n");
+  const blocks = [];
+  let para = [];
+  const flush = () => {
+    if (para.length) {
+      blocks.push({ type: "paragraph", text: para.join("\n") });
+      para = [];
+    }
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const t = line.trimStart();
+
+    // Fenced code block (``` or ~~~), optional language.
+    if (t.startsWith("```") || t.startsWith("~~~")) {
+      flush();
+      const fence = t.slice(0, 3);
+      const info = t.slice(3).trim();
+      const body = [];
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trimStart().startsWith(fence)) { body.push(lines[j]); j++; }
+      const block = { type: "code", text: body.join("\n") };
+      if (info && info.split(/\s+/)[0]) block.lang = info.split(/\s+/)[0];
+      blocks.push(block);
+      i = j < lines.length ? j + 1 : lines.length;
+      continue;
+    }
+
+    if (t.trim() === "") { flush(); i++; continue; }
+
+    // Standalone image line.
+    if (t.startsWith("![") && /^!\[[^\]]*\]\(assets\/[^)\s]+\/.+\)(\{[^}]*\})?\s*$/.test(t)) {
+      flush();
+      blocks.push({ type: "image", text: t.trimEnd() });
+      i++; continue;
+    }
+
+    // Standalone page link [[id]].
+    if (/^\[\[[A-Za-z0-9_-]+\]\]$/.test(t.trim())) {
+      flush();
+      blocks.push({ type: "pagelink", text: t.trim() });
+      i++; continue;
+    }
+
+    // Divider: 3+ dashes.
+    if (/^-{3,}$/.test(t.trim())) {
+      flush();
+      blocks.push({ type: "divider", text: "" });
+      i++; continue;
+    }
+
+    // Headings.
+    const hm = /^(#{1,4}) (.*)$/.exec(t);
+    if (hm) {
+      flush();
+      blocks.push({ type: `h${hm[1].length}`, text: hm[2].trim() });
+      i++; continue;
+    }
+
+    // Quote.
+    if (t.startsWith("> ")) { flush(); blocks.push({ type: "quote", text: t.slice(2).trim() }); i++; continue; }
+    if (t === ">") { flush(); blocks.push({ type: "quote", text: "" }); i++; continue; }
+
+    // Todo.
+    let m = /^[-*] \[( |x|X)\] (.*)$/.exec(t);
+    if (m) {
+      flush();
+      const block = { type: "todo", text: m[2], checked: m[1].toLowerCase() === "x" };
+      const depth = LIST_DEPTH(line);
+      if (depth > 0) block.depth = depth;
+      blocks.push(block);
+      i++; continue;
+    }
+
+    // Bullet.
+    m = /^[-*] (.*)$/.exec(t);
+    if (m) {
+      flush();
+      const block = { type: "bullet", text: m[1] };
+      const depth = LIST_DEPTH(line);
+      if (depth > 0) block.depth = depth;
+      blocks.push(block);
+      i++; continue;
+    }
+
+    // Numbered.
+    m = /^\d+[.)] (.*)$/.exec(t);
+    if (m) {
+      flush();
+      const block = { type: "numbered", text: m[1] };
+      const depth = LIST_DEPTH(line);
+      if (depth > 0) block.depth = depth;
+      blocks.push(block);
+      i++; continue;
+    }
+
+    para.push(line);
+    i++;
+  }
+  flush();
+  return blocks;
+}
+
+/** True when a pasted string looks like it contains block-level markdown. */
+export function looksLikeMarkdown(text) {
+  const s = String(text ?? "");
+  if (s.includes("\n")) return true;
+  const t = s.trimStart();
+  return /^(#{1,4} )/.test(t) || /^[-*] \[[ xX]\] /.test(t) || /^[-*] /.test(t) || /^\d+[.)] /.test(t) || /^> /.test(t) || /^-{3,}$/.test(t) || /^```/.test(t) || /^!\[[^\]]*\]\(assets\//.test(t) || /^\[\[[A-Za-z0-9_-]+\]\]$/.test(t);
+}
