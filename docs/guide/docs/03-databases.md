@@ -91,7 +91,12 @@ there or in the row page popover also stores it on the column. Commands:
   shows where it lands; stored as `sort_order` via `reorder_columns` — row
   pages and queries follow the same order). Drag the right edge of a header
   to resize the column (60–1600 px, stored as `config.width`; double-click
-  the handle to reset to the default width). Columns have minimum widths
+  the handle to reset to the default width). **Long content ▸** in the
+  column menu picks how a column handles content that does not fit:
+  **Ellipsis** (default — single line, clipped with …), **Wrap** (text wraps
+  within the column width; the row grows taller; Shift+Enter adds a line) or
+  **Resize to fit** (the column widens to fit its widest cell). Stored as
+  `config.overflow` (`ellipsis` | `wrap` | `resize`). Columns have minimum widths
   (default 180px, the title column 280px, or the saved width), so a wide
   table scrolls horizontally inside its frame instead of squashing columns.
 - **Add / delete / reorder / select rows** via the hover controls at the left

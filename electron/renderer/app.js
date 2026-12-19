@@ -13,7 +13,7 @@ import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks 
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1758,6 +1758,12 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     else delete state.tableSort[tableId];
     rerenderMain();
   };
+  const setOverflow = async (mode) => {
+    const cfg = { ...(def.config || {}) };
+    if (mode === "ellipsis") delete cfg.overflow; else cfg.overflow = mode;
+    const res = await dbRequest("update_column", { columnId: def.id, config: cfg });
+    if (res) await reloadTable(tableId);
+  };
   const rename = async (newLabel) => {
     const v = String(newLabel || "").trim();
     if (!v || v === (def.label || def.key)) return;
@@ -1801,6 +1807,14 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
         item("Ascending", () => { closeMenu(); applySort("asc"); }, { icon: "arrow_upward", checked: isSortedHere && sortSpec.dir === "asc" }),
         item("Descending", () => { closeMenu(); applySort("desc"); }, { icon: "arrow_downward", checked: isSortedHere && sortSpec.dir === "desc" }),
         item("Custom order", () => { closeMenu(); applySort(null); }, { icon: "close", checked: !sortSpec || !isSortedHere }),
+      ]);
+    } }),
+    item("Long content", () => {}, { icon: "format_text_wrap", sub: () => {
+      const cur = columnOverflow(def);
+      openSub([
+        item("Ellipsis", () => { closeMenu(); setOverflow("ellipsis"); }, { icon: "more_horiz", checked: cur === "ellipsis" }),
+        item("Wrap", () => { closeMenu(); setOverflow("wrap"); }, { icon: "wrap_text", checked: cur === "wrap" }),
+        item("Resize to fit", () => { closeMenu(); setOverflow("resize"); }, { icon: "open_in_full", checked: cur === "resize" }),
       ]);
     } }),
     selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
@@ -2327,6 +2341,12 @@ function renderEditableCell(row, def, tableId) {
   const ptype = isTitle ? "text" : propTypeForColumn(def);
   const ro = currentReadonly();
   const isSet = ftype === "set" || ftype === "edge_ref" || ftype === "ordered_list";
+  const overflow = columnOverflow(def);
+  // Mark the cell with its column's long-content mode (ellipsis | wrap | resize).
+  const cell = (attrs, ...kids) => {
+    const td = el("td", { ...attrs, class: `${attrs.class || ""} cell-ov-${overflow}`.trim() }, ...kids);
+    return td;
+  };
 
   const commit = async (value) => {
     const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value });
@@ -2335,15 +2355,15 @@ function renderEditableCell(row, def, tableId) {
 
   if (ro) {
     // Read-only cells: plain chips/text, no inputs or add buttons.
-    if (ptype === "checkbox") return el("td", {}, val === true ? "✓" : "—");
-    if (val == null || val === "") return el("td", { class: "empty" }, "—");
-    if (Array.isArray(val)) return el("td", {}, ...val.map((x) => el("span", { class: "chip" }, String(x))));
-    return el("td", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
+    if (ptype === "checkbox") return cell({}, val === true ? "✓" : "—");
+    if (val == null || val === "") return cell({ class: "empty" }, "—");
+    if (Array.isArray(val)) return cell({}, ...val.map((x) => el("span", { class: "chip" }, String(x))));
+    return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
 
   if (ptype === "checkbox") {
     const on = val === true;
-    return el("td", { class: "cell-edit cell-check" }, el("button", {
+    return cell({ class: "cell-edit cell-check" }, el("button", {
       class: `prop-check${on ? " checked" : ""}`, title: on ? "Checked" : "Unchecked",
       onmousedown: (e) => { e.preventDefault(); commit(!on); },
     }, on ? "✓" : ""));
@@ -2353,7 +2373,7 @@ function renderEditableCell(row, def, tableId) {
     const shown = val == null || val === "" ? null : String(val);
     const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
     const colorMap = optionColorMap(cfgOptions || []);
-    return el("td", { class: "cell-edit" }, el("button", {
+    return cell({ class: "cell-edit" }, el("button", {
       class: "prop-select cell-select",
       onmousedown: (e) => {
         e.preventDefault(); e.stopPropagation();
@@ -2372,7 +2392,7 @@ function renderEditableCell(row, def, tableId) {
   }
 
   if (ptype === "date") {
-    return el("td", { class: "cell-edit" }, el("input", {
+    return cell({ class: "cell-edit" }, el("input", {
       class: "prop-input prop-date cell-typed", type: "date", value: val ? String(val) : "",
       onchange: (e) => { const v = e.target.value || ""; if (v === (val == null ? "" : String(val))) return; commit(v === "" ? null : v); },
     }));
@@ -2390,21 +2410,21 @@ function renderEditableCell(row, def, tableId) {
     };
     inp.addEventListener("blur", submit);
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { inp.value = val == null ? "" : String(val); inp.blur(); } });
-    return el("td", { class: "cell-edit" }, inp);
+    return cell({ class: "cell-edit" }, inp);
   }
 
   if (isSet) {
-    const cell = el("td", { class: "cell-edit" });
+    const td = cell({ class: "cell-edit" });
     const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
     const colorMap = optionColorMap(cfgOptions || []);
     const chips = (val || []).map((x) => (ptype === "multi_select" ? propertyPill(String(x), colorMap[String(x)]) : el("span", { class: "chip" }, String(x))));
-    cell.append(...chips);
+    td.append(...chips);
     // Relation: ref picker. Multi-select: a popover listing the column's stored
     // options (checkboxes, search, create) — like the row page's popover.
     if (ftype === "edge_ref") {
-      cell.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: (e) => {
+      td.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: (e) => {
         e.preventDefault();
-        openRefPicker(cell, (targetId) => setCellMembers(tableId, row.id, def.key, targetId));
+        openRefPicker(td, (targetId) => setCellMembers(tableId, row.id, def.key, targetId));
       } }, "+"));
     } else if (ptype === "multi_select") {
       const cur = Array.isArray(val) ? val.map(String) : [];
@@ -2426,22 +2446,36 @@ function renderEditableCell(row, def, tableId) {
           },
         });
       };
-      cell.append(el("button", { class: "cell-add-btn", title: "Add option", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openPop(e.currentTarget); } }, "+"));
+      td.append(el("button", { class: "cell-add-btn", title: "Add option", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openPop(e.currentTarget); } }, "+"));
     } else {
       const input = el("input", { class: "cell-input chip-input", type: "text", placeholder: "+ tag", onkeydown: async (e) => {
         if (e.key === "Enter" && input.value.trim()) {
           await setCellMembers(tableId, row.id, def.key, input.value.trim());
         }
       } });
-      cell.append(input);
+      td.append(input);
     }
-    return cell;
+    return td;
   }
 
-  // Scalar text-like (text, url, email, phone, long_text): inline text input on click/blur.
-  const input = el("input", { class: "cell-input", type: "text", value: val == null ? "" : String(val) });
+  // Scalar text-like (text, url, email, phone, long_text): inline text input on
+  // click/blur. In "wrap" mode a self-sizing textarea lets the row grow taller.
+  const wrapOn = overflow === "wrap";
+  const input = wrapOn
+    ? el("textarea", { class: "cell-input cell-textarea", rows: "1", value: val == null ? "" : String(val) })
+    : el("input", { class: "cell-input", type: "text", value: val == null ? "" : String(val) });
+  if (val != null) input.value = String(val);
+  const autosize = () => {
+    if (!wrapOn) return;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  };
+  if (wrapOn) {
+    input.addEventListener("input", autosize);
+    requestAnimationFrame(autosize);
+  }
   input.addEventListener("keydown", async (e) => {
-    if (e.key === "Enter") { e.preventDefault(); input.blur(); }
+    if (e.key === "Enter" && !(wrapOn && e.shiftKey)) { e.preventDefault(); input.blur(); }
     if (e.key === "Escape") { input.value = val == null ? "" : String(val); input.blur(); }
   });
   input.addEventListener("blur", async () => {
@@ -2461,7 +2495,7 @@ function renderEditableCell(row, def, tableId) {
     const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: newVal });
     if (res) await reloadTable(tableId);
   });
-  return el("td", { class: "cell-edit" }, input);
+  return cell({ class: "cell-edit" }, input);
 }
 
 /** Multi-select option popover for a database table cell: checkboxes over the
@@ -2570,7 +2604,7 @@ function renderEditableTable(tableId, data) {
     const w = columnWidth(def);
     const isTitle = def && (def.key === "title" || def.key === "name");
     const minW = w != null ? w : (isTitle ? DEFAULT_COL_TITLE_WIDTH : DEFAULT_COL_WIDTH);
-    const col = el("col", { "data-key": c });
+    const col = el("col", { "data-key": c, class: def && columnOverflow(def) === "resize" ? "col-fit" : "" });
     col.style.width = `${minW}px`;
     col.style.minWidth = `${minW}px`;
     totalMin += minW;
@@ -2680,7 +2714,45 @@ function renderEditableTable(tableId, data) {
     rows.length === 0 ? el("div", { class: "placeholder" }, "No rows.") : null,
     ro ? null : el("div", { class: "db-table-footer" }, addRow));
   if (!ro) attachDbRowControls(editor);
+  // Columns set to "Resize to fit" grow to their content width after layout.
+  requestAnimationFrame(() => fitResizeColumns(tableId));
   return editor;
+}
+
+/** Widen columns whose long-content mode is "resize" so they fit their widest
+ *  cell (and the header). Runs after the table is in the DOM. */
+function fitResizeColumns(tableId) {
+  const table = document.querySelector(`.db-table-editor table[data-table-id="${CSS.escape(tableId)}"]`);
+  if (!table) return;
+  const cols = [...table.querySelectorAll("colgroup col[data-key].col-fit")];
+  if (!cols.length) return;
+  const headerCells = [...table.querySelectorAll("thead th[data-col-key]")];
+  let changed = false;
+  for (const col of cols) {
+    const key = col.dataset.key;
+    const th = headerCells.find((h) => h.dataset.colKey === key);
+    if (!th) continue;
+    const idx = th.cellIndex;
+    let need = Math.ceil(th.scrollWidth) + 4;
+    for (const tr of table.querySelectorAll("tbody tr")) {
+      const td = tr.cells[idx];
+      if (!td) continue;
+      const inp = td.querySelector(".cell-input");
+      const w = inp ? inp.scrollWidth + 22 : td.scrollWidth + 6;
+      if (w > need) need = w;
+    }
+    const w = clampColumnWidth(need);
+    if (w != null && Math.round(parseFloat(col.style.width || "0")) !== w) {
+      col.style.width = `${w}px`;
+      col.style.minWidth = `${w}px`;
+      th.style.width = `${w}px`;
+      changed = true;
+    }
+  }
+  if (changed) {
+    const total = [...table.querySelectorAll("colgroup col")].reduce((sum, c) => sum + (parseFloat(c.style.width) || 0), 0);
+    if (total > 0) table.style.width = `${total}px`;
+  }
 }
 
 function renderTable(columns, rows) {

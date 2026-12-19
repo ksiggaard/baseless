@@ -346,3 +346,12 @@ export function columnWidth(def) {
   const w = def && def.config ? def.config.width : null;
   return w == null ? null : clampColumnWidth(w);
 }
+
+/** Per-column long-content handling: "resize" (grow to fit), "wrap"
+ *  (multi-line within the column width), "ellipsis" (single line, clipped).
+ *  Stored as `config.overflow`; default is "ellipsis". */
+export const COLUMN_OVERFLOWS = ["ellipsis", "wrap", "resize"];
+export function columnOverflow(def) {
+  const o = def && def.config ? def.config.overflow : null;
+  return COLUMN_OVERFLOWS.includes(o) ? o : "ellipsis";
+}

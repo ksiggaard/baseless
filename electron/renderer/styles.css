@@ -1259,3 +1259,15 @@ body.resizing-column, body.resizing-column * { cursor: col-resize !important; us
 th.col-dragging { opacity: .5; }
 body.dragging-column, body.dragging-column * { cursor: grabbing !important; user-select: none !important; }
 .col-reorder-line { position: fixed; z-index: 96; width: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; box-shadow: 0 0 8px rgba(111,140,255,0.7); }
+
+/* Per-column long-content modes (config.overflow): ellipsis (default), wrap, resize. */
+table.db-grid td.cell-ov-ellipsis { white-space: nowrap; }
+table.db-grid td.cell-ov-ellipsis .cell-input { text-overflow: ellipsis; }
+table.db-grid td.cell-ov-wrap { white-space: normal; word-break: break-word; }
+table.db-grid td.cell-ov-wrap .cell-input { white-space: pre-wrap; overflow-wrap: anywhere; }
+table.db-grid td.cell-ov-wrap .prop-pill, table.db-grid td.cell-ov-wrap .chip { white-space: normal; }
+.cell-textarea { display: block; resize: none; overflow: hidden; line-height: 1.45; min-height: 26px; padding: 3px 6px; font: inherit; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 4px; }
+.cell-textarea:hover { border-color: var(--line); }
+.cell-textarea:focus { outline: none; border-color: var(--accent); background: var(--panel); }
+table.db-grid td.cell-ov-resize { white-space: nowrap; }
+table.db-grid td.cell-ov-resize .cell-input { text-overflow: clip; }
