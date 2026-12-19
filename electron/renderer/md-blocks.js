@@ -84,6 +84,18 @@ export function parseMarkdownBlocks(md) {
     if (t.startsWith("> ")) { flush(); blocks.push({ type: "quote", text: t.slice(2).trim() }); i++; continue; }
     if (t === ">") { flush(); blocks.push({ type: "quote", text: "" }); i++; continue; }
 
+    // Todo: `[] task`, `[x] task`, `- [] task`, `- [ ] task`, ...
+    {
+      const todo = todoInputRule(t);
+      if (todo) {
+        flush();
+        const block = { type: "todo", text: todo.text, checked: todo.checked };
+        const depth = LIST_DEPTH(line);
+        if (depth > 0) block.depth = depth;
+        blocks.push(block);
+        i++; continue;
+      }
+    }
     // Todo.
     let m = /^[-*] \[( |x|X)\] (.*)$/.exec(t);
     if (m) {
@@ -130,4 +142,16 @@ export function looksLikeMarkdown(text) {
   if (s.includes("\n")) return true;
   const t = s.trimStart();
   return /^(#{1,4} )/.test(t) || /^[-*] \[[ xX]\] /.test(t) || /^[-*] /.test(t) || /^\d+[.)] /.test(t) || /^> /.test(t) || /^-{3,}$/.test(t) || /^```/.test(t) || /^!\[[^\]]*\]\(assets\//.test(t) || /^\[\[[A-Za-z0-9_-]+\]\]$/.test(t);
+}
+
+/**
+ * Checkbox input rule: text starting with `[] `, `[x] `, `[X] `, or the
+ * classic `- [ ] ` / `* [x] ` prefix becomes a to-do item.
+ * Returns `{ checked, text }` (text after the prefix) or null.
+ */
+export function todoInputRule(text) {
+  const s = String(text ?? "");
+  const m = /^(?:[-*] )?\[( |x|X)?\] (.*)$/.exec(s);
+  if (!m) return null;
+  return { checked: m[1] === "x" || m[1] === "X", text: m[2] };
 }

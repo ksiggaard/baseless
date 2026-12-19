@@ -11,7 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
+import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
@@ -2384,9 +2384,8 @@ function markdownInputRule(text) {
   for (const [prefix, type] of [["#### ", "h4"], ["### ", "h3"], ["## ", "h2"], ["# ", "h1"]]) {
     if (text.startsWith(prefix)) return { type, text: text.slice(prefix.length), checked: false };
   }
-  for (const [prefix, checked] of [["- [ ] ", false], ["* [ ] ", false], ["- [x] ", true], ["* [x] ", true]]) {
-    if (text.startsWith(prefix)) return { type: "todo", text: text.slice(prefix.length), checked };
-  }
+  const todo = todoInputRule(text);
+  if (todo) return { type: "todo", text: todo.text, checked: todo.checked };
   if (text.startsWith("> ")) return { type: "quote", text: text.slice(2), checked: false };
   if (text.startsWith("- ") || text.startsWith("* ")) return { type: "bullet", text: text.slice(2), checked: false };
   const m = /^\d+[.)] /.exec(text);
