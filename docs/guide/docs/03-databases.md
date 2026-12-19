@@ -24,20 +24,39 @@ querying.
 
 ## Column types
 
+**+ Add column** opens the Notion-style property picker: enter a property
+name (the column label; its key is derived from it, e.g. `Due date` →
+`due_date`) and pick a type — Text, Number, Select, Multi-select, Status,
+Date, Person, Files & media, Checkbox, URL, Email, Phone, Long text or
+Relation (Formula / Relation / Rollup stubs show as "soon"). The type is
+stored as `config.prop_type` on the column, and the table cell editor and the
+row page property panel both render by it: checkbox toggles, select/status
+are coloured pills with an option popover (options come from the other rows'
+values; type to create a new one), dates use a date input, numbers validate,
+URL/email validate, multi-select/person/files are tag sets. **Change type…**
+in the column `⋯` menu switches an existing column's property type.
+
+Storage-level `field_type`:
+
 | `field_type` | Meaning |
 | --- | --- |
-| `scalar` | text, number, boolean or null (one value per cell) |
+| `scalar` | one value per cell: text, number, boolean (or null) |
 | `set` | a set of tags/strings; add and remove independently |
 | `edge_ref` | a relation: a set of ids pointing at rows or pages |
 | `ordered_list` | ordered members with fractional positions |
+
+The typed properties map to storage as: text/number/select/status/date/url/
+email/phone/long_text/checkbox → `scalar`; multi-select/person/files → `set`;
+relation → `edge_ref`. Columns created before this keep inferring the type
+from their values. Column headers show the type icon next to the label.
 
 Columns carry a `key` (stable identifier), a `label` (display name) and
 optional `config` JSON (used by rollups and relation settings).
 
 ## Editing
 
-- **Add / rename / delete column** via the header menu (`⋯` on a column
-  header, `+` in the header row).
+- **Add / rename / change type / delete column** via the header menu (`⋯` on
+  a column header, `+` in the header row).
 - **Add / delete row** via the `+ New row` button and row `⋯` menu.
 - **Edit a cell** inline: click and type; Enter commits, Escape cancels.
   Scalars accept text; `null` clears a value. Sets take one entry at a

@@ -137,3 +137,34 @@ test("rowPropertyEntries maps database columns + cell values to property entries
   assert.equal((entries[1] as any)?.fieldType, "set");
   assert.deepEqual(rowPropertyEntries(null), []);
 });
+
+import { columnSpecFor, propTypeForColumn, columnKeyFor } from "../electron/renderer/properties-model.js";
+test("columnSpecFor maps Notion property types to column field_type + config", () => {
+  assert.deepEqual(columnSpecFor("text"), { field_type: "scalar", config: { prop_type: "text" } });
+  assert.deepEqual(columnSpecFor("url"), { field_type: "scalar", config: { prop_type: "url" } });
+  assert.deepEqual(columnSpecFor("number"), { field_type: "scalar", config: { prop_type: "number" } });
+  assert.deepEqual(columnSpecFor("select"), { field_type: "scalar", config: { prop_type: "select" } });
+  assert.deepEqual(columnSpecFor("multi_select"), { field_type: "set", config: { prop_type: "multi_select" } });
+  assert.deepEqual(columnSpecFor("person"), { field_type: "set", config: { prop_type: "person" } });
+  assert.deepEqual(columnSpecFor("files"), { field_type: "set", config: { prop_type: "files" } });
+  assert.deepEqual(columnSpecFor("relation"), { field_type: "edge_ref", config: { prop_type: "relation" } });
+});
+
+test("propTypeForColumn resolves the property type from config or falls back to field_type", () => {
+  assert.equal(propTypeForColumn({ field_type: "scalar", config: { prop_type: "url" } }), "url");
+  assert.equal(propTypeForColumn({ field_type: "set", config: { prop_type: "multi_select" } }), "multi_select");
+  assert.equal(propTypeForColumn({ field_type: "set" }), "multi_select");
+  assert.equal(propTypeForColumn({ field_type: "edge_ref" }), "relation");
+  assert.equal(propTypeForColumn({ field_type: "scalar" }), "text");
+  assert.equal(propTypeForColumn({ field_type: "scalar", config: { prop_type: "bogus" } }), "text");
+  assert.equal(propTypeForColumn(null), "text");
+});
+
+test("columnKeyFor derives a unique key from the property name", () => {
+  assert.equal(columnKeyFor("Due date"), "due_date");
+  assert.equal(columnKeyFor("  Site URL! "), "site_url");
+  assert.equal(columnKeyFor("!!!"), "prop");
+  assert.equal(columnKeyFor("Name", ["name"]), "name_2");
+  assert.equal(columnKeyFor("Name", ["name", "name_2"]), "name_3");
+  assert.equal(columnKeyFor("Name", ["title"]), "name");
+});

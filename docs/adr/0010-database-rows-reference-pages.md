@@ -42,6 +42,12 @@ that had nothing to do with the table's columns, and rows had no page at all.
 3b. **Row titles are required**: every database is created with a default
    first column `title` (label `Name`, scalar); column-less legacy tables are
    healed with it on table read and rows with a null title are backfilled.
+   Columns carry a Notion-style property type in `config.prop_type`
+   (set by the **Add column** property picker / **Change type…**):
+   text/number/select/status/date/url/email/phone/long_text/checkbox →
+   `scalar`, multi_select/person/files → `set`, relation → `edge_ref`;
+   `row_properties` and the table cells render/edit by that type (inferred
+   from the value when absent).
    The `title`/`name` column is non-nullable —
    `set_cell` rejects null/empty/whitespace, new rows default to "Untitled",
    and the row page title cannot be cleared. The database table's first

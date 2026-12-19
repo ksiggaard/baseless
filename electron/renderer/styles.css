@@ -1152,3 +1152,13 @@ table.rendered-table, .view-content table th, .view-content table td { }
 th.col-open, td.col-open { width: 30px; min-width: 30px; padding: 0 !important; text-align: center; vertical-align: middle !important; }
 .row-open-btn { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 17px; width: 26px; height: 26px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; padding: 0; vertical-align: middle; line-height: 1; }
 .row-open-btn:hover { color: var(--text); background: #232838; }
+
+/* Typed column cells in the database table. */
+.th-type-icon { font-size: 14px; margin-right: 4px; vertical-align: -2px; }
+.cell-check { text-align: center; }
+.cell-select { padding: 2px 0; min-height: 24px; }
+.cell-typed { min-width: 110px; }
+.cell-input.invalid { border-color: #c0505a; }
+.prop-add-dialog { width: 320px; padding: 10px; }
+.prop-add-dialog .prop-add-body { gap: 8px; }
+.prop-add-dialog .prop-type-list { max-height: 340px; }
