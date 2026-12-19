@@ -69,6 +69,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, copies values) |
 | `delete_column` | soft-delete a column |
 | `add_row` | add a row (optional initial fields) |
+| `move_row` | move a row to an index in the table's custom row order (`position` row field) |
 | `delete_row` | soft-delete a row |
 | `set_cell` | set one cell (scalar, set, relation, ordered list) |
 | `set_row_property` | set a column value from a row page (`pageId`, `name`, `value`) |

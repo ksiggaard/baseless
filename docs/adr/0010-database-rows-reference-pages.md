@@ -56,6 +56,11 @@ that had nothing to do with the table's columns, and rows had no page at all.
    reached from the row in the table and the row's `⋯` menu → "Open page" /
    double-click the row's first cell).
 
+5. **Custom row order**: rows carry an optional `position` row field
+   (integer, rewritten sequentially by `move_row {rowId, index}`). `table` /
+   query results order rows by `position` ascending, then insertion order;
+   rows without a position (never reordered) append in insertion order.
+
 ## Consequences
 
 - Row cell edits and row page property edits are the same data: no dual

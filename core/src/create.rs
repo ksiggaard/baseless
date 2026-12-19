@@ -2467,3 +2467,91 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
     }
     Ok(json!({"id": created["id"].clone(), "key": new_key, "label": label, "columnId": created["id"]}))
 }
+
+/// Row ids of a table in custom row order: rows with a numeric `position`
+/// row-field first (ascending), then rows without a position in insertion
+/// order (rowid).
+pub fn ordered_row_ids(conn: &Connection, table_id: &str) -> Vec<String> {
+    let mut stmt = match conn.prepare("SELECT id, rowid FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid") {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let base: Vec<(String, i64)> = stmt
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    let mut with_pos: Vec<(f64, i64, String)> = Vec::new();
+    let mut no_pos: Vec<(i64, String)> = Vec::new();
+    for (id, rid) in base {
+        let pos: Option<f64> = conn
+            .query_row(
+                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = 'position' AND overlay = '' AND deleted = 0",
+                rusqlite::params![id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.as_f64());
+        match pos {
+            Some(p) => with_pos.push((p, rid, id)),
+            None => no_pos.push((rid, id)),
+        }
+    }
+    with_pos.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+    no_pos.sort_by_key(|x| x.0);
+    let mut out: Vec<String> = with_pos.into_iter().map(|x| x.2).collect();
+    out.extend(no_pos.into_iter().map(|x| x.1));
+    out
+}
+
+/// Move a row to `index` in the table's custom row order. Rewrites the
+/// sequential `position` row-field for every row whose position changed
+/// (one op per row, single segment).
+pub fn move_row(sync_root: &Path, conn: &mut Connection, row_id: &str, index: usize) -> Result<Value, String> {
+    let table_id: Option<String> = conn
+        .query_row("SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| r.get(0))
+        .ok();
+    let Some(table_id) = table_id else {
+        return Err(format!("row {row_id} not found"));
+    };
+    ensure_table_unlocked(conn, &table_id)?;
+    let mut ids = ordered_row_ids(conn, &table_id);
+    let Some(cur) = ids.iter().position(|x| x == row_id) else {
+        return Err(format!("row {row_id} not found"));
+    };
+    ids.remove(cur);
+    let at = index.min(ids.len());
+    ids.insert(at, row_id.to_string());
+    let node = crate::node::node_id(sync_root)?;
+    let mut ops: Vec<Value> = Vec::new();
+    for (i, rid) in ids.iter().enumerate() {
+        let cur_pos: Option<f64> = conn
+            .query_row(
+                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = 'position' AND overlay = '' AND deleted = 0",
+                rusqlite::params![rid],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.as_f64());
+        if cur_pos == Some(i as f64) {
+            continue;
+        }
+        let hlc = hlc_now();
+        let mut f = serde_json::Map::new();
+        f.insert("position".into(), json!(i));
+        let mut fh = serde_json::Map::new();
+        fh.insert("position".into(), json!(hlc));
+        ops.push(json!({
+            "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+            "entity_id": rid, "entity_type": "row", "op": "upsert",
+            "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
+        }));
+    }
+    if !ops.is_empty() {
+        write_and_ingest(sync_root, conn, ops)?;
+    }
+    Ok(json!({"row_id": row_id, "table_id": table_id, "index": at}))
+}

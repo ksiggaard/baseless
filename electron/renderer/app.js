@@ -1848,7 +1848,7 @@ function dbRowControlsEl() {
           const tableId = ctl.dataset.tableId;
           if (!row) return;
           if (dbRowMenu) { closeDbRowMenu(); return; }
-          openRowMenu(e.currentTarget, row, tableId);
+          startRowDrag(e, row, tableId, ctl);
         },
       }, el("span", { class: "block-handle-dots", "aria-hidden": "true" })),
     );
@@ -10254,3 +10254,73 @@ function openFuzzyFinder(opts = {}) {
   }
   render();
 })();
+
+/**
+ * Drag the row handle to reorder rows (custom row order, `move_row`); a click
+ * without dragging opens the row menu popover. Shows a horizontal drop line
+ * between rows (same indicator as block drag).
+ */
+function startRowDrag(e, rowId, tableId, ctl) {
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let dragging = false;
+  let dropIndex = null; // index after removing the dragged row (move_row semantics)
+  let indicator = null;
+  const rows = () => [...document.querySelectorAll(`.db-table-editor table[data-table-id="${CSS.escape(tableId)}"] tbody tr[data-row-id]`)];
+  const cleanup = () => {
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    indicator?.remove();
+    indicator = null;
+    document.querySelectorAll("tr.row-dragging").forEach((r) => r.classList.remove("row-dragging"));
+    document.body.classList.remove("dragging-row");
+  };
+  const computeSlot = (y) => {
+    const list = rows();
+    let slot = 0;
+    for (const tr of list) {
+      const r = tr.getBoundingClientRect();
+      if (y >= r.top + r.height / 2) slot++;
+    }
+    return { slot, list };
+  };
+  const drawLine = (list, slot) => {
+    if (!indicator) { indicator = el("div", { class: "drop-indicator" }); document.body.append(indicator); }
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (!first || !last) return;
+    const fr = first.getBoundingClientRect();
+    const lr = last.getBoundingClientRect();
+    const y = slot <= 0 ? fr.top : (slot >= list.length ? lr.bottom : list[slot - 1].getBoundingClientRect().bottom);
+    indicator.style.left = `${Math.round(fr.left)}px`;
+    indicator.style.width = `${Math.round(fr.width)}px`;
+    indicator.style.top = `${Math.round(y - 1)}px`;
+    indicator.style.display = "block";
+  };
+  const onMove = (ev) => {
+    if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+    if (!dragging) {
+      dragging = true;
+      closeDbRowMenu();
+      document.body.classList.add("dragging-row");
+      rows().find((r) => r.dataset.rowId === rowId)?.classList.add("row-dragging");
+    }
+    ev.preventDefault();
+    const { slot, list } = computeSlot(ev.clientY);
+    const cur = list.findIndex((r) => r.dataset.rowId === rowId);
+    drawLine(list, slot);
+    // move_row removes the row first, then inserts at `index`.
+    dropIndex = cur >= 0 && slot > cur ? slot - 1 : slot;
+  };
+  const onUp = async () => {
+    cleanup();
+    if (!dragging) { openRowMenu(ctl, rowId, tableId); return; }
+    const index = dropIndex;
+    dropIndex = null;
+    if (index == null) return;
+    const res = await dbRequest("move_row", { rowId, index });
+    if (res) await reloadTable(tableId);
+  };
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+}
