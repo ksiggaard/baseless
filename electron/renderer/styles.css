@@ -215,8 +215,8 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .hl-swatch { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.35); cursor: pointer; padding: 0; }
 .hl-swatch:hover { transform: scale(1.15); }
 .fmt-link-input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12px; outline: none; width: 160px; margin-left: 4px; }
-.page-ref { display: inline-flex; align-items: center; gap: 4px; background: transparent; border: 0; border-radius: 0; padding: 0 1px; margin: 0; cursor: pointer; vertical-align: baseline; user-select: none; color: #8fb0ff; text-decoration: underline; text-decoration-color: rgba(143,176,255,0.35); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-.page-ref:hover { color: #a9c2ff; text-decoration-color: rgba(143,176,255,0.8); }
+.page-ref { display: inline-flex; align-items: center; gap: 4px; background: transparent; border: 0; border-radius: 4px; padding: 0 3px; margin: 0 -1px; cursor: pointer; vertical-align: baseline; user-select: none; color: #a3b8ff; text-decoration: none; transition: background .12s, color .12s; }
+.page-ref:hover { color: #c2d2ff; background: rgba(143,176,255,0.13); text-decoration: none; }
 .page-ref-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
 .page-ref-icon.page-ref-nicon { color: var(--muted); font-size: 11px; }
 .page-ref .page-ref-icon img { width: 14px; height: 14px; border-radius: 3px; object-fit: cover; }
@@ -634,11 +634,12 @@ h1.view-title { border-bottom: 0; }
 /* Hover popover for tab titles when clipped. */
 .tab-title-pop { position: fixed; z-index: 120; background: var(--panel); border: 1px solid var(--line); color: var(--text); font-size: 12px; padding: 4px 8px; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); pointer-events: none; white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 /* Page link block: a standalone reference card (not inline text). */
-.pagelink-block { display: inline-flex; align-items: center; gap: 8px; padding: 2px 0; margin: 2px 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; max-width: 100%; }
-.pagelink-block:hover .pagelink-block-title { color: #a9c2ff; text-decoration-color: rgba(143,176,255,0.8); }
+.pagelink-block { display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; margin: 2px 0 2px -4px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; max-width: 100%; transition: background .12s; }
+.pagelink-block:hover { background: rgba(143,176,255,0.11); }
+.pagelink-block:hover .pagelink-block-title { color: #c2d2ff; text-decoration: none; }
 .pagelink-block-icon { width: 20px; height: 20px; font-size: 18px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 .pagelink-block-icon.el-icon-img { border-radius: 4px; object-fit: cover; }
-.pagelink-block-title { color: #8fb0ff; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline; text-decoration-color: rgba(143,176,255,0.35); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.pagelink-block-title { color: #a3b8ff; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; transition: color .12s; }
 
 /* Confirmation dialog */
 .confirm-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(8,10,14,0.6); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(2px); }
@@ -915,7 +916,8 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-cell-editable strong { font-weight: 700; }
 .table-cell-editable em { font-style: italic; }
 .table-cell-editable code { background: #232838; border-radius: 4px; padding: 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; color: #c7d0ff; }
-.table-cell-editable .page-ref { display: inline-flex; align-items: center; gap: 4px; background: transparent; border-radius: 0; padding: 0 1px; color: #8fb0ff; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(143,176,255,0.35); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.table-cell-editable .page-ref { display: inline-flex; align-items: center; gap: 4px; background: transparent; border-radius: 4px; padding: 0 3px; color: #a3b8ff; cursor: pointer; text-decoration: none; }
+.table-cell-editable .page-ref:hover { background: rgba(143,176,255,0.13); color: #c2d2ff; }
 .col-resize-handle { position: absolute; top: 0; right: 0; width: 7px; height: 100%; cursor: col-resize; opacity: 0; z-index: 4; }
 .table-td:hover .col-resize-handle, .col-resize-handle:hover { opacity: 1; }
 .row-resize-handle { position: absolute; left: 0; bottom: 0; width: 100%; height: 6px; cursor: row-resize; opacity: 0; z-index: 4; }
