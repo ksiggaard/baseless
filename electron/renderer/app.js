@@ -14,7 +14,7 @@ import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1631,19 +1631,45 @@ async function reloadTable(id) {
 }
 
 /** "+ Add column": Notion-style property picker (name + type list). */
-function openAddColumnDialog(tableId, tableData) {
+function openAddColumnDialog(tableId, tableData, rowPageId = null) {
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
   const existingKeys = (tableData?.column_defs || []).map((d) => d.key);
+  // Row-page entry: the database's columns (minus the title) are in `entries`
+  // so a same-named column is rejected/renamed with a suffix instead of
+  // failing server-side.
+  if (rowPageId && !tableData) {
+    const sel = state.selection;
+    const defs = sel.kind === "page" && sel.id === rowPageId && sel.data ? (sel.data.row_properties || []) : [];
+    for (const d of defs) if (d.name && !existingKeys.includes(d.name)) existingKeys.push(d.name);
+  }
   const nameInput = el("input", { class: "prop-add-name", type: "text", placeholder: "Property name" });
   const pick = async (propType) => {
-    const label = nameInput.value.trim() || TYPE_BY_ID_LABEL(propType);
-    const key = columnKeyFor(label, existingKeys);
+    const typed = nameInput.value.trim();
+    const label = typed || TYPE_BY_ID_LABEL(propType);
+    // Row page: the database's existing keys are already in `existingKeys`;
+    // re-derive a free key server-side too if a stale list collides (e.g.
+    // "Priority" taken → "Priority 2"), so adding from a row page never fails
+    // just because another column has the same name.
+    let key = columnKeyFor(label, existingKeys);
     const spec = columnSpecFor(propType);
-    const res = await dbRequest("add_column", { tableId, key, label, field_type: spec.field_type, ...(spec.config ? { config: spec.config } : {}) });
+    const payload = (k) => ({ tableId, key: k, label, field_type: spec.field_type, ...(spec.config ? { config: spec.config } : {}) });
+    // Work on the raw API so a key collision ("column 'x' already exists") can
+    // be retried with a suffixed key instead of showing a toast and failing.
+    let r = await api.request("add_column", payload(key));
+    if (!r.ok && /already exists/.test(String(r.error || ""))) {
+      key = columnKeyFor(label, [...existingKeys, key, `${key}_2`]);
+      r = await api.request("add_column", payload(key));
+    }
+    if (!r.ok) { showToast(r.error || "request failed"); return; }
+    const res = r.result;
     if (!res) return;
     close();
-    await reloadTable(tableId);
+    // On a row page the new column is added to the row's database: reload the
+    // row page (its property list is the database's columns) as well as the
+    // sidebar so the table view picks it up too.
+    if (rowPageId) await reloadRowPage(rowPageId);
+    else await reloadTable(tableId);
   };
   const { search, list } = propertyTypeList(pick, null);
   const dialog = el("div", { class: "confirm-dialog prop-add-dialog" },
@@ -9603,7 +9629,6 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
   const entries = rowMode ? (opts.entries || []) : pagePropertyEntries(props);
   if (entries.length === 0) return null;
   const visible = visibleEntries(entries);
-  const hiddenCount = entries.length - visible.length;
   const rowFor = (entry) => {
     // Row pages: the type icon is the table column's field type; no property
     // menu (columns are managed from the database table), labels from the
@@ -9634,19 +9659,33 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
     return row;
   };
   const rows = el("div", { class: "prop-rows" }, ...visible.map(rowFor));
-  // Hidden properties remain reachable through a small "Show N hidden" toggle.
+  // Row pages: a Notion-style "+ Add property" action adding a database column
+  // (visible by the column's own visibility setting).
+  const addBtn = rowMode && !ro && opts.tableId
+    ? el("button", { class: "view-props-add", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddColumnDialog(opts.tableId, null, pageId); } }, "＋ Add property")
+    : null;
+  const hidden = hiddenRowEntries(entries);
+  const hiddenCount = hidden.length;
+  // Hidden columns (by property visibility) remain reachable through the
+  // "Show N hidden properties" toggle; system properties never appear here.
   let hiddenRows = null;
+  let toggle = null;
   if (hiddenCount > 0) {
-    const toggle = el("button", { class: "prop-show-hidden", onmousedown: (e) => {
+    toggle = el("button", { class: "prop-show-hidden", onmousedown: (e) => {
       e.preventDefault(); e.stopPropagation();
       if (hiddenRows) { hiddenRows.remove(); hiddenRows = null; toggle.textContent = `Show ${hiddenCount} hidden ${hiddenCount === 1 ? "property" : "properties"}`; return; }
-      hiddenRows = el("div", { class: "prop-rows prop-hidden-rows" }, ...entries.filter((e) => !visible.includes(e)).map(rowFor));
+      hiddenRows = el("div", { class: "prop-rows prop-hidden-rows" }, ...hidden.map(rowFor));
       toggle.textContent = "Hide hidden properties";
       toggle.after(hiddenRows);
     } }, `Show ${hiddenCount} hidden ${hiddenCount === 1 ? "property" : "properties"}`);
-    rows.after(toggle);
   }
-  return rows;
+  if (rowMode) {
+    const wrap = el("div", { class: "prop-rows-wrap" }, rows);
+    if (toggle) wrap.append(toggle);
+    if (addBtn) wrap.append(addBtn);
+    return wrap;
+  }
+  return [rows, toggle, addBtn];
 }
 
 const COVER_GRADIENTS = [

@@ -358,3 +358,25 @@ test("pattern dates: edge cases (ISO pattern, invalid calendar dates, no-time pa
   assert.equal(dateInputPattern(yearOnly), "YYYY");
   assert.equal(parseDateWithPattern("2026", yearOnly), "", "a year alone is not a full date");
 });
+
+import { hiddenRowEntries, hasTitleColumn, rowVisibilitySummary } from "../electron/renderer/properties-model.js";
+test("row pages: hidden (visibility) column entries are listed separately from system ones", () => {
+  const cols = [
+    { name: "title", label: "Name", type: "text", value: "Row", show: "always", columnId: "c0" },
+    { name: "status", label: "Status", type: "select", value: "Done", show: "always", columnId: "c1" },
+    { name: "due", label: "Due", type: "date", value: "2026-12-19", show: "empty", columnId: "c2" },
+    { name: "notes", label: "Notes", type: "text", value: "hi", show: "hidden", columnId: "c3" },
+  ];
+  // Hidden entries = columns hidden by the property visibility setting
+  // (show === "hidden" or "empty" with a value); system properties are not in
+  // rowPropertyEntries at all.
+  const hidden = hiddenRowEntries(cols);
+  assert.deepEqual(hidden.map((c: any) => c.name), ["due", "notes"]);
+  assert.deepEqual(rowVisibilitySummary(cols), { total: 4, visible: 2, hidden: 2 });
+  assert.equal(hasTitleColumn(cols), true);
+  assert.equal(hasTitleColumn(cols.filter((c: any) => c.name !== "title")), false);
+  // empty "show: empty" column with no value is hidden by visibility too
+  assert.deepEqual(hiddenRowEntries([{ name: "x", show: "empty", value: "" }]).map((c: any) => c.name), ["x"]);
+  // always-shown empty column stays visible
+  assert.deepEqual(hiddenRowEntries([{ name: "y", show: "always", value: "" }]), []);
+});

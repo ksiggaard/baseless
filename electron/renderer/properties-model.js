@@ -94,6 +94,23 @@ export function isEmptyValue(type, value) {
  * User property entries in insertion order with resolved types + visibility.
  * `locked` is the list of system property names to exclude.
  */
+/** Row-page column entries that are hidden by their property visibility
+ * setting (always filter out system properties). `show === "empty"` counts
+ * as hidden once the row has a value for it; empty ones are hidden too since
+ * they don't appear in the visible list either. */
+export function hiddenRowEntries(entries) {
+  return (entries || []).filter((e) => e && (e.show === "hidden" || e.show === "empty"));
+}
+/** Counts of visible vs hidden column properties for a row page. */
+export function rowVisibilitySummary(entries) {
+  const list = entries || [];
+  const hidden = hiddenRowEntries(list).length;
+  return { total: list.length, visible: list.length - hidden, hidden };
+}
+/** Whether a row page's columns include the required title column. */
+export function hasTitleColumn(entries) {
+  return (entries || []).some((e) => e && e.name === "title");
+}
 export function propertyEntries(props, types, meta, locked = []) {
   const tmap = normalizeTypes(types);
   const mmap = normalizeMeta(meta);

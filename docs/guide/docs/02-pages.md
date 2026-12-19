@@ -128,8 +128,11 @@ Every page can set, from the `⋯` menu (View section):
   appear on hover when missing; **Add cover** opens a popover with three tabs: **Upload**
   (click to pick a file, drag an image onto the box, or paste from the clipboard),
   **Link** (download an image from an http(s) URL), and **Gradient** (pick a
-  color gradient). **+ Add property** is not shown on row pages (add columns from the database
-  table instead).
+  color gradient). On a row page the property list has a **+ Add property** action that adds a
+  new column to the row's database (shown in the table too), and a **Show N
+  hidden properties** toggle that reveals columns hidden by their property
+  visibility setting (Always hide / Hide when empty); internal system
+  properties are never listed.
 - **Show table of contents** — on by default; the TOC rail appears when the
   page has at least two headings;
 - **Max width…** — set a custom maximum content width in pixels (minimum
