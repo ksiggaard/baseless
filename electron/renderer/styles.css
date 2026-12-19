@@ -887,19 +887,23 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-grid td.table-header.row-hover, .table-grid td.table-header.col-hover { background: #222839; }
 .table-grid td.cell-selected { background: rgba(111,140,255,0.18); box-shadow: inset 0 0 0 1px var(--accent); }
 .table-grid td.table-header.cell-selected { background: rgba(111,140,255,0.26); }
-/* Column / row handles: a subtle accent line on hover of the column/row's
-   cells; hovering the line expands it into the blue grip pill handle. */
-.table-col-handle, .table-row-handle { position: absolute; display: none; align-items: center; justify-content: center; width: 16px; height: 18px; background: #3b82f6; border: 0; border-radius: 4px; cursor: pointer; z-index: 6; padding: 0; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: width .1s, height .1s, background .1s, border-radius .1s, top .1s, left .1s; }
+/* Column / row handles: a subtle accent line along the column's top edge /
+   row's left edge when that column/row is hovered. Hovering the line keeps
+   the SAME hit box (same placement, same width for columns / height for rows)
+   and grows a centered blue grip pill over it — never moving/shrinking the
+   hover target, so there is no hover flicker. */
+.table-col-handle, .table-row-handle { position: absolute; display: none; align-items: center; justify-content: center; border: 0; cursor: pointer; z-index: 6; padding: 0; background: transparent; }
 .table-col-handle.visible, .table-row-handle.visible { display: inline-flex; }
-/* Subtle line state (column: line along the top edge; row: line along the left edge). */
-.table-col-handle.visible { top: -6px; left: 0; width: 100%; height: 6px; transform: none; border-radius: 3px; background: rgba(120,150,255,0.55); box-shadow: none; }
-.table-row-handle.visible { left: -6px; top: 0; width: 6px; height: 100%; transform: none; border-radius: 3px; background: rgba(120,150,255,0.55); box-shadow: none; }
-.table-col-handle.visible .grip-dots, .table-row-handle.visible .grip-dots { opacity: 0; }
-/* Hover the line → the full grip pill. */
-.table-col-handle:hover { top: -18px; left: 50%; width: 24px; height: 15px; transform: translateX(-50%); border-radius: 4px; background: #5b9bff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-.table-row-handle:hover { left: -17px; top: 50%; width: 14px; height: 22px; transform: translateY(-50%); border-radius: 4px; background: #5b9bff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-.table-col-handle:hover .grip-dots, .table-row-handle:hover .grip-dots { opacity: .95; }
-.grip-dots { display: inline-block; width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 1px 1px; opacity: .95; transition: opacity .1s; }
+.table-col-handle { top: -6px; left: 0; width: 100%; height: 6px; }
+.table-row-handle { left: -6px; top: 0; width: 6px; height: 100%; }
+.table-col-handle::before, .table-row-handle::before { content: ""; position: absolute; background: rgba(120,150,255,0.55); transition: background .1s; }
+.table-col-handle::before { left: 0; right: 0; top: 1px; height: 4px; border-radius: 2px; }
+.table-row-handle::before { top: 0; bottom: 0; left: 1px; width: 4px; border-radius: 2px; }
+.table-col-handle:hover::before, .table-row-handle:hover::before { background: rgba(91,155,255,0.9); }
+.grip-pill { display: none; align-items: center; justify-content: center; position: absolute; background: #5b9bff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.table-col-handle:hover .grip-pill { display: inline-flex; width: 24px; height: 15px; left: 50%; top: -9px; transform: translateX(-50%); }
+.table-row-handle:hover .grip-pill { display: inline-flex; width: 14px; height: 22px; top: 50%; left: -10px; transform: translateY(-50%); }
+.grip-dots { display: inline-block; width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 1px 1px; opacity: .95; }
 .table-col-handle .grip-dots { width: 10px; height: 8px; transform: rotate(90deg); }
 /* Column / row action menu (searchable, like the block menu). */
 .table-line-menu { width: 240px; padding: 6px; gap: 4px; }

@@ -6406,7 +6406,7 @@ function renderTableBlock(block, uid, blocks) {
             title: "Column actions",
             ...handleHover("col"),
             onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTableLineMenu("col", c, e.currentTarget, block, uid); },
-          }, el("span", { class: "grip-dots" }));
+          }, el("span", { class: "grip-pill" }, el("span", { class: "grip-dots" })));
           td.append(ch);
         }
         // Row handle: shown at the left edge of the first-column cell of the row.
@@ -6416,7 +6416,7 @@ function renderTableBlock(block, uid, blocks) {
             title: "Row actions",
             ...handleHover("row"),
             onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTableLineMenu("row", r, e.currentTarget, block, uid); },
-          }, el("span", { class: "grip-dots" }));
+          }, el("span", { class: "grip-pill" }, el("span", { class: "grip-dots" })));
           td.append(rh);
         }
       }
