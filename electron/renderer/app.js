@@ -2604,12 +2604,15 @@ function renderEditableTable(tableId, data) {
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const w = columnWidth(def);
-    const isTitle = def && (def.key === "title" || def.key === "name");
-    const minW = w != null ? w : (isTitle ? DEFAULT_COL_TITLE_WIDTH : DEFAULT_COL_WIDTH);
-    const col = el("col", { "data-key": c, class: def && columnOverflow(def) === "resize" ? "col-fit" : "" });
-    col.style.width = `${minW}px`;
-    col.style.minWidth = `${minW}px`;
-    totalMin += minW;
+    // Columns without a saved width are auto-fitted to their content after
+    // layout (start narrow so content overflows and can be measured); "wrap"
+    // columns keep a fixed default width so their text wraps.
+    const autoFit = w == null && !(def && columnOverflow(def) === "wrap");
+    const colW = w != null ? w : (autoFit ? 24 : DEFAULT_COL_WIDTH);
+    const col = el("col", { "data-key": c, class: autoFit ? "col-autofit" : "" });
+    col.style.width = `${colW}px`;
+    col.style.minWidth = `${colW}px`;
+    totalMin += colW;
     colgroup.append(col);
   }
   colgroup.append(el("col", { class: "col-actions-col" }));
@@ -2644,13 +2647,9 @@ function renderEditableTable(tableId, data) {
       th.classList.add("th-clickable");
       th.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
-        if (e.target.closest?.(".th-menu-btn, .th-resize")) return;
+        if (e.target.closest?.(".th-resize")) return;
         startColumnDrag(e, th, def, tableId, c);
       });
-      th.append(el("button", { class: "th-menu-btn", title: "Column options", onmousedown: (e) => {
-        e.preventDefault(); e.stopPropagation();
-        openColumnMenu(th, def, tableId, c);
-      } }, "⋯"));
       th.append(el("span", {
         class: "th-resize", title: "Drag to resize · double-click to reset",
         onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); startColumnResize(e, th, def, tableId, c); },
@@ -2675,7 +2674,7 @@ function renderEditableTable(tableId, data) {
             title: "Open page",
             "aria-label": "Open page",
             onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", row.page, { newTab: true }); },
-          }, "open_in_new")
+          }, "description")
         : null,
     ));
     for (const c of columns) {
@@ -2693,7 +2692,7 @@ function renderEditableTable(tableId, data) {
     e.preventDefault();
     const res = await dbRequest("add_row", { tableId });
     if (res) await reloadTable(tableId);
-  } }, "+ New row");
+  } }, "+ New page");
   const wrap = el("div", { class: "tablewrap" }, table);
   const sortBar = sortSpec
     ? el("div", { class: "db-sort-bar" },
@@ -2721,26 +2720,30 @@ function renderEditableTable(tableId, data) {
   return editor;
 }
 
-/** Widen columns whose long-content mode is "resize" so they fit their widest
- *  cell (and the header). Runs after the table is in the DOM. */
+/** Size columns to their content after layout: columns without a saved
+ *  `config.width` (except "wrap" columns, which keep a fixed width) are
+ *  auto-fitted — the table takes the sum of column widths, leaving any spare
+ *  space to the right instead of stretching columns; wide tables scroll. */
 function fitResizeColumns(tableId) {
   const table = document.querySelector(`.db-table-editor table[data-table-id="${CSS.escape(tableId)}"]`);
   if (!table) return;
-  const cols = [...table.querySelectorAll("colgroup col[data-key].col-fit")];
-  if (!cols.length) return;
+  const cols = [...table.querySelectorAll("colgroup col[data-key]")];
   const headerCells = [...table.querySelectorAll("thead th[data-col-key]")];
   let changed = false;
   for (const col of cols) {
+    if (!col.classList.contains("col-autofit") && !col.classList.contains("col-fit")) continue;
     const key = col.dataset.key;
     const th = headerCells.find((h) => h.dataset.colKey === key);
     if (!th) continue;
     const idx = th.cellIndex;
-    let need = Math.ceil(th.scrollWidth) + 4;
-    for (const tr of table.querySelectorAll("tbody tr")) {
+    // Header: icon + label (+ sort arrow). With the narrow starting width the
+    // header overflows, so scrollWidth is its natural content width.
+    let need = Math.ceil(th.scrollWidth) + 6;
+    for (const tr of table.querySelectorAll("tbody tr[data-row-id]")) {
       const td = tr.cells[idx];
       if (!td) continue;
       const inp = td.querySelector(".cell-input");
-      const w = inp ? inp.scrollWidth + 22 : td.scrollWidth + 6;
+      const w = inp ? inp.scrollWidth + 26 : td.scrollWidth + 10;
       if (w > need) need = w;
     }
     const w = clampColumnWidth(need);
