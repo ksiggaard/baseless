@@ -298,7 +298,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "delete_element" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("delete_element requires args.kind")?;
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("delete_element requires args.id")?;
-            crate::create::delete_element(sync_root, conn, kind, id)
+            let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("cascade");
+            crate::create::delete_element_mode(sync_root, conn, kind, id, mode)
         }
         "duplicate_element" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("duplicate_element requires args.kind")?;
