@@ -1,6 +1,6 @@
 ---
 id: DOC-GUIDE-WELCOME
-title: Baseless Guide
+title: Documentation
 created_at: "2026-12-19T12:00:00Z"
 updated_at: "2026-12-19T12:00:00Z"
 created_by: baseless
@@ -17,9 +17,9 @@ Baseless is a local-first, file-driven **notes + database** app. Everything
 you write lives as plain files in one folder you choose, and an optional
 SQLite index makes it fast to query and search.
 
-This guide is a **read-only workspace** bundled with the app. It is always
-kept in step with the version you are running. Open it any time from the
-workspace menu in the bottom-left corner (**Documentation**).
+This workspace is a **read-only** bundled guide that always matches the app
+version you are running. Open it any time from the workspace menu in the
+bottom-left corner (**Documentation**).
 
 ## What you can do
 
@@ -35,17 +35,25 @@ workspace menu in the bottom-left corner (**Documentation**).
   (pretty name, read-only flag, version). You can lock a single page or
   database, or make the whole workspace read-only.
 
+## Try the demo database
+
+This workspace also contains a **demo database** (look for **Demo: Projects**
+and **Demo: Tasks** in the sidebar) built with every column type: text,
+number, tag sets, a relation and a rollup. It is read-only like the rest of
+this workspace, so you can explore it without changing anything.
+
 ## Where to go next
 
-- [Getting started](DOC-GUIDE-GETTING-STARTED) — open the app, pick a
-  workspace, create your first page and database.
-- [Pages & editing](DOC-GUIDE-PAGES) — blocks, formatting, images, links,
-  covers, icons, properties and page trees.
-- [Databases](DOC-GUIDE-DATABASES) — tables, columns, rows, cells, relations
-  and rollups.
-- [Search](DOC-GUIDE-SEARCH) — the fuzzy finder and the SQL console.
-- [Workspace & files](DOC-GUIDE-WORKSPACE) — `workspace.json`, the folder
-  layout, read-only workspaces and per-page/database locks.
-- [Commands & protocol](DOC-GUIDE-COMMANDS) — every command the core accepts.
-- [Architecture](DOC-GUIDE-ARCHITECTURE) — how the Rust core, SQLite index
-  and Electron shell fit together.
+[[DOC-GUIDE-GETTING-STARTED]]
+
+[[DOC-GUIDE-PAGES]]
+
+[[DOC-GUIDE-DATABASES]]
+
+[[DOC-GUIDE-SEARCH]]
+
+[[DOC-GUIDE-WORKSPACE]]
+
+[[DOC-GUIDE-COMMANDS]]
+
+[[DOC-GUIDE-ARCHITECTURE]]

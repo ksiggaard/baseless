@@ -1,7 +1,6 @@
 ---
 id: DOC-GUIDE-WORKSPACE
 title: Workspace & files
-parent: DOC-GUIDE-WELCOME
 order: 6
 icon: "material:folder_open"
 ---

@@ -1,7 +1,6 @@
 ---
 id: DOC-GUIDE-PAGES
 title: Pages & editing
-parent: DOC-GUIDE-WELCOME
 order: 2
 icon: "material:description"
 ---

@@ -1,11 +1,14 @@
 ---
 id: DOC-GUIDE-RELATIONS
 title: Relations & rollups
-parent: DOC-GUIDE-WELCOME
 order: 4
 icon: "material:hub"
 ---
 # Relations & rollups
+
+> In the demo databases: **Demo: Tasks** has a `Project` relation column
+> pointing at rows of **Demo: Projects**; **Demo: Projects** has a
+> `Total points` rollup that sums the `Points` of the tasks pointing at it.
 
 ## Refs and edges
 
