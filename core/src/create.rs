@@ -2997,6 +2997,15 @@ pub fn validate_date_config(cfg: &Value) -> Result<(), String> {
     let Some(obj) = d.as_object() else { return Err("date config must be an object".into()); };
     let format = obj.get("format").and_then(|v| v.as_str()).unwrap_or("date");
     if !DATE_FORMATS.contains(&format) { return Err(format!("invalid date format '{format}' (expected {})", DATE_FORMATS.join("|"))); }
+    // Optional display style: friendly (default) | iso | pattern (custom tokens).
+    let display = obj.get("display").and_then(|v| v.as_str()).unwrap_or("friendly");
+    if !["friendly", "iso", "pattern"].contains(&display) {
+        return Err(format!("invalid date display '{display}' (expected friendly|iso|pattern)"));
+    }
+    if display == "pattern" {
+        let pat = obj.get("pattern").and_then(|v| v.as_str()).unwrap_or("");
+        if pat.trim().is_empty() { return Err("custom date display requires a pattern".into()); }
+    }
     let def = obj.get("default").and_then(|v| v.as_str()).unwrap_or("none");
     match def {
         "none" => {}

@@ -78,8 +78,15 @@ or Date range (`2026-12-19/2026-12-23`) — and a **default value** for new
 rows: **None**, a **static** date (or datetime / range), or a **dynamic**
 date relative to today (Today, Tomorrow, Yesterday, One week / One month /
 One year from now), resolved when the row is created. The same format-aware
-editor is used in the database cell and on the row page's property list; a
-range opens a small start/end popover. Stored as `config.date`.
+editor is used in the database cell and on the row page's property list: a
+date/date-time value shows in the chosen display style and clicking it opens
+a small popover with the native date picker; a range opens a start/end
+popover. **Date display** controls how values are shown: **Human readable**
+(default, e.g. `Dec 19, 2026`), **ISO** (`2026-12-19`, or
+`2026-12-19 14:30:00` for date & time; ranges join with `→`), or **Custom
+pattern** with tokens `YYYY YY MMMM MMM MM M DD D HH mm ss` (e.g.
+`YYYY-MM-DD HH:mm:ss`, `DD/MM/YYYY`); the dialog shows a live preview.
+Stored as `config.date = {format, display, pattern, default, value, dynamic}`.
 
 **Place** stores a coordinate with an optional label as a plain string
 (`Label @ lat,lng`, or just `lat,lng`). Clicking a place value (on a page or
