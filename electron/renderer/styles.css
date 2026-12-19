@@ -891,7 +891,7 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-col-handle.visible, .table-row-handle.visible { display: inline-flex; }
 .table-col-handle { top: -18px; left: 50%; transform: translateX(-50%); width: 24px; height: 15px; }
 .table-row-handle { left: -17px; top: 50%; transform: translateY(-50%); width: 14px; height: 22px; }
-.grip-dots { width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 0 0; opacity: .95; }
+.grip-dots { display: inline-block; width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 1px 1px; opacity: .95; }
 .table-col-handle .grip-dots { width: 10px; height: 8px; transform: rotate(90deg); }
 .table-col-handle:hover, .table-row-handle:hover { background: #5b9bff; }
 /* Column / row action menu (searchable, like the block menu). */
