@@ -133,40 +133,15 @@ pub fn create_database(sync_root: &Path, title: &str, parent_id: Option<&str>) -
             return Err(format!("parent page {pid} not found"));
         }
     }
-    let log_dir = sync_root.join("log");
-    fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
-
     let id = format!("TBL-{}", rand_hex(6));
-    let now = now_iso();
     let mut fields = serde_json::Map::new();
     fields.insert("name".into(), json!(title));
     fields.insert("description".into(), json!(""));
     if let Some(pid) = parent_id {
         fields.insert("parent_id".into(), json!(pid));
     }
-    let op = json!({
-        "op_id": format!("op-{}", rand_hex(6)),
-        "hlc": hlc_now(),
-        "node_id": "local",
-        "entity_id": id,
-        "entity_type": "table",
-        "op": "upsert",
-        "fields": Value::Object(fields)
-    });
-    let body = serde_json::to_string(&op).map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    h.update(body.as_bytes());
-    let sha = format!("{:x}", h.finalize());
-    let header = json!({
-        "segment_id": format!("seg-{}", rand_hex(6)),
-        "origin_node": "local",
-        "created_at": now,
-        "prev_segment_ids": [],
-        "sha256": sha
-    });
-    let filename = format!("{}-{}-{}.ndjson", now.replace([':', '-'], "").replace('T', "-").replace('Z', ""), "local", &rand_hex(3));
-    fs::write(log_dir.join(&filename), format!("{}\n{}", header, body)).map_err(|e| e.to_string())?;
-
+    let op = local_op_node(sync_root, &id, "table", "upsert", Value::Object(fields));
+    let filename = write_segment_ops_returning(sync_root, vec![op])?;
     Ok(Created { id, path: format!("log/{filename}") })
 }
 
@@ -498,10 +473,13 @@ pub fn write_and_ingest(sync_root: &Path, conn: &mut Connection, ops: Vec<Value>
     crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())
 }
 
-/// Write a checksummed segment containing the given ops (one per line).
-pub fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String> {
+/// Write a checksummed segment containing the given ops (one per line). The
+/// segment is chained to this node's previous head (`prev_segment_ids`) and
+/// heads.json is updated atomically afterwards.
+pub fn write_segment_ops_returning(sync_root: &Path, ops: Vec<Value>) -> Result<String, String> {
     let log_dir = sync_root.join("log");
     fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    let node = crate::node::node_id(sync_root)?;
     let now = now_iso();
     let body = ops
         .iter()
@@ -511,23 +489,32 @@ pub fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String
     let mut h = Sha256::new();
     h.update(body.as_bytes());
     let sha = format!("{:x}", h.finalize());
+    let prev = crate::node::read_heads(sync_root).get(&node).cloned();
+    let prev_ids: Vec<String> = prev.iter().cloned().collect();
+    let segment_id = format!("seg-{}", rand_hex(6));
     let header = json!({
-        "segment_id": format!("seg-{}", rand_hex(6)),
-        "origin_node": "local",
+        "segment_id": segment_id,
+        "origin_node": node,
         "created_at": now,
-        "prev_segment_ids": [],
+        "prev_segment_ids": prev_ids,
         "sha256": sha
     });
-    let filename = format!("{}-{}-{}.ndjson", now.replace([':', '-'], "").replace('T', "-").replace('Z', ""), "local", &rand_hex(3));
+    let filename = format!("{}-{}-{}.ndjson", now.replace([':', '-'], "").replace('T', "-").replace('Z', ""), node, &rand_hex(3));
     fs::write(log_dir.join(&filename), format!("{}\n{}", header, body)).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::node::set_head(sync_root, &node, &segment_id)?;
+    Ok(filename)
 }
 
-pub fn local_op(entity_id: &str, entity_type: &str, op_kind: &str, fields: Value) -> Value {
+pub fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String> {
+    write_segment_ops_returning(sync_root, ops).map(|_| ())
+}
+
+pub fn local_op_node(sync_root: &Path, entity_id: &str, entity_type: &str, op_kind: &str, fields: Value) -> Value {
+    let node = crate::node::node_id(sync_root).unwrap_or_else(|_| "local".into());
     json!({
         "op_id": format!("op-{}", rand_hex(6)),
         "hlc": hlc_now(),
-        "node_id": "local",
+        "node_id": node,
         "entity_id": entity_id,
         "entity_type": entity_type,
         "op": op_kind,
@@ -536,7 +523,7 @@ pub fn local_op(entity_id: &str, entity_type: &str, op_kind: &str, fields: Value
 }
 
 fn write_table_fields_segment(sync_root: &Path, entity_id: &str, fields: Value) -> Result<(), String> {
-    write_segment_ops(sync_root, vec![local_op(entity_id, "table", "upsert", fields)])
+    write_segment_ops(sync_root, vec![local_op_node(sync_root, entity_id, "table", "upsert", fields)])
 }
 
 /// Set (or clear, with null) an icon on a page or a database.
@@ -687,7 +674,7 @@ pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
                 }
             }
             "database" => {
-                write_segment_ops(sync_root, vec![local_op(eid, "table", "del", json!({}))])?;
+                write_segment_ops(sync_root, vec![local_op_node(sync_root, eid, "table", "del", json!({}))])?;
                 crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
             }
             _ => {}
@@ -869,7 +856,7 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             table_fields.insert("name".into(), json!(new_name.clone()));
             table_fields.insert("favorite".into(), json!(false));
             if let Some(p) = &parent_id { table_fields.insert("parent_id".into(), json!(p)); }
-            ops.push(local_op(&new_tid, "table", "upsert", Value::Object(table_fields)));
+            ops.push(local_op_node(sync_root, &new_tid, "table", "upsert", Value::Object(table_fields)));
 
             // Copy columns and remember field types by key.
             let col_rows: Vec<(String, String, Option<String>, String, Option<String>)> = {
@@ -890,7 +877,7 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
                 fields.insert("field_type".into(), json!(ftype));
                 if let Some(c) = cfg { if let Ok(v) = serde_json::from_str::<Value>(c) { fields.insert("config".into(), v); } }
                 let _ = cid;
-                ops.push(local_op(&new_cid, "column", "upsert", Value::Object(fields)));
+                ops.push(local_op_node(sync_root, &new_cid, "column", "upsert", Value::Object(fields)));
                 field_types.insert(key.clone(), ftype.clone());
             }
 
@@ -928,7 +915,7 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
                     for (k, v) in it.filter_map(|r| r.ok()) { by_field.entry(k).or_default().push(v); }
                     for (k, vals) in by_field { fields.insert(k, json!(vals)); }
                 }
-                ops.push(local_op(&new_rid, "row", "upsert", Value::Object(fields)));
+                ops.push(local_op_node(sync_root, &new_rid, "row", "upsert", Value::Object(fields)));
             }
 
             write_segment_ops(sync_root, ops)?;
@@ -1457,7 +1444,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     if let Some(c) = config {
         fields.insert("config".into(), c.clone());
     }
-    write_and_ingest(sync_root, conn, vec![local_op(&id, "column", "upsert", Value::Object(fields))])?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "column", "upsert", Value::Object(fields))])?;
     Ok(json!({"id": id, "table_id": table_id, "key": key}))
 }
 
@@ -1484,7 +1471,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
     }
     // Refresh row ref titles for rows of this table in case the label changed
     // nothing about keys; rollup recompute happens on ingest.
-    write_and_ingest(sync_root, conn, vec![local_op(column_id, "column", "upsert", Value::Object(fields))])?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, column_id, "column", "upsert", Value::Object(fields))])?;
     Ok(json!({"id": column_id}))
 }
 
@@ -1492,7 +1479,7 @@ pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -
     if column_row(conn, column_id).is_none() {
         return Err(format!("column {column_id} not found"));
     }
-    write_and_ingest(sync_root, conn, vec![local_op(column_id, "column", "del", json!({}))])?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, column_id, "column", "del", json!({}))])?;
     Ok(json!({"id": column_id, "deleted": true}))
 }
 
@@ -1503,7 +1490,7 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     let id = format!("ROW-{}", rand_hex(6));
     let mut f = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
     f.insert("table_id".into(), json!(table_id));
-    write_and_ingest(sync_root, conn, vec![local_op(&id, "row", "upsert", Value::Object(f))])?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f))])?;
     Ok(json!({"id": id, "table_id": table_id}))
 }
 
@@ -1514,7 +1501,7 @@ pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Resu
     if !exists {
         return Err(format!("row {row_id} not found"));
     }
-    write_and_ingest(sync_root, conn, vec![local_op(row_id, "row", "del", json!({}))])?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, row_id, "row", "del", json!({}))])?;
     Ok(json!({"id": row_id, "deleted": true}))
 }
 
@@ -1549,10 +1536,11 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 it.filter_map(|r| r.ok()).collect()
             };
             let mut ops: Vec<Value> = Vec::new();
+            let node = crate::node::node_id(sync_root)?;
             for m in &current {
                 if !new_members.contains(m) {
                     ops.push(json!({
-                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": "local",
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": node,
                         "entity_id": row_id, "entity_type": "row", "op": "remove_element",
                         "field": key, "element": m,
                     }));
@@ -1561,7 +1549,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
             for m in &new_members {
                 if !current.contains(m) {
                     ops.push(json!({
-                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": "local",
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": node,
                         "entity_id": row_id, "entity_type": "row", "op": "add_element",
                         "field": key, "element": m,
                     }));
@@ -1573,9 +1561,10 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
         }
         _ => {
             // Scalar: a null value unsets the field; anything else is a plain upsert.
+            let node = crate::node::node_id(sync_root)?;
             let op = if value.is_null() {
                 json!({
-                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": "local",
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
                     "entity_id": row_id, "entity_type": "row", "op": "unset", "fields": [key],
                 })
             } else {
@@ -1584,7 +1573,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 let mut fh = serde_json::Map::new();
                 fh.insert(key.to_string(), json!(hlc));
                 json!({
-                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": "local",
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
                     "entity_id": row_id, "entity_type": "row", "op": "upsert",
                     "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
                 })

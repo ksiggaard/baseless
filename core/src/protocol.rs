@@ -132,6 +132,15 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let value = args.get("value").cloned().unwrap_or(Value::Null);
             crate::create::set_cell(sync_root, conn, row_id, key, &value)
         }
+        "compact" => {
+            let min_segments = args.get("min_segments").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
+            let stats = crate::compact::compact(conn, sync_root, min_segments)?;
+            Ok(json!({
+                "compacted_nodes": stats.compacted_nodes,
+                "removed_files": stats.removed_files,
+                "created_files": stats.created_files,
+            }))
+        }
         "set_icon" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_icon requires args.kind")?;
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_icon requires args.id")?;
