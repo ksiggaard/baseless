@@ -872,15 +872,14 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             ops.push(local_op(&new_tid, "table", "upsert", Value::Object(table_fields)));
 
             // Copy columns and remember field types by key.
-            let mut col_rows: Vec<(String, String, Option<String>, String, Option<String>)> = Vec::new();
-            {
+            let col_rows: Vec<(String, String, Option<String>, String, Option<String>)> = {
                 let mut stmt = conn
                     .prepare("SELECT id, key, label, field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
                     .map_err(|e| e.to_string())?;
                 let it = stmt.query_map(rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
                     .map_err(|e| e.to_string())?;
-                col_rows = it.filter_map(|r| r.ok()).collect();
-            }
+                it.filter_map(|r| r.ok()).collect()
+            };
             let mut field_types: std::collections::HashMap<String, String> = std::collections::HashMap::new();
             for (cid, key, label, ftype, cfg) in &col_rows {
                 let new_cid = format!("COL-{}", rand_hex(6));
@@ -1596,7 +1595,3 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
     Ok(json!({"row_id": row_id, "key": key, "value": value}))
 }
 
-/// Public wrapper for tests/other modules: resolve a row's table id.
-pub fn row_table(conn: &Connection, row_id: &str) -> Option<String> {
-    conn.query_row("SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| r.get(0)).ok()
-}
