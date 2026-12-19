@@ -7600,6 +7600,63 @@ async function toggleFullWidth(id) {
 }
 
 // ---- Shared view chrome (top bar, cover, icon, properties) ----------------
+/** Dialog for "+ Add property": key (required, not a system property) and value. */
+function openAddPropertyDialog(pageId, anchorEl) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return;
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const keyInput = el("input", { class: "form-input", type: "text", placeholder: "Property name (e.g. status)" });
+  const valInput = el("input", { class: "form-input", type: "text", placeholder: "Value" });
+  const warning = el("div", { class: "form-warning", role: "alert" });
+  const validate = () => {
+    const key = keyInput.value.trim();
+    let err = "";
+    if (!key) err = "Enter a property name.";
+    else if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key)) err = "Use letters, digits, _ or - (no spaces).";
+    else if (LOCKED_PROPERTIES.includes(key)) err = `“${key}” is a reserved property.`;
+    warning.textContent = err;
+    keyInput.classList.toggle("invalid", !!err);
+    applyBtn.disabled = !!err;
+    applyBtn.classList.toggle("disabled", !!err);
+    return !err;
+  };
+  const apply = async () => {
+    if (!validate()) return;
+    const key = keyInput.value.trim();
+    const raw = valInput.value.trim();
+    if (raw === "") { close(); return; }
+    const value = /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw === "true" ? true : raw === "false" ? false : raw;
+    close();
+    const r = await api.request("save_page", {
+      id: pageId, title: sel.data.title || "", blocks: sel.data.blocks || [],
+      properties: { [key]: value },
+    });
+    if (!r.ok) { showToast(r.error); return; }
+    if (sel.data) sel.data.properties = r.result.properties;
+    await refresh();
+    rerenderMain();
+  };
+  const applyBtn = el("button", { class: "small-btn primary", onclick: apply }, "Add");
+  keyInput.addEventListener("input", validate);
+  keyInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); valInput.focus(); } if (e.key === "Escape") close(); });
+  valInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } if (e.key === "Escape") close(); });
+  const dialog = el("div", { class: "confirm-dialog" },
+    el("h3", {}, "Add property"),
+    keyInput, warning, valInput,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      applyBtn,
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  validate();
+  keyInput.focus();
+  void anchorEl;
+}
+
 const COVER_GRADIENTS = [
   ["sunset", "linear-gradient(135deg, #ff5f6d 0%, #ffc371 100%)"],
   ["ocean", "linear-gradient(135deg, #2193b0 0%, #6dd5ed 100%)"],
@@ -7809,6 +7866,8 @@ function renderViewChrome(sel, opts) {
   const iconColor = isPage ? data.properties?.icon_color : data.icon_color;
   const iconEl = renderIconEl(icon, iconImage, { className: "page-icon", color: iconColor });
 
+  const ro = currentReadonly();
+
   // Icon row always in normal flow; overlaps the cover's bottom edge when a
   // cover is present (negative margin; both scroll with the page content).
   const iconBtn = el("button", {
@@ -7816,23 +7875,48 @@ function renderViewChrome(sel, opts) {
     title: iconEl ? "Change icon" : "Add icon",
     onmousedown: (e) => { e.preventDefault(); openIconPicker(kind, opts.id, e.currentTarget); },
   }, iconEl || "＋ Add icon");
-  const iconRow = el("div", { class: `view-icon-row${opts.hasCover ? " over-cover" : ""}` }, iconBtn);
+  // Without a cover banner, offer "+ Add cover" (+ "+ Add icon") inline above
+  // the title, the same way Notion does.
+  let addCoverBtn = null;
+  if (!opts.hasCover && !ro) {
+    addCoverBtn = el("button", {
+      class: "view-cover-add view-cover-add-inline",
+      title: "Add cover image",
+      onmousedown: (e) => { e.preventDefault(); pickViewCover(kind, opts.id); },
+    }, "＋ Add cover");
+  }
+  const iconRow = el("div", { class: `view-icon-row${opts.hasCover ? " over-cover" : ""}${addCoverBtn && !iconEl ? " no-cover-empty" : ""}` },
+    addCoverBtn && !iconEl ? addCoverBtn : null,
+    iconBtn,
+    addCoverBtn && iconEl ? addCoverBtn : null,
+  );
 
   // Title belongs to the content (not the breadcrumbs).
   const titleEl = opts.titleNode || null;
 
-  // Properties (collapsible; hidden when there are no user-defined properties)
-  const propsNode = isPage ? renderProperties(data.properties) : null;
+  // Properties: on pages, the section is always available (even with no
+  // user-defined properties) so "+ Add property" can create the first one.
   let propsEl = null;
-  if (propsNode) {
-    const open = state.propsExpandedOpen !== false;
-    propsEl = el("div", { class: `view-props${open ? " open" : ""}` },
-      el("button", {
-        class: "view-props-head",
-        onmousedown: (e) => { e.preventDefault(); state.propsExpandedOpen = !open; rerenderMain(); },
-      }, el("span", { class: "view-props-chevron" }, open ? "▾" : "▸"), el("span", {}, "Properties")),
-      open ? el("div", { class: "view-props-body" }, propsNode) : null,
-    );
+  if (isPage) {
+    const entries = Object.keys(data.properties || {}).filter((k) => !LOCKED_PROPERTIES.includes(k));
+    const addPropBtn = ro ? null : el("button", {
+      class: "view-props-add",
+      title: "Add a property",
+      onmousedown: (e) => { e.preventDefault(); openAddPropertyDialog(opts.id, e.currentTarget); },
+    }, "＋ Add property");
+    if (entries.length === 0) {
+      // Empty page: just the "+ Add property" affordance under the title.
+      propsEl = ro ? null : el("div", { class: "view-props view-props-addonly" }, addPropBtn);
+    } else {
+      const open = state.propsExpandedOpen !== false;
+      propsEl = el("div", { class: `view-props${open ? " open" : ""}` },
+        el("button", {
+          class: "view-props-head",
+          onmousedown: (e) => { e.preventDefault(); state.propsExpandedOpen = !open; rerenderMain(); },
+        }, el("span", { class: "view-props-chevron" }, open ? "▾" : "▸"), el("span", {}, "Properties")),
+        open ? el("div", { class: "view-props-body" }, renderProperties(data.properties), addPropBtn) : null,
+      );
+    }
   }
 
   return el("div", { class: `view-chrome${opts.fullWidth ? " full" : ""}` },
