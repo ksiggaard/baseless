@@ -887,22 +887,20 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-grid td.table-header.row-hover, .table-grid td.table-header.col-hover { background: #222839; }
 .table-grid td.cell-selected { background: rgba(111,140,255,0.18); box-shadow: inset 0 0 0 1px var(--accent); }
 .table-grid td.table-header.cell-selected { background: rgba(111,140,255,0.26); }
-/* Column / row handles: a subtle accent line along the column's top edge /
-   row's left edge when that column/row is hovered. Hovering the line keeps
-   the SAME hit box (same placement, same width for columns / height for rows)
-   and grows a centered blue grip pill over it — never moving/shrinking the
-   hover target, so there is no hover flicker. */
+/* Column / row handles: a subtle short accent line at the drag handle's own
+   placement and box (column: 24x15 centered above the column; row: 14x22
+   centered at the row's left edge). The box IS the hit target; hovering it
+   turns the line into the blue grip pill — same box, so no hover flicker. */
 .table-col-handle, .table-row-handle { position: absolute; display: none; align-items: center; justify-content: center; border: 0; cursor: pointer; z-index: 6; padding: 0; background: transparent; }
 .table-col-handle.visible, .table-row-handle.visible { display: inline-flex; }
-.table-col-handle { top: -6px; left: 0; width: 100%; height: 6px; }
-.table-row-handle { left: -6px; top: 0; width: 6px; height: 100%; }
-.table-col-handle::before, .table-row-handle::before { content: ""; position: absolute; background: rgba(120,150,255,0.55); transition: background .1s; }
-.table-col-handle::before { left: 0; right: 0; top: 1px; height: 4px; border-radius: 2px; }
-.table-row-handle::before { top: 0; bottom: 0; left: 1px; width: 4px; border-radius: 2px; }
-.table-col-handle:hover::before, .table-row-handle:hover::before { background: rgba(91,155,255,0.9); }
-.grip-pill { display: none; align-items: center; justify-content: center; position: absolute; background: #5b9bff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-.table-col-handle:hover .grip-pill { display: inline-flex; width: 24px; height: 15px; left: 50%; top: -9px; transform: translateX(-50%); }
-.table-row-handle:hover .grip-pill { display: inline-flex; width: 14px; height: 22px; top: 50%; left: -10px; transform: translateY(-50%); }
+.table-col-handle { top: -18px; left: 50%; transform: translateX(-50%); width: 24px; height: 15px; }
+.table-row-handle { left: -17px; top: 50%; transform: translateY(-50%); width: 14px; height: 22px; }
+.table-col-handle::before, .table-row-handle::before { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(120,150,255,0.6); border-radius: 2px; transition: opacity .1s; }
+.table-col-handle::before { width: 20px; height: 3px; }
+.table-row-handle::before { width: 3px; height: 18px; }
+.table-col-handle:hover::before, .table-row-handle:hover::before { opacity: 0; }
+.grip-pill { display: none; align-items: center; justify-content: center; position: absolute; inset: 0; background: #5b9bff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.table-col-handle:hover .grip-pill, .table-row-handle:hover .grip-pill { display: inline-flex; }
 .grip-dots { display: inline-block; width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 1px 1px; opacity: .95; }
 .table-col-handle .grip-dots { width: 10px; height: 8px; transform: rotate(90deg); }
 /* Column / row action menu (searchable, like the block menu). */
