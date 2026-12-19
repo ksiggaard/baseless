@@ -66,6 +66,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `view` | materialize a saved view |
 | `add_column` | add a column (key, label, `field_type`, config) |
 | `update_column` | change label, type or config (incl. rollup) |
+| `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, copies values) |
 | `delete_column` | soft-delete a column |
 | `add_row` | add a row (optional initial fields) |
 | `delete_row` | soft-delete a row |

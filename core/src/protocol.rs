@@ -172,6 +172,10 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let field_type = args.get("field_type").and_then(|v| v.as_str());
             crate::create::update_column(sync_root, conn, column_id, label, field_type, args.get("config"))
         }
+        "duplicate_column" => {
+            let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("duplicate_column requires args.columnId")?;
+            crate::create::duplicate_column(sync_root, conn, column_id)
+        }
         "delete_column" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("delete_column requires args.columnId")?;
             crate::create::delete_column(sync_root, conn, column_id)

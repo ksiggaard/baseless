@@ -238,7 +238,12 @@ export function rowPropertyEntries(rowProperties) {
     .map((p) => {
       const type = typeOf(p.type);
       const t = TYPE_BY_ID[type];
-      return { name: p.name, label: p.label || p.name, type, value: p.value, icon: t.icon, show: "always", fieldType: p.field_type || "scalar" };
+      const show = ["always", "empty", "hidden"].includes(p.show) ? p.show : "always";
+      return {
+        name: p.name, label: p.label || p.name, type, value: p.value, icon: t.icon, show,
+        fieldType: p.field_type || "scalar", columnId: p.id || null,
+        config: p.config && typeof p.config === "object" ? p.config : null,
+      };
     });
 }
 

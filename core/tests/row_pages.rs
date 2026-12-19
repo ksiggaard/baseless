@@ -324,3 +324,44 @@ fn column_property_type_from_config_drives_row_properties() {
     assert_eq!(get2("tags")["value"], json!([]));
     assert_eq!(get2("due")["value"], "");
 }
+
+#[test]
+fn row_properties_expose_column_id_config_and_visibility_and_duplicate_column() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "T"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "site", "label": "Site", "field_type": "scalar", "config": {"prop_type": "url"}}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let site_col = t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "site").unwrap().clone();
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let pid = r["page"].as_str().unwrap().to_string();
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let site = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "site").unwrap().clone();
+    assert_eq!(site["id"], site_col["id"], "{site}");
+    assert_eq!(site["config"]["prop_type"], "url", "{site}");
+    assert_eq!(site["show"], "always", "{site}");
+    // hide it via column config
+    ok(&mut conn, &root, "update_column", json!({"columnId": site_col["id"], "config": {"prop_type": "url", "show": "hidden"}}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let site = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "site").unwrap().clone();
+    assert_eq!(site["show"], "hidden", "{site}");
+    // duplicate column: key <key>_copy, label "<label> copy", same type/config
+    ok(&mut conn, &root, "set_cell", json!({"rowId": r["id"], "key": "site", "value": "https://a.b"}));
+    let dup = ok(&mut conn, &root, "duplicate_column", json!({"columnId": site_col["id"]}));
+    assert_eq!(dup["key"], "site_copy", "{dup}");
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let copied = t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "site_copy").unwrap().clone();
+    assert_eq!(copied["label"], "Site copy", "{copied}");
+    assert_eq!(copied["config"]["prop_type"], "url", "{copied}");
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let cp = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "site_copy").unwrap().clone();
+    assert_eq!(cp["type"], "url");
+    assert_eq!(cp["value"], "https://a.b", "values copied: {cp}");
+    // duplicating again gets a unique key
+    let dup2 = ok(&mut conn, &root, "duplicate_column", json!({"columnId": site_col["id"]}));
+    assert_eq!(dup2["key"], "site_copy_2", "{dup2}");
+    // unknown column
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "duplicate_column", "args": {"columnId": "COL-nope"}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}

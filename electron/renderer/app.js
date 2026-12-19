@@ -1722,6 +1722,10 @@ function openColumnMenu(anchor, def, tableId) {
       input.focus(); input.select();
     }),
     item("Change type…", false, () => openChangeColumnTypeDialog(def, tableId)),
+    item("Duplicate column", false, async () => {
+      const res = await dbRequest("duplicate_column", { columnId: def.id });
+      if (res) await reloadTable(tableId);
+    }),
     item("Configure rollup…", false, () => openRollupDialog(def, tableId)),
     item("Delete column", true, async () => {
       const res = await dbRequest("delete_column", { columnId: def.id });
@@ -8091,6 +8095,116 @@ function openAddPropertyDialog(pageId, anchorEl) {
   void close;
 }
 
+/** Reload the open row page after a column-level change (rename/type/visibility/duplicate/delete). */
+async function reloadRowPage(pageId) {
+  if (state.selection.kind === "page" && state.selection.id === pageId) {
+    await loadPage(pageId);
+    await refresh();
+    rerenderMain();
+  }
+}
+
+/**
+ * Property context menu on a row page: the page's properties are database
+ * columns, so the actions edit the column (label, type, visibility, duplicate,
+ * delete) and the menu is opened by clicking the property name/icon.
+ */
+function openRowPropertyMenu(x, y, pageId, entry, tableId) {
+  closePropPopover();
+  const close = () => pop.remove();
+  const item = (label, fn, opts = {}) => el("button", {
+    class: `prop-menu-item${opts.checked ? " checked" : ""}${opts.sub ? " sub-arrow" : ""}`,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (opts.sub) { opts.sub(e); return; } close(); fn(); },
+  }, opts.icon ? el("span", { class: "prop-menu-icon mi" }, opts.icon) : null, el("span", { class: "prop-menu-label" }, label), opts.checked ? el("span", { class: "prop-menu-check" }, "✓") : null, opts.sub ? el("span", { class: "prop-menu-arrow" }, "›") : null);
+  const pop = el("div", { class: "prop-menu", style: `left:${Math.round(x)}px; top:${Math.round(y)}px` });
+  let sub = null;
+  const closeSub = () => { sub?.remove(); sub = null; };
+  const openSub = (items) => {
+    closeSub();
+    const r = pop.getBoundingClientRect();
+    sub = el("div", { class: "prop-menu prop-submenu", style: `left:${Math.round(Math.min(window.innerWidth - 210, r.right + 2))}px; top:${Math.round(r.top)}px` }, ...items);
+    document.body.append(sub);
+    requestAnimationFrame(() => {
+      const sr = sub.getBoundingClientRect();
+      if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
+    });
+  };
+  pop.addEventListener("mousedown", (e) => { if (!e.target.closest?.(".sub-arrow")) closeSub(); });
+  document.body.append(pop);
+  requestAnimationFrame(() => {
+    const r = pop.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+  });
+  const onDown = (e) => { if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; } if (e.target.closest?.(".prop-menu")) return; close(); closeSub(); document.removeEventListener("mousedown", onDown, true); };
+  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { close(); closeSub(); } });
+
+  const colId = entry.columnId;
+  const updateCol = async (args) => {
+    const res = await dbRequest("update_column", { columnId: colId, ...args });
+    if (!res) return;
+    await reloadRowPage(pageId);
+  };
+  const rename = async () => {
+    const label = await promptText("Rename property", "Name", entry.label || entry.name);
+    if (label === null) return;
+    const v = label.trim();
+    if (!v || v === (entry.label || entry.name)) return;
+    await updateCol({ label: v });
+  };
+  const setType = async (type) => {
+    const spec = columnSpecFor(type);
+    const cfg = { ...(entry.config || {}), ...(spec.config || {}) };
+    delete cfg.rollup;
+    await updateCol({ field_type: spec.field_type, config: cfg });
+  };
+  const setShow = async (show) => {
+    const cfg = { ...(entry.config || {}), show: show === "always" ? undefined : show };
+    if (cfg.show === undefined) delete cfg.show;
+    await updateCol({ config: cfg });
+  };
+  const duplicate = async () => {
+    const res = await dbRequest("duplicate_column", { columnId: colId });
+    if (!res) return;
+    await reloadRowPage(pageId);
+  };
+  const remove = async () => {
+    const res = await dbRequest("delete_column", { columnId: colId });
+    if (!res) return;
+    await reloadRowPage(pageId);
+  };
+  const customizeLayout = () => {
+    state.pageMenu = { kind: "page", id: pageId, x: Math.round(x), y: Math.round(y) };
+    renderPageMenu();
+    document.querySelector('.page-menu .page-menu-item[data-layout="1"]')?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  };
+
+  pop.append(
+    el("div", { class: "prop-menu-head" }, el("span", { class: "prop-type-icon mi" }, entry.icon), el("span", {}, entry.label || entry.name)),
+    item("Rename", rename, { icon: "edit" }),
+    item("Edit property", () => {}, { icon: "swap_horiz", sub: () => {
+      const { search, list } = propertyTypeList((type) => { close(); closeSub(); setType(type); }, entry.type);
+      openSub([el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search), list]);
+      search.focus();
+    } }),
+    item("Property visibility", () => {}, { icon: "visibility", sub: () => {
+      const cur = entry.show || "always";
+      openSub([
+        item("Always show", () => { close(); closeSub(); setShow("always"); }, { checked: cur === "always" }),
+        item("Hide when empty", () => { close(); closeSub(); setShow("empty"); }, { checked: cur === "empty" }),
+        item("Always hide", () => { close(); closeSub(); setShow("hidden"); }, { checked: cur === "hidden" }),
+      ]);
+    } }),
+    el("div", { class: "prop-menu-sep" }),
+    item("Duplicate property", duplicate, { icon: "content_copy" }),
+    item("Delete property", remove, { icon: "delete" }),
+    el("div", { class: "prop-menu-sep" }),
+    item("Customize layout", customizeLayout, { icon: "view_agenda" }),
+  );
+  void tableId;
+}
+
 /** Property context menu: Rename / Edit property / Visibility / Duplicate / Delete. */
 function openPropertyMenu(x, y, pageId, entry, props) {
   closePropPopover();
@@ -8207,15 +8321,25 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
     // Row pages: the type icon is the table column's field type; no property
     // menu (columns are managed from the database table), labels from the
     // column label.
+    const openMenu = (e) => {
+      if (rowMode && !entry.columnId) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = e.currentTarget.closest(".prop-row")?.getBoundingClientRect() || e.currentTarget.getBoundingClientRect();
+      if (rowMode) openRowPropertyMenu(r.left, r.bottom + 2, pageId, entry, opts.tableId || null);
+      else openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
+    };
     const row = el("div", { class: "prop-row", "data-prop": entry.name },
       rowMode ? null : el("span", { class: "prop-row-grip", title: "Property options", onmousedown: (e) => {
         if (ro) return;
-        e.preventDefault(); e.stopPropagation();
-        const r = e.currentTarget.getBoundingClientRect();
-        openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
+        openMenu(e);
       } }, "⋮⋮"),
-      el("span", { class: "prop-type-icon mi", title: entry.label || entry.name }, entry.icon),
-      el("span", { class: "prop-name", title: entry.name }, entry.name),
+      el("button", {
+        class: "prop-name-btn", title: rowMode ? "Property options" : "Property options",
+        onmousedown: openMenu,
+      },
+        el("span", { class: "prop-type-icon mi", title: entry.label || entry.name }, entry.icon),
+        el("span", { class: "prop-name", title: entry.name }, entry.name),
+      ),
       el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro, { rowMode })),
     );
     return row;
@@ -8613,7 +8737,7 @@ function renderViewChrome(sel, opts) {
   const rowEntries = isPage && data.row ? rowPropertyEntries(data.row_properties) : null;
   if (rowEntries && rowEntries.length > 0) {
     propsEl = el("div", { class: "view-props open view-props-rowpage" },
-      el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro, { entries: rowEntries, rowMode: true })),
+      el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro, { entries: rowEntries, rowMode: true, tableId: data.row.table_id })),
     );
   }
 
