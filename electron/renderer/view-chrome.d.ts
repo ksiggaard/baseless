@@ -9,3 +9,8 @@ export declare function breadcrumbChain(
   kind: string,
   id: string,
 ): BreadcrumbCrumb[];
+export declare function isDatabaseChildPage(
+  elements: Array<{ id: string; kind: string; parent_id?: string | null }>,
+  kind: string,
+  id: string,
+): boolean;

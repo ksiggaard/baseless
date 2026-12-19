@@ -57,6 +57,10 @@ user property.
 
 ### Typed properties
 
+Only **pages that are children of a database** (row pages, including pages
+nested under one) show the editable property list and `+ Add property`;
+ordinary pages keep their built-in properties only.
+
 User properties are Notion-style typed. Each row shows a type icon, the name
 and an editable value. `+ Add property` opens a picker (property name + type):
 Text, Number, Select, Multi-select, Status, Date, Person, Files & media,
