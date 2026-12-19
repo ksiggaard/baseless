@@ -2126,54 +2126,81 @@ function favoriteStarButton(kind, id, favorite) {
 }
 
 function renderPageMenu() {
-  document.querySelector(".page-menu")?.remove();
+  document.querySelectorAll(".page-menu").forEach((n) => n.remove());
   if (!state.pageMenu) return;
   const { x, y } = state.pageMenu;
   const kind = state.pageMenu.kind || "page";
   const id = state.pageMenu.id || state.selection.id;
   const menu = el("div", { class: "page-menu", style: `left:${x}px; top:${y}px` });
-  const item = (label, onClick, checked, disabled) =>
+  const item = (label, onClick, checked, disabled, extra) =>
     el("button", {
-      class: `page-menu-item${disabled ? " disabled" : ""}`,
+      class: `page-menu-item${disabled ? " disabled" : ""}${extra ? " " + extra : ""}`,
       onmousedown: (e) => { e.preventDefault(); if (disabled) return; onClick(); },
-    }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), el("span", {}, label));
+    }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), el("span", { class: "page-menu-label" }, label));
   const sel = state.selection;
   const onCurrent = sel.kind === kind && sel.id === id && sel.data;
   const cover = kind === "page" ? sel.data?.properties?.cover : (sel.data?.cover ?? state.elements.find((e) => e.kind === "database" && e.id === id)?.cover);
-  const coverItems = [
-    item(cover ? "Change cover" : "Add cover", () => { closePageMenu(); pickViewCover(kind, id); }),
-    cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
-  ];
   const elCfg = state.elements.find((e) => e.kind === kind && e.id === id);
   const isLocked = !!(onCurrent ? isElementLocked(sel.data) : elCfg && isElementLocked(elCfg));
   const lockItem = item(isLocked ? "Unlock page" : "Lock page", () => {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
   }, isLocked);
-  // View options (density, font, TOC) for both pages and databases.
+  // View / layout options (density, font, TOC — and full width for pages) live
+  // in a "Layout ▸" submenu.
   const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
-  const viewItems = () => {
-    const out = [];
-    out.push(el("div", { class: "menu-label" }, "Density"));
-    for (const d of DENSITIES) out.push(item(d.label, () => { closePageMenu(); applyViewOption(kind, id, { density: d.value }); }, viewNow.density === d.value));
-    out.push(el("div", { class: "menu-label" }, "Font"));
-    for (const f of FONTS) out.push(item(f.label, () => { closePageMenu(); applyViewOption(kind, id, { font: f.value }); }, viewNow.font === f.value));
-    out.push(item("Show table of contents", () => { closePageMenu(); applyViewOption(kind, id, { toc: !viewNow.toc }); }, viewNow.toc));
-    return out;
-  };
-  if (kind === "page" && onCurrent) {
-    const fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
-    const hist = pageHistories.get(id);
-    menu.append(
-      item("Undo", () => { closePageMenu(); undoPage(id); }, false, !(hist && hist.canUndo())),
-      item("Redo", () => { closePageMenu(); redoPage(id); }, false, !(hist && hist.canRedo())),
+  const fullWidthNow = !!(onCurrent && kind === "page" && sel.data.properties && sel.data.properties.full_width);
+  const renderLayoutSubmenu = () => {
+    if (state.pageMenu?.submenu !== "layout") return;
+    const sub = el("div", { class: "page-menu page-submenu" });
+    const closeBoth = (fn) => { closePageMenu(); fn(); };
+    sub.append(
+      el("div", { class: "menu-label" }, "Density"),
+      ...DENSITIES.map((d) => item(d.label, () => closeBoth(() => applyViewOption(kind, id, { density: d.value })), viewNow.density === d.value)),
+      el("div", { class: "menu-label" }, "Font"),
+      ...FONTS.map((f) => item(f.label, () => closeBoth(() => applyViewOption(kind, id, { font: f.value })), viewNow.font === f.value)),
       el("div", { class: "menu-sep" }),
-      item("Full width", () => { closePageMenu(); toggleFullWidth(id); }, fullWidth),
+      kind === "page" ? item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow) : "",
+      item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc),
+    );
+    document.body.append(sub);
+    const mr = menu.getBoundingClientRect();
+    const sr = sub.getBoundingClientRect();
+    let sx = mr.right + 4, sy = mr.top;
+    if (sx + sr.width > window.innerWidth - 8) sx = Math.max(8, mr.left - sr.width - 4);
+    if (sy + sr.height > window.innerHeight - 8) sy = Math.max(8, window.innerHeight - sr.height - 8);
+    sub.style.left = `${Math.round(sx)}px`;
+    sub.style.top = `${Math.round(sy)}px`;
+  };
+  const layoutItem = item("Layout", () => {
+    state.pageMenu.submenu = state.pageMenu.submenu === "layout" ? null : "layout";
+    renderPageMenu();
+  }, false, false, "has-submenu");
+  layoutItem.append(el("span", { class: "page-menu-chevron" }, "›"));
+  if (kind === "page" && onCurrent) {
+    const hist = pageHistories.get(id);
+    // Undo / redo as icon buttons in the top row.
+    const iconBtn = (title, disabled, svg, fn) =>
+      el("button", {
+        class: `page-menu-icon-btn${disabled ? " disabled" : ""}`,
+        title,
+        "aria-label": title,
+        onmousedown: (e) => { e.preventDefault(); if (disabled) return; closePageMenu(); fn(); },
+      }, el("span", { class: "page-menu-icon", html: svg }));
+    const undoIcon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 2.5 7 6 10.5"/><path d="M2.5 7h6.8a3.7 3.7 0 0 1 0 7.4H6.5"/></svg>';
+    const redoIcon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 13.5 7 10 10.5"/><path d="M13.5 7H6.7a3.7 3.7 0 0 0 0 7.4h2.8"/></svg>';
+    menu.append(
+      el("div", { class: "page-menu-icons" },
+        iconBtn("Undo (Ctrl+Z)", !(hist && hist.canUndo()), undoIcon, () => undoPage(id)),
+        iconBtn("Redo (Ctrl+Shift+Z)", !(hist && hist.canRedo()), redoIcon, () => redoPage(id)),
+      ),
+      el("div", { class: "menu-sep" }),
+      layoutItem,
       lockItem,
       el("div", { class: "menu-sep" }),
-      ...viewItems(),
-      el("div", { class: "menu-sep" }),
-      ...coverItems,
+      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }) : "",
+      cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
+      cover ? el("div", { class: "menu-sep" }) : "",
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
@@ -2198,15 +2225,15 @@ function renderPageMenu() {
     );
   } else if (kind === "database") {
     menu.append(
+      layoutItem,
       item(isLocked ? "Unlock database" : "Lock database", () => {
         closePageMenu();
         toggleLocked("database", id, !isLocked);
       }, isLocked),
       el("div", { class: "menu-sep" }),
-      ...viewItems(),
-      el("div", { class: "menu-sep" }),
-      ...coverItems,
-      el("div", { class: "menu-sep" }),
+      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }) : "",
+      cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
+      cover ? el("div", { class: "menu-sep" }) : "",
       item("Clean unused assets", async () => {
         closePageMenu();
         const r = await api.request("clean_orphaned_assets", {});
@@ -2221,12 +2248,13 @@ function renderPageMenu() {
     const r = menu.getBoundingClientRect();
     if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
     if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    renderLayoutSubmenu();
   });
 }
 
 function closePageMenu() {
   state.pageMenu = null;
-  document.querySelector(".page-menu")?.remove();
+  document.querySelectorAll(".page-menu").forEach((n) => n.remove());
 }
 
 let lastEditorBlocksKey = "";
