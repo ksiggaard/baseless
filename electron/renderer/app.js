@@ -9,6 +9,7 @@ import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
+import { appendPageRef, pageRefLine } from "./page-refs.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -874,17 +875,58 @@ function openSidebarMenu(kind, id, anchor, point) {
 }
 
 /** "+" on a sidebar element: add a new block inside the page (or open a database). */
-/** "+" on a sidebar page: create a new child page inside it and open it. */
+/**
+ * "+" on a sidebar element:
+ * - page: create a new child page inside it, append a page-reference block
+ *   (`[[child-id]]`) to the parent page's body, and open the child.
+ * - database: add a new (empty) row entry to the database.
+ */
 async function addInsideElement(e) {
+  if (e.kind === "database") {
+    const r = await api.request("add_row", { tableId: e.id });
+    if (!r.ok) { console.warn(r.error); return; }
+    if (state.selection.kind === "database" && state.selection.id === e.id) {
+      await loadTable(e.id);
+      rerenderMain();
+    }
+    return;
+  }
   if (e.kind !== "page") return;
   const r = await api.request("create", { kind: "page", title: "Untitled", parent_id: e.id });
   if (!r.ok) { console.warn(r.error); return; }
+  const childId = r.result.id;
   state.expanded.add(e.id);
+  // Append a reference to the new child at the end of the parent page.
+  await appendPageReference(e.id, childId);
   // Ingest + refresh so the new page (and the parent link) is indexed before opening.
   await api.request("ingest");
   await refresh();
-  await openElement("page", r.result.id);
+  await openElement("page", childId);
   render();
+}
+
+/**
+ * Append a `[[pageId]]` page-link block at the end of the page `parentId`.
+ * Uses the live editor blocks when that page is the open one (so unsaved
+ * edits are kept), otherwise reads the page from disk and saves it back.
+ */
+async function appendPageReference(parentId, pageId) {
+  const ref = pageRefLine(pageId);
+  const sel = state.selection;
+  if (sel.kind === "page" && sel.id === parentId && sel.data) {
+    const d = blockEditorData();
+    const blocks = editorBlocks();
+    const nb = newBlock("pagelink", ref);
+    nb.__uid = d.__uid.next++;
+    blocks.push(nb);
+    clearTimeout(bodySaveTimer);
+    await savePage(parentId, sel.data.title || "", blocks);
+    return;
+  }
+  const p = await api.request("page", { id: parentId });
+  if (!p.ok) return;
+  const nextBody = appendPageRef(p.result.body || "", pageId);
+  await api.request("save_page", { id: parentId, title: p.result.title || "", body: nextBody });
 }
 
 function toggleExpanded(id) {
@@ -1078,13 +1120,11 @@ function renderSidebarItems() {
         el(
           "div",
           { class: "sidebar-actions" },
-          e.kind === "page"
-            ? el("button", {
-                class: "sidebar-ctl sidebar-plus",
-                title: "Add a child page inside",
-                onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); addInsideElement(e); },
-              }, "+")
-            : null,
+          el("button", {
+            class: "sidebar-ctl sidebar-plus",
+            title: e.kind === "database" ? "Add a row entry" : "Add a child page inside",
+            onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); addInsideElement(e); },
+          }, "+"),
           el("button", {
             class: "sidebar-ctl sidebar-dots",
             title: "More actions",
