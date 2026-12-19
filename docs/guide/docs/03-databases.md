@@ -76,6 +76,12 @@ optional `config` JSON (used by rollups and relation settings).
   time. Relation cells open a picker listing active rows and pages.
 - **Rollup columns** are configured from the column menu (relation column,
   aggregate, target field).
+- **Sort** a view by clicking a column header: ascending → descending →
+  off (custom row order). A sorted header shows an arrow; a small bar reads
+  "Sorted by <column>" with a **↺ Custom order** button to return to the
+  custom order (drag rows by their handle to change it). Sorting is a view
+  setting and never changes the stored row order; while a sort is active row
+  dragging is disabled until you clear it.
 
 ## Relation columns
 
