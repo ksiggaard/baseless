@@ -1,5 +1,11 @@
 //! SQLite materializer. The index is a disposable read model rebuilt from
 //! `log/` segments + `docs/*.md`; this module owns the schema and ingest.
+//!
+//! Overlays: every table carries an `overlay` column (composite primary key
+//! `(id, overlay)`) so branching can be added without a migration. Only the
+//! default `overlay = ''` is active today — reads filter `overlay = ''` and
+//! the protocol rejects non-empty overlays on writes. Threading an overlay
+//! through reads is deferred until overlays are actually built.
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -669,61 +675,7 @@ pub struct DocScanStats {
 }
 
 pub fn parse_frontmatter_pub(text: &str) -> (bool, serde_json::Map<String, serde_json::Value>, String) {
-    parse_frontmatter(text)
-}
-
-fn parse_frontmatter(text: &str) -> (bool, serde_json::Map<String, serde_json::Value>, String) {
-    // Deliberately tiny YAML subset: `key: value` lines, arrays `[a, b]`.
-    // Anything else is preserved raw in frontmatter_json.
-    let mut map = serde_json::Map::new();
-    let trimmed = text.trim_start_matches('\u{feff}');
-    if let Some(rest) = trimmed.strip_prefix("---\n").or_else(|| trimmed.strip_prefix("---\r\n")) {
-        let mut end = None;
-        let mut body_start = None;
-        let mut offset = 0usize;
-        for line in rest.split_inclusive('\n') {
-            if line.trim_end_matches(['\r', '\n']) == "---" {
-                end = Some(offset);
-                body_start = Some(offset + line.len());
-                break;
-            }
-            offset += line.len();
-        }
-        if let (Some(end), Some(bs)) = (end, body_start) {
-            let yaml = &rest[..end];
-            for line in yaml.lines() {
-                if let Some((k, v)) = line.split_once(':') {
-                    let k = k.trim().to_string();
-                    let v = v.trim();
-                    let parsed = if v.starts_with('[') && v.ends_with(']') {
-                        serde_json::Value::Array(
-                            v[1..v.len() - 1]
-                                .split(',')
-                                .map(|x| x.trim().trim_matches(['"', '\'']))
-                                .filter(|x| !x.is_empty())
-                                .map(|x| serde_json::Value::String(x.to_string()))
-                                .collect(),
-                        )
-                    } else if v.starts_with('"') && v.ends_with('"') && v.len() >= 2 {
-                        serde_json::Value::String(v[1..v.len() - 1].to_string())
-                    } else if v == "true" || v == "false" {
-                        serde_json::Value::Bool(v == "true")
-                    } else if v == "null" {
-                        serde_json::Value::Null
-                    } else if let Ok(n) = v.parse::<i64>() {
-                        serde_json::Value::Number(n.into())
-                    } else if let Ok(f) = v.parse::<f64>() {
-                        serde_json::Number::from_f64(f).map(serde_json::Value::Number).unwrap_or_else(|| serde_json::Value::String(v.to_string()))
-                    } else {
-                        serde_json::Value::String(v.to_string())
-                    };
-                    map.insert(k, parsed);
-                }
-            }
-            return (true, map, rest[bs..].to_string());
-        }
-    }
-    (false, map, text.to_string())
+    crate::frontmatter::parse(text)
 }
 
 pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<DocScanStats> {
@@ -762,7 +714,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
     for (rel, path) in &files {
         let Ok(bytes) = fs::read(path) else { continue };
         let text = String::from_utf8_lossy(&bytes).to_string();
-        let (valid, fm, _body) = parse_frontmatter(&text);
+        let (valid, fm, _body) = crate::frontmatter::parse(&text);
         let id = fm.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if id.is_empty() {
             continue;

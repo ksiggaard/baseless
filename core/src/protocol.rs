@@ -17,7 +17,25 @@ pub fn handle_request(conn: &mut Connection, sync_root: &Path, req: &Value) -> V
     result
 }
 
+/// Commands that read only (never write the op-log or files). Every other
+/// command is a mutation and rejects a non-empty `overlay`: overlays are
+/// reserved for future branching and `overlay = ''` is the only active one.
+fn is_read_only(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
+            | "sidebar" | "page" | "search"
+    )
+}
+
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
+    if !is_read_only(cmd) {
+        if let Some(ov) = args.get("overlay").and_then(|v| v.as_str()) {
+            if !ov.is_empty() {
+                return Err("overlay not supported yet: only the default ('') overlay is writable".into());
+            }
+        }
+    }
     match cmd {
         "ping" => Ok(json!({"pong": true})),
         "ingest" => {
