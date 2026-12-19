@@ -2,7 +2,7 @@
 id: DOC-2
 title: Hej
 created_at: "2026-12-17T20:57:15Z"
-updated_at: "2026-12-19T12:29:22Z"
+updated_at: "2026-12-19T12:31:12Z"
 created_by: kasper
 last_edited_by: kasper
 density: normal
@@ -34,7 +34,7 @@ Scalars: last-writer-wins on `(hlc, node_id)`.
 overwrites a set. Removing is an explicit tombstone op.
 
 ```table
-{"columns":[{"key":"cmxue8g7h1"},{"key":"cmxue8g7h2"},{"key":"cmxue8g7h3"}],"rows":[{"id":"rmxue8g7h4"},{"id":"rmxue8g7h5"},{"id":"rmxue8g7h6"}],"headerRow":false,"headerCol":false,"cells":{"rmxue8g7h5|cmxue8g7h3":"Hej"},"merges":[]}
+{"columns":[{"key":"cmxue8g7h1","width":227},{"key":"cmxue8g7h2"},{"key":"cmxue8g7h3"}],"rows":[{"id":"rmxue8g7h4"},{"id":"rmxue8g7h5","height":85},{"id":"rmxue8g7h6"}],"headerRow":false,"headerCol":false,"cells":{"rmxue8g7h5|cmxue8g7h3":"Hej"},"merges":[]}
 ```
 
 [[DOC-a98a299cc22c]]
