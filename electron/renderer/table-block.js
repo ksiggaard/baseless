@@ -274,3 +274,53 @@ export function splitCell(model, row, col) {
   if (merges.length === model.merges.length) return model;
   return { ...model, merges };
 }
+
+/** Insert a copy of column `at` right after it (same width and cell values). */
+export function duplicateCol(model, at) {
+  if (at < 0 || at >= model.columns.length) return model;
+  const src = model.columns[at];
+  const copy = { key: uid("c") };
+  if (src.width !== undefined) copy.width = src.width;
+  const columns = model.columns.slice();
+  columns.splice(at + 1, 0, copy);
+  const cells = { ...model.cells };
+  for (const row of model.rows) {
+    const v = model.cells[key(row.id, src.key)];
+    if (v) cells[key(row.id, copy.key)] = v;
+  }
+  return { ...model, columns, cells, merges: colsChanged(model.merges, at + 1, +1) };
+}
+
+/** Insert a copy of row `at` right after it (same height and cell values). */
+export function duplicateRow(model, at) {
+  if (at < 0 || at >= model.rows.length) return model;
+  const src = model.rows[at];
+  const copy = { id: uid("r") };
+  if (src.height !== undefined) copy.height = src.height;
+  const rows = model.rows.slice();
+  rows.splice(at + 1, 0, copy);
+  const cells = { ...model.cells };
+  for (const col of model.columns) {
+    const v = model.cells[key(src.id, col.key)];
+    if (v) cells[key(copy.id, col.key)] = v;
+  }
+  return { ...model, rows, cells, merges: rowsChanged(model.merges, at + 1, +1) };
+}
+
+/** Clear all cell text in column `at` (structure and merges untouched). */
+export function clearCol(model, at) {
+  if (at < 0 || at >= model.columns.length) return model;
+  const keyName = model.columns[at].key;
+  const cells = {};
+  for (const [k, v] of Object.entries(model.cells)) if (!k.endsWith(`|${keyName}`)) cells[k] = v;
+  return { ...model, cells };
+}
+
+/** Clear all cell text in row `at` (structure and merges untouched). */
+export function clearRow(model, at) {
+  if (at < 0 || at >= model.rows.length) return model;
+  const id = model.rows[at].id;
+  const cells = {};
+  for (const [k, v] of Object.entries(model.cells)) if (!k.startsWith(`${id}|`)) cells[k] = v;
+  return { ...model, cells };
+}

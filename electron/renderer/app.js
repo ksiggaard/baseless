@@ -11,7 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize } from "./table-block.js";
+import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -5893,6 +5893,103 @@ function closeTableCtxMenu() {
   tableCtxMenuEl = null;
 }
 
+// Hover highlight (row/column) + the column/row "line" menu (searchable, like
+// a block menu: Header toggle, Insert left/right or above/below, Duplicate,
+// Clear contents, Delete).
+let tableHover = null; // { uid, r, c }
+
+function applyTableHover(uid, r, c) {
+  tableHover = r == null || c == null ? null : { uid, r, c };
+  for (const cell of document.querySelectorAll(`.table-cell[data-block-uid="${uid}"]`)) {
+    const td = cell.closest(".table-td");
+    if (!td) continue;
+    const rr = Number(cell.dataset.r), cc = Number(cell.dataset.c);
+    td.classList.toggle("row-hover", !!tableHover && rr === r);
+    td.classList.toggle("col-hover", !!tableHover && cc === c);
+    const colHandle = td.querySelector(":scope > .table-col-handle");
+    if (colHandle) colHandle.classList.toggle("visible", !!tableHover && cc === c);
+    const rowHandle = td.querySelector(":scope > .table-row-handle");
+    if (rowHandle) rowHandle.classList.toggle("visible", !!tableHover && rr === r);
+  }
+}
+
+const TBL_ICON = {
+  header: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 6h12M6.5 6v7.5"/></svg>',
+  left: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 8h-9M7 4.5 3.5 8 7 11.5"/></svg>',
+  right: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M9 4.5 12.5 8 9 11.5"/></svg>',
+  up: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V4M4.5 7.5 8 4l3.5 3.5"/></svg>',
+  down: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v9M4.5 8.5 8 12l3.5-3.5"/></svg>',
+  duplicate: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>',
+  clear: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/></svg>',
+};
+
+/**
+ * Column / row line menu (the handle at the top-left of a column or left of a
+ * row). Searchable action list like the block menu: header toggle, insert
+ * left/right (column) or above/below (row), duplicate, clear contents, delete.
+ */
+function openTableLineMenu(kind, index, anchorEl, block, uid) {
+  closeTableCtxMenu();
+  const model = parseTable(block.text);
+  const isCol = kind === "col";
+  const count = isCol ? model.columns.length : model.rows.length;
+  if (index < 0 || index >= count) return;
+  const menu = el("div", { class: "page-menu table-line-menu" });
+  const search = el("input", { class: "table-line-search", type: "text", placeholder: "Search actions…" });
+  const list = el("div", { class: "table-line-list" });
+  const headerOn = isCol ? model.headerCol : model.headerRow;
+  const actions = [
+    { id: "header", label: isCol ? "Header column" : "Header row", icon: TBL_ICON.header, toggle: headerOn,
+      run: () => tableCommit(block, isCol ? toggleHeaderCol(model) : toggleHeaderRow(model)) },
+    { id: "insert-before", label: isCol ? "Insert left" : "Insert above", icon: isCol ? TBL_ICON.left : TBL_ICON.up,
+      run: () => tableCommit(block, isCol ? insertCol(model, index) : insertRow(model, index)) },
+    { id: "insert-after", label: isCol ? "Insert right" : "Insert below", icon: isCol ? TBL_ICON.right : TBL_ICON.down,
+      run: () => tableCommit(block, isCol ? insertCol(model, index + 1) : insertRow(model, index + 1)) },
+    { id: "duplicate", label: "Duplicate", icon: TBL_ICON.duplicate,
+      run: () => tableCommit(block, isCol ? duplicateCol(model, index) : duplicateRow(model, index)) },
+    { id: "clear", label: "Clear contents", icon: TBL_ICON.clear,
+      run: () => tableCommit(block, isCol ? clearCol(model, index) : clearRow(model, index)) },
+    { id: "delete", label: "Delete", icon: TBL_ICON.trash, danger: true,
+      run: () => { tableSel = null; tableCommit(block, isCol ? deleteCol(model, index) : deleteRow(model, index)); } },
+  ];
+  const renderList = () => {
+    const q = search.value.trim().toLowerCase();
+    list.replaceChildren();
+    for (const a of actions) {
+      if (q && !a.label.toLowerCase().includes(q)) continue;
+      const row = el("button", { class: `table-line-item${a.danger ? " danger" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTableCtxMenu(); a.run(); tableRerender(block); } },
+        el("span", { class: "table-line-icon", html: a.icon }),
+        el("span", { class: "table-line-label" }, a.label),
+      );
+      row.querySelector(".table-line-icon").innerHTML = a.icon;
+      if (a.toggle !== undefined) {
+        row.append(el("span", { class: `table-line-switch${a.toggle ? " on" : ""}` }, el("span", { class: "table-line-knob" })));
+      }
+      list.append(row);
+    }
+  };
+  search.addEventListener("input", renderList);
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeTableCtxMenu(); }
+    if (e.key === "Enter") { e.preventDefault(); const first = list.querySelector(".table-line-item"); if (first) first.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); }
+  });
+  renderList();
+  menu.append(search, list);
+  document.body.append(menu);
+  tableCtxMenuEl = menu;
+  const r = anchorEl.getBoundingClientRect();
+  const mr = menu.getBoundingClientRect();
+  let left = isCol ? r.left : r.left - mr.width - 6;
+  let top = isCol ? r.bottom + 4 : r.top;
+  if (left + mr.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mr.width - 8);
+  if (left < 8) left = 8;
+  if (top + mr.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mr.height - 8);
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+  search.focus();
+}
+
 function tableSelFor(uid) {
   return tableSel && tableSel.uid === uid ? tableSel : null;
 }
@@ -6095,6 +6192,9 @@ function renderTableBlock(block, uid, blocks) {
       const header = (r === 0 && model.headerRow) || (c === 0 && model.headerCol);
       if (header) td.classList.add("table-header");
       if (sel && r >= norm.r0 && r <= norm.r1 && c >= norm.c0 && c <= norm.c1) td.classList.add("cell-selected");
+      const colSpan = top ? top.colspan : 1, rowSpan = top ? top.rowspan : 1;
+      if (c + colSpan - 1 === model.columns.length - 1) td.classList.add("td-last-col");
+      if (r + rowSpan - 1 === model.rows.length - 1) td.classList.add("td-last-row");
 
       const text = cellText(model, row.id, col.key);
       const editable = el("div", {
@@ -6238,6 +6338,29 @@ function renderTableBlock(block, uid, blocks) {
         openTableCtxMenu(editable, block, uid, model);
       });
 
+      // Row/column hover highlight + line handles + resizers.
+      td.addEventListener("mouseenter", () => applyTableHover(uid, r, c));
+      td.addEventListener("mouseleave", () => { if (tableHover && tableHover.uid === uid) applyTableHover(uid, null, null); });
+      if (!ro) {
+        // Column handle: shown at the top-left of the first-row cell of the column.
+        if (r === 0) {
+          const ch = el("button", {
+            class: "table-col-handle",
+            title: "Column actions",
+            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTableLineMenu("col", c, e.currentTarget, block, uid); },
+          }, el("span", { class: "grip-dots" }));
+          td.append(ch);
+        }
+        // Row handle: shown at the left edge of the first-column cell of the row.
+        if (c === 0) {
+          const rh = el("button", {
+            class: "table-row-handle",
+            title: "Row actions",
+            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTableLineMenu("row", r, e.currentTarget, block, uid); },
+          }, el("span", { class: "grip-dots" }));
+          td.append(rh);
+        }
+      }
       // Column resize handle (header row cells, at the right edge) — shown on hover.
       if (r === 0 && !ro) {
         const handle = el("div", {

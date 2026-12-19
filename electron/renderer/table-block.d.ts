@@ -24,3 +24,7 @@ export declare function splitCell(model: TableModel, row: number, col: number): 
 export declare const TABLE_MAX_ROWS: number;
 export declare const TABLE_MAX_COLS: number;
 export declare function clampTableSize(rows: number, cols: number): { rows: number; cols: number };
+export declare function duplicateCol(model: TableModel, at: number): TableModel;
+export declare function duplicateRow(model: TableModel, at: number): TableModel;
+export declare function clearCol(model: TableModel, at: number): TableModel;
+export declare function clearRow(model: TableModel, at: number): TableModel;
