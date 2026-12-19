@@ -12,6 +12,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -2176,29 +2177,10 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "section"];
-
-function renderProperties(props) {
-  // Role only for user-defined properties; locked/system ones live in the right panel.
-  const entries = Object.entries(props || {}).filter(([k]) => !LOCKED_PROPERTIES.includes(k));
-  if (entries.length === 0) return null;
-  return el(
-    "div",
-    { class: "props" },
-    ...entries.map(([k, v]) => {
-      const val = Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v);
-      return el(
-        "div",
-        { class: "prop" },
-        el("div", { class: "prop-key" }, k),
-        el("div", { class: "prop-val" }, val),
-      );
-    }),
-  );
-}
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta"];
 
 // System properties that are so internal they aren't shown in the panel at all.
-const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section"];
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta"];
 
 function lockedPropertyEntries(d) {
   const p = d.properties || {};
@@ -7600,61 +7582,462 @@ async function toggleFullWidth(id) {
 }
 
 // ---- Shared view chrome (top bar, cover, icon, properties) ----------------
-/** Dialog for "+ Add property": key (required, not a system property) and value. */
+// ---- Typed properties (Notion-style): rows, editors, menu, add picker ------
+// Model helpers live in properties-model.js; types are stored in frontmatter
+// `types: {name: type}` and visibility/shape in `prop_meta: {name: {...}}`.
+
+/** Persist property overrides on the current page (null deletes a key). */
+async function savePageProperties(pageId, overrides) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return false;
+  const r = await api.request("save_page", {
+    id: pageId, title: sel.data.title || "", blocks: sel.data.blocks || [],
+    properties: overrides,
+  });
+  if (!r.ok) { showToast(r.error); return false; }
+  if (sel.data) sel.data.properties = r.result.properties;
+  await refresh();
+  rerenderMain();
+  return true;
+}
+
+/** All property rows for a page (including hidden ones, marked). */
+function pagePropertyEntries(props) {
+  const p = props || {};
+  return propertyEntries(p, p.types, p.prop_meta, LOCKED_PROPERTIES);
+}
+
+/** Apply a meta patch for one property: merge with existing, remove empty. */
+function withPropMeta(props, name, patch) {
+  const meta = normalizeMeta((props || {}).prop_meta);
+  const cur = { ...(meta[name] || {}), ...patch };
+  for (const k of Object.keys(cur)) if (cur[k] == null || cur[k] === "") delete cur[k];
+  const next = { ...meta };
+  if (Object.keys(cur).length) next[name] = cur; else delete next[name];
+  return Object.keys(next).length ? next : null;
+}
+
+function withTypes(props, name, type /* null removes */) {
+  const types = normalizeTypes((props || {}).types);
+  const next = { ...types };
+  if (type) next[name] = type; else delete next[name];
+  return Object.keys(next).length ? next : null;
+}
+
+/** A colored pill for a select/status option value. */
+function propertyPill(label) {
+  const c = statusColor(label);
+  return el("span", { class: `prop-pill prop-pill-${c}` }, String(label));
+}
+
+function propertyValueElement(entry, pageId, props, ro) {
+  const { name, type, value } = entry;
+  const commit = async (next) => {
+    if (ro) return;
+    await savePageProperties(pageId, { [name]: next });
+  };
+  if (type === "checkbox") {
+    const box = el("button", {
+      class: `prop-check${value === true ? " checked" : ""}`, title: value ? "Checked" : "Unchecked",
+      disabled: ro ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!ro) commit(value !== true); },
+    }, value === true ? "✓" : "");
+    return box;
+  }
+  if (type === "select" || type === "status") {
+    const shown = value == null || value === "" ? null : String(value);
+    return el("button", {
+      class: "prop-select", disabled: ro ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openSelectPopover(e.currentTarget, pageId, entry, props, type === "status"); },
+    }, shown ? propertyPill(shown) : el("span", { class: "prop-placeholder" }, "Empty"));
+  }
+  if (type === "multi_select") {
+    const vals = Array.isArray(value) ? value : (value ? [String(value)] : []);
+    return el("div", { class: "prop-multi", onmousedown: (e) => { if (ro) return; if (e.target.closest?.(".prop-pill-x")) return; e.preventDefault(); e.stopPropagation(); openSelectPopover(e.currentTarget, pageId, entry, props, false, true); } },
+      ...vals.map((v) => propertyPill(v)),
+      vals.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
+    );
+  }
+  if (type === "date") {
+    return el("input", {
+      class: "prop-input prop-date", type: "date", value: value ? String(value) : "", disabled: ro ? "" : null,
+      onchange: (e) => { if (!ro) commit(e.target.value || ""); },
+    });
+  }
+  if (type === "number") {
+    const inp = el("input", { class: "prop-input prop-number", type: "text", inputmode: "decimal", placeholder: "Empty", value: value == null ? "" : String(value), disabled: ro ? "" : null });
+    const submit = async () => {
+      const res = parsePropertyValue("number", inp.value);
+      if (!res.ok) { inp.classList.add("invalid"); inp.title = res.error || ""; return; }
+      inp.classList.remove("invalid");
+      const cur = props[name];
+      if ((cur ?? null) === res.value) return;
+      await commit(res.value);
+    };
+    inp.addEventListener("blur", submit);
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { inp.value = value == null ? "" : String(value); inp.blur(); } });
+    return inp;
+  }
+  if (type === "long_text") {
+    const shape = longShapeOf(props.prop_meta, name);
+    const text = value == null ? "" : String(value);
+    const preview = shape === "oneline" ? text.split("\n")[0] : text;
+    return el("button", {
+      class: `prop-long prop-long-${shape}`, disabled: ro ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openLongTextPopover(e.currentTarget, pageId, entry, props); },
+    }, shape === "bullets" ? (text.split(/\r?\n/).filter(Boolean).map((l) => el("div", { class: "prop-long-bullet" }, "• ", l))) : (preview || el("span", { class: "prop-placeholder" }, "Empty")));
+  }
+  if (type === "url" || type === "email" || type === "phone") {
+    const shown = value == null ? "" : String(value);
+    const label = type === "url" ? el("a", { class: "prop-link", href: shown, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (type === "url" && shown && typeof api.openExternal === "function") api.openExternal(shown); }, oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); openPropertyMenu(e.clientX, e.clientY, pageId, entry, props); } }, shown.replace(/^https?:\/\//i, "")) : el("span", { class: "prop-link" }, shown);
+    // Editable via a small popover (keeps the link clickable in the row).
+    return el("div", { class: "prop-link-wrap" },
+      shown ? label : el("span", { class: "prop-placeholder" }, "Empty"),
+      ro ? null : el("button", { class: "prop-edit-btn", title: "Edit", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTextPopover(e.currentTarget, pageId, entry, props); } }, "✎"),
+    );
+  }
+  // files/person/created_*/last_edited_*/button/place/id/text/anything else: inline text
+  if (type === "created_time" || type === "created_by" || type === "last_edited_time" || type === "last_edited_by") {
+    return el("span", { class: "prop-readonly" }, value ? String(value) : "—");
+  }
+  const shown = value == null ? "" : Array.isArray(value) ? value.join(", ") : String(value);
+  const inp = el("input", { class: "prop-input", type: "text", placeholder: "Empty", value: shown, disabled: ro ? "" : null });
+  const submit = async () => {
+    const res = parsePropertyValue(type, inp.value);
+    if (!res.ok) { inp.classList.add("invalid"); inp.title = res.error || ""; return; }
+    inp.classList.remove("invalid");
+    if (JSON.stringify(res.value) === JSON.stringify(props[name] ?? "")) return;
+    await commit(res.value);
+  };
+  inp.addEventListener("blur", submit);
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { inp.value = shown; inp.blur(); } });
+  return inp;
+}
+
+// ---- Property popovers -----------------------------------------------------
+let propPopoverEl = null;
+function closePropPopover() { propPopoverEl?.remove(); propPopoverEl = null; document.removeEventListener("mousedown", onPropPopoverDown, true); }
+function onPropPopoverDown(e) {
+  if (!propPopoverEl || !propPopoverEl.isConnected) { closePropPopover(); return; }
+  if (e.target.closest?.(".prop-popover")) return;
+  closePropPopover();
+}
+function showPropPopover(anchor, content, opts = {}) {
+  closePropPopover();
+  const r = anchor.getBoundingClientRect();
+  const pop = el("div", { class: `prop-popover${opts.cls ? " " + opts.cls : ""}`, style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` }, content);
+  document.body.append(pop);
+  propPopoverEl = pop;
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+  });
+  setTimeout(() => document.addEventListener("mousedown", onPropPopoverDown, true), 0);
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closePropPopover(); } });
+  return pop;
+}
+
+function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data) return;
+  const current = multi ? (Array.isArray(entry.value) ? entry.value : []) : (entry.value == null ? "" : String(entry.value));
+  const options = optionsFor(props, props.types, entry.name, entry.type);
+  const list = el("div", { class: "prop-pop-list" });
+  const input = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search or create an option…" });
+  const close = () => closePropPopover();
+  const commit = async (value) => { close(); await savePageProperties(pageId, { [entry.name]: value }); };
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const opts = options.filter((o) => !q || o.toLowerCase().includes(q));
+    const exact = options.some((o) => o.toLowerCase() === q);
+    list.replaceChildren(
+      ...opts.map((o) => {
+        const on = multi ? current.includes(o) : current === o;
+        return el("button", { class: `prop-pop-item${on ? " on" : ""}`, onmousedown: async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          if (multi) await commit(on ? current.filter((x) => x !== o) : [...current, o]);
+          else await commit(o);
+        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : propertyPill(o), el("span", { class: "prop-pop-label" }, o));
+      }),
+      q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); if (multi) await commit([...current, input.value.trim()]); else await commit(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
+      !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
+      !multi && current ? el("button", { class: "prop-pop-item prop-pop-clear", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await commit(""); } }, "Clear") : null,
+    );
+  };
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const v = input.value.trim();
+    if (!v) return;
+    if (multi) await commit([...current, v]); else await commit(v);
+  });
+  draw();
+  const pop = showPropPopover(anchor, [input, list], { cls: "prop-pop-select" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+  input.focus();
+  void isStatus;
+}
+
+function openLongTextPopover(anchor, pageId, entry, props) {
+  const shape = longShapeOf(props.prop_meta, entry.name);
+  const text = entry.value == null ? "" : String(entry.value);
+  const shapes = [["paragraph", "Paragraph"], ["bullets", "Bullets"], ["oneline", "One-liner"]];
+  const ta = el("textarea", { class: "prop-pop-ta", rows: "6", placeholder: "Empty" }, text);
+  const buttons = shapes.map(([k, label]) => el("button", { class: `prop-pop-shape${shape === k ? " on" : ""}`, onmousedown: async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    closePropPopover();
+    await savePageProperties(pageId, { prop_meta: withPropMeta(props, entry.name, { long: k === "paragraph" ? null : k }) });
+  } }, label));
+  const apply = async () => { const v = ta.value; closePropPopover(); if (v !== text) await savePageProperties(pageId, { [entry.name]: v }); };
+  const applyBtn = el("button", { class: "small-btn primary", onclick: apply }, "Save");
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); apply(); } });
+  const pop = showPropPopover(anchor, [el("div", { class: "prop-pop-shapes" }, ...buttons), ta, el("div", { class: "form-actions" }, applyBtn)], { cls: "prop-pop-long" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+  ta.focus();
+}
+
+function openTextPopover(anchor, pageId, entry, props) {
+  const shown = entry.value == null ? "" : String(entry.value);
+  const inp = el("input", { class: "form-input prop-pop-text", type: entry.type === "url" ? "url" : entry.type === "email" ? "email" : "text", placeholder: entry.type === "url" ? "https://…" : "Empty", value: shown });
+  const warning = el("div", { class: "form-warning", role: "alert" });
+  const apply = async () => {
+    const res = parsePropertyValue(entry.type, inp.value);
+    if (!res.ok) { warning.textContent = res.error || ""; inp.classList.add("invalid"); return; }
+    closePropPopover();
+    await savePageProperties(pageId, { [entry.name]: res.value });
+  };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
+  const pop = showPropPopover(anchor, [inp, warning, el("div", { class: "form-actions" }, el("button", { class: "small-btn primary", onclick: apply }, "Save"))], { cls: "prop-pop-textwrap" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+  inp.focus(); inp.select();
+  void props;
+}
+
+/** Notion-style type list (used by Add property and Edit property). */
+function propertyTypeList(onPick, currentType) {
+  const search = el("input", { class: "prop-type-search", type: "text", placeholder: "Type" });
+  const list = el("div", { class: "prop-type-list" });
+  let selected = 0;
+  const available = PROPERTY_TYPES;
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const items = available.filter((t) => !q || t.label.toLowerCase().includes(q) || t.id.includes(q));
+    if (selected >= items.length) selected = Math.max(0, items.length - 1);
+    list.replaceChildren(...items.map((t, i) => el("button", {
+      class: `prop-type-item${i === selected ? " sel" : ""}${t.disabled ? " disabled" : ""}${currentType === t.id ? " cur" : ""}`,
+      disabled: t.disabled ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); if (!t.disabled) onPick(t.id); },
+    }, el("span", { class: "prop-type-icon" }, t.icon), el("span", { class: "prop-type-label" }, t.label), t.disabled ? el("span", { class: "prop-type-soon" }, "soon") : null)));
+    void items;
+  };
+  search.addEventListener("input", draw);
+  search.addEventListener("keydown", (e) => {
+    const items = available.filter((t) => !t.disabled && (!search.value.trim() || t.label.toLowerCase().includes(search.value.trim().toLowerCase()) || t.id.includes(search.value.trim().toLowerCase())));
+    if (e.key === "ArrowDown") { e.preventDefault(); selected = Math.min(items.length - 1, selected + 1); draw(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); selected = Math.max(0, selected - 1); draw(); }
+    else if (e.key === "Enter") { e.preventDefault(); const t = items[selected]; if (t) onPick(t.id); }
+  });
+  draw();
+  return { search, list };
+}
+
+/** "+ Add property": property name + type picker (Notion-style). */
 function openAddPropertyDialog(pageId, anchorEl) {
   const sel = state.selection;
   if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return;
-  const overlay = el("div", { class: "confirm-overlay" });
-  const close = () => overlay.remove();
-  const keyInput = el("input", { class: "form-input", type: "text", placeholder: "Property name (e.g. status)" });
-  const valInput = el("input", { class: "form-input", type: "text", placeholder: "Value" });
+  const close = () => closePropPopover();
+  const props = sel.data.properties || {};
+  const nameInput = el("input", { class: "prop-add-name", type: "text", placeholder: "Property name" });
   const warning = el("div", { class: "form-warning", role: "alert" });
   const validate = () => {
-    const key = keyInput.value.trim();
+    const key = nameInput.value.trim();
     let err = "";
     if (!key) err = "Enter a property name.";
     else if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key)) err = "Use letters, digits, _ or - (no spaces).";
     else if (LOCKED_PROPERTIES.includes(key)) err = `“${key}” is a reserved property.`;
     warning.textContent = err;
-    keyInput.classList.toggle("invalid", !!err);
-    applyBtn.disabled = !!err;
-    applyBtn.classList.toggle("disabled", !!err);
+    nameInput.classList.toggle("invalid", !!err);
     return !err;
   };
-  const apply = async () => {
+  const pick = async (type) => {
     if (!validate()) return;
-    const key = keyInput.value.trim();
-    const raw = valInput.value.trim();
-    if (raw === "") { close(); return; }
-    const value = /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw === "true" ? true : raw === "false" ? false : raw;
+    const key = nameInput.value.trim();
+    const cur = props[key];
+    let value;
+    if (cur === undefined) value = TYPE_DEFAULTS[type];
+    else value = coerceValue(inferType(cur), type, cur);
     close();
-    const r = await api.request("save_page", {
-      id: pageId, title: sel.data.title || "", blocks: sel.data.blocks || [],
-      properties: { [key]: value },
+    const ok = await savePageProperties(pageId, {
+      [key]: value,
+      types: withTypes(props, key, type === "text" ? null : type),
     });
-    if (!r.ok) { showToast(r.error); return; }
-    if (sel.data) sel.data.properties = r.result.properties;
-    await refresh();
-    rerenderMain();
+    if (ok) {
+      // Open the value editor for the new property if it needs one.
+      requestAnimationFrame(() => {
+        const row = document.querySelector(`.prop-row[data-prop="${CSS.escape(key)}"]`);
+        const ed = row?.querySelector(".prop-input, .prop-select, .prop-multi, .prop-long");
+        ed?.focus?.();
+      });
+    }
   };
-  const applyBtn = el("button", { class: "small-btn primary", onclick: apply }, "Add");
-  keyInput.addEventListener("input", validate);
-  keyInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); valInput.focus(); } if (e.key === "Escape") close(); });
-  valInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } if (e.key === "Escape") close(); });
-  const dialog = el("div", { class: "confirm-dialog" },
-    el("h3", {}, "Add property"),
-    keyInput, warning, valInput,
-    el("div", { class: "form-actions" },
-      el("button", { class: "small-btn", onclick: close }, "Cancel"),
-      applyBtn,
+  nameInput.addEventListener("input", validate);
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  const { search, list } = propertyTypeList(pick, null);
+  const body = el("div", { class: "prop-add-body" },
+    el("div", { class: "prop-add-head" },
+      el("span", { class: "prop-add-icon mi" }, "text_fields"),
+      el("div", { class: "prop-add-namewrap" }, nameInput, warning),
     ),
+    el("div", { class: "prop-add-section" }, "Type"),
+    search, list,
   );
-  overlay.append(dialog);
-  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
-  document.body.append(overlay);
-  validate();
-  keyInput.focus();
-  void anchorEl;
+  const pop = showPropPopover(anchorEl, body, { cls: "prop-pop-add" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+  nameInput.focus();
+  void close;
+}
+
+/** Property context menu: Rename / Edit property / Visibility / Duplicate / Delete. */
+function openPropertyMenu(x, y, pageId, entry, props) {
+  closePropPopover();
+  const close = () => pop.remove();
+  const item = (label, fn, opts = {}) => el("button", {
+    class: `prop-menu-item${opts.checked ? " checked" : ""}${opts.sub ? " sub-arrow" : ""}`,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (opts.sub) { opts.sub(e); return; } close(); fn(); },
+  }, opts.icon ? el("span", { class: "prop-menu-icon" }, opts.icon) : null, el("span", { class: "prop-menu-label" }, label), opts.checked ? el("span", { class: "prop-menu-check" }, "✓") : null, opts.sub ? el("span", { class: "prop-menu-arrow" }, "›") : null);
+  const pop = el("div", { class: "prop-menu", style: `left:${Math.round(x)}px; top:${Math.round(y)}px` });
+
+  // Submenus (Edit property, Property visibility) render beside the menu.
+  let sub = null;
+  const closeSub = () => { sub?.remove(); sub = null; };
+  const openSub = (items) => {
+    closeSub();
+    const r = pop.getBoundingClientRect();
+    sub = el("div", { class: "prop-menu prop-submenu", style: `left:${Math.round(Math.min(window.innerWidth - 210, r.right + 2))}px; top:${Math.round(r.top)}px` }, ...items);
+    document.body.append(sub);
+    requestAnimationFrame(() => {
+      const sr = sub.getBoundingClientRect();
+      if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
+    });
+  };
+  pop.addEventListener("mousedown", (e) => { if (!e.target.closest?.(".sub-arrow")) closeSub(); });
+  document.body.append(pop);
+  requestAnimationFrame(() => {
+    const r = pop.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+  });
+  const onDown = (e) => { if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; } if (e.target.closest?.(".prop-menu")) return; close(); closeSub(); document.removeEventListener("mousedown", onDown, true); };
+  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { close(); closeSub(); } });
+
+  const rename = async () => {
+    const name = await promptText("Rename property", "Name", entry.name);
+    if (name === null) return;
+    const key = name.trim();
+    if (!key || key === entry.name) return;
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) || LOCKED_PROPERTIES.includes(key)) { showToast("Invalid or reserved property name"); return; }
+    if (key in props) { showToast("A property with that name already exists"); return; }
+    const types = normalizeTypes(props.types);
+    const meta = normalizeMeta(props.prop_meta);
+    const overrides = { [entry.name]: null, [key]: props[entry.name] ?? entry.value };
+    if (types[entry.name]) { const t2 = { ...types, [key]: types[entry.name] }; delete t2[entry.name]; overrides.types = t2; }
+    if (meta[entry.name]) { const m2 = { ...meta, [key]: meta[entry.name] }; delete m2[entry.name]; overrides.prop_meta = m2; }
+    await savePageProperties(pageId, overrides);
+  };
+  const setType = async (type) => {
+    const value = coerceValue(entry.type, type, props[entry.name] ?? entry.value);
+    await savePageProperties(pageId, { [entry.name]: value, types: withTypes(props, entry.name, type === "text" ? null : type) });
+  };
+  const setShow = async (show) => {
+    await savePageProperties(pageId, { prop_meta: withPropMeta(props, entry.name, { show: show === "always" ? null : show }) });
+  };
+  const duplicate = async () => {
+    let key = `${entry.name}_copy`;
+    let i = 2;
+    while (key in props || LOCKED_PROPERTIES.includes(key)) key = `${entry.name}_copy_${i++}`;
+    const types = normalizeTypes(props.types);
+    const meta = normalizeMeta(props.prop_meta);
+    const overrides = { [key]: props[entry.name] ?? entry.value };
+    if (types[entry.name]) overrides.types = { ...types, [key]: types[entry.name] };
+    if (meta[entry.name]) overrides.prop_meta = { ...meta, [key]: meta[entry.name] };
+    await savePageProperties(pageId, overrides);
+  };
+  const remove = async () => {
+    const types = normalizeTypes(props.types);
+    const meta = normalizeMeta(props.prop_meta);
+    const overrides = { [entry.name]: null };
+    if (types[entry.name]) { const t2 = { ...types }; delete t2[entry.name]; overrides.types = t2; }
+    if (meta[entry.name]) { const m2 = { ...meta }; delete m2[entry.name]; overrides.prop_meta = m2; }
+    await savePageProperties(pageId, overrides);
+  };
+  const customizeLayout = () => {
+    state.pageMenu = { kind: "page", id: pageId, x: Math.round(x), y: Math.round(y) };
+    renderPageMenu();
+    // Open the Layout submenu directly.
+    document.querySelector('.page-menu .page-menu-item[data-layout="1"]')?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  };
+
+  pop.append(
+    el("div", { class: "prop-menu-head" }, el("span", { class: "prop-type-icon" }, entry.icon), el("span", {}, entry.name)),
+    item("Rename", rename, { icon: "✎" }),
+    item("Edit property", () => {}, { icon: "⇄", sub: () => {
+      const { search, list } = propertyTypeList((type) => { close(); closeSub(); setType(type); }, entry.type);
+      openSub([search, list]);
+      search.focus();
+    } }),
+    item("Property visibility", () => {}, { icon: "◌", sub: () => {
+      const cur = entry.show || "always";
+      openSub([
+        item("Always show", () => { close(); closeSub(); setShow("always"); }, { checked: cur === "always" }),
+        item("Hide when empty", () => { close(); closeSub(); setShow("empty"); }, { checked: cur === "empty" }),
+        item("Always hide", () => { close(); closeSub(); setShow("hidden"); }, { checked: cur === "hidden" }),
+      ]);
+    } }),
+    el("div", { class: "prop-menu-sep" }),
+    item("Duplicate property", duplicate, { icon: "⧉" }),
+    item("Delete property", remove, { icon: "🗑" }),
+    el("div", { class: "prop-menu-sep" }),
+    item("Customize layout", customizeLayout, { icon: "▭" }),
+  );
+}
+
+/** Inline typed property list for a page (Notion-style rows + "+ Add property"). */
+function renderProperties(props, pageId, ro = false) {
+  const entries = pagePropertyEntries(props);
+  if (entries.length === 0) return null;
+  const visible = visibleEntries(entries).filter((e) => !["created_time", "created_by", "last_edited_time", "last_edited_by"].includes(e.type) || true);
+  const hiddenCount = entries.length - visibleEntries(entries).length;
+  const rowFor = (entry) => {
+    const row = el("div", { class: "prop-row", "data-prop": entry.name },
+      el("span", { class: "prop-row-grip", title: "Property options", onmousedown: (e) => {
+        if (ro) return;
+        e.preventDefault(); e.stopPropagation();
+        const r = e.currentTarget.getBoundingClientRect();
+        openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
+      } }, "⋮⋮"),
+      el("span", { class: "prop-type-icon", title: entry.label }, entry.icon),
+      el("span", { class: "prop-name", title: entry.name }, entry.name),
+      el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro)),
+    );
+    return row;
+  };
+  const rows = el("div", { class: "prop-rows" }, ...visible.map(rowFor));
+  // Hidden properties remain reachable through a small "Show N hidden" toggle.
+  let hiddenRows = null;
+  if (hiddenCount > 0) {
+    const toggle = el("button", { class: "prop-show-hidden", onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (hiddenRows) { hiddenRows.remove(); hiddenRows = null; toggle.textContent = `Show ${hiddenCount} hidden ${hiddenCount === 1 ? "property" : "properties"}`; return; }
+      hiddenRows = el("div", { class: "prop-rows prop-hidden-rows" }, ...entries.filter((e) => !visible.includes(e)).map(rowFor));
+      toggle.textContent = "Hide hidden properties";
+      toggle.after(hiddenRows);
+    } }, `Show ${hiddenCount} hidden ${hiddenCount === 1 ? "property" : "properties"}`);
+    rows.after(toggle);
+  }
+  return rows;
 }
 
 const COVER_GRADIENTS = [
@@ -8041,13 +8424,8 @@ function renderViewChrome(sel, opts) {
       // Empty page: just the "+ Add property" affordance under the title.
       propsEl = ro ? null : el("div", { class: "view-props view-props-addonly" }, addPropBtn);
     } else {
-      const open = state.propsExpandedOpen !== false;
-      propsEl = el("div", { class: `view-props${open ? " open" : ""}` },
-        el("button", {
-          class: "view-props-head",
-          onmousedown: (e) => { e.preventDefault(); state.propsExpandedOpen = !open; rerenderMain(); },
-        }, el("span", { class: "view-props-chevron" }, open ? "▾" : "▸"), el("span", {}, "Properties")),
-        open ? el("div", { class: "view-props-body" }, renderProperties(data.properties), addPropBtn) : null,
+      propsEl = el("div", { class: "view-props open" },
+        el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro), addPropBtn),
       );
     }
   }

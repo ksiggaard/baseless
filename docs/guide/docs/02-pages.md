@@ -55,6 +55,27 @@ Every page can have a **cover** image (with vertical position), an **icon**
 `order`, `favorite`, `full_width`, `locked`. Anything else you add is a
 user property.
 
+### Typed properties
+
+User properties are Notion-style typed. Each row shows a type icon, the name
+and an editable value. `+ Add property` opens a picker (property name + type):
+Text, Number, Select, Multi-select, Status, Date, Person, Files & media,
+Checkbox, URL, Email, Phone, Long text (Paragraph / Bullets / One-liner),
+Created time/by, Last edited time/by, Button, Place, ID (Formula, Relation and
+Rollup are shown as soon). Hover a row and click its drag handle `⋮⋮` for the
+property menu: **Rename**, **Edit property** (change type, values are coerced
+where possible), **Property visibility** (Always show / Hide when empty /
+Always hide), **Duplicate property**, **Delete property**, **Customize layout**.
+
+Types are stored in the frontmatter as a hidden `types: {name: type}` map and
+visibility/long-text shape as `prop_meta: {name: {show, long}}`; the value
+itself stays a plain YAML value (select → string, multi-select → list, number
+→ number, checkbox → boolean, …). A property without an entry in `types` is
+inferred from its value (true/false → Checkbox, number → Number, list →
+Multi-select, URL-like string → URL, …). Changing a select/status value lets
+you type a new option or pick an existing one from other properties of the
+same type.
+
 ## Layout density, font and table of contents
 
 Every page can set, from the `⋯` menu (View section):
