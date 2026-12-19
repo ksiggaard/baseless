@@ -132,6 +132,10 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let value = args.get("value").cloned().unwrap_or(Value::Null);
             crate::create::set_cell(sync_root, conn, row_id, key, &value)
         }
+        "export_snapshot" => {
+            let dest = args.get("dest").and_then(|v| v.as_str()).ok_or("export_snapshot requires args.dest")?;
+            crate::snapshot::export(conn, sync_root, &std::path::PathBuf::from(dest))
+        }
         "compact" => {
             let min_segments = args.get("min_segments").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
             let stats = crate::compact::compact(conn, sync_root, min_segments)?;

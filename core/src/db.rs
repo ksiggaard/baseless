@@ -298,6 +298,7 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
                 continue;
             }
             Some(_) => {
+                eprintln!("baseless-core: warning: segment_id {segment_id} already applied with a different sha256; quarantining {}", path.display());
                 quarantine(conn, &path, Some(&segment_id), "segment_id_conflict:different sha256")?;
                 stats.quarantined += 1;
                 continue;
@@ -952,7 +953,7 @@ pub struct RollupSpec {
     pub target_field: Option<String>,
 }
 
-fn has_rollup_columns(conn: &Connection) -> rusqlite::Result<bool> {
+pub fn has_rollup_columns(conn: &Connection) -> rusqlite::Result<bool> {
     let c: i64 = conn.query_row("SELECT COUNT(*) FROM columns WHERE overlay = '' AND deleted = 0 AND config_json LIKE '%rollup%'", [], |r| r.get(0))?;
     Ok(c > 0)
 }
