@@ -3,14 +3,14 @@ import { test } from "node:test";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, densityLabel, fontLabel } from "../electron/renderer/view-options.js";
 
 test("defaults: normal density, sans font, toc on", () => {
-  assert.deepEqual(normalizeViewOptions({}), { density: "normal", font: "sans", toc: true });
-  assert.deepEqual(normalizeViewOptions(null), { density: "normal", font: "sans", toc: true });
+  assert.deepEqual(normalizeViewOptions({}), { density: "normal", font: "sans", toc: true, maxWidth: null });
+  assert.deepEqual(normalizeViewOptions(null), { density: "normal", font: "sans", toc: true, maxWidth: null });
 });
 
 test("reads and validates stored values", () => {
-  assert.deepEqual(normalizeViewOptions({ density: "compact", font: "serif", toc: false }), { density: "compact", font: "serif", toc: false });
-  assert.deepEqual(normalizeViewOptions({ density: "bogus", font: "comic", toc: "no" }), { density: "normal", font: "sans", toc: true });
-  assert.deepEqual(normalizeViewOptions({ density: "comfy", font: "mono", toc: 0 }), { density: "comfy", font: "mono", toc: false });
+  assert.deepEqual(normalizeViewOptions({ density: "compact", font: "serif", toc: false }), { density: "compact", font: "serif", toc: false, maxWidth: null });
+  assert.deepEqual(normalizeViewOptions({ density: "bogus", font: "comic", toc: "no" }), { density: "normal", font: "sans", toc: true, maxWidth: null });
+  assert.deepEqual(normalizeViewOptions({ density: "comfy", font: "mono", toc: 0 }), { density: "comfy", font: "mono", toc: false, maxWidth: null });
 });
 
 test("option lists and labels", () => {
@@ -27,4 +27,24 @@ test("viewClasses returns the CSS classes to put on main", () => {
   assert.deepEqual(viewClasses({ density: "compact", font: "mono", toc: false }), ["density-compact", "font-mono", "toc-hidden"]);
   // tolerant of raw/un-normalized input
   assert.deepEqual(viewClasses({}), ["density-normal", "font-sans"]);
+});
+
+import { MAX_WIDTH_MIN, MAX_WIDTH_MAX, containerMaxWidth } from "../electron/renderer/view-options.js";
+test("normalizeViewOptions carries maxWidth with validation", () => {
+  assert.equal(normalizeViewOptions({}).maxWidth, null);
+  assert.equal(normalizeViewOptions({ max_width: 1200 }).maxWidth, 1200);
+  assert.equal(normalizeViewOptions({ maxWidth: 1000 }).maxWidth, 1000);
+  assert.equal(normalizeViewOptions({ max_width: 50 }).maxWidth, null, "too small ignored");
+  assert.equal(normalizeViewOptions({ max_width: 99999 }).maxWidth, null, "too large ignored");
+  assert.equal(MAX_WIDTH_MIN, 320);
+  assert.equal(MAX_WIDTH_MAX, 4000);
+});
+
+test("containerMaxWidth: page default 920, full width none, custom max_width; database default none", () => {
+  assert.equal(containerMaxWidth("page", {}), 920);
+  assert.equal(containerMaxWidth("page", {}, true), null, "full width → no max");
+  assert.equal(containerMaxWidth("page", { max_width: 1200 }), 1200);
+  assert.equal(containerMaxWidth("page", { max_width: 1200 }, true), null, "full_width overrides custom");
+  assert.equal(containerMaxWidth("database", {}), null, "databases default full width");
+  assert.equal(containerMaxWidth("database", { max_width: 1100 }), 1100);
 });

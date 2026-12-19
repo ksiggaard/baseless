@@ -260,7 +260,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let density = args.get("density").and_then(|v| v.as_str());
             let font = args.get("font").and_then(|v| v.as_str());
             let toc = args.get("toc").and_then(|v| v.as_bool());
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc)
+            // max_width: absent = no change; null = clear; number = set.
+            let max_width: Option<Option<i64>> = args.get("max_width").map(|v| if v.is_null() { None } else { v.as_i64() });
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width)
         }
         "workspace_check" => {
             let root = args.get("root").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| sync_root.to_string_lossy().to_string());

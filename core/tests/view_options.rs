@@ -111,3 +111,49 @@ fn locked_and_readonly_block_view_option_changes() {
     assert_eq!(r["ok"], false, "{r}");
     assert!(r["error"].as_str().unwrap().contains("read-only"), "{r}");
 }
+
+#[test]
+fn max_width_view_option_for_pages_and_databases() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let pid = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "W"}))["id"].as_str().unwrap().to_string();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "WDB"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    // default: no max width
+    let p = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(p["view"]["max_width"], Value::Null, "{p}");
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert_eq!(t["view"]["max_width"], Value::Null, "{t}");
+    // set on page
+    let r = ok(&mut conn, &root, "set_view_options", json!({"kind": "page", "id": pid, "max_width": 1200}));
+    assert_eq!(r["max_width"], 1200, "{r}");
+    let p = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(p["view"]["max_width"], 1200, "{p}");
+    let text = fs::read_to_string(root.join("docs").join(p["path"].as_str().unwrap())).unwrap();
+    assert!(text.contains("max_width: 1200"), "{text}");
+    // set on database
+    let r = ok(&mut conn, &root, "set_view_options", json!({"kind": "database", "id": tid, "max_width": 1000}));
+    assert_eq!(r["max_width"], 1000, "{r}");
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert_eq!(t["view"]["max_width"], 1000, "{t}");
+    let s = ok(&mut conn, &root, "sidebar", json!({}));
+    let el = s["elements"].as_array().unwrap().iter().find(|e| e["id"] == tid.as_str()).unwrap();
+    assert_eq!(el["view"]["max_width"], 1000, "{el}");
+    // fresh replay keeps the database max width
+    let mut fresh = db::open(&root.join("local/fresh.sqlite")).unwrap();
+    ok(&mut fresh, &root, "ingest", json!({}));
+    let tf = ok(&mut fresh, &root, "table", json!({"tableId": tid}));
+    assert_eq!(tf["view"]["max_width"], 1000, "{tf}");
+    // clear with null
+    ok(&mut conn, &root, "set_view_options", json!({"kind": "page", "id": pid, "max_width": null}));
+    let p = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(p["view"]["max_width"], Value::Null, "{p}");
+    ok(&mut conn, &root, "set_view_options", json!({"kind": "database", "id": tid, "max_width": null}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert_eq!(t["view"]["max_width"], Value::Null, "{t}");
+    // invalid width rejected
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_view_options", "args": {"kind": "page", "id": pid, "max_width": 100}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_view_options", "args": {"kind": "page", "id": pid, "max_width": -5}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}
