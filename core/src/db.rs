@@ -90,6 +90,16 @@ CREATE TABLE IF NOT EXISTS doc_ref (
   PRIMARY KEY (id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_docref_active ON doc_ref (id, active);
+CREATE TABLE IF NOT EXISTS refs (
+  entity_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '',
+  entity_type TEXT,
+  kind TEXT NOT NULL CHECK(kind IN ('page','row')),
+  table_id TEXT, title TEXT,
+  active INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+  last_hlc TEXT NOT NULL DEFAULT '', last_node TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (entity_id, overlay)
+);
+CREATE INDEX IF NOT EXISTS idx_refs_active ON refs (kind, active);
 "#;
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -345,7 +355,10 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
             match entity_type.as_str() {
                 "table" => { conn.execute("UPDATE tables SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
                 "column" => { conn.execute("UPDATE columns SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
-                "row" => { conn.execute("UPDATE rows SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
+                "row" => {
+                    conn.execute("UPDATE rows SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?;
+                    conn.execute("UPDATE refs SET deleted = 1, active = 0 WHERE entity_id = ?1 AND overlay = ?2 AND kind = 'row'", params![entity_id, overlay])?;
+                }
                 "edge" => { conn.execute("UPDATE edges SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
                 "attachment" => { conn.execute("UPDATE attachments SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
                 "view" => { conn.execute("UPDATE views SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![entity_id, overlay])?; }
@@ -432,6 +445,7 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                          ON CONFLICT(id, overlay) DO UPDATE SET table_id = COALESCE(NULLIF(excluded.table_id,''), rows.table_id), deleted = 0",
                         params![entity_id, overlay, fields.get("table_id").and_then(|v| v.as_str()).unwrap_or("")],
                     )?;
+                    upsert_row_ref(conn, &entity_id, overlay, Some(fields))?;
                 }
                 "edge" => {
                     conn.execute(
@@ -499,19 +513,28 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
             for (key, value) in fields {
                 if key == "table_id" { continue; }
                 let f_hlc = field_hlcs.and_then(|m| m.get(key)).and_then(|v| v.as_str()).unwrap_or(&hlc);
-                let field_type: String = conn
+                // Field-type resolution must be order-independent: segments may
+                // arrive with row ops before the column definitions. An array
+                // value without a matching definition is a set. `columns` has
+                // no per-row HLC, so the first (stable rowid) definition wins.
+                let field_type: Option<String> = conn
                     .query_row(
-                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
                         params![table_id, key, overlay],
                         |r| r.get(0),
                     )
-                    .unwrap_or_else(|_| if value.is_array() { "set".into() } else { "scalar".into() });
+                    .ok();
+                let field_type: String = field_type
+                    .unwrap_or_else(|| if value.is_array() { "set".into() } else { "scalar".into() });
                 match field_type.as_str() {
                     "set" | "edge_ref" => {
                         if let Some(items) = value.as_array() {
                             for item in items {
                                 if let Some(v) = item.as_str() {
                                     apply_set_add(conn, &entity_id, overlay, key, v, f_hlc, &node)?;
+                                    if field_type == "edge_ref" {
+                                        apply_edge_add(conn, &entity_id, overlay, key, v, &f_hlc, &node)?;
+                                    }
                                 }
                             }
                         }
@@ -528,7 +551,7 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
                 let Some(key) = f.as_str() else { continue };
                 let field_type: String = conn
                     .query_row(
-                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
                         params![table_id, key, overlay],
                         |r| r.get(0),
                     )
@@ -544,6 +567,9 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
                             .collect();
                         for v in live {
                             apply_set_tombstone(conn, &entity_id, overlay, key, &v, &hlc, &node)?;
+                            if field_type == "edge_ref" {
+                                apply_edge_del(conn, &entity_id, overlay, key, &v, &hlc, &node)?;
+                            }
                         }
                     }
                     _ => {
@@ -570,7 +596,7 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
             let element = s(op, "element");
             let field_type: String = conn
                 .query_row(
-                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
                     params![table_id, key, overlay],
                     |r| r.get(0),
                 )
@@ -584,6 +610,9 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
                 )?;
             } else {
                 apply_set_add(conn, &entity_id, overlay, &key, &element, &hlc, &node)?;
+                if field_type == "edge_ref" {
+                    apply_edge_add(conn, &entity_id, overlay, &key, &element, &hlc, &node)?;
+                }
             }
         }
         "remove_element" => {
@@ -591,7 +620,7 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
             let element = s(op, "element");
             let field_type: String = conn
                 .query_row(
-                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY last_hlc DESC LIMIT 1",
+                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
                     params![table_id, key, overlay],
                     |r| r.get(0),
                 )
@@ -603,11 +632,138 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
                 )?;
             } else {
                 apply_set_tombstone(conn, &entity_id, overlay, &key, &element, &hlc, &node)?;
+                if field_type == "edge_ref" {
+                    apply_edge_del(conn, &entity_id, overlay, &key, &element, &hlc, &node)?;
+                }
             }
         }
         _ => {}
     }
     Ok(())
+}
+
+/// Deterministic edge id for a row field pointing at `target` (idempotent: a
+/// replayed segment upserts the same edge row).
+pub fn edge_id(row_id: &str, field_key: &str, target: &str) -> String {
+    format!("EDGE-{row_id}-{field_key}-{target}")
+}
+
+fn apply_edge_add(conn: &Connection, row_id: &str, overlay: &str, field: &str, target: &str, hlc: &str, node: &str) -> rusqlite::Result<()> {
+    let id = edge_id(row_id, field, target);
+    let cur: Option<(String, String, i64)> = conn
+        .query_row("SELECT last_hlc, last_node, deleted FROM entity_state WHERE entity_id = ?1 AND overlay = ?2", params![id, overlay], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .ok();
+    let wins = cur.as_ref().map(|(h, n, _)| gt(hlc, node, h, n)).unwrap_or(true);
+    if !wins { return Ok(()); }
+    conn.execute(
+        "INSERT INTO entity_state (entity_id, overlay, entity_type, deleted, last_hlc, last_node) VALUES (?1,?2,'edge',0,?3,?4)
+         ON CONFLICT(entity_id, overlay) DO UPDATE SET deleted = 0, last_hlc = excluded.last_hlc, last_node = excluded.last_node",
+        params![id, overlay, hlc, node],
+    )?;
+    conn.execute(
+        "INSERT INTO edges (id, overlay, from_id, to_id, relation, deleted) VALUES (?1,?2,?3,?4,?5,0)
+         ON CONFLICT(id, overlay) DO UPDATE SET from_id = excluded.from_id, to_id = excluded.to_id, relation = excluded.relation, deleted = 0",
+        params![id, overlay, row_id, target, field],
+    )?;
+    Ok(())
+}
+
+fn apply_edge_del(conn: &Connection, row_id: &str, overlay: &str, field: &str, target: &str, hlc: &str, node: &str) -> rusqlite::Result<()> {
+    let id = edge_id(row_id, field, target);
+    let cur: Option<(String, String)> = conn
+        .query_row("SELECT last_hlc, last_node FROM entity_state WHERE entity_id = ?1 AND overlay = ?2", params![id, overlay], |r| Ok((r.get(0)?, r.get(1)?)))
+        .ok();
+    let wins = cur.map(|(h, n)| gt(hlc, node, &h, &n)).unwrap_or(true);
+    if !wins { return Ok(()); }
+    conn.execute(
+        "INSERT INTO entity_state (entity_id, overlay, entity_type, deleted, last_hlc, last_node) VALUES (?1,?2,'edge',1,?3,?4)
+         ON CONFLICT(entity_id, overlay) DO UPDATE SET deleted = 1, last_hlc = excluded.last_hlc, last_node = excluded.last_node",
+        params![id, overlay, hlc, node],
+    )?;
+    conn.execute("UPDATE edges SET deleted = 1 WHERE id = ?1 AND overlay = ?2", params![id, overlay])?;
+    Ok(())
+}
+
+/// Best-effort title for a row ref: the row's `title`-ish scalar field
+/// (`title`, else `name`), falling back to its id. Column definitions are
+/// looked up per the row's table so a set/edge_ref column is never chosen.
+fn row_ref_title(conn: &Connection, row_id: &str, overlay: &str) -> Option<String> {
+    if let Ok(Some(t)) = conn.query_row("SELECT title FROM refs WHERE entity_id = ?1 AND overlay = ?2", params![row_id, overlay], |r| r.get::<_, Option<String>>(0)) {
+        if !t.is_empty() {
+            return Some(t);
+        }
+    }
+    let table_id: Option<String> = conn
+        .query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ?2 AND deleted = 0", params![row_id, overlay], |r| r.get(0))
+        .ok();
+    let table_id = table_id?;
+    for key in ["title", "name"] {
+        let field_type: Option<String> = conn
+            .query_row("SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1", params![table_id, key, overlay], |r| r.get(0))
+            .ok();
+        if matches!(field_type.as_deref(), Some("set") | Some("edge_ref") | Some("ordered_list")) {
+            continue;
+        }
+        let val: Option<Option<String>> = conn
+            .query_row("SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND deleted = 0", params![row_id, overlay, key], |r| r.get(0))
+            .ok();
+        if let Some(Some(raw)) = val {
+            if let Ok(serde_json::Value::String(s)) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn upsert_row_ref(conn: &Connection, row_id: &str, overlay: &str, fields: Option<&serde_json::Map<String, serde_json::Value>>) -> rusqlite::Result<()> {
+    let table_field = fields.and_then(|f| f.get("table_id")).and_then(|v| v.as_str()).unwrap_or("");
+    let eff_table: String = if table_field.is_empty() {
+        conn.query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ?2", params![row_id, overlay], |r| r.get(0)).unwrap_or_default()
+    } else {
+        table_field.to_string()
+    };
+    // Inline title from the upsert fields (a `title`-ish scalar string), if any.
+    let title = fields.and_then(|f| {
+        for k in ["title", "name"] {
+            if let Some(serde_json::Value::String(s)) = f.get(k) {
+                if !s.is_empty() {
+                    return Some(s.clone());
+                }
+            }
+        }
+        None
+    });
+    let (hlc, node): (String, String) = conn
+        .query_row("SELECT last_hlc, last_node FROM entity_state WHERE entity_id = ?1 AND overlay = ?2", params![row_id, overlay], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap_or_default();
+    conn.execute(
+        "INSERT INTO refs (entity_id, overlay, entity_type, kind, table_id, title, active, deleted, last_hlc, last_node) VALUES (?1,?2,'row','row',?3,?4,1,0,?5,?6)
+         ON CONFLICT(entity_id, overlay) DO UPDATE SET entity_type = excluded.entity_type, kind = 'row', table_id = excluded.table_id,
+           title = COALESCE(excluded.title, refs.title), active = 1, deleted = 0, last_hlc = excluded.last_hlc, last_node = excluded.last_node",
+        params![row_id, overlay, eff_table, title, hlc, node],
+    )?;
+    Ok(())
+}
+
+/// Resolve a ref target's display title (pages and rows). Returns `None` when
+/// the target does not exist, is deleted, or has no title (never its raw id).
+pub fn resolve_ref_title(conn: &Connection, entity_id: &str, overlay: &str) -> Option<String> {
+    let (kind, title, active, deleted): (String, Option<String>, i64, i64) = conn
+        .query_row("SELECT kind, title, active, deleted FROM refs WHERE entity_id = ?1 AND overlay = ?2", params![entity_id, overlay], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .ok()?;
+    if deleted != 0 || active == 0 {
+        return None;
+    }
+    if let Some(t) = title.filter(|t| !t.is_empty()) {
+        return Some(t);
+    }
+    if kind == "row" {
+        return Some(row_ref_title(conn, entity_id, overlay).unwrap_or_else(|| entity_id.to_string()));
+    }
+    None
 }
 
 fn apply_scalar_write(conn: &Connection, row_id: &str, overlay: &str, key: &str, value: &serde_json::Value, hlc: &str, node: &str) -> rusqlite::Result<()> {
@@ -793,6 +949,26 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
                    active = excluded.active, updated_at = excluded.updated_at, properties_json = excluded.properties_json",
                 params![d.id, d.rel, d.title, d.summary, d.tags.to_string(), d.fm.to_string(), d.mtime, is_conflict, active, d.updated_at, d.properties.to_string()],
             )?;
+        }
+    }
+    // Refresh page refs from the freshly upserted doc_ref rows: the active
+    // (winner) copy of each page is the one a relation resolves to.
+    tx.execute("DELETE FROM refs WHERE kind = 'page' AND overlay = ''", [])?;
+    {
+        let mut stmt = tx.prepare("SELECT id, title, active FROM doc_ref")?;
+        let rows: Vec<(String, Option<String>, i64)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+        for (id, title, active) in rows {
+            if active == 1 {
+                // Winner row: one ref per id.
+                tx.execute(
+                    "INSERT INTO refs (entity_id, overlay, kind, table_id, title, active, deleted) VALUES (?1,'','page',NULL,?2,1,0)
+                     ON CONFLICT(entity_id, overlay) DO UPDATE SET title = excluded.title, active = 1, deleted = 0",
+                    params![id, title],
+                )?;
+            }
         }
     }
     tx.commit()?;

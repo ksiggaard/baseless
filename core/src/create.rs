@@ -492,8 +492,14 @@ pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u6
     Ok(removed)
 }
 
+/// Append a segment of ops and immediately ingest it into the index.
+pub fn write_and_ingest(sync_root: &Path, conn: &mut Connection, ops: Vec<Value>) -> Result<crate::db::IngestStats, String> {
+    write_segment_ops(sync_root, ops)?;
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())
+}
+
 /// Write a checksummed segment containing the given ops (one per line).
-fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String> {
+pub fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String> {
     let log_dir = sync_root.join("log");
     fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
     let now = now_iso();
@@ -517,8 +523,7 @@ fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String> {
     Ok(())
 }
 
-fn local_op(entity_id: &str, entity_type: &str, op_kind: &str, fields: Value) -> Value {
-    let now = now_iso();
+pub fn local_op(entity_id: &str, entity_type: &str, op_kind: &str, fields: Value) -> Value {
     json!({
         "op_id": format!("op-{}", rand_hex(6)),
         "hlc": hlc_now(),
