@@ -2418,17 +2418,10 @@ function renderEditableCell(row, def, tableId) {
     const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
     const colorMap = optionColorMap(cfgOptions || []);
     const chips = (val || []).map((x) => (ptype === "multi_select" ? propertyPill(String(x), colorMap[String(x)]) : el("span", { class: "chip" }, String(x))));
-    // Wrap the option pills in a flex row with a gap so multiple selected
-    // options are visually separated (and can wrap in "wrap" mode).
-    td.append(el("div", { class: "cell-pills" }, ...chips));
-    // Relation: ref picker. Multi-select: a popover listing the column's stored
-    // options (checkboxes, search, create) — like the row page's popover.
-    if (ftype === "edge_ref") {
-      td.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: (e) => {
-        e.preventDefault();
-        openRefPicker(td, (targetId) => setCellMembers(tableId, row.id, def.key, targetId));
-      } }, "+"));
-    } else if (ptype === "multi_select") {
+    // Multi-select: the pills (or the empty placeholder) are the popover
+    // trigger — no trailing "+" button. Clicking opens the column's option
+    // popover (checkboxes, search, create).
+    if (ptype === "multi_select") {
       const cur = Array.isArray(val) ? val.map(String) : [];
       const openPop = (anchor) => {
         const rowVals = (state.selection.data?.rows || []).flatMap((r) => {
@@ -2448,7 +2441,20 @@ function renderEditableCell(row, def, tableId) {
           },
         });
       };
-      td.append(el("button", { class: "cell-add-btn", title: "Add option", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openPop(e.currentTarget); } }, "+"));
+      const trigger = el("div", { class: "cell-pills cell-pills-btn", title: "Edit options", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openPop(e.currentTarget); } },
+        ...(chips.length ? chips : [el("span", { class: "prop-placeholder" }, "Empty")]));
+      td.append(trigger);
+      return td;
+    }
+    // Wrap the option pills in a flex row with a gap so multiple selected
+    // options are visually separated (and can wrap in "wrap" mode).
+    td.append(el("div", { class: "cell-pills" }, ...chips));
+    // Relation: ref picker. Other sets: inline tag input.
+    if (ftype === "edge_ref") {
+      td.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: (e) => {
+        e.preventDefault();
+        openRefPicker(td, (targetId) => setCellMembers(tableId, row.id, def.key, targetId));
+      } }, "+"));
     } else {
       const input = el("input", { class: "cell-input chip-input", type: "text", placeholder: "+ tag", onkeydown: async (e) => {
         if (e.key === "Enter" && input.value.trim()) {

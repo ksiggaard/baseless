@@ -1308,3 +1308,7 @@ table.db-grid col.col-actions-col { width: 34px; }
 table.db-grid th.th-filler, table.db-grid td.cell-filler { padding: 0 !important; width: auto; }
 table.db-grid td.cell-filler { border-bottom: 1px solid var(--line); }
 table.db-grid td.cell-actions { padding: 0 !important; width: 34px; }
+
+/* Multi-select cell: pills act as the popover trigger (no "+" button). */
+.cell-pills-btn { cursor: pointer; border-radius: 4px; padding: 2px 2px; margin: -2px -2px; min-height: 24px; }
+.cell-pills-btn:hover { background: rgba(255,255,255,0.05); }
