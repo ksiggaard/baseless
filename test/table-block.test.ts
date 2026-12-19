@@ -207,3 +207,30 @@ test("clearCol / clearRow clear the cells but keep structure and merges", () => 
   assert.equal(c.columns.length, 2);
   assert.equal(r.rows.length, 2);
 });
+
+import { moveCell } from "../electron/renderer/table-block.js";
+test("moveCell follows the direction: down/up stay in the column, left/right in the row", () => {
+  const m = createTable(3, 3);
+  assert.deepEqual(moveCell(m, 0, 1, "down"), { r: 1, c: 1 });
+  assert.deepEqual(moveCell(m, 1, 1, "up"), { r: 0, c: 1 });
+  assert.deepEqual(moveCell(m, 1, 0, "right"), { r: 1, c: 1 });
+  assert.deepEqual(moveCell(m, 1, 2, "left"), { r: 1, c: 1 });
+  // vertical edges → blocks
+  assert.equal(moveCell(m, 2, 1, "down"), "next-block");
+  assert.equal(moveCell(m, 0, 1, "up"), "prev-block");
+  // horizontal edges → null
+  assert.equal(moveCell(m, 1, 0, "left"), null);
+  assert.equal(moveCell(m, 1, 2, "right"), null);
+});
+
+test("moveCell respects merged cells (spanning rows/columns)", () => {
+  let m = createTable(3, 3);
+  m = mergeCells(m, 0, 0, 1, 1); // 2x2 merge at rows 0-1 cols 0-1
+  // from the merged cell going down lands at row 2, same column 0
+  assert.deepEqual(moveCell(m, 0, 0, "down"), { r: 2, c: 0 });
+  assert.deepEqual(moveCell(m, 0, 0, "right"), { r: 0, c: 2 });
+  // from (2,0) going up lands on the merged cell top-left
+  assert.deepEqual(moveCell(m, 2, 0, "up"), { r: 0, c: 0 });
+  // from (0,2) left lands on merged top-left
+  assert.deepEqual(moveCell(m, 0, 2, "left"), { r: 0, c: 0 });
+});

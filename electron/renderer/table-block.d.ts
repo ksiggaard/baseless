@@ -28,3 +28,4 @@ export declare function duplicateCol(model: TableModel, at: number): TableModel;
 export declare function duplicateRow(model: TableModel, at: number): TableModel;
 export declare function clearCol(model: TableModel, at: number): TableModel;
 export declare function clearRow(model: TableModel, at: number): TableModel;
+export declare function moveCell(model: TableModel, r: number, c: number, dir: "up" | "down" | "left" | "right"): { r: number; c: number } | "next-block" | "prev-block" | null;
