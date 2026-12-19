@@ -257,6 +257,7 @@ pub fn now_utc_for(secs: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
 }
 
+pub fn civil_from_unix_pub(secs: i64) -> (i64, i64, i64, i64, i64, i64) { civil_from_unix(secs) }
 fn civil_from_unix(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);
