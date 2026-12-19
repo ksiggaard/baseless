@@ -2,7 +2,7 @@
 id: DOC-2
 title: Hej
 created_at: "2026-12-17T20:57:15Z"
-updated_at: "2026-12-19T11:34:14Z"
+updated_at: "2026-12-19T11:52:09Z"
 created_by: kasper
 last_edited_by: kasper
 favorite: true
@@ -25,6 +25,18 @@ Scalars: last-writer-wins on `(hlc, node_id)`.
 </head>
 ```
 
-> Sets: an element is live when its add beats its tombstone. `upsert` unions; it never
+> Sets: an element is live when its add beats its tombstone. upsert unions; it never
+
+[[DOC-a98a299cc22c]]
 
 overwrites a set. Removing is an explicit tombstone op.
+
+[[DOC-a98a299cc22c]]
+
+
+
+
+
+
+
+

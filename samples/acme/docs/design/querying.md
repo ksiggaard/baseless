@@ -2,7 +2,7 @@
 id: DOC-3
 title: Querying
 created_at: "2026-12-17T21:41:25Z"
-updated_at: "2026-12-19T11:37:19Z"
+updated_at: "2026-12-19T11:52:58Z"
 created_by: kasper
 last_edited_by: kasper
 full_width: false
@@ -20,4 +20,4 @@ Views carry a `QueryDef`:
 
 There is no silent blending of the two query specs.
 
-
+[[DOC-3dfa021ff8d7]]

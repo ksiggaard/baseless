@@ -23,7 +23,11 @@ and page reference is a **block**. The editor supports:
   by path; annotate with pen/arrow/crop;
 - **links** — paste a URL to get a link card with title/description/image;
   YouTube links embed a player;
-- **page references** — `[[DOC-…]]` opens the linked page.
+- **page references** — `[[DOC-…]]` opens the linked page; pasting a copied
+  `baseless://page/<id>` (or `baseless://database/<id>`) link converts it into
+  a page reference. Deleting a page (or database) removes all references to it
+  from other pages (standalone link blocks are dropped, inline references
+  removed; locked pages are left untouched).
 
 ## Formatting and slash menu
 
