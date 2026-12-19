@@ -16,6 +16,7 @@ import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibra
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue } from "./relation-model.js";
+import { rollupConfig, rollupSources, rollupFieldOptions } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
@@ -1720,6 +1721,17 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null) {
       });
       return;
     }
+    if (propType === "rollup") {
+      close();
+      await openRollupSetupDialog({
+        tableId, label, existingKeys,
+        onDone: async () => {
+          if (rowPageId) await reloadRowPage(rowPageId);
+          else await reloadTable(tableId);
+        },
+      });
+      return;
+    }
     // Row page: the database's existing keys are already in `existingKeys`;
     // re-derive a free key server-side too if a stale list collides (e.g.
     // "Priority" taken → "Priority 2"), so adding from a row page never fails
@@ -1890,6 +1902,11 @@ function openChangeColumnTypeDialog(def, tableId) {
       await openRelationSetupDialog({ tableId, columnDef: def, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
       return;
     }
+    if (propType === "rollup") {
+      close();
+      await openRollupSetupDialog({ tableId, columnDef: def, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
+      return;
+    }
     const spec = columnSpecFor(propType);
     const cfg = { ...(def.config || {}), ...(spec.config || {}) };
     delete cfg.rollup;
@@ -1968,6 +1985,10 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     );
 
   const setType = async (propType) => {
+    if (propType === "rollup") {
+      await openRollupSetupDialog({ tableId, columnDef: def, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
+      return;
+    }
     const spec = columnSpecFor(propType);
     const cfg = { ...(def.config || {}), ...(spec.config || {}) };
     delete cfg.rollup;
@@ -2286,40 +2307,116 @@ function openEditOptionsDialog(def, tableId) {
   addInput.focus();
 }
 
-/** Configure a rollup on a column (relation column + aggregate + target field). */
-function openRollupDialog(def, tableId) {
+/** Rollup setup dialog: pick the relation property to source from, the
+ *  property to get on the related table, the aggregate (List default) and the
+ *  list display (Inline / Multiple lines). Used for a new column (`columnDef`
+ *  absent → add_column) or an existing one (update_column). */
+async function openRollupSetupDialog({ tableId, columnDef = null, label = "", existingKeys = [], onDone = null, onClose = null }) {
   const overlay = el("div", { class: "confirm-overlay" });
-  const close = () => overlay.remove();
-  const cfg = def.config || {};
-  const r = cfg.rollup || {};
-  const relInput = el("input", { class: "form-input", type: "text", placeholder: "relation column key", value: r.relation || "" });
-  const aggSelect = el("select", { class: "form-input" },
-    ...["count", "sum", "min", "max", "avg", "list"].map((a) => el("option", { value: a, selected: (r.aggregate || "count") === a }, a)));
-  const fieldInput = el("input", { class: "form-input", type: "text", placeholder: "target field key (e.g. points)", value: r.target_field || "" });
-  const submit = async () => {
-    const relation = relInput.value.trim();
-    if (!relation) { showToast("relation column key is required"); return; }
-    const rollup = { relation, aggregate: aggSelect.value };
-    if (fieldInput.value.trim()) rollup.target_field = fieldInput.value.trim();
-    const res = await dbRequest("update_column", { columnId: def.id, config: { ...cfg, rollup } });
-    if (!res) return;
+  const close = () => { overlay.remove(); if (onClose) onClose(); };
+  const tablesRes = await api.request("tables");
+  const tables = (tablesRes.ok ? tablesRes.result.tables || [] : []);
+  const sources = rollupSources(tableId, tables);
+  if (sources.length === 0) {
+    showToast("Add a relation column first");
     close();
-    await reloadTable(tableId);
+    return;
+  }
+  const cur = columnDef ? rollupConfig(columnDef) : null;
+  const curTable = tables.find((t) => t.id === tableId);
+  const sourceName = curTable?.name || "Untitled";
+  const sourceSel = el("select", { class: "form-input" });
+  const fieldSel = el("select", { class: "form-input" });
+  const aggSel = el("select", { class: "form-input" },
+    ...["list", "count", "sum", "min", "max", "avg"].map((a) => el("option", { value: a, selected: (cur?.aggregate || "list") === a }, a === "list" ? "List (default)" : a[0].toUpperCase() + a.slice(1))));
+  const displaySel = el("select", { class: "form-input" },
+    ...[["inline", "Inline"], ["lines", "Multiple lines"]].map(([v, l]) => el("option", { value: v, selected: (cur?.display || "inline") === v }, l)));
+  const displayHost = el("label", { class: "form-label" }, "List display", displaySel);
+  const fieldHost = el("label", { class: "form-label" }, "Property to get", fieldSel);
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+
+  // Prefill from the column's existing rollup config when it names a source.
+  const sourceIndex = () => {
+    const want = cur ? sources.findIndex((s) => s.key === cur.relation && (!cur.direction || s.direction === cur.direction)) : -1;
+    return want >= 0 ? want : 0;
   };
-  const dialog = el("div", { class: "confirm-dialog" },
-    el("h3", {}, "Configure rollup"),
-    el("label", { class: "form-label" }, "Relation column key", relInput),
-    el("label", { class: "form-label" }, "Aggregate", aggSelect),
-    el("label", { class: "form-label" }, "Target field key", fieldInput),
+  const drawSources = () => {
+    sourceSel.replaceChildren(...sources.map((s, i) => el("option", { value: String(i), selected: i === sourceIndex() },
+      `${s.label} (${s.tableName || s.tableId}${s.direction === "forward" ? "" : " → this table"})`)));
+  };
+  const currentSource = () => sources[Number(sourceSel.value)] || sources[0];
+  const drawFields = () => {
+    const src = currentSource();
+    const fields = rollupFieldOptions(src, tables);
+    const want = cur && cur.target_field;
+    const idx = want ? fields.findIndex((f) => f.key === want) : -1;
+    fieldSel.replaceChildren(...fields.map((f, i) => el("option", { value: f.key, selected: i === (idx >= 0 ? idx : 0) }, f.label || f.key)));
+  };
+  const drawControlVisibility = () => {
+    const isCount = aggSel.value === "count";
+    fieldHost.style.display = isCount ? "none" : "";
+    displayHost.style.display = aggSel.value === "list" ? "" : "none";
+  };
+  drawSources();
+  drawFields();
+  drawControlVisibility();
+  sourceSel.addEventListener("change", drawFields);
+  aggSel.addEventListener("change", drawControlVisibility);
+
+  const submit = async () => {
+    errorEl.textContent = "";
+    const src = currentSource();
+    const aggregate = aggSel.value;
+    const rollup = { relation: src.key, direction: src.direction, aggregate, display: displaySel.value };
+    if (aggregate !== "count") {
+      const field = fieldSel.value;
+      if (!field) { errorEl.textContent = "Pick a property to get."; return; }
+      rollup.target_field = field;
+    }
+    if (!columnDef) {
+      const key = columnKeyFor(label, existingKeys);
+      const payload = { tableId, key, label, field_type: "rollup", config: { prop_type: "rollup", rollup } };
+      let r = await api.request("add_column", payload);
+      if (!r.ok && /already exists/.test(String(r.error || ""))) {
+        payload.key = columnKeyFor(label, [...existingKeys, key, `${key}_2`]);
+        r = await api.request("add_column", payload);
+      }
+      if (!r.ok) { errorEl.textContent = r.error || "request failed"; return; }
+    } else {
+      const cfg = { ...(columnDef.config || {}), prop_type: "rollup", rollup };
+      const r = await api.request("update_column", { columnId: columnDef.id, field_type: "rollup", config: cfg });
+      if (!r.ok) { errorEl.textContent = r.error || "request failed"; return; }
+    }
+    close();
+    if (onDone) await onDone();
+  };
+
+  overlay.append(el("div", { class: "confirm-dialog rollup-setup-dialog" },
+    el("h3", {}, columnDef ? `Rollup — ${columnDef.label || columnDef.key}` : `Rollup — ${label}`),
+    el("label", { class: "form-label" }, "Relation property", sourceSel),
+    fieldHost,
+    el("label", { class: "form-label" }, "Aggregate", aggSel),
+    displayHost,
+    errorEl,
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", onclick: close }, "Cancel"),
-      el("button", { class: "small-btn primary", onclick: submit }, "Save"),
+      el("button", { class: "small-btn primary", onclick: submit }, columnDef ? "Save" : "Create rollup"),
     ),
-  );
-  overlay.append(dialog);
+  ));
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
   document.body.append(overlay);
-  relInput.focus();
+  sourceSel.focus();
+  void sourceName;
+}
+
+/** Configure the rollup on an existing column (column menu). */
+function openRollupDialog(def, tableId) {
+  return openRollupSetupDialog({
+    tableId,
+    columnDef: def,
+    onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); },
+  });
 }
 
 /** Row hover controls: shown at the left edge of the hovered row (like block
@@ -9907,6 +10004,10 @@ function openRowPropertyMenu(x, y, pageId, entry, tableId) {
     await updateCol({ label: v });
   };
   const setType = async (type) => {
+    if (type === "rollup") {
+      await openRollupSetupDialog({ tableId, columnDef: { id: colId, key: entry.name, label: entry.label || entry.name, config: entry.config || {} }, onDone: async () => { await dbRequest("ingest", {}); await reloadRowPage(pageId); } });
+      return;
+    }
     const spec = columnSpecFor(type);
     const cfg = { ...(entry.config || {}), ...(spec.config || {}) };
     delete cfg.rollup;
