@@ -1167,3 +1167,8 @@ th.col-open, td.col-open { width: 30px; min-width: 30px; padding: 0 !important; 
 .prop-name-btn { display: inline-flex; align-items: center; gap: 6px; width: 150px; flex: none; min-width: 0; background: transparent; border: 0; padding: 4px 2px; border-radius: 5px; cursor: pointer; font: inherit; text-align: left; color: var(--muted); }
 .prop-name-btn:hover { background: rgba(255,255,255,0.05); color: var(--text); }
 .prop-name-btn .prop-name { width: auto; flex: 1; min-width: 0; }
+
+/* Database table: row hover handle at the left edge (similar to block controls). */
+.db-row-controls { position: fixed; z-index: 45; left: 0; top: 0; display: none; height: 24px; padding-right: 0; opacity: 1; }
+.db-table-editor tbody tr[data-row-id]:hover { background: rgba(255,255,255,0.025); }
+.row-menu { width: 170px; }
