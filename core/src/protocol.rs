@@ -327,7 +327,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             crate::create::set_favorite(sync_root, conn, kind, id, favorite)
         }
         "sidebar" => crate::create::sidebar(conn),
-        "library" => crate::create::library(conn),
+        "library" => crate::create::library(conn, sync_root),
         "page" => {
             let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("page requires args.id")?;
             let mut page = crate::create::read_page(sync_root, doc_id)?;

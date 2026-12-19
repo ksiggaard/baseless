@@ -2962,7 +2962,7 @@ function renderSidebar() {
     "aside",
     { class: "sidebar" },
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
-    el("div", { class: "items sidebar-library-row" },
+    el("div", { class: "sidebar-library-row" },
       el("div", { class: `sidebar-row${state.selection.kind === "library" ? " active" : ""}` },
         el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
           el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "library_books")),
@@ -7503,7 +7503,7 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
     { id: "delete", label: "Delete", icon: TBL_ICON.trash, danger: true,
       run: () => { tableSel = null; tableCommit(block, isCol ? deleteCol(model, index) : deleteRow(model, index)); } },
   ];
-  const renderLibraryList = () => {
+  const renderList = () => {
     const q = search.value.trim().toLowerCase();
     list.replaceChildren();
     for (const a of actions) {
@@ -10902,7 +10902,7 @@ function renderLibraryView() {
     return el("tr", { class: "library-row", onclick: () => openElement(e.kind, e.id) },
       el("td", { class: "library-name-cell" },
         renderIconEl(e.icon, e.icon_image, { className: "library-icon", color: e.icon_color }) || defaultTypeIcon(e.kind, "library-icon"),
-        el("span", { class: "library-title" }, e.title || "Untitled"),
+        el("span", { class: "library-row-title" }, e.title || "Untitled"),
         e.unreferenced ? el("span", { class: "library-tag library-tag-unreferenced", title: "Not referenced from any page, database or sidebar root" }, "Unreferenced") : null,
         e.parentless ? el("span", { class: "library-tag", title: "No parent — a root Library element" }, "Parentless") : null,
       ),
@@ -10927,7 +10927,7 @@ function renderLibraryView() {
   renderLibraryList();
   return el("main", { class: "main" },
     el("div", { class: "page-container library-page", style: "max-width:none" },
-      el("h1", { class: "library-title" }, "Library"),
+      el("h1", { class: "library-heading" }, "Library"),
       el("div", { class: "library-toolbar" }, chips, queryInput),
       listHost,
     ),
