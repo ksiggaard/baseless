@@ -29,3 +29,4 @@ export declare function duplicateRow(model: TableModel, at: number): TableModel;
 export declare function clearCol(model: TableModel, at: number): TableModel;
 export declare function clearRow(model: TableModel, at: number): TableModel;
 export declare function moveCell(model: TableModel, r: number, c: number, dir: "up" | "down" | "left" | "right"): { r: number; c: number } | "next-block" | "prev-block" | null;
+export declare function nearAddButton(point: { x: number; y: number }, rowRect: { left: number; right: number; top: number; bottom: number } | null | undefined, colRect: { left: number; right: number; top: number; bottom: number } | null | undefined, pad?: number): "row" | "col" | null;
