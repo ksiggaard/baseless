@@ -23,6 +23,7 @@ test("syncGuide copies the guide on first run as readonly and stamps the version
   const meta = JSON.parse(readFileSync(join(dest, "workspace.json"), "utf8"));
   assert.equal(meta.version, "0.2.0");
   assert.equal(meta.readonly, true);
+  assert.equal(meta.name, "Guide", "pretty name preserved from source");
 });
 
 test("syncGuide is a no-op when the installed copy matches the bundled version", () => {

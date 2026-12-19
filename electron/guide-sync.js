@@ -8,7 +8,7 @@ import { join } from "node:path";
 function readVersion(dir) {
   try {
     const v = JSON.parse(readFileSync(join(dir, "workspace.json"), "utf8"));
-    return { version: v.version || null, readonly: v.readonly === true };
+    return { ...v, version: v.version || null, readonly: v.readonly === true };
   } catch {
     return null;
   }
