@@ -1,7 +1,7 @@
 {
   "name": "Documentation",
   "readonly": true,
-  "version": "0.1.11",
+  "version": "0.1.12",
   "icon": "material:menu_book",
   "icon_color": "blue"
 }

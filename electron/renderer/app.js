@@ -11,7 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { normalizeSections, partitionSidebar } from "./sidebar-model.js";
+import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1944,13 +1944,37 @@ function openCustomizeSidebarDialog() {
   const close = () => overlay.remove();
   const listEl = el("div", { class: "customize-sections-list" });
   const nameInput = el("input", { class: "form-input", type: "text", placeholder: "New section name" });
+  const persistOrder = async (next) => {
+    const r = await api.request("reorder_sections", { ids: next.map((s) => s.id) });
+    if (!r.ok) { showToast(r.error); return; }
+    await refreshWorkspaceMeta();
+    refreshSidebarItems();
+    draw();
+  };
+  const moveTo = async (from, to) => {
+    const secs = state.meta.sections || [];
+    if (to < 0 || to >= secs.length || from === to) return;
+    await persistOrder(moveSection(secs, from, to));
+  };
+  let dragFrom = -1;
   const draw = () => {
     listEl.replaceChildren();
     const secs = state.meta.sections || [];
     if (secs.length === 0) listEl.append(el("div", { class: "switch-empty" }, "No custom sections yet."));
-    for (const sec of secs) {
-      listEl.append(el("div", { class: "customize-section-row" },
+    secs.forEach((sec, idx) => {
+      const row = el("div", {
+        class: "customize-section-row",
+        draggable: "true",
+        ondragstart: (e) => { dragFrom = idx; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", sec.id); } catch {} row.classList.add("dragging"); },
+        ondragend: () => { dragFrom = -1; row.classList.remove("dragging"); listEl.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over")); },
+        ondragover: (e) => { if (dragFrom >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; row.classList.add("drag-over"); } },
+        ondragleave: () => row.classList.remove("drag-over"),
+        ondrop: (e) => { e.preventDefault(); row.classList.remove("drag-over"); const from = dragFrom; dragFrom = -1; if (from >= 0 && from !== idx) moveTo(from, idx); },
+      },
+        el("span", { class: "customize-drag-handle", title: "Drag to reorder" }, "⋮⋮"),
         el("span", { class: "customize-section-name" }, sec.name),
+        el("button", { class: "small-btn icon-btn", title: "Move up", disabled: idx === 0 ? "" : null, onclick: () => moveTo(idx, idx - 1) }, "↑"),
+        el("button", { class: "small-btn icon-btn", title: "Move down", disabled: idx === secs.length - 1 ? "" : null, onclick: () => moveTo(idx, idx + 1) }, "↓"),
         el("button", { class: "small-btn", onclick: async () => {
           const name = await promptText("Rename section", "Name", sec.name);
           if (name === null || !name.trim()) return;
@@ -1967,8 +1991,9 @@ function openCustomizeSidebarDialog() {
           await refresh();
           refreshSidebarItems(); draw();
         } }, "Delete"),
-      ));
-    }
+      );
+      listEl.append(row);
+    });
   };
   const add = async () => {
     const name = nameInput.value.trim();

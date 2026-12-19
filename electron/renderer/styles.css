@@ -996,3 +996,7 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .customize-section-name { flex: 1; font-size: 13px; }
 .customize-add-row { display: flex; gap: 6px; align-items: center; }
 .customize-add-row .form-input { margin: 0; flex: 1; }
+.customize-section-row.dragging { opacity: .45; }
+.customize-section-row.drag-over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.customize-drag-handle { color: var(--muted); cursor: grab; font-size: 12px; letter-spacing: -2px; user-select: none; }
+.customize-section-row .icon-btn { padding: 2px 7px; font-size: 12px; }

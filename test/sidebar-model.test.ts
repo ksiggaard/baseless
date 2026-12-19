@@ -51,3 +51,13 @@ test("partitionSidebar reports favorites separately and marks sections with item
   const p2 = partitionSidebar([E("b")], sections, "");
   assert.equal(p2.showFavorites, false, "favorites hidden when empty");
 });
+
+import { moveSection } from "../electron/renderer/sidebar-model.js";
+test("moveSection reorders sections by from→to index and ignores out-of-range", () => {
+  const secs = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.deepEqual(moveSection(secs, 2, 0).map((s: any) => s.id), ["c", "a", "b"]);
+  assert.deepEqual(moveSection(secs, 0, 2).map((s: any) => s.id), ["b", "c", "a"]);
+  assert.deepEqual(moveSection(secs, 1, 1).map((s: any) => s.id), ["a", "b", "c"]);
+  assert.deepEqual(moveSection(secs, 5, 0).map((s: any) => s.id), ["a", "b", "c"]);
+  assert.deepEqual(moveSection(secs, 0, -1).map((s: any) => s.id), ["a", "b", "c"]);
+});

@@ -68,3 +68,12 @@ export function partitionSidebar(elements, sections, query = "") {
     showPages: pages.length > 0,
   };
 }
+
+/** Move the section at `from` to index `to` (immutable; out-of-range → copy). */
+export function moveSection(sections, from, to) {
+  const list = Array.isArray(sections) ? sections.slice() : [];
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length || from === to) return list;
+  const [moved] = list.splice(from, 1);
+  list.splice(to, 0, moved);
+  return list;
+}
