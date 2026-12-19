@@ -2561,15 +2561,24 @@ function renderEditableTable(tableId, data) {
   // resizing feels stable); columns without a width share the remaining space.
   const colgroup = el("colgroup", {});
   colgroup.append(el("col", { class: "col-open-col" }));
+  // Minimum width per column: an explicit `config.width`, else a default
+  // (wider for the title column). The table's width becomes the sum of these,
+  // so wide tables scroll horizontally instead of squashing columns.
+  let totalMin = 30 + 30;
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const w = columnWidth(def);
+    const isTitle = def && (def.key === "title" || def.key === "name");
+    const minW = w != null ? w : (isTitle ? DEFAULT_COL_TITLE_WIDTH : DEFAULT_COL_WIDTH);
     const col = el("col", { "data-key": c });
-    if (w != null) col.style.width = `${w}px`;
+    col.style.width = `${minW}px`;
+    col.style.minWidth = `${minW}px`;
+    totalMin += minW;
     colgroup.append(col);
   }
   colgroup.append(el("col", { class: "col-actions-col" }));
   table.append(colgroup);
+  table.style.width = `${totalMin}px`;
   const headRow = el("tr", {});
   // View-level sort (client-side): click a header to toggle asc → desc → off
   // (off = the custom row order stored in the core).
@@ -10822,6 +10831,10 @@ function openFuzzyFinder(opts = {}) {
   render();
 })();
 
+/** Default column widths (px) for the database table's fixed layout. */
+const DEFAULT_COL_WIDTH = 180;
+const DEFAULT_COL_TITLE_WIDTH = 280;
+
 /** Persist a column width (`config.width`) or clear it (null → default). */
 async function setColumnWidth(def, tableId, width) {
   const cfg = { ...(def.config || {}) };
@@ -10836,9 +10849,11 @@ async function resetColumnWidth(def, tableId) {
 /** Drag the right edge of a column header to resize the column (live preview
  *  on the <col>; persisted on release). */
 function startColumnResize(e, th, def, tableId, colLabel) {
-  const col = document.querySelector(`.db-table-editor table.db-grid col[data-key="${CSS.escape(colLabel)}"]`);
+  const table = th.closest("table");
+  const col = table ? table.querySelector(`col[data-key="${CSS.escape(colLabel)}"]`) : null;
   const startX = e.clientX;
   const startW = Math.round(th.getBoundingClientRect().width);
+  const startTableW = table ? table.getBoundingClientRect().width : 0;
   let width = startW;
   let moved = false;
   const onMove = (ev) => {
@@ -10848,8 +10863,9 @@ function startColumnResize(e, th, def, tableId, colLabel) {
     const w = clampColumnWidth(startW + dx);
     if (w == null) return;
     width = w;
-    if (col) col.style.width = `${w}px`;
+    if (col) { col.style.width = `${w}px`; col.style.minWidth = `${w}px`; }
     th.style.width = `${w}px`;
+    if (table) table.style.width = `${Math.max(0, startTableW + (w - startW))}px`;
   };
   const onUp = async () => {
     document.removeEventListener("mousemove", onMove);
