@@ -111,7 +111,9 @@ there or in the row page popover also stores it on the column. Commands:
   their content; the table spans the full width so the header and row lines
   continue all the way to the right (the columns stay content-sized — the
   remaining space is an empty filler column), and a table wider than the
-  content area scrolls horizontally. The table is flat — no outer frame or header block, hairline
+  content area scrolls horizontally. The table re-fits the frame when the
+  window or sidebar is resized, so maximizing from a small window makes the
+  rows span the full width again without leaving the page. The table is flat — no outer frame or header block, hairline
   row separators, a page icon per row to open its page, `+ New page` to add a
   row, and `+` at the end of the header to add a column; clicking a header
   opens the column menu.

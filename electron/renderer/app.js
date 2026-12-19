@@ -2775,7 +2775,7 @@ function renderEditableTable(tableId, data) {
     ro ? null : el("div", { class: "db-table-footer" }, addRow));
   if (!ro) attachDbRowControls(editor);
   // Columns set to "Resize to fit" grow to their content width after layout.
-  requestAnimationFrame(() => fitResizeColumns(tableId));
+  requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
 
@@ -2818,9 +2818,15 @@ function fitResizeColumns(tableId) {
       th.style.width = `${w}px`;
     }
   }
-  // Table width: columns keep their widths; when they don't fill the frame the
-  // trailing filler column absorbs the rest (lines continue to the right);
-  // when they overflow, the table takes their sum and scrolls horizontally.
+  fitTableToFrame(table);
+}
+
+/** Size the table to its frame: when the columns don't fill the wrapper the
+ *  trailing filler column absorbs the rest (lines continue to the right);
+ *  when they overflow, the table takes their sum and scrolls horizontally.
+ *  Called after column fitting and again whenever the window / frame resizes. */
+function fitTableToFrame(table) {
+  if (!table || !table.isConnected) return;
   const total = [...table.querySelectorAll("colgroup col")].filter((c) => !c.classList.contains("col-filler"))
     .reduce((sum, c) => sum + (c.getBoundingClientRect().width || parseFloat(c.style.width) || 0), 0);
   const filler = table.querySelector("colgroup col.col-filler");
@@ -2835,6 +2841,28 @@ function fitResizeColumns(tableId) {
     table.style.width = `${total}px`;
   }
 }
+
+/** Re-fit the open database table after the window or its frame resizes
+ *  (maximizing from a small window must let the rows span the frame again).
+ *  Uses a timeout (not rAF) so it also runs while the window is moving or
+ *  unfocused; coalesced so a resize drag does one re-fit per 60ms. */
+let dbTableRefitTimer = 0;
+function refitDbTables() {
+  clearTimeout(dbTableRefitTimer);
+  dbTableRefitTimer = setTimeout(() => {
+    dbTableRefitTimer = 0;
+    document.querySelectorAll(".db-table-editor table[data-table-id]").forEach(fitTableToFrame);
+  }, 60);
+}
+let dbTableResizeRO = null;
+function observeDbTableResize() {
+  if (dbTableResizeRO) { dbTableResizeRO.disconnect(); dbTableResizeRO = null; }
+  const wrap = document.querySelector(".db-table-editor .tablewrap");
+  if (!wrap || typeof ResizeObserver === "undefined") return;
+  dbTableResizeRO = new ResizeObserver(() => refitDbTables());
+  dbTableResizeRO.observe(wrap);
+}
+window.addEventListener("resize", () => { if (document.querySelector(".db-table-editor table[data-table-id]")) refitDbTables(); });
 
 function renderTable(columns, rows) {
   if (!rows.length) return el("div", { class: "placeholder" }, "No rows.");
