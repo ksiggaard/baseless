@@ -6765,9 +6765,11 @@ function startTabDrag(ev, i) {
     const d = tabDrag;
     tabDrag = null;
     if (!d || !d.active) return; // plain click — let onclick handle it
-    // Swallow the click that follows a drag.
-    window.addEventListener("click", (ce) => { ce.stopPropagation(); ce.preventDefault(); }, { capture: true, once: true });
-    setTimeout(() => {}, 0);
+    // Swallow the click that follows a drag (the tab is replaced by render(),
+    // but a click can still land on the new element at the same position).
+    const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, true), 0);
     const to = tabDropIndex(tabRects(), e.clientX, d.from);
     if (to === d.from) return;
     const res = moveTab(state.tabs, d.from, to, state.activeTab);
