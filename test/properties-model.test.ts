@@ -147,8 +147,9 @@ test("columnSpecFor maps Notion property types to column field_type + config", (
   assert.deepEqual(columnSpecFor("text"), { field_type: "scalar", config: { prop_type: "text" } });
   assert.deepEqual(columnSpecFor("url"), { field_type: "scalar", config: { prop_type: "url" } });
   assert.deepEqual(columnSpecFor("number"), { field_type: "scalar", config: { prop_type: "number" } });
-  assert.deepEqual(columnSpecFor("select"), { field_type: "scalar", config: { prop_type: "select" } });
-  assert.deepEqual(columnSpecFor("multi_select"), { field_type: "set", config: { prop_type: "multi_select" } });
+  assert.deepEqual(columnSpecFor("select"), { field_type: "scalar", config: { prop_type: "select", options: [] } });
+  assert.deepEqual(columnSpecFor("multi_select"), { field_type: "set", config: { prop_type: "multi_select", options: [] } });
+  assert.deepEqual(columnSpecFor("status"), { field_type: "scalar", config: { prop_type: "status", options: [] } });
   assert.deepEqual(columnSpecFor("person"), { field_type: "set", config: { prop_type: "person" } });
   assert.deepEqual(columnSpecFor("files"), { field_type: "set", config: { prop_type: "files" } });
   assert.deepEqual(columnSpecFor("relation"), { field_type: "edge_ref", config: { prop_type: "relation" } });
@@ -180,4 +181,25 @@ test("optionColorMap / optionNames read column config.options", () => {
   assert.deepEqual(optionNames(opts), ["urgent", "work", "x"]);
   assert.deepEqual(optionColorMap(null), {});
   assert.ok(OPTION_COLORS.includes("red") && OPTION_COLORS.includes("gray"));
+});
+
+import { unlistedOptionValues } from "../electron/renderer/properties-model.js";
+test("unlistedOptionValues finds row values missing from the option list", () => {
+  const opts = [{ name: "Done", color: "green" }];
+  const rows = [{ Status: "Done" }, { Status: "To do" }, { Status: "" }, { Tags: ["a", "b"] }, { Tags: ["a"] }];
+  assert.deepEqual(unlistedOptionValues(rows, "Status", opts), ["To do"]);
+  assert.deepEqual(unlistedOptionValues(rows, "Tags", []), ["a", "b"]);
+  assert.deepEqual(unlistedOptionValues(rows, "Status", opts.concat([{ name: "To do", color: "gray" }])), []);
+});
+
+import { columnIcon } from "../electron/renderer/properties-model.js";
+test("columnIcon uses config.icon when set, else the type's default icon", () => {
+  assert.equal(columnIcon({ field_type: "scalar", config: { prop_type: "number" } }), "numbers");
+  assert.equal(columnIcon({ field_type: "scalar", config: { prop_type: "number", icon: "paid" } }), "paid");
+  assert.equal(columnIcon({ field_type: "set", config: { prop_type: "multi_select" } }), "format_list_bulleted");
+  assert.equal(columnIcon({ field_type: "scalar" }), "segment");
+  assert.equal(columnIcon(null), "segment");
+  const entries = rowPropertyEntries([{ id: "C1", name: "p", label: "P", type: "number", value: 1, config: { prop_type: "number", icon: "paid" } }, { id: "C2", name: "q", type: "text", value: "" }]);
+  assert.equal(entries[0]?.icon, "paid", "row page honours the column icon");
+  assert.equal(entries[1]?.icon, "segment");
 });
