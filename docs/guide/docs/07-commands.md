@@ -28,6 +28,10 @@ Commands that target a locked page/database are rejected with `locked`.
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
 | `workspace_stats` | pages/databases/rows/assets/log counts + sizes |
+| `add_section` | add a custom sidebar section (`workspace.json` `sections`) |
+| `rename_section` | rename a sidebar section |
+| `delete_section` | delete a section; its pages/databases move back to Pages |
+| `set_element_section` | set/clear a page's or database's sidebar section (hidden `section` property) |
 | `ping` | liveness check |
 | `ingest` | apply new `log/` segments + re-index `docs/*.md` |
 

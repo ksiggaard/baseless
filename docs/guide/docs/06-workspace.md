@@ -54,6 +54,18 @@ Click the workspace name in the sidebar footer:
 - **Documentation** — open the bundled read-only guide workspace (a copy
   of `docs/guide` kept in sync with the app version).
 
+## Sidebar sections & search
+
+The sidebar has a search box at the top that filters pages and databases as
+you type (Enter opens the fuzzy finder). **Customize sidebar** creates
+collapsible custom sections; drag a root-level page or database onto a
+section (or its header) to move it there, and drag it onto the Pages header
+to put it back. Each section header has a **+** button to create a page or
+database directly in it. A section's membership is stored as a hidden
+`section` property on the page (frontmatter) or database (`tables.section`);
+deleting a section moves its members back into the Pages category, which
+only appears while it has content.
+
 ## Locking
 
 - **Whole workspace**: `readonly: true` in `workspace.json`.
