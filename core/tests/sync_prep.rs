@@ -95,7 +95,6 @@ fn segments_never_use_local_as_origin_node_node_id_or_filename() {
     // Mutation commands (set_cell etc.) also stamp the node id.
     let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Two"}))["id"].as_str().unwrap().to_string();
     ok(&mut conn, &root, "ingest", json!({}));
-    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "title"}));
     let rid = ok(&mut conn, &root, "add_row", json!({"tableId": tid}))["id"].as_str().unwrap().to_string();
     ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "title", "value": "X"}));
     let files: Vec<_> = fs::read_dir(root.join("log")).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect();
@@ -118,7 +117,7 @@ fn consecutive_writes_chain_prev_segment_ids_and_heads_json() {
     let id1 = seg1["segment_id"].as_str().unwrap().to_string();
     assert_eq!(seg1["prev_segment_ids"], json!([]), "first segment has no predecessor");
 
-    ok(&mut conn, &root, "add_column", json!({"tableId": t1, "key": "title"}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": t1, "key": "done"}));
     let segs = segments(&root);
     assert_eq!(segs.len(), 2);
     // Newest segment is the one with a predecessor.

@@ -57,9 +57,7 @@ fn setup() -> Ws {
     let projects = ok(&mut conn, &root, "create", json!({"kind":"database","title":"Projects"}))["id"].as_str().unwrap().to_string();
     let tasks = ok(&mut conn, &root, "create", json!({"kind":"database","title":"Tasks"}))["id"].as_str().unwrap().to_string();
     ok(&mut conn, &root, "ingest", json!({}));
-    ok(&mut conn, &root, "add_column", json!({"tableId":projects,"key":"title","label":"Title"}));
     ok(&mut conn, &root, "add_column", json!({"tableId":projects,"key":"total","label":"Total","field_type":"scalar"}));
-    ok(&mut conn, &root, "add_column", json!({"tableId":tasks,"key":"title","label":"Title"}));
     ok(&mut conn, &root, "add_column", json!({"tableId":tasks,"key":"project","label":"Project","field_type":"edge_ref"}));
     let points_col = ok(&mut conn, &root, "add_column", json!({"tableId":tasks,"key":"points","label":"Points"}))["id"].as_str().unwrap().to_string();
     let p1 = ok(&mut conn, &root, "add_row", json!({"tableId":projects}))["id"].as_str().unwrap().to_string();

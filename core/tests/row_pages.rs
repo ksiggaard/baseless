@@ -24,7 +24,6 @@ fn ok(conn: &mut rusqlite::Connection, root: &std::path::Path, cmd: &str, args: 
 fn setup(conn: &mut rusqlite::Connection, root: &std::path::Path) -> (String, String) {
     let tid = ok(conn, root, "create", json!({"kind": "database", "title": "Tasks"}))["id"].as_str().unwrap().to_string();
     ok(conn, root, "ingest", json!({}));
-    ok(conn, root, "add_column", json!({"tableId": tid, "key": "title", "label": "Name", "field_type": "scalar"}));
     ok(conn, root, "add_column", json!({"tableId": tid, "key": "status", "label": "Status", "field_type": "set"}));
     ok(conn, root, "add_column", json!({"tableId": tid, "key": "points", "label": "Points", "field_type": "scalar"}));
     let rid = ok(conn, root, "add_row", json!({"tableId": tid}))["id"].as_str().unwrap().to_string();
@@ -138,7 +137,6 @@ fn existing_rows_without_a_page_get_one_lazily() {
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
     let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "T"}))["id"].as_str().unwrap().to_string();
     ok(&mut conn, &root, "ingest", json!({}));
-    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "title", "label": "Name", "field_type": "scalar"}));
     // Simulate a legacy row written without a page (raw op path).
     ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
     let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
@@ -207,6 +205,10 @@ fn row_title_cannot_be_null_or_empty() {
     // a table whose title column is keyed `name` is protected the same way
     let t2 = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "T2"}))["id"].as_str().unwrap().to_string();
     ok(&mut conn, &root, "ingest", json!({}));
+    // legacy table without `title`, with `name` as the title column
+    let t2cols = ok(&mut conn, &root, "table", json!({"tableId": t2}));
+    ok(&mut conn, &root, "delete_column", json!({"columnId": t2cols["column_defs"][0]["id"]}));
+    // (the table read would heal a column-less table, so add `name` first)
     ok(&mut conn, &root, "add_column", json!({"tableId": t2, "key": "name", "label": "Name", "field_type": "scalar"}));
     let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": t2}));
     let rid2 = r2["id"].as_str().unwrap();
@@ -215,4 +217,67 @@ fn row_title_cannot_be_null_or_empty() {
     assert_eq!(bad["ok"], false, "{bad}");
     // non-title columns still accept null
     ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "points", "value": null}));
+}
+
+#[test]
+fn new_database_gets_a_title_column_and_rows_have_editable_titles() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "New DB"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let defs = t["column_defs"].as_array().unwrap();
+    assert_eq!(defs.len(), 1, "new database has a default title column: {t}");
+    assert_eq!(defs[0]["key"], "title");
+    assert_eq!(defs[0]["field_type"], "scalar");
+    // add a row: title column is filled ("Untitled") and editable
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert_eq!(t["rows"][0]["Name"], "Untitled", "{t}");
+    ok(&mut conn, &root, "set_cell", json!({"rowId": r["id"], "key": "title", "value": "Renamed"}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert_eq!(t["rows"][0]["Name"], "Renamed", "{t}");
+}
+
+#[test]
+fn table_without_columns_is_healed_with_a_title_column() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    // A legacy/column-less table (e.g. created before databases got a title column).
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Legacy"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    // remove the default title column to simulate a legacy table
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let cid = t["column_defs"][0]["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "delete_column", json!({"columnId": cid}));
+    // a row added while the table had no columns
+    let legacy_row = ok(&mut conn, &root, "add_row", json!({"tableId": tid}))["id"].as_str().unwrap().to_string();
+    // reading the now column-less table heals it with a default title column
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let defs = t["column_defs"].as_array().unwrap();
+    assert_eq!(defs.len(), 1, "{t}");
+    assert_eq!(defs[0]["key"], "title");
+    // existing rows get a non-empty title too
+    let row = t["rows"].as_array().unwrap().iter().find(|x| x["id"] == legacy_row.as_str()).unwrap().clone();
+    assert_eq!(row["Name"], "Untitled", "{row}");
+    // and rows added afterwards have a title
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|x| x["id"] == r["id"]).unwrap().clone();
+    assert_eq!(row["Name"], "Untitled", "{row}");
+}
+
+#[test]
+fn rows_with_null_title_are_backfilled_on_table_read() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "B"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    // a row written by an older client without a title (raw op, bypassing add_row's default)
+    ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let rid = ok(&mut conn, &root, "table", json!({"tableId": tid}))["rows"][0]["id"].as_str().unwrap().to_string();
+    // wipe the title cell directly in the read model to simulate legacy data
+    conn.execute("DELETE FROM row_field_scalar WHERE row_id = ?1 AND field_key = 'title'", rusqlite::params![rid]).unwrap();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert_eq!(t["rows"][0]["Name"], "Untitled", "{t}");
 }

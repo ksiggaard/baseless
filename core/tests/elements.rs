@@ -107,9 +107,9 @@ fn duplicate_database_copies_table_columns_and_rows() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
     let did = mk_db(&mut conn, &root, "Projects");
-    // Give the table a column and a row via a seed segment.
+    // Give the table a row via a seed segment (the default title column `Name`
+    // already exists on a newly created database).
     let ops = json!([
-        {"op_id":"c1","hlc":"2026-12-17T20:00:01Z-0001-n","node_id":"n","entity_id":"COL-A","entity_type":"column","op":"upsert","fields":{"table_id": did,"key":"title","label":"Title","field_type":"scalar"}},
         {"op_id":"r1","hlc":"2026-12-17T20:00:02Z-0001-n","node_id":"n","entity_id":"ROW-A","entity_type":"row","op":"upsert","fields":{"table_id": did,"title":"Alpha"}}
     ]);
     let seed_file = root.join("log/seed.ndjson");
@@ -129,9 +129,9 @@ fn duplicate_database_copies_table_columns_and_rows() {
 
     let t = call(&mut conn, &root, json!({"id":11,"cmd":"table","args":{"tableId": new_id}}));
     assert_eq!(t["result"]["name"], "Projects (1)");
-    assert_eq!(t["result"]["columns"], json!(["Title"]));
+    assert_eq!(t["result"]["columns"], json!(["Name"]));
     assert_eq!(t["result"]["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(t["result"]["rows"][0]["Title"], "Alpha");
+    assert_eq!(t["result"]["rows"][0]["Name"], "Alpha");
     // Original is untouched.
     let orig = call(&mut conn, &root, json!({"id":12,"cmd":"table","args":{"tableId": did}}));
     assert_eq!(orig["result"]["name"], "Projects");
