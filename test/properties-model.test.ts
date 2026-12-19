@@ -108,6 +108,9 @@ test("propertyDraft / optionsFor / statusColor / longShapeOf", () => {
   const types = { s1: "select", s2: "select", t1: "text", n1: "number" };
   assert.deepEqual(optionsFor(props, types, "s1", "select"), ["done"], "other select options, excluding itself");
   assert.deepEqual(optionsFor({ s1: "draft", s2: "done", s3: "draft" }, types, "s4", "select"), ["draft", "done"]);
+  // multi-select includes its own selected values so they can be checked/unchecked
+  assert.deepEqual(optionsFor({ tags: ["b", "a"], other: ["c"] }, { tags: "multi_select", other: "multi_select" }, "tags", "multi_select", true), ["b", "a", "c"]);
+  assert.deepEqual(optionsFor({ tags: ["b", "a"] }, { tags: "multi_select" }, "tags", "multi_select"), [], "without includeOwn the own values are not suggested");
   const c = statusColor("done");
   assert.ok(c >= 0 && c < 8);
   assert.equal(statusColor("done"), c, "deterministic");

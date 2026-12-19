@@ -1126,3 +1126,24 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .prop-menu-check { color: var(--text); }
 .prop-menu-arrow { color: var(--muted); }
 .prop-menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
+
+/* Select / multi-select popover: aligned rows, real checkboxes, pills in options. */
+.prop-pop-select { width: 260px; }
+.prop-pop-item { min-height: 30px; }
+.prop-pop-item .prop-check { width: 16px; height: 16px; flex: none; font-size: 11px; border-radius: 4px; }
+.prop-pop-item .prop-pill { flex: none; max-width: 100%; }
+.prop-pop-item .prop-pop-label { color: var(--text); }
+.prop-pop-item.prop-pop-clear { justify-content: flex-start; }
+.prop-pop-create { justify-content: flex-start; }
+.prop-multi { border-radius: 4px; }
+.prop-multi:hover { background: rgba(255,255,255,0.04); }
+
+.prop-type-icon.mi { font-size: 16px; }
+.prop-menu-icon.mi { font-size: 15px; color: var(--muted); }
+.prop-menu-item { gap: 9px; padding: 6px 8px; }
+.prop-type-item .prop-type-icon.mi { font-size: 16px; }
+
+.prop-add-typesearch { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); padding: 0 2px; }
+.prop-add-typesearch .mi { font-size: 15px; color: var(--muted); }
+.prop-add-typesearch .prop-type-search { border: 0; flex: 1; }
+.prop-pop-add .prop-type-list { max-height: 300px; }

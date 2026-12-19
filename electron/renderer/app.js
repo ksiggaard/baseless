@@ -7742,7 +7742,7 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
   const sel = state.selection;
   if (sel.kind !== "page" || !sel.data) return;
   const current = multi ? (Array.isArray(entry.value) ? entry.value : []) : (entry.value == null ? "" : String(entry.value));
-  const options = optionsFor(props, props.types, entry.name, entry.type);
+  const options = optionsFor(props, props.types, entry.name, entry.type, multi);
   const list = el("div", { class: "prop-pop-list" });
   const input = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search or create an option…" });
   const close = () => closePropPopover();
@@ -7751,7 +7751,7 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
     const q = input.value.trim().toLowerCase();
     const opts = options.filter((o) => !q || o.toLowerCase().includes(q));
     const exact = options.some((o) => o.toLowerCase() === q);
-    list.replaceChildren(
+    const kids = [
       ...opts.map((o) => {
         const on = multi ? current.includes(o) : current === o;
         return el("button", { class: `prop-pop-item${on ? " on" : ""}`, onmousedown: async (e) => {
@@ -7763,7 +7763,8 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); if (multi) await commit([...current, input.value.trim()]); else await commit(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
       !multi && current ? el("button", { class: "prop-pop-item prop-pop-clear", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await commit(""); } }, "Clear") : null,
-    );
+    ].filter((x) => x != null);
+    list.replaceChildren(...kids);
   };
   input.addEventListener("input", draw);
   input.addEventListener("keydown", async (e) => {
@@ -7817,7 +7818,7 @@ function openTextPopover(anchor, pageId, entry, props) {
 
 /** Notion-style type list (used by Add property and Edit property). */
 function propertyTypeList(onPick, currentType) {
-  const search = el("input", { class: "prop-type-search", type: "text", placeholder: "Type" });
+  const search = el("input", { class: "prop-type-search", type: "text", placeholder: "Search types…" });
   const list = el("div", { class: "prop-type-list" });
   let selected = 0;
   const available = PROPERTY_TYPES;
@@ -7829,7 +7830,7 @@ function propertyTypeList(onPick, currentType) {
       class: `prop-type-item${i === selected ? " sel" : ""}${t.disabled ? " disabled" : ""}${currentType === t.id ? " cur" : ""}`,
       disabled: t.disabled ? "" : null,
       onmousedown: (e) => { e.preventDefault(); if (!t.disabled) onPick(t.id); },
-    }, el("span", { class: "prop-type-icon" }, t.icon), el("span", { class: "prop-type-label" }, t.label), t.disabled ? el("span", { class: "prop-type-soon" }, "soon") : null)));
+    }, el("span", { class: "prop-type-icon mi" }, t.icon), el("span", { class: "prop-type-label" }, t.label), t.disabled ? el("span", { class: "prop-type-soon" }, "soon") : null)));
     void items;
   };
   search.addEventListener("input", draw);
@@ -7890,8 +7891,8 @@ function openAddPropertyDialog(pageId, anchorEl) {
       el("span", { class: "prop-add-icon mi" }, "text_fields"),
       el("div", { class: "prop-add-namewrap" }, nameInput, warning),
     ),
-    el("div", { class: "prop-add-section" }, "Type"),
-    search, list,
+    el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search),
+    list,
   );
   const pop = showPropPopover(anchorEl, body, { cls: "prop-pop-add" });
   pop?.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -7906,7 +7907,7 @@ function openPropertyMenu(x, y, pageId, entry, props) {
   const item = (label, fn, opts = {}) => el("button", {
     class: `prop-menu-item${opts.checked ? " checked" : ""}${opts.sub ? " sub-arrow" : ""}`,
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (opts.sub) { opts.sub(e); return; } close(); fn(); },
-  }, opts.icon ? el("span", { class: "prop-menu-icon" }, opts.icon) : null, el("span", { class: "prop-menu-label" }, label), opts.checked ? el("span", { class: "prop-menu-check" }, "✓") : null, opts.sub ? el("span", { class: "prop-menu-arrow" }, "›") : null);
+  }, opts.icon ? el("span", { class: "prop-menu-icon mi" }, opts.icon) : null, el("span", { class: "prop-menu-label" }, label), opts.checked ? el("span", { class: "prop-menu-check" }, "✓") : null, opts.sub ? el("span", { class: "prop-menu-arrow" }, "›") : null);
   const pop = el("div", { class: "prop-menu", style: `left:${Math.round(x)}px; top:${Math.round(y)}px` });
 
   // Submenus (Edit property, Property visibility) render beside the menu.
@@ -7981,14 +7982,14 @@ function openPropertyMenu(x, y, pageId, entry, props) {
   };
 
   pop.append(
-    el("div", { class: "prop-menu-head" }, el("span", { class: "prop-type-icon" }, entry.icon), el("span", {}, entry.name)),
-    item("Rename", rename, { icon: "✎" }),
-    item("Edit property", () => {}, { icon: "⇄", sub: () => {
+    el("div", { class: "prop-menu-head" }, el("span", { class: "prop-type-icon mi" }, entry.icon), el("span", {}, entry.name)),
+    item("Rename", rename, { icon: "edit" }),
+    item("Edit property", () => {}, { icon: "swap_horiz", sub: () => {
       const { search, list } = propertyTypeList((type) => { close(); closeSub(); setType(type); }, entry.type);
-      openSub([search, list]);
+      openSub([el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search), list]);
       search.focus();
     } }),
-    item("Property visibility", () => {}, { icon: "◌", sub: () => {
+    item("Property visibility", () => {}, { icon: "visibility", sub: () => {
       const cur = entry.show || "always";
       openSub([
         item("Always show", () => { close(); closeSub(); setShow("always"); }, { checked: cur === "always" }),
@@ -7997,10 +7998,10 @@ function openPropertyMenu(x, y, pageId, entry, props) {
       ]);
     } }),
     el("div", { class: "prop-menu-sep" }),
-    item("Duplicate property", duplicate, { icon: "⧉" }),
-    item("Delete property", remove, { icon: "🗑" }),
+    item("Duplicate property", duplicate, { icon: "content_copy" }),
+    item("Delete property", remove, { icon: "delete" }),
     el("div", { class: "prop-menu-sep" }),
-    item("Customize layout", customizeLayout, { icon: "▭" }),
+    item("Customize layout", customizeLayout, { icon: "view_agenda" }),
   );
 }
 
@@ -8018,7 +8019,7 @@ function renderProperties(props, pageId, ro = false) {
         const r = e.currentTarget.getBoundingClientRect();
         openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
       } }, "⋮⋮"),
-      el("span", { class: "prop-type-icon", title: entry.label }, entry.icon),
+      el("span", { class: "prop-type-icon mi", title: entry.label }, entry.icon),
       el("span", { class: "prop-name", title: entry.name }, entry.name),
       el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro)),
     );

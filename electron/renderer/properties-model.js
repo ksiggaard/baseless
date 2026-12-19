@@ -3,29 +3,29 @@
 // per-property visibility/long-text shape as `prop_meta: {name: {...}}`.
 
 export const PROPERTY_TYPES = [
-  { id: "text", label: "Text", icon: "≡" },
-  { id: "number", label: "Number", icon: "#" },
-  { id: "select", label: "Select", icon: "◎" },
-  { id: "multi_select", label: "Multi-select", icon: "⋮≡" },
-  { id: "status", label: "Status", icon: "◉" },
-  { id: "date", label: "Date", icon: "▦" },
-  { id: "person", label: "Person", icon: "♟" },
-  { id: "files", label: "Files & media", icon: "🔗" },
-  { id: "checkbox", label: "Checkbox", icon: "☑" },
-  { id: "url", label: "URL", icon: "↗" },
-  { id: "email", label: "Email", icon: "@" },
-  { id: "phone", label: "Phone", icon: "☎" },
-  { id: "formula", label: "Formula", icon: "∑", disabled: true },
-  { id: "relation", label: "Relation", icon: "⇗", disabled: true },
-  { id: "rollup", label: "Rollup", icon: "🔍", disabled: true },
-  { id: "created_time", label: "Created time", icon: "◷" },
-  { id: "created_by", label: "Created by", icon: "⊕" },
-  { id: "last_edited_time", label: "Last edited time", icon: "◷" },
-  { id: "last_edited_by", label: "Last edited by", icon: "⊕" },
-  { id: "button", label: "Button", icon: "▭" },
-  { id: "place", label: "Place", icon: "📍" },
-  { id: "id", label: "ID", icon: "№" },
-  { id: "long_text", label: "Long text", icon: "≡" },
+  { id: "text", label: "Text", icon: "segment" },
+  { id: "number", label: "Number", icon: "numbers" },
+  { id: "select", label: "Select", icon: "arrow_drop_down_circle" },
+  { id: "multi_select", label: "Multi-select", icon: "format_list_bulleted" },
+  { id: "status", label: "Status", icon: "radio_button_checked" },
+  { id: "date", label: "Date", icon: "event" },
+  { id: "person", label: "Person", icon: "person" },
+  { id: "files", label: "Files & media", icon: "attach_file" },
+  { id: "checkbox", label: "Checkbox", icon: "check_box" },
+  { id: "url", label: "URL", icon: "link" },
+  { id: "email", label: "Email", icon: "alternate_email" },
+  { id: "phone", label: "Phone", icon: "call" },
+  { id: "formula", label: "Formula", icon: "functions", disabled: true },
+  { id: "relation", label: "Relation", icon: "hub", disabled: true },
+  { id: "rollup", label: "Rollup", icon: "query_stats", disabled: true },
+  { id: "created_time", label: "Created time", icon: "schedule" },
+  { id: "created_by", label: "Created by", icon: "account_circle" },
+  { id: "last_edited_time", label: "Last edited time", icon: "history" },
+  { id: "last_edited_by", label: "Last edited by", icon: "account_circle" },
+  { id: "button", label: "Button", icon: "buttons_alt" },
+  { id: "place", label: "Place", icon: "location_on" },
+  { id: "id", label: "ID", icon: "label" },
+  { id: "long_text", label: "Long text", icon: "text_fields" },
 ];
 
 export const TYPE_BY_ID = Object.fromEntries(PROPERTY_TYPES.map((t) => [t.id, t]));
@@ -186,11 +186,21 @@ export function propertyDraft(type, value) {
   return String(value);
 }
 
-/** Distinct existing values of same-type properties (option suggestions). */
-export function optionsFor(props, types, name, type) {
+/**
+ * Distinct existing values of same-type properties (option suggestions).
+ * `includeOwn` adds the property's own current value(s) first (multi-select
+ * needs its selected options in the list to be checkable).
+ */
+export function optionsFor(props, types, name, type, includeOwn = false) {
   const tmap = normalizeTypes(types);
   const want = type || tmap[name] || inferType((props || {})[name]);
   const out = [];
+  if (includeOwn) {
+    const own = (props || {})[name];
+    for (const x of Array.isArray(own) ? own : (own == null || own === "" ? [] : [own])) {
+      const s = String(x); if (s && !out.includes(s)) out.push(s);
+    }
+  }
   for (const [k, v] of Object.entries(props || {})) {
     if (k === name) continue;
     const t = tmap[k] ?? inferType(v);

@@ -13,6 +13,6 @@ export declare function visibleEntries(entries: PropertyEntry[]): PropertyEntry[
 export declare function coerceValue(fromType: string, toType: string, value: unknown): unknown;
 export declare function parsePropertyValue(type: string, raw: string): { ok: boolean; value: unknown; error: string | null };
 export declare function propertyDraft(type: string, value: unknown): string;
-export declare function optionsFor(props: any, types: any, name: string, type?: string): string[];
+export declare function optionsFor(props: any, types: any, name: string, type?: string, includeOwn?: boolean): string[];
 export declare function statusColor(label: string): number;
 export declare function longShapeOf(meta: any, name: string): string;
