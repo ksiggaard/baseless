@@ -110,8 +110,8 @@ workspace menu).
   values into segments.
 - **Frontmatter**: parse with `frontmatter::parse`, emit with
   `frontmatter::emit` (deterministic key order). Don't hand-quote YAML.
-- **Workspace meta**: `workspace.json` (`name`, `readonly`, `version`) is read
-  by `core/src/workspace.rs`; `readonly: true` blocks every mutating command
+- **Workspace meta**: `workspace.json` (`name`, `readonly`, `version`,
+  `last_client`) is read by `core/src/workspace.rs`; `readonly: true` blocks every mutating command
   in `protocol.rs::dispatch`. Locks: page frontmatter `locked: true`,
   database `tables.locked`; `set_locked` toggles them; checks live in
   `create.rs`. See ADR-0009.

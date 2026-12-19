@@ -40,3 +40,40 @@ export function isReadonlyMeta(meta) {
 export function guideVersionMatches(installedVersion, appVersion) {
   return !!installedVersion && !!appVersion && String(installedVersion) === String(appVersion);
 }
+
+// ---- Recent workspaces (Switch workspace list) -------------------------
+export const RECENTS_MAX = 10;
+
+/** Normalise a recent entry: root (no trailing slash), name, lastOpenedAt. */
+export function normalizeRecent(entry) {
+  if (!entry || typeof entry.root !== "string") return null;
+  const root = entry.root.replace(/[\\/]+$/, "");
+  if (!root) return null;
+  const name = (typeof entry.name === "string" && entry.name.trim()) || root.split(/[\\/]/).pop() || "workspace";
+  return { root, name, lastOpenedAt: entry.lastOpenedAt || entry.last_opened_at || new Date().toISOString() };
+}
+
+/** Insert/move a workspace to the front of the recents list (deduped, capped). */
+export function addRecent(list, entry) {
+  const n = normalizeRecent(entry);
+  if (!n) return Array.isArray(list) ? list : [];
+  const rest = (Array.isArray(list) ? list : []).map(normalizeRecent).filter(Boolean).filter((r) => r.root !== n.root);
+  return [n, ...rest].slice(0, RECENTS_MAX);
+}
+
+/**
+ * Resolve the recents for display: missing folders are omitted; existing but
+ * broken workspaces are kept and flagged with `broken` + `reason`.
+ * `check(root)` returns `{ exists, broken, reason? }` (from the core check).
+ */
+export function listRecents(recents, check) {
+  const out = [];
+  for (const raw of Array.isArray(recents) ? recents : []) {
+    const n = normalizeRecent(raw);
+    if (!n) continue;
+    const c = (typeof check === "function" ? check(n.root) : null) || { exists: true, broken: false, reason: null };
+    if (!c.exists) continue;
+    out.push({ ...n, broken: !!c.broken, reason: c.broken ? (c.reason || "broken") : null });
+  }
+  return out;
+}

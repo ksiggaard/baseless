@@ -19,6 +19,24 @@ function workspaceReadonly() {
   return isReadonlyMeta(state.meta);
 }
 
+/** True when the current workspace is the bundled read-only Documentation. */
+function isBundledDocs() {
+  return !!state.meta.guideRoot && state.root === state.meta.guideRoot;
+}
+
+/** Fill state.meta from a workspaceInfo response. */
+function adoptMeta(info) {
+  state.root = info.root;
+  state.meta = {
+    name: info.name || "",
+    readonly: !!info.readonly,
+    version: info.version || null,
+    appVersion: info.appVersion || "",
+    lastClient: info.lastClient || null,
+    guideRoot: info.guideRoot || "",
+  };
+}
+
 /** True when the current selection is read-only: workspace readonly or the
  *  element is locked (page/database). */
 function currentReadonly() {
@@ -30,7 +48,7 @@ function currentReadonly() {
 
 const state = {
   root: "",
-  meta: { name: "", readonly: false, version: null }, // workspace.json meta (via workspaceInfo)
+  meta: { name: "", readonly: false, version: null, appVersion: "", lastClient: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   selection: { kind: "welcome" },
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
@@ -1583,8 +1601,7 @@ function toggleWorkspaceMenu(anchor) {
 async function runWorkspaceMenu(id) {
   if (id === "settings") { state.selection = { kind: "settings" }; render(); return; }
   if (id === "switch") {
-    const info = await api.chooseWorkspace?.();
-    if (info && info.root) await applyWorkspaceInfo(info);
+    openSwitchWorkspaceDialog();
     return;
   }
   if (id === "new") {
@@ -1604,8 +1621,7 @@ async function runWorkspaceMenu(id) {
 
 /** Adopt a workspace switch: refresh meta, re-ingest, reset tabs/selection. */
 async function applyWorkspaceInfo(info) {
-  state.root = info.root;
-  state.meta = { name: info.name || "", readonly: !!info.readonly, version: info.version || null };
+  adoptMeta(info);
   await api.request("ingest");
   await refresh();
   state.tabs = [];
@@ -1615,6 +1631,76 @@ async function applyWorkspaceInfo(info) {
   state.historyIndex = -1;
   showToast(`Workspace: ${displayWorkspaceName(state.meta, state.root)}`);
   render();
+}
+
+/** Switch workspace dialog: recent workspaces (missing hidden, broken flagged)
+ *  plus "Choose folder…". Clicking an entry opens it. */
+let switchDialogEl = null;
+function closeSwitchDialog() {
+  switchDialogEl?.remove();
+  switchDialogEl = null;
+}
+
+async function openSwitchWorkspaceDialog() {
+  closeSwitchDialog();
+  const overlay = el("div", { class: "confirm-overlay switch-overlay" });
+  switchDialogEl = overlay;
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeSwitchDialog(); });
+  const dialog = el("div", { class: "confirm-dialog switch-dialog" },
+    el("h3", {}, "Switch workspace"),
+    el("div", { class: "switch-list" }, el("div", { class: "switch-empty" }, "Loading…")),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: closeSwitchDialog }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: async () => {
+        closeSwitchDialog();
+        const info = await api.chooseWorkspace?.();
+        if (info && info.root) await applyWorkspaceInfo(info);
+      } }, "Choose folder…"),
+    ),
+  );
+  overlay.append(dialog);
+  document.body.append(overlay);
+  requestAnimationFrame(() => {
+    const r = dialog.getBoundingClientRect();
+    if (r.top < 8) dialog.style.marginTop = `${8 - r.top}px`;
+  });
+
+  const draw = async () => {
+    const recents = (await api.recentWorkspaces?.()) || [];
+    const list = dialog.querySelector(".switch-list");
+    if (!list) return;
+    list.replaceChildren();
+    if (recents.length === 0) {
+      list.append(el("div", { class: "switch-empty" }, "No recent workspaces yet."));
+      return;
+    }
+    for (const r of recents) {
+      const row = el("div", { class: `switch-row${r.root === state.root ? " current" : ""}${r.broken ? " broken" : ""}` },
+        el("button", {
+          class: "switch-open",
+          disabled: r.broken,
+          title: r.broken ? (r.reason || "Broken workspace") : r.root,
+          onclick: async () => {
+            if (r.broken) return;
+            closeSwitchDialog();
+            const info = await api.openWorkspace?.(r.root);
+            if (info && info.root) await applyWorkspaceInfo(info);
+          },
+        },
+          el("span", { class: "switch-name" }, r.name, r.root === state.root ? el("span", { class: "switch-current" }, " (current)") : null),
+          el("span", { class: "switch-path" }, r.root),
+          r.broken ? el("span", { class: "switch-broken" }, `broken — ${r.reason || "unavailable"}`) : null,
+        ),
+        el("button", { class: "switch-remove", title: "Remove from recents", onclick: async (e) => {
+          e.stopPropagation();
+          await api.removeRecentWorkspace?.(r.root);
+          draw();
+        } }, "×"),
+      );
+      list.append(row);
+    }
+  };
+  draw();
 }
 
 /** Small text prompt dialog (Promise resolves to the string, or null on cancel). */
@@ -6731,6 +6817,62 @@ async function chooseWorkspaceFolder() {
 
 /** Settings view (reached from the welcome page). */
 function renderSettingsView() {
+  const docs = isBundledDocs();
+  const ro = workspaceReadonly();
+  const meta = state.meta;
+  // Name + read-only controls (not for the bundled documentation workspace).
+  const nameInput = docs ? null : el("input", {
+    class: "form-input settings-name-input",
+    type: "text",
+    value: displayWorkspaceName(meta, state.root),
+    placeholder: "Workspace name",
+  });
+  const saveName = async () => {
+    if (!nameInput) return;
+    const name = nameInput.value.trim();
+    if (!name) { showToast("Name is required"); return; }
+    const info = await api.renameWorkspace?.(name);
+    if (info && info.root) { await applyWorkspaceInfo(info); showToast("Workspace renamed"); }
+  };
+  const roToggle = docs ? null : el("input", {
+    type: "checkbox",
+    checked: !!meta.readonly,
+    onchange: async (e) => {
+      const res = await api.request("set_workspace_readonly", { readonly: e.target.checked });
+      if (!res.ok) { showToast(`Failed: ${res.error}`); return; }
+      await refreshWorkspaceMeta();
+      render();
+      showToast(e.target.checked ? "Workspace is now read-only" : "Workspace is editable");
+    },
+  });
+  const statsHost = el("div", { class: "settings-stats" }, el("div", { class: "switch-empty" }, "Loading stats…"));
+  api.workspaceStats?.().then((s) => {
+    if (!s) return;
+    const fmtBytes = (n) => {
+      n = Number(n) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    };
+    const rows = [
+      ["Pages", String(s.pages)],
+      ["Databases", String(s.databases)],
+      ["Columns", String(s.columns)],
+      ["Rows", String(s.rows)],
+      ["Assets", `${s.assets} (${fmtBytes(s.asset_bytes)})`],
+      ["Attachments", `${s.attachments} (${fmtBytes(s.attachment_bytes)})`],
+      ["Log segments", `${s.log_segments} (${fmtBytes(s.log_bytes)})`],
+      ["Node id", String(s.node_id || "—")],
+      ["Last ingest", String(s.last_ingest || "never")],
+    ];
+    statsHost.replaceChildren(
+      ...rows.map(([k, v]) => el("div", { class: "settings-stat-row" },
+        el("span", { class: "settings-stat-k" }, k),
+        el("span", { class: "settings-stat-v" }, v),
+      )),
+    );
+  }).catch(() => { statsHost.replaceChildren(el("div", { class: "switch-empty" }, "Stats unavailable")); });
+
   return el("main", { class: "main" },
     el("div", { class: "page-container narrow" },
       el("div", { class: "welcome" },
@@ -6738,25 +6880,46 @@ function renderSettingsView() {
           el("div", { class: "welcome-logo" }, brandSvg()),
           el("div", {},
             el("h1", { class: "welcome-title" }, "Settings"),
-            el("p", { class: "welcome-sub" }, "Workspace and application preferences."),
+            el("p", { class: "welcome-sub" }, docs ? "Bundled read-only documentation workspace." : "Workspace and application preferences."),
           ),
         ),
         el("section", { class: "welcome-card" },
-          el("h2", { class: "welcome-h2" }, "Workspace folder"),
+          el("h2", { class: "welcome-h2" }, docs ? "Documentation" : "Workspace"),
+          docs
+            ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.")
+            : null,
+          nameInput
+            ? el("label", { class: "form-label" }, "Name", nameInput,
+                el("button", { class: "small-btn", style: "margin-left:8px", onclick: saveName }, "Rename"))
+            : null,
+          roToggle
+            ? el("label", { class: "settings-check" }, roToggle, el("span", {}, "Read-only (blocks all edits in this workspace)"))
+            : null,
           el("p", { class: "welcome-p" }, "Your pages are markdown files and your databases are log segments stored in this folder."),
           el("div", { class: "welcome-path" }, state.root || "—"),
           el("div", { class: "welcome-actions" },
             el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…"),
+            el("button", { class: "welcome-btn", onclick: () => openSwitchWorkspaceDialog() }, "Switch workspace…"),
             el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "welcome" }; render(); } }, "Back"),
           ),
         ),
+        docs ? null : el("section", { class: "welcome-card" },
+          el("h2", { class: "welcome-h2" }, "Stats"),
+          statsHost,
+        ),
         el("section", { class: "welcome-card" },
           el("h2", { class: "welcome-h2" }, "About"),
-          el("p", { class: "welcome-p" }, "Baseless — a local-first notes and databases app with plain markdown files."),
+          el("p", { class: "welcome-p" }, `Baseless ${meta.appVersion || ""} — a local-first notes and databases app with plain markdown files.`),
         ),
       ),
     ),
   );
+}
+
+/** Refresh only workspace meta from main (after rename / read-only toggle). */
+async function refreshWorkspaceMeta() {
+  const info = await api.workspaceInfo?.();
+  if (info && info.root) adoptMeta(info);
 }
 
 /** Default view when nothing is selected: workspace picker, getting started, shortcuts. */
@@ -7542,8 +7705,7 @@ function openFuzzyFinder(opts = {}) {
   });
   state.embedOrigin = (await api.embedOrigin?.()) || "";
   const info = await api.workspaceInfo();
-  state.root = info.root;
-  state.meta = { name: info.name || "", readonly: !!info.readonly, version: info.version || null };
+  adoptMeta(info);
   await api.request("ingest");
   await refresh();
   // Deep link (new window): #open=<kind>:<id>

@@ -10,6 +10,7 @@ const appDir = join(__dirname, "..");
 import { mkdirSync, readFileSync, writeFileSync, existsSync, watch } from "node:fs";
 import { syncGuide } from "./guide-sync.js";
 import { workspaceIndexPath } from "./workspace-index.js";
+import { touchRecent, resolvedRecents, removeRecent, readRecents } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 
 // On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
@@ -85,18 +86,47 @@ function ensureGuide() {
 }
 
 /** Workspace meta read from <root>/workspace.json (name/readonly/version). */
+function recentsFile() {
+  return join(app.getPath("userData"), "baseless", "recent-workspaces.json");
+}
+
+/** Check a workspace root directly with a throwaway core-independent read. */
+function simpleCheck(root) {
+  if (!existsSync(root)) return { exists: false, broken: true, reason: "folder does not exist" };
+  const p = join(root, "workspace.json");
+  if (!existsSync(p)) return { exists: true, broken: false, reason: null };
+  let v;
+  try { v = JSON.parse(readFileSync(p, "utf8")); } catch { return { exists: true, broken: true, reason: "workspace.json is not valid JSON" }; }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { exists: true, broken: true, reason: "workspace.json is not an object" };
+  const lc = typeof v.last_client === "string" ? v.last_client : null;
+  if (lc && cmpVersions(lc, appVersion) > 0) return { exists: true, broken: true, reason: `workspace needs a newer app version (last used by ${lc}, this app is ${appVersion})` };
+  return { exists: true, broken: false, reason: null };
+}
+
+/** Dotted numeric version compare (a > b => 1). */
+function cmpVersions(a, b) {
+  const pa = String(a).replace(/^v/, "").split(".").map((x) => parseInt(x, 10) || 0);
+  const pb = String(b).replace(/^v/, "").split(".").map((x) => parseInt(x, 10) || 0);
+  const n = Math.max(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
 function readWorkspaceMeta(root) {
   try {
     const v = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
-    return { name: typeof v.name === "string" && v.name.trim() ? v.name : basename(root), readonly: v.readonly === true, version: v.version || null };
+    return { name: typeof v.name === "string" && v.name.trim() ? v.name : basename(root), readonly: v.readonly === true, version: v.version || null, last_client: typeof v.last_client === "string" ? v.last_client : null };
   } catch {
-    return { name: basename(root), readonly: false, version: null };
+    return { name: basename(root), readonly: false, version: null, last_client: null };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, lastClient: meta.last_client, appVersion, guideRoot: guideDestDir() };
 }
 
 function openRoot(root) {
@@ -108,6 +138,13 @@ function openRoot(root) {
   core?.stop();
   core = new CoreClient({ root, index, bin: resolveCoreBin(appDir) }).start();
   currentRoot = root;
+  // Record the client version in workspace.json (unless the workspace is
+  // read-only: the guide copy must stay untouched) and remember it as recent.
+  try {
+    const meta = readWorkspaceMeta(root);
+    if (!meta.readonly) core.request("workspace_touch_client", { appVersion }).catch(() => {});
+    touchRecent(recentsFile(), { root, name: meta.name });
+  } catch { /* best effort */ }
 }
 
 let cascade = 0; // cascading offset counter for new windows
@@ -203,6 +240,21 @@ app.whenReady().then(() => {
   ipcMain.handle("workspace:info", () => workspaceInfo());
   ipcMain.handle("workspace:open", async (_e, root) => {
     openRoot(root);
+    return workspaceInfo();
+  });
+  ipcMain.handle("workspace:recents", () => {
+    // Resolve with the simple check: missing folders dropped, broken flagged.
+    return resolvedRecents(recentsFile(), simpleCheck);
+  });
+  ipcMain.handle("workspace:recent-remove", (_e, root) => {
+    removeRecent(recentsFile(), root);
+    return resolvedRecents(recentsFile(), simpleCheck);
+  });
+  ipcMain.handle("workspace:check", (_e, root) => simpleCheck(root));
+  ipcMain.handle("workspace:stats", () => core.request("workspace_stats", {}));
+  ipcMain.handle("workspace:rename", async (_e, name) => {
+    const r = await core.request("workspace_set_name", { name });
+    if (currentRoot) touchRecent(recentsFile(), { root: currentRoot, name: r.name });
     return workspaceInfo();
   });
   ipcMain.handle("assets:pick-image", async () => {

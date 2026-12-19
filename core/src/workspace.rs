@@ -1,7 +1,11 @@
 //! Workspace metadata file `<root>/workspace.json`:
-//!   { "name": "Pretty Name", "readonly": false, "version": "0.1.0" }
+//!   { "name": "Pretty Name", "readonly": false, "version": "0.1.0", "last_client": "0.1.1" }
 //! `name` defaults to the folder basename; `readonly` blocks every mutating
-//! core command; `version` records the bundled guide/app version.
+//! core command; `version` records the bundled guide/app version;
+//! `last_client` is the app version that last opened the workspace (a newer
+//! `last_client` than the running app makes the workspace "broken" for this
+//! client: it cannot be opened by an older version).
+use rusqlite::Connection;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -11,6 +15,8 @@ pub struct WorkspaceMeta {
     pub name: String,
     pub readonly: bool,
     pub version: Option<String>,
+    /// App version that last opened this workspace (written on open).
+    pub last_client: Option<String>,
     /// True when `workspace.json` existed and parsed.
     pub exists: bool,
 }
@@ -26,7 +32,7 @@ fn basename(root: &Path) -> String {
 /// Read `<root>/workspace.json` (never fails: missing/invalid falls back to
 /// the folder basename and `readonly: false`).
 pub fn meta(sync_root: &Path) -> WorkspaceMeta {
-    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, exists: false };
+    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, exists: false };
     let Ok(text) = fs::read_to_string(sync_root.join("workspace.json")) else {
         return fallback;
     };
@@ -36,7 +42,97 @@ pub fn meta(sync_root: &Path) -> WorkspaceMeta {
     let name = v.get("name").and_then(|x| x.as_str()).filter(|s| !s.trim().is_empty()).map(|s| s.to_string()).unwrap_or(fallback.name);
     let readonly = v.get("readonly").and_then(|x| x.as_bool()).unwrap_or(false);
     let version = v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string());
-    WorkspaceMeta { name, readonly, version, exists: true }
+    let last_client = v.get("last_client").and_then(|x| x.as_str()).map(|s| s.to_string());
+    WorkspaceMeta { name, readonly, version, last_client, exists: true }
+}
+
+/// Compare two dotted numeric versions (`0.1.1` vs `0.2.0`); `None` if either
+/// isn't numeric-dotted. Returns Ordering of `a` vs `b`.
+pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    fn parts(s: &str) -> Option<Vec<u64>> {
+        let mut out = Vec::new();
+        for p in s.trim().trim_start_matches('v').split('.') {
+            // Strip any pre-release suffix from the last segment.
+            let num: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if num.is_empty() {
+                return None;
+            }
+            out.push(num.parse().ok()?);
+        }
+        Some(out)
+    }
+    let (pa, pb) = (parts(a)?, parts(b)?);
+    let n = pa.len().max(pb.len());
+    for i in 0..n {
+        let x = pa.get(i).copied().unwrap_or(0);
+        let y = pb.get(i).copied().unwrap_or(0);
+        if x != y {
+            return Some(x.cmp(&y));
+        }
+    }
+    Some(std::cmp::Ordering::Equal)
+}
+
+/// Result of the simple "is this workspace usable by this client?" check.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CheckResult {
+    pub exists: bool,
+    pub broken: bool,
+    pub reason: Option<String>,
+}
+
+/// Simple broken check (not deep): the folder must exist, `workspace.json`
+/// (if present) must parse, and its `last_client` must not be newer than the
+/// running app version. Missing `workspace.json` is a valid legacy folder.
+pub fn check(sync_root: &Path, app_version: &str) -> CheckResult {
+    if !sync_root.exists() {
+        return CheckResult { exists: false, broken: true, reason: Some("folder does not exist".into()) };
+    }
+    let path = sync_root.join("workspace.json");
+    if !path.exists() {
+        return CheckResult { exists: true, broken: false, reason: None };
+    }
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(_) => return CheckResult { exists: true, broken: true, reason: Some("workspace.json is unreadable".into()) },
+    };
+    let v: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => return CheckResult { exists: true, broken: true, reason: Some("workspace.json is not valid JSON".into()) },
+    };
+    if !v.is_object() {
+        return CheckResult { exists: true, broken: true, reason: Some("workspace.json is not an object".into()) };
+    }
+    if let Some(lc) = v.get("last_client").and_then(|x| x.as_str()) {
+        if let Some(std::cmp::Ordering::Greater) = compare_versions(lc, app_version) {
+            return CheckResult {
+                exists: true,
+                broken: true,
+                reason: Some(format!("workspace needs a newer app version (last used by {lc}, this app is {app_version})")),
+            };
+        }
+    }
+    CheckResult { exists: true, broken: false, reason: None }
+}
+
+/// Record the current client version in `workspace.json` (creates the file
+/// with name/readonly defaults when absent). Does not touch other fields.
+pub fn touch_client(sync_root: &Path, app_version: &str) -> Result<WorkspaceMeta, String> {
+    fs::create_dir_all(sync_root).map_err(|e| e.to_string())?;
+    let path = sync_root.join("workspace.json");
+    let mut v: Value = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    if v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true) {
+        v["name"] = Value::String(basename(sync_root));
+    }
+    if v.get("readonly").is_none() {
+        v["readonly"] = Value::Bool(false);
+    }
+    v["last_client"] = Value::String(app_version.to_string());
+    fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
+    Ok(meta(sync_root))
 }
 
 pub fn is_readonly(sync_root: &Path) -> bool {
@@ -72,5 +168,74 @@ pub fn set_name(sync_root: &Path, name: &str) -> Result<WorkspaceMeta, String> {
         v["readonly"] = Value::Bool(false);
     }
     fs::write(sync_root.join("workspace.json"), format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
+    Ok(meta(sync_root))
+}
+
+/// Simple per-workspace statistics for the workspace settings view (read-only).
+pub fn stats(conn: &Connection, sync_root: &Path) -> Result<serde_json::Value, String> {
+    use rusqlite::OptionalExtension;
+    let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0) };
+    let pages: i64 = count("SELECT COUNT(*) FROM doc_ref WHERE active = 1");
+    let databases: i64 = count("SELECT COUNT(*) FROM tables WHERE deleted = 0 AND overlay = ''");
+    let rows: i64 = count("SELECT COUNT(*) FROM rows WHERE deleted = 0 AND overlay = ''");
+    let columns: i64 = count("SELECT COUNT(*) FROM columns WHERE deleted = 0 AND overlay = ''");
+    fn dir_stats(dir: &Path) -> (u64, u64) {
+        fn walk(d: &Path, files: &mut u64, bytes: &mut u64) {
+            let Ok(rd) = fs::read_dir(d) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, files, bytes);
+                } else if let Ok(m) = fs::metadata(&p) {
+                    *files += 1;
+                    *bytes += m.len();
+                }
+            }
+        }
+        let (mut f, mut b) = (0u64, 0u64);
+        walk(dir, &mut f, &mut b);
+        (f, b)
+    }
+    let (assets, asset_bytes) = dir_stats(&sync_root.join("assets"));
+    let (attachments, attachment_bytes) = dir_stats(&sync_root.join("attachments"));
+    let (log_segments, log_bytes) = dir_stats(&sync_root.join("log"));
+    let node_id: Option<String> = crate::node::node_id(sync_root).ok();
+    let last_applied: Option<String> = conn
+        .query_row("SELECT applied_at FROM applied_segments ORDER BY applied_at DESC LIMIT 1", [], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    Ok(serde_json::json!({
+        "path": sync_root.to_string_lossy(),
+        "pages": pages,
+        "databases": databases,
+        "columns": columns,
+        "rows": rows,
+        "assets": assets,
+        "asset_bytes": asset_bytes,
+        "attachments": attachments,
+        "attachment_bytes": attachment_bytes,
+        "log_segments": log_segments,
+        "log_bytes": log_bytes,
+        "node_id": node_id,
+        "last_ingest": last_applied,
+    }))
+}
+
+/// Toggle the workspace `readonly` flag in `workspace.json` (preserves other
+/// fields; creates the file with name default if absent). Workspace-meta
+/// command, allowed even while the workspace is currently read-only.
+pub fn set_readonly(sync_root: &Path, readonly: bool) -> Result<WorkspaceMeta, String> {
+    fs::create_dir_all(sync_root).map_err(|e| e.to_string())?;
+    let path = sync_root.join("workspace.json");
+    let mut v: Value = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    if v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true) {
+        v["name"] = Value::String(basename(sync_root));
+    }
+    v["readonly"] = Value::Bool(readonly);
+    fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
     Ok(meta(sync_root))
 }
