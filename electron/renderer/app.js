@@ -11,6 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
+import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -334,6 +335,7 @@ const BLOCK_COMMANDS = [
   { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
+  { type: "table", keywords: ["table", "grid", "spreadsheet", "sheet"], label: "Table", hint: "Insert a table with rows, columns and merges" },
 ];
 
 const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote"]);
@@ -599,6 +601,12 @@ function applyCommand(type) {
   if (type === "__linkpage") {
     closeSlash();
     openLinkPagePicker(slashUid);
+    return;
+  }
+  if (type === "table") {
+    const slashUid = slash.blockUid;
+    closeSlash();
+    openTableChooser(slashUid);
     return;
   }
   if (type === "__image") {
@@ -3414,6 +3422,7 @@ function blockMarkdownForClipboard(b) {
     case "code": return "```" + (b.lang || "") + "\n" + t + "\n```";
     case "divider": return "---";
     case "raw": return t;
+    case "table": return "```table\n" + t + "\n```";
     default: return t;
   }
 }
@@ -3795,6 +3804,20 @@ function renderBlockMenu() {
     );
   }
 
+  if (!multi && block.type === "table") {
+    const m = parseTable(block.text);
+    const addRowAtEnd = () => { tableCommit(block, insertRow(m, m.rows.length)); tableRerender(block); };
+    const addColAtEnd = () => { tableCommit(block, insertCol(m, m.columns.length)); tableRerender(block); };
+    menu.append(
+      item(`${m.headerRow ? "✓ " : ""}Header row`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderRow(m)); tableRerender(block); }),
+      item(`${m.headerCol ? "✓ " : ""}Header column`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderCol(m)); tableRerender(block); }),
+      el("div", { class: "menu-sep" }),
+      item("Add row", () => { closeBlockMenu(); addRowAtEnd(); }),
+      item("Add column", () => { closeBlockMenu(); addColAtEnd(); }),
+      el("div", { class: "menu-sep" }),
+    );
+  }
+
   // Copy / Cut / Paste: the whole group when several blocks are selected,
   // otherwise just this block.
   menu.append(
@@ -3887,7 +3910,7 @@ function renderBlockMenu() {
 
   if (blockMenu.submenu === "turn") {
     const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
-    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "divider"];
+    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "divider", "table"];
     for (const t of turnTypes) {
       const c = BLOCK_COMMANDS.find((x) => x.type === t);
       if (!c) continue;
@@ -3912,15 +3935,18 @@ function renderBlockMenu() {
 function turnBlockInto(blocksOrOne, type) {
   const blocks = Array.isArray(blocksOrOne) ? blocksOrOne : [blocksOrOne];
   for (const block of blocks) {
+    const wasTable = block.type === "table";
     block.type = type;
     if (type === "divider") block.text = "";
+    if (type === "table") block.text = serializeTable(createTable(3, 3));
     if (type === "todo") block.checked = !!block.checked;
     if (type !== "paragraph" && type !== "divider" && block.depth) block.depth = block.depth;
+    if (wasTable && type !== "table") block.text = "";
   }
   closeBlockMenu();
   blocksCommit();
   rerenderMain();
-  if (type !== "divider") focusBlock(blocks[0].__uid, "end");
+  if (type !== "divider" && type !== "table") focusBlock(blocks[0].__uid, "end");
 }
 
 /** Indent a list block (Tab). Clamped: can only go one level deeper than the previous block. */
@@ -5852,6 +5878,460 @@ function renderLinkBlock(block) {
   return content;
 }
 
+
+// ---- Table block: interactive grid editor ---------------------------------
+// Model helpers live in table-block.js; the block text is JSON (see
+// docs/superpowers/specs/2026-12-19-table-block-design.md). Selection state is
+// per table block (grid coords) kept module-level so re-renders keep it.
+let tableSel = null; // { uid, r0, c0, r1, c1 }
+let tableDrag = null; // { uid, r, c, moved }
+let tableResize = null; // { kind: "col"|"row", uid, index, start, size }
+let tableCtxMenuEl = null;
+
+function closeTableCtxMenu() {
+  tableCtxMenuEl?.remove();
+  tableCtxMenuEl = null;
+}
+
+function tableSelFor(uid) {
+  return tableSel && tableSel.uid === uid ? tableSel : null;
+}
+
+function tableSelNorm(sel) {
+  return { r0: Math.min(sel.r0, sel.r1), r1: Math.max(sel.r0, sel.r1), c0: Math.min(sel.c0, sel.c1), c1: Math.max(sel.c0, sel.c1) };
+}
+
+function tableCommit(block, model) {
+  block.text = serializeTable(model);
+  blocksCommit();
+}
+
+function tableRerender(block) {
+  blocksCommit();
+  rerenderMain();
+}
+
+/** Find the cell element under a viewport point. */
+function tableCellAtPoint(x, y) {
+  const elAt = document.elementFromPoint(x, y);
+  return elAt?.closest?.(".table-cell[data-r]") || null;
+}
+
+/** Focus a table cell editable and put the caret at its start/end. */
+function focusTableCell(cellEl, where = "end") {
+  if (!cellEl) return;
+  const editable = cellEl.matches?.(".table-cell-editable") ? cellEl : cellEl.querySelector(".table-cell-editable");
+  if (!editable) return;
+  setActiveBlock(cellEl.dataset.blockUid);
+  try {
+    editable.focus();
+    const range = document.createRange();
+    if (where === "start") range.setStart(editable, 0);
+    else range.selectNodeContents(editable);
+    range.collapse(!(where === "end"));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } catch { /* ignore */ }
+}
+
+/** Move to the next/previous cell in row-major order (skipping covered cells). */
+function tableMoveCell(uid, r, c, dr, dc) {
+  const cells = [...document.querySelectorAll(`.table-cell[data-block-uid="${uid}"]`)];
+  const at = cells.findIndex((x) => Number(x.dataset.r) === r && Number(x.dataset.c) === c);
+  if (at < 0) return false;
+  const prev = cells[at - 1], next = cells[at + 1];
+  const target = (dr > 0 || dc > 0) ? next : prev;
+  if (!target) return false;
+  focusTableCell(target, (dr > 0 || dc > 0) ? "start" : "end");
+  return true;
+}
+
+function openTableChooser(slashUid) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const rowsIn = el("input", { class: "form-input", type: "number", min: "1", max: "100", value: "3" });
+  const colsIn = el("input", { class: "form-input", type: "number", min: "1", max: "50", value: "3" });
+  const insert = () => {
+    const r = Math.max(1, Math.min(100, Number(rowsIn.value) || 3));
+    const c = Math.max(1, Math.min(50, Number(colsIn.value) || 3));
+    close();
+    const blocks = editorBlocks();
+    const cur = blocks.find((x) => x.__uid === slashUid) || null;
+    const tb = newBlock("table", serializeTable(createTable(r, c)));
+    let targetUid;
+    if (cur) {
+      const stripped = String(cur.text || "").replace(/\s*\/[^\s]*$/, "").trim();
+      if (stripped === "") {
+        // The block only held the "/table" trigger: convert it in place.
+        cur.type = "table";
+        cur.text = tb.text;
+        targetUid = cur.__uid;
+      } else {
+        cur.text = stripped;
+        tb.__uid = blockEditorData().__uid.next++;
+        blocks.splice(blocks.indexOf(cur) + 1, 0, tb);
+        targetUid = tb.__uid;
+      }
+    } else {
+      tb.__uid = blockEditorData().__uid.next++;
+      blocks.push(tb);
+      targetUid = tb.__uid;
+    }
+    blocksCommit();
+    rerenderMain();
+    requestAnimationFrame(() => {
+      const first = document.querySelector(`.table-cell[data-block-uid="${targetUid}"][data-r="0"][data-c="0"]`);
+      if (first) focusTableCell(first, "end");
+    });
+  };
+  const dialog = el("div", { class: "confirm-dialog" },
+    el("h3", {}, "Insert table"),
+    el("label", { class: "form-label" }, "Rows", rowsIn),
+    el("label", { class: "form-label" }, "Columns", colsIn),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: insert }, "Insert"),
+    ),
+  );
+  for (const inp of [rowsIn, colsIn]) inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); insert(); } if (e.key === "Escape") close(); });
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  rowsIn.focus(); rowsIn.select();
+}
+
+/** Context menu for a table cell / selected cell range. */
+function openTableCtxMenu(anchorEl, block, uid, model) {
+  closeTableCtxMenu();
+  const sel = tableSelFor(uid);
+  const rect = anchorEl.getBoundingClientRect();
+  const menu = el("div", { class: "page-menu table-ctx" });
+  const item = (label, fn) => el("button", { class: "page-menu-item", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTableCtxMenu(); fn(); } }, label);
+  const n = sel ? tableSelNorm(sel) : null;
+  const r = Number(anchorEl.dataset.r), c = Number(anchorEl.dataset.c);
+  const multiple = n && (n.r1 > n.r0 || n.c1 > n.c0);
+  const atRow = n ? n.r0 : r, atCol = n ? n.c0 : c;
+  const items = [
+    item("Insert row above", () => { const next = insertRow(model, atRow); tableCommit(block, next); tableRerender(block); }),
+    item("Insert row below", () => { const next = insertRow(model, (n ? n.r1 : r) + 1); tableCommit(block, next); tableRerender(block); }),
+    item("Insert column left", () => { const next = insertCol(model, atCol); tableCommit(block, next); tableRerender(block); }),
+    item("Insert column right", () => { const next = insertCol(model, (n ? n.c1 : c) + 1); tableCommit(block, next); tableRerender(block); }),
+    el("div", { class: "menu-sep" }),
+    item("Delete row", () => { const next = deleteRow(model, r); tableSel = null; tableCommit(block, next); tableRerender(block); }),
+    item("Delete column", () => { const next = deleteCol(model, c); tableSel = null; tableCommit(block, next); tableRerender(block); }),
+  ];
+  if (multiple && n) {
+    items.push(el("div", { class: "menu-sep" }));
+    items.push(item("Merge cells", () => { const next = mergeCells(model, n.r0, n.c0, n.r1, n.c1); tableSel = null; tableCommit(block, next); tableRerender(block); }));
+  }
+  if (isMerged(model, r, c) && !multiple) {
+    // Find the top-left of the merge covering (r,c) and offer split.
+    const cov = cellCoverage(model);
+    let top = null;
+    for (const m of model.merges) if (r >= m.row && r < m.row + m.rowspan && c >= m.col && c < m.col + m.colspan) top = m;
+    if (top) items.push(el("div", { class: "menu-sep" }), item("Split cell", () => { const next = splitCell(model, top.row, top.col); tableCommit(block, next); tableRerender(block); }));
+    void cov;
+  }
+  items.push(el("div", { class: "menu-sep" }),
+    item(`${model.headerRow ? "✓ " : ""}Header row`, () => { tableCommit(block, toggleHeaderRow(model)); tableRerender(block); }),
+    item(`${model.headerCol ? "✓ " : ""}Header column`, () => { tableCommit(block, toggleHeaderCol(model)); tableRerender(block); }),
+  );
+  menu.append(...items);
+  document.body.append(menu);
+  tableCtxMenuEl = menu;
+  const mr = menu.getBoundingClientRect();
+  let left = rect.left, top = rect.bottom + 4;
+  if (left + mr.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mr.width - 8);
+  if (top + mr.height > window.innerHeight - 8) top = Math.max(8, rect.top - mr.height - 4);
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+/**
+ * Render the table block: a real <table> with contenteditable cells (inline
+ * markdown formatting + page refs), header styles, merges, resizable columns
+ * and rows, hover add handles, cell range selection and a context menu.
+ */
+function renderTableBlock(block, uid, blocks) {
+  const model = parseTable(block.text);
+  const ro = currentReadonly();
+  const cov = cellCoverage(model);
+  const sel = tableSelFor(uid);
+  const norm = sel ? tableSelNorm(sel) : null;
+  const table = el("table", { class: "table-grid", "data-block-uid": uid });
+  const colgroup = el("colgroup", {});
+  model.columns.forEach((c, i) => {
+    colgroup.append(el("col", { "data-col": String(i), style: c.width ? `width:${c.width}px` : "" }));
+  });
+  table.append(colgroup);
+  const tbody = el("tbody", {});
+
+  const rowHeader = model.rows[0], colHeader = model.columns[0];
+  model.rows.forEach((row, r) => {
+    const tr = el("tr", { "data-row": String(r), style: row.height ? `height:${row.height}px` : "" });
+    model.columns.forEach((col, c) => {
+      const pos = `${r}|${c}`;
+      if (cov.covered.has(pos)) return; // covered by a merge
+      const td = el("td", { class: "table-td" });
+      const top = cov.byTop.get(pos);
+      if (top) { td.rowSpan = top.rowspan; td.colSpan = top.colspan; td.classList.add("table-merged"); }
+      const header = (r === 0 && model.headerRow) || (c === 0 && model.headerCol);
+      if (header) td.classList.add("table-header");
+      if (sel && r >= norm.r0 && r <= norm.r1 && c >= norm.c0 && c <= norm.c1) td.classList.add("cell-selected");
+
+      const text = cellText(model, row.id, col.key);
+      const editable = el("div", {
+        class: "table-cell table-cell-editable",
+        contenteditable: ro ? "false" : "true",
+        "data-block-uid": String(uid),
+        "data-r": String(r), "data-c": String(c),
+        oninput: (e) => {
+          const md = domToMarkdown(e.target);
+          const next = setCellText(model, row.id, col.key, md);
+          block.text = serializeTable(next);
+          // Keep the model reference used by later edits in this closure current.
+          Object.assign(model, next);
+          // Inline formatting refresh: same as text blocks, when the rendered
+          // HTML differs (e.g. closing **), re-render the cell, caret at end.
+          if (e.target.isConnected) {
+            const html = renderInlineHtml(md);
+            if (html !== e.target.innerHTML) {
+              e.target.innerHTML = html;
+              const rng = document.createRange();
+              rng.selectNodeContents(e.target);
+              rng.collapse(false);
+              const s2 = window.getSelection();
+              s2.removeAllRanges();
+              s2.addRange(rng);
+            }
+          }
+          blocksCommit();
+        },
+        onkeydown: (e) => {
+          if (e.key === "Tab") {
+            e.preventDefault();
+            if (e.shiftKey) { if (!tableMoveCell(uid, r, c, 0, -1)) focusTitleEnd(); }
+            else if (!tableMoveCell(uid, r, c, 0, 1)) {
+              // At the last cell: add a row and move into it.
+              const next = insertRow(parseTable(block.text), model.rows.length);
+              tableCommit(block, next);
+              tableRerender(block);
+              requestAnimationFrame(() => {
+                const firstNew = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${model.rows.length}"][data-c="0"]`);
+                if (firstNew) focusTableCell(firstNew, "start");
+              });
+            }
+            return;
+          }
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            const next = tableMoveCell(uid, r, c, 1, 0);
+            if (!next) {
+              const m2 = insertRow(parseTable(block.text), model.rows.length);
+              tableCommit(block, m2);
+              tableRerender(block);
+              requestAnimationFrame(() => {
+                const firstNew = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${model.rows.length}"][data-c="${c}"]`);
+                if (firstNew) focusTableCell(firstNew, "start");
+              });
+            }
+            return;
+          }
+          if (e.key === "Escape") { e.preventDefault(); e.target.blur(); return; }
+          // Arrow keys at the text boundary move between cells.
+          if ((e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+            const s2 = window.getSelection();
+            if (!s2 || !s2.rangeCount || !s2.isCollapsed) return;
+            const range = s2.getRangeAt(0);
+            const pre = document.createRange(); pre.selectNodeContents(e.target); pre.setEnd(range.startContainer, range.startOffset);
+            const post = document.createRange(); post.selectNodeContents(e.target); post.setStart(range.endContainer, range.endOffset);
+            const atStart = pre.toString() === "", atEnd = post.toString() === "";
+            const dirMap = { ArrowUp: [-1, 0, "end"], ArrowDown: [1, 0, "start"], ArrowLeft: [0, -1, "end"], ArrowRight: [0, 1, "start"] };
+            const [dr, dc, where] = dirMap[e.key];
+            if ((dr < 0 || dc < 0) && !atStart) return;
+            if ((dr > 0 || dc > 0) && !atEnd) return;
+            e.preventDefault();
+            tableMoveCell(uid, r, c, dr, dc);
+          }
+        },
+        onmousedown: (e) => {
+          const ref = e.target.closest?.("[data-page-ref]");
+          if (ref) {
+            const targetId = ref.getAttribute("data-page-ref");
+            if (state.elements.some((x) => x.id === targetId)) { e.preventDefault(); e.stopPropagation(); openElement("page", targetId); }
+            return;
+          }
+          if (state.selectedBlocks.size) clearBlockSelection();
+        },
+        onclick: (e) => {
+          const ref = e.target.closest?.("[data-page-ref]");
+          if (ref) return;
+        },
+      });
+      if (ro) editable.innerHTML = renderInlineHtml(text);
+      else editable.innerHTML = renderInlineHtml(text);
+      td.append(editable);
+
+      // Selection drag across cells: mousedown starts a potential drag.
+      td.addEventListener("mousedown", (e) => {
+        if (ro || e.button !== 0 || e.detail > 1) return;
+        tableDrag = { uid, r, c, moved: false };
+        const onMove = (ev) => {
+          if (!tableDrag || tableDrag.uid !== uid) return;
+          const cell = tableCellAtPoint(ev.clientX, ev.clientY);
+          if (!cell || cell.dataset.blockUid !== String(uid)) return;
+          const rr = Number(cell.dataset.r), cc = Number(cell.dataset.c);
+          if (!tableDrag.moved && rr === tableDrag.r && cc === tableDrag.c) return;
+          tableDrag.moved = true;
+          ev.preventDefault();
+          window.getSelection()?.removeAllRanges?.();
+          document.activeElement?.blur?.();
+          tableSel = { uid, r0: tableDrag.r, c0: tableDrag.c, r1: rr, c1: cc };
+          paintTableSelection(uid);
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove, true);
+          window.removeEventListener("mouseup", onUp, true);
+          const moved = tableDrag?.moved;
+          tableDrag = null;
+          if (moved) {
+            // Keep the selection; prevent a click from collapsing it.
+            const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+            window.addEventListener("click", swallow, { capture: true, once: true });
+            setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+          } else {
+            // Plain click: clear multi-cell selection.
+            if (tableSel && tableSel.uid === uid) { tableSel = null; paintTableSelection(uid); }
+          }
+        };
+        window.addEventListener("mousemove", onMove, true);
+        window.addEventListener("mouseup", onUp, true);
+      });
+      td.addEventListener("contextmenu", (e) => {
+        if (ro) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!tableSel || tableSel.uid !== uid || !inTableSel(tableSel, r, c)) {
+          tableSel = { uid, r0: r, c0: c, r1: r, c1: c };
+          paintTableSelection(uid);
+        }
+        openTableCtxMenu(editable, block, uid, model);
+      });
+
+      // Column resize handle (header row cells, at the right edge) — shown on hover.
+      if (r === 0 && !ro) {
+        const handle = el("div", {
+          class: "col-resize-handle",
+          title: "Drag to resize column",
+          onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            startColResize(e, uid, c, block);
+          },
+        });
+        td.append(handle);
+      }
+      // Row resize handle (left edge of the first cell of the row) — shown on hover.
+      if (c === 0 && !ro) {
+        const handle = el("div", {
+          class: "row-resize-handle",
+          title: "Drag to resize row",
+          onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            startRowResize(e, r, block);
+          },
+        });
+        td.append(handle);
+      }
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+  table.append(tbody);
+
+  const wrap = el("div", { class: "table-block" }, table);
+  if (!ro) {
+    const addRow = el("button", {
+      class: "table-add-row",
+      title: "Add row",
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const next = insertRow(parseTable(block.text), model.rows.length);
+        tableCommit(block, next); tableRerender(block);
+      },
+    }, "+");
+    wrap.append(addRow);
+  }
+  return wrap;
+}
+
+function inTableSel(sel, r, c) {
+  const n = tableSelNorm(sel);
+  return r >= n.r0 && r <= n.r1 && c >= n.c0 && c <= n.c1;
+}
+
+/** Paint the selected cell range classes (no re-render). */
+function paintTableSelection(uid) {
+  const sel = tableSelFor(uid);
+  const n = sel ? tableSelNorm(sel) : null;
+  for (const cell of document.querySelectorAll(`.table-cell[data-block-uid="${uid}"]`)) {
+    const td = cell.closest(".table-td");
+    if (!td) continue;
+    const r = Number(cell.dataset.r), c = Number(cell.dataset.c);
+    td.classList.toggle("cell-selected", !!(n && r >= n.r0 && r <= n.r1 && c >= n.c0 && c <= n.c1));
+  }
+}
+
+function startColResize(e, uid, colIndex, block) {
+  const table = e.currentTarget.closest("table");
+  if (!table) return;
+  const colEl = table.querySelector(`col[data-col="${colIndex}"]`);
+  const td = e.currentTarget.closest("td");
+  const startX = e.clientX;
+  const startW = colEl?.getBoundingClientRect().width || td?.getBoundingClientRect().width || 160;
+  const move = (ev) => {
+    const w = Math.max(40, Math.round(startW + (ev.clientX - startX)));
+    if (colEl) colEl.style.width = `${w}px`;
+    block.__resizeCol = { index: colIndex, width: w };
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    const res = block.__resizeCol;
+    delete block.__resizeCol;
+    if (res) {
+      const next = setColWidth(parseTable(block.text), res.index, res.width);
+      tableCommit(block, next);
+    }
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
+function startRowResize(e, rowIndex, block) {
+  const tr = e.currentTarget.closest("tr");
+  if (!tr) return;
+  const startY = e.clientY;
+  const startH = tr.getBoundingClientRect().height || 36;
+  const move = (ev) => {
+    const h = Math.max(24, Math.round(startH + (ev.clientY - startY)));
+    tr.style.height = `${h}px`;
+    block.__resizeRow = { index: rowIndex, height: h };
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    const res = block.__resizeRow;
+    delete block.__resizeRow;
+    if (res) {
+      const next = setRowHeight(parseTable(block.text), res.index, res.height);
+      tableCommit(block, next);
+    }
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
 function renderBlockRow(block, index, blocks) {
   const uid = block.__uid;
   const type = block.type;
@@ -5947,6 +6427,9 @@ function renderBlockRow(block, index, blocks) {
   }
   if (type === "link") {
     return el("div", selectableAttrs(), controls(), renderLinkBlock(block));
+  }
+  if (type === "table") {
+    return el("div", selectableAttrs(), controls(), renderTableBlock(block, uid, blocks));
   }
   if (type === "pagelink") {
     // Page link block: a non-editable reference card (click opens the page).
@@ -7505,6 +7988,7 @@ document.addEventListener("mousedown", (e) => {
   if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
   if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
   if (workspaceMenuEl && !workspaceMenuEl.contains(e.target) && !e.target.closest?.(".workspace-btn")) closeWorkspaceMenu();
+  if (tableCtxMenuEl && !tableCtxMenuEl.contains(e.target)) closeTableCtxMenu();
   if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
 });
@@ -7537,7 +8021,7 @@ document.addEventListener("keydown", (e) => {
     openNewPageMenu();
     return;
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); clearBlockSelection(); }
+  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); clearBlockSelection(); }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;

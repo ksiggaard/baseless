@@ -8,7 +8,7 @@ test("navKind classifies blocks: text, selectable non-text, skipped divider", ()
   for (const t of ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "raw"]) {
     assert.equal(navKind(t), "text", t);
   }
-  for (const t of ["pagelink", "image", "link"]) assert.equal(navKind(t), "select", t);
+  for (const t of ["pagelink", "image", "link", "table"]) assert.equal(navKind(t), "select", t);
   assert.equal(navKind("divider"), "skip");
 });
 

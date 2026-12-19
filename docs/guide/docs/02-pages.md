@@ -25,6 +25,12 @@ and page reference is a **block**. The editor supports:
   by path; annotate with pen/arrow/crop;
 - **links** — paste a URL to get a link card with title/description/image;
   YouTube links embed a player;
+- **tables** — type `/table` to insert a table (choose rows × columns). Click a
+  cell to edit it (inline formatting and `[[page]]` refs work); Tab / Shift+Tab
+  and Enter / arrows move between cells. Drag across cells to select a range;
+  right-click for insert/delete row & column, merge/split cells and header
+  toggles. Drag column/row edges to resize; hover "+" at the bottom adds a row.
+  The block `⋯` menu has Header row / Header column / Add row / Add column;
 - **page references** — `[[DOC-…]]` opens the linked page; pasting a copied
   `baseless://page/<id>` (or `baseless://database/<id>`) link converts it into
   a page reference. Deleting a page (or database) removes all references to it

@@ -8,7 +8,7 @@
 // ArrowUp always lands with the caret at the END of text; ArrowDown at the START.
 
 const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "raw"]);
-const SELECT_TYPES = new Set(["pagelink", "image", "link"]);
+const SELECT_TYPES = new Set(["pagelink", "image", "link", "table"]);
 
 export function navKind(type) {
   if (TEXT_TYPES.has(type)) return "text";
