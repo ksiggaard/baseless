@@ -380,3 +380,50 @@ test("row pages: hidden (visibility) column entries are listed separately from s
   // always-shown empty column stays visible
   assert.deepEqual(hiddenRowEntries([{ name: "y", show: "always", value: "" }]), []);
 });
+
+import { databasePropertyEntries, editableDatabasePropsPatch } from "../electron/renderer/properties-model.js";
+test("database page: editable (non-system) properties list + edit patch", () => {
+  const db = {
+    name: "Første database", icon: "📊", icon_image: null, icon_color: "blue",
+    cover: null, cover_pos: null, locked: false, section: null, favorite: true,
+    density: "comfy", font: "serif", toc: true, max_width: 1200,
+  };
+  const entries = databasePropertyEntries(db);
+  const keys = entries.map((e: any) => e.name);
+  // Non-system, editable database properties: name, icon, cover (not locked,
+  // not the internal bookkeeping fields).
+  assert.deepEqual(keys, ["name", "icon", "icon_color", "cover"]);
+  const byName = Object.fromEntries(entries.map((e: any) => [e.name, e]));
+  assert.equal(byName.name.value, "Første database");
+  assert.equal(byName.name.kind, "title");
+  assert.equal(byName.icon.value, "📊");
+  assert.equal(byName.icon_color.value, "blue");
+  assert.equal(byName.cover.value, "");
+  // System/internal fields never appear
+  for (const sys of ["id", "locked", "favorite", "section", "density", "font", "toc", "max_width", "cover_pos", "icon_image"]) assert.equal(byName[sys], undefined, sys);
+
+  // Editing a name → rename_element payload
+  assert.deepEqual(editableDatabasePropsPatch({ name: "  Renamed  " }), { op: "rename", value: "Renamed" });
+  assert.equal(editableDatabasePropsPatch({ name: "   " }), null, "empty name is rejected");
+  // icon_color → set_icon with a validated palette name; clearing → null
+  assert.deepEqual(editableDatabasePropsPatch({ icon_color: "red" }), { op: "set_icon", icon_color: "red" });
+  assert.deepEqual(editableDatabasePropsPatch({ icon_color: "" }), { op: "set_icon", icon_color: null });
+  assert.equal(editableDatabasePropsPatch({ icon_color: "notacolor" }), null);
+  // cover null clears it via set_cover
+  assert.deepEqual(editableDatabasePropsPatch({ cover: null }), { op: "set_cover", cover: null });
+  // locked database: no editable patch
+  assert.equal(editableDatabasePropsPatch({ name: "X" }, true), null);
+});
+
+import { rowPropertyVisibility } from "../electron/renderer/properties-model.js";
+test("row page visibility split: system properties are never hidden or toggled", () => {
+  const entries = [
+    { name: "title", show: "always", system: false, value: "Row" },
+    { name: "secret", show: "hidden", system: false, value: "x" },
+    { name: "empty", show: "empty", system: false, value: "" },
+    { name: "meta", show: "hidden", system: true, value: "sys" },
+  ];
+  const { visible, hidden } = rowPropertyVisibility(entries);
+  assert.deepEqual(visible.map((e: any) => e.name), ["title"]);
+  assert.deepEqual(hidden.map((e: any) => e.name), ["secret", "empty"]);
+});

@@ -46,6 +46,13 @@ empty / Always hide — stored as `config.show` on the column), Duplicate
 property (copies the column and the row's current value), Delete property
 (removes the column) and Customize layout (opens the page's Layout submenu).
 
+A database page itself has editable, non-system properties in the **properties
+panel** (`⋯` menu → **Show properties panel**, also on pages): **Name** (rename
+the database), **Icon** (icon picker), **Icon color** (palette) and **Cover**
+(cover picker / remove). Internal bookkeeping fields (id, locked, favorite,
+section, density, font, toc, max width, …) are system properties and are never
+listed. When the database is locked the panel is read-only.
+
 Storage-level `field_type`:
 
 | `field_type` | Meaning |

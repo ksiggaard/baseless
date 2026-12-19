@@ -14,7 +14,7 @@ import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -166,7 +166,7 @@ const state = {
   sidebarCollapsed: false,
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
-  propsPanelOpen: false, // right-side locked page properties panel (hidden by default)
+  propsPanelOpen: false, // right-side properties panel (locked page props / editable database props; hidden by default)
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
@@ -3197,6 +3197,7 @@ function togglePropsPanel() {
 }
 
 function renderPropsPanel(sel) {
+  if (sel.kind === "database") return sel.data ? renderDatabasePropsPanel(sel) : null;
   if (sel.kind !== "page" || !sel.data) return null;
   const d = sel.data;
   return el(
@@ -3222,6 +3223,109 @@ function renderPropsPanel(sel) {
       ),
     ),
   );
+}
+
+/** Right-side properties panel for a database page: the editable (non-system)
+ *  database properties — name, icon, icon colour and cover. Internal fields
+ *  (id, locked, favorite, density, font, toc, max_width, section, …) are
+ *  system properties and are never listed. */
+function renderDatabasePropsPanel(sel) {
+  const d = sel.data;
+  const ro = currentReadonly();
+  const locked = !!d.locked;
+  const entries = databasePropertyEntries(d);
+  const save = async (patch) => {
+    const p = editableDatabasePropsPatch(patch, locked);
+    if (!p) return;
+    let r;
+    if (p.op === "rename") {
+      r = await api.request("rename_element", { kind: "database", id: sel.id, title: p.value });
+    } else if (p.op === "set_icon") {
+      r = await api.request("set_icon", { kind: "database", id: sel.id, icon_color: p.icon_color });
+    } else if (p.op === "set_cover") {
+      r = await api.request("set_cover", { kind: "database", id: sel.id, cover: p.cover });
+    }
+    if (!r || !r.ok) { showToast(r?.error || "Could not update property"); return; }
+    await loadElement("database", sel.id);
+    await refresh();
+    render();
+  };
+  const rowFor = (entry) => {
+    let valueEl;
+    if (entry.name === "name") {
+      const inp = el("input", { class: "prop-input props-panel-input", type: "text", value: entry.value, placeholder: "Untitled database", disabled: ro ? "" : null });
+      const commit = () => {
+        const v = inp.value.trim();
+        if (!v || v === (d.name || "")) { inp.value = d.name || ""; return; }
+        save({ name: v });
+      };
+      inp.addEventListener("blur", commit);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { inp.value = d.name || ""; inp.blur(); } });
+      valueEl = inp;
+    } else if (entry.name === "icon") {
+      const shown = entry.value;
+      valueEl = el("button", { class: "prop-select props-panel-btn", title: "Change icon", disabled: ro ? "" : null, onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (!ro) openIconPicker("database", sel.id, e.currentTarget);
+      } }, shown ? shown.replace(/^material:/, "") : el("span", { class: "prop-placeholder" }, "Empty"));
+    } else if (entry.name === "icon_color") {
+      valueEl = el("button", { class: "prop-select props-panel-btn", title: "Change icon colour", disabled: ro ? "" : null, onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (ro) return;
+        openPropsPanelColorPopover(e.currentTarget, entry.value, (c) => save({ icon_color: c }));
+      } }, entry.value ? el("span", { class: `props-color-dot pill-color-${entry.value}` }) : el("span", { class: "prop-placeholder" }, "Default"));
+      if (entry.value) valueEl.append(el("span", { class: "props-color-name" }, entry.value));
+    } else if (entry.name === "cover") {
+      valueEl = el("div", { class: "props-panel-cover" },
+        entry.value
+          ? renderCoverPreviewThumb(entry.value)
+          : el("span", { class: "prop-placeholder" }, "None"),
+        ro ? null : el("button", { class: "prop-edit-btn", title: "Change cover", onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          openCoverPopover(e.currentTarget, "database", sel.id, entry.value || null);
+        } }, entry.value ? "Change" : "Add"),
+      );
+    }
+    return el("div", { class: "prow prow-editable", "data-prop": entry.name },
+      el("div", { class: "prow-key" }, el("span", { class: "props-panel-key" }, entry.label)),
+      el("div", { class: "prow-val" }, valueEl),
+    );
+  };
+  return el(
+    "aside",
+    { class: "props-panel" },
+    el("div", { class: "props-panel-head" },
+      el("span", {}, "Database properties"),
+      el("button", {
+        class: "props-panel-close",
+        title: "Close",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); state.propsPanelOpen = false; togglePropsPanel(); },
+      }, "✕"),
+    ),
+    el("div", { class: "props-panel-body" },
+      ...entries.map(rowFor),
+      ro ? el("div", { class: "form-hint props-panel-locked" }, "Locked — properties are read-only") : null,
+    ),
+  );
+}
+
+/** Small colour swatch popover for the database icon colour property. */
+function openPropsPanelColorPopover(anchor, cur, onPick) {
+  closePropPopover();
+  const pop = showPropPopover(anchor, [
+    el("div", { class: "props-color-swatches" },
+      ...["", ...HIGHLIGHT_COLORS].map((c) => el("button", {
+        class: `props-color-swatch${cur === c ? " sel" : ""}`,
+        title: c || "Default",
+        onmousedown: (e) => { e.preventDefault(); closePropPopover(); onPick(c); },
+      }, c ? el("span", { class: `props-color-dot pill-color-${c}` }) : el("span", { class: "props-color-none" }, "✕")))),
+  ], { cls: "props-color-pop" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+}
+
+function renderCoverPreviewThumb(cover) {
+  if (coverKind(cover) === "gradient") return el("span", { class: "props-cover-thumb", style: `background:${coverGradient(cover)}` });
+  return el("span", { class: "props-cover-thumb", style: `background-image:url('${String(cover).replace(/'/g, "%27")}')` });
 }
 
 
@@ -3458,6 +3562,12 @@ function renderPageMenu() {
       cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
+      item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
+        closePageMenu();
+        state.propsPanelOpen = !state.propsPanelOpen;
+        togglePropsPanel();
+      }, state.propsPanelOpen, false, null, PAGE_ICONS.panel),
+      el("div", { class: "menu-sep" }),
       item("Clean unused assets", async () => {
         closePageMenu();
         const r = await api.request("clean_orphaned_assets", {});
@@ -9628,7 +9738,7 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
   const rowMode = !!opts.rowMode;
   const entries = rowMode ? (opts.entries || []) : pagePropertyEntries(props);
   if (entries.length === 0) return null;
-  const visible = visibleEntries(entries);
+  const visible = rowMode ? rowPropertyVisibility(entries).visible : visibleEntries(entries);
   const rowFor = (entry) => {
     // Row pages: the type icon is the table column's field type; no property
     // menu (columns are managed from the database table), labels from the
@@ -9664,7 +9774,7 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
   const addBtn = rowMode && !ro && opts.tableId
     ? el("button", { class: "view-props-add", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddColumnDialog(opts.tableId, null, pageId); } }, "＋ Add property")
     : null;
-  const hidden = hiddenRowEntries(entries);
+  const hidden = rowMode ? rowPropertyVisibility(entries).hidden : hiddenRowEntries(entries);
   const hiddenCount = hidden.length;
   // Hidden columns (by property visibility) remain reachable through the
   // "Show N hidden properties" toggle; system properties never appear here.
