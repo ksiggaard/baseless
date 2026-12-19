@@ -1774,16 +1774,123 @@ function openRollupDialog(def, tableId) {
   relInput.focus();
 }
 
+/** Row hover controls: shown at the left edge of the hovered row (like block
+ *  controls); the ⋮⋮ handle opens the row menu popover. */
+let dbRowMenu = null;
+let dbRowMenuCleanup = null;
+function closeDbRowMenu() {
+  dbRowMenuCleanup?.();
+  dbRowMenuCleanup = null;
+  dbRowMenu?.remove();
+  dbRowMenu = null;
+}
+
+/** Row popover menu (opened from the left-side handle): Delete row. Closes on
+ *  outside click, Escape, scroll, or after an action. */
 function openRowMenu(anchor, rowId, tableId) {
-  const menu = el("div", { class: "page-menu" });
-  menu.append(el("button", {
-    class: "page-menu-item danger",
-    onmousedown: async (e) => { e.preventDefault(); menu.remove(); const res = await dbRequest("delete_row", { rowId }); if (res) await reloadTable(tableId); },
-  }, "Delete row"));
+  closeDbRowMenu();
+  const menu = el("div", { class: "page-menu prop-menu row-menu" },
+    el("button", {
+      class: "prop-menu-item danger",
+      onmousedown: async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        closeDbRowMenu();
+        const res = await dbRequest("delete_row", { rowId });
+        if (res) await reloadTable(tableId);
+      },
+    }, el("span", { class: "prop-menu-icon mi" }, "delete"), el("span", { class: "prop-menu-label" }, "Delete row")),
+  );
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
   menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+  });
+  dbRowMenu = menu;
+  const onDown = (e) => {
+    if (!menu.isConnected) { closeDbRowMenu(); return; }
+    if (e.target.closest?.(".row-menu")) return;
+    closeDbRowMenu();
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeDbRowMenu(); } };
+  const onScroll = () => closeDbRowMenu();
+  const onResize = () => closeDbRowMenu();
+  // Defer so the opening mousedown does not immediately close it.
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+  }, 0);
+  dbRowMenuCleanup = () => {
+    document.removeEventListener("mousedown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
+  };
+}
+
+/** Hover controls for a database table: one floating handle group at the left
+ *  edge of the hovered row (sibling of the block controls on pages). */
+function dbRowControlsEl() {
+  let ctl = document.querySelector(".db-row-controls");
+  if (!ctl) {
+    ctl = el("div", { class: "block-controls db-row-controls" },
+      el("button", {
+        class: "block-ctl block-handle",
+        title: "Row actions",
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const row = ctl.dataset.rowId;
+          const tableId = ctl.dataset.tableId;
+          if (!row) return;
+          if (dbRowMenu) { closeDbRowMenu(); return; }
+          openRowMenu(e.currentTarget, row, tableId);
+        },
+      }, el("span", { class: "block-handle-dots", "aria-hidden": "true" })),
+    );
+    document.body.append(ctl);
+  }
+  return ctl;
+}
+
+/** Attach hover controls to a database table editor (called once per render). */
+function attachDbRowControls(editorEl) {
+  let activeRow = null;
+  let hideTimer = null;
+  const ctl = dbRowControlsEl();
+  const hide = () => { ctl.style.display = "none"; activeRow = null; };
+  const show = (tr) => {
+    const row = tr.dataset.rowId;
+    const tableId = tr.closest("table")?.dataset.tableId || "";
+    if (!row) return;
+    const r = tr.getBoundingClientRect();
+    ctl.dataset.rowId = row;
+    ctl.dataset.tableId = tableId;
+    ctl.style.display = "flex";
+    ctl.style.top = `${Math.round(r.top + r.height / 2 - 12)}px`;
+    ctl.style.left = `${Math.round(r.left - 26)}px`;
+    activeRow = tr;
+  };
+  editorEl.addEventListener("mouseover", (e) => {
+    const tr = e.target.closest?.("tbody tr[data-row-id]");
+    if (!tr) return;
+    clearTimeout(hideTimer);
+    if (activeRow !== tr) { closeDbRowMenu(); show(tr); }
+  });
+  editorEl.addEventListener("mouseleave", () => {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { if (!ctl.matches(":hover") && !dbRowMenu) hide(); }, 120);
+  });
+  ctl.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+  ctl.addEventListener("mouseleave", () => {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { if (ctl.matches(":hover") || dbRowMenu) return; hide(); }, 120);
+  });
+  editorEl._dbRowHide = hide;
 }
 
 /** Typed cell editor for the database table (ADR-0010/typed columns). */
@@ -1955,7 +2062,7 @@ function renderEditableTable(tableId, data) {
   const defs = data.column_defs || [];
   const columns = (data.columns || []).filter((c) => c !== "id");
   const rows = data.rows || [];
-  const table = el("table", {});
+  const table = el("table", { "data-table-id": tableId });
   const headRow = el("tr", {});
   // First column: open-page icon button (opens the row's page).
   headRow.append(el("th", { class: "col-open" }));
@@ -2002,10 +2109,6 @@ function renderEditableTable(tableId, data) {
         tr.append(renderValue(row[c]));
       }
     }
-    if (!ro) tr.append(el("td", { class: "row-actions" }, el("button", { class: "row-menu-btn", title: "Row actions", onmousedown: (e) => {
-      e.preventDefault();
-      openRowMenu(tr, row.id, tableId);
-    } }, "⋯")));
     tbody.append(tr);
   }
   table.append(tbody);
@@ -2015,9 +2118,11 @@ function renderEditableTable(tableId, data) {
     if (res) await reloadTable(tableId);
   } }, "+ New row");
   const wrap = el("div", { class: "tablewrap" }, table);
-  return el("div", { class: "db-table-editor" }, wrap,
+  const editor = el("div", { class: "db-table-editor" }, wrap,
     rows.length === 0 ? el("div", { class: "placeholder" }, "No rows.") : null,
     ro ? null : el("div", { class: "db-table-footer" }, addRow));
+  if (!ro) attachDbRowControls(editor);
+  return editor;
 }
 
 function renderTable(columns, rows) {
@@ -9404,6 +9509,8 @@ function renderWelcomeView() {
 }
 
 function render() {
+  closeDbRowMenu();
+  document.querySelectorAll(".db-row-controls").forEach((c) => { c.style.display = "none"; });
   const app = document.querySelector("#app");
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
   const sidebar = state.sidebarCollapsed ? null : renderSidebar();
@@ -9840,6 +9947,8 @@ document.addEventListener("selectionchange", () => {
 /** Replace only the <main> panel (editor interactions keep the sidebar intact). */
 function rerenderMain() {
   teardownPageToc();
+  closeDbRowMenu();
+  document.querySelectorAll(".db-row-controls").forEach((c) => { c.style.display = "none"; });
   const old = document.querySelector("main.main");
   if (!old) { render(); return; }
   const scroll = old.scrollTop;

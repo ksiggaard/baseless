@@ -65,7 +65,9 @@ optional `config` JSON (used by rollups and relation settings).
 
 - **Add / rename / change type / delete column** via the header menu (`⋯` on
   a column header, `+` in the header row).
-- **Add / delete row** via the `+ New row` button and row `⋯` menu.
+- **Add / delete row** via the `+ New row` button, or the hover handle `⋮⋮` at
+  the left edge of a row (like block handles on pages) which opens a popover
+  with **Delete row**.
 - **Edit a cell** inline: click and type; Enter commits, Escape cancels.
   Scalars accept text; `null` clears a value. Sets take one entry at a
   time. Relation cells open a picker listing active rows and pages.
