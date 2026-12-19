@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS entity_state (
 );
 CREATE TABLE IF NOT EXISTS tables (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT, description TEXT,
-  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER,
+  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, section TEXT,
   deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
 );
 CREATE TABLE IF NOT EXISTS columns (
@@ -199,6 +199,12 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_max_width {
         conn.execute_batch("ALTER TABLE tables ADD COLUMN max_width INTEGER")?;
+    }
+    let has_section: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'section'")?
+        .exists([])?;
+    if !has_section {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN section TEXT")?;
     }
     register_functions(&conn)?;
     Ok(conn)
@@ -503,9 +509,13 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                     let max_width_field = fields.get("max_width");
                     let clears_max_width = max_width_field == Some(&serde_json::Value::Null);
                     let max_width: Option<i64> = max_width_field.and_then(|v| v.as_i64());
+                    // section: absent = keep; null = clear; string = set.
+                    let section_field = fields.get("section");
+                    let clears_section = section_field == Some(&serde_json::Value::Null);
+                    let section: Option<&str> = section_field.and_then(|v| v.as_str());
                     conn.execute(
-                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, density, font, toc, max_width, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),?17,?18,COALESCE(?19,1),?20,0)
-                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, deleted = 0",
+                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, density, font, toc, max_width, section, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),?17,?18,COALESCE(?19,1),?20,?22,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, deleted = 0",
                         params![entity_id, overlay,
                             fields.get("name").and_then(|v| v.as_str()),
                             fields.get("description").and_then(|v| v.as_str()),
@@ -525,7 +535,9 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                             font,
                             toc,
                             max_width,
-                            clears_max_width],
+                            clears_max_width,
+                            section,
+                            clears_section],
                     )?;
                 }
                 "column" => {
