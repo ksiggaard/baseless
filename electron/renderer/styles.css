@@ -1238,3 +1238,7 @@ th.th-sortable.sorted { color: var(--text); }
 .col-icon-item:hover { background: #232838; }
 .col-icon-item.on { background: rgba(111,140,255,0.2); box-shadow: inset 0 0 0 1px var(--accent); }
 .pill-color-red { background: #a83f3f; color: #fff; }
+
+/* Persistent checkboxes for selected rows (outside the hover group). */
+.db-row-sel-checks { position: fixed; inset: 0; z-index: 44; pointer-events: none; }
+.db-row-sel-check { position: fixed; pointer-events: auto; z-index: 44; }

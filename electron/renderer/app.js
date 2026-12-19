@@ -2237,12 +2237,49 @@ async function addRowNear(tableId, rowId, above) {
   await reloadTable(tableId);
 }
 
+/** Persistent checkboxes for selected rows (visible outside the hover group
+ *  so a row stays visibly selected when the pointer moves away). */
+let dbSelChecksEl = null;
+let dbSelChecksEditor = null;
+function removeDbSelChecks() {
+  dbSelChecksEl?.remove();
+  dbSelChecksEl = null;
+  dbSelChecksEditor = null;
+}
+function syncSelectedRowChecks() {
+  const table = document.querySelector(".db-table-editor table[data-table-id]");
+  const tableId = table?.dataset.tableId || "";
+  const sel = state.rowSelection[tableId] || new Set();
+  const rows = [...document.querySelectorAll(".db-table-editor tbody tr.row-selected")];
+  if (!rows.length || sel.size === 0) { removeDbSelChecks(); return; }
+  if (!dbSelChecksEl) {
+    dbSelChecksEl = el("div", { class: "db-row-sel-checks" });
+    document.body.append(dbSelChecksEl);
+  }
+  dbSelChecksEditor = tableId;
+  dbSelChecksEl.replaceChildren(...rows.map((tr) => {
+    const rowId = tr.dataset.rowId;
+    const r = tr.getBoundingClientRect();
+    const btn = el("button", {
+      class: "prop-check checked db-row-sel-check",
+      title: "Deselect row",
+      style: `left:${Math.round(r.left - 24)}px; top:${Math.round(r.top + r.height / 2 - 9)}px`,
+      "data-row-id": rowId,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleRowSelection(tableId, rowId); },
+    }, "✓");
+    return btn;
+  }));
+}
+// Keep the persistent checks aligned while scrolling the page or the table.
+document.addEventListener("scroll", () => { if (dbSelChecksEl) syncSelectedRowChecks(); }, true);
+window.addEventListener("resize", () => { if (dbSelChecksEl) syncSelectedRowChecks(); });
+
 /** Attach hover controls to a database table editor (called once per render). */
 function attachDbRowControls(editorEl) {
   let activeRow = null;
   let hideTimer = null;
   const ctl = dbRowControlsEl();
-  const hide = () => { ctl.style.display = "none"; activeRow = null; };
+  const hide = () => { ctl.style.display = "none"; activeRow = null; syncSelectedRowChecks(); };
   const show = (tr) => {
     const row = tr.dataset.rowId;
     const tableId = tr.closest("table")?.dataset.tableId || "";
@@ -2257,7 +2294,10 @@ function attachDbRowControls(editorEl) {
     const chk = ctl.querySelector(".db-row-check");
     if (chk) { chk.classList.toggle("checked", on); chk.textContent = on ? "✓" : ""; }
     activeRow = tr;
-    void tableId;
+    // The floating group already shows the checkbox for this row: hide the
+    // persistent one for it (the other selected rows keep theirs).
+    syncSelectedRowChecks();
+    if (on) dbSelChecksEl?.querySelector(`[data-row-id="${CSS.escape(row)}"]`)?.style.setProperty("display", "none");
   };
   editorEl.addEventListener("mouseover", (e) => {
     const tr = e.target.closest?.("tbody tr[data-row-id]");
@@ -2275,6 +2315,7 @@ function attachDbRowControls(editorEl) {
     hideTimer = setTimeout(() => { if (ctl.matches(":hover") || dbRowMenu) return; hide(); }, 120);
   });
   editorEl._dbRowHide = hide;
+  syncSelectedRowChecks();
 }
 
 /** Typed cell editor for the database table (ADR-0010/typed columns). */
@@ -10014,6 +10055,7 @@ function renderWelcomeView() {
 function render() {
   closeDbRowMenu();
   document.querySelectorAll(".db-row-controls").forEach((c) => { c.style.display = "none"; });
+  removeDbSelChecks();
   const app = document.querySelector("#app");
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
   const sidebar = state.sidebarCollapsed ? null : renderSidebar();
@@ -10452,6 +10494,7 @@ function rerenderMain() {
   teardownPageToc();
   closeDbRowMenu();
   document.querySelectorAll(".db-row-controls").forEach((c) => { c.style.display = "none"; });
+  removeDbSelChecks();
   const old = document.querySelector("main.main");
   if (!old) { render(); return; }
   const scroll = old.scrollTop;
