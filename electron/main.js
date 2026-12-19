@@ -126,15 +126,16 @@ function readWorkspaceMeta(root) {
       icon: typeof v.icon === "string" && v.icon ? v.icon : null,
       icon_color: typeof v.icon_color === "string" && v.icon_color ? v.icon_color : null,
       icon_image: typeof v.icon_image === "string" && v.icon_image ? v.icon_image : null,
+      sections: Array.isArray(v.sections) ? v.sections.filter((x) => x && typeof x.id === "string" && x.id && typeof x.name === "string" && x.name).map((x) => ({ id: x.id, name: x.name })) : [],
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, last_client: null, icon: null, icon_color: null, icon_image: null };
+    return { name: basename(root), readonly: false, version: null, last_client: null, icon: null, icon_color: null, icon_image: null, sections: [] };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, lastClient: meta.last_client, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, lastClient: meta.last_client, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], appVersion, guideRoot: guideDestDir() };
 }
 
 function openRoot(root) {
