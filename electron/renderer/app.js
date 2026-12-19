@@ -12,7 +12,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1625,35 +1625,68 @@ async function reloadTable(id) {
   rerenderMain();
 }
 
+/** "+ Add column": Notion-style property picker (name + type list). */
 function openAddColumnDialog(tableId, tableData) {
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
-  const keyInput = el("input", { class: "form-input", type: "text", placeholder: "key (e.g. owner)" });
-  const labelInput = el("input", { class: "form-input", type: "text", placeholder: "Label (optional)" });
-  const typeSelect = el("select", { class: "form-input" },
-    ...["scalar", "set", "edge_ref", "ordered_list"].map((t) => el("option", { value: t }, t)));
-  const submit = async () => {
-    const key = keyInput.value.trim();
-    if (!key) { showToast("column key is required"); return; }
-    const res = await dbRequest("add_column", { tableId, key, label: labelInput.value.trim() || undefined, field_type: typeSelect.value });
+  const existingKeys = (tableData?.column_defs || []).map((d) => d.key);
+  const nameInput = el("input", { class: "prop-add-name", type: "text", placeholder: "Property name" });
+  const pick = async (propType) => {
+    const label = nameInput.value.trim() || TYPE_BY_ID_LABEL(propType);
+    const key = columnKeyFor(label, existingKeys);
+    const spec = columnSpecFor(propType);
+    const res = await dbRequest("add_column", { tableId, key, label, field_type: spec.field_type, ...(spec.config ? { config: spec.config } : {}) });
     if (!res) return;
     close();
     await reloadTable(tableId);
   };
-  const dialog = el("div", { class: "confirm-dialog" },
-    el("h3", {}, "Add column"),
-    el("label", { class: "form-label" }, "Key", keyInput),
-    el("label", { class: "form-label" }, "Label", labelInput),
-    el("label", { class: "form-label" }, "Type", typeSelect),
-    el("div", { class: "form-actions" },
-      el("button", { class: "small-btn", onclick: close }, "Cancel"),
-      el("button", { class: "small-btn primary", onclick: submit }, "Add column"),
+  const { search, list } = propertyTypeList(pick, null);
+  const dialog = el("div", { class: "confirm-dialog prop-add-dialog" },
+    el("div", { class: "prop-add-body" },
+      el("div", { class: "prop-add-head" },
+        el("span", { class: "prop-add-icon mi" }, "view_column"),
+        el("div", { class: "prop-add-namewrap" }, nameInput),
+      ),
+      el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search),
+      list,
     ),
   );
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); if (e.key === "Enter") { e.preventDefault(); search.focus(); } });
+  dialog.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   overlay.append(dialog);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   document.body.append(overlay);
-  keyInput.focus();
+  nameInput.focus();
+}
+const TYPE_BY_ID_LABEL = (id) => (PROPERTY_TYPES.find((t) => t.id === id)?.label || "Property");
+
+/** "Change type": pick a Notion-style property type for an existing column. */
+function openChangeColumnTypeDialog(def, tableId) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const current = propTypeForColumn(def);
+  const pick = async (propType) => {
+    const spec = columnSpecFor(propType);
+    const cfg = { ...(def.config || {}), ...(spec.config || {}) };
+    delete cfg.rollup;
+    const res = await dbRequest("update_column", { columnId: def.id, field_type: spec.field_type, config: cfg });
+    if (!res) return;
+    close();
+    await reloadTable(tableId);
+  };
+  const { search, list } = propertyTypeList(pick, current);
+  const dialog = el("div", { class: "confirm-dialog prop-add-dialog" },
+    el("div", { class: "prop-add-body" },
+      el("div", { class: "prop-add-section" }, `Type of “${def.label || def.key}”`),
+      el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search),
+      list,
+    ),
+  );
+  dialog.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  search.focus();
 }
 
 function openColumnMenu(anchor, def, tableId) {
@@ -1688,6 +1721,7 @@ function openColumnMenu(anchor, def, tableId) {
       document.body.append(overlay);
       input.focus(); input.select();
     }),
+    item("Change type…", false, () => openChangeColumnTypeDialog(def, tableId)),
     item("Configure rollup…", false, () => openRollupDialog(def, tableId)),
     item("Delete column", true, async () => {
       const res = await dbRequest("delete_column", { columnId: def.id });
@@ -1748,22 +1782,76 @@ function openRowMenu(anchor, rowId, tableId) {
   menu.style.top = `${Math.round(r.bottom + 4)}px`;
 }
 
+/** Typed cell editor for the database table (ADR-0010/typed columns). */
 function renderEditableCell(row, def, tableId) {
   const label = def.label;
   const val = row[label];
   const ftype = def.field_type || "scalar";
+  const isTitle = def.key === "title" || def.key === "name";
+  const ptype = isTitle ? "text" : propTypeForColumn(def);
+  const ro = currentReadonly();
   const isSet = ftype === "set" || ftype === "edge_ref" || ftype === "ordered_list";
-  if (currentReadonly()) {
+
+  const commit = async (value) => {
+    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value });
+    if (res) await reloadTable(tableId);
+  };
+
+  if (ro) {
     // Read-only cells: plain chips/text, no inputs or add buttons.
+    if (ptype === "checkbox") return el("td", {}, val === true ? "✓" : "—");
     if (val == null || val === "") return el("td", { class: "empty" }, "—");
     if (Array.isArray(val)) return el("td", {}, ...val.map((x) => el("span", { class: "chip" }, String(x))));
     return el("td", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
+
+  if (ptype === "checkbox") {
+    const on = val === true;
+    return el("td", { class: "cell-edit cell-check" }, el("button", {
+      class: `prop-check${on ? " checked" : ""}`, title: on ? "Checked" : "Unchecked",
+      onmousedown: (e) => { e.preventDefault(); commit(!on); },
+    }, on ? "✓" : ""));
+  }
+
+  if (ptype === "select" || ptype === "status") {
+    const shown = val == null || val === "" ? null : String(val);
+    return el("td", { class: "cell-edit" }, el("button", {
+      class: "prop-select cell-select",
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const options = [...new Set((state.selection.data?.rows || []).map((r) => r[label]).filter((x) => x != null && x !== "").map(String))];
+        openCellSelectPopover(e.currentTarget, shown, options, (v) => { closePropPopover(); commit(v === "" ? null : v); });
+      },
+    }, shown != null ? propertyPill(shown) : el("span", { class: "prop-placeholder" }, "Empty")));
+  }
+
+  if (ptype === "date") {
+    return el("td", { class: "cell-edit" }, el("input", {
+      class: "prop-input prop-date cell-typed", type: "date", value: val ? String(val) : "",
+      onchange: (e) => { const v = e.target.value || ""; if (v === (val == null ? "" : String(val))) return; commit(v === "" ? null : v); },
+    }));
+  }
+
+  if (ptype === "number") {
+    const inp = el("input", { class: "cell-input cell-number", type: "text", inputmode: "decimal", value: val == null ? "" : String(val), placeholder: "0" });
+    const submit = async () => {
+      const res = parsePropertyValue("number", inp.value);
+      if (!res.ok) { inp.classList.add("invalid"); showToast(res.error || "Enter a number"); inp.value = val == null ? "" : String(val); return; }
+      inp.classList.remove("invalid");
+      const cur = val == null ? null : Number(val);
+      if (cur === res.value) return;
+      commit(res.value);
+    };
+    inp.addEventListener("blur", submit);
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { inp.value = val == null ? "" : String(val); inp.blur(); } });
+    return el("td", { class: "cell-edit" }, inp);
+  }
+
   if (isSet) {
     const cell = el("td", { class: "cell-edit" });
     const chips = (val || []).map((x) => el("span", { class: "chip" }, String(x)));
     cell.append(...chips);
-    // Add a member via an inline input (or ref picker for edge_ref).
+    // Add a member via an inline input (or ref picker for relation).
     if (ftype === "edge_ref") {
       cell.append(el("button", { class: "cell-add-btn", title: "Add reference", onmousedown: (e) => {
         e.preventDefault();
@@ -1779,7 +1867,8 @@ function renderEditableCell(row, def, tableId) {
     }
     return cell;
   }
-  // Scalar: inline text input on click/blur.
+
+  // Scalar text-like (text, url, email, phone, long_text): inline text input on click/blur.
   const input = el("input", { class: "cell-input", type: "text", value: val == null ? "" : String(val) });
   input.addEventListener("keydown", async (e) => {
     if (e.key === "Enter") { e.preventDefault(); input.blur(); }
@@ -1787,12 +1876,15 @@ function renderEditableCell(row, def, tableId) {
   });
   input.addEventListener("blur", async () => {
     const text = input.value;
-    const isTitle = def.key === "title" || def.key === "name";
     if (isTitle && text.trim() === "") {
       // Row titles are required (ADR-0010): keep the previous title.
       showToast("The title cannot be empty");
       input.value = val == null ? "" : String(val);
       return;
+    }
+    if ((ptype === "url" || ptype === "email") && text.trim() !== "") {
+      const res = parsePropertyValue(ptype, text);
+      if (!res.ok) { showToast(res.error || "Invalid value"); input.value = val == null ? "" : String(val); return; }
     }
     const newVal = text === "" ? null : text;
     if ((val == null ? null : String(val)) === (newVal == null ? null : String(newVal))) return;
@@ -1800,6 +1892,35 @@ function renderEditableCell(row, def, tableId) {
     if (res) await reloadTable(tableId);
   });
   return el("td", { class: "cell-edit" }, input);
+}
+
+/** Small select/status option popover for a database table cell. */
+function openCellSelectPopover(anchor, current, options, onPick) {
+  const list = el("div", { class: "prop-pop-list" });
+  const input = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search or create an option…" });
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const opts = options.filter((o) => !q || o.toLowerCase().includes(q));
+    const exact = options.some((o) => o.toLowerCase() === q);
+    const kids = [
+      ...opts.map((o) => el("button", { class: `prop-pop-item${current === o ? " on" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(o); } }, propertyPill(o))),
+      q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
+      !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
+      current ? el("button", { class: "prop-pop-item prop-pop-clear", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); onPick(""); } }, "Clear") : null,
+    ].filter((x) => x != null);
+    list.replaceChildren(...kids);
+  };
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const v = input.value.trim();
+    if (v) onPick(v);
+  });
+  draw();
+  const pop = showPropPopover(anchor, [input, list], { cls: "prop-pop-select" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+  input.focus();
 }
 
 /**
@@ -1836,7 +1957,13 @@ function renderEditableTable(tableId, data) {
   headRow.append(el("th", { class: "col-open" }));
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
-    const th = el("th", {}, el("span", { class: "th-label" }, c));
+    const th = el("th", {});
+    if (def) {
+      const pt = propTypeForColumn(def);
+      const tdef = PROPERTY_TYPES.find((t) => t.id === pt);
+      if (tdef) th.append(el("span", { class: "prop-type-icon mi th-type-icon", title: tdef.label }, tdef.icon));
+    }
+    th.append(el("span", { class: "th-label" }, c));
     if (def && !ro) {
       th.append(el("button", { class: "th-menu-btn", title: "Column actions", onmousedown: (e) => {
         e.preventDefault();

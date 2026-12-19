@@ -1914,15 +1914,22 @@ pub fn page_row_link(conn: &Connection, fm: &serde_json::Map<String, Value>) -> 
 /// set/edge_ref/ordered_list → multi_select, rollup → inferred from value.
 pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result<Vec<Value>, String> {
     let mut stmt = conn
-        .prepare("SELECT key, COALESCE(label, key), field_type FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .prepare("SELECT key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
         .map_err(|e| e.to_string())?;
-    let cols: Vec<(String, String, String)> = stmt
-        .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    let cols: Vec<(String, String, String, Option<String>)> = stmt
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .map_err(|e| e.to_string())?
         .filter_map(|r| r.ok())
         .collect();
     let mut out: Vec<Value> = Vec::new();
-    for (key, label, ftype) in cols {
+    for (key, label, ftype, cfg_json) in cols {
+        // A column's Notion-style property type comes from `config.prop_type`
+        // when present (set by "Add column"); otherwise it is inferred.
+        let cfg_ptype: Option<String> = cfg_json
+            .as_deref()
+            .and_then(|c| serde_json::from_str::<Value>(c).ok())
+            .and_then(|v| v.get("prop_type").and_then(|x| x.as_str()).map(|s| s.to_string()))
+            .filter(|s| COLUMN_PROPERTY_TYPES.contains(&s.as_str()));
         // Scalar value?
         let scalar: Option<(Option<String>, i64)> = conn
             .query_row(
@@ -1962,17 +1969,25 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
                 }
             }
         }
-        let ptype = match ftype.as_str() {
-            "set" | "edge_ref" | "ordered_list" => "multi_select",
-            _ => match &value {
-                Value::Number(_) => "number",
-                Value::Bool(_) => "checkbox",
-                Value::Array(_) => "multi_select",
-                _ => "text",
+        let ptype: &str = match &cfg_ptype {
+            Some(p) => p.as_str(),
+            None => match ftype.as_str() {
+                "set" | "edge_ref" | "ordered_list" => "multi_select",
+                _ => match &value {
+                    Value::Number(_) => "number",
+                    Value::Bool(_) => "checkbox",
+                    Value::Array(_) => "multi_select",
+                    _ => "text",
+                },
             },
         };
         let v = if value.is_null() {
-            match ptype { "multi_select" => json!([]), "number" => Value::Null, _ => json!("") }
+            match ptype {
+                "multi_select" | "person" | "files" => json!([]),
+                "number" => Value::Null,
+                "checkbox" => json!(false),
+                _ => json!(""),
+            }
         } else {
             value
         };
@@ -1980,6 +1995,13 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
     }
     Ok(out)
 }
+
+/// Property types a database column can declare via `config.prop_type`
+/// (the Notion-style "Add column" types).
+pub const COLUMN_PROPERTY_TYPES: [&str; 14] = [
+    "text", "number", "select", "multi_select", "status", "date", "person", "files", "checkbox",
+    "url", "email", "phone", "long_text", "relation",
+];
 
 /// Set a column value on the row backing a page (ADR-0010): row page
 /// properties write through to the row cells.

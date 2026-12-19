@@ -17,3 +17,6 @@ export declare function optionsFor(props: any, types: any, name: string, type?: 
 export declare function statusColor(label: string): number;
 export declare function longShapeOf(meta: any, name: string): string;
 export declare function rowPropertyEntries(rowProperties: any): Array<PropertyEntry & { fieldType: string }>;
+export declare function columnSpecFor(propType: string): { field_type: string; config?: Record<string, string> };
+export declare function propTypeForColumn(def: any): string;
+export declare function columnKeyFor(name: string, existingKeys?: string[]): string;

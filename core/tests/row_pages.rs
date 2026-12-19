@@ -281,3 +281,46 @@ fn rows_with_null_title_are_backfilled_on_table_read() {
     let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
     assert_eq!(t["rows"][0]["Name"], "Untitled", "{t}");
 }
+
+#[test]
+fn column_property_type_from_config_drives_row_properties() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Typed"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    // typed columns: url (scalar), checkbox (scalar), select (scalar), multi_select (set), number (scalar), date (scalar)
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "site", "label": "Site", "field_type": "scalar", "config": {"prop_type": "url"}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "done", "label": "Done", "field_type": "scalar", "config": {"prop_type": "checkbox"}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "state", "label": "State", "field_type": "scalar", "config": {"prop_type": "select"}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "tags", "label": "Tags", "field_type": "set", "config": {"prop_type": "multi_select"}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "due", "label": "Due", "field_type": "scalar", "config": {"prop_type": "date"}}));
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let pid = r["page"].as_str().unwrap().to_string();
+    let rid = r["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "site", "value": "https://example.com"}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "done", "value": true}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "state", "value": "open"}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "tags", "value": ["a", "b"]}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "due", "value": "2026-12-31"}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let rp = pg["row_properties"].as_array().unwrap();
+    let get = |n: &str| rp.iter().find(|p| p["name"] == n).unwrap().clone();
+    assert_eq!(get("site")["type"], "url", "{pg}");
+    assert_eq!(get("site")["value"], "https://example.com");
+    assert_eq!(get("done")["type"], "checkbox");
+    assert_eq!(get("done")["value"], true);
+    assert_eq!(get("state")["type"], "select");
+    assert_eq!(get("state")["value"], "open");
+    assert_eq!(get("tags")["type"], "multi_select");
+    assert_eq!(get("tags")["value"], json!(["a", "b"]));
+    assert_eq!(get("due")["type"], "date");
+    assert_eq!(get("due")["value"], "2026-12-31");
+    // second row defaults by type
+    let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let pg2 = ok(&mut conn, &root, "page", json!({"id": r2["page"]}));
+    let rp2 = pg2["row_properties"].as_array().unwrap();
+    let get2 = |n: &str| rp2.iter().find(|p| p["name"] == n).unwrap().clone();
+    assert_eq!(get2("done")["value"], false);
+    assert_eq!(get2("tags")["value"], json!([]));
+    assert_eq!(get2("due")["value"], "");
+}

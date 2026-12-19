@@ -241,3 +241,43 @@ export function rowPropertyEntries(rowProperties) {
       return { name: p.name, label: p.label || p.name, type, value: p.value, icon: t.icon, show: "always", fieldType: p.field_type || "scalar" };
     });
 }
+
+/**
+ * Database column mapping for the Notion-style property types.
+ * `columnSpecFor(propType)` → { field_type, config?: { prop_type } } for
+ * `add_column`/`update_column`; `propTypeForColumn(def)` → the property type
+ * id a column def exposes to the UI (config.prop_type or inferred).
+ */
+export function columnSpecFor(propType) {
+  switch (propType) {
+    case "multi_select":
+    case "person":
+    case "files":
+      return { field_type: "set", config: { prop_type: propType } };
+    case "relation":
+      return { field_type: "edge_ref", config: { prop_type: "relation" } };
+    default:
+      return { field_type: "scalar", config: { prop_type: propType } };
+  }
+}
+
+export function propTypeForColumn(def) {
+  const pt = def && def.config && def.config.prop_type;
+  if (typeof pt === "string" && isPropertyType(pt) && pt !== "relation") return pt;
+  const ft = def?.field_type || "scalar";
+  if (ft === "set") return "multi_select";
+  if (ft === "edge_ref") return "relation";
+  if (ft === "ordered_list") return "files";
+  return "text";
+}
+
+/** A column key derived from a property name (unique against existing keys). */
+export function columnKeyFor(name, existingKeys = []) {
+  let base = String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (!base) base = "prop";
+  const taken = new Set((existingKeys || []).map((k) => String(k).toLowerCase()));
+  if (!taken.has(base)) return base;
+  let i = 2;
+  while (taken.has(`${base}_${i}`)) i++;
+  return `${base}_${i}`;
+}
