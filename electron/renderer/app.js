@@ -2615,7 +2615,10 @@ function renderEditableTable(tableId, data) {
     totalMin += colW;
     colgroup.append(col);
   }
-  colgroup.append(el("col", { class: "col-actions-col" }));
+  if (!ro) colgroup.append(el("col", { class: "col-actions-col" }));
+  // Trailing filler column: takes the remaining width so row/header lines run
+  // all the way to the right edge while columns keep their content widths.
+  colgroup.append(el("col", { class: "col-filler" }));
   table.append(colgroup);
   table.style.width = `${totalMin}px`;
   const headRow = el("tr", {});
@@ -2662,6 +2665,7 @@ function renderEditableTable(tableId, data) {
     e.preventDefault();
     openAddColumnDialog(tableId, data);
   } }, "+")));
+  headRow.append(el("th", { class: "th-filler" }));
   table.append(el("thead", {}, headRow));
   const tbody = el("tbody", {});
   const displayRows = sortTableRows(rows, sortSpec?.key || null, sortSpec?.dir || null);
@@ -2685,6 +2689,8 @@ function renderEditableTable(tableId, data) {
         tr.append(renderValue(row[c]));
       }
     }
+    if (!ro) tr.append(el("td", { class: "cell-actions" }));
+    tr.append(el("td", { class: "cell-filler" }));
     tbody.append(tr);
   }
   table.append(tbody);
@@ -2729,7 +2735,6 @@ function fitResizeColumns(tableId) {
   if (!table) return;
   const cols = [...table.querySelectorAll("colgroup col[data-key]")];
   const headerCells = [...table.querySelectorAll("thead th[data-col-key]")];
-  let changed = false;
   for (const col of cols) {
     if (!col.classList.contains("col-autofit") && !col.classList.contains("col-fit")) continue;
     const key = col.dataset.key;
@@ -2751,12 +2756,23 @@ function fitResizeColumns(tableId) {
       col.style.width = `${w}px`;
       col.style.minWidth = `${w}px`;
       th.style.width = `${w}px`;
-      changed = true;
     }
   }
-  if (changed) {
-    const total = [...table.querySelectorAll("colgroup col")].reduce((sum, c) => sum + (parseFloat(c.style.width) || 0), 0);
-    if (total > 0) table.style.width = `${total}px`;
+  // Table width: columns keep their widths; when they don't fill the frame the
+  // trailing filler column absorbs the rest (lines continue to the right);
+  // when they overflow, the table takes their sum and scrolls horizontally.
+  const total = [...table.querySelectorAll("colgroup col")].filter((c) => !c.classList.contains("col-filler"))
+    .reduce((sum, c) => sum + (c.getBoundingClientRect().width || parseFloat(c.style.width) || 0), 0);
+  const filler = table.querySelector("colgroup col.col-filler");
+  const wrap = table.closest(".tablewrap");
+  const avail = wrap ? wrap.clientWidth : 0;
+  if (total <= 0) return;
+  if (avail > 0 && total < avail) {
+    if (filler) filler.style.width = "";
+    table.style.width = "100%";
+  } else {
+    if (filler) filler.style.width = "0px";
+    table.style.width = `${total}px`;
   }
 }
 
