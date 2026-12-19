@@ -1,0 +1,23 @@
+export interface TableColumn { key: string; width?: number; }
+export interface TableRow { id: string; height?: number; }
+export interface TableMerge { row: number; col: number; rowspan: number; colspan: number; }
+export interface TableModel { columns: TableColumn[]; rows: TableRow[]; headerRow: boolean; headerCol: boolean; cells: Record<string, string>; merges: TableMerge[]; }
+export declare function createTable(rows?: number, cols?: number): TableModel;
+export declare function parseTable(text: string): TableModel;
+export declare function serializeTable(model: TableModel): string;
+export declare function rowIds(model: TableModel): string[];
+export declare function colKeys(model: TableModel): string[];
+export declare function cellText(model: TableModel, rowId: string, colKey: string): string;
+export declare function setCellText(model: TableModel, rowId: string, colKey: string, text: string): TableModel;
+export declare function toggleHeaderRow(model: TableModel): TableModel;
+export declare function toggleHeaderCol(model: TableModel): TableModel;
+export declare function setColWidth(model: TableModel, colIndex: number, width: number | null | undefined): TableModel;
+export declare function setRowHeight(model: TableModel, rowIndex: number, height: number | null | undefined): TableModel;
+export declare function insertRow(model: TableModel, at: number): TableModel;
+export declare function deleteRow(model: TableModel, at: number): TableModel;
+export declare function insertCol(model: TableModel, at: number): TableModel;
+export declare function deleteCol(model: TableModel, at: number): TableModel;
+export declare function cellCoverage(model: TableModel): { byTop: Map<string, { rowspan: number; colspan: number }>; covered: Set<string> };
+export declare function isMerged(model: TableModel, row: number, col: number): boolean;
+export declare function mergeCells(model: TableModel, r0: number, c0: number, r1: number, c1: number): TableModel;
+export declare function splitCell(model: TableModel, row: number, col: number): TableModel;

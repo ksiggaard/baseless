@@ -42,8 +42,8 @@ export function parseMarkdownBlocks(md) {
       const body = [];
       let j = i + 1;
       while (j < lines.length && !lines[j].trimStart().startsWith(fence)) { body.push(lines[j]); j++; }
-      const block = { type: "code", text: body.join("\n") };
-      if (info && info.split(/\s+/)[0]) block.lang = info.split(/\s+/)[0];
+      const block = info === "table" ? { type: "table", text: body.join("\n") } : { type: "code", text: body.join("\n") };
+      if (block.type === "code" && info && info.split(/\s+/)[0]) block.lang = info.split(/\s+/)[0];
       blocks.push(block);
       i = j < lines.length ? j + 1 : lines.length;
       continue;

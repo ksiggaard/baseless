@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createTable, parseTable, serializeTable, cellText, setCellText,
+  insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight,
+  toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, rowIds, colKeys,
+} from "../electron/renderer/table-block.js";
+
+test("createTable makes the requested rows and columns with unique keys/ids", () => {
+  const m = createTable(3, 4);
+  assert.equal(m.rows.length, 3);
+  assert.equal(m.columns.length, 4);
+  assert.equal(new Set(m.rows.map((r: any) => r.id)).size, 3);
+  assert.equal(new Set(m.columns.map((c: any) => c.key)).size, 4);
+  assert.equal(m.headerRow, false);
+  assert.equal(m.headerCol, false);
+  assert.deepEqual(m.merges, []);
+  assert.deepEqual(m.cells, {});
+});
+
+test("serialize/parse round-trip keeps widths, heights, headers, cells, merges", () => {
+  let m = createTable(2, 2);
+  m = setColWidth(m, 0, 180);
+  m = setRowHeight(m, 1, 48);
+  m = toggleHeaderRow(m);
+  m = toggleHeaderCol(m);
+  m = setCellText(m, m.rows[0]!.id, m.columns[0]!.key, "**Name**");
+  m = setCellText(m, m.rows[1]!.id, m.columns[1]!.key, "see [[DOC-1]]");
+  const text = serializeTable(m);
+  const back = parseTable(text);
+  assert.deepEqual(back, m);
+  assert.equal(back.columns[0]?.width, 180);
+  assert.equal(back.rows[1]?.height, 48);
+  assert.equal(back.headerRow, true);
+  assert.equal(back.headerCol, true);
+  assert.equal(cellText(back, back.rows[0]!.id, back.columns[0]!.key), "**Name**");
+});
+
+test("parseTable tolerates garbage and returns a default table", () => {
+  const m = parseTable("not json");
+  assert.ok(m.rows.length >= 1 && m.columns.length >= 1);
+  assert.deepEqual(m.merges, []);
+  const empty = parseTable("");
+  assert.equal(empty.headerRow, false);
+  const m2 = parseTable("{}");
+  assert.ok(m2.rows.length >= 1 && m2.columns.length >= 1);
+});
+
+test("rows and columns can be inserted and deleted; cells follow their row/col keys", () => {
+  let m = createTable(3, 3);
+  m = setCellText(m, m.rows[1]!.id, m.columns[1]!.key, "B2");
+  const r1id = m.rows[1]!.id;
+  m = insertRow(m, 1);
+  assert.equal(m.rows.length, 4);
+  // the original row shifted down to index 2 and kept its text
+  assert.equal(m.rows[2]!.id, r1id);
+  assert.equal(cellText(m, r1id, m.columns[1]!.key), "B2");
+  m = deleteRow(m, 2);
+  assert.equal(m.rows.length, 3);
+  assert.equal(cellText(m, r1id, m.columns[1]!.key), "");
+  // cols
+  const ck = m.columns[1]!.key;
+  m = setCellText(m, m.rows[0]!.id, ck, "head");
+  m = insertCol(m, 1);
+  assert.equal(m.columns.length, 4);
+  assert.equal(m.columns[2]?.key, ck);
+  assert.equal(cellText(m, m.rows[0]!.id, ck), "head");
+  m = deleteCol(m, 2);
+  assert.equal(m.columns.length, 3);
+  assert.equal(cellText(m, m.rows[0]!.id, ck), "");
+  // cannot delete the last row/col
+  let one = createTable(1, 1);
+  assert.equal(deleteRow(one, 0).rows.length, 1);
+  assert.equal(deleteCol(one, 0).columns.length, 1);
+});
+
+test("widths and heights set per column / row", () => {
+  let m = createTable(2, 2);
+  m = setColWidth(m, 1, 220);
+  assert.equal(m.columns[1]?.width, 220);
+  m = setColWidth(m, 1, 10); // clamped to a minimum
+  assert.ok((m.columns[1]?.width ?? 0) >= 40);
+  m = setRowHeight(m, 0, 60);
+  assert.equal(m.rows[0]?.height, 60);
+  m = setRowHeight(m, 0, 2);
+  assert.ok((m.rows[0]?.height ?? 0) >= 24);
+  m = setColWidth(m, 1, null);
+  assert.equal(m.columns[1]?.width, undefined);
+});
+
+test("header toggles", () => {
+  let m = createTable(2, 2);
+  m = toggleHeaderRow(m); assert.equal(m.headerRow, true);
+  m = toggleHeaderRow(m); assert.equal(m.headerRow, false);
+  m = toggleHeaderCol(m); assert.equal(m.headerCol, true);
+});
+
+test("mergeCells merges a rectangle, keeps top-left text, and clears covered cells; splitCell restores", () => {
+  let m = createTable(3, 3);
+  const [r0, r1] = m.rows as any[]; const [c0, c1, c2] = m.columns as any[];
+  m = setCellText(m, r0.id, c0.key, "TL");
+  m = setCellText(m, r0.id, c1.key, "gone");
+  m = setCellText(m, r1.id, c1.key, "gone2");
+  m = mergeCells(m, 0, 0, 1, 1); // 2x2 merge at (0,0)
+  assert.deepEqual(m.merges, [{ row: 0, col: 0, rowspan: 2, colspan: 2 }]);
+  assert.equal(cellText(m, r0.id, c0.key), "TL");
+  assert.equal(cellText(m, r0.id, c1.key), "");
+  assert.equal(cellText(m, r1.id, c1.key), "");
+  // coverage
+  const cov = cellCoverage(m);
+  assert.deepEqual(cov.byTop.get("0|0"), { rowspan: 2, colspan: 2 });
+  assert.equal(cov.covered.has("0|1"), true);
+  assert.equal(cov.covered.has("1|0"), true);
+  assert.equal(cov.covered.has("1|1"), true);
+  assert.equal(cov.covered.has("0|2"), false);
+  assert.equal(isMerged(m, 0, 0), true);
+  assert.equal(isMerged(m, 0, 2), false);
+  // reject merging over an existing merge's cells
+  const bad = mergeCells(m, 0, 0, 2, 2);
+  assert.deepEqual(bad.merges, m.merges, "overlapping merge rejected");
+  // a second disjoint merge is fine
+  m = mergeCells(m, 0, 2, 2, 2);
+  assert.equal(m.merges.length, 2);
+  // split restores the first merge
+  m = splitCell(m, 0, 0);
+  assert.equal(m.merges.length, 1);
+  assert.equal(isMerged(m, 0, 0), false);
+  // merge normalizes reversed coordinates
+  let n = createTable(2, 2);
+  n = mergeCells(n, 1, 1, 0, 0);
+  assert.deepEqual(n.merges, [{ row: 0, col: 0, rowspan: 2, colspan: 2 }]);
+});
+
+test("deleting a row/col adjusts or drops merges that touch it", () => {
+  let m = createTable(4, 4);
+  m = mergeCells(m, 1, 1, 2, 2); // rows 1-2, cols 1-2
+  // delete a row inside the merge: rowspan shrinks
+  let d = deleteRow(m, 1);
+  assert.equal(d.merges.length, 1);
+  assert.equal(d.merges[0]?.rowspan, 1);
+  assert.equal(d.merges[0]?.row, 1, "merge row index shifts up by one");
+  // delete a row outside: merge unaffected
+  let d2 = deleteRow(m, 0);
+  assert.equal(d2.merges[0]?.row, 0);
+  assert.equal(d2.merges[0]?.rowspan, 2);
+  // delete the row containing the merge start: the horizontal merge survives at the new row
+  let d3 = deleteRow(m, 1);
+  assert.deepEqual(d3.merges, [{ row: 1, col: 1, rowspan: 1, colspan: 2 }]);
+});
+
+test("rowIds/colKeys helpers and structural immutability", () => {
+  const m = createTable(2, 2);
+  assert.deepEqual(rowIds(m), m.rows.map((r: any) => r.id));
+  assert.deepEqual(colKeys(m), m.columns.map((c: any) => c.key));
+  const before = JSON.stringify(m);
+  insertRow(m, 0); deleteCol(m, 0); mergeCells(m, 0, 0, 1, 1);
+  assert.equal(JSON.stringify(m), before, "operations do not mutate the input model");
+});

@@ -60,3 +60,10 @@ test("parseMarkdownBlocks recognises [] / [x] todo lines", () => {
     ["todo", "classic done", true],
   ]);
 });
+
+test("parseMarkdownBlocks recognizes a ```table fence as a table block", () => {
+  const md = "before\n\n```table\n{\"rows\":[{\"id\":\"r0\"}],\"columns\":[{\"key\":\"c0\"}]}\n```\n\nafter\n";
+  const blocks = parseMarkdownBlocks(md);
+  assert.deepEqual(blocks.map((b) => b.type), ["paragraph", "table", "paragraph"]);
+  assert.equal(blocks[1]?.text, "{\"rows\":[{\"id\":\"r0\"}],\"columns\":[{\"key\":\"c0\"}]}");
+});

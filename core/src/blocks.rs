@@ -21,6 +21,8 @@ pub enum BlockType {
     PageLink,
     /// Standalone external link block: `[link:<style>] <url> <json-meta>`.
     Link,
+    /// Table block: fenced ```table with a JSON body (see docs/superpowers/specs/2026-12-19-table-block-design.md).
+    Table,
     /// Verbatim chunk we don't understand (e.g. ```db-view ...```).
     Raw,
 }
@@ -42,6 +44,7 @@ impl BlockType {
             BlockType::Image => "image",
             BlockType::PageLink => "pagelink",
             BlockType::Link => "link",
+            BlockType::Table => "table",
             BlockType::Raw => "raw",
         }
     }
@@ -61,6 +64,7 @@ impl BlockType {
             "image" => BlockType::Image,
             "pagelink" => BlockType::PageLink,
             "link" => BlockType::Link,
+            "table" => BlockType::Table,
             "raw" => BlockType::Raw,
             _ => return None,
         })
@@ -252,6 +256,11 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             // Fence info: optional language tag (e.g. `rust`) and/or the
             // `linenos` token. Any other info string (e.g. `db-view VIEW-1`)
             // is a directive-like custom block we keep verbatim.
+            if info == "table" {
+                blocks.push(Block::new(BlockType::Table, &body.join("\n")));
+                i = if j < lines.len() { j + 1 } else { lines.len() };
+                continue;
+            }
             let tokens: Vec<&str> = info.split_whitespace().collect();
             let valid_lang = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '_' || c == '#');
             // Code when info is: "", a language, `<lang> linenos`, or `linenos`.
@@ -522,6 +531,7 @@ fn render_single(b: &Block) -> String {
         BlockType::Image => b.text.clone(),
         BlockType::PageLink => b.text.clone(),
         BlockType::Link => b.text.clone(),
+        BlockType::Table => format!("```table\n{}\n```", b.text),
         BlockType::Raw => b.text.clone(),
         BlockType::Bullet | BlockType::Numbered | BlockType::Todo => unreachable!(),
     }
