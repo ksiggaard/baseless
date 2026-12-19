@@ -7,6 +7,7 @@ import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMe
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
+import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -6713,6 +6714,71 @@ function showTabTitlePop(tabEl, text) {
   }, 350);
 }
 
+// ---- Tab drag reordering --------------------------------------------------
+// Pointer-driven: press on a tab, move past a small threshold to start
+// dragging, drop over a tab's left/right half to insert before/after.
+let tabDrag = null; // { from, startX, active, lastTo }
+
+function tabRects() {
+  return [...document.querySelectorAll(".topstrip .tabbar .tab")].map((n) => {
+    const r = n.getBoundingClientRect();
+    return { left: r.left, right: r.right };
+  });
+}
+
+function clearTabDropMarks() {
+  for (const n of document.querySelectorAll(".topstrip .tabbar .tab")) n.classList.remove("tab-drop-before", "tab-drop-after");
+}
+
+function markTabDrop(to, from) {
+  clearTabDropMarks();
+  const tabs = [...document.querySelectorAll(".topstrip .tabbar .tab")];
+  if (tabs.length === 0 || to < 0) return;
+  // `to` is an index in the list WITHOUT the dragged tab; highlight the gap.
+  // Show a line before the tab at `to` (or after the last tab if to == n-1).
+  const without = tabs.filter((_, i) => i !== from);
+  const before = without[to];
+  if (before) before.classList.add("tab-drop-before");
+  else if (tabs[tabs.length - 1]) tabs[tabs.length - 1].classList.add("tab-drop-after");
+}
+
+function startTabDrag(ev, i) {
+  if (ev.button !== 0) return;
+  tabDrag = { from: i, startX: ev.clientX, active: false, lastTo: i };
+  const move = (e) => {
+    if (!tabDrag) return;
+    if (!tabDrag.active) {
+      if (Math.abs(e.clientX - tabDrag.startX) < 5) return;
+      tabDrag.active = true;
+      document.body.classList.add("dragging-tab");
+      hideTabTitlePop();
+    }
+    const to = tabDropIndex(tabRects(), e.clientX, tabDrag.from);
+    tabDrag.lastTo = to;
+    markTabDrop(to, tabDrag.from);
+  };
+  const up = async (e) => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    document.body.classList.remove("dragging-tab");
+    clearTabDropMarks();
+    const d = tabDrag;
+    tabDrag = null;
+    if (!d || !d.active) return; // plain click — let onclick handle it
+    // Swallow the click that follows a drag.
+    window.addEventListener("click", (ce) => { ce.stopPropagation(); ce.preventDefault(); }, { capture: true, once: true });
+    setTimeout(() => {}, 0);
+    const to = tabDropIndex(tabRects(), e.clientX, d.from);
+    if (to === d.from) return;
+    const res = moveTab(state.tabs, d.from, to, state.activeTab);
+    state.tabs = res.tabs;
+    state.activeTab = res.activeIndex;
+    render();
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
 function renderTopStrip() {
   const canBack = state.historyIndex > 0;
   const canForward = state.historyIndex < state.history.length - 1;
@@ -6750,7 +6816,10 @@ function renderTopStrip() {
             class: `tab${i === state.activeTab ? " active" : ""}`, title: t.title || t.id, onclick: () => switchTab(i),
             onmouseenter: (e) => showTabTitlePop(e.currentTarget, t.title || t.id),
             onmouseleave: hideTabTitlePop,
-            onmousedown: (e) => { if (e.button === 1) { e.preventDefault(); closeTab(i); } },
+            onmousedown: (e) => {
+              if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
+              startTabDrag(e, i);
+            },
           },
           iconEl || defaultTypeIcon(t.kind, "tab-icon-default"),
           el("span", { class: "tab-title" }, t.title || t.id),

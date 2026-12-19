@@ -815,3 +815,10 @@ h1.view-title { border-bottom: 0; }
 .settings-icon-btn { width: 34px; height: 34px; border: 1px solid var(--line); margin-bottom: 10px; }
 .settings-name-label { flex: 1; }
 .switch-icon { font-size: 14px; line-height: 1; vertical-align: -2px; }
+
+/* Tabs: text is not selectable; drag reorder feedback. */
+.tabbar, .tab, .tab .tab-title { user-select: none; -webkit-user-select: none; }
+.tab { position: relative; }
+.tab.tab-drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.tab.tab-drop-after { box-shadow: inset -2px 0 0 var(--accent); }
+body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; user-select: none !important; }
