@@ -2205,6 +2205,21 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
     Ok(())
 }
 
+/// The `relation` config block of the column `(table_id, key)`, if any.
+fn relation_block_of(conn: &Connection, table_id: &str, key: &str) -> Option<Value> {
+    let cfg: Option<String> = conn
+        .query_row(
+            "SELECT config_json FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' ORDER BY rowid LIMIT 1",
+            rusqlite::params![table_id, key],
+            |r| r.get(0),
+        )
+        .ok()
+        .flatten();
+    let v: Value = serde_json::from_str(&cfg?).ok()?;
+    let rel = v.get("relation")?.clone();
+    rel.is_object().then_some(rel)
+}
+
 /// Existing column keys of a table (live columns only).
 fn table_column_keys(conn: &Connection, table_id: &str) -> Vec<String> {
     conn.prepare("SELECT key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
@@ -2765,12 +2780,24 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
     let hlc = hlc_now();
     match ftype.as_str() {
         "set" | "edge_ref" | "ordered_list" => {
-            let new_members: Vec<String> = match value {
+            let mut new_members: Vec<String> = match value {
                 Value::Null => Vec::new(),
                 Value::Array(items) => items.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect(),
                 Value::String(s) if !s.is_empty() => vec![s.clone()],
                 _ => return Err("set column value must be an array of strings or null".into()),
             };
+            // Relation cardinality "one": the cell holds at most a single id.
+            let rel = if ftype == "edge_ref" { relation_block_of(conn, &table_id, key) } else { None };
+            if let Some(rel) = &rel {
+                if rel.get("cardinality").and_then(|v| v.as_str()) == Some("one") && new_members.len() > 1 {
+                    return Err(format!("relation column '{key}' holds a single item"));
+                }
+            }
+            // Dedupe while keeping order.
+            {
+                let mut seen: Vec<String> = Vec::new();
+                new_members.retain(|m| { if seen.contains(m) { false } else { seen.push(m.clone()); true } });
+            }
             let current: Vec<String> = {
                 let mut stmt = conn.prepare(
                     "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
@@ -2779,23 +2806,46 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 let it = stmt.query_map(rusqlite::params![row_id, key], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
                 it.filter_map(|r| r.ok()).collect()
             };
+            // Paired column (relation partner): live edge_ref column on a live table.
+            let pair: Option<(String, String)> = rel
+                .as_ref()
+                .and_then(|r| r.get("paired_column").and_then(|v| v.as_str()))
+                .and_then(|pc| column_row(conn, pc))
+                .filter(|(pt, _, _, ptype, _, _)| ptype == "edge_ref" && table_exists_id(conn, pt))
+                .map(|(pt, pk, _, _, _, _)| (pt, pk));
+            let mut removed: Vec<String> = current.iter().filter(|m| !new_members.contains(m)).cloned().collect();
+            let mut added: Vec<String> = new_members.iter().filter(|m| !current.contains(m)).cloned().collect();
+            removed.sort();
+            added.sort();
             let mut ops: Vec<Value> = Vec::new();
             let node = crate::node::node_id(sync_root)?;
-            for m in &current {
-                if !new_members.contains(m) {
+            for m in &removed {
+                let link_hlc = hlc_now();
+                ops.push(json!({
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": link_hlc, "node_id": node,
+                    "entity_id": row_id, "entity_type": "row", "op": "remove_element",
+                    "field": key, "element": m,
+                }));
+                if let Some((_, p_key)) = &pair {
                     ops.push(json!({
-                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": node,
-                        "entity_id": row_id, "entity_type": "row", "op": "remove_element",
-                        "field": key, "element": m,
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": link_hlc, "node_id": node,
+                        "entity_id": m, "entity_type": "row", "op": "remove_element",
+                        "field": p_key, "element": row_id,
                     }));
                 }
             }
-            for m in &new_members {
-                if !current.contains(m) {
+            for m in &added {
+                let link_hlc = hlc_now();
+                ops.push(json!({
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": link_hlc, "node_id": node,
+                    "entity_id": row_id, "entity_type": "row", "op": "add_element",
+                    "field": key, "element": m,
+                }));
+                if let Some((_, p_key)) = &pair {
                     ops.push(json!({
-                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": node,
-                        "entity_id": row_id, "entity_type": "row", "op": "add_element",
-                        "field": key, "element": m,
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": link_hlc, "node_id": node,
+                        "entity_id": m, "entity_type": "row", "op": "add_element",
+                        "field": p_key, "element": row_id,
                     }));
                 }
             }

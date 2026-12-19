@@ -170,3 +170,185 @@ fn add_column_reverse_key_collision_gets_suffix() {
     }));
     assert_eq!(res["reverse"]["key"], "projects_2", "{res}");
 }
+
+// ---------------------------------------------------------------------------
+// Paired writes
+// ---------------------------------------------------------------------------
+
+fn live_members(conn: &mut rusqlite::Connection, root: &Path, row_id: &str, key: &str) -> Vec<String> {
+    let q = ok(conn, root, "query", json!({"sql": format!(
+        "SELECT value FROM row_field_set WHERE row_id = '{row_id}' AND field_key = '{key}' AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value"
+    )}));
+    q["rows"].as_array().unwrap().iter().map(|r| r["value"].as_str().unwrap().to_string()).collect()
+}
+
+fn live_edges(conn: &mut rusqlite::Connection, root: &Path, sql: &str) -> Vec<Value> {
+    let q = ok(conn, root, "query", json!({"sql": sql}));
+    q["rows"].as_array().cloned().unwrap_or_default()
+}
+
+fn project_row(conn: &mut rusqlite::Connection, root: &Path, proj: &str) -> String {
+    let t = table(conn, root, proj);
+    t["rows"][0]["id"].as_str().unwrap().to_string()
+}
+
+fn make_team_pair(conn: &mut rusqlite::Connection, root: &Path) -> (String, String, Vec<String>, String) {
+    let (emp, proj, emp_rows) = setup_two_tables(conn, root);
+    ok(conn, root, "add_column", json!({
+        "tableId": proj, "key": "team", "label": "Team", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "Projects"
+    }));
+    let proj_row = project_row(conn, root, &proj);
+    (emp, proj, emp_rows, proj_row)
+}
+
+#[test]
+fn set_cell_on_forward_relation_writes_paired_members_and_edges() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    let _ = (emp, &proj);
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0], emp_rows[1]]}));
+
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "team"), vec![emp_rows[0].clone(), emp_rows[1].clone()]);
+    for e in &emp_rows {
+        assert_eq!(live_members(&mut conn, &root, e, "projects"), vec![proj_row.clone()], "reverse member on {e}");
+    }
+    let fwd = live_edges(&mut conn, &root, &format!("SELECT from_id, to_id, relation, deleted FROM edges WHERE relation = 'team' ORDER BY to_id"));
+    assert_eq!(fwd.len(), 2, "{fwd:?}");
+    assert_eq!(fwd[0]["from_id"], proj_row.as_str());
+    assert_eq!(fwd[0]["to_id"], emp_rows[0].as_str());
+    let rev = live_edges(&mut conn, &root, &format!("SELECT from_id, to_id, relation, deleted FROM edges WHERE relation = 'projects' ORDER BY from_id"));
+    assert_eq!(rev.len(), 2, "{rev:?}");
+    assert_eq!(rev[0]["to_id"], proj_row.as_str());
+
+    // paired ops share one HLC per link: last segment has 2 paired pairs, each
+    // forward/paired op with the same (hlc, element) relation.
+    let last = log_segments(&root).last().unwrap().clone();
+    let ops = segment_ops(&root, &last);
+    let link_ops: Vec<&Value> = ops.iter().filter(|o| o["op"] == "add_element").collect();
+    assert_eq!(link_ops.len(), 4, "2 forward + 2 paired add ops: {link_ops:?}");
+    let hlcs: std::collections::HashSet<String> = link_ops.iter().map(|o| o["hlc"].as_str().unwrap().to_string()).collect();
+    assert_eq!(hlcs.len(), 2, "one HLC per logical link (shared by both directions): {hlcs:?}");
+}
+
+#[test]
+fn removing_and_unsetting_relation_mirrors_both_sides_and_revives_on_readd() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (_emp, _proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0], emp_rows[1]]}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0]]}));
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "team"), vec![emp_rows[0].clone()]);
+    assert!(live_members(&mut conn, &root, &emp_rows[1], "projects").is_empty(), "removed reverse member");
+    let rev_del = live_edges(&mut conn, &root, &format!("SELECT deleted FROM edges WHERE relation = 'projects' AND from_id = '{}' AND to_id = '{}'", emp_rows[1], proj_row));
+    assert_eq!(rev_del[0]["deleted"], 1, "{rev_del:?}");
+
+    // unset removes everything on both sides
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": null}));
+    assert!(live_members(&mut conn, &root, &proj_row, "team").is_empty());
+    assert!(live_members(&mut conn, &root, &emp_rows[0], "projects").is_empty());
+
+    // re-add revives the edge
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[1]]}));
+    assert_eq!(live_members(&mut conn, &root, &emp_rows[1], "projects"), vec![proj_row.clone()]);
+    let rev = live_edges(&mut conn, &root, &format!("SELECT deleted FROM edges WHERE relation = 'projects' AND from_id = '{}' AND to_id = '{}'", emp_rows[1], proj_row));
+    assert_eq!(rev[0]["deleted"], 0, "{rev:?}");
+}
+
+#[test]
+fn cardinality_one_replaces_previous_target_on_both_sides_and_rejects_two_ids() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, _) = setup_two_tables(&mut conn, &root);
+    // Clients = emp rows used as clients for simplicity; one-cardinality forward.
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "client", "label": "Client", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "one"}},
+        "create_reverse_column": true, "reverse_label": "Projects", "reverse_cardinality": "many"
+    }));
+    let proj_row = project_row(&mut conn, &root, &proj);
+    let t = table(&mut conn, &root, &emp);
+    let emp_rows: Vec<String> = t["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "client", "value": [emp_rows[0]]}));
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "client"), vec![emp_rows[0].clone()]);
+    // replace
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "client", "value": [emp_rows[1]]}));
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "client"), vec![emp_rows[1].clone()]);
+    assert!(live_members(&mut conn, &root, &emp_rows[0], "projects").is_empty(), "old target reverse removed");
+    assert_eq!(live_members(&mut conn, &root, &emp_rows[1], "projects"), vec![proj_row.clone()]);
+    // two ids rejected
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_cell", "args": {"rowId": proj_row, "key": "client", "value": [emp_rows[0], emp_rows[1]]}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    assert!(bad["error"].as_str().unwrap().contains("single item"), "{bad}");
+}
+
+#[test]
+fn writing_from_the_reverse_column_mirrors_to_the_forward_column() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (_emp, _proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    ok(&mut conn, &root, "set_cell", json!({"rowId": emp_rows[0], "key": "projects", "value": [proj_row]}));
+    assert_eq!(live_members(&mut conn, &root, &emp_rows[0], "projects"), vec![proj_row.clone()]);
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "team"), vec![emp_rows[0].clone()]);
+    let fwd = live_edges(&mut conn, &root, &format!("SELECT deleted FROM edges WHERE relation = 'team' AND from_id = '{}' AND to_id = '{}'", proj_row, emp_rows[0]));
+    assert_eq!(fwd[0]["deleted"], 0, "{fwd:?}");
+}
+
+#[test]
+fn paired_ops_are_idempotent_on_reingest_and_match_fresh_replay() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (_emp, _proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0], emp_rows[1]]}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "team", "value": [emp_rows[0]]}));
+    let before_fwd = live_members(&mut conn, &root, &proj_row, "team");
+    let before_rev = live_members(&mut conn, &root, &emp_rows[0], "projects");
+    let before_e = live_edges(&mut conn, &root, "SELECT id, deleted FROM edges ORDER BY id");
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "ingest", json!({}));
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "team"), before_fwd);
+    assert_eq!(live_members(&mut conn, &root, &emp_rows[0], "projects"), before_rev);
+    assert_eq!(live_edges(&mut conn, &root, "SELECT id, deleted FROM edges ORDER BY id"), before_e);
+
+    // fresh replay into a new index gives the same members on both sides
+    let fresh = db::open(&root.join("local/fresh2.sqlite")).unwrap();
+    let mut fresh = fresh;
+    ok(&mut fresh, &root, "ingest", json!({}));
+    assert_eq!(live_members(&mut fresh, &root, &proj_row, "team"), before_fwd);
+    assert_eq!(live_members(&mut fresh, &root, &emp_rows[0], "projects"), before_rev);
+}
+
+#[test]
+fn self_relation_writes_do_not_loop_or_double_apply() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "People"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let r1 = ok(&mut conn, &root, "add_row", json!({"tableId": tid, "fields": {"title": "A"}}))["id"].as_str().unwrap().to_string();
+    let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": tid, "fields": {"title": "B"}}))["id"].as_str().unwrap().to_string();
+    // related (forward) paired with related_by (reverse) on the SAME table
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": tid, "key": "related", "label": "Related", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": tid, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "Related by"
+    }));
+    let t = table(&mut conn, &root, &tid);
+    let rev_key = col_def(&t, "related")["config"]["relation"]["paired_column"].as_str().unwrap();
+    // find the reverse column key on the same table
+    let rev_key = t["column_defs"].as_array().unwrap().iter().find(|d| d["id"] == rev_key).unwrap()["key"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": r1, "key": "related", "value": [r2]}));
+    assert_eq!(live_members(&mut conn, &root, &r1, "related"), vec![r2.clone()]);
+    assert_eq!(live_members(&mut conn, &root, &r2, &rev_key), vec![r1.clone()], "reverse member once");
+    assert_eq!(live_members(&mut conn, &root, &r1, "related").len(), 1, "no double apply");
+    assert_eq!(live_members(&mut conn, &root, &r2, &rev_key).len(), 1, "no double apply on reverse");
+    // re-ingest identical
+    ok(&mut conn, &root, "ingest", json!({}));
+    assert_eq!(live_members(&mut conn, &root, &r1, "related"), vec![r2.clone()]);
+    assert_eq!(live_members(&mut conn, &root, &r2, &rev_key), vec![r1.clone()]);
+    // clearing removes both
+    ok(&mut conn, &root, "set_cell", json!({"rowId": r1, "key": "related", "value": null}));
+    assert!(live_members(&mut conn, &root, &r1, "related").is_empty());
+    assert!(live_members(&mut conn, &root, &r2, &rev_key).is_empty());
+}
