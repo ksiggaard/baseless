@@ -72,8 +72,9 @@ option on every row that has it), delete (removes it from every row), pick a
 background color from the palette (gray, brown, orange, yellow, green, blue,
 purple, pink, red) and reorder by dragging a row or with ↑/↓. Values used by
 rows that are missing from the list show under "Used in rows but not in the
-list" with an **Add** button. Multi-select cells in the table open the same
-checkbox option popover as row pages (search, create); creating an option
+list" with an **Add** button. Multi-select cells in the table show the selected options as pills; clicking
+the pills (or the empty cell) opens the same checkbox option popover as row
+pages (search, create) — there is no trailing "+" button. Creating an option
 there or in the row page popover also stores it on the column. Commands:
 `add_column_option`, `rename_column_option`, `delete_column_option`,
 `set_column_option_color`, `reorder_column_options`.
