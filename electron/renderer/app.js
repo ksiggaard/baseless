@@ -2157,11 +2157,16 @@ function renderPageMenu() {
     return s;
   };
   const item = (label, onClick, checked, disabled, extra, icon) => {
-    const btn = el("button", {
+    // No reserved check column: the icon (or text) starts at the menu's left
+    // padding; a check mark is only rendered on the active option.
+    const children = [];
+    if (checked) children.push(el("span", { class: "page-menu-check" }, "✓"));
+    if (icon) children.push(iconEl(icon));
+    children.push(el("span", { class: "page-menu-label" }, label));
+    return el("button", {
       class: `page-menu-item${disabled ? " disabled" : ""}${extra ? " " + extra : ""}`,
       onmousedown: (e) => { e.preventDefault(); if (disabled) return; onClick(); },
-    }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), iconEl(icon), el("span", { class: "page-menu-label" }, label));
-    return btn;
+    }, ...children);
   };
   const sel = state.selection;
   const onCurrent = sel.kind === kind && sel.id === id && sel.data;
