@@ -2460,7 +2460,7 @@ function renderPageMenu() {
       layoutItem,
       lockItem,
       el("div", { class: "menu-sep" }),
-      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }, false, false, null, PAGE_ICONS.image) : "",
+      cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
@@ -2490,7 +2490,7 @@ function renderPageMenu() {
       layoutItem,
       lockItem,
       el("div", { class: "menu-sep" }),
-      cover ? item("Change cover", () => { closePageMenu(); pickViewCover(kind, id); }, false, false, null, PAGE_ICONS.image) : "",
+      cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
       item("Clean unused assets", async () => {
@@ -7743,52 +7743,186 @@ function startCoverReposition(ev, kind, id, data, img) {
   if (ev.target.closest?.(".view-cover-actions")) return;
 }
 
-async function pickViewCover(kind, id) {
-  if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
-  const pick = await api.pickImage();
-  if (!pick || pick.error) { if (pick?.error) showToast(`Couldn't open image: ${pick.error}`); return; }
-  const res = await api.request("store_asset", { filename: pick.name || "cover.png", data_base64: pick.base64 });
-  if (!res.ok) { showToast(`Couldn't store cover: ${res.error}`); return; }
-  await setViewCover(kind, id, res.result.path);
+/**
+ * Parse a pasted/dropped/typed value into an image source.
+ * Returns { kind: "url", url } | { kind: "data", base64, name } | { kind: "gradient", value } | null.
+ */
+function parseCoverInput(text) {
+  const t = String(text || "").trim();
+  if (!t) return null;
+  if (t.startsWith(COVER_GRADIENT_PREFIX)) return { kind: "gradient", value: t };
+  const m = /^data:image\/([a-z0-9.+-]+);base64,(.+)$/i.exec(t);
+  if (m) return { kind: "data", name: `cover.${m[1] === "jpeg" ? "jpg" : m[1]}`, base64: m[2] };
+  if (/^https?:\/\//i.test(t)) return { kind: "url", url: t };
+  return null;
 }
 
-/** Popover for choosing a gradient cover (or switching a gradient image back). */
-function openGradientPicker(anchor, kind, id, current) {
-  document.querySelector(".gradient-picker")?.remove();
+/** Store a base64 image as an asset and set it as the cover. */
+async function setCoverFromBase64(kind, id, name, base64) {
+  const res = await api.request("store_asset", { filename: name || "cover.png", data_base64: base64 });
+  if (!res.ok) { showToast(`Couldn't store cover: ${res.error}`); return false; }
+  await setViewCover(kind, id, res.result.path);
+  return true;
+}
+
+/** Download a remote image URL, store it, and set it as the cover. */
+async function setCoverFromUrl(kind, id, url) {
+  if (typeof api.downloadImage !== "function") { showToast("Image download unavailable"); return false; }
+  showToast("Downloading image…");
+  const r = await api.downloadImage(url);
+  if (!r || !r.ok) { showToast(`Couldn't download image: ${r?.error || "unknown error"}`); return false; }
+  return setCoverFromBase64(kind, id, r.name || "cover.png", r.base64);
+}
+
+/** Handle a dropped or pasted File/image for the cover popover. */
+async function handleCoverFile(kind, id, file) {
+  if (!file || !String(file.type || "").startsWith("image/")) { showToast("Only image files are supported"); return; }
+  try {
+    const b64 = await fileToBase64NoPrefix(file);
+    await setCoverFromBase64(kind, id, file.name || "cover.png", b64);
+  } catch (err) {
+    showToast(`Couldn't read image: ${err?.message || err}`);
+  }
+}
+
+/**
+ * Cover popover: tabs for Upload (file picker / drag-drop / paste), Link (URL),
+ * and Gradient swatches. Opened from "+ Add cover" / "Change cover".
+ */
+function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
+  document.querySelector(".cover-picker")?.remove();
   const r = anchor.getBoundingClientRect();
-  const pop = el("div", { class: "gradient-picker", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 6)}px` });
-  pop.append(el("div", { class: "gradient-picker-head" }, "Cover gradient"));
+  const pop = el("div", { class: "gradient-picker cover-picker", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 6)}px` });
+  let tab = initialTab;
+
+  // --- Upload tab: drop zone + choose file button (click / drag / paste) ---
+  const dropZone = el("div", { class: "cover-dropzone", tabindex: "0" },
+    el("div", { class: "cover-dropzone-icon mi" }, "image"),
+    el("div", { class: "cover-dropzone-title" }, "Click to upload, drop an image here, or paste"),
+    el("div", { class: "cover-dropzone-hint" }, "PNG, JPG, GIF, WebP, SVG · Ctrl+V pastes from the clipboard"),
+  );
+  const chooseFile = async () => {
+    if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
+    const pick = await api.pickImage();
+    if (!pick || pick.error) { if (pick?.error) showToast(`Couldn't open image: ${pick.error}`); return; }
+    if (!pick.base64) return;
+    close();
+    await setCoverFromBase64(kind, id, pick.name || "cover.png", pick.base64);
+  };
+  dropZone.addEventListener("click", chooseFile);
+  dropZone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chooseFile(); } });
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add("drag-over"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+  dropZone.addEventListener("drop", async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    dropZone.classList.remove("drag-over");
+    const files = [...(e.dataTransfer?.files || [])].filter((f) => String(f.type || "").startsWith("image/"));
+    const text = e.dataTransfer?.getData?.("text/uri-list") || e.dataTransfer?.getData?.("text/plain") || "";
+    if (files[0]) { close(); await handleCoverFile(kind, id, files[0]); return; }
+    const parsed = parseCoverInput(text);
+    if (parsed?.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64); return; }
+    if (parsed?.kind === "url") { close(); await setCoverFromUrl(kind, id, parsed.url); return; }
+  });
+
+  // --- Link tab: URL input ---
+  const urlInput = el("input", { class: "form-input cover-url-input", type: "url", placeholder: "https://example.com/image.jpg", spellcheck: "false", autocomplete: "off" });
+  const urlWarning = el("div", { class: "form-warning", role: "alert" });
+  const urlApply = el("button", { class: "small-btn primary", onclick: async () => {
+    const parsed = parseCoverInput(urlInput.value);
+    if (!parsed) return;
+    if (parsed.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64); return; }
+    if (parsed.kind === "gradient") { close(); await setViewCover(kind, id, parsed.value, 50); return; }
+    close();
+    await setCoverFromUrl(kind, id, parsed.url);
+  } }, "Use image");
+  const validateUrl = () => {
+    const v = urlInput.value.trim();
+    const ok = v === "" || !!parseCoverInput(v);
+    urlWarning.textContent = ok ? "" : "Enter an http(s) image URL (or paste an image / data URL).";
+    urlInput.classList.toggle("invalid", !ok);
+    urlApply.toggleAttribute("disabled", !ok || v === "");
+  };
+  urlInput.addEventListener("input", validateUrl);
+  urlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!urlApply.disabled) urlApply.click(); } });
+  urlInput.addEventListener("paste", async (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => String(f.type || "").startsWith("image/"));
+    if (!files.length) return;
+    e.preventDefault();
+    close();
+    await handleCoverFile(kind, id, files[0]);
+  });
+
+  // --- Gradient tab ---
   const grid = el("div", { class: "gradient-grid" });
   for (const [name, bg] of COVER_GRADIENTS) {
     const value = COVER_GRADIENT_PREFIX + name;
-    const b = el("button", {
+    grid.append(el("button", {
       class: `gradient-swatch${current === value ? " active" : ""}`,
       title: name,
       style: `background: ${bg}`,
-      onmousedown: async (e) => {
-        e.preventDefault(); e.stopPropagation();
-        pop.remove();
-        await setViewCover(kind, id, value, 50);
-      },
-    });
-    grid.append(b);
+      onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); close(); await setViewCover(kind, id, value, 50); },
+    }));
   }
-  pop.append(grid, el("div", { class: "gradient-picker-hint" }, "Click a gradient to set the cover"));
+
+  const tabs = [
+    { key: "upload", label: "Upload" },
+    { key: "link", label: "Link" },
+    { key: "gradient", label: "Gradient" },
+  ];
+  const tabBar = el("div", { class: "cover-tabs" });
+  const body = el("div", { class: "cover-tab-body" });
+  const draw = () => {
+    tabBar.replaceChildren(...tabs.map((t) => el("button", {
+      class: `cover-tab${tab === t.key ? " active" : ""}`,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (tab === t.key) return; tab = t.key; draw(); },
+    }, t.label)));
+    if (tab === "upload") body.replaceChildren(dropZone);
+    else if (tab === "link") body.replaceChildren(urlInput, urlWarning, el("div", { class: "form-actions" }, urlApply));
+    else body.replaceChildren(grid, el("div", { class: "gradient-picker-hint" }, "Click a gradient to set the cover"));
+    validateUrl();
+  };
+
+  // Paste anywhere in the popover (unless typing a URL with text content).
+  const onPaste = async (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => String(f.type || "").startsWith("image/"));
+    if (files.length) { e.preventDefault(); e.stopPropagation(); close(); await handleCoverFile(kind, id, files[0]); return; }
+    if (tab === "upload" && e.target !== urlInput) {
+      const txt = e.clipboardData?.getData?.("text/plain") || "";
+      const parsed = parseCoverInput(txt);
+      if (parsed) {
+        e.preventDefault(); e.stopPropagation(); close();
+        if (parsed.kind === "data") await setCoverFromBase64(kind, id, parsed.name, parsed.base64);
+        else if (parsed.kind === "url") await setCoverFromUrl(kind, id, parsed.url);
+        else await setViewCover(kind, id, parsed.value, 50);
+      }
+    }
+  };
+  pop.addEventListener("paste", onPaste);
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+
+  pop.append(el("div", { class: "gradient-picker-head" }, "Cover"), tabBar, body);
+  draw();
   document.body.append(pop);
   requestAnimationFrame(() => {
     const pr = pop.getBoundingClientRect();
     if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
     if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 6)}px`;
+    (tab === "link" ? urlInput : dropZone).focus?.();
   });
-  // Close on outside click.
+  // Close on outside click (deferred so the opening mousedown doesn't close it).
   const onDown = (e) => {
     if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
-    if (e.target.closest?.(".gradient-picker")) return;
-    pop.remove();
+    if (e.target.closest?.(".cover-picker")) return;
+    close();
     document.removeEventListener("mousedown", onDown, true);
   };
   setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+  function close() {
+    pop.remove();
+    document.removeEventListener("mousedown", onDown, true);
+  }
 }
+
 
 /** Page/database "…" menu anchored at a button. */
 function openElementMenu(ev, kind, id) {
@@ -7882,13 +8016,12 @@ function renderViewChrome(sel, opts) {
     addCoverBtn = el("button", {
       class: "view-cover-add view-cover-add-inline",
       title: "Add cover image",
-      onmousedown: (e) => { e.preventDefault(); pickViewCover(kind, opts.id); },
+      onmousedown: (e) => { e.preventDefault(); openCoverPopover(e.currentTarget, kind, opts.id, null); },
     }, "＋ Add cover");
   }
   const iconRow = el("div", { class: `view-icon-row${opts.hasCover ? " over-cover" : ""}${addCoverBtn && !iconEl ? " no-cover-empty" : ""}` },
-    addCoverBtn && !iconEl ? addCoverBtn : null,
     iconBtn,
-    addCoverBtn && iconEl ? addCoverBtn : null,
+    addCoverBtn,
   );
 
   // Title belongs to the content (not the breadcrumbs).
@@ -8578,12 +8711,7 @@ function render() {
 function renderCoverBanner(kind, id, data) {
   const isPage = kind === "page";
   const cover = isPage ? data?.properties?.cover : data?.cover;
-  if (!cover) {
-    return el("div", { class: "view-cover-empty" },
-      el("button", { class: "view-cover-add", title: "Add cover image", onmousedown: (e) => { e.preventDefault(); pickViewCover(kind, id); } }, "＋ Add cover"),
-      el("button", { class: "view-cover-add", title: "Choose a color gradient cover", onmousedown: (e) => { e.preventDefault(); openGradientPicker(e.currentTarget, kind, id, null); } }, "Gradient"),
-    );
-  }
+  if (!cover) return null; // no cover: "+ Add cover" lives inline in the view chrome
   const coverPos = coverPosOf(kind, data);
   const isGradient = coverKind(cover) === "gradient";
   const img = isGradient
@@ -8596,8 +8724,8 @@ function renderCoverBanner(kind, id, data) {
   return el("div", { class: "view-cover" },
     img,
     el("div", { class: "view-cover-actions" },
-      el("button", { class: "view-cover-btn", title: "Change cover image", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); pickViewCover(kind, id); } }, "Change image"),
-      el("button", { class: "view-cover-btn", title: "Choose a color gradient", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openGradientPicker(e.currentTarget, kind, id, coverKind(cover) === "gradient" ? cover : null); } }, "Gradient"),
+      el("button", { class: "view-cover-btn", title: "Change cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "upload"); } }, "Change image"),
+      el("button", { class: "view-cover-btn", title: "Choose a color gradient", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "gradient"); } }, "Gradient"),
       el("button", { class: "view-cover-btn", title: "Remove cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setViewCover(kind, id, null); } }, "Remove"),
     ),
   );
