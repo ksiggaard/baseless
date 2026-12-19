@@ -268,12 +268,13 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
 }
 
 /// Flat Library: every live page and database (row pages excluded) with its
-/// parent (Source) and two orphan flags:
+/// parent (Source) and two orphan flags. A parent that is a row page stands
+/// for the row's owning database (source and edge).
 /// - `parentless`: no parent (`parent` absent/empty, `parent_id` NULL/empty);
 /// - `unreferenced`: not reachable from the root sidebar seed (parentless or
 ///   sectioned elements) through parent edges, page-body `[[id]]` links and
 ///   live relation edges (row-sourced edges count from the owning database).
-pub fn library(conn: &Connection) -> Result<Value, String> {
+pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
     use std::collections::{BTreeSet, HashMap};
 
     struct Cand {
@@ -371,12 +372,23 @@ pub fn library(conn: &Connection) -> Result<Value, String> {
 
     let by_id: HashMap<String, usize> = cands.iter().enumerate().map(|(i, c)| (c.id.clone(), i)).collect();
 
+    // A parent that is a row page (not a Library candidate) stands for its
+    // owning database: a database nested inside a row page is reachable from
+    // that database and its Source is the database.
+    let resolve_parent = |p: &str| -> Option<String> {
+        if by_id.contains_key(p) {
+            return Some(p.to_string());
+        }
+        let fm = find_page_file(&sync_root.join("docs"), p).map(|(_, _, fm, _)| fm)?;
+        page_row_link(conn, &fm).map(|(table_id, _)| table_id).filter(|t| by_id.contains_key(t))
+    };
+
     // Reference edges source -> targets (only candidate endpoints).
     let mut edges: Vec<(String, String)> = Vec::new();
     for c in &cands {
         if let Some(p) = &c.parent_id {
-            if by_id.contains_key(p) {
-                edges.push((p.clone(), c.id.clone()));
+            if let Some(src) = resolve_parent(p) {
+                edges.push((src, c.id.clone()));
             }
         }
     }
@@ -436,7 +448,7 @@ pub fn library(conn: &Connection) -> Result<Value, String> {
     let mut elements: Vec<Value> = cands
         .iter()
         .map(|c| {
-            let (pt, pk) = match c.parent_id.as_ref().and_then(|p| by_id.get(p)).map(|i| &cands[*i]) {
+            let (pt, pk) = match c.parent_id.as_ref().and_then(|p| resolve_parent(p)).and_then(|pid| by_id.get(&pid)).map(|i| &cands[*i]) {
                 Some(p) => (Value::String(p.title.clone()), Value::String(p.kind.to_string())),
                 None => (Value::Null, Value::Null),
             };

@@ -175,3 +175,22 @@ fn relation_edges_reference_targets_and_row_edges_count_from_their_database() {
     ok(&mut conn, &root, "set_cell", json!({"rowId": row, "key": "rel", "value": ["DOC-TARGET"]}));
     assert_eq!(st(&mut conn, &root, &"DOC-TARGET".to_string()), false, "row relation references target");
 }
+
+#[test]
+fn child_of_a_row_page_is_referenced_via_the_row_database() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Projects"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let row = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let row_page = row["page"].as_str().unwrap().to_string();
+    // The motivating case: a database nested inside a row page (a page that is a row of another database).
+    let nested = "TBL-NESTED".to_string();
+    fs::write(root.join("docs").join(format!("{nested}.md")), format!("---\nid: {nested}\ntitle: Tasks nested\nparent: {row_page}\n---\n")).unwrap();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let n = lib_item(&mut conn, &root, &nested);
+    assert_eq!(n["unreferenced"], false, "row page's child is reachable from its database: {n}");
+    assert_eq!(n["parent_id"], row_page.as_str(), "{n}");
+    assert_eq!(n["parent_title"], "Projects", "Source resolves to the owning database: {n}");
+    assert_eq!(n["parent_kind"], "database", "{n}");
+}
