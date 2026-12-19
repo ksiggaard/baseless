@@ -98,9 +98,10 @@ there or in the row page popover also stores it on the column. Commands:
   **Resize to fit** (the column widens to fit its widest cell). Stored as
   `config.overflow` (`ellipsis` | `wrap` | `resize`). A database table does
   not stretch to fill the view: columns without a saved width are sized to
-  their content, the table takes the sum of its column widths (empty space is
-  left to the right), and a table wider than the content area scrolls
-  horizontally. The table is flat — no outer frame or header block, hairline
+  their content; the table spans the full width so the header and row lines
+  continue all the way to the right (the columns stay content-sized — the
+  remaining space is an empty filler column), and a table wider than the
+  content area scrolls horizontally. The table is flat — no outer frame or header block, hairline
   row separators, a page icon per row to open its page, `+ New page` to add a
   row, and `+` at the end of the header to add a column; clicking a header
   opens the column menu.

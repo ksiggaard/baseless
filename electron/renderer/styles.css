@@ -1303,3 +1303,8 @@ table.db-grid col.col-actions-col { width: 34px; }
 .fuzzy-pv-prop-k { width: 130px; flex: none; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fuzzy-pv-prop-v { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .fuzzy-pv-prop-v .prop-pill, .fuzzy-pv-prop-v .chip { margin-right: 4px; }
+
+/* Database table: trailing filler keeps row lines running to the right edge. */
+table.db-grid th.th-filler, table.db-grid td.cell-filler { padding: 0 !important; width: auto; }
+table.db-grid td.cell-filler { border-bottom: 1px solid var(--line); }
+table.db-grid td.cell-actions { padding: 0 !important; width: 34px; }
