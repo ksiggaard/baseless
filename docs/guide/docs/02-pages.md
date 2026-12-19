@@ -62,7 +62,7 @@ Every page can set, from the `⋯` menu (View section):
 - **Density** — Compact, Normal (default) or Comfy;
 - **Font** — Sans Serif (default), Serif or Monospace;
 - **Cover / icon / properties** — above the title, **+ Add icon** and **+ Add cover**
-  appear when missing; **Add cover** opens a popover with three tabs: **Upload**
+  appear on hover when missing; **Add cover** opens a popover with three tabs: **Upload**
   (click to pick a file, drag an image onto the box, or paste from the clipboard),
   **Link** (download an image from an http(s) URL), and **Gradient** (pick a
   color gradient). **+ Add property** (below the title, or under the properties
