@@ -234,3 +234,20 @@ test("moveCell respects merged cells (spanning rows/columns)", () => {
   // from (0,2) left lands on merged top-left
   assert.deepEqual(moveCell(m, 0, 2, "left"), { r: 0, c: 0 });
 });
+
+import { nearAddButton } from "../electron/renderer/table-block.js";
+test("nearAddButton picks only the closest add button when the pointer is near it", () => {
+  const row = { left: 100, right: 500, top: 200, bottom: 222 };
+  const col = { left: 520, right: 540, top: 40, bottom: 190 };
+  // Pointer right next to the col button → col only
+  assert.equal(nearAddButton({ x: 548, y: 100 }, row, col, 24), "col");
+  // Pointer near the row button → row only
+  assert.equal(nearAddButton({ x: 300, y: 230 }, row, col, 24), "row");
+  // Pointer in the middle of the table (far from both) → null
+  assert.equal(nearAddButton({ x: 300, y: 120 }, row, col, 24), null);
+  // Pointer near both (both within 24) → the closer one wins
+  assert.equal(nearAddButton({ x: 515, y: 198 }, row, col, 24), "col");
+  assert.equal(nearAddButton({ x: 505, y: 205 }, row, col, 24), "row");
+  // No buttons → null
+  assert.equal(nearAddButton({ x: 0, y: 0 }, null, null, 24), null);
+});

@@ -367,3 +367,25 @@ export function moveCell(model, r, c, dir) {
   void cov;
   return null;
 }
+
+/** Distance from a point to a rect (0 when inside). */
+function distToRect(x, y, r) {
+  if (!r) return Infinity;
+  const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+  const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Which add-row / add-col "+" button should be shown for a pointer position:
+ * only the one the pointer is near (within `pad` px), and never both — when
+ * both are in range the closer one wins. Returns "row" | "col" | null.
+ */
+export function nearAddButton(point, rowRect, colRect, pad = 24) {
+  const dr = distToRect(point.x, point.y, rowRect);
+  const dc = distToRect(point.x, point.y, colRect);
+  const nearR = dr <= pad, nearC = dc <= pad;
+  if (!nearR && !nearC) return null;
+  if (nearR && nearC) return dc < dr ? "col" : "row";
+  return nearR ? "row" : "col";
+}

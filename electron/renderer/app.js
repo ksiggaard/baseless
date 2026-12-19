@@ -11,7 +11,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell } from "./table-block.js";
+import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -6473,6 +6473,14 @@ function renderTableBlock(block, uid, blocks) {
       },
     }, "+");
     wrap.append(addRow);
+    // Show a "+" button only when the pointer is near THAT button; never both.
+    const updateAddNear = (e) => {
+      const near = nearAddButton({ x: e.clientX, y: e.clientY }, addRow.getBoundingClientRect(), addCol.getBoundingClientRect(), 26);
+      addRow.classList.toggle("near", near === "row");
+      addCol.classList.toggle("near", near === "col");
+    };
+    wrap.addEventListener("mousemove", updateAddNear);
+    wrap.addEventListener("mouseleave", () => { addRow.classList.remove("near"); addCol.classList.remove("near"); });
   }
   return wrap;
 }
