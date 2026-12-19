@@ -28,8 +28,12 @@ querying.
 name (the column label; its key is derived from it, e.g. `Due date` →
 `due_date`) and pick a type — Text, Number, Select, Multi-select, Status,
 Date, Person, Files & media, Checkbox, URL, Email, Phone, Long text or
-Relation (Formula / Relation / Rollup stubs show as "soon"). The type is
-stored as `config.prop_type` on the column, and the table cell editor and the
+Relation (Formula and Rollup stubs show as "soon"). Picking **Relation** opens
+the relation setup: choose the **related database**, tick **Limit to one
+item** for a one-cardinality relation (otherwise many), and keep **Show on
+the linked item** ticked to add a reverse column on the related database
+(with its name, default = this database's name, and an optional one-item
+limit). The type is stored as `config.prop_type` on the column, and the table cell editor and the
 row page property panel both render by it: checkbox toggles, select/status
 are coloured pills with an option popover (options come from the other rows'
 values; type to create a new one), dates use a date input, numbers validate,
@@ -141,9 +145,28 @@ there or in the row page popover also stores it on the column. Commands:
 
 ## Relation columns
 
-An `edge_ref` column points at anything in the unified `refs` namespace
-(rows and pages). Stale targets (deleted rows/pages) still show their raw id
-in API responses; the UI shows them as a missing reference.
+A relation is an `edge_ref` column with `config.relation =
+{ target_table, cardinality: "one"|"many", paired_column? }`. It points at
+rows of the **target database** (cardinality `one` holds at most one row;
+`many` holds any number). The table cell and the row page property show the
+linked rows as title chips: **×** removes a link, **+** opens a picker
+limited to the target database (already-linked rows are hidden). Setting a
+new target on a `one` column replaces the old one. Changing the target
+database, the cardinality or the reverse column for an existing relation is
+in the column `⋯` menu → **Relation options…**.
+
+**Show on the linked item** creates a regular second column on the related
+database (for example `Projects` on Employees when `Projects.team` points at
+Employees). Both columns stay in sync: editing the cell on either side adds
+or removes the link on the other side. Removing the pair in **Relation
+options…** leaves both columns' values in place as independent data.
+Deleting a column unlinks its partner; duplicating a relation column gives an
+unpaired copy.
+
+Legacy `edge_ref` columns without a `relation` config keep the old
+behaviour: the picker lists every active row and page. Stale targets (deleted
+rows/pages) still show their raw id in API responses; the UI shows them as a
+missing reference.
 
 ## Locking a database
 
