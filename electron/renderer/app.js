@@ -2357,7 +2357,7 @@ function renderEditableCell(row, def, tableId) {
     // Read-only cells: plain chips/text, no inputs or add buttons.
     if (ptype === "checkbox") return cell({}, val === true ? "✓" : "—");
     if (val == null || val === "") return cell({ class: "empty" }, "—");
-    if (Array.isArray(val)) return cell({}, ...val.map((x) => el("span", { class: "chip" }, String(x))));
+    if (Array.isArray(val)) return cell({}, el("div", { class: "cell-pills" }, ...val.map((x) => el("span", { class: "chip" }, String(x)))));
     return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
 
@@ -2418,7 +2418,9 @@ function renderEditableCell(row, def, tableId) {
     const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
     const colorMap = optionColorMap(cfgOptions || []);
     const chips = (val || []).map((x) => (ptype === "multi_select" ? propertyPill(String(x), colorMap[String(x)]) : el("span", { class: "chip" }, String(x))));
-    td.append(...chips);
+    // Wrap the option pills in a flex row with a gap so multiple selected
+    // options are visually separated (and can wrap in "wrap" mode).
+    td.append(el("div", { class: "cell-pills" }, ...chips));
     // Relation: ref picker. Multi-select: a popover listing the column's stored
     // options (checkboxes, search, create) — like the row page's popover.
     if (ftype === "edge_ref") {
