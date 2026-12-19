@@ -5897,8 +5897,26 @@ function closeTableCtxMenu() {
 // a block menu: Header toggle, Insert left/right or above/below, Duplicate,
 // Clear contents, Delete).
 let tableHover = null; // { uid, r, c }
+let tableHoverTimer = null;
+let tableHoverOnHandle = false;
+
+/** Hide the row/column hover after a short delay so the pointer can travel
+ *  from the cell to its handle (which sits outside the cell). */
+function queueTableHoverClear(uid) {
+  clearTimeout(tableHoverTimer);
+  tableHoverTimer = setTimeout(() => {
+    if (tableHoverOnHandle) return;
+    if (tableHover && tableHover.uid === uid) applyTableHover(uid, null, null);
+  }, 180);
+}
+
+function cancelTableHoverClear() {
+  clearTimeout(tableHoverTimer);
+  tableHoverTimer = null;
+}
 
 function applyTableHover(uid, r, c) {
+  cancelTableHoverClear();
   tableHover = r == null || c == null ? null : { uid, r, c };
   for (const cell of document.querySelectorAll(`.table-cell[data-block-uid="${uid}"]`)) {
     const td = cell.closest(".table-td");
@@ -6340,13 +6358,20 @@ function renderTableBlock(block, uid, blocks) {
 
       // Row/column hover highlight + line handles + resizers.
       td.addEventListener("mouseenter", () => applyTableHover(uid, r, c));
-      td.addEventListener("mouseleave", () => { if (tableHover && tableHover.uid === uid) applyTableHover(uid, null, null); });
+      td.addEventListener("mouseleave", () => { if (tableHover && tableHover.uid === uid) queueTableHoverClear(uid); });
       if (!ro) {
+        // Hovering a handle keeps the row/column highlight alive and lets the
+        // pointer arrive from the cell (the handle sits outside the cell).
+        const handleHover = (kind) => ({
+          onmouseenter: () => { tableHoverOnHandle = true; cancelTableHoverClear(); applyTableHover(uid, r, c); },
+          onmouseleave: () => { tableHoverOnHandle = false; queueTableHoverClear(uid); },
+        });
         // Column handle: shown at the top-left of the first-row cell of the column.
         if (r === 0) {
           const ch = el("button", {
             class: "table-col-handle",
             title: "Column actions",
+            ...handleHover("col"),
             onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTableLineMenu("col", c, e.currentTarget, block, uid); },
           }, el("span", { class: "grip-dots" }));
           td.append(ch);
@@ -6356,6 +6381,7 @@ function renderTableBlock(block, uid, blocks) {
           const rh = el("button", {
             class: "table-row-handle",
             title: "Row actions",
+            ...handleHover("row"),
             onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTableLineMenu("row", r, e.currentTarget, block, uid); },
           }, el("span", { class: "grip-dots" }));
           td.append(rh);
