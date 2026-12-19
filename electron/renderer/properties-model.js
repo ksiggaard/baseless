@@ -17,7 +17,7 @@ export const PROPERTY_TYPES = [
   { id: "phone", label: "Phone", icon: "call" },
   { id: "formula", label: "Formula", icon: "functions", disabled: true },
   { id: "relation", label: "Relation", icon: "hub" },
-  { id: "rollup", label: "Rollup", icon: "query_stats", disabled: true },
+  { id: "rollup", label: "Rollup", icon: "query_stats" },
   { id: "created_time", label: "Created time", icon: "schedule" },
   { id: "created_by", label: "Created by", icon: "account_circle" },
   { id: "last_edited_time", label: "Last edited time", icon: "history" },
@@ -336,12 +336,18 @@ export function columnSpecFor(propType) {
       return { field_type: "set", config: withOptions({ prop_type: propType }) };
     case "relation":
       return { field_type: "edge_ref", config: { prop_type: "relation" } };
+    case "rollup":
+      return { field_type: "rollup", config: { prop_type: "rollup" } };
     default:
       return { field_type: "scalar", config: withOptions({ prop_type: propType }) };
   }
 }
 
 export function propTypeForColumn(def) {
+  // A rollup config wins (a legacy scalar column carrying config.rollup is a
+  // rollup regardless of prop_type).
+  const rc = def && def.config && def.config.rollup;
+  if (rc && typeof rc === "object" && !Array.isArray(rc)) return "rollup";
   const pt = def && def.config && def.config.prop_type;
   if (typeof pt === "string" && isPropertyType(pt) && pt !== "relation") return pt;
   const ft = def?.field_type || "scalar";
