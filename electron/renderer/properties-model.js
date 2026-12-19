@@ -355,3 +355,66 @@ export function columnOverflow(def) {
   const o = def && def.config ? def.config.overflow : null;
   return COLUMN_OVERFLOWS.includes(o) ? o : "ellipsis";
 }
+
+/** Date property display formats and dynamic (relative-to-today) defaults. */
+export const DATE_FORMATS = [
+  { id: "date", label: "Date" },
+  { id: "datetime", label: "Date & time" },
+  { id: "range", label: "Date range" },
+];
+export const DATE_DYNAMICS = [
+  { id: "today", label: "Today" },
+  { id: "tomorrow", label: "Tomorrow" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "in_1_week", label: "One week from now" },
+  { id: "in_1_month", label: "One month from now" },
+  { id: "in_1_year", label: "One year from now" },
+];
+/** Validate/normalize a column's `config.date = {format, default, value, dynamic}`. */
+export function normalizeDateConfig(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const format = DATE_FORMATS.some((f) => f.id === r.format) ? r.format : "date";
+  const def = ["none", "static", "dynamic"].includes(r.default) ? r.default : "none";
+  const value = def === "static" && typeof r.value === "string" ? r.value : "";
+  const dynamic = def === "dynamic" && DATE_DYNAMICS.some((d) => d.id === r.dynamic) ? r.dynamic : "";
+  return { format, default: def, value, dynamic };
+}
+export function dateConfigForColumn(def) {
+  return normalizeDateConfig(def && def.config ? def.config.date : null);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function prettyDate(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
+  if (!m) return String(d || "");
+  const mi = Number(m[2]) - 1;
+  return `${MONTHS[mi] || m[2]} ${Number(m[3])}, ${m[1]}`;
+}
+/** Human display of a stored date value for the column's format. */
+export function formatDateDisplay(value, format = "date") {
+  const v = value == null ? "" : String(value).trim();
+  if (!v) return "";
+  if (format === "range") {
+    const [a, b] = v.split("/");
+    const sa = prettyDate(a || "");
+    const sb = b ? prettyDate(b) : "…";
+    return `${sa || "…"} → ${sb}`;
+  }
+  if (format === "datetime") {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
+    if (!m) return v;
+    return m[2] ? `${prettyDate(m[1])}, ${m[2]}` : prettyDate(m[1]);
+  }
+  return prettyDate(v);
+}
+/** Value prepared for an HTML date / datetime-local input. */
+export function dateValueForInput(value, format = "date") {
+  const v = value == null ? "" : String(value).trim();
+  if (!v) return "";
+  if (format === "range") return /^\d{4}-\d{2}-\d{2}(\/\d{4}-\d{2}-\d{2})?$/.test(v) ? v : "";
+  if (format === "datetime") {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
+    return m ? `${m[1]}T${m[2] || "00:00"}` : "";
+  }
+  return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "";
+}

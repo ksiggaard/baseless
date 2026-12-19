@@ -14,7 +14,7 @@ import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, dateValueForInput } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -1819,6 +1819,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
       ]);
     } }),
     selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
+    pt === "date" ? item("Date options…", () => openDateOptionsDialog(def, tableId), { icon: "event" }) : null,
     el("div", { class: "prop-menu-sep" }),
     item("Duplicate property", async () => {
       const res = await dbRequest("duplicate_column", { columnId: def.id });
@@ -2357,6 +2358,7 @@ function renderEditableCell(row, def, tableId) {
   if (ro) {
     // Read-only cells: plain chips/text, no inputs or add buttons.
     if (ptype === "place") return cell({ class: "place-cell" }, val ? placeChip(val) : el("span", { class: "prop-placeholder" }, "—"));
+    if (ptype === "date") return cell({ class: "date-cell" }, dateEditorControl(val, dateConfigForColumn(def).format, true, () => {}));
     if (ptype === "checkbox") return cell({}, val === true ? "✓" : "—");
     if (val == null || val === "") return cell({ class: "empty" }, "—");
     if (Array.isArray(val)) return cell({}, el("div", { class: "cell-pills" }, ...val.map((x) => el("span", { class: "chip" }, String(x)))));
@@ -2407,10 +2409,8 @@ function renderEditableCell(row, def, tableId) {
   }
 
   if (ptype === "date") {
-    return cell({ class: "cell-edit" }, el("input", {
-      class: "prop-input prop-date cell-typed", type: "date", value: val ? String(val) : "",
-      onchange: (e) => { const v = e.target.value || ""; if (v === (val == null ? "" : String(val))) return; commit(v === "" ? null : v); },
-    }));
+    const dcfg = dateConfigForColumn(def);
+    return cell({ class: "cell-edit date-cell" }, dateEditorControl(val, dcfg.format, false, (v) => commit(v)));
   }
 
   if (ptype === "number") {
@@ -2775,7 +2775,13 @@ function fitResizeColumns(tableId) {
       if (!td) continue;
       const inp = td.querySelector(".cell-input");
       const ico = td.querySelector(".cell-title-icon") ? 40 : 0;
-      const w = inp ? inp.scrollWidth + 26 + ico : td.scrollWidth + 10 + ico;
+      let w = inp ? inp.scrollWidth + 26 + ico : td.scrollWidth + 10 + ico;
+      // Native date/datetime-local inputs and the range button don't report a
+      // useful scrollWidth: give them room for their text.
+      if (td.querySelector("input[type='datetime-local']")) w = Math.max(w, 190);
+      else if (td.querySelector("input[type='date']")) w = Math.max(w, 140);
+      const rangeBtn = td.querySelector(".date-range-btn");
+      if (rangeBtn) w = Math.max(w, rangeBtn.scrollWidth + 26);
       if (w > need) need = w;
     }
     const w = clampColumnWidth(need);
@@ -8601,6 +8607,122 @@ function propertyPill(label, color) {
   return el("span", { class: `prop-pill prop-pill-${c}` }, String(label));
 }
 
+/** Date property editor shared by the row page property panel and table cells.
+ *  `format`: "date" | "datetime" | "range". Calls `onCommit(value|null)`. */
+function dateEditorControl(value, format, ro, onCommit) {
+  const cur = value == null ? "" : String(value);
+  if (ro) return el("span", { class: "prop-readonly date-readonly" }, formatDateDisplay(cur, format) || "—");
+  if (format === "range") {
+    const [s0, e0] = cur.split("/");
+    const btn = el("button", { class: "prop-select date-range-btn", title: "Edit date range", onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openDateRangePopover(e.currentTarget, s0 || "", e0 || "", (v) => { if (v !== cur) onCommit(v === "" ? null : v); });
+    } }, cur ? el("span", { class: "date-range-text" }, formatDateDisplay(cur, "range")) : el("span", { class: "prop-placeholder" }, "Empty"));
+    return btn;
+  }
+  if (format === "datetime") {
+    return el("input", {
+      class: "prop-input prop-date cell-typed date-datetime", type: "datetime-local", value: dateValueForInput(cur, "datetime"),
+      onchange: (e) => { const v = e.target.value ? String(e.target.value).slice(0, 16) : ""; if (v === cur) return; onCommit(v === "" ? null : v); },
+    });
+  }
+  return el("input", {
+    class: "prop-input prop-date cell-typed", type: "date", value: dateValueForInput(cur, "date"),
+    onchange: (e) => { const v = e.target.value || ""; if (v === cur) return; onCommit(v === "" ? null : v); },
+  });
+}
+
+/** Popover to edit a date range: start + end date inputs. */
+function openDateRangePopover(anchor, start, end, onCommit) {
+  const sIn = el("input", { class: "form-input", type: "date", value: start || "" });
+  const eIn = el("input", { class: "form-input", type: "date", value: end || "" });
+  const apply = () => { const a = sIn.value || "", b = eIn.value || ""; closePropPopover(); onCommit(a || b ? `${a}/${b}` : ""); };
+  const pop = showPropPopover(anchor, [
+    el("label", { class: "form-label" }, "Start", sIn),
+    el("label", { class: "form-label" }, "End", eIn),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); closePropPopover(); onCommit(""); } }, "Clear"),
+      el("button", { class: "small-btn primary", onclick: apply }, "Done"),
+    ),
+  ], { cls: "date-range-pop" });
+  pop?.addEventListener("mousedown", (e) => e.stopPropagation());
+  sIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
+  eIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
+  sIn.focus();
+}
+
+/** "Date options…" — display format and default value (static or dynamic). */
+function openDateOptionsDialog(def, tableId) {
+  const cur = dateConfigForColumn(def);
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const formatSel = el("select", { class: "form-input" }, ...DATE_FORMATS.map((f) => el("option", { value: f.id, selected: cur.format === f.id }, f.label)));
+  const defaultSel = el("select", { class: "form-input" }, ...[["none", "None"], ["static", "Static date"], ["dynamic", "Dynamic (relative to today)"]].map(([v, l]) => el("option", { value: v, selected: cur.default === v }, l)));
+  // parse the stored static value for the format's inputs
+  const st = (() => {
+    const v = cur.value || "";
+    if (cur.format === "range") { const [a, b] = v.split("/"); return { a: a || "", b: b || "" }; }
+    if (cur.format === "datetime") return { a: dateValueForInput(v, "datetime") };
+    return { a: dateValueForInput(v, "date") };
+  })();
+  const staticHost = el("div", { class: "date-static-host" });
+  const dynSel = el("select", { class: "form-input" }, ...DATE_DYNAMICS.map((d) => el("option", { value: d.id, selected: cur.dynamic === d.id }, d.label)));
+  const drawStatic = () => {
+    staticHost.replaceChildren();
+    const fmt = formatSel.value;
+    if (fmt === "range") {
+      staticHost.append(
+        el("label", { class: "form-label" }, "Start", el("input", { class: "form-input", type: "date", value: st.a || "" })),
+        el("label", { class: "form-label" }, "End", el("input", { class: "form-input", type: "date", value: st.b || "" })),
+      );
+    } else {
+      staticHost.append(el("label", { class: "form-label" }, fmt === "datetime" ? "Date & time" : "Date", el("input", { class: "form-input", type: fmt === "datetime" ? "datetime-local" : "date", value: st.a || "" })));
+    }
+  };
+  const dynHost = el("label", { class: "form-label" }, "Relative to today", dynSel);
+  const drawDefault = () => {
+    const d = defaultSel.value;
+    drawStatic();
+    staticHost.style.display = d === "static" ? "" : "none";
+    dynHost.style.display = d === "dynamic" ? "" : "none";
+  };
+  formatSel.addEventListener("change", () => { st.a = ""; st.b = ""; drawDefault(); });
+  defaultSel.addEventListener("change", drawDefault);
+  // re-read the static inputs into st before saving
+  const readStatic = () => {
+    const inputs = [...staticHost.querySelectorAll("input")];
+    if (formatSel.value === "range") { st.a = inputs[0]?.value || ""; st.b = inputs[1]?.value || ""; }
+    else { st.a = inputs[0]?.value || ""; st.b = ""; }
+  };
+  drawDefault();
+  const submit = async () => {
+    readStatic();
+    const fmt = formatSel.value, d = defaultSel.value;
+    const dateCfg = { format: fmt, default: d };
+    if (d === "static") {
+      dateCfg.value = fmt === "range" ? `${st.a}/${st.b}` : st.a;
+      if (!(fmt === "range" ? (st.a && st.b) : st.a)) { showToast("Pick a static date first"); return; }
+    } else if (d === "dynamic") dateCfg.dynamic = dynSel.value;
+    const cfg = { ...(def.config || {}), date: dateCfg };
+    const res = await dbRequest("update_column", { columnId: def.id, config: cfg });
+    if (!res) return;
+    close();
+    await reloadTable(tableId);
+  };
+  overlay.append(el("div", { class: "confirm-dialog date-options-dialog" },
+    el("h3", {}, `Date options — ${def.label || def.key}`),
+    el("label", { class: "form-label" }, "Format", formatSel),
+    el("label", { class: "form-label" }, "Default value", defaultSel),
+    staticHost, dynHost,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: submit }, "Save"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+}
+
 /** Compact display of a stored place value: pin + label (or coordinates). */
 function placeChip(value) {
   const p = parsePlace(value);
@@ -8828,10 +8950,8 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     );
   }
   if (type === "date") {
-    return el("input", {
-      class: "prop-input prop-date", type: "date", value: value ? String(value) : "", disabled: ro ? "" : null,
-      onchange: (e) => { if (!ro) commit(e.target.value || ""); },
-    });
+    const dcfg = normalizeDateConfig(entry.config && entry.config.date);
+    return dateEditorControl(value, dcfg.format, ro, (v) => { if (!ro) commit(v); });
   }
   if (type === "number") {
     const inp = el("input", { class: "prop-input prop-number", type: "text", inputmode: "decimal", placeholder: "Empty", value: value == null ? "" : String(value), disabled: ro ? "" : null });

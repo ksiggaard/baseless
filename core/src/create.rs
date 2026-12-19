@@ -1828,6 +1828,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     }
     fields.insert("field_type".into(), json!(field_type.unwrap_or("scalar")));
     if let Some(c) = config {
+        validate_date_config(c)?;
         fields.insert("config".into(), c.clone());
     }
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "column", "upsert", Value::Object(fields))])?;
@@ -1850,6 +1851,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         if c.is_null() {
             fields.insert("config".into(), Value::Null);
         } else {
+            validate_date_config(c)?;
             fields.insert("config".into(), c.clone());
         }
     } else if let Some(oc) = old_config {
@@ -1891,6 +1893,13 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
         let provided = f.get(&tkey).and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
         if !provided {
             f.insert(tkey, json!("Untitled"));
+        }
+    }
+    // Date columns with a default (static or dynamic relative to today) fill
+    // new rows unless an explicit value was provided.
+    for (key, dv) in table_date_defaults(conn, table_id) {
+        if !f.contains_key(&key) {
+            f.insert(key, json!(dv));
         }
     }
     let title_at_creation: Option<String> = title_column_key(conn, table_id)
@@ -2948,5 +2957,114 @@ pub fn ancestor_chain(sync_root: &Path, conn: &Connection, kind: &str, id: &str)
         }
     }
     out.reverse();
+    out
+}
+
+// ---- Date property options -------------------------------------------------
+// Columns of type `date` can carry `config.date = {format, default, value, dynamic}`:
+//   format: "date" (YYYY-MM-DD, default) | "datetime" (YYYY-MM-DDTHH:MM) | "range" (start/end)
+//   default: "none" (default) | "static" (value) | "dynamic" (relative to today)
+
+pub const DATE_FORMATS: [&str; 3] = ["date", "datetime", "range"];
+pub const DATE_DYNAMICS: [&str; 6] = ["today", "tomorrow", "yesterday", "in_1_week", "in_1_month", "in_1_year"];
+
+fn valid_date_only(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b[..4].iter().all(|c| c.is_ascii_digit()) && b[5..7].iter().all(|c| c.is_ascii_digit()) && b[8..].iter().all(|c| c.is_ascii_digit())
+}
+fn valid_datetime(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 16 || b[10] != b'T' || b[13] != b':' { return false; }
+    valid_date_only(&s[..10]) && b[11..13].iter().all(|c| c.is_ascii_digit()) && b[14..].iter().all(|c| c.is_ascii_digit())
+}
+/// A stored date value is valid for the given format.
+pub fn valid_date_value(format: &str, v: &str) -> bool {
+    match format {
+        "datetime" => valid_datetime(v),
+        "range" => {
+            let Some((a, b)) = v.split_once('/') else { return false };
+            (a.is_empty() || valid_date_only(a)) && (b.is_empty() || valid_date_only(b)) && !(a.is_empty() && b.is_empty())
+        }
+        _ => valid_date_only(v),
+    }
+}
+
+/// Validate a `config.date` object (if present). Returns the normalized
+/// (format, default, value, dynamic).
+pub fn validate_date_config(cfg: &Value) -> Result<(), String> {
+    let Some(d) = cfg.get("date") else { return Ok(()) };
+    if d.is_null() { return Ok(()); }
+    let Some(obj) = d.as_object() else { return Err("date config must be an object".into()); };
+    let format = obj.get("format").and_then(|v| v.as_str()).unwrap_or("date");
+    if !DATE_FORMATS.contains(&format) { return Err(format!("invalid date format '{format}' (expected {})", DATE_FORMATS.join("|"))); }
+    let def = obj.get("default").and_then(|v| v.as_str()).unwrap_or("none");
+    match def {
+        "none" => {}
+        "static" => {
+            let v = obj.get("value").and_then(|v| v.as_str()).unwrap_or("");
+            if v.is_empty() { return Err("static date default requires a value".into()); }
+            if !valid_date_value(format, v) { return Err(format!("invalid static date '{v}' for format {format}")); }
+        }
+        "dynamic" => {
+            let tok = obj.get("dynamic").and_then(|v| v.as_str()).unwrap_or("");
+            if !DATE_DYNAMICS.contains(&tok) { return Err(format!("invalid dynamic date '{tok}' (expected {})", DATE_DYNAMICS.join("|"))); }
+        }
+        other => return Err(format!("invalid date default '{other}' (expected none|static|dynamic)")),
+    }
+    Ok(())
+}
+
+/// Resolve a date column's default at unix time `now_secs` (UTC) → the cell
+/// value to set on a new row, or None when there is no default.
+pub fn resolve_date_default_at(cfg: &Value, now_secs: i64) -> Option<String> {
+    let d = cfg.get("date")?.as_object()?;
+    let format = d.get("format").and_then(|v| v.as_str()).unwrap_or("date");
+    match d.get("default").and_then(|v| v.as_str()).unwrap_or("none") {
+        "static" => d.get("value").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(|s| s.to_string()),
+        "dynamic" => {
+            let tok = d.get("dynamic").and_then(|v| v.as_str()).unwrap_or("today");
+            let (days, use_now_time) = match tok {
+                "tomorrow" => (1, false),
+                "yesterday" => (-1, false),
+                "in_1_week" => (7, false),
+                "in_1_month" => (30, false),
+                "in_1_year" => (365, false),
+                _ => (0, true), // today
+            };
+            let secs = now_secs + days * 86400;
+            let (y, mo, da, h, mi, _s) = crate::db::civil_from_unix_pub(secs);
+            let date = format!("{y:04}-{mo:02}-{da:02}");
+            match format {
+                "datetime" => {
+                    if use_now_time {
+                        Some(format!("{date}T{h:02}:{mi:02}"))
+                    } else {
+                        Some(format!("{date}T00:00"))
+                    }
+                }
+                "range" => Some(format!("{date}/")),
+                _ => Some(date),
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn resolve_date_default(cfg: &Value) -> Option<String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    resolve_date_default_at(cfg, secs)
+}
+
+/// Date-column keys of a table with their resolved defaults (for `add_row`).
+fn table_date_defaults(conn: &Connection, table_id: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(mut stmt) = conn.prepare("SELECT key, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid") else { return out };
+    let Ok(rows) = stmt.query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) else { return out };
+    for (key, cfg) in rows.flatten() {
+        let Some(cfgv) = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) else { continue };
+        if cfgv.get("prop_type").and_then(|v| v.as_str()) != Some("date") { continue; }
+        if let Some(v) = resolve_date_default(&cfgv) { out.push((key, v)); }
+    }
     out
 }

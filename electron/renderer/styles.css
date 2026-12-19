@@ -1356,3 +1356,14 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .place-field { flex: 1; min-width: 0; }
 .place-field .form-input { margin: 2px 0 0; }
 .place-dialog .form-warning { min-height: 16px; margin: 6px 0 0; }
+
+/* Date property: format-aware editor, range popover, options dialog. */
+.date-range-btn { cursor: pointer; }
+.date-range-text { color: var(--text); font-size: 14px; }
+.date-range-pop { width: 240px; }
+.date-range-pop .form-input { margin: 2px 0 8px; }
+.date-datetime { width: auto; }
+.date-options-dialog { width: 360px; }
+.date-static-host { display: flex; gap: 10px; }
+.date-static-host .form-label { flex: 1; min-width: 0; }
+.date-static-host:empty { display: none; }

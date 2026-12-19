@@ -225,3 +225,33 @@ test("columnOverflow reads config.overflow with ellipsis default", () => {
   assert.equal(columnOverflow({ config: {} }), "ellipsis");
   assert.equal(columnOverflow(null), "ellipsis");
 });
+
+import { normalizeDateConfig, dateConfigForColumn, formatDateDisplay, DATE_DYNAMICS, DATE_FORMATS, dateValueForInput } from "../electron/renderer/properties-model.js";
+test("normalizeDateConfig / dateConfigForColumn validate date options", () => {
+  assert.deepEqual(DATE_FORMATS.map((f: any) => f.id), ["date", "datetime", "range"]);
+  assert.deepEqual(DATE_DYNAMICS.map((d: any) => d.id), ["today", "tomorrow", "yesterday", "in_1_week", "in_1_month", "in_1_year"]);
+  assert.deepEqual(normalizeDateConfig(null), { format: "date", default: "none", value: "", dynamic: "" });
+  assert.deepEqual(normalizeDateConfig({ format: "datetime", default: "dynamic", dynamic: "today" }), { format: "datetime", default: "dynamic", value: "", dynamic: "today" });
+  assert.deepEqual(normalizeDateConfig({ format: "range", default: "static", value: "2026-01-01/2026-01-05" }), { format: "range", default: "static", value: "2026-01-01/2026-01-05", dynamic: "" });
+  assert.deepEqual(normalizeDateConfig({ format: "bogus", default: "bogus", dynamic: "bogus" }), { format: "date", default: "none", value: "", dynamic: "" });
+  assert.equal(dateConfigForColumn({ config: { date: { format: "range" } } })?.format, "range");
+  assert.equal(dateConfigForColumn({ config: {} })?.format, "date");
+});
+
+test("formatDateDisplay formats date, datetime and range values", () => {
+  assert.equal(formatDateDisplay("2026-12-19", "date"), "Dec 19, 2026");
+  assert.equal(formatDateDisplay("2026-12-19T14:30", "datetime"), "Dec 19, 2026, 14:30");
+  assert.equal(formatDateDisplay("2026-12-19/2026-12-23", "range"), "Dec 19, 2026 → Dec 23, 2026");
+  assert.equal(formatDateDisplay("2026-12-19/", "range"), "Dec 19, 2026 → …");
+  assert.equal(formatDateDisplay("", "date"), "");
+  assert.equal(formatDateDisplay(null, "date"), "");
+});
+
+test("dateValueForInput converts stored values for HTML date/datetime inputs", () => {
+  assert.equal(dateValueForInput("2026-12-19", "date"), "2026-12-19");
+  assert.equal(dateValueForInput("2026-12-19T14:30", "datetime"), "2026-12-19T14:30");
+  assert.equal(dateValueForInput("2026-12-19", "datetime"), "2026-12-19T00:00");
+  assert.equal(dateValueForInput(null, "date"), "");
+  assert.equal(dateValueForInput("2026-12-19/2026-12-23", "range"), "2026-12-19/2026-12-23");
+  assert.equal(dateValueForInput("garbage", "date"), "");
+});

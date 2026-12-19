@@ -72,6 +72,15 @@ Checkbox, URL, Email, Phone, Long text (Paragraph / Bullets / One-liner),
 Created time/by, Last edited time/by, Button, Place, ID (Formula, Relation and
 Rollup are shown as soon).
 
+**Date** properties have options (column `⋯` menu → **Date options…**) for
+the display **format** — Date (`2026-12-19`), Date & time (`2026-12-19T14:30`)
+or Date range (`2026-12-19/2026-12-23`) — and a **default value** for new
+rows: **None**, a **static** date (or datetime / range), or a **dynamic**
+date relative to today (Today, Tomorrow, Yesterday, One week / One month /
+One year from now), resolved when the row is created. The same format-aware
+editor is used in the database cell and on the row page's property list; a
+range opens a small start/end popover. Stored as `config.date`.
+
 **Place** stores a coordinate with an optional label as a plain string
 (`Label @ lat,lng`, or just `lat,lng`). Clicking a place value (on a page or
 in a database cell) opens a **map picker** — no API key needed: OpenStreetMap
