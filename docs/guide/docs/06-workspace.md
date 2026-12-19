@@ -31,6 +31,9 @@ local/                disposable SQLite index (never synced)
   how the bundled **Documentation** workspace is locked.
 - `version` — the app/guide version the workspace was initialised with
   (used by the future update check).
+- `icon`, `icon_color`, `icon_image` — optional workspace icon (emoji,
+  `material:<name>` icon or uploaded image); set from the workspace button
+  in the sidebar footer or the settings view.
 - `last_client` — the app version that last opened the workspace. A newer
   `last_client` than the running app marks the workspace **broken** for this
   client (a simple check: it can't be opened by an older version).

@@ -17,6 +17,10 @@ pub struct WorkspaceMeta {
     pub version: Option<String>,
     /// App version that last opened this workspace (written on open).
     pub last_client: Option<String>,
+    /// Workspace icon (emoji or `material:<name>`), optional color, optional image.
+    pub icon: Option<String>,
+    pub icon_color: Option<String>,
+    pub icon_image: Option<String>,
     /// True when `workspace.json` existed and parsed.
     pub exists: bool,
 }
@@ -32,7 +36,7 @@ fn basename(root: &Path) -> String {
 /// Read `<root>/workspace.json` (never fails: missing/invalid falls back to
 /// the folder basename and `readonly: false`).
 pub fn meta(sync_root: &Path) -> WorkspaceMeta {
-    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, exists: false };
+    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, icon: None, icon_color: None, icon_image: None, exists: false };
     let Ok(text) = fs::read_to_string(sync_root.join("workspace.json")) else {
         return fallback;
     };
@@ -43,7 +47,10 @@ pub fn meta(sync_root: &Path) -> WorkspaceMeta {
     let readonly = v.get("readonly").and_then(|x| x.as_bool()).unwrap_or(false);
     let version = v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string());
     let last_client = v.get("last_client").and_then(|x| x.as_str()).map(|s| s.to_string());
-    WorkspaceMeta { name, readonly, version, last_client, exists: true }
+    let icon = v.get("icon").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
+    let icon_color = v.get("icon_color").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
+    let icon_image = v.get("icon_image").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
+    WorkspaceMeta { name, readonly, version, last_client, icon, icon_color, icon_image, exists: true }
 }
 
 /// Compare two dotted numeric versions (`0.1.1` vs `0.2.0`); `None` if either
@@ -236,6 +243,33 @@ pub fn set_readonly(sync_root: &Path, readonly: bool) -> Result<WorkspaceMeta, S
         v["name"] = Value::String(basename(sync_root));
     }
     v["readonly"] = Value::Bool(readonly);
+    fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
+    Ok(meta(sync_root))
+}
+
+/// Set (or clear) the workspace icon fields in `workspace.json`. `props` is a
+/// JSON object with any of `icon`, `icon_color`, `icon_image` (null clears).
+/// Preserves all other fields.
+pub fn set_icon_fields(sync_root: &Path, props: &serde_json::Map<String, Value>) -> Result<WorkspaceMeta, String> {
+    fs::create_dir_all(sync_root).map_err(|e| e.to_string())?;
+    let path = sync_root.join("workspace.json");
+    let mut v: Value = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    if v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true) {
+        v["name"] = Value::String(basename(sync_root));
+    }
+    if v.get("readonly").is_none() {
+        v["readonly"] = Value::Bool(false);
+    }
+    for (k, val) in props {
+        if val.is_null() || val.as_str().map(|s| s.is_empty()).unwrap_or(false) {
+            v.as_object_mut().unwrap().remove(k);
+        } else {
+            v[k] = val.clone();
+        }
+    }
     fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
     Ok(meta(sync_root))
 }

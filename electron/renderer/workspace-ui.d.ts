@@ -13,6 +13,9 @@ export interface RecentWorkspace {
   root: string;
   name: string;
   lastOpenedAt: string;
+  icon?: string | null;
+  iconColor?: string | null;
+  iconImage?: string | null;
   broken?: boolean;
   reason?: string | null;
 }

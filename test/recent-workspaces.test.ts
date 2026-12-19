@@ -4,7 +4,7 @@ import { normalizeRecent, addRecent, listRecents } from "../electron/renderer/wo
 
 test("normalizeRecent keeps root/name/lastOpenedAt and defaults", () => {
   const r = normalizeRecent({ root: "/a/", name: " A ", lastOpenedAt: "2026-01-01T00:00:00Z" });
-  assert.deepEqual(r, { root: "/a", name: "A", lastOpenedAt: "2026-01-01T00:00:00Z" });
+  assert.deepEqual(r, { root: "/a", name: "A", lastOpenedAt: "2026-01-01T00:00:00Z", icon: null, iconColor: null, iconImage: null });
   assert.equal(normalizeRecent({ root: "" }), null);
   assert.equal(normalizeRecent(null), null);
   const n = normalizeRecent({ root: "/b" });

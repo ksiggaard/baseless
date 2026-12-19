@@ -35,6 +35,9 @@ Settings. The user wants:
   `"workspace is read-only: ..."`; read commands still work.
 - `version` records which bundled guide/app version the workspace was created
   from (used for the future auto-update check).
+- `icon`, `icon_color`, `icon_image` hold an optional workspace icon (emoji,
+  `material:<name>` or uploaded image), set via `set_icon { kind: "workspace" }`
+  and shown on the sidebar workspace button + settings view.
 - `last_client` is the app version that last opened the workspace (written on
   open via `workspace_touch_client`). A `last_client` newer than the running
   app marks the workspace **broken** for this client: a simple check

@@ -50,7 +50,14 @@ export function normalizeRecent(entry) {
   const root = entry.root.replace(/[\\/]+$/, "");
   if (!root) return null;
   const name = (typeof entry.name === "string" && entry.name.trim()) || root.split(/[\\/]/).pop() || "workspace";
-  return { root, name, lastOpenedAt: entry.lastOpenedAt || entry.last_opened_at || new Date().toISOString() };
+  return {
+    root,
+    name,
+    lastOpenedAt: entry.lastOpenedAt || entry.last_opened_at || new Date().toISOString(),
+    icon: typeof entry.icon === "string" && entry.icon ? entry.icon : null,
+    iconColor: typeof entry.iconColor === "string" && entry.iconColor ? entry.iconColor : null,
+    iconImage: typeof entry.iconImage === "string" && entry.iconImage ? entry.iconImage : null,
+  };
 }
 
 /** Insert/move a workspace to the front of the recents list (deduped, capped). */

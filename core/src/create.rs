@@ -663,6 +663,11 @@ pub fn set_icon(
                 .unwrap_or((None, None, None));
             Ok(json!({"id": id, "icon": icon_v.map(Value::String).unwrap_or(Value::Null), "icon_image": img_v.map(Value::String).unwrap_or(Value::Null), "icon_color": color_v.map(Value::String).unwrap_or(Value::Null)}))
         }
+        "workspace" => {
+            // Workspace icon lives in workspace.json (same fields as pages/databases).
+            let m = crate::workspace::set_icon_fields(sync_root, &props)?;
+            Ok(json!({"id": "", "icon": m.icon, "icon_image": m.icon_image, "icon_color": m.icon_color}))
+        }
         other => Err(format!("unknown kind: {other}")),
     }
 }

@@ -234,3 +234,31 @@ fn set_readonly_command_toggles_workspace_readonly_and_blocks_mutations() {
     handle_request(&mut conn, &root, &json!({"id":6,"cmd":"set_workspace_readonly","args":{"readonly":true}}));
     assert_eq!(workspace::meta(&root).name, "Toggled");
 }
+
+#[test]
+fn workspace_icon_set_in_workspace_json_and_exposed_in_meta_and_info() {
+    let root = tmp_root("iconws");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let r = handle_request(&mut conn, &root, &json!({"id":1,"cmd":"set_icon","args":{"kind":"workspace","id":"","icon":"🚀","icon_color":"blue"}}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["icon"], "🚀", "{r}");
+    assert_eq!(r["result"]["icon_color"], "blue", "{r}");
+    let m = workspace::meta(&root);
+    assert_eq!(m.icon.as_deref(), Some("🚀"));
+    assert_eq!(m.icon_color.as_deref(), Some("blue"));
+    // Exposed via workspace_info too
+    let info = handle_request(&mut conn, &root, &json!({"id":2,"cmd":"workspace_info","args":{}}));
+    assert_eq!(info["result"]["icon"], "🚀", "{info}");
+    assert_eq!(info["result"]["icon_color"], "blue", "{info}");
+    // Toggling name/readonly preserves the icon
+    handle_request(&mut conn, &root, &json!({"id":3,"cmd":"workspace_set_name","args":{"name":"Renamed"}}));
+    assert_eq!(workspace::meta(&root).icon.as_deref(), Some("🚀"));
+    // Clearing with icon:null removes the icon
+    let c = handle_request(&mut conn, &root, &json!({"id":4,"cmd":"set_icon","args":{"kind":"workspace","id":"","icon":null}}));
+    assert_eq!(c["ok"], true, "{c}");
+    assert_eq!(workspace::meta(&root).icon, None);
+    // A material icon survives too
+    let mat = handle_request(&mut conn, &root, &json!({"id":5,"cmd":"set_icon","args":{"kind":"workspace","id":"","icon":"material:folder_special","icon_color":null}}));
+    assert_eq!(mat["ok"], true, "{mat}");
+    assert_eq!(workspace::meta(&root).icon.as_deref(), Some("material:folder_special"));
+}

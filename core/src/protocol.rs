@@ -269,7 +269,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "workspace_info" => {
             let m = crate::workspace::meta(sync_root);
-            Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version}))
+            Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
+                "last_client": m.last_client, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image}))
         }
         "set_workspace_readonly" => {
             let readonly = args.get("readonly").and_then(|v| v.as_bool()).ok_or("set_workspace_readonly requires args.readonly")?;
