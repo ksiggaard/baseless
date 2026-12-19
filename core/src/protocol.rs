@@ -24,11 +24,20 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
-            | "sidebar" | "page" | "search"
+            | "sidebar" | "page" | "search" | "export_snapshot"
     )
 }
 
+/// Workspace metadata commands are allowed even in a read-only workspace
+/// (they don't mutate the workspace content).
+fn is_workspace_command(cmd: &str) -> bool {
+    matches!(cmd, "workspace_info" | "workspace_set_name")
+}
+
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
+    if !is_read_only(cmd) && !is_workspace_command(cmd) && crate::workspace::is_readonly(sync_root) {
+        return Err("workspace is read-only: edits are disabled".into());
+    }
     if !is_read_only(cmd) {
         if let Some(ov) = args.get("overlay").and_then(|v| v.as_str()) {
             if !ov.is_empty() {
@@ -98,6 +107,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("icon_image".into(), json!(icon_image));
             out.insert("cover".into(), json!(cover));
             out.insert("cover_pos".into(), json!(cover_pos));
+            let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
+            out.insert("locked".into(), json!(locked != 0));
             out.insert("column_defs".into(), table_column_defs(conn, table_id)?);
             Ok(Value::Object(out))
         }
@@ -131,6 +142,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let key = args.get("key").and_then(|v| v.as_str()).ok_or("set_cell requires args.key")?;
             let value = args.get("value").cloned().unwrap_or(Value::Null);
             crate::create::set_cell(sync_root, conn, row_id, key, &value)
+        }
+        "set_locked" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_locked requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_locked requires args.id")?;
+            let locked = args.get("locked").and_then(|v| v.as_bool()).ok_or("set_locked requires args.locked")?;
+            crate::create::set_locked(sync_root, conn, kind, id, locked)
         }
         "export_snapshot" => {
             let dest = args.get("dest").and_then(|v| v.as_str()).ok_or("export_snapshot requires args.dest")?;
@@ -235,6 +252,16 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 other => return Err(format!("unknown kind: {other}")),
             };
             Ok(json!({"id": created.id, "path": created.path}))
+        }
+        "workspace_info" => {
+            let m = crate::workspace::meta(sync_root);
+            Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version}))
+        }
+        "workspace_set_name" => {
+            let name = args.get("name").and_then(|v| v.as_str()).ok_or("workspace_set_name requires args.name")?;
+            crate::workspace::set_name(sync_root, name)?;
+            let m = crate::workspace::meta(sync_root);
+            Ok(json!({"name": m.name}))
         }
         _ => Err(format!("unknown cmd: {cmd}")),
     }

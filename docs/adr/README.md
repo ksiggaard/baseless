@@ -39,3 +39,4 @@ status line.
 | [0006](0006-node-identity-and-chaining.md) | Per-install node identity, segment chaining, segment_id-keyed applied_segments | accepted |
 | [0007](0007-compaction.md) | Explicit compaction per origin node; quarantine untouched | accepted |
 | [0008](0008-mobile-snapshot.md) | Read-only mobile snapshot: VACUUM INTO + manifest + referenced blobs | accepted |
+| [0009](0009-workspace-meta-readonly-lock-and-bundled-guide.md) | Workspace meta, read-only/lock enforcement, workspace popup, bundled guide | accepted |

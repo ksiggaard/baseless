@@ -170,6 +170,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
             let (icon, icon_image) = icon_fields(&props);
             let icon_color = props.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let favorite = props.get("favorite").and_then(|v| v.as_bool()).unwrap_or(false);
+            let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
             let parent = props.get("parent").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let order = props.get("order").cloned().unwrap_or(Value::Null);
             let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
@@ -187,6 +188,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "favorite": favorite,
                 "parent_id": parent,
                 "order": order,
+                "locked": locked,
             }))
         })
         .map_err(|e| e.to_string())?
@@ -195,7 +197,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
     elements.extend(pages);
 
     let mut tstmt = conn
-        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
+        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
         .map_err(|e| e.to_string())?;
     let dbs: Vec<Value> = tstmt
         .query_map([], |r| {
@@ -212,6 +214,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "cover": r.get::<_, Option<String>>(8)?,
                 "cover_pos": r.get::<_, Option<i64>>(9)?,
                 "order": r.get::<_, Option<i64>>(7)?.map(Value::from).unwrap_or(Value::Null),
+                "locked": r.get::<_, i64>(10)? != 0,
             }))
         })
         .map_err(|e| e.to_string())?
@@ -259,6 +262,46 @@ fn find_page_file(docs_dir: &Path, doc_id: &str) -> Option<(String, std::path::P
     None
 }
 
+/// True when a page's frontmatter says `locked: true`.
+pub fn page_is_locked(sync_root: &Path, doc_id: &str) -> bool {
+    find_page_file(&sync_root.join("docs"), doc_id)
+        .and_then(|(_, _, fm, _)| fm.get("locked").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
+/// True when a database (table) row says `locked = 1`.
+pub fn table_is_locked(conn: &Connection, table_id: &str) -> bool {
+    conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get::<_, i64>(0))
+        .map(|v| v != 0)
+        .unwrap_or(false)
+}
+
+fn locked_err(kind: &str, id: &str) -> String {
+    format!("{kind} {id} is locked: unlock it first")
+}
+
+fn ensure_page_unlocked(sync_root: &Path, doc_id: &str) -> Result<(), String> {
+    if page_is_locked(sync_root, doc_id) {
+        return Err(locked_err("page", doc_id));
+    }
+    Ok(())
+}
+
+fn ensure_table_unlocked(conn: &Connection, table_id: &str) -> Result<(), String> {
+    if table_is_locked(conn, table_id) {
+        return Err(locked_err("database", table_id));
+    }
+    Ok(())
+}
+
+fn table_of_row(conn: &Connection, row_id: &str) -> Option<String> {
+    conn.query_row("SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| r.get(0)).ok()
+}
+
+fn table_of_column(conn: &Connection, column_id: &str) -> Option<String> {
+    conn.query_row("SELECT table_id FROM columns WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![column_id], |r| r.get(0)).ok()
+}
+
 /// Read a page for the editor: its frontmatter (as a JSON map), its body
 /// markdown, and its path relative to docs/.
 pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
@@ -269,6 +312,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
     let mut props = fm.clone();
     props.remove("id");
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(&body).iter().map(crate::blocks::block_to_json).collect();
+    let locked = fm.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
     Ok(json!({
         "id": doc_id,
         "path": rel,
@@ -276,6 +320,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
         "properties": Value::Object(props),
         "body": body,
         "blocks": blocks,
+        "locked": locked,
     }))
 }
 
@@ -284,10 +329,17 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
 /// `id` and `created_at` are preserved; `updated_at` is refreshed; profile
 /// defaults (`created_by`, `last_edited_by`) are kept/refreshed. Body is stored verbatim.
 pub fn save_page(sync_root: &Path, doc_id: &str, title: &str, body: &str, overrides: Option<&Value>, blocks: Option<&Value>) -> Result<Value, String> {
+    save_page_inner(sync_root, doc_id, title, body, overrides, blocks, false)
+}
+
+pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, overrides: Option<&Value>, blocks: Option<&Value>, bypass_lock: bool) -> Result<Value, String> {
     let docs_dir = sync_root.join("docs");
     let Some((rel, path, fm, _old_body)) = find_page_file(&docs_dir, doc_id) else {
         return Err(format!("page {doc_id} not found"));
     };
+    if !bypass_lock && fm.get("locked").and_then(|v| v.as_bool()) == Some(true) {
+        return Err(locked_err("page", doc_id));
+    }
     // If the caller sent blocks (the editor model), serialize them to markdown
     // and store that as the body. Plain `body` remains the fallback.
     let rendered_body: String = if let Some(bl) = blocks.and_then(|v| v.as_array()) {
@@ -332,6 +384,7 @@ pub fn save_page(sync_root: &Path, doc_id: &str, title: &str, body: &str, overri
     fs::write(&path, content).map_err(|e| e.to_string())?;
 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
+    let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
     Ok(json!({
         "id": doc_id,
         "path": rel,
@@ -339,6 +392,7 @@ pub fn save_page(sync_root: &Path, doc_id: &str, title: &str, body: &str, overri
         "properties": Value::Object(props),
         "body": body,
         "blocks": blocks,
+        "locked": locked,
     }))
 }
 
@@ -578,6 +632,7 @@ pub fn set_icon(
 
     match kind {
         "page" => {
+            ensure_page_unlocked(sync_root, id)?;
             // Reuse the page save path: merge the icon properties into frontmatter.
             let docs_dir = sync_root.join("docs");
             let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
@@ -600,6 +655,7 @@ pub fn set_icon(
             if !exists {
                 return Err(format!("database {id} not found"));
             }
+            ensure_table_unlocked(conn, id)?;
             write_table_fields_segment(sync_root, id, Value::Object(props))?;
             crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
             let (icon_v, img_v, color_v): (Option<String>, Option<String>, Option<String>) = conn
@@ -629,6 +685,7 @@ pub fn rename_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
             let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
                 return Err(format!("page {id} not found"));
             };
+            ensure_page_unlocked(sync_root, id)?;
             let current = read_page(sync_root, id)?;
             let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("");
             let saved = save_page(sync_root, id, title, body, None, None)?;
@@ -639,6 +696,7 @@ pub fn rename_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
             if !database_exists(conn, id) {
                 return Err(format!("database {id} not found"));
             }
+            ensure_table_unlocked(conn, id)?;
             write_table_fields_segment(sync_root, id, json!({"name": title}))?;
             crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
             Ok(json!({"id": id, "title": title}))
@@ -656,6 +714,11 @@ pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
     };
     if !exists {
         return Err(format!("{kind} {id} not found"));
+    }
+    match kind {
+        "page" => ensure_page_unlocked(sync_root, id)?,
+        "database" => ensure_table_unlocked(conn, id)?,
+        _ => {}
     }
     // Refresh the doc index so descendant discovery sees current parents.
     crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
@@ -796,7 +859,7 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
                     // `parent` is passed explicitly via create_page (the original's
                     // parent, or the duplicated parent when recursing). A copy is
                     // never a favorite and doesn't inherit its sibling order.
-                    if ["title", "created_at", "updated_at", "created_by", "last_edited_by", "full_width", "parent", "favorite", "order"].contains(&k.as_str()) { continue; }
+                    if ["title", "created_at", "updated_at", "created_by", "last_edited_by", "full_width", "parent", "favorite", "order", "locked"].contains(&k.as_str()) { continue; }
                     props.insert(k.clone(), v.clone());
                 }
             }
@@ -860,6 +923,7 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             };
             table_fields.insert("name".into(), json!(new_name.clone()));
             table_fields.insert("favorite".into(), json!(false));
+            table_fields.insert("locked".into(), json!(false));
             if let Some(p) = &parent_id { table_fields.insert("parent_id".into(), json!(p)); }
             ops.push(local_op_node(sync_root, &new_tid, "table", "upsert", Value::Object(table_fields)));
 
@@ -1027,6 +1091,7 @@ pub fn set_favorite(sync_root: &Path, conn: &mut Connection, kind: &str, id: &st
             let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
                 return Err(format!("page {id} not found"));
             };
+            ensure_page_unlocked(sync_root, id)?;
             let current = read_page(sync_root, id)?;
             let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1039,6 +1104,7 @@ pub fn set_favorite(sync_root: &Path, conn: &mut Connection, kind: &str, id: &st
             if !database_exists(conn, id) {
                 return Err(format!("database {id} not found"));
             }
+            ensure_table_unlocked(conn, id)?;
             write_table_fields_segment(sync_root, id, json!({"favorite": favorite}))?;
             crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
             Ok(json!({"id": id, "favorite": favorite}))
@@ -1070,6 +1136,7 @@ pub fn set_cover_with_pos(
             if find_page_file(&docs_dir, id).is_none() {
                 return Err(format!("page {id} not found"));
             }
+            ensure_page_unlocked(sync_root, id)?;
             let current = read_page(sync_root, id)?;
             let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1088,6 +1155,7 @@ pub fn set_cover_with_pos(
             if !database_exists(conn, id) {
                 return Err(format!("database {id} not found"));
             }
+            ensure_table_unlocked(conn, id)?;
             let mut fields = json!({"cover": cover});
             if cover.is_none() {
                 fields["cover_pos"] = Value::Null;
@@ -1432,6 +1500,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     if !table_exists_id(conn, table_id) {
         return Err(format!("table {table_id} not found"));
     }
+    ensure_table_unlocked(conn, table_id)?;
     let dup: bool = conn
         .query_row("SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id, key], |_| Ok(true))
         .unwrap_or(false);
@@ -1457,6 +1526,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
     let Some((table_id, key, old_label, old_type, old_config)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
+    ensure_table_unlocked(conn, &table_id)?;
     let mut fields = serde_json::Map::new();
     fields.insert("table_id".into(), json!(table_id));
     fields.insert("key".into(), json!(key));
@@ -1484,6 +1554,9 @@ pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -
     if column_row(conn, column_id).is_none() {
         return Err(format!("column {column_id} not found"));
     }
+    if let Some(tid) = table_of_column(conn, column_id) {
+        ensure_table_unlocked(conn, &tid)?;
+    }
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, column_id, "column", "del", json!({}))])?;
     Ok(json!({"id": column_id, "deleted": true}))
 }
@@ -1492,6 +1565,7 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     if !table_exists_id(conn, table_id) {
         return Err(format!("table {table_id} not found"));
     }
+    ensure_table_unlocked(conn, table_id)?;
     let id = format!("ROW-{}", rand_hex(6));
     let mut f = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
     f.insert("table_id".into(), json!(table_id));
@@ -1505,6 +1579,9 @@ pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Resu
         .unwrap_or(false);
     if !exists {
         return Err(format!("row {row_id} not found"));
+    }
+    if let Some(tid) = table_of_row(conn, row_id) {
+        ensure_table_unlocked(conn, &tid)?;
     }
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, row_id, "row", "del", json!({}))])?;
     Ok(json!({"id": row_id, "deleted": true}))
@@ -1520,6 +1597,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
     let Some((table_id, _overlay)) = row else {
         return Err(format!("row {row_id} not found"));
     };
+    ensure_table_unlocked(conn, &table_id)?;
     let Some(ftype) = field_type_of(conn, &table_id, key) else {
         return Err(format!("column '{key}' not found in table {table_id}"));
     };
@@ -1589,3 +1667,32 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
     Ok(json!({"row_id": row_id, "key": key, "value": value}))
 }
 
+
+/// Toggle the `locked` flag on a page (frontmatter) or database (`tables.locked`
+/// via a table upsert op). Allowed even while the element is locked — it is
+/// the one mutation a locked element accepts (the workspace read-only gate
+/// still applies above it).
+pub fn set_locked(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, locked: bool) -> Result<Value, String> {
+    match kind {
+        "page" => {
+            if find_page_file(&sync_root.join("docs"), id).is_none() {
+                return Err(format!("page {id} not found"));
+            }
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            save_page_inner(sync_root, id, &title, &body, Some(&json!({"locked": locked})), None, true)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "locked": locked}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            write_table_fields_segment(sync_root, id, json!({"locked": locked}))?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "locked": locked}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
