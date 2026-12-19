@@ -451,6 +451,132 @@ export function formatDateDisplay(value, format = "date", display = "friendly", 
   }
   return formatOneDate(v, format, display, pattern);
 }
+/** Whether date input should follow the custom display pattern (so the user
+ * types dates in the same order they are shown). Only for pattern displays. */
+export function dateInputFollowsPattern(cfg) {
+  const c = normalizeDateConfig(cfg);
+  return c.display === "pattern" && c.pattern.trim() !== "";
+}
+
+/** The input pattern for a date config: the custom pattern, or a default
+ * matching the format (never includes time for `date`). */
+export function dateInputPattern(cfg) {
+  const c = normalizeDateConfig(cfg);
+  if (c.display === "pattern" && c.pattern.trim()) {
+    return c.format === "date" ? c.pattern.replace(/\s*HH.*$/, "") : c.pattern;
+  }
+  return c.format === "datetime" ? "YYYY-MM-DD HH:mm" : c.format === "range" ? "YYYY-MM-DD" : "YYYY-MM-DD";
+}
+
+function daysInMonth(y, mo) {
+  return new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
+/** Lenient two-digit year: 00–69 → 2000s, 70–99 → 1900s. */
+function expandYear(tok) {
+  const n = Number(tok);
+  return tok.length <= 2 ? (n >= 70 ? 1900 + n : 2000 + n) : n;
+}
+
+/** Parse user input typed in the column's pattern order (e.g. "19-12-2026"
+ * with pattern "DD-MM-YYYY") into a stored value ("2026-12-19" or
+ * "2026-12-19T14:30" for datetime). Separators are flexible (any run of
+ * non-alphanumerics, or nothing between numeric fields), month names work
+ * for MMM/MMMM. Returns "" when the input does not match or is not a real date. */
+export function parseDateWithPattern(input, cfg) {
+  const c = normalizeDateConfig(cfg);
+  const text = String(input == null ? "" : input).trim();
+  if (!text) return "";
+  const tokens = dateInputPattern(c).match(/YYYY|YY|MMMM|MMM|MM|M|DD|D|HH|mm|ss/g) || [];
+  if (!tokens.length) return "";
+  const MONTHS_FULL = MONTHS_LONG.map((x) => x.toLowerCase());
+  const MONTHS_ABBR = MONTHS.map((x) => x.toLowerCase());
+  const isName = (t) => t === "MMMM" || t === "MMM";
+  const sepAt = (s, i) => { const m = /^[\s\-./,:T]*/.exec(s.slice(i)); return i + m[0].length; };
+  // Recursive matcher over the tokens; tries the single- then double-digit
+  // width for flexible numeric fields and both month-name forms, so
+  // "5-3-2026" and "05-03-2026" both work with DD-MM-YYYY.
+  const rec = (k, pos, acc) => {
+    if (k === tokens.length) return pos === text.length ? acc : null;
+    const tok = tokens[k];
+    let p = pos;
+    if (k > 0) {
+      // Separator between fields: optional between numbers, required around
+      // month names. Also try the alternative split where one digit was taken
+      // from a packed run ("19122026" → "19|12|2026" vs "1|91|…") — the
+      // shorter-first widths handle that when a separator is present.
+      const prev = tokens[k - 1];
+      const sep = sepAt(text, pos);
+      if ((isName(prev) || isName(tok)) && sep === pos) return null;
+      p = sep;
+    }
+    const rest = text.slice(p);
+    if (isName(tok)) {
+      const word = /^[A-Za-z]+/.exec(rest)?.[0] || "";
+      // try longer names first (December before Dec)
+      const forms = [];
+      for (let len = Math.min(word.length, 9); len >= 3; len--) forms.push(word.slice(0, len));
+      for (const w of forms) {
+        const idx = monthIndex(tok, w, MONTHS_FULL, MONTHS_ABBR);
+        if (idx < 0) continue;
+        const out = rec(k + 1, p + w.length, { ...acc, mo: String(idx + 1).padStart(2, "0") });
+        if (out) return out;
+      }
+      return null;
+    }
+    let widths;
+    if (tok === "YYYY") widths = [4];
+    else if (tok === "YY") widths = [2];
+    // Fixed two-digit tokens (MM/DD) are lenient about a single digit too:
+    // "2026-1-5" is accepted for pattern YYYY-MM-DD.
+    else widths = [2, 1];
+    const key = tok === "YYYY" || tok === "YY" ? "y" : tok === "M" || tok === "MM" ? "mo"
+      : tok === "D" || tok === "DD" ? "d" : tok === "HH" ? "h" : tok === "mm" ? "mi" : "s";
+    // When a separator follows a single digit, prefer taking one digit if the
+    // remaining fields still parse as two digits ("5-3-2026" = D-M-YYYY).
+    const sepAfterOne = rest.length > 1 && /^\d$/.test(rest.slice(0, 1)) && sepAt(text, p + 1) > p + 1;
+    if (sepAfterOne) widths = [1, 2];
+    for (const w of widths) {
+      const rawN = rest.slice(0, w);
+      if (rawN.length !== w || !/^\d+$/.test(rawN)) continue;
+      // A 1-digit field is fine when a separator or the end of the input
+      // follows ("5-3-2026"); when a digit follows directly it would swallow
+      // the next field, so skip it and try the 2-digit width.
+      if (w === 1 && k + 1 < tokens.length && p + 1 < text.length && sepAt(text, p + 1) === p + 1) continue;
+      const val = key === "y" ? String(expandYear(rawN)) : rawN;
+      const out = rec(k + 1, p + w, { ...acc, [key]: val });
+      if (out) return out;
+    }
+    return null;
+  };
+  // normalize the single-digit month/day to two digits after matching
+  const res = rec(0, 0, {});
+  if (!res) return "";
+  const y = Number(res.y), mo = Number(res.mo), d = Number(res.d);
+  if (!y || !mo || !d || y < 1000 || y > 9999 || mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return "";
+  const date = `${res.y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  if (c.format === "datetime") {
+    const h = Number(res.h ?? "0"), mi = Number(res.mi ?? "0"), sec = Number(res.s ?? "0");
+    if (h > 23 || mi > 59 || sec > 59) return "";
+    return `${date}T${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}`;
+  }
+  return date;
+}
+/** Index (0-based) of a month name for MMM (3-letter abbr) or MMMM (full). */
+function monthIndex(tok, word, full, abbr) {
+  const low = word.toLowerCase();
+  if (tok === "MMMM") {
+    const exact = full.findIndex((x) => x === low);
+    if (exact >= 0) return exact;
+    return low.length >= 3 ? full.findIndex((x) => x.startsWith(low)) : -1;
+  }
+  const exactAbbr = abbr.findIndex((x) => x === low);
+  if (exactAbbr >= 0) return exactAbbr;
+  const exactFull = full.findIndex((x) => x === low);
+  if (exactFull >= 0) return exactFull;
+  return low.length >= 3 ? full.findIndex((x) => x.startsWith(low)) : -1;
+}
+
 /** Format a stored value using a normalized date config ({format, display, pattern}). */
 export function formatDateValue(value, cfg) {
   const c = cfg && typeof cfg === "object" ? cfg : {};

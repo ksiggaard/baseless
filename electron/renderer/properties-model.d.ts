@@ -38,6 +38,9 @@ export declare function dateConfigForColumn(def: any): { format: string; default
 export declare function formatDateDisplay(value: unknown, format?: string, display?: string, pattern?: string): string;
 export declare function formatDatePattern(part: string, pattern: string): string;
 export declare function formatDateValue(value: unknown, cfg: any): string;
+export declare function dateInputFollowsPattern(cfg: any): boolean;
+export declare function dateInputPattern(cfg: any): string;
+export declare function parseDateWithPattern(input: unknown, cfg: any): string;
 export declare const DATE_DISPLAYS: Array<{ id: string; label: string }>;
 export declare const DEFAULT_DATE_PATTERN: string;
 export declare function dateValueForInput(value: unknown, format?: string): string;

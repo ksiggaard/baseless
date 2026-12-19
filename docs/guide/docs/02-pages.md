@@ -86,6 +86,13 @@ popover. **Date display** controls how values are shown: **Human readable**
 `2026-12-19 14:30:00` for date & time; ranges join with `→`), or **Custom
 pattern** with tokens `YYYY YY MMMM MMM MM M DD D HH mm ss` (e.g.
 `YYYY-MM-DD HH:mm:ss`, `DD/MM/YYYY`); the dialog shows a live preview.
+**Custom pattern input**: when **Date display** is **Custom pattern**, date
+entry follows the same order as the display — e.g. with `DD-MM-YYYY` you type
+`19-12-2026` (separators like `-`, `/`, `.` or space are accepted, a single
+digit day/month works, and month names work for `MMM`/`MMMM`), and the cell
+popover, range start/end inputs and the static default in this dialog all use
+a text input with that pattern as placeholder (with an inline error for
+invalid dates). Human readable and ISO displays keep the native date picker.
 Stored as `config.date = {format, display, pattern, default, value, dynamic}`.
 
 **Place** stores a coordinate with an optional label as a plain string
