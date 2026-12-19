@@ -2,10 +2,12 @@
 id: DOC-2
 title: Hej
 created_at: "2026-12-17T20:57:15Z"
-updated_at: "2026-12-19T11:52:09Z"
+updated_at: "2026-12-19T11:54:10Z"
 created_by: kasper
 last_edited_by: kasper
+density: comfy
 favorite: true
+font: mono
 full_width: false
 icon: "material:1k"
 icon_color: orange
@@ -32,11 +34,3 @@ Scalars: last-writer-wins on `(hlc, node_id)`.
 overwrites a set. Removing is an explicit tombstone op.
 
 [[DOC-a98a299cc22c]]
-
-
-
-
-
-
-
-
