@@ -499,7 +499,12 @@ pub fn write_segment_ops_returning(sync_root: &Path, ops: Vec<Value>) -> Result<
         "prev_segment_ids": prev_ids,
         "sha256": sha
     });
-    let filename = format!("{}-{}-{}.ndjson", now.replace([':', '-'], "").replace('T', "-").replace('Z', ""), node, &rand_hex(3));
+    // Filename timestamp is milliseconds since epoch (`<ts_ms>-<node>-<rand>`).
+    let ts_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let filename = format!("{ts_ms}-{node}-{}.ndjson", rand_hex(3));
     fs::write(log_dir.join(&filename), format!("{}\n{}", header, body)).map_err(|e| e.to_string())?;
     crate::node::set_head(sync_root, &node, &segment_id)?;
     Ok(filename)
