@@ -2208,6 +2208,49 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
     Ok(())
 }
 
+/// Validate a column's `rollup` config block (if any). Legacy inbound
+/// configs without direction/display/prop_type are accepted.
+pub fn validate_rollup_config(cfg: &Value, table_id: &str, conn: &Connection) -> Result<(), String> {
+    let Some(r) = cfg.get("rollup") else { return Ok(()) };
+    if r.is_null() {
+        return Ok(());
+    }
+    if !r.is_object() {
+        return Err("rollup config must be an object".into());
+    }
+    let relation = r.get("relation").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if relation.is_empty() {
+        return Err("rollup relation is required".into());
+    }
+    let aggregate = r.get("aggregate").and_then(|v| v.as_str()).unwrap_or("list");
+    if !["list", "count", "sum", "min", "max", "avg"].contains(&aggregate) {
+        return Err(format!("unknown rollup aggregate '{aggregate}'"));
+    }
+    let display = r.get("display").and_then(|v| v.as_str()).unwrap_or("inline");
+    if display != "inline" && display != "lines" {
+        return Err(format!("unknown rollup display '{display}'"));
+    }
+    let direction = r.get("direction").and_then(|v| v.as_str()).unwrap_or("");
+    if !direction.is_empty() && direction != "forward" && direction != "inbound" {
+        return Err(format!("unknown rollup direction '{direction}'"));
+    }
+    let target_field = r.get("target_field").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if aggregate != "count" && target_field.is_empty() {
+        return Err("rollup target_field is required".into());
+    }
+    // A forward rollup (explicit or inferred-local) needs a relation column
+    // of that key on this table; a legacy inbound config may have no local key.
+    let local_type = field_type_of(conn, table_id, relation);
+    let forward = direction == "forward" || (direction.is_empty() && local_type.is_some());
+    if forward {
+        match local_type.as_deref() {
+            Some("edge_ref") => {}
+            _ => return Err("rollup relation column must be a relation".into()),
+        }
+    }
+    Ok(())
+}
+
 /// The `relation` config block of the column `(table_id, key)`, if any.
 fn relation_block_of(conn: &Connection, table_id: &str, key: &str) -> Option<Value> {
     let cfg: Option<String> = conn
@@ -2261,6 +2304,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     let allow_stale = opts.get("_allow_stale_relation").and_then(|v| v.as_bool()).unwrap_or(false);
     if let Some(c) = config {
         validate_date_config(c)?;
+        validate_rollup_config(c, table_id, conn)?;
         if allow_stale {
             // Internal: duplicating a column whose relation target database
             // was deleted keeps the copy valid (stale target is inert).
@@ -2397,6 +2441,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
             }
             validate_date_config(&cfg)?;
             validate_relation_config(&cfg, &table_id, Some(column_id), conn)?;
+            validate_rollup_config(&cfg, &table_id, conn)?;
             fields.insert("config".into(), cfg.clone());
             new_cfg_val = Some(cfg);
         }
@@ -2756,7 +2801,14 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
         let is_relation = ftype == "edge_ref"
             && (cfg_ptype.as_deref() == Some("relation")
                 || cfg_val.as_ref().map(|c| c.get("relation").map(|r| r.is_object()).unwrap_or(false)).unwrap_or(false));
-        let ptype: &str = if is_relation {
+        // A rollup column (field_type rollup or a config.rollup block on a
+        // legacy scalar column) is exposed as type "rollup" with the computed
+        // value from the read model.
+        let is_rollup = ftype == "rollup"
+            || cfg_val.as_ref().map(|c| c.get("rollup").map(|r| r.is_object()).unwrap_or(false)).unwrap_or(false);
+        let ptype: &str = if is_rollup {
+            "rollup"
+        } else if is_relation {
             "relation"
         } else {
             match &cfg_ptype {
@@ -2772,7 +2824,18 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
                 },
             }
         };
-        let v = if value.is_null() {
+        let v = if ptype == "rollup" {
+            // The computed value only lives in the read model.
+            let computed: Option<String> = conn
+                .query_row(
+                    "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                    rusqlite::params![row_id, key],
+                    |r| r.get(0),
+                )
+                .ok()
+                .flatten();
+            computed.and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null)
+        } else if value.is_null() {
             match ptype {
                 "multi_select" | "person" | "files" | "relation" => json!([]),
                 "number" => Value::Null,
@@ -2807,9 +2870,9 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
 
 /// Property types a database column can declare via `config.prop_type`
 /// (the Notion-style "Add column" types).
-pub const COLUMN_PROPERTY_TYPES: [&str; 15] = [
+pub const COLUMN_PROPERTY_TYPES: [&str; 16] = [
     "text", "number", "select", "multi_select", "status", "date", "person", "files", "checkbox",
-    "url", "email", "phone", "long_text", "relation", "place",
+    "url", "email", "phone", "long_text", "relation", "place", "rollup",
 ];
 
 /// Set a column value on the row backing a page (ADR-0010): row page
