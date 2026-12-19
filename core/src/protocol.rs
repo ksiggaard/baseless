@@ -340,7 +340,24 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                     .filter_map(|r| r.ok())
                     .collect();
                 if !vals.is_empty() {
-                    obj.insert(key.clone(), json!(vals));
+                    // Relation fields show the target's title/cell (or the raw
+                    // id for a dangling target) rather than internal ids.
+                    let ftype: String = conn
+                        .query_row(
+                            "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = '' AND deleted = 0 ORDER BY rowid LIMIT 1",
+                            rusqlite::params![table_id, key],
+                            |r| r.get(0),
+                        )
+                        .unwrap_or_default();
+                    if ftype == "edge_ref" {
+                        let resolved: Vec<String> = vals
+                            .iter()
+                            .map(|id| crate::db::resolve_ref_title(conn, id, "").unwrap_or_else(|| id.clone()))
+                            .collect();
+                        obj.insert(key.clone(), json!(resolved));
+                    } else {
+                        obj.insert(key.clone(), json!(vals));
+                    }
                 }
             }
             out_rows.push(Value::Object(obj));
