@@ -8704,11 +8704,13 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
         openMenu(e);
       } }, "⋮⋮"),
       el("button", {
-        class: "prop-name-btn", title: rowMode ? "Property options" : "Property options",
+        class: "prop-name-btn", title: "Property options",
         onmousedown: openMenu,
       },
         el("span", { class: "prop-type-icon mi", title: entry.label || entry.name }, entry.icon),
-        el("span", { class: "prop-name", title: entry.name }, entry.name),
+        // Show the property as defined (column label) — the storage key may be
+        // lowercased / sanitised (e.g. `title` vs the label `Title`).
+        el("span", { class: "prop-name", title: rowMode && entry.label && entry.label !== entry.name ? `${entry.label} (${entry.name})` : entry.name }, entry.label || entry.name),
       ),
       el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro, { rowMode })),
     );
