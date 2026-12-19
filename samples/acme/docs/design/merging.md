@@ -2,7 +2,7 @@
 id: DOC-2
 title: Hej
 created_at: "2026-12-17T20:57:15Z"
-updated_at: "2026-12-19T12:20:37Z"
+updated_at: "2026-12-19T12:21:40Z"
 created_by: kasper
 last_edited_by: kasper
 density: normal
@@ -33,6 +33,10 @@ Scalars: last-writer-wins on `(hlc, node_id)`.
 
 overwrites a set. Removing is an explicit tombstone op.
 
+```table
+
+```
+
 [[DOC-a98a299cc22c]]
 
 1. Hej
@@ -49,14 +53,4 @@ overwrites a set. Removing is an explicit tombstone op.
 
 Hejsa 
 
-```table
 
-```
-
-```table
-
-```
-
-```table
-
-```

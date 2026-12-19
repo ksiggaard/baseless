@@ -164,3 +164,46 @@ test("clampTableSize bounds the grid-picker size", () => {
   assert.deepEqual(clampTableSize(999, 999), { rows: TABLE_MAX_ROWS, cols: TABLE_MAX_COLS });
   assert.deepEqual(clampTableSize(NaN, 2), { rows: 3, cols: 2 }, "NaN rows falls back to the default 3");
 });
+
+import { duplicateCol, duplicateRow, clearCol, clearRow } from "../electron/renderer/table-block.js";
+test("duplicateCol inserts a copy of the column (keys/widths/values) after it", () => {
+  let m = createTable(2, 2);
+  const cols = m.columns as any[];
+  m = setColWidth(m, 0, 150);
+  m = setCellText(m, m.rows[0]!.id, cols[0].key, "A");
+  m = setCellText(m, m.rows[1]!.id, cols[0].key, "B");
+  m = duplicateCol(m, 0);
+  assert.equal(m.columns.length, 3);
+  assert.equal(m.columns[1]!.width, 150, "copy keeps the width");
+  assert.notEqual(m.columns[1]!.key, cols[0].key, "new key");
+  assert.equal(m.columns[2]!.key, cols[1]!.key, "following column shifted");
+  assert.equal(cellText(m, m.rows[0]!.id, m.columns[1]!.key), "A");
+  assert.equal(cellText(m, m.rows[1]!.id, m.columns[1]!.key), "B");
+});
+test("duplicateRow inserts a copy of the row after it", () => {
+  let m = createTable(2, 2);
+  const r0 = m.rows[0]!;
+  m = setRowHeight(m, 0, 44);
+  m = setCellText(m, r0.id, m.columns[1]!.key, "X");
+  m = duplicateRow(m, 0);
+  assert.equal(m.rows.length, 3);
+  assert.equal(m.rows[1]!.height, 44);
+  assert.notEqual(m.rows[1]!.id, r0.id);
+  assert.equal(cellText(m, m.rows[1]!.id, m.columns[1]!.key), "X");
+});
+test("clearCol / clearRow clear the cells but keep structure and merges", () => {
+  let m = createTable(2, 2);
+  m = setCellText(m, m.rows[0]!.id, m.columns[0]!.key, "A");
+  m = setCellText(m, m.rows[0]!.id, m.columns[1]!.key, "B");
+  m = setCellText(m, m.rows[1]!.id, m.columns[0]!.key, "C");
+  const c = clearCol(m, 0);
+  assert.equal(cellText(c, m.rows[0]!.id, m.columns[0]!.key), "");
+  assert.equal(cellText(c, m.rows[1]!.id, m.columns[0]!.key), "");
+  assert.equal(cellText(c, m.rows[0]!.id, m.columns[1]!.key), "B");
+  const r = clearRow(m, 0);
+  assert.equal(cellText(r, m.rows[0]!.id, m.columns[0]!.key), "");
+  assert.equal(cellText(r, m.rows[0]!.id, m.columns[1]!.key), "");
+  assert.equal(cellText(r, m.rows[1]!.id, m.columns[0]!.key), "C");
+  assert.equal(c.columns.length, 2);
+  assert.equal(r.rows.length, 2);
+});
