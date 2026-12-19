@@ -747,3 +747,27 @@ h1.view-title { border-bottom: 0; }
 .link-embed-tools { position: absolute; top: 8px; right: 8px; opacity: 0; transition: opacity .12s; z-index: 3; background: rgba(18,20,26,0.82); border: 1px solid var(--line); border-radius: 7px; padding: 3px; backdrop-filter: blur(6px); }
 .link-embed:hover .link-embed-tools { opacity: 1; }
 .link-embed-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; }
+
+/* Database editing: editable cells, column headers, row actions, pickers. */
+.th-label { margin-right: 4px; }
+.th-menu-btn, .th-add-btn, .row-menu-btn, .cell-add-btn { background: transparent; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 0 4px; border-radius: 4px; }
+.th-menu-btn:hover, .th-add-btn:hover, .row-menu-btn:hover, .cell-add-btn:hover { background: #232838; color: var(--text); }
+.th-actions, .row-actions { width: 1%; }
+.cell-edit { padding: 4px 8px; }
+.cell-input { background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--text); font: inherit; padding: 4px 6px; min-width: 70px; width: 100%; box-sizing: border-box; }
+.cell-input:hover { border-color: var(--line); }
+.cell-input:focus { outline: none; border-color: var(--accent); background: var(--panel); }
+.chip-input { min-width: 60px; width: 80px; margin-left: 4px; font-size: 12px; }
+.db-table-footer { margin-top: 8px; }
+.small-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.form-input { display: block; width: 100%; box-sizing: border-box; margin: 4px 0 10px; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 7px 10px; font: inherit; }
+.form-label { display: block; font-size: 12px; color: var(--muted); }
+.form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.confirm-dialog h3 { margin: 0 0 8px; font-size: 15px; }
+.ref-picker { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; width: 260px; box-shadow: 0 8px 28px rgba(0,0,0,.4); }
+.ref-picker-input { width: 100%; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.ref-picker-list { max-height: 220px; overflow: auto; margin-top: 6px; }
+.ref-picker-item { display: flex; gap: 8px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--text); padding: 5px 6px; border-radius: 5px; cursor: pointer; font: inherit; }
+.ref-picker-item:hover { background: #232838; }
+.ref-picker-kind { font-size: 10px; color: var(--muted); text-transform: uppercase; min-width: 30px; padding-top: 2px; }
+.ref-picker-empty { color: var(--muted); font-size: 12px; padding: 6px; }

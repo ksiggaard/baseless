@@ -300,27 +300,40 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
             apply_op(&tx, op)?;
             apply_row_fields(&tx, op)?;
         }
+        // Rollups are derived from rows + row_field_set (and the edges mirror),
+        // so any row/column mutation can change them: recompute the affected
+        // table(s). A column config change can also affect other tables that
+        // roll up over this table, so when a `column` op changes a rollup
+        // definition, or a row field changes, do a full rollup pass.
+        let mut touched_tables: Vec<String> = Vec::new();
+        let mut full_recompute = false;
         for op in &ops {
-            if op.get("entity_type").and_then(|v| v.as_str()) == Some("row")
-                || op.get("entity_type").and_then(|v| v.as_str()) == Some("column")
-            {
-                let table_id = op
+            let etype = op.get("entity_type").and_then(|v| v.as_str()).unwrap_or("");
+            let eid = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
+            let kind = op.get("op").and_then(|v| v.as_str()).unwrap_or("");
+            if etype == "column" {
+                // A rollup/relation definition may live on any table.
+                full_recompute = true;
+            } else if etype == "row" {
+                let tid = op
                     .get("fields")
                     .and_then(|f| f.get("table_id"))
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string())
-                    .or_else(|| {
-                        let id = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
-                        tx.query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ''", params![id], |r| r.get(0)).ok()
-                    })
-                    .or_else(|| {
-                        let id = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
-                        tx.query_row("SELECT table_id FROM columns WHERE id = ?1 AND overlay = ''", params![id], |r| r.get(0)).ok()
-                    });
-                if let Some(tid) = table_id {
-                    recompute_rollups_for_table(&tx, &tid)?;
+                    .or_else(|| tx.query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ''", params![eid], |r| r.get(0)).ok());
+                if let Some(t) = tid {
+                    touched_tables.push(t);
                 }
+            } else if etype == "table" || kind == "del" {
+                // no rollup impact directly
             }
+        }
+        // A row edit on the source table changes rollups on the target table
+        // (and a target row edit changes its own rollups), so recompute all
+        // rollup definitions whenever a row or column op is present.
+        let _ = (&touched_tables, full_recompute);
+        if has_rollup_columns(&tx)? && (full_recompute || !touched_tables.is_empty()) {
+            recompute_all_rollups(&tx)?;
         }
         tx.execute(
             "INSERT OR REPLACE INTO applied_segments (sha256, segment_id, origin_node, created_at, prev_segment_ids, applied_at)
@@ -911,6 +924,25 @@ pub struct RollupSpec {
     pub target_field: Option<String>,
 }
 
+fn has_rollup_columns(conn: &Connection) -> rusqlite::Result<bool> {
+    let c: i64 = conn.query_row("SELECT COUNT(*) FROM columns WHERE overlay = '' AND deleted = 0 AND config_json LIKE '%rollup%'", [], |r| r.get(0))?;
+    Ok(c > 0)
+}
+
+/// Recompute rollups for every table that defines at least one rollup column.
+pub fn recompute_all_rollups(conn: &Connection) -> rusqlite::Result<()> {
+    let mut tables: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT DISTINCT table_id FROM columns WHERE overlay = '' AND deleted = 0 AND config_json LIKE '%rollup%'")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    tables.sort();
+    for tid in tables {
+        recompute_rollups_for_table(conn, &tid)?;
+    }
+    Ok(())
+}
+
 /// Recompute every rollup column of `table_id` for the default overlay.
 pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlite::Result<()> {
     // Rollup column definitions on this table.
@@ -933,23 +965,27 @@ pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlit
     };
     let now = now_utc();
     for row_id in &row_ids {
-        // The relation column's live members (row_field_set, same semantics as
-        // edge_ref); fall back to live edges if the member rows are absent.
+        // A rollup column on this row aggregates values of rows that point AT
+        // this row through the relation field: live row_field_set members
+        // whose `value` is this row id and whose `field_key` is the relation
+        // key (any source table), mirrored by live edges (to_id = row_id,
+        // relation = relation key). Both are derived from the same ops, so
+        // either works; the set is consulted first, edges as the fallback.
         for (rollup_key, spec) in &rollups {
             let mut members: Vec<String> = {
                 let mut stmt = conn.prepare(
-                    "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
-                     AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+                    "SELECT row_id FROM row_field_set WHERE overlay = '' AND field_key = ?2 AND value = ?1
+                     AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY row_id",
                 )?;
                 let rows = stmt.query_map(params![row_id, &spec.relation], |r| r.get::<_, String>(0))?;
                 rows.filter_map(|r| r.ok()).collect()
             };
             if members.is_empty() {
-                let mut stmt = conn.prepare("SELECT to_id FROM edges WHERE from_id = ?1 AND overlay = '' AND relation = ?2 AND deleted = 0 ORDER BY to_id")?;
+                let mut stmt = conn.prepare("SELECT from_id FROM edges WHERE to_id = ?1 AND overlay = '' AND relation = ?2 AND deleted = 0 ORDER BY from_id")?;
                 let rows = stmt.query_map(params![row_id, &spec.relation], |r| r.get::<_, String>(0))?;
                 members = rows.filter_map(|r| r.ok()).collect();
             }
-            // Resolve target rows (deleted/non-row targets are ignored).
+            // Resolve source rows (deleted rows are ignored).
             let target_ids: Vec<String> = members
                 .into_iter()
                 .filter(|id| {
@@ -976,7 +1012,35 @@ fn target_scalar(conn: &Connection, row_id: &str, key: &str) -> Option<serde_jso
         )
         .ok()
         .flatten();
-    raw.and_then(|t| serde_json::from_str(&t).ok())
+    if let Some(t) = raw {
+        return serde_json::from_str(&t).ok();
+    }
+    // Set-valued target fields contribute each live member (flattened).
+    let mut stmt = conn
+        .prepare(
+            "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
+             AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+        )
+        .ok()?;
+    let vals: Vec<serde_json::Value> = stmt
+        .query_map(params![row_id, key], |r| r.get::<_, String>(0))
+        .ok()?
+        .filter_map(|r| r.ok())
+        .map(serde_json::Value::String)
+        .collect();
+    if vals.is_empty() {
+        None
+    } else {
+        Some(serde_json::Value::Array(vals))
+    }
+}
+
+fn num_json(f: f64) -> serde_json::Value {
+    if f.fract() == 0.0 && f.is_finite() {
+        serde_json::json!(f as i64)
+    } else {
+        serde_json::json!(f)
+    }
 }
 
 fn aggregate_rows(conn: &Connection, target_ids: &[String], spec: &RollupSpec) -> rusqlite::Result<Option<serde_json::Value>> {
@@ -987,8 +1051,16 @@ fn aggregate_rows(conn: &Connection, target_ids: &[String], spec: &RollupSpec) -
     let mut values: Vec<serde_json::Value> = Vec::new();
     for id in target_ids {
         if let Some(v) = target_scalar(conn, id, key) {
-            if !v.is_null() {
-                values.push(v);
+            match v {
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        if !item.is_null() {
+                            values.push(item);
+                        }
+                    }
+                }
+                serde_json::Value::Null => {}
+                other => values.push(other),
             }
         }
     }
@@ -1005,15 +1077,17 @@ fn aggregate_rows(conn: &Connection, target_ids: &[String], spec: &RollupSpec) -
             }
         }
         "min" => {
-            if let Some(min) = values.iter().filter_map(|v| v.as_f64()).reduce(f64::min) {
-                Some(serde_json::json!(min))
+            if !nums.is_empty() {
+                let m = nums.iter().cloned().fold(f64::INFINITY, f64::min);
+                Some(num_json(m))
             } else {
                 values.iter().min_by(|a, b| a.to_string().cmp(&b.to_string())).cloned()
             }
         }
         "max" => {
-            if let Some(max) = values.iter().filter_map(|v| v.as_f64()).reduce(f64::max) {
-                Some(serde_json::json!(max))
+            if !nums.is_empty() {
+                let m = nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                Some(num_json(m))
             } else {
                 values.iter().max_by(|a, b| a.to_string().cmp(&b.to_string())).cloned()
             }
@@ -1022,7 +1096,7 @@ fn aggregate_rows(conn: &Connection, target_ids: &[String], spec: &RollupSpec) -
             if nums.is_empty() {
                 None
             } else {
-                Some(serde_json::json!(nums.iter().sum::<f64>() / nums.len() as f64))
+                Some(num_json(nums.iter().sum::<f64>() / nums.len() as f64))
             }
         }
         "list" => Some(serde_json::Value::Array(values)),
