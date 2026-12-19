@@ -33,3 +33,16 @@ export function moveBlock(blocks, fromIndex, direction) {
   if (direction === "up") return { index: -1, mode: "title" };
   return null;
 }
+
+/** Nearest text block index in `direction` from `fromIndex` (for Shift+Arrow
+ *  multi-block selection); non-text blocks and dividers are spanned over. */
+export function moveBlockForSelection(blocks, fromIndex, direction) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const step = direction === "up" ? -1 : 1;
+  let i = fromIndex + step;
+  while (i >= 0 && i < list.length) {
+    if (navKind(list[i]?.type) === "text") return i;
+    i += step;
+  }
+  return null;
+}

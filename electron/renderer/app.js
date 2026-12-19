@@ -10,7 +10,7 @@ import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock } from "./block-nav.js";
+import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
@@ -704,6 +704,66 @@ function applyBlockNav(blocks, result) {
   if (result.mode === "select") { selectBlockForKeyboard(b.__uid); return; }
   clearBlockSelection();
   focusBlock(b.__uid, result.caret);
+}
+
+/** Editable element and the end (last text position) of a block row. */
+function editableEnd(editable) {
+  const r = document.createRange();
+  r.selectNodeContents(editable);
+  r.collapse(false);
+  return { node: r.startContainer, offset: r.startOffset };
+}
+
+/**
+ * Shift+ArrowUp/Down across blocks: extend the text selection from the
+ * current anchor (base) to the boundary of the previous/next text block.
+ * Returns true when the selection was extended (the caller prevents default).
+ */
+function extendSelectionAcrossBlocks(e, blocks, index, editable) {
+  const dir = e.key === "ArrowUp" ? "up" : "down";
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return false;
+  // Where is the moving end (focus) of the selection, and is it on the
+  // boundary line of the current block?
+  const focusRange = document.createRange();
+  try { focusRange.setStart(sel.focusNode, sel.focusOffset); } catch { return false; }
+  focusRange.collapse(true);
+  let caret = focusRange.getClientRects()[0] || focusRange.getBoundingClientRect();
+  const box = editable.getBoundingClientRect();
+  const lineHeight = parseFloat(getComputedStyle(editable).lineHeight) || 24;
+  const caretTop = caret.top || box.top;
+  const caretBottom = caret.bottom || caretTop + lineHeight;
+  const onFirstLine = caretTop - box.top < lineHeight / 2;
+  const onLastLine = box.bottom - caretBottom < lineHeight / 2;
+  if (dir === "up" && !onFirstLine) return false;
+  if (dir === "down" && !onLastLine) return false;
+
+  const targetIdx = moveBlockForSelection(blocks, index, dir);
+  if (targetIdx === null) return false;
+  const targetBlock = blocks[targetIdx];
+  const targetRow = document.querySelector(`[data-block-uid="${targetBlock.__uid}"]`);
+  if (!targetRow) return false;
+  const targetEditable = targetRow.querySelector('.code-input') || targetRow.querySelector('[contenteditable="true"]');
+  if (!targetEditable) return false;
+
+  const anchorNode = sel.anchorNode;
+  const anchorOffset = sel.anchorOffset;
+  // Focus the target editable (keydowns keep arriving for the moving end),
+  // then restore the anchored selection extended to the target boundary.
+  try {
+    if (targetEditable.classList?.contains("code-input")) {
+      targetEditable.focus();
+      const pos = dir === "down" ? 0 : targetEditable.value.length;
+      // textarea cannot be part of a DOM range selection: fall back to native.
+      return false;
+    }
+    targetEditable.focus();
+    const end = dir === "down" ? { node: targetEditable, offset: 0 } : editableEnd(targetEditable);
+    window.getSelection().setBaseAndExtent(anchorNode, anchorOffset, end.node, end.offset);
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 // ---- Sidebar element context menu (Delete / Rename / Copy link / Duplicate /
@@ -6319,6 +6379,14 @@ function onBlockKeydown(e, block, index, blocks) {
           return;
         }
       }
+    }
+  }
+
+  // Shift+ArrowUp/Down: extend a text selection across blocks.
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (extendSelectionAcrossBlocks(e, blocks, index, editable)) {
+      e.preventDefault();
+      return;
     }
   }
 
