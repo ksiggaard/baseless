@@ -445,3 +445,18 @@ fn table_rows_expose_the_row_pages_icon() {
     let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
     assert!(row.get("page_icon").map(|v| v.is_null()).unwrap_or(true), "{row}");
 }
+
+#[test]
+fn place_column_type_is_kept_on_row_properties() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "P"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "where", "label": "Where", "field_type": "scalar", "config": {"prop_type": "place"}}));
+    let r = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": r["id"], "key": "where", "value": "Café @ 55.67610,12.56830"}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": r["page"]}));
+    let p = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "where").unwrap().clone();
+    assert_eq!(p["type"], "place", "{p}");
+    assert_eq!(p["value"], "Café @ 55.67610,12.56830", "{p}");
+}

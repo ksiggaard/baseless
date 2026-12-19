@@ -2060,9 +2060,9 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
 
 /// Property types a database column can declare via `config.prop_type`
 /// (the Notion-style "Add column" types).
-pub const COLUMN_PROPERTY_TYPES: [&str; 14] = [
+pub const COLUMN_PROPERTY_TYPES: [&str; 15] = [
     "text", "number", "select", "multi_select", "status", "date", "person", "files", "checkbox",
-    "url", "email", "phone", "long_text", "relation",
+    "url", "email", "phone", "long_text", "relation", "place",
 ];
 
 /// Set a column value on the row backing a page (ADR-0010): row page

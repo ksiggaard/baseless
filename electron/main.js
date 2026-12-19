@@ -369,6 +369,42 @@ app.whenReady().then(() => {
       return { ok: false, error: String(e?.message || e) };
     }
   });
+  // Keyless place search / reverse geocoding via OpenStreetMap Nominatim
+  // (public instance; a descriptive User-Agent is required by its usage policy).
+  const nominatim = async (path) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org${path}`, {
+        signal: ctrl.signal,
+        headers: { "user-agent": `Baseless/${appVersion} (local desktop notes app)`, accept: "application/json" },
+      });
+      if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+      return { ok: true, data: await res.json() };
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    } finally { clearTimeout(timer); }
+  };
+  ipcMain.handle("place:search", async (_e, rawQuery) => {
+    const q = String(rawQuery || "").trim();
+    if (!q) return { ok: true, results: [] };
+    const r = await nominatim(`/search?format=jsonv2&limit=8&q=${encodeURIComponent(q)}`);
+    if (!r.ok) return r;
+    const results = (Array.isArray(r.data) ? r.data : []).map((x) => ({
+      name: x.display_name || x.name || "",
+      short: x.name || String(x.display_name || "").split(",")[0] || "",
+      lat: Number(x.lat), lng: Number(x.lon),
+    })).filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lng));
+    return { ok: true, results };
+  });
+  ipcMain.handle("place:reverse", async (_e, lat, lng) => {
+    const la = Number(lat), lo = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(lo)) return { ok: false, error: "bad coordinates" };
+    const r = await nominatim(`/reverse?format=jsonv2&zoom=18&lat=${la}&lon=${lo}`);
+    if (!r.ok) return r;
+    const d = r.data || {};
+    return { ok: true, name: d.name || "", display: d.display_name || "" };
+  });
   ipcMain.handle("links:open", async (_e, rawUrl) => {
     const url = String(rawUrl || "");
     if (!/^https?:\/\//i.test(url)) return { ok: false };
