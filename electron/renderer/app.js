@@ -16,7 +16,7 @@ import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibra
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue } from "./relation-model.js";
-import { rollupConfig, rollupSources, rollupFieldOptions } from "./rollup-model.js";
+import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
@@ -2672,6 +2672,17 @@ function renderEditableCell(row, def, tableId) {
     const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value });
     if (res) await reloadTable(tableId);
   };
+
+  // Rollup: computed read-only value (list inline or one value per line).
+  const rcfg = rollupConfig(def);
+  if (rcfg) {
+    const f = formatRollupValue(val, rcfg);
+    if (f.lines.length === 0) return cell({ class: "rollup-cell" }, el("span", { class: "prop-placeholder" }, "—"));
+    if (rcfg.display === "lines" && rcfg.aggregate === "list") {
+      return cell({ class: "rollup-cell cell-ov-wrap" }, el("div", { class: "rollup-lines" }, ...f.lines.map((line) => el("div", { class: "rollup-line" }, line))));
+    }
+    return cell({ class: "rollup-cell" }, el("span", { class: "rollup-text" }, f.text));
+  }
 
   if (ro) {
     // Read-only cells: plain chips/text, no inputs or add buttons.
@@ -9641,6 +9652,16 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
       ...vals.map((v) => propertyPill(v)),
       vals.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
     );
+  }
+  if (type === "rollup") {
+    // Computed read-only value (list inline or one line per value).
+    const rcfg = rollupConfig({ field_type: "rollup", config: entry.config || {} }) || { display: "inline", aggregate: "list" };
+    const f = formatRollupValue(value, rcfg);
+    if (f.lines.length === 0) return el("span", { class: "prop-placeholder prop-rollup" }, "Empty");
+    if (rcfg.display === "lines" && rcfg.aggregate === "list") {
+      return el("div", { class: "rollup-lines prop-rollup" }, ...f.lines.map((line) => el("div", { class: "rollup-line" }, line)));
+    }
+    return el("span", { class: "rollup-text prop-rollup" }, f.text);
   }
   if (type === "relation") {
     // Relation property on a row page: chips show resolved titles (titles
