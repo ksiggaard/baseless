@@ -160,7 +160,6 @@ const state = {
   activeTab: -1,
   expanded: new Set(), // sidebar tree: ids of expanded pages
   sidebarSections: { favorites: true, pages: true }, // collapsible sidebar sections
-  sidebarSearch: "", // sidebar search box query
   sidebarCollapsed: false,
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
@@ -1306,7 +1305,7 @@ function renderSidebarItems() {
   const isActive = (e) =>
     (sel.kind === "page" && e.kind === "page" && sel.id === e.id) ||
     (sel.kind === "database" && e.kind === "database" && sel.id === e.id);
-  const q = (state.sidebarSearch || "").trim();
+  const q = "";
   const part = partitionSidebar(all, state.meta.sections || [], q);
   // Tree children lookup must respect the search filter too.
   const visibleIds = (() => {
@@ -1399,11 +1398,15 @@ function renderSidebarItems() {
   // "+ New page" as a page-like row at the top of the sidebar.
   const newPageRow = workspaceReadonly() ? null : el("div", {
     class: "sidebar-row sidebar-newpage",
-    title: "New page or database",
-    onmousedown: (e) => { e.preventDefault(); openNewPageMenu({ currentTarget: e.currentTarget, preventDefault() {} }); },
   },
-    el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "newpage-icon mi" }, "edit_square")),
-    el("span", { class: "item-label" }, "New page"),
+    el("button", {
+      class: "item newpage-item",
+      title: "New page or database",
+      onmousedown: (e) => { e.preventDefault(); openNewPageMenu({ currentTarget: e.currentTarget, preventDefault() {} }); },
+    },
+      el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "newpage-icon mi" }, "edit_square")),
+      el("span", { class: "item-label" }, "New page"),
+    ),
   );
 
   const sectionsEls = [];
@@ -1421,7 +1424,7 @@ function renderSidebarItems() {
     : null;
 
   const emptyNote = part.favorites.length === 0 && part.sections.every((s) => s.items.length === 0) && !part.showPages
-    ? el("div", { class: "rootline sidebar-empty-note" }, state.sidebarSearch ? "No matches." : "Empty workspace — create a page or database above.")
+    ? el("div", { class: "rootline sidebar-empty-note" }, "Empty workspace — create a page or database above.")
     : null;
 
   return el(
@@ -1890,46 +1893,15 @@ function brandSvg() {
 }
 
 function renderSidebar() {
-  const searchInput = el("input", {
-    class: "sidebar-search-input", type: "text", placeholder: "Search or ask…", spellcheck: "false", autocomplete: "off",
-    value: state.sidebarSearch || "",
-    oninput: (e) => {
-      state.sidebarSearch = e.target.value;
-      refreshSidebarItems();
-      const clear = document.querySelector(".sidebar-search-clear");
-      if (clear) clear.style.display = state.sidebarSearch ? "" : "none";
-    },
-    onkeydown: (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        const q = e.target.value.trim();
-        openFuzzyFinder(q ? { query: q } : {});
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        if (e.target.value) { e.target.value = ""; state.sidebarSearch = ""; refreshSidebarItems(); }
-        e.target.blur();
-      }
-    },
-  });
-  const searchBox = el("div", { class: "sidebar-search" },
-    el("span", { class: "sidebar-search-icon mi" }, "search"),
-    searchInput,
-    el("button", { class: "sidebar-search-clear", title: "Clear search", style: state.sidebarSearch ? "" : "display:none", onmousedown: (e) => {
-      e.preventDefault();
-      state.sidebarSearch = "";
-      const inp = document.querySelector(".sidebar-search-input");
-      if (inp) { inp.value = ""; inp.focus(); }
-      refreshSidebarItems();
-      const clear = document.querySelector(".sidebar-search-clear");
-      if (clear) clear.style.display = "none";
-    } }, "×"),
-    el("span", { class: "sidebar-search-hint" }, "Ctrl+P"),
-  );
+  const searchBtn = el("button", {
+    class: "sidebar-icon-btn", title: "Search pages and databases (Ctrl+P)", "aria-label": "Search",
+    onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
+  }, el("span", { class: "mi" }, "search"));
+  const reloadBtn = el("button", { class: "sidebar-icon-btn", title: "Reload workspace (re-scan files from disk)", "aria-label": "Reload workspace", onclick: reload }, "↻");
   return el(
     "aside",
     { class: "sidebar" },
-    el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), el("button", { class: "sidebar-reload-btn", title: "Reload workspace", onclick: reload }, "↻")),
-    searchBox,
+    el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
     renderSidebarItems(),
     el("div", { class: "spacer" }),
     el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
