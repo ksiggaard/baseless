@@ -1327,3 +1327,32 @@ table.db-grid .cell-title-inner { position: relative; }
 .db-table-editor tbody tr[data-row-id]:hover .title-open-btn, .title-open-btn:focus-visible { opacity: 1; pointer-events: auto; }
 .title-open-btn:hover { color: var(--text); border-color: #39404f; background: #232838; }
 table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Place property: chip + keyless OpenStreetMap picker overlay. */
+.place-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: #a3b8ff; font-size: 13.5px; }
+.place-chip .place-pin { font-size: 16px; color: var(--accent); flex: none; }
+.place-chip .place-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent; border: 0; padding: 2px 4px; border-radius: 5px; cursor: pointer; font: inherit; text-align: left; max-width: 100%; }
+.place-btn:hover { background: rgba(255,255,255,0.05); }
+.place-dialog { width: 760px; max-width: calc(100vw - 40px); }
+.place-search-row { display: flex; gap: 6px; align-items: center; }
+.place-search-row .form-input { flex: 1; margin: 0; }
+.place-results { display: flex; flex-direction: column; gap: 1px; max-height: 150px; overflow: auto; margin: 6px 0; }
+.place-result { display: flex; align-items: center; gap: 6px; text-align: left; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.place-result:hover { background: #232a3d; }
+.place-result .mi { font-size: 15px; color: var(--muted); flex: none; }
+.place-result.muted { color: var(--muted); cursor: default; }
+.place-map { position: relative; height: 360px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #1b2129; cursor: grab; user-select: none; margin: 6px 0 8px; }
+.place-map.dragging { cursor: grabbing; }
+.place-tiles { position: absolute; inset: 0; }
+.place-tile { position: absolute; width: 256px; height: 256px; user-select: none; pointer-events: none; }
+.place-tile.broken { opacity: 0; }
+.place-marker { position: absolute; font-size: 34px; color: #e5484d; transform: translate(-50%, -92%); pointer-events: none; text-shadow: 0 2px 4px rgba(0,0,0,0.6); z-index: 2; }
+.place-zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 2px; z-index: 3; }
+.place-zoom-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); background: rgba(24,27,34,0.9); color: var(--text); cursor: pointer; font-size: 18px; padding: 0; }
+.place-zoom-btn:hover { background: #232838; }
+.place-attrib { position: absolute; left: 6px; bottom: 4px; font-size: 10px; color: #cbd2e0; background: rgba(18,20,26,0.65); padding: 1px 5px; border-radius: 4px; z-index: 2; }
+.place-fields { display: flex; gap: 10px; }
+.place-field { flex: 1; min-width: 0; }
+.place-field .form-input { margin: 2px 0 0; }
+.place-dialog .form-warning { min-height: 16px; margin: 6px 0 0; }

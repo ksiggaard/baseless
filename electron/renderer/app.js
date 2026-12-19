@@ -13,6 +13,7 @@ import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks 
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
+import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
@@ -2355,6 +2356,7 @@ function renderEditableCell(row, def, tableId) {
 
   if (ro) {
     // Read-only cells: plain chips/text, no inputs or add buttons.
+    if (ptype === "place") return cell({ class: "place-cell" }, val ? placeChip(val) : el("span", { class: "prop-placeholder" }, "—"));
     if (ptype === "checkbox") return cell({}, val === true ? "✓" : "—");
     if (val == null || val === "") return cell({ class: "empty" }, "—");
     if (Array.isArray(val)) return cell({}, el("div", { class: "cell-pills" }, ...val.map((x) => el("span", { class: "chip" }, String(x)))));
@@ -2394,6 +2396,14 @@ function renderEditableCell(row, def, tableId) {
         }, colorMap);
       },
     }, shown != null ? propertyPill(shown, colorMap[shown]) : el("span", { class: "prop-placeholder" }, "Empty")));
+  }
+
+  if (ptype === "place") {
+    const shown = val == null ? "" : String(val);
+    return cell({ class: "cell-edit place-cell" }, el("button", { class: "place-btn", title: "Pick a place on the map", onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openPlacePicker(shown, (v) => { if (v !== shown) commit(v === "" ? null : v); });
+    } }, shown ? placeChip(shown) : el("span", { class: "prop-placeholder" }, "Empty")));
   }
 
   if (ptype === "date") {
@@ -8591,6 +8601,202 @@ function propertyPill(label, color) {
   return el("span", { class: `prop-pill prop-pill-${c}` }, String(label));
 }
 
+/** Compact display of a stored place value: pin + label (or coordinates). */
+function placeChip(value) {
+  const p = parsePlace(value);
+  const text = p ? (p.label || formatCoords(p)) : "";
+  return el("span", { class: "place-chip" },
+    el("span", { class: "mi place-pin", "aria-hidden": "true" }, "location_on"),
+    el("span", { class: "place-text" }, text),
+  );
+}
+
+/**
+ * Keyless map picker overlay (OpenStreetMap raster tiles + Nominatim search,
+ * no API key): pan/zoom a slippy map, click to drop a pin, search an address
+ * or POI, or type coordinates (decimal / directional / DMS). Calls
+ * `onPick(storedString | null)`.
+ */
+function openPlacePicker(initialValue, onPick) {
+  document.querySelector(".place-overlay")?.remove();
+  const start = parsePlace(initialValue);
+  const overlay = el("div", { class: "confirm-overlay place-overlay" });
+  const close = () => { window.removeEventListener("resize", onResize); overlay.remove(); };
+  let center = start ? { lat: start.lat, lng: start.lng } : { lat: 55.6761, lng: 12.5683 };
+  let zoom = start ? 15 : 12;
+  let marker = start ? { ...start } : null;
+  let searchSeq = 0;
+
+  const map = el("div", { class: "place-map" });
+  const tilesEl = el("div", { class: "place-tiles" });
+  const markerEl = el("div", { class: "place-marker mi", title: "Selected place" }, "location_on");
+  map.append(tilesEl, markerEl);
+
+  const searchInput = el("input", { class: "form-input place-search-input", type: "text", placeholder: "Search an address or place…", spellcheck: "false" });
+  const resultsEl = el("div", { class: "place-results" });
+  const coordsInput = el("input", { class: "form-input place-coords-input", type: "text", placeholder: "Coordinates, e.g. 55.6761, 12.5683", spellcheck: "false" });
+  const labelInput = el("input", { class: "form-input place-label-input", type: "text", placeholder: "Label (optional)", value: start?.label || "" });
+  const warn = el("div", { class: "form-warning", role: "alert" });
+
+  const mapSize = () => ({ w: map.clientWidth || 720, h: map.clientHeight || 380 });
+
+  const draw = () => {
+    const { w, h } = mapSize();
+    const view = tileView(center.lat, center.lng, zoom, w, h);
+    tilesEl.replaceChildren(...view.tiles.map((t) => el("img", {
+      class: "place-tile", src: tileUrl(t.x, t.y, t.z), alt: "", draggable: "false",
+      style: `left:${Math.round(t.left)}px; top:${Math.round(t.top)}px`,
+      onerror: () => { t.__el?.classList.add("broken"); },
+    })));
+    if (marker) {
+      const mp = worldPixel(marker.lat, marker.lng, zoom);
+      const cp = worldPixel(center.lat, center.lng, zoom);
+      const x = w / 2 + (mp.x - cp.x), y = h / 2 + (mp.y - cp.y);
+      markerEl.style.display = "";
+      markerEl.style.left = `${Math.round(x)}px`;
+      markerEl.style.top = `${Math.round(y)}px`;
+    } else {
+      markerEl.style.display = "none";
+    }
+    if (marker) coordsInput.value = formatCoords(marker);
+    syncWarn();
+  };
+  const syncWarn = () => {
+    if (!marker) { warn.textContent = "Click the map, search, or enter coordinates to pick a place."; return; }
+    warn.textContent = "";
+  };
+
+  // --- Pan / zoom / click-to-pick on the map ---
+  let drag = null;
+  map.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, cx: worldPixel(center.lat, center.lng, zoom).x, cy: worldPixel(center.lat, center.lng, zoom).y, moved: false };
+    e.preventDefault();
+  });
+  const onMove = (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    map.classList.add("dragging");
+    const p = latLngFromWorldPixel(drag.cx - dx, drag.cy - dy, zoom);
+    center = { lat: clampLat(p.lat), lng: clampLng(p.lng) };
+    draw();
+  };
+  const onUp = (e) => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+    if (!drag) return;
+    const wasDrag = drag.moved;
+    drag = null;
+    map.classList.remove("dragging");
+    if (wasDrag) return;
+    // Click: drop the pin at the clicked point.
+    const r = map.getBoundingClientRect();
+    const { w, h } = mapSize();
+    const cp = worldPixel(center.lat, center.lng, zoom);
+    const p = latLngFromWorldPixel(cp.x + (e.clientX - r.left - w / 2), cp.y + (e.clientY - r.top - h / 2), zoom);
+    setMarker({ lat: clampLat(p.lat), lng: clampLng(p.lng), label: "" }, true);
+  };
+  map.addEventListener("mousedown", () => {
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  });
+  map.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const nz = Math.max(2, Math.min(19, zoom + (e.deltaY < 0 ? 1 : -1)));
+    if (nz === zoom) return;
+    zoom = nz;
+    draw();
+  }, { passive: false });
+
+  const setMarker = (p, reverse = false) => {
+    marker = p;
+    if (p) { center = { lat: p.lat, lng: p.lng }; labelInput.value = p.label || ""; }
+    draw();
+    if (reverse && p && !p.label && typeof api.placeReverse === "function") {
+      const seq = ++searchSeq;
+      api.placeReverse(p.lat, p.lng).then((r) => {
+        if (seq !== searchSeq || !marker) return;
+        if (r && r.ok && r.name) { marker = { ...marker, label: r.name }; labelInput.value = r.name; draw(); }
+        else if (r && r.ok && r.display) { marker = { ...marker, label: String(r.display).split(",")[0].trim() }; labelInput.value = marker.label; draw(); }
+      }).catch(() => {});
+    }
+  };
+
+  // Zoom buttons
+  const zoomBtn = (glyph, delta, title) => el("button", { class: "place-zoom-btn mi", title, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); zoom = Math.max(2, Math.min(19, zoom + delta)); draw(); } }, glyph);
+  map.append(el("div", { class: "place-zoom" }, zoomBtn("add", 1, "Zoom in"), zoomBtn("remove", -1, "Zoom out")));
+  map.append(el("div", { class: "place-attrib" }, "© OpenStreetMap contributors"));
+
+  // --- Search (Nominatim via main process) ---
+  const doSearch = async () => {
+    const q = searchInput.value.trim();
+    if (!q) { resultsEl.replaceChildren(); return; }
+    if (typeof api.placeSearch !== "function") { showToast("Place search unavailable"); return; }
+    resultsEl.replaceChildren(el("div", { class: "place-result muted" }, "Searching…"));
+    const r = await api.placeSearch(q);
+    resultsEl.replaceChildren();
+    if (!r || !r.ok) { resultsEl.append(el("div", { class: "place-result muted" }, `Search failed: ${r?.error || "network error"}`)); return; }
+    if (!r.results.length) { resultsEl.append(el("div", { class: "place-result muted" }, "No results")); return; }
+    for (const it of r.results) {
+      resultsEl.append(el("button", {
+        class: "place-result",
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          resultsEl.replaceChildren();
+          zoom = Math.max(zoom, 15);
+          setMarker({ lat: it.lat, lng: it.lng, label: it.short || it.name });
+        },
+      }, el("span", { class: "mi" }, "location_on"), el("span", {}, it.name)));
+    }
+  };
+  searchInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } if (e.key === "Escape") { e.preventDefault(); close(); } });
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchInput.__t);
+    searchInput.__t = setTimeout(doSearch, 450);
+  });
+
+  // --- Coordinates input ---
+  coordsInput.addEventListener("change", () => {
+    const p = parseCoords(coordsInput.value);
+    if (!p) { coordsInput.classList.add("invalid"); warn.textContent = "Enter coordinates as lat, lng (e.g. 55.6761, 12.5683)."; return; }
+    coordsInput.classList.remove("invalid");
+    setMarker({ lat: p.lat, lng: p.lng, label: labelInput.value.trim() });
+  });
+  coordsInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); coordsInput.dispatchEvent(new Event("change")); } });
+
+  const apply = () => {
+    if (!marker) { warn.textContent = "Click the map, search, or enter coordinates first."; return; }
+    const p = parsePlace(coordsInput.value) || marker;
+    const val = formatPlace({ lat: marker.lat, lng: marker.lng, label: labelInput.value.trim() || marker.label || "" });
+    close();
+    onPick(val || "");
+  };
+  const dialog = el("div", { class: "confirm-dialog place-dialog" },
+    el("h3", {}, "Place"),
+    el("div", { class: "place-search-row" }, searchInput, el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); doSearch(); } }, "Search")),
+    resultsEl,
+    map,
+    el("div", { class: "place-fields" },
+      el("label", { class: "place-field" }, el("span", { class: "form-label" }, "Coordinates"), coordsInput),
+      el("label", { class: "place-field" }, el("span", { class: "form-label" }, "Label"), labelInput),
+    ),
+    warn,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(); onPick(""); } }, "Clear"),
+      el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+      el("button", { class: "small-btn primary", onmousedown: (e) => { e.preventDefault(); apply(); } }, "Use this place"),
+    ),
+  );
+  const onResize = () => draw();
+  window.addEventListener("resize", onResize);
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  requestAnimationFrame(() => { draw(); searchInput.focus(); });
+}
+
 function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
   const { name, type, value } = entry;
   const commit = async (next) => {
@@ -8649,6 +8855,14 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
       class: `prop-long prop-long-${shape}`, disabled: ro ? "" : null,
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openLongTextPopover(e.currentTarget, pageId, entry, props); },
     }, shape === "bullets" ? (text.split(/\r?\n/).filter(Boolean).map((l) => el("div", { class: "prop-long-bullet" }, "• ", l))) : (preview || el("span", { class: "prop-placeholder" }, "Empty")));
+  }
+  if (type === "place") {
+    const shown = value == null ? "" : String(value);
+    if (ro) return shown ? placeChip(shown) : el("span", { class: "prop-placeholder" }, "Empty");
+    return el("button", { class: "place-btn", title: "Pick a place on the map", onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openPlacePicker(shown, (v) => { if (v !== shown) commit(v === "" ? null : v); });
+    } }, shown ? placeChip(shown) : el("span", { class: "prop-placeholder" }, "Empty"));
   }
   if (type === "url" || type === "email" || type === "phone") {
     const shown = value == null ? "" : String(value);

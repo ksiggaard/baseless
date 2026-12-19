@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("baseless", {
   onMenuFuzzyFinder: (cb) => ipcRenderer.on("menu:fuzzy-finder", () => cb()),
   onMenuCloseTab: (cb) => ipcRenderer.on("menu:close-tab", () => cb()),
   linkPreview: (url) => ipcRenderer.invoke("links:preview", url),
+  placeSearch: (q) => ipcRenderer.invoke("place:search", q),
+  placeReverse: (lat, lng) => ipcRenderer.invoke("place:reverse", lat, lng),
   openExternal: (url) => ipcRenderer.invoke("links:open", url),
   downloadImage: (url) => ipcRenderer.invoke("links:image", url),
   embedOrigin: () => ipcRenderer.invoke("links:embed-origin"),

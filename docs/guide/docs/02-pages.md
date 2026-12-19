@@ -70,7 +70,18 @@ and an editable value. `+ Add property` opens a picker (property name + type):
 Text, Number, Select, Multi-select, Status, Date, Person, Files & media,
 Checkbox, URL, Email, Phone, Long text (Paragraph / Bullets / One-liner),
 Created time/by, Last edited time/by, Button, Place, ID (Formula, Relation and
-Rollup are shown as soon). Hover a row and click its drag handle `⋮⋮` for the
+Rollup are shown as soon).
+
+**Place** stores a coordinate with an optional label as a plain string
+(`Label @ lat,lng`, or just `lat,lng`). Clicking a place value (on a page or
+in a database cell) opens a **map picker** — no API key needed: OpenStreetMap
+raster tiles (pan by dragging, zoom with the wheel or +/−, click the map to
+drop a pin, which reverse-geocodes a label), an address/POI search box
+(OpenStreetMap Nominatim, results jump the pin) and a coordinates field that
+accepts decimal (`55.6761, 12.5683`), directional (`N55.67 E012.56`) or DMS
+(`55°40'34"N 12°34'06"E`) input. Labels can be typed freely; **Clear**
+removes the value. Network requests go through the app's main process (tiles
+need internet; offline you can still type coordinates). Hover a row and click its drag handle `⋮⋮` for the
 property menu: **Rename**, **Edit property** (change type, values are coerced
 where possible), **Property visibility** (Always show / Hide when empty /
 Always hide), **Duplicate property**, **Delete property**, **Customize layout**.
