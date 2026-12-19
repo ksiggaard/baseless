@@ -91,7 +91,9 @@ there or in the row page popover also stores it on the column. Commands:
   shows where it lands; stored as `sort_order` via `reorder_columns` — row
   pages and queries follow the same order). Drag the right edge of a header
   to resize the column (60–1600 px, stored as `config.width`; double-click
-  the handle to reset to the default width).
+  the handle to reset to the default width). Columns have minimum widths
+  (default 180px, the title column 280px, or the saved width), so a wide
+  table scrolls horizontally inside its frame instead of squashing columns.
 - **Add / delete / reorder / select rows** via the hover controls at the left
   edge of a row (like block controls on pages): **+** inserts a new row below
   (Ctrl/Cmd+click: above; placed with `move_row`); the **⋮⋮ handle** opens the

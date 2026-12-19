@@ -1245,6 +1245,9 @@ th.th-sortable.sorted { color: var(--text); }
 
 /* Database table: resizable columns (colgroup + fixed layout) and drag reorder. */
 table.db-grid { table-layout: fixed; }
+.db-table-editor .tablewrap { overflow-x: auto; }
+/* When the table is wider than the wrapper (fixed widths), make the trailing
+   columns own a shared frame border. */
 table.db-grid col.col-open-col { width: 30px; }
 table.db-grid col.col-actions-col { width: 30px; }
 table.db-grid td, table.db-grid th { overflow: hidden; text-overflow: ellipsis; }
