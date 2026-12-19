@@ -103,7 +103,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             if col_count == 0 && !crate::workspace::is_readonly(sync_root) {
                 let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
                 if locked == 0 {
-                    let _ = crate::create::add_column(sync_root, conn, table_id, "title", Some("Name"), Some("scalar"), None);
+                    let _ = crate::create::add_column(sync_root, conn, table_id, "title", Some("Name"), Some("scalar"), None, &json!({}));
                 }
             }
             // Backfill rows whose title is null/empty (legacy data): every row
@@ -166,13 +166,13 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let key = args.get("key").and_then(|v| v.as_str()).ok_or("add_column requires args.key")?;
             let label = args.get("label").and_then(|v| v.as_str());
             let field_type = args.get("field_type").and_then(|v| v.as_str());
-            crate::create::add_column(sync_root, conn, table_id, key, label, field_type, args.get("config"))
+            crate::create::add_column(sync_root, conn, table_id, key, label, field_type, args.get("config"), args)
         }
         "update_column" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("update_column requires args.columnId")?;
             let label = args.get("label").and_then(|v| v.as_str());
             let field_type = args.get("field_type").and_then(|v| v.as_str());
-            crate::create::update_column(sync_root, conn, column_id, label, field_type, args.get("config"))
+            crate::create::update_column(sync_root, conn, column_id, label, field_type, args.get("config"), args)
         }
         "add_column_option" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("add_column_option requires args.columnId")?;
