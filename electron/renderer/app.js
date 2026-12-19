@@ -12,6 +12,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
+import { sortTableRows, nextSort } from "./table-sort.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
@@ -166,6 +167,7 @@ const state = {
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
   propsPanelOpen: false, // right-side locked page properties panel (hidden by default)
   propsExpandedOpen: true, // collapsible inline properties section under the icon
+  tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
   sidebarWidth: (() => {
     const saved = Number(localStorage.getItem("baseless.sidebarWidth"));
@@ -2064,20 +2066,33 @@ function renderEditableTable(tableId, data) {
   const rows = data.rows || [];
   const table = el("table", { "data-table-id": tableId });
   const headRow = el("tr", {});
+  // View-level sort (client-side): click a header to toggle asc → desc → off
+  // (off = the custom row order stored in the core).
+  const sortSpec = state.tableSort[tableId] || null;
+  const setSort = (next) => {
+    if (next) state.tableSort[tableId] = next; else delete state.tableSort[tableId];
+    rerenderMain();
+  };
   // First column: open-page icon button (opens the row's page).
   headRow.append(el("th", { class: "col-open" }));
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
-    const th = el("th", {});
+    const sorted = sortSpec && sortSpec.key === c ? sortSpec.dir : null;
+    const th = el("th", { class: `th-sortable${sorted ? " sorted" : ""}`, title: sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"} — click to ${sorted === "asc" ? "reverse" : "clear sort"}` : "Click to sort" });
+    th.addEventListener("click", (e) => {
+      if (e.target.closest?.(".th-menu-btn")) return;
+      setSort(nextSort(state.tableSort[tableId] || null, c));
+    });
     if (def) {
       const pt = propTypeForColumn(def);
       const tdef = PROPERTY_TYPES.find((t) => t.id === pt);
       if (tdef) th.append(el("span", { class: "prop-type-icon mi th-type-icon", title: tdef.label }, tdef.icon));
     }
     th.append(el("span", { class: "th-label" }, c));
+    if (sorted) th.append(el("span", { class: `th-sort-arrow${sorted === "desc" ? " desc" : ""}`, "aria-hidden": "true" }, "↑"));
     if (def && !ro) {
       th.append(el("button", { class: "th-menu-btn", title: "Column actions", onmousedown: (e) => {
-        e.preventDefault();
+        e.preventDefault(); e.stopPropagation();
         openColumnMenu(th, def, tableId);
       } }, "⋯"));
     }
@@ -2089,7 +2104,8 @@ function renderEditableTable(tableId, data) {
   } }, "+")));
   table.append(el("thead", {}, headRow));
   const tbody = el("tbody", {});
-  for (const row of rows) {
+  const displayRows = sortTableRows(rows, sortSpec?.key || null, sortSpec?.dir || null);
+  for (const row of displayRows) {
     const tr = el("tr", { "data-row-id": row.id });
     tr.append(el("td", { class: "col-open" },
       row.page
@@ -2118,7 +2134,13 @@ function renderEditableTable(tableId, data) {
     if (res) await reloadTable(tableId);
   } }, "+ New row");
   const wrap = el("div", { class: "tablewrap" }, table);
-  const editor = el("div", { class: "db-table-editor" }, wrap,
+  const sortBar = sortSpec
+    ? el("div", { class: "db-sort-bar" },
+        el("span", { class: "db-sort-info" }, "Sorted by ", el("strong", {}, sortSpec.key), sortSpec.dir === "desc" ? " ↓" : " ↑"),
+        el("button", { class: "db-sort-clear", title: "Back to the custom row order (drag rows to change it)", onmousedown: (e) => { e.preventDefault(); setSort(null); } }, "↺ Custom order"),
+      )
+    : null;
+  const editor = el("div", { class: "db-table-editor" }, sortBar, wrap,
     rows.length === 0 ? el("div", { class: "placeholder" }, "No rows.") : null,
     ro ? null : el("div", { class: "db-table-footer" }, addRow));
   if (!ro) attachDbRowControls(editor);
@@ -10297,9 +10319,15 @@ function startRowDrag(e, rowId, tableId, ctl) {
     indicator.style.top = `${Math.round(y - 1)}px`;
     indicator.style.display = "block";
   };
+  let sortWarned = false;
   const onMove = (ev) => {
     if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
     if (!dragging) {
+      if (state.tableSort[tableId]) {
+        // Reordering is relative to the custom order: clear the sort first.
+        if (!sortWarned) { sortWarned = true; showToast("Sorted view — clear the sort (↺ Custom order) to reorder rows"); }
+        return;
+      }
       dragging = true;
       closeDbRowMenu();
       document.body.classList.add("dragging-row");
@@ -10314,7 +10342,7 @@ function startRowDrag(e, rowId, tableId, ctl) {
   };
   const onUp = async () => {
     cleanup();
-    if (!dragging) { openRowMenu(ctl, rowId, tableId); return; }
+    if (!dragging) { if (!sortWarned) openRowMenu(ctl, rowId, tableId); return; }
     const index = dropIndex;
     dropIndex = null;
     if (index == null) return;
