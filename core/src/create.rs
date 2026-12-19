@@ -2894,3 +2894,59 @@ pub fn reorder_columns(sync_root: &Path, conn: &mut Connection, table_id: &str, 
     let order: Vec<String> = ordered.iter().map(|c| c.0.clone()).collect();
     Ok(json!({"ids": order}))
 }
+
+/// Ancestor breadcrumb chain of a page or database, root-first: walks
+/// `parent` (pages/row pages: `parent` frontmatter — a page id or a table id)
+/// and `parent_id` (databases) up to the root. Handles row pages (hidden from
+/// the sidebar) and databases nested in pages; cycle-safe. Each entry is
+/// `{kind, id, title, icon, icon_image, icon_color}`.
+pub fn ancestor_chain(sync_root: &Path, conn: &Connection, kind: &str, id: &str) -> Vec<Value> {
+    fn page_parent(sync_root: &Path, page_id: &str) -> Option<(serde_json::Map<String, Value>, Option<String>)> {
+        let docs_dir = sync_root.join("docs");
+        let (_, _, fm, _) = find_page_file(&docs_dir, page_id)?;
+        let parent = fm.get("parent").and_then(|v| v.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty());
+        Some((fm, parent))
+    }
+    fn table_row(conn: &Connection, table_id: &str) -> Option<(String, Value, Value, Value, Option<String>)> {
+        conn.query_row(
+            "SELECT COALESCE(name, 'Untitled'), icon, icon_image, icon_color, parent_id FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''",
+            rusqlite::params![table_id],
+            |r| Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?.map(Value::String).unwrap_or(Value::Null),
+                r.get::<_, Option<String>>(2)?.map(Value::String).unwrap_or(Value::Null),
+                r.get::<_, Option<String>>(3)?.map(Value::String).unwrap_or(Value::Null),
+                r.get::<_, Option<String>>(4)?,
+            )),
+        )
+        .ok()
+    }
+    // Starting parent of the element itself.
+    let mut cur: Option<String> = match kind {
+        "database" => table_row(conn, id).and_then(|t| t.4),
+        _ => page_parent(sync_root, id).and_then(|(_, p)| p),
+    };
+    let mut seen: Vec<String> = vec![id.to_string()];
+    let mut out: Vec<Value> = Vec::new();
+    let mut guard = 0;
+    while let Some(pid) = cur {
+        guard += 1;
+        if guard > 100 || seen.contains(&pid) { break; }
+        seen.push(pid.clone());
+        if let Some((name, icon, icon_image, icon_color, parent)) = table_row(conn, &pid) {
+            out.push(json!({"kind": "database", "id": pid, "title": name,
+                "icon": icon, "icon_image": icon_image, "icon_color": icon_color}));
+            cur = parent;
+        } else if let Some((fm, parent)) = page_parent(sync_root, &pid) {
+            let title = fm.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled").to_string();
+            let field = |k: &str| fm.get(k).filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+            out.push(json!({"kind": "page", "id": pid, "title": title,
+                "icon": field("icon"), "icon_image": field("icon_image"), "icon_color": field("icon_color")}));
+            cur = parent;
+        } else {
+            break;
+        }
+    }
+    out.reverse();
+    out
+}
