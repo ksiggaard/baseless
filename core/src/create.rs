@@ -2119,7 +2119,112 @@ fn field_type_of(conn: &Connection, table_id: &str, key: &str) -> Option<String>
     .ok()
 }
 
-pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>) -> Result<Value, String> {
+/// Column key derived from a label, unique against `existing` keys
+/// (mirrors the renderer's `columnKeyFor`): lowercase, non-alphanumerics to
+/// `_`, trimmed, fallback `prop`, then `_2`, `_3`, … on collision.
+pub fn column_key_for(name: &str, existing: &[String]) -> String {
+    let mut base: String = String::new();
+    for ch in name.trim().to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            base.push(ch);
+        } else if !base.ends_with('_') {
+            base.push('_');
+        }
+    }
+    let base = base.trim_matches('_').to_string();
+    let mut base = if base.is_empty() { "prop".to_string() } else { base };
+    let taken = |k: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(k));
+    if !taken(&base) {
+        return base;
+    }
+    let first = base.clone();
+    let mut i = 2;
+    loop {
+        base = format!("{first}_{i}");
+        if !taken(&base) {
+            return base;
+        }
+        i += 1;
+    }
+}
+
+/// Validate the `relation` block of a column config (if any). Legacy
+/// `{prop_type: "relation"}` without a `relation` block is accepted.
+pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Option<&str>, conn: &Connection) -> Result<(), String> {
+    let Some(rel) = cfg.get("relation") else { return Ok(()) };
+    if rel.is_null() {
+        return Ok(());
+    }
+    if !rel.is_object() {
+        return Err("relation config must be an object".into());
+    }
+    let cardinality = rel.get("cardinality").and_then(|v| v.as_str()).unwrap_or("many");
+    if cardinality != "one" && cardinality != "many" {
+        return Err(format!("invalid relation cardinality '{cardinality}' (expected one|many)"));
+    }
+    if let Some(tt) = rel.get("target_table") {
+        let Some(tt) = tt.as_str().filter(|s| !s.is_empty()) else {
+            return Err("relation target_table must be a table id".into());
+        };
+        if !table_exists_id(conn, tt) {
+            return Err(format!("relation target_table {tt} not found"));
+        }
+    }
+    if let Some(pair) = rel.get("paired_column") {
+        let Some(pair) = pair.as_str().filter(|s| !s.is_empty()) else {
+            return Err("relation paired_column must be a column id".into());
+        };
+        if rel.get("target_table").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).is_none() {
+            return Err("relation paired_column requires a target_table".into());
+        }
+        if _self_column_id == Some(pair) {
+            return Err("a relation column cannot be paired with itself".into());
+        }
+        let Some((p_table, _p_key, _p_label, p_type, p_cfg, _)) = column_row(conn, pair) else {
+            return Err(format!("relation paired_column {pair} not found"));
+        };
+        let target = rel.get("target_table").and_then(|v| v.as_str()).unwrap_or("");
+        if p_table != target {
+            return Err(format!("relation paired column {pair} is not on target table {target}"));
+        }
+        if p_type != "edge_ref" {
+            return Err(format!("relation paired column {pair} must be a relation (edge_ref) column"));
+        }
+        let pcfg: Value = p_cfg.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or(Value::Null);
+        if let Some(prev) = pcfg.pointer("/relation/paired_column").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            if Some(prev) != _self_column_id {
+                return Err(format!("relation column {pair} is already paired with {prev}"));
+            }
+        }
+        if let Some(back) = pcfg.pointer("/relation/target_table").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            if back != table_id {
+                return Err(format!("relation paired column {pair} targets table {back}, not {table_id}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Existing column keys of a table (live columns only).
+fn table_column_keys(conn: &Connection, table_id: &str) -> Vec<String> {
+    conn.prepare("SELECT key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Build the config for a reverse (paired) column: relation to `source_table`,
+/// `cardinality`, paired to `forward_id`, `prop_type: relation`.
+fn reverse_relation_config(target_table: &str, cardinality: &str, forward_id: &str) -> Value {
+    json!({
+        "prop_type": "relation",
+        "relation": { "target_table": target_table, "cardinality": cardinality, "paired_column": forward_id }
+    })
+}
+
+pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>, opts: &Value) -> Result<Value, String> {
     let key = key.trim();
     if key.is_empty() {
         return Err("column key is required".into());
@@ -2134,50 +2239,256 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     if dup {
         return Err(format!("column '{key}' already exists in table {table_id}"));
     }
+    let ftype = field_type.unwrap_or("scalar");
+    if let Some(c) = config {
+        validate_date_config(c)?;
+        validate_relation_config(c, table_id, None, conn)?;
+    }
     let id = format!("COL-{}", rand_hex(6));
+    let create_reverse = opts.get("create_reverse_column").and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut fwd_config = config.cloned();
+    let mut reverse: Option<(String, String, String, Value)> = None; // (col_id, table_id, key, config)
+    if create_reverse {
+        let target = config
+            .and_then(|c| c.pointer("/relation/target_table"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or("create_reverse_column requires config.relation.target_table")?;
+        if !table_exists_id(conn, target) {
+            return Err(format!("relation target_table {target} not found"));
+        }
+        if ftype != "edge_ref" {
+            return Err("create_reverse_column requires an edge_ref column".into());
+        }
+        ensure_table_unlocked(conn, target)?;
+        let source_name: String = conn
+            .query_row("SELECT COALESCE(name, 'Untitled') FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+            .unwrap_or_else(|_| "Untitled".into());
+        let rev_label = opts
+            .get("reverse_label")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&source_name)
+            .to_string();
+        let existing = table_column_keys(conn, target);
+        let rev_key = opts
+            .get("reverse_key")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|k| column_key_for(k, &existing))
+            .unwrap_or_else(|| column_key_for(&rev_label, &existing));
+        let rev_card = opts
+            .get("reverse_cardinality")
+            .and_then(|v| v.as_str())
+            .filter(|c| *c == "one" || *c == "many")
+            .unwrap_or("many")
+            .to_string();
+        let rev_id = format!("COL-{}", rand_hex(6));
+        let rev_cfg = reverse_relation_config(table_id, &rev_card, &id);
+        // Forward config now carries the pair pointer.
+        let mut fc = fwd_config.take().unwrap_or_else(|| json!({}));
+        if let Some(o) = fc.as_object_mut() {
+            o.entry("prop_type".to_string()).or_insert(json!("relation"));
+            let rel = o.entry("relation".to_string()).or_insert_with(|| json!({}));
+            if let Some(ro) = rel.as_object_mut() {
+                ro.insert("paired_column".into(), json!(rev_id));
+            }
+        }
+        fwd_config = Some(fc);
+        reverse = Some((rev_id, target.to_string(), rev_key, rev_cfg));
+    }
+
+    let mut ops: Vec<Value> = Vec::new();
     let mut fields = serde_json::Map::new();
     fields.insert("table_id".into(), json!(table_id));
     fields.insert("key".into(), json!(key));
     if let Some(l) = label.filter(|l| !l.is_empty()) {
         fields.insert("label".into(), json!(l));
     }
-    fields.insert("field_type".into(), json!(field_type.unwrap_or("scalar")));
-    if let Some(c) = config {
-        validate_date_config(c)?;
+    fields.insert("field_type".into(), json!(ftype));
+    if let Some(c) = &fwd_config {
         fields.insert("config".into(), c.clone());
     }
-    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "column", "upsert", Value::Object(fields))])?;
-    Ok(json!({"id": id, "table_id": table_id, "key": key}))
+    ops.push(local_op_node(sync_root, &id, "column", "upsert", Value::Object(fields)));
+    let reverse_out = if let Some((rev_id, rev_table, rev_key, rev_cfg)) = reverse {
+        let mut rf = serde_json::Map::new();
+        rf.insert("table_id".into(), json!(rev_table));
+        rf.insert("key".into(), json!(rev_key));
+        rf.insert("field_type".into(), json!("edge_ref"));
+        rf.insert("config".into(), rev_cfg);
+        ops.push(local_op_node(sync_root, &rev_id, "column", "upsert", Value::Object(rf)));
+        Some((rev_id, rev_table, rev_key))
+    } else {
+        None
+    };
+    write_and_ingest(sync_root, conn, ops)?;
+    let reverse_json = match reverse_out {
+        Some((rid, rt, rk)) => json!({"id": rid, "table_id": rt, "key": rk}),
+        None => Value::Null,
+    };
+    Ok(json!({"id": id, "table_id": table_id, "key": key, "reverse": reverse_json}))
 }
 
-pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>) -> Result<Value, String> {
+pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, label: Option<&str>, field_type: Option<&str>, config: Option<&Value>, opts: &Value) -> Result<Value, String> {
     let Some((table_id, key, old_label, old_type, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
+    let new_type = field_type.unwrap_or(&old_type);
     let mut fields = serde_json::Map::new();
     fields.insert("table_id".into(), json!(table_id));
     fields.insert("key".into(), json!(key));
     if let Some(so) = sort_order { fields.insert("sort_order".into(), json!(so)); }
     let new_label = label.map(|s| s.to_string()).unwrap_or(old_label);
     fields.insert("label".into(), json!(new_label));
-    fields.insert("field_type".into(), json!(field_type.unwrap_or(&old_type)));
+    fields.insert("field_type".into(), json!(new_type));
+    let mut ops: Vec<Value> = Vec::new();
+    let old_cfg_val: Value = old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or(Value::Null);
+    let old_pair = old_cfg_val.pointer("/relation/paired_column").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
+
+    let mut new_cfg_val: Option<Value> = None;
     if let Some(c) = config {
         if c.is_null() {
             fields.insert("config".into(), Value::Null);
         } else {
             validate_date_config(c)?;
+            validate_relation_config(c, &table_id, Some(column_id), conn)?;
             fields.insert("config".into(), c.clone());
+            new_cfg_val = Some(c.clone());
         }
-    } else if let Some(oc) = old_config {
+    } else if let Some(oc) = old_config.clone() {
         if let Ok(v) = serde_json::from_str::<Value>(&oc) {
-            fields.insert("config".into(), v);
+            fields.insert("config".into(), v.clone());
+            new_cfg_val = Some(v);
         }
     }
+
+    // Unpair: the old partner loses its back-pointer when the new config no
+    // longer names it (or config was cleared).
+    let new_pair = new_cfg_val
+        .as_ref()
+        .and_then(|c| c.pointer("/relation/paired_column"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    if let Some(op) = &old_pair {
+        if new_pair.as_deref() != Some(op.as_str()) {
+            if let Some((p_table, p_key, p_label, p_type, p_cfg, p_sort)) = column_row(conn, op) {
+                let mut pcfg: Value = p_cfg.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| json!({}));
+                if let Some(o) = pcfg.as_object_mut() {
+                    if let Some(rel) = o.get_mut("relation").and_then(|r| r.as_object_mut()) {
+                        rel.remove("paired_column");
+                    }
+                }
+                let mut pf = serde_json::Map::new();
+                pf.insert("table_id".into(), json!(p_table));
+                pf.insert("key".into(), json!(p_key));
+                pf.insert("label".into(), json!(p_label));
+                pf.insert("field_type".into(), json!(p_type));
+                if let Some(so) = p_sort { pf.insert("sort_order".into(), json!(so)); }
+                pf.insert("config".into(), pcfg);
+                ops.push(local_op_node(sync_root, op, "column", "upsert", Value::Object(pf)));
+            }
+        }
+    }
+
+    // Pair: when the new config names a partner, that partner gets its own
+    // pair pointer + target back to this column's table.
+    if let Some(pair) = &new_pair {
+        if old_pair.as_deref() != Some(pair.as_str()) {
+            if let Some((p_table, p_key, p_label, p_type, p_cfg, p_sort)) = column_row(conn, pair) {
+                let mut pcfg: Value = p_cfg.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| json!({}));
+                if let Some(o) = pcfg.as_object_mut() {
+                    o.entry("prop_type".to_string()).or_insert(json!("relation"));
+                    let rel = o.entry("relation".to_string()).or_insert_with(|| json!({}));
+                    if let Some(ro) = rel.as_object_mut() {
+                        ro.insert("paired_column".into(), json!(column_id));
+                        ro.insert("target_table".into(), json!(table_id));
+                        if !ro.contains_key("cardinality") {
+                            ro.insert("cardinality".into(), json!("many"));
+                        }
+                    }
+                }
+                let mut pf = serde_json::Map::new();
+                pf.insert("table_id".into(), json!(p_table));
+                pf.insert("key".into(), json!(p_key));
+                pf.insert("label".into(), json!(p_label));
+                pf.insert("field_type".into(), json!(p_type));
+                if let Some(so) = p_sort { pf.insert("sort_order".into(), json!(so)); }
+                pf.insert("config".into(), pcfg);
+                ops.push(local_op_node(sync_root, pair, "column", "upsert", Value::Object(pf)));
+            }
+        }
+    }
+
+    // Create a reverse column on an existing relation column (optionally
+    // picking the target table from `config.relation.target_table`).
+    let create_reverse = opts.get("create_reverse_column").and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut reverse_json = Value::Null;
+    if create_reverse && new_pair.is_none() && new_type == "edge_ref" {
+        let cfg_ref = new_cfg_val.as_ref().ok_or("create_reverse_column requires a relation config")?;
+        let target = cfg_ref
+            .pointer("/relation/target_table")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or("create_reverse_column requires config.relation.target_table")?;
+        if !table_exists_id(conn, target) {
+            return Err(format!("relation target_table {target} not found"));
+        }
+        ensure_table_unlocked(conn, target)?;
+        let source_name: String = conn
+            .query_row("SELECT COALESCE(name, 'Untitled') FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+            .unwrap_or_else(|_| "Untitled".into());
+        let rev_label = opts
+            .get("reverse_label")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&source_name)
+            .to_string();
+        let existing = table_column_keys(conn, target);
+        let rev_key = opts
+            .get("reverse_key")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|k| column_key_for(k, &existing))
+            .unwrap_or_else(|| column_key_for(&rev_label, &existing));
+        let rev_card = opts
+            .get("reverse_cardinality")
+            .and_then(|v| v.as_str())
+            .filter(|c| *c == "one" || *c == "many")
+            .unwrap_or("many")
+            .to_string();
+        let rev_id = format!("COL-{}", rand_hex(6));
+        let rev_cfg = reverse_relation_config(&table_id, &rev_card, column_id);
+        // Forward config gets the pair pointer before it is written.
+        let mut fc = cfg_ref.clone();
+        if let Some(o) = fc.as_object_mut() {
+            o.entry("prop_type".to_string()).or_insert(json!("relation"));
+            let rel = o.entry("relation".to_string()).or_insert_with(|| json!({}));
+            if let Some(ro) = rel.as_object_mut() {
+                ro.insert("paired_column".into(), json!(rev_id));
+            }
+        }
+        fields.insert("config".into(), fc);
+        let mut rf = serde_json::Map::new();
+        rf.insert("table_id".into(), json!(target));
+        rf.insert("key".into(), json!(rev_key));
+        rf.insert("field_type".into(), json!("edge_ref"));
+        rf.insert("config".into(), rev_cfg);
+        ops.push(local_op_node(sync_root, &rev_id, "column", "upsert", Value::Object(rf)));
+        reverse_json = json!({"id": rev_id, "table_id": target, "key": rev_key});
+    }
+
     // Refresh row ref titles for rows of this table in case the label changed
     // nothing about keys; rollup recompute happens on ingest.
-    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, column_id, "column", "upsert", Value::Object(fields))])?;
-    Ok(json!({"id": column_id}))
+    let this_op = local_op_node(sync_root, column_id, "column", "upsert", Value::Object(fields));
+    ops.insert(0, this_op);
+    write_and_ingest(sync_root, conn, ops)?;
+    Ok(json!({"id": column_id, "reverse": reverse_json}))
 }
 
 pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
@@ -2805,7 +3116,7 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             }
             v
         });
-    let created = add_column(sync_root, conn, &table_id, &new_key, Some(&label), Some(&field_type), cfg.as_ref())?;
+    let created = add_column(sync_root, conn, &table_id, &new_key, Some(&label), Some(&field_type), cfg.as_ref(), &json!({}))?;
     // Copy cell values (scalar + set) from the source column for every row.
     let row_ids: Vec<String> = conn
         .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
