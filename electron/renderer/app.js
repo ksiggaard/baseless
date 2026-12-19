@@ -15,6 +15,7 @@ import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-mode
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
+import { relationConfig, relationTargets, relationSetValue } from "./relation-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
@@ -1618,24 +1619,33 @@ function columnDefByLabel(defs, label) {
   return (defs || []).find((d) => d.label === label || d.key === label) || null;
 }
 
-/** Candidate targets for an edge_ref picker: active refs from all tables/pages. */
-async function refCandidates() {
+/** Candidate targets for an edge_ref picker: active refs from all tables/pages,
+ *  or only the rows of `tableId` when the relation targets a database. */
+async function refCandidates(tableId = null) {
   // Active pages + live rows are in `refs`; rows' titles are best-effort, so
   // show the title if present else the id.
-  const r = await api.request("query", { sql: "SELECT entity_id, kind, table_id, title FROM refs WHERE active = 1 AND deleted = 0 ORDER BY title COLLATE NOCASE" });
+  const esc = (v) => String(v).replaceAll("'", "''");
+  const where = tableId
+    ? `active = 1 AND deleted = 0 AND kind = 'row' AND table_id = '${esc(tableId)}'`
+    : "active = 1 AND deleted = 0";
+  const r = await api.request("query", { sql: `SELECT entity_id, kind, table_id, title FROM refs WHERE ${where} ORDER BY title COLLATE NOCASE` });
   if (!r.ok) return [];
   return r.result.rows || [];
 }
 
-function openRefPicker(anchor, onPick) {
+function openRefPicker(anchor, onPick, opts = {}) {
+  const { tableId = null, excludeIds = [], single = false } = opts || {};
+  const excluded = new Set(excludeIds || []);
   const pop = el("div", { class: "ref-picker" });
-  const input = el("input", { class: "ref-picker-input", type: "text", placeholder: "Reference to row or page…" });
+  const input = el("input", { class: "ref-picker-input", type: "text", placeholder: tableId ? "Reference to a row…" : "Reference to row or page…" });
   const list = el("div", { class: "ref-picker-list" });
   let items = [];
   const draw = () => {
     const q = input.value.trim().toLowerCase();
     list.innerHTML = "";
-    const filtered = items.filter((it) => !q || (it.title || it.entity_id).toLowerCase().includes(q) || it.entity_id.toLowerCase().includes(q));
+    const filtered = items
+      .filter((it) => !excluded.has(it.entity_id))
+      .filter((it) => !q || (it.title || it.entity_id).toLowerCase().includes(q) || it.entity_id.toLowerCase().includes(q));
     for (const it of filtered.slice(0, 30)) {
       list.append(el("button", {
         class: "ref-picker-item",
@@ -1664,9 +1674,10 @@ function openRefPicker(anchor, onPick) {
   const r = anchor.getBoundingClientRect();
   pop.style.left = `${Math.round(r.left)}px`;
   pop.style.top = `${Math.round(r.bottom + 4)}px`;
-  refCandidates().then((rows) => { items = rows; draw(); });
+  refCandidates(tableId).then((rows) => { items = rows; draw(); });
   draw();
   input.focus();
+  void single;
   document.addEventListener("mousedown", onDoc, true);
   document.addEventListener("keydown", onKey, true);
 }
@@ -1699,6 +1710,17 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null) {
   const pick = async (propType) => {
     const typed = nameInput.value.trim();
     const label = typed || TYPE_BY_ID_LABEL(propType);
+    if (propType === "relation") {
+      close();
+      await openRelationSetupDialog({
+        tableId, label, existingKeys,
+        onDone: async () => {
+          if (rowPageId) await reloadRowPage(rowPageId);
+          else await reloadTable(tableId);
+        },
+      });
+      return;
+    }
     // Row page: the database's existing keys are already in `existingKeys`;
     // re-derive a free key server-side too if a stale list collides (e.g.
     // "Priority" taken → "Priority 2"), so adding from a row page never fails
@@ -1743,12 +1765,122 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null) {
 }
 const TYPE_BY_ID_LABEL = (id) => (PROPERTY_TYPES.find((t) => t.id === id)?.label || "Property");
 
+/** Relation setup dialog for a new or existing column:
+ *  Related database (target_table), hard limit to one item (cardinality), and
+ *  whether the relation shows on the linked item as a reverse column.
+ *  - New column (`columnDef` absent): `add_column` with create_reverse_column.
+ *  - Existing column (`columnDef` present): `update_column` with the new
+ *    config (+ create_reverse_column when not paired yet; unpair when the
+ *    "show on linked item" box is unchecked on a paired column).
+ *  `onDone` runs after the write (e.g. reload the table). */
+async function openRelationSetupDialog({ tableId, columnDef = null, label = "", existingKeys = [], onDone = null, onClose = null }) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => { overlay.remove(); if (onClose) onClose(); };
+  const tablesRes = await api.request("tables");
+  const tables = (tablesRes.ok ? tablesRes.result.tables || [] : []);
+  const cur = columnDef ? relationConfig(columnDef) : null;
+  const curTable = tables.find((t) => t.id === tableId);
+  const sourceName = curTable?.name || "Untitled";
+
+  const targetSel = el("select", { class: "form-input" },
+    ...tables.map((t) => el("option", { value: t.id, selected: cur?.target_table === t.id }, t.name || t.id)));
+  const oneBox = el("input", { type: "checkbox" });
+  if (cur?.cardinality === "one") oneBox.checked = true;
+  const reverseBox = el("input", { type: "checkbox" });
+  reverseBox.checked = true;
+  if (columnDef && cur?.paired_column) reverseBox.checked = true;
+  const reverseInput = el("input", { class: "form-input", type: "text", value: sourceName, placeholder: "Reverse property name" });
+  const reverseOne = el("input", { type: "checkbox" });
+  const reverseHint = el("div", { class: "form-hint" }, "creates a linked column on the related database");
+  const alreadyPaired = !!(columnDef && cur && cur.paired_column);
+  if (alreadyPaired) {
+    reverseBox.disabled = true;
+    reverseInput.disabled = true;
+    reverseOne.disabled = true;
+    reverseHint.textContent = "already paired with a column on the related database";
+  }
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+  const submit = async () => {
+    errorEl.textContent = "";
+    const target = targetSel.value;
+    if (!target) { errorEl.textContent = "Pick a related database."; return; }
+    const cardinality = oneBox.checked ? "one" : "many";
+    const cfg = {
+      ...(columnDef?.config || {}),
+      prop_type: "relation",
+      relation: { target_table: target, cardinality },
+    };
+    if (alreadyPaired && reverseBox.checked && cur?.paired_column) {
+      // keep the existing pair pointer
+      cfg.relation.paired_column = cur.paired_column;
+    }
+    const showOnLinked = reverseBox.checked;
+    let r;
+    if (!columnDef) {
+      const props = { prop_type: "relation", relation: { target_table: target, cardinality } };
+      const payload = {
+        tableId, key: columnKeyFor(label, existingKeys), label, field_type: "edge_ref",
+        config: props,
+        ...(showOnLinked ? { create_reverse_column: true, reverse_label: reverseInput.value.trim() || sourceName } : {}),
+        ...(showOnLinked && reverseOne.checked ? { reverse_cardinality: "one" } : {}),
+      };
+      r = await api.request("add_column", payload);
+      if (!r.ok && /already exists/.test(String(r.error || ""))) {
+        payload.key = columnKeyFor(label, [...existingKeys, payload.key, `${payload.key}_2`]);
+        r = await api.request("add_column", payload);
+      }
+    } else {
+      const payload = { columnId: columnDef.id, field_type: "edge_ref", config: cfg };
+      if (showOnLinked && !alreadyPaired) {
+        payload.create_reverse_column = true;
+        payload.reverse_label = reverseInput.value.trim() || sourceName;
+        if (reverseOne.checked) payload.reverse_cardinality = "one";
+      }
+      r = await api.request("update_column", payload);
+    }
+    if (!r.ok) { errorEl.textContent = r.error || "request failed"; return; }
+    close();
+    if (onDone) await onDone();
+  };
+  overlay.append(el("div", { class: "confirm-dialog relation-setup-dialog" },
+    el("h3", {}, columnDef ? `Relation — ${columnDef.label || columnDef.key}` : `Relation — ${label}`),
+    el("label", { class: "form-label" }, "Related database", targetSel),
+    el("label", { class: "form-check-row" }, oneBox, el("span", {}, "Limit to one item")),
+    el("label", { class: "form-check-row" }, reverseBox, el("span", {}, "Show on the linked item")),
+    el("label", { class: "form-label" }, "Reverse property name", reverseInput),
+    el("label", { class: "form-check-row" }, reverseOne, el("span", {}, "Limit the reverse relation to one item")),
+    reverseHint,
+    errorEl,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: submit }, columnDef ? "Save" : "Create relation"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
+  targetSel.focus();
+}
+
+function openRelationOptionsDialog(def, tableId) {
+  return openRelationSetupDialog({
+    tableId,
+    columnDef: def,
+    onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); },
+  });
+}
+
 /** "Change type": pick a Notion-style property type for an existing column. */
 function openChangeColumnTypeDialog(def, tableId) {
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
   const current = propTypeForColumn(def);
   const pick = async (propType) => {
+    if (propType === "relation") {
+      close();
+      await openRelationSetupDialog({ tableId, columnDef: def, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
+      return;
+    }
     const spec = columnSpecFor(propType);
     const cfg = { ...(def.config || {}), ...(spec.config || {}) };
     delete cfg.rollup;
@@ -1899,6 +2031,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     } }),
     selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
     pt === "date" ? item("Date options…", () => openDateOptionsDialog(def, tableId), { icon: "event" }) : null,
+    pt === "relation" ? item("Relation options…", () => openRelationOptionsDialog(def, tableId), { icon: "hub" }) : null,
     el("div", { class: "prop-menu-sep" }),
     item("Duplicate property", async () => {
       const res = await dbRequest("duplicate_column", { columnId: def.id });
