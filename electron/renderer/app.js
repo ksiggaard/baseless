@@ -1,0 +1,7106 @@
+import { EMOJI_KEYWORDS } from "./emoji-data.js";
+import { MATERIAL_ICONS } from "./material-icons.js";
+import hljs from "./hljs.bundle.js";
+import { computeSidebarDrop } from "./sidebar-drag.js";
+import { breadcrumbChain } from "./view-chrome.js";
+import { rankResults } from "./fuzzy.js";
+import { extractHeadings, activeHeadingIndex } from "./toc.js";
+import { nextCtrlAStep } from "./selection.js";
+import { parseMarkdownBlocks, looksLikeMarkdown } from "./md-blocks.js";
+import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
+import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
+import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
+
+const api = window.baseless;
+
+const state = {
+  root: "",
+  elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
+  selection: { kind: "welcome" },
+  tabs: [],       // [{kind, id, title}] — tabs open in the main area
+  activeTab: -1,
+  expanded: new Set(), // sidebar tree: ids of expanded pages
+  sidebarSections: { favorites: true, pages: true }, // collapsible sidebar sections
+  sidebarCollapsed: false,
+  embedOrigin: "",
+  selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
+  propsPanelOpen: false, // right-side locked page properties panel (hidden by default)
+  propsExpandedOpen: true, // collapsible inline properties section under the icon
+  pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
+  sidebarWidth: (() => {
+    const saved = Number(localStorage.getItem("baseless.sidebarWidth"));
+    return Number.isFinite(saved) && saved >= 180 && saved <= 640 ? saved : 250;
+  })(),
+  history: [],          // navigation history: [{kind, id}]
+  historyIndex: -1,
+  queryText: "",
+  queryResult: null,
+  queryError: "",
+};
+
+function tabKey(t) { return `${t.kind}:${t.id}`; }
+
+/** Open a page/database in the current tab (or a new tab). */
+function pushHistory(kind, id) {
+  const cur = state.history[state.historyIndex];
+  if (cur && cur.kind === kind && cur.id === id) return;
+  state.history = state.history.slice(0, state.historyIndex + 1);
+  state.history.push({ kind, id });
+  state.historyIndex = state.history.length - 1;
+}
+
+async function openElement(kind, id, { newTab = false, fromHistory = false } = {}) {
+  if (newTab || state.activeTab < 0 || !state.tabs[state.activeTab]) {
+    state.tabs.push({ kind, id, title: "" });
+    state.activeTab = state.tabs.length - 1;
+  } else {
+    state.tabs[state.activeTab] = { kind, id, title: "" };
+  }
+  if (!fromHistory) pushHistory(kind, id);
+  await loadElement(kind, id);
+  syncActiveTabTitle();
+  render();
+}
+
+async function goHistory(delta) {
+  const next = state.historyIndex + delta;
+  if (next < 0 || next >= state.history.length) return;
+  state.historyIndex = next;
+  const entry = state.history[next];
+  // History navigation opens in the current tab (like a browser).
+  if (state.activeTab < 0 || !state.tabs[state.activeTab]) {
+    state.tabs.push({ kind: entry.kind, id: entry.id, title: "" });
+    state.activeTab = state.tabs.length - 1;
+  } else {
+    state.tabs[state.activeTab] = { kind: entry.kind, id: entry.id, title: "" };
+  }
+  await loadElement(entry.kind, entry.id);
+  syncActiveTabTitle();
+  render();
+}
+
+async function switchTab(i) {
+  if (i < 0 || i >= state.tabs.length) return;
+  state.activeTab = i;
+  const t = state.tabs[i];
+  if (!t) return;
+  pushHistory(t.kind, t.id);
+  await loadElement(t.kind, t.id);
+  render();
+}
+
+function toggleSidebar() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  render();
+}
+
+/** Expand every ancestor of the given element in the sidebar so the active row is visible. */
+function revealInSidebar(kind, id) {
+  const byId = new Map(state.elements.map((e) => [e.id, e]));
+  let cur = byId.get(id);
+  const seen = new Set();
+  while (cur && cur.parent_id && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    if (!state.expanded.has(cur.parent_id)) state.expanded.add(cur.parent_id);
+    cur = byId.get(cur.parent_id);
+  }
+}
+
+async function loadElement(kind, id) {
+  if (kind === "page") await loadPage(id);
+  else await loadTable(id);
+  revealInSidebar(kind, id);
+  syncActiveTabTitle();
+}
+
+function syncActiveTabTitle() {
+  const t = state.tabs[state.activeTab];
+  if (!t) return;
+  if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
+  const d = state.selection.data;
+  if (!d) return;
+  t.title = d.title || d.name || t.id;
+}
+
+async function closeTab(i) {
+  state.tabs.splice(i, 1);
+  if (state.tabs.length === 0) {
+    state.activeTab = -1;
+    state.selection = { kind: "welcome" };
+    render();
+    return;
+  }
+  if (state.activeTab >= state.tabs.length) state.activeTab = state.tabs.length - 1;
+  else if (i < state.activeTab) state.activeTab -= 1;
+  const t = state.tabs[state.activeTab];
+  await loadElement(t.kind, t.id);
+  render();
+}
+
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v === null || v === undefined || v === false) continue; // e.g. disabled: null → not disabled
+    else if (v === true) node.setAttribute(k, "");
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+};
+
+async function refresh() {
+  const r = await api.request("sidebar");
+  state.elements = r.ok ? r.result.elements : [];
+}
+
+async function reload() {
+  const r = await api.request("ingest");
+  if (!r.ok) {
+    state.queryError = r.error;
+    render();
+    return;
+  }
+  await refresh();
+  await reopenSelection();
+  render();
+}
+
+async function reopenSelection() {
+  const sel = state.selection;
+  if (sel.kind === "page") await loadPage(sel.id);
+  else if (sel.kind === "database") await loadTable(sel.id);
+  if (sel.kind === "page" || sel.kind === "database") revealInSidebar(sel.kind, sel.id);
+}
+
+async function loadPage(id) {
+  const r = await api.request("page", { id });
+  state.pendingBody = undefined;
+  state.selection = { kind: "page", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
+}
+
+async function loadTable(id) {
+  const r = await api.request("table", { tableId: id });
+  state.selection = { kind: "database", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
+}
+
+async function savePage(id, title, blocks, properties) {
+  const r = await api.request("save_page", { id, title, blocks, ...(properties ? { properties } : {}) });
+  if (r.ok) {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id === id && sel.data) {
+      // Keep the client-side block objects (they carry __uid and are what the
+      // editor/DOM reference); only adopt server-side properties. Replacing
+      // `data` wholesale would orphan the blocks the DOM is currently editing.
+      sel.data.title = r.result.title;
+      sel.data.properties = r.result.properties;
+      sel.data.body = r.result.body;
+    }
+    await refresh();
+  } else {
+    state.queryError = r.error;
+  }
+  return r;
+}
+
+let bodySaveTimer = null;
+function scheduleBodySave() {
+  clearTimeout(bodySaveTimer);
+  bodySaveTimer = setTimeout(async () => {
+    const sel = state.selection;
+    if (sel.kind !== "page" || !sel.data) return;
+    await savePage(sel.id, sel.data.title || "", sel.data.blocks || []);
+    // Do not re-render the editor: the editable is the source of focus/cursor.
+    // Refresh only the sidebar so the title/order follows.
+    await refresh();
+    const items = document.querySelector(".sidebar .items");
+    if (items) items.replaceWith(renderSidebarItems());
+  }, 500);
+}
+
+function saveTitle(id, title) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data) return;
+  savePage(id, title, sel.data.blocks || []).then(async () => {
+    await refresh();
+    const tab = state.tabs.find((t) => t.kind === "page" && t.id === id);
+    if (tab) tab.title = title;
+    const items = document.querySelector(".sidebar .items");
+    if (items) items.replaceWith(renderSidebarItems());
+    const strip = document.querySelector(".topstrip");
+    if (strip) strip.replaceWith(renderTopStrip());
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Block model + Notion-style block editor
+// ---------------------------------------------------------------------------
+// A block: { type, text, checked? }. Types: paragraph, h1, h2, h3, bullet,
+// numbered, todo, quote, code, divider, raw. The core serializes blocks to
+// markdown on save and parses them back on load, so markdown is the on-disk format.
+
+const BLOCK_COMMANDS = [
+  { type: "__page", keywords: ["page", "child", "subpage", "sub-page"], label: "Page", hint: "Create a child page inside this page" },
+  { type: "__linkpage", keywords: ["link", "link-to-page", "link to page", "reference", "mention", "page link"], label: "Link to page", hint: "Link to an existing page with its icon and title" },
+  { type: "__database", keywords: ["database", "db", "table", "child"], label: "Database", hint: "Create a database inside this page" },
+  { type: "paragraph", keywords: ["text", "paragraph", "p"], label: "Text", hint: "Just start typing" },
+  { type: "h1", keywords: ["h1", "heading", "title"], label: "Heading 1", hint: "Big section title" },
+  { type: "h2", keywords: ["h2", "heading"], label: "Heading 2", hint: "Medium section title" },
+  { type: "h3", keywords: ["h3", "heading"], label: "Heading 3", hint: "Small section title" },
+  { type: "h4", keywords: ["h4", "heading"], label: "Heading 4", hint: "Tiny section title" },
+  { type: "bullet", keywords: ["bullet", "list", "ul", "unordered"], label: "Bulleted list", hint: "Simple list" },
+  { type: "numbered", keywords: ["numbered", "ordered", "ol", "number"], label: "Numbered list", hint: "List with numbers" },
+  { type: "todo", keywords: ["todo", "task", "checkbox", "check"], label: "To-do list", hint: "Track tasks with checkboxes" },
+  { type: "quote", keywords: ["quote", "blockquote"], label: "Quote", hint: "Capture a quote" },
+  { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
+  { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
+  { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
+];
+
+const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote"]);
+
+function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
+  const b = type === "todo" ? { type, text, checked } : { type, text };
+  if (depth > 0) b.depth = depth;
+  return b;
+}
+
+const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
+
+/** Unique block id for DOM/state mapping (not persisted). */
+let blockSeq = 0;
+function tagBlocks(blocks) {
+  return { ...blocks };
+}
+
+function blockEditorData() {
+  const d = state.selection.kind === "page" ? state.selection.data : null;
+  if (!d) return null;
+  if (!d.blocks) d.blocks = [];
+  if (!d.__uid) d.__uid = { next: 1 };
+  // An empty page always has one empty paragraph to type into (like Notion).
+  if (d.blocks.length === 0) {
+    const p = newBlock("paragraph", "");
+    p.__uid = d.__uid.next++;
+    d.blocks.push(p);
+  }
+  if (!d.blocks.every((b) => b.__uid)) d.blocks.forEach((b) => { b.__uid = d.__uid.next++; });
+  return d;
+}
+
+function editorBlocks() {
+  return blockEditorData()?.blocks ?? [];
+}
+
+function blocksCommit() {
+  scheduleBodySave();
+}
+
+/** Slash-menu state: { blockUid, query, index } */
+let slash = null;
+
+function openSlash(blockUid, query = "") {
+  slash = { blockUid, query, index: 0 };
+  renderSlashMenu();
+}
+
+function closeSlash() {
+  if (!slash) return;
+  slash = null;
+  renderSlashMenu();
+}
+
+function filteredCommands() {
+  const q = (slash?.query || "").toLowerCase();
+  if (!q) return BLOCK_COMMANDS;
+  return BLOCK_COMMANDS.filter((c) => c.keywords.some((k) => k.includes(q)) || c.label.toLowerCase().includes(q));
+}
+
+function renderSlashMenu() {
+  let menu = document.querySelector(".slash-menu");
+  const editor = document.querySelector(".block-editor");
+  if (!slash || !editor) {
+    menu?.remove();
+    return;
+  }
+  if (!menu) {
+    // Fixed-position so the menu floats above the whole app frame instead of
+    // being clipped by the scrollable editor column.
+    menu = el("div", { class: "slash-menu" });
+    document.body.append(menu);
+  }
+  const items = filteredCommands();
+  menu.replaceChildren(
+    ...[
+      ...items.map((c, i) =>
+        el(
+          "button",
+          {
+            class: `slash-item${i === slash.index ? " active" : ""}`,
+            onmousedown: (e) => {
+              e.preventDefault();
+              applyCommand(c.type);
+            },
+          },
+          el("span", { class: "slash-label" }, c.label),
+          el("span", { class: "slash-hint" }, c.hint),
+        ),
+      ),
+      items.length === 0 ? el("div", { class: "slash-empty" }, "No matching blocks") : null,
+    ].filter(Boolean),
+  );
+  // Keep the active item scrolled into view when navigating with arrows.
+  const activeItem = menu.querySelector(".slash-item.active");
+  if (activeItem) {
+    const mr = menu.getBoundingClientRect();
+    const ar = activeItem.getBoundingClientRect();
+    if (ar.top < mr.top) menu.scrollTop -= mr.top - ar.top + 4;
+    else if (ar.bottom > mr.bottom) menu.scrollTop += ar.bottom - mr.bottom + 4;
+  }
+  // Position near the active block in viewport coordinates (the editor
+  // scrolls, and the menu is fixed so it can overlay the app frame).
+  const row = document.querySelector(`[data-block-uid="${slash.blockUid}"]`);
+  if (row) {
+    const rr = row.getBoundingClientRect();
+    const mr = menu.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let left = rr.left + 40;
+    if (left + mr.width > vw - 8) left = vw - mr.width - 8;
+    let top = rr.bottom + 4;
+    if (top + mr.height > vh - 8) {
+      // Not enough room below: flip above the block.
+      top = Math.max(8, rr.top - mr.height - 4);
+    }
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+  }
+}
+
+async function createChildElement(kind, slashUid) {
+  // Create a page/database as a child of the currently open page and open it.
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data) return;
+  const parentId = sel.id;
+  const blocks = editorBlocks();
+  const b = blocks.find((x) => x.__uid === slashUid);
+  const prefix = b && typeof b.text === "string" ? b.text.replace(/\s*\/[^\s]*$/, "").trimEnd() : "";
+  const title = kind === "page" ? "Untitled" : "Untitled database";
+  const r = await api.request("create", { kind, title, parent_id: parentId });
+  if (!r.ok) { console.warn(r.error); return; }
+  state.expanded.add(parentId);
+  // Ingest + refresh so the new element (and its parent link) is indexed before we open it.
+  await api.request("ingest");
+  await refresh();
+  if (kind === "page") {
+    // Leave a link to the new page in the block we were typing in: the block
+    // becomes "[[DOC-id]]" (rendered with the page's icon + title).
+    if (b) {
+      b.text = `${prefix}${prefix ? " " : ""}[[${r.result.id}]]`.replace(/^\s+/, "");
+      // Flush the save now: the debounced save would read the (new) selection
+      // after we navigate away, losing this block edit.
+      clearTimeout(bodySaveTimer);
+      await savePage(sel.id, sel.data.title || "", editorBlocks());
+    }
+    await openElement("page", r.result.id);
+    render();
+    // Open the new page with the title field focused (ready to type its name).
+    requestAnimationFrame(() => {
+      const t = document.querySelector(".page-title");
+      if (t) { t.focus(); t.select(); }
+    });
+  } else {
+    if (b && typeof b.text === "string") {
+      b.text = prefix;
+      clearTimeout(bodySaveTimer);
+      await savePage(sel.id, sel.data.title || "", editorBlocks());
+    }
+    await openElement(kind, r.result.id);
+    render();
+  }
+}
+
+// Picker for "/link-to-page": choose an existing page to reference.
+let linkPagePicker = null; // { slashUid }
+
+function closeLinkPagePicker() {
+  linkPagePicker = null;
+  document.querySelector(".linkpage-picker")?.remove();
+}
+
+function openLinkPagePicker(slashUid) {
+  linkPagePicker = { slashUid };
+  renderLinkPagePicker("");
+}
+
+function renderLinkPagePicker(query) {
+  document.querySelector(".linkpage-picker")?.remove();
+  if (!linkPagePicker) return;
+  const blocks = editorBlocks();
+  const b = blocks.find((x) => x.__uid === linkPagePicker.slashUid);
+  const anchor = b ? document.querySelector(`[data-block-uid="${b.__uid}"]`) : null;
+  const pages = state.elements.filter((e) => e.kind === "page" && (!query || (e.title || "").toLowerCase().includes(query.toLowerCase())));
+  const pop = el("div", { class: "linkpage-picker" });
+  const input = el("input", { class: "linkpage-input", type: "text", placeholder: "Link to page…", value: query });
+  input.addEventListener("input", () => {
+    const v = input.value;
+    const pos = input.selectionStart;
+    renderLinkPagePicker(v);
+    const next = document.querySelector(".linkpage-input");
+    if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch {} }
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeLinkPagePicker(); }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = pages[0];
+      if (first) chooseLinkPage(first.id);
+    }
+  });
+  const list = el("div", { class: "linkpage-list" });
+  for (const p of pages) {
+    const iconEl = renderIconEl(p.icon, p.icon_image, { className: "linkpage-icon", color: p.icon_color });
+    list.append(el("button", {
+      class: "linkpage-item",
+      onmousedown: (e) => { e.preventDefault(); chooseLinkPage(p.id); },
+    }, iconEl || el("span", { class: "linkpage-icon linkpage-nicon" }, "□"), el("span", {}, p.title || p.id)));
+  }
+  if (pages.length === 0) list.append(el("div", { class: "linkpage-empty" }, "No pages found"));
+  pop.append(input, list);
+  document.body.append(pop);
+  if (anchor) {
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = `${Math.round(r.left + 40)}px`;
+    pop.style.top = `${Math.round(r.bottom + 4)}px`;
+  }
+  const inp = pop.querySelector(".linkpage-input");
+  inp.focus();
+  try { inp.setSelectionRange(query.length, query.length); } catch {}
+}
+
+function chooseLinkPage(pageId) {
+  const uid = linkPagePicker?.slashUid;
+  closeLinkPagePicker();
+  const blocks = editorBlocks();
+  const b = blocks.find((x) => x.__uid === uid);
+  if (!b) return;
+  // A page link is its own block (not inline text). If the triggering block
+  // had text before "/link", keep that text as a paragraph above the link.
+  const prefix = (b.text || "").replace(/\s*\/[^\s]*$/, "").trimEnd();
+  const link = newBlock("pagelink", `[[${pageId}]]`);
+  link.__uid = blockEditorData().__uid.next++;
+  const at = blocks.indexOf(b);
+  if (prefix) {
+    b.text = prefix;
+    b.type = "paragraph";
+    blocks.splice(at + 1, 0, link);
+  } else {
+    blocks.splice(at, 1, link);
+  }
+  // Give the user an empty paragraph right after the link block to keep typing.
+  const after = newBlock("paragraph", "");
+  after.__uid = blockEditorData().__uid.next++;
+  const linkIdx = blocks.indexOf(link);
+  const next = blocks[linkIdx + 1];
+  if (!next || next.type !== "paragraph" || (next.text || "").trim()) blocks.splice(linkIdx + 1, 0, after);
+  blocksCommit();
+  rerenderMain();
+  focusBlock(after.__uid, "end");
+}
+
+function applyCommand(type) {
+  if (!slash) return;
+  const slashUid = slash.blockUid;
+  if (type === "__page" || type === "__database") {
+    const kind = type === "__page" ? "page" : "database";
+    // applyCommand is invoked from mousedown/keydown handlers; run it async.
+    closeSlash();
+    createChildElement(kind, slashUid);
+    return;
+  }
+  if (type === "__linkpage") {
+    closeSlash();
+    openLinkPagePicker(slashUid);
+    return;
+  }
+  if (type === "__image") {
+    const uid = slash.blockUid;
+    const b = editorBlocks().find((x) => x.__uid === uid);
+    if (b && typeof b.text === "string") {
+      // Strip the "/image" trigger like every other slash command.
+      b.text = b.text.replace(/\s*\/[^\s]*$/, "").trimEnd();
+      blocksCommit();
+      rerenderMain();
+    }
+    closeSlash();
+    pickImageForBlock(uid);
+    return;
+  }
+  const blocks = editorBlocks();
+  const b = blocks.find((x) => x.__uid === slash.blockUid);
+  const uid = slash.blockUid;
+  closeSlash();
+  if (!b) return;
+  // Strip the "/query" trigger from the block's text (Notion-like: the slash
+  // command converts the block, it isn't content).
+  if (typeof b.text === "string") {
+    b.text = b.text.replace(/\s*\/[^\s]*$/, "").trimEnd();
+  }
+  b.type = type;
+  if (type === "divider") {
+    b.text = "";
+  } else if (type === "todo") {
+    b.checked = !!b.checked;
+  }
+  // Re-render edits and focus keeps the same block at the end of its text.
+  blocksCommit();
+  rerenderMain();
+  focusBlock(uid, type === "divider" ? "none" : "end");
+}
+
+function focusBlock(uid, where = "end") {
+  requestAnimationFrame(() => {
+    const row = document.querySelector(`[data-block-uid="${uid}"]`);
+    if (!row || !row.isConnected) return;
+    // Code blocks are a textarea; everything else is a contenteditable div.
+    const codeInput = row.querySelector(".code-input");
+    if (codeInput && codeInput.isConnected) {
+      setActiveBlock(uid);
+      codeInput.focus();
+      const pos = where === "start" ? 0 : codeInput.value.length;
+      try { codeInput.setSelectionRange(pos, pos); } catch { /* ignore */ }
+      return;
+    }
+    const editable = row.querySelector('[contenteditable="true"]');
+    if (!editable || !editable.isConnected) return;
+    setActiveBlock(uid);
+    try {
+      editable.focus();
+      const range = document.createRange();
+      if (where === "start") range.setStart(editable, 0);
+      else range.selectNodeContents(editable);
+      range.collapse(where !== "end" && where !== "none");
+      if (!editable.contains(range.startContainer)) return;
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch { /* the block may have been re-rendered between scheduling and now */ }
+  });
+}
+
+// ---- Sidebar element context menu (Delete / Rename / Copy link / Duplicate /
+// Add to favorite / Open in new window / Open in new tab) ----
+let sidebarMenu = null; // { kind, id, x, y }
+let sidebarRename = null; // { kind, id, x, y }
+let sidebarToast = null;
+
+function closeSidebarMenu() {
+  sidebarMenu = null;
+  document.querySelector(".sidebar-menu")?.remove();
+}
+
+function closeSidebarRename() {
+  sidebarRename = null;
+  document.querySelector(".sidebar-rename")?.remove();
+}
+
+function showToast(text) {
+  document.querySelector(".toast")?.remove();
+  const t = el("div", { class: "toast" }, text);
+  document.body.append(t);
+  sidebarToast = setTimeout(() => t.remove(), 1600);
+}
+
+function linkFor(kind, id) {
+  return `baseless://${kind}/${id}`;
+}
+
+/** Ids of every descendant of `id` in the sidebar tree (cycle-safe). */
+function descendantIds(id) {
+  const out = new Set();
+  const kids = (pid) => state.elements.filter((e) => e.parent_id === pid);
+  const walk = (pid) => {
+    for (const c of kids(pid)) {
+      if (out.has(c.id)) continue;
+      out.add(c.id);
+      walk(c.id);
+    }
+  };
+  walk(id);
+  return [...out];
+}
+
+/** Styled confirmation dialog; resolves true on confirm. */
+function confirmDialog({ title, message, confirmLabel = "Delete", danger = true }) {
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay" });
+    const close = (v) => { overlay.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); } };
+    overlay.append(el("div", { class: "confirm-dialog", role: "dialog" },
+      el("div", { class: "confirm-title" }, title),
+      el("div", { class: "confirm-msg" }, message),
+      el("div", { class: "confirm-actions" },
+        el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(false); } }, "Cancel"),
+        el("button", { class: `small-btn${danger ? " confirm-danger" : ""}`, onmousedown: (e) => { e.preventDefault(); close(true); } }, confirmLabel),
+      ),
+    ));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(false); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+  });
+}
+
+async function deleteElement(kind, id) {
+  const r = await api.request("delete_element", { kind, id });
+  if (!r.ok) { state.queryError = r.error; console.warn(r.error); return; }
+  const gone = new Set(r.result?.deleted_ids || [id]);
+  gone.add(id);
+  // Drop tabs pointing at any deleted element.
+  state.tabs = state.tabs.filter((t) => !gone.has(t.id));
+  if (gone.has(state.selection.id)) {
+    state.activeTab = Math.min(state.activeTab, state.tabs.length - 1);
+    if (state.activeTab >= 0) { const t = state.tabs[state.activeTab]; await loadElement(t.kind, t.id); }
+    else state.selection = { kind: "welcome" };
+  }
+  await refresh();
+  render();
+}
+
+async function sidebarAction(action, kind, id, element) {
+  closeSidebarMenu();
+  if (action === "delete") {
+    const descendants = descendantIds(id);
+    const name = element?.title || element?.name || id;
+    if (descendants.length > 0) {
+      const ok = await confirmDialog({
+        title: `Delete “${name}”?`,
+        message: `This also deletes ${descendants.length} child element${descendants.length === 1 ? "" : "s"} (pages and databases inside it). This can't be undone.`,
+      });
+      if (!ok) return;
+    }
+    await deleteElement(kind, id);
+    return;
+  }
+  if (action === "rename") {
+    return; // handled via the inline rename popover
+  }
+  if (action === "copy-link") {
+    const link = linkFor(kind, id);
+    try { await navigator.clipboard.writeText(link).catch(() => {}); } catch { /* clipboard unavailable */ }
+    showToast(`Link copied: ${link}`);
+    return;
+  }
+  if (action === "duplicate") {
+    const r = await api.request("duplicate_element", { kind, id });
+    if (!r.ok) { console.warn(r.error); return; }
+    await refresh();
+    render();
+    return;
+  }
+  if (action === "favorite") {
+    const fav = !(element && element.favorite);
+    const r = await api.request("set_favorite", { kind, id, favorite: fav });
+    if (!r.ok) { console.warn(r.error); return; }
+    await refresh();
+    render();
+    return;
+  }
+  if (action === "new-window") {
+    await api.openWindow(kind, id);
+    return;
+  }
+  if (action === "new-tab") {
+    await openElement(kind, id, { newTab: true });
+    return;
+  }
+}
+
+function openSidebarRename(kind, id, anchor, title) {
+  closeSidebarMenu();
+  closeSidebarRename();
+  const r = anchor.getBoundingClientRect();
+  const pop = el("div", { class: "sidebar-rename", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` });
+  const input = el("input", { class: "sidebar-rename-input", type: "text", value: title || "", placeholder: "Title" });
+  const commit = async () => {
+    const value = input.value.trim();
+    closeSidebarRename();
+    if (!value || value === title) return;
+    const res = await api.request("rename_element", { kind, id, title: value });
+    if (!res.ok) { console.warn(res.error); return; }
+    await refresh();
+    const tab = state.tabs.find((t) => t.kind === kind && t.id === id);
+    if (tab) tab.title = value;
+    if (state.selection.kind === kind && state.selection.id === id && state.selection.data) {
+      if (kind === "page") state.selection.data.title = value;
+      else state.selection.data.name = value;
+    }
+    render();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    if (e.key === "Escape") { e.preventDefault(); closeSidebarRename(); }
+  });
+  pop.append(input);
+  document.body.append(pop);
+  requestAnimationFrame(() => { input.focus(); input.select(); });
+}
+
+function renderSidebarMenu() {
+  document.querySelector(".sidebar-menu")?.remove();
+  if (!sidebarMenu) return;
+  const { kind, id, x, y } = sidebarMenu;
+  const element = state.elements.find((e) => e.kind === kind && e.id === id);
+  const renameRef = { current: null };
+  const menu = el("div", { class: "sidebar-menu", style: `left:${x}px; top:${y}px` });
+  const item = (label, action, extra) =>
+    el("button", {
+      class: `sidebar-menu-item${extra ? " " + extra : ""}`,
+      onmousedown: (e) => {
+        e.preventDefault();
+        if (action === "rename") {
+          const kind = sidebarMenu.kind, id = sidebarMenu.id;
+          const title = element?.title || "";
+          closeSidebarMenu();
+          openSidebarRename(kind, id, e.currentTarget, title);
+          return;
+        }
+        sidebarAction(action, kind, id, element);
+      },
+    }, label);
+  menu.append(
+    item("Delete", "delete", "danger"),
+    item("Rename", "rename"),
+    el("div", { class: "menu-sep" }),
+    item("Copy link", "copy-link"),
+    item("Duplicate", "duplicate"),
+    item(element?.favorite ? "Remove from favorites" : "Add to favorite", "favorite"),
+    el("div", { class: "menu-sep" }),
+    item("Open in new window", "new-window"),
+    item("Open in new tab", "new-tab"),
+  );
+  document.body.append(menu);
+  requestAnimationFrame(() => {
+    const r = menu.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+  });
+}
+
+function openSidebarMenu(kind, id, anchor, point) {
+  if (point) {
+    sidebarMenu = { kind, id, x: Math.round(point.x), y: Math.round(point.y) };
+  } else {
+    const r = anchor.getBoundingClientRect();
+    sidebarMenu = { kind, id, x: Math.round(r.left), y: Math.round(r.bottom + 4) };
+  }
+  closeSidebarRename();
+  renderSidebarMenu();
+}
+
+/** "+" on a sidebar element: add a new block inside the page (or open a database). */
+/** "+" on a sidebar page: create a new child page inside it and open it. */
+async function addInsideElement(e) {
+  if (e.kind !== "page") return;
+  const r = await api.request("create", { kind: "page", title: "Untitled", parent_id: e.id });
+  if (!r.ok) { console.warn(r.error); return; }
+  state.expanded.add(e.id);
+  // Ingest + refresh so the new page (and the parent link) is indexed before opening.
+  await api.request("ingest");
+  await refresh();
+  await openElement("page", r.result.id);
+  render();
+}
+
+function toggleExpanded(id) {
+  if (state.expanded.has(id)) state.expanded.delete(id);
+  else state.expanded.add(id);
+  const items = document.querySelector(".sidebar .items");
+  if (items) items.replaceWith(renderSidebarItems());
+}
+
+function toggleSidebarSection(key) {
+  state.sidebarSections[key] = !state.sidebarSections[key];
+  const items = document.querySelector(".sidebar .items");
+  if (items) items.replaceWith(renderSidebarItems());
+}
+
+function renderSidebarSection(key, label, count, body) {
+  const open = state.sidebarSections[key] !== false;
+  return el("div", { class: `sidebar-section${open ? " open" : ""}` },
+    el("button", {
+      class: "sidebar-section-head",
+      onmousedown: (e) => { e.preventDefault(); toggleSidebarSection(key); },
+    }, el("span", { class: "sidebar-section-chevron" }, open ? "▾" : "▸"), el("span", {}, label), el("span", { class: "sidebar-section-count" }, String(count))),
+    open ? body : null,
+  );
+}
+
+/** Default type icon (Material, monochrome white): page vs database. */
+function defaultTypeIcon(kind, extraClass = "") {
+  const name = kind === "database" ? "table_chart" : "description";
+  return el("span", { class: `el-icon mi sidebar-icon sidebar-default-icon ${extraClass}`.trim() }, name);
+}
+
+// ---- Sidebar drag & drop: reorder and change parent level ------------------
+let sidebarDragJustHappened = false;
+
+function startSidebarDrag(e, element, depth) {
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let dragging = false;
+  let drop = null; // computed by computeSidebarDrop (see sidebar-drag.js)
+  let ghost = null;
+  let childTargetRow = null;
+
+  const treeRows = () => [...document.querySelectorAll('.sidebar-row[data-tree="1"]')];
+
+  const cleanup = () => {
+    ghost?.remove();
+    ghost = null;
+    childTargetRow?.classList.remove("sd-child-target");
+    childTargetRow = null;
+    document.body.classList.remove("dragging-sidebar-item");
+    document.querySelectorAll(".sidebar-row.sd-dragging").forEach((r) => r.classList.remove("sd-dragging"));
+  };
+
+  const renderGhost = (d) => {
+    if (!ghost) {
+      ghost = el("div", { class: "sidebar-ghost" },
+        defaultTypeIcon(element.kind, "sidebar-ghost-icon"),
+        el("span", { class: "sidebar-ghost-label" }, element.title || element.id));
+    }
+    ghost.style.top = `${Math.round(d.y)}px`;
+    ghost.style.left = `${Math.round(d.left)}px`;
+    ghost.style.width = `${Math.round(d.width)}px`;
+    if (!ghost.isConnected) document.body.append(ghost);
+  };
+
+  const computeDrop = (cx, cy) => {
+    const domRows = treeRows();
+    if (domRows.length === 0) return null;
+    const container = domRows[0].closest(".items");
+    const treeRect = container.getBoundingClientRect();
+    const rows = domRows.map((r) => {
+      const rect = r.getBoundingClientRect();
+      return {
+        id: r.dataset.id,
+        kind: r.dataset.kind,
+        depth: Number(r.dataset.depth || 0),
+        parent: r.dataset.parent || "",
+        top: rect.top,
+        height: rect.height,
+      };
+    });
+    return computeSidebarDrop({ x: cx, y: cy, rows, dragged: { id: element.id }, treeRect });
+  };
+
+  const updateHighlight = (d) => {
+    const next = d && d.mode === "child"
+      ? document.querySelector(`.sidebar-row[data-tree="1"][data-kind="page"][data-id="${CSS.escape(d.targetId)}"]`)
+      : null;
+    if (childTargetRow !== next) {
+      childTargetRow?.classList.remove("sd-child-target");
+      childTargetRow = next;
+      childTargetRow?.classList.add("sd-child-target");
+    }
+  };
+
+  const onMove = (ev) => {
+    if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+    if (!dragging) {
+      dragging = true;
+      document.body.classList.add("dragging-sidebar-item");
+      const row = treeRows().find((r) => r.dataset.id === element.id && r.dataset.kind === element.kind);
+      row?.classList.add("sd-dragging");
+    }
+    ev.preventDefault();
+    drop = computeDrop(ev.clientX, ev.clientY);
+    updateHighlight(drop);
+    if (!drop) { ghost?.remove(); return; }
+    renderGhost(drop);
+  };
+
+  const onUp = async () => {
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    cleanup();
+    if (!dragging || !drop) { drop = null; return; }
+    sidebarDragJustHappened = true;
+    setTimeout(() => { sidebarDragJustHappened = false; }, 50);
+    const { parentId, index } = drop;
+    drop = null;
+    const r = await api.request("move_element", { kind: element.kind, id: element.id, parent_id: parentId, index });
+    if (!r.ok) { console.warn(r.error); return; }
+    if (parentId) state.expanded.add(parentId);
+    await refresh();
+    render();
+  };
+
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+}
+
+function renderSidebarItems() {
+  const sel = state.selection;
+  // Parent links are page ids (ids are a global namespace). An element whose
+  // parent no longer exists falls back to the root so nothing gets lost.
+  const elementIds = new Set(state.elements.map((e) => e.id));
+  const roots = state.elements.filter((e) => !e.parent_id || !elementIds.has(e.parent_id));
+  const childrenOf = (id) => state.elements.filter((e) => e.parent_id === id);
+  const isActive = (e) =>
+    (sel.kind === "page" && e.kind === "page" && sel.id === e.id) ||
+    (sel.kind === "database" && e.kind === "database" && sel.id === e.id);
+
+  // One sidebar row. In the tree (`treeMode`) a page with children gets the
+  // hover chevron that replaces its icon; favourite rows are flat.
+  const rowFor = (e, depth, treeMode = true) => {
+    const active = isActive(e);
+    const kids = treeMode ? childrenOf(e.id) : [];
+    const expanded = state.expanded.has(e.id);
+    const iconEl = renderIconEl(e.icon, e.icon_image, { className: "sidebar-icon", color: e.icon_color });
+    const nodes = [];
+    nodes.push(
+      el(
+        "div",
+        {
+          class: `sidebar-row${active ? " active" : ""}${kids.length ? " has-children" : ""}${expanded ? " expanded" : ""}`,
+          style: depth > 0 ? `--tree-depth:${depth * 16}px` : "",
+          "data-kind": e.kind,
+          "data-id": e.id,
+          "data-depth": String(depth),
+          "data-parent": e.parent_id || "",
+          "data-tree": treeMode ? "1" : null,
+          oncontextmenu: (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (sidebarMenu && sidebarMenu.kind === e.kind && sidebarMenu.id === e.id) { closeSidebarMenu(); return; }
+            openSidebarMenu(e.kind, e.id, null, { x: ev.clientX, y: ev.clientY });
+          },
+        },
+        el(
+          "button",
+          { class: "item", onclick: async (ev) => { if (ev.target.closest?.(".tree-chevron")) return; if (sidebarDragJustHappened) { sidebarDragJustHappened = false; return; } await openElement(e.kind, e.id); },
+            onmousedown: (ev) => {
+              if (!treeMode || ev.button !== 0) return;
+              if (ev.target.closest?.(".tree-chevron") || ev.target.closest?.(".sidebar-actions")) return;
+              startSidebarDrag(ev, e, depth);
+            } },
+          // Icon and chevron share one 16px box: on hover the chevron replaces
+          // the icon (rows with/without children align at the same x).
+          el("span", { class: "sidebar-icon-wrap" },
+            iconEl || defaultTypeIcon(e.kind),
+            kids.length
+              ? el("span", {
+                  class: `tree-chevron${expanded ? " open" : ""}`,
+                  title: expanded ? "Collapse" : "Expand",
+                  onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); toggleExpanded(e.id); },
+                }, expanded ? "▾" : "▸")
+              : null,
+          ),
+          el("span", { class: "item-label" }, e.title || e.id),
+        ),
+        el(
+          "div",
+          { class: "sidebar-actions" },
+          e.kind === "page"
+            ? el("button", {
+                class: "sidebar-ctl sidebar-plus",
+                title: "Add a child page inside",
+                onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); addInsideElement(e); },
+              }, "+")
+            : null,
+          el("button", {
+            class: "sidebar-ctl sidebar-dots",
+            title: "More actions",
+            onmousedown: (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (sidebarMenu && sidebarMenu.kind === e.kind && sidebarMenu.id === e.id) { closeSidebarMenu(); return; }
+              closeSidebarRename();
+              openSidebarMenu(e.kind, e.id, ev.currentTarget);
+            },
+          }, "⋮"),
+        ),
+      ),
+    );
+    if (expanded) {
+      for (const k of kids) nodes.push(...rowFor(k, depth + 1, true));
+    }
+    return nodes;
+  };
+
+  const favorites = state.elements.filter((e) => e.favorite);
+  const favBody = favorites.length
+    ? el("div", { class: "items" }, ...favorites.flatMap((e) => rowFor(e, 0, false)))
+    : el("div", { class: "rootline sidebar-empty-note" }, "No favorites yet — right-click an item to add one.");
+  const pagesBody = state.elements.length === 0
+    ? el("div", { class: "rootline" }, "Empty workspace — create a page or database above.")
+    : el("div", { class: "items" }, ...roots.flatMap((e) => rowFor(e, 0, true)));
+
+  return el(
+    "div",
+    { class: "items sidebar-sections" },
+    renderSidebarSection("favorites", "Favorites", favorites.length, favBody),
+    renderSidebarSection("pages", "Pages", state.elements.length, pagesBody),
+  );
+}
+
+/**
+ * "+ New page" popover: an empty page needs to know what it is — a page or a
+ * database. (Page templates will join this menu later.)
+ */
+let newPageMenu = null; // { pop, keys: Map<key, fn>, index, items }
+function closeNewPageMenu() {
+  newPageMenu?.pop?.remove();
+  newPageMenu = null;
+}
+
+/**
+ * "+ New page" popover: an empty page needs to know what it is — a page or a
+ * database. (Page templates will join this menu later.)
+ * `anchor` may be a button element or a rect. Opens from the button, keyboard
+ * shortcut (Ctrl/Cmd+N), or the "New page" menu; keys P / D / arrows / Enter
+ * also work while it is open.
+ */
+function openNewPageMenu(evOrAnchor, anchorRect) {
+  if (evOrAnchor?.preventDefault) evOrAnchor.preventDefault();
+  closeNewPageMenu();
+  const r = anchorRect || evOrAnchor?.currentTarget?.getBoundingClientRect?.() || evOrAnchor?.getBoundingClientRect?.() || { left: 14, top: 90, bottom: 112 };
+  const pop = el("div", { class: "sidebar-menu new-page-menu", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` });
+  const choose = (kind) => { closeNewPageMenu(); createElement(kind); };
+  const items = [
+    { key: "p", label: "Page", hint: "A blank page with blocks", hintKey: "P", fn: () => choose("page") },
+    { key: "d", label: "Database", hint: "A table of rows", hintKey: "D", fn: () => choose("database") },
+  ];
+  const buttons = items.map((it) =>
+    el("button", { class: "sidebar-menu-item", onmousedown: (e) => { e.preventDefault(); it.fn(); } },
+      el("span", { class: "new-page-item-label" }, it.label, el("kbd", { class: "new-page-kbd" }, it.hintKey)),
+      el("span", { class: "new-page-item-hint" }, it.hint)));
+  pop.append(el("div", { class: "new-page-menu-head" }, "New page"), ...buttons);
+  document.body.append(pop);
+  const state = { pop, index: 0 };
+  const highlight = () => buttons.forEach((b, i) => b.classList.toggle("active", i === state.index));
+  highlight();
+  newPageMenu = {
+    pop,
+    onKey: (e) => {
+      const k = e.key.toLowerCase();
+      if (k === "escape") { e.preventDefault(); closeNewPageMenu(); return; }
+      if (k === "arrowdown" || k === "arrowup") {
+        e.preventDefault();
+        state.index = (state.index + (k === "arrowdown" ? 1 : items.length - 1)) % items.length;
+        highlight();
+        return;
+      }
+      if (k === "enter") { e.preventDefault(); items[state.index].fn(); return; }
+      const it = items.find((x) => x.key === k);
+      if (it) { e.preventDefault(); it.fn(); }
+    },
+  };
+  const onDown = (e) => {
+    if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
+    if (e.target.closest?.(".new-page-menu, .new-page-btn")) return;
+    closeNewPageMenu();
+    document.removeEventListener("mousedown", onDown, true);
+  };
+  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+}
+
+async function createElement(kind) {
+  const title = kind === "page" ? "Untitled" : "Untitled database";
+  const r = await api.request("create", { kind, title });
+  if (!r.ok) {
+    state.queryError = r.error;
+    render();
+    return;
+  }
+  await reload();
+  await openElement(kind, r.result.id);
+}
+
+async function runQuery() {
+  const r = await api.request("query", { sql: state.queryText });
+  if (r.ok) {
+    state.queryResult = r.result;
+    state.queryError = "";
+  } else {
+    state.queryError = r.error;
+    state.queryResult = null;
+  }
+  render();
+}
+
+function renderValue(val) {
+  if (val == null) return el("td", { class: "empty" }, "—");
+  if (Array.isArray(val)) {
+    return el("td", {}, ...val.map((x) => el("span", { class: "chip" }, String(x))));
+  }
+  return el("td", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
+}
+
+function renderTable(columns, rows) {
+  if (!rows.length) return el("div", { class: "placeholder" }, "No rows.");
+  return el(
+    "div",
+    { class: "tablewrap" },
+    el(
+      "table",
+      {},
+      el("thead", {}, el("tr", {}, ...columns.map((c) => el("th", {}, c)))),
+      el(
+        "tbody",
+        {},
+        ...rows.map((row) => el("tr", {}, ...columns.map((c) => renderValue(row[c])))),
+      ),
+    ),
+  );
+}
+
+/** Baseless brand mark: stacked folders with list lines (accent-tinted). */
+function brandSvg() {
+  const wrap = el("span", { class: "brand-mark" });
+  wrap.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="22" height="22" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M52 72 V54 a8 8 0 0 1 8 -8 h46 a8 8 0 0 1 6 2.8 l8 9.2 a8 8 0 0 0 6 2.8 H192 a8 8 0 0 1 8 8 V100" />
+  <line x1="68" y1="68" x2="180" y2="68" stroke-width="8" />
+  <path d="M40 96 V78 a8 8 0 0 1 8 -8 h46 a8 8 0 0 1 6 2.8 l8 9.2 a8 8 0 0 0 6 2.8 H204 a8 8 0 0 1 8 8 V124" />
+  <line x1="56" y1="92" x2="192" y2="92" stroke-width="8" />
+  <path d="M28 106 a10 10 0 0 1 10 -10 h48 a8 8 0 0 1 6 2.8 l8 9.2 a8 8 0 0 0 6 2.8 H218 a10 10 0 0 1 10 10 V198 a10 10 0 0 1 -10 10 H38 a10 10 0 0 1 -10 -10 Z" fill="var(--bg)" />
+  <rect x="48" y="113" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+  <line x1="44" y1="136" x2="212" y2="136" stroke-width="8" />
+  <line x1="44" y1="152" x2="212" y2="152" stroke-width="8" />
+  <line x1="44" y1="168" x2="212" y2="168" stroke-width="8" />
+  <line x1="44" y1="184" x2="212" y2="184" stroke-width="8" />
+</svg>`;
+  return wrap;
+}
+
+function renderSidebar() {
+  return el(
+    "aside",
+    { class: "sidebar" },
+    el("div", { class: "brand" }, brandSvg(), "Baseless"),
+    el(
+      "div",
+      { class: "new-row" },
+      el("button", { class: "small-btn new-page-btn", onmousedown: (e) => openNewPageMenu(e) }, "+ New page"),
+      el("button", { class: "small-btn", onclick: reload }, "↻"),
+    ),
+    renderSidebarItems(),
+    el("div", { class: "spacer" }),
+    el("div", { class: "sidebar-foot" },
+      el("div", { class: "rootline", title: state.root }, state.root),
+      el("button", { class: "sidebar-settings-btn", title: "Settings", onmousedown: (e) => { e.preventDefault(); state.selection = { kind: "settings" }; render(); } }, "⚙"),
+    ),
+  );
+}
+
+// Built-in ("locked") page properties: always present, read-only from the
+// editor; viewable in the hidden right-side properties panel.
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order"];
+
+function renderProperties(props) {
+  // Role only for user-defined properties; locked/system ones live in the right panel.
+  const entries = Object.entries(props || {}).filter(([k]) => !LOCKED_PROPERTIES.includes(k));
+  if (entries.length === 0) return null;
+  return el(
+    "div",
+    { class: "props" },
+    ...entries.map(([k, v]) => {
+      const val = Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v);
+      return el(
+        "div",
+        { class: "prop" },
+        el("div", { class: "prop-key" }, k),
+        el("div", { class: "prop-val" }, val),
+      );
+    }),
+  );
+}
+
+// System properties that are so internal they aren't shown in the panel at all.
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite"];
+
+function lockedPropertyEntries(d) {
+  const p = d.properties || {};
+  return [
+    ["id", d.id],
+    ["created_at", p.created_at ?? "—"],
+    ["updated_at", p.updated_at ?? "—"],
+    ["created_by", p.created_by ?? "—"],
+    ["last_edited_by", p.last_edited_by ?? "—"],
+    ["favorite", p.favorite ? "true" : "false"],
+  ].filter(([k]) => !HIDDEN_SYSTEM_PROPERTIES.includes(k));
+}
+
+// Monochrome lock icon (inline SVG, inherits currentColor).
+const LOCK_SVG =
+  '<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">' +
+  '<path d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v4A1.5 1.5 0 0 1 11.5 14h-7A1.5 1.5 0 0 1 3 12.5v-4A1.5 1.5 0 0 1 4.5 7H5zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2z"/></svg>';
+
+function lockIcon() {
+  const s = document.createElement("span");
+  s.className = "lock-icon";
+  s.title = "Locked property";
+  s.innerHTML = LOCK_SVG;
+  return s;
+}
+
+/** Right-side, hidden-by-default panel listing the locked page properties. */
+/** Show/hide the right-side properties panel without re-rendering the main view. */
+function togglePropsPanel() {
+  const content = document.querySelector(".content");
+  if (!content) { render(); return; }
+  content.querySelector(":scope > .props-panel")?.remove();
+  const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
+  if (panel) content.insertBefore(panel, content.querySelector(".main-row"));
+}
+
+function renderPropsPanel(sel) {
+  if (sel.kind !== "page" || !sel.data) return null;
+  const d = sel.data;
+  return el(
+    "aside",
+    { class: "props-panel" },
+    el("div", { class: "props-panel-head" },
+      el("span", {}, "Page properties"),
+      el("button", {
+        class: "props-panel-close",
+        title: "Close",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); state.propsPanelOpen = false; togglePropsPanel(); },
+      }, "✕"),
+    ),
+    el("div", { class: "props-panel-body" },
+      ...lockedPropertyEntries(d).map(([k, v]) =>
+        el("div", { class: "prow" },
+          el("div", { class: "prow-key" },
+            lockIcon(),
+            k,
+          ),
+          el("div", { class: "prow-val", title: String(v) }, String(v)),
+        ),
+      ),
+    ),
+  );
+}
+
+
+/** Star toggle in the page / database header (upper right). */
+async function toggleFavorite(kind, id) {
+  const cur = state.elements.find((e) => e.kind === kind && e.id === id);
+  const fav = !(cur && cur.favorite);
+  const r = await api.request("set_favorite", { kind, id, favorite: fav });
+  if (!r.ok) { console.warn(r.error); return; }
+  await refresh();
+  // Update the open element's data so the star reflects the new state at once.
+  if (state.selection.kind === kind && state.selection.id === id && state.selection.data) {
+    if (kind === "page") {
+      const props = { ...(state.selection.data.properties || {}) };
+      if (fav) props.favorite = true; else delete props.favorite;
+      state.selection.data.properties = props;
+    } else {
+      state.selection.data.favorite = fav;
+    }
+  }
+  rerenderMain();
+}
+
+function favoriteStarButton(kind, id, favorite) {
+  return el("button", {
+    class: `small-btn fav-toggle${favorite ? " active" : ""}`,
+    title: favorite ? "Remove from favorites" : "Add to favorites",
+    onmousedown: (e) => { e.preventDefault(); toggleFavorite(kind, id); },
+  }, favorite ? "★" : "☆");
+}
+
+function renderPageMenu() {
+  document.querySelector(".page-menu")?.remove();
+  if (!state.pageMenu) return;
+  const { x, y } = state.pageMenu;
+  const kind = state.pageMenu.kind || "page";
+  const id = state.pageMenu.id || state.selection.id;
+  const menu = el("div", { class: "page-menu", style: `left:${x}px; top:${y}px` });
+  const item = (label, onClick, checked) =>
+    el("button", {
+      class: "page-menu-item",
+      onmousedown: (e) => { e.preventDefault(); onClick(); },
+    }, el("span", { class: "page-menu-check" }, checked ? "✓" : ""), el("span", {}, label));
+  const sel = state.selection;
+  const onCurrent = sel.kind === kind && sel.id === id && sel.data;
+  const cover = kind === "page" ? sel.data?.properties?.cover : (sel.data?.cover ?? state.elements.find((e) => e.kind === "database" && e.id === id)?.cover);
+  const coverItems = [
+    item(cover ? "Change cover" : "Add cover", () => { closePageMenu(); pickViewCover(kind, id); }),
+    cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
+  ];
+  if (kind === "page" && onCurrent) {
+    const fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
+    menu.append(
+      item("Full width", () => { closePageMenu(); toggleFullWidth(id); }, fullWidth),
+      ...coverItems,
+      item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
+        closePageMenu();
+        state.propsPanelOpen = !state.propsPanelOpen;
+        togglePropsPanel();
+      }, state.propsPanelOpen),
+      el("div", { class: "menu-sep" }),
+      item("Clean unused assets", async () => {
+        closePageMenu();
+        const r = await api.request("clean_orphaned_assets", {});
+        if (!r.ok) { showToast(`Clean failed: ${r.error}`); return; }
+        const n = (r.result?.removed || []).length;
+        showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
+      }, false),
+      item("Open file in default app", () => {
+        closePageMenu();
+        if (!sel.data.path) return;
+        const rel = ["docs", sel.data.path].join("/");
+        api.openPath(rel).then((r) => {
+          if (r && !r.ok) showToast(`Couldn't open file: ${r.error || "unknown error"}`);
+        }).catch((err) => showToast(`Couldn't open file: ${err?.message || err}`));
+      }, false),
+    );
+  } else if (kind === "database") {
+    menu.append(
+      ...coverItems,
+      el("div", { class: "menu-sep" }),
+      item("Clean unused assets", async () => {
+        closePageMenu();
+        const r = await api.request("clean_orphaned_assets", {});
+        if (!r.ok) { showToast(`Clean failed: ${r.error}`); return; }
+        const n = (r.result?.removed || []).length;
+        showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
+      }, false),
+    );
+  }
+  document.body.append(menu);
+  requestAnimationFrame(() => {
+    const r = menu.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+  });
+}
+
+function closePageMenu() {
+  state.pageMenu = null;
+  document.querySelector(".page-menu")?.remove();
+}
+
+let lastEditorBlocksKey = "";
+
+// ---- Inline markdown <-> DOM (mirrors core/src/blocks.rs inline_tokens) ----
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Render inline markdown (bold/italic/underline/code) into safe HTML. */
+const HIGHLIGHT_COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "cyan", "green", "gray", "brown"];
+
+/** Render a page reference chip (icon + title of the target page) as HTML. */
+function renderPageRefHtml(id) {
+  const target = state.elements.find((e) => e.id === id);
+  const title = target ? (target.title || id) : id;
+  const iconHtml = target
+    ? target.icon_image
+      ? `<img class="page-ref-icon" src="${escapeHtml(attachmentUrl(target.icon_image))}" alt="">`
+      : target.icon
+        ? `<span class="page-ref-icon">${escapeHtml(target.icon)}</span>`
+        : `<span class="page-ref-icon page-ref-nicon">□</span>`
+    : `<span class="page-ref-icon page-ref-nicon">□</span>`;
+  return `<span class="page-ref" data-page-ref="${escapeHtml(id)}" contenteditable="false">${iconHtml}<span class="page-ref-title">${escapeHtml(title)}</span></span>`;
+}
+
+function renderInlineHtml(text) {
+  // Recursive tokenizer (mirrors core/src/blocks.rs inline_tokens): wrappers
+  // recurse into their inner text and combine flags on the produced tokens,
+  // so nested formats (bold+underline, highlight+bold, ...) work.
+  const tokens = [];
+  tokenizeInline(text, tokens);
+  return tokens.map((t) => {
+    let html = escapeHtml(t.text);
+    if (t.code) return `<code>${html}</code>`;
+    if (t.pageRef) return renderPageRefHtml(t.pageRef);
+    if (t.link) html = `<a href="${escapeHtml(t.link)}" target="_blank" rel="noopener">${html}</a>`;
+    if (t.strike) html = `<s>${html}</s>`;
+    if (t.highlight) html = `<mark data-color="${t.highlight}" class="hl-${t.highlight}">${html}</mark>`;
+    if (t.color) html = `<span data-color="${t.color}" class="fg-${t.color}">${html}</span>`;
+    if (t.underline) html = `<u>${html}</u>`;
+    if (t.italic) html = `<em>${html}</em>`;
+    if (t.bold) html = `<strong>${html}</strong>`;
+    return html;
+  }).join("");
+}
+
+/** Tokenize inline markdown into an array of tokens. */
+function inlineTokens(text) {
+  const out = [];
+  tokenizeInline(text, out);
+  return out;
+}
+
+/** Serialize inline tokens back to markdown (inverse of tokenizeInline). */
+function tokensToMarkdown(tokens) {
+  return tokens.map((t) => {
+    if (t.code) return "`" + t.text + "`";
+    if (t.pageRef) return "[[" + t.pageRef + "]]";
+    let s = t.text;
+    if (t.strike) s = `~~${s}~~`;
+    if (t.highlight) s = `<mark data-color="${t.highlight}">${s}</mark>`;
+    if (t.color) s = `<span data-color="${t.color}">${s}</span>`;
+    if (t.underline) s = `<u>${s}</u>`;
+    if (t.italic) s = `*${s}*`;
+    if (t.bold) s = `**${s}**`;
+    if (t.link) s = `[${s}](${t.link})`;
+    return s;
+  }).join("");
+}
+
+/** Plain (unformatted) text of a markdown inline string. */
+function plainTextOfMarkdown(md) {
+  return inlineTokens(md).map((t) => t.text).join("");
+}
+
+function tokenizeInline(text, tokens) {
+  let plain = "";
+  const pushPlain = () => { if (plain) { tokens.push({ text: plain }); plain = ""; } };
+  // Recurse into inner, then apply `apply` to the tokens it produced.
+  const nested = (inner, apply) => {
+    const start = tokens.length;
+    tokenizeInline(inner, tokens);
+    for (let k = start; k < tokens.length; k++) apply(tokens[k]);
+  };
+  let i = 0;
+  while (i < text.length) {
+    const rest = text.slice(i);
+    if (rest[0] === "`") {
+      const end = rest.indexOf("`", 1);
+      if (end > 1) { pushPlain(); tokens.push({ text: rest.slice(1, end), code: true }); i += end + 1; continue; }
+    }
+    if (rest.startsWith("<u>")) {
+      const end = rest.indexOf("</u>", 3);
+      if (end > 3) { pushPlain(); nested(rest.slice(3, end), (t) => { t.underline = true; }); i += end + 4; continue; }
+    }
+    if (rest.startsWith("<mark data-color=\"")) {
+      const afterPrefix = rest.slice("<mark data-color=\"".length);
+      const q = afterPrefix.indexOf("\"");
+      if (q > 0 && afterPrefix.slice(q, q + 2) === "\">") {
+        const color = afterPrefix.slice(0, q);
+        const innerStart = "<mark data-color=\"".length + q + 2;
+        const end = rest.indexOf("</mark>", innerStart);
+        if (end > innerStart) {
+          pushPlain();
+          const c = HIGHLIGHT_COLORS.includes(color) ? color : "yellow";
+          nested(rest.slice(innerStart, end), (t) => { t.highlight = c; });
+          i += end + 7;
+          continue;
+        }
+      }
+    }
+    if (rest.startsWith("<span data-color=\"")) {
+      const afterPrefix = rest.slice("<span data-color=\"".length);
+      const q = afterPrefix.indexOf("\"");
+      if (q > 0 && afterPrefix.slice(q, q + 2) === "\">") {
+        const color = afterPrefix.slice(0, q);
+        const innerStart = "<span data-color=\"".length + q + 2;
+        const end = rest.indexOf("</span>", innerStart);
+        if (end > innerStart) {
+          pushPlain();
+          const c = HIGHLIGHT_COLORS.includes(color) ? color : "yellow";
+          nested(rest.slice(innerStart, end), (t) => { t.color = c; });
+          i += end + 7;
+          continue;
+        }
+      }
+    }
+    if (rest.startsWith("~~")) {
+      const end = rest.indexOf("~~", 2);
+      if (end > 2) { pushPlain(); nested(rest.slice(2, end), (t) => { t.strike = true; }); i += end + 2; continue; }
+    }
+    if (rest.startsWith("[[")) {
+      const end = rest.indexOf("]]", 2);
+      if (end > 2) {
+        const id = rest.slice(2, end);
+        if (/^[A-Za-z0-9_-]+$/.test(id)) {
+          pushPlain(); tokens.push({ text: id, pageRef: id }); i += end + 2; continue;
+        }
+      }
+    }
+    if (rest[0] === "[") {
+      const close = rest.indexOf("](");
+      if (close > 1) {
+        const urlEnd = rest.indexOf(")", close + 2);
+        if (urlEnd > close + 2) {
+          const t = rest.slice(1, close);
+          const url = rest.slice(close + 2, urlEnd);
+          if (t && url && !url.includes(" ")) {
+            pushPlain(); nested(t, (tok) => { tok.link = url; }); i += urlEnd + 1; continue;
+          }
+        }
+      }
+    }
+    if (rest.startsWith("***")) {
+      const end = rest.indexOf("***", 3);
+      if (end > 3) { pushPlain(); nested(rest.slice(3, end), (t) => { t.bold = true; t.italic = true; }); i += end + 3; continue; }
+    }
+    if (rest.startsWith("**")) {
+      const end = rest.indexOf("**", 2);
+      if (end > 2) { pushPlain(); nested(rest.slice(2, end), (t) => { t.bold = true; }); i += end + 2; continue; }
+    }
+    if (rest[0] === "*" && !rest.startsWith("**")) {
+      const end = rest.indexOf("*", 1);
+      if (end > 1) { pushPlain(); nested(rest.slice(1, end), (t) => { t.italic = true; }); i += end + 1; continue; }
+    }
+    plain += rest[0];
+    i++;
+  }
+  pushPlain();
+}
+
+/** Serialize an editable DOM back to markdown inline source (inverse of renderInlineHtml). */
+function domToMarkdown(root) {
+  let out = "";
+  for (const node of root.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += node.textContent;
+      continue;
+    }
+    if (node.nodeName === "BR") { out += "\n"; continue; }
+    const inner = domToMarkdown(node);
+    // Empty formatting wrappers (e.g. left behind by a cloned range boundary)
+    // must not emit `****` / `* *` markers.
+    const isEmptyWrapper = inner === "" && ["STRONG", "B", "EM", "I", "U", "CODE", "S", "STRIKE", "DEL", "MARK", "A"].includes(node.nodeName);
+    if (isEmptyWrapper) continue;
+    switch (node.nodeName) {
+      case "STRONG": case "B": out += `**${inner}**`; break;
+      case "EM": case "I": out += `*${inner}*`; break;
+      case "U": out += `<u>${inner}</u>`; break;
+      case "CODE": out += `\`${inner}\``; break;
+      case "S": case "STRIKE": case "DEL": out += `~~${inner}~~`; break;
+      case "MARK": {
+        const color = HIGHLIGHT_COLORS.includes(node.getAttribute("data-color")) ? node.getAttribute("data-color") : "yellow";
+        out += `<mark data-color="${color}">${inner}</mark>`;
+        break;
+      }
+      case "A": {
+        const href = node.getAttribute("href") || "";
+        out += `[${inner}](${href})`;
+        break;
+      }
+      case "SPAN": {
+        const pageRef = node.getAttribute("data-page-ref");
+        if (pageRef) {
+          // Page reference chip: the markdown is just the id, title/icon are resolved at render.
+          out += `[[${pageRef}]]`;
+          break;
+        }
+        const dataColor = node.getAttribute("data-color");
+        if (dataColor) {
+          // Text color span (the same 10-color palette as highlight).
+          if (inner === "") break;
+          const color = HIGHLIGHT_COLORS.includes(dataColor) ? dataColor : "yellow";
+          out += `<span data-color="${color}">${inner}</span>`;
+          break;
+        }
+        // execCommand / styleWithCSS can produce spans with inline styles.
+        const st = node.style || {};
+        let s = inner;
+        if (st.fontWeight === "bold" || st.fontWeight === "700") s = `**${s}**`;
+        if (st.fontStyle === "italic") s = `*${s}*`;
+        if (st.textDecoration && st.textDecoration.includes("underline")) s = `<u>${s}</u>`;
+        if (st.textDecoration && st.textDecoration.includes("line-through")) s = `~~${s}~~`;
+        out += s;
+        break;
+      }
+      default: out += inner;
+    }
+  }
+  return out;
+}
+
+/** Markdown input rule mirroring core/src/blocks.rs markdown_input_rule. */
+function markdownInputRule(text) {
+  if (text.length >= 3 && /^-+$/.test(text)) return { type: "divider", text: "", checked: false };
+  if (text === "```" || text === "~~~") return { type: "code", text: "", checked: false };
+  for (const [prefix, type] of [["#### ", "h4"], ["### ", "h3"], ["## ", "h2"], ["# ", "h1"]]) {
+    if (text.startsWith(prefix)) return { type, text: text.slice(prefix.length), checked: false };
+  }
+  for (const [prefix, checked] of [["- [ ] ", false], ["* [ ] ", false], ["- [x] ", true], ["* [x] ", true]]) {
+    if (text.startsWith(prefix)) return { type: "todo", text: text.slice(prefix.length), checked };
+  }
+  if (text.startsWith("> ")) return { type: "quote", text: text.slice(2), checked: false };
+  if (text.startsWith("- ") || text.startsWith("* ")) return { type: "bullet", text: text.slice(2), checked: false };
+  const m = /^\d+[.)] /.exec(text);
+  if (m) return { type: "numbered", text: text.slice(m[0].length), checked: false };
+  return null;
+}
+
+// ---- Icons: emoji picker or image (upload / drag-drop) for pages & databases ----
+const EMOJI_SET = [
+  "😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙",
+  "😋","😛","😜","🤪","😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨","😐","😑","😶","😏","😒","🙄","😬","🤥",
+  "😌","😔","😪","🤤","😴","😷","🤒","🤕","🤢","🤮","🥵","🥶","🥴","😵","🤯","🤠","🥳","😎","🤓","🧐",
+  "😕","😟","🙁","😮","😯","😲","😳","🥺","😦","😧","😨","😰","😥","😢","😭","😱","😖","😣","😞","😓",
+  "😩","😫","🥱","😤","😡","😠","🤬","😈","👿","💀","💩","🤡","👹","👺","👻","👽","👾","🤖","😺","😸",
+  "😹","😻","😼","😽","🙀","😿","😾","🙈","🙉","🙊","💋","💌","💘","💝","💖","💗","💓","💞","💕","💟",
+  "❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","💯","💢","💥","💫","💦","💨","💬","🗯️",
+  "👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤝","🙏",
+  "💪","🦾","🦿","🦵","🦶","👂","🦻","👃","🧠","🦷","🦴","👀","👁️","👅","👄","👶","🧒","👦","👧","🧑",
+  "👨","👩","🧓","👴","👵","🙍","🙎","🙅","🙆","💁","🙋","🧏","🙇","🤦","🤷","👮","🕵️","💂","🥷","👷",
+  "🤴","👸","👳","👲","🧕","🤵","👰","🤰","🤱","👼","🎅","🤶","🎄","🎁","🎂","🎈","🎉","🎊","🎋","🎍",
+  "🎎","🎏","🎐","🎑","🧧","🎀","🎗️","🎟️","🎫","🎖️","🏆","🏅","🥇","🥈","🥉","⚽","🏀","🏈","⚾","🥎",
+  "🎾","🏐","🏉","🥏","🎱","🪀","🏓","🏸","🏒","🏑","🥍","🏏","🥅","⛳","🪁","🏹","🎣","🤿","🥊","🥋",
+  "🎽","🛹","🛼","🛷","⛸️","🥌","🎿","⛷️","🏂","🏋️","🤼","🤸","🤺","🤾","🏌️","🏇","🧘","🏄","🏊","🤽",
+  "🚣","🧗","🚵","🚴","🏆","🎪","🎭","🖼️","🎨","🎬","🎤","🎧","🎼","🎹","🥁","🎷","🎺","🎸","🪕","🎻",
+  "🎲","♟️","🎯","🎳","🎮","🎰","🧩","🚀","🛸","🚁","🛰️","🚂","🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑",
+  "🚒","🚐","🛻","🚚","🚛","🚜","🦯","🦺","🧰","🧲","⚙️","🗜️","🔧","🔨","🛠️","⚒️","🔩","🔗","📎","📌",
+  "📍","✂️","🗑️","🖊️","🖋️","✒️","📝","✏️","📚","📖","📕","📗","📘","📙","📓","📔","📒","📃","📄","📑",
+  "📊","📈","📉","🗂️","📁","📂","🗃️","🗄️","📋","📅","📆","🗓️","📇","📌","📎","📏","📐","📌","🔖","🏷️",
+  "💰","💴","💵","💶","💷","💸","💳","🧾","💎","⚖️","🔑","🗝️","🚪","🪑","🛋️","🛏️","🖥️","💻","⌨️","🖱️",
+  "📱","📲","💾","💿","📀","🎥","📷","📸","📹","📼","🔍","🔎","🔬","🔭","📡","💡","🔦","🏮","🪔","📔",
+  "⏰","⌛","⏳","📅","🔔","🔕","🔊","🔉","🔈","📢","📣","📯","🔔","🎵","🎶","✅","❌","❎","❓","❔",
+  "❗","❕","⚠️","🚫","⛔","🚷","🚯","🔞","🔒","🔓","🔐","🔃","🔄","🔁","🔀","↩️","↪️","🔙","🔚","🔛",
+  "🌍","🌎","🌏","🌐","🗺️","🧭","🏔️","⛰️","🌋","🗻","🏕️","🏖️","🏜️","🏝️","🏟️","🏛️","🏗️","🏘️","🏚️","🏠",
+  "🏡","🏢","🏣","🏤","🏥","🏦","🏨","🏩","🏪","🏫","🏬","🏭","🏯","🏰","💒","🗼","🗽","⛪","🕌","🛕",
+  "🕍","⛩️","🕋","⛲","⛺","🌁","🌃","🏙️","🌄","🌅","🌆","🌇","🌉","♨️","🎠","🛝","🎡","🎢","💈","🎪",
+  "🌱","🌲","🌳","🌴","🌵","🌾","🌿","☘️","🍀","🎍","🎋","🍃","🍂","🍁","🍄","🐚","🌰","🍞","🥐","🥖",
+  "🥨","🧀","🥚","🍳","🧈","🥞","🧇","🥓","🥩","🍗","🍖","🦴","🌭","🍔","🍟","🍕","🥪","🥙","🧆","🌮",
+  "🌯","🥗","🥘","🍝","🍜","🍲","🍛","🍣","🍱","🥟","🦪","🍤","🍙","🍚","🍘","🍥","🥠","🥮","🍢","🍡",
+  "🍧","🍨","🍦","🥧","🧁","🍰","🎂","🍮","🍭","🍬","🍫","🍿","🍩","🍪","☕","🫖","🍵","🧃","🥤","🧋",
+  "🍺","🍻","🥂","🍷","🥃","🍸","🍹","🧉","🍾","⚽","⭐","🌟","✨","⚡","🔥","💧","🌊","❄️","☀️","🌤️",
+  "⛅","🌧️","⛈️","🌈","☔","⛄","🌙","🌛","🌜","🌝","🌞","🪐","🌠","🌌","☄️","⭕","✖️","➕","➖","➗",
+];
+
+// The full emoji list shown in the picker: the curated set plus every emoji
+// that has search keywords, deduped by base character (ignoring the VS16).
+const ALL_EMOJIS = (() => {
+  const seen = new Set();
+  const out = [];
+  for (const e of [...EMOJI_SET, ...Object.keys(EMOJI_KEYWORDS)]) {
+    const key = e.replace(/\uFE0F/g, "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+})();
+
+function attachmentUrl(rel) {
+  if (!rel) return "";
+  return "file://" + encodeURI(state.root.replace(/\/$/, "") + "/" + rel);
+}
+
+/** Render an element's icon (emoji or image) or an empty placeholder. */
+function renderIconEl(icon, iconImage, opts = {}) {
+  const extra = opts.className ? " " + opts.className : "";
+  if (iconImage) {
+    return el("img", { class: `el-icon el-icon-img${extra}`, src: attachmentUrl(iconImage), alt: "icon" });
+  }
+  if (icon && typeof icon === "string" && icon.startsWith("material:")) {
+    const name = icon.slice("material:".length);
+    const colorClass = HIGHLIGHT_COLORS.includes(opts.color) ? ` ic-${opts.color}` : "";
+    return el("span", { class: `el-icon mi${colorClass}${extra}`, "data-material-icon": name }, name);
+  }
+  if (icon) return el("span", { class: `el-icon${extra}` }, icon);
+  return null;
+}
+
+let iconPicker = null; // { kind, id, x, y }
+
+function closeIconPicker() {
+  iconPicker = null;
+  document.querySelector(".icon-picker")?.remove();
+}
+
+async function applyIcon(kind, id, payload) {
+  const r = await api.request("set_icon", { kind, id, ...payload });
+  if (!r.ok) { state.queryError = r.error; console.error(r.error); return; }
+  if (payload.icon) rememberIcon(payload.icon);
+  closeIconPicker();
+  await refresh();
+  if (state.selection.kind === "page" && state.selection.id === id) {
+    if (state.selection.data) {
+      state.selection.data.properties = { ...(state.selection.data.properties || {}), icon: r.result.icon, icon_image: r.result.icon_image };
+      if (r.result.icon_color) state.selection.data.properties.icon_color = r.result.icon_color;
+      else delete state.selection.data.properties.icon_color;
+      // Drop nulls so properties panel doesn't show empty icon keys.
+      if (!state.selection.data.properties.icon) delete state.selection.data.properties.icon;
+      if (!state.selection.data.properties.icon_image) delete state.selection.data.properties.icon_image;
+    }
+  } else if (state.selection.kind === "database" && state.selection.id === id) {
+    if (state.selection.data) { state.selection.data.icon = r.result.icon; state.selection.data.icon_image = r.result.icon_image; state.selection.data.icon_color = r.result.icon_color; }
+  }
+  render();
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const s = String(fr.result || "");
+      const i = s.indexOf(",");
+      resolve(i >= 0 ? s.slice(i + 1) : s);
+    };
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+
+async function uploadIconFile(kind, id, file) {
+  if (!file) return;
+  const b64 = await fileToBase64(file);
+  await applyIcon(kind, id, { image_base64: b64, filename: file.name || "icon.png" });
+}
+
+const RECENT_ICONS_KEY = "baseless.recentIcons";
+const RECENT_ICONS_MAX = 12;
+
+function loadRecentIcons() {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_ICONS_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch { return []; }
+}
+
+function rememberIcon(value) {
+  if (!value || typeof value !== "string") return;
+  if (value.startsWith("material:")) { /* icons tab handled as material:<name> */ }
+  const list = loadRecentIcons().filter((x) => x !== value);
+  list.unshift(value);
+  try { localStorage.setItem(RECENT_ICONS_KEY, JSON.stringify(list.slice(0, RECENT_ICONS_MAX))); } catch { /* ignore */ }
+}
+
+/** Render the recent-icons strip (emoji or material) used as a quick-access row. */
+function recentIconsRow(tab, pending, pick) {
+  const recent = loadRecentIcons();
+  const items = recent.filter((v) => (tab === "material" ? v.startsWith("material:") : !v.startsWith("material:")));
+  if (!items.length) return null;
+  return el("div", { class: "icon-recent" },
+    el("div", { class: "icon-recent-label" }, "Recently used"),
+    el("div", { class: "icon-recent-grid" },
+      ...items.map((v) => {
+        if (v.startsWith("material:")) {
+          return el("button", {
+            class: `icon-cell mi${pending === v ? " selected" : ""}`,
+            title: v.slice("material:".length).replace(/_/g, " "),
+            onmousedown: (ev) => { ev.preventDefault(); pick(v); },
+          }, v.slice("material:".length));
+        }
+        return el("button", {
+          class: `icon-cell${pending === v ? " selected" : ""}`,
+          title: (EMOJI_KEYWORDS[v] || []).slice(0, 4).join(", "),
+          onmousedown: (ev) => { ev.preventDefault(); pick(v); },
+        }, v);
+      }),
+    ),
+  );
+}
+
+function renderIconPicker() {
+  document.querySelector(".icon-picker")?.remove();
+  if (!iconPicker) return;
+  const { kind, id, x, y } = iconPicker;
+  const tab = iconPicker.tab || "emoji";
+
+  const pop = el("div", { class: "icon-picker", style: `left:${x}px; top:${y}px` });
+
+  const tabBtn = (key, label) =>
+    el("button", { class: `icon-tab${tab === key ? " active" : ""}`, onmousedown: (e) => { e.preventDefault(); iconPicker.tab = key; iconPicker.pending = null; renderIconPicker(); } }, label);
+  const tabs = el("div", { class: "icon-tabs" }, tabBtn("emoji", "Emoji"), tabBtn("material", "Icons"), tabBtn("image", "Image"));
+
+  // Search filter (emoji / icons tabs only).
+  const search = el("input", {
+    class: "icon-search", type: "text",
+    placeholder: tab === "emoji" ? "Search emoji… (e.g. rocket, smile)" : "Search icons… (e.g. home, rocket)",
+    value: iconPicker.query || "",
+  });
+  const grid = el("div", { class: "icon-grid" });
+
+  const pick = (value) => {
+    // Emoji are always full-colour: apply straight away, no colour step.
+    // Material (monochrome) icons still ask for a colour.
+    if (!String(value).startsWith("material:")) {
+      applyIcon(kind, id, { icon: value, icon_color: null });
+      return;
+    }
+    iconPicker.pending = value;
+    renderIconPicker();
+  };
+
+  const fill = (q) => {
+    iconPicker.query = q;
+    const query = q.toLowerCase();
+    if (tab === "emoji") {
+      let list;
+      if (!query) list = ALL_EMOJIS;
+      else {
+        const scored = [];
+        for (const e of ALL_EMOJIS) {
+          const kws = EMOJI_KEYWORDS[e] || [];
+          let score = -1;
+          if (e === q) score = 100;
+          for (const kw of kws) {
+            const k = kw.toLowerCase();
+            if (k === query) score = Math.max(score, 90);
+            else if (k.startsWith(query)) score = Math.max(score, 70);
+            else if (k.includes(query)) score = Math.max(score, 50);
+          }
+          if (score < 0 && e.includes(q)) score = 40;
+          if (score >= 0) scored.push([score, e]);
+        }
+        scored.sort((a, b) => b[0] - a[0]);
+        list = scored.map(([, e]) => e);
+      }
+      const recentRow = !query ? recentIconsRow("emoji", iconPicker.pending, pick) : null;
+      grid.replaceChildren(
+        ...[
+          recentRow,
+          ...list.map((e) => el("button", {
+            class: `icon-cell${iconPicker.pending === e ? " selected" : ""}`,
+            title: (EMOJI_KEYWORDS[e] || []).slice(0, 4).join(", "),
+            onmousedown: (ev) => { ev.preventDefault(); pick(e); },
+          }, e)),
+          list.length === 0 ? el("div", { class: "icon-empty" }, "No emoji found") : null,
+        ].filter(Boolean),
+      );
+    } else {
+      const titleCase = (n) => n.replace(/_/g, " ");
+      let list;
+      if (!query) list = MATERIAL_ICONS;
+      else {
+        const scored = [];
+        for (const n of MATERIAL_ICONS) {
+          const readable = titleCase(n);
+          let score = -1;
+          if (n === query || readable === query) score = 100;
+          else if (n.startsWith(query) || readable.startsWith(query)) score = 70;
+          else if (n.includes(query) || readable.includes(query)) score = 50;
+          if (score >= 0) scored.push([score, n]);
+        }
+        scored.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
+        list = scored.map(([, n]) => n);
+      }
+      const recentRow = !query ? recentIconsRow("material", iconPicker.pending, pick) : null;
+      grid.replaceChildren(
+        ...[
+          recentRow,
+          ...list.map((n) => el("button", {
+            class: `icon-cell mi${iconPicker.pending === `material:${n}` ? " selected" : ""}`,
+            title: titleCase(n),
+            onmousedown: (ev) => { ev.preventDefault(); pick(`material:${n}`); },
+          }, n)),
+          list.length === 0 ? el("div", { class: "material-empty" }, "No icons found") : null,
+        ].filter(Boolean),
+      );
+    }
+  };
+  search.addEventListener("input", () => fill(search.value.trim()));
+
+  // Colour row: shown once an icon is pending (every selection asks for a colour).
+  const colorRow = () => {
+    if (!iconPicker.pending) return null;
+    const pendingEl = renderIconEl(iconPicker.pending, null, { className: "pending-icon", color: iconPicker.color });
+    const swatches = [
+      el("button", { class: "icon-color-swatch ic-default", title: "Default", onmousedown: (e) => { e.preventDefault(); applyIcon(kind, id, { icon: iconPicker.pending, icon_color: null }); } }),
+      ...HIGHLIGHT_COLORS.map((c) => el("button", {
+        class: `icon-color-swatch ic-${c}`,
+        title: c,
+        onmousedown: (e) => { e.preventDefault(); applyIcon(kind, id, { icon: iconPicker.pending, icon_color: c }); },
+      }, " ")),
+    ];
+    // Fill the colour swatches with the palette colours.
+    for (const sw of swatches.slice(1)) {
+      const c = sw.title;
+      sw.style.background = { yellow: "#ffe57a", orange: "#ffb86b", red: "#ff7b7b", pink: "#ff9ed8", purple: "#c9a3ff", blue: "#8fb8ff", cyan: "#7fe3ef", green: "#8fe39a", gray: "#c3c7d3", brown: "#d9a57a" }[c];
+    }
+    return el("div", { class: "icon-color-row" },
+      el("span", { class: "icon-color-label" }, "Pick a color for this icon"),
+      pendingEl, ...swatches,
+    );
+  };
+
+  // Upload button
+  const fileInput = el("input", { type: "file", accept: "image/*", style: "display:none" });
+  fileInput.addEventListener("change", () => { const f = fileInput.files?.[0]; if (f) uploadIconFile(kind, id, f); });
+
+  // Drop zone
+  const drop = el("div", { class: "icon-drop" }, "Drop an image here, or ", el("button", { class: "small-btn", onmousedown: (ev) => { ev.preventDefault(); fileInput.click(); } }, "choose a file"));
+  drop.addEventListener("dragover", (ev) => { ev.preventDefault(); drop.classList.add("dragging"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
+  drop.addEventListener("drop", async (ev) => {
+    ev.preventDefault();
+    drop.classList.remove("dragging");
+    const f = ev.dataTransfer?.files?.[0];
+    if (f) await uploadIconFile(kind, id, f);
+  });
+
+  // Image tab: the file upload lives in its own tab (with a preview of the current image icon).
+  const currentEl = state.elements.find((e) => e.kind === kind && e.id === id);
+  const imageTab = el("div", { class: "icon-image-tab" },
+    currentEl?.icon_image
+      ? el("div", { class: "icon-image-preview" }, el("img", { src: attachmentUrl(currentEl.icon_image), alt: "" }), el("span", { class: "rootline" }, "Current image icon"))
+      : null,
+    drop,
+  );
+  const imageHint = el("div", { class: "icon-image-hint" }, "Upload an image to use as the icon (stored as a content-addressed attachment).");
+
+  const removeBtn = el("button", { class: "small-btn icon-remove", title: "Clear this icon", onmousedown: (ev) => { ev.preventDefault(); applyIcon(kind, id, { icon: null }); } }, "Clear icon");
+
+  pop.append(
+    el("div", { class: "icon-head" }, "Icon"),
+    tabs,
+    tab === "image" ? imageTab : colorRow() || "",
+    ...(tab === "image" ? [imageHint] : [search, grid]),
+    el("div", { class: "icon-foot" }, fileInput, removeBtn),
+  );
+  document.body.append(pop);
+  if (tab !== "image") fill(iconPicker.query || "");
+  // Keep the popover inside the viewport.
+  requestAnimationFrame(() => {
+    const r = pop.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+  });
+}
+
+function openIconPicker(kind, id, anchor) {
+  const r = anchor.getBoundingClientRect();
+  const element = state.elements.find((e) => e.kind === kind && e.id === id);
+  const curIcon = element?.icon || "";
+  const tab = element?.icon_image ? "image" : curIcon.startsWith("material:") ? "material" : "emoji";
+  const color = element?.icon_color || null;
+  iconPicker = { kind, id, x: Math.round(r.left), y: Math.round(r.bottom + 6), tab, query: "", color, pending: null };
+  renderIconPicker();
+}
+
+// ---- Cross-block text selection (mouse drag across block editables) ----
+// Each block is its own contenteditable, so the browser's native drag stops at
+// the block boundary. We place the caret ourselves from the pointer and drive
+// the selection with setBaseAndExtent, which can span separate editables.
+let caretDrag = null; // { anchorNode, anchorOffset }
+
+/** Convert a viewport point into a (node, offset) caret position inside a block editable. */
+function pointToCaret(x, y) {
+  const rows = [...document.querySelectorAll(".block-editor .block-row")];
+  if (rows.length === 0) return null;
+  const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  if (range) {
+    const n = range.startContainer;
+    const nodeEl = n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement;
+    if (nodeEl?.closest?.('[contenteditable="true"]')) {
+      // Clamp inside the closest editable (don't return a position in controls/chips).
+      const ed = nodeEl.closest('[contenteditable="true"]');
+      if (ed.contains(n) && (n === ed || ed.contains(range.startContainer))) {
+        return { node: range.startContainer, offset: range.startOffset };
+      }
+    }
+  }
+  // Not over an editable (gutter, marker, block gap, divider): clamp to the nearest row by Y.
+  let nearest = rows[0];
+  let bestDist = Infinity;
+  for (const row of rows) {
+    const b = row.getBoundingClientRect();
+    const d = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0;
+    if (d < bestDist) { bestDist = d; nearest = row; }
+  }
+  const ed = nearest.querySelector('[contenteditable="true"]');
+  if (!ed) return null;
+  const b = ed.getBoundingClientRect();
+  const r = document.createRange();
+  r.selectNodeContents(ed);
+  // Above the editable → start; below → end; inside → proportional by vertical position.
+  if (y <= b.top) r.collapse(true);
+  else if (y >= b.bottom) r.collapse(false);
+  else {
+    // Find the caret from point in-editable, else approximate at the end.
+    const r2 = document.caretRangeFromPoint ? document.caretRangeFromPoint(Math.max(b.left + 1, Math.min(x, b.right - 1)), y) : null;
+    if (r2 && ed.contains(r2.startContainer)) return { node: r2.startContainer, offset: r2.startOffset };
+    r.collapse(false);
+  }
+  return { node: r.startContainer, offset: r.startOffset };
+}
+
+const WORD_CHAR = /[\p{L}\p{N}_'\u2019-]/u;
+
+/** Select the word under a viewport point (double-click); returns true if selected. */
+function selectWordAtPoint(x, y) {
+  const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  if (!range) return false;
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) return false;
+  const text = node.textContent || "";
+  let i = Math.min(range.startOffset, text.length);
+  const isWord = (c) => c && WORD_CHAR.test(c);
+  if (!isWord(text[i]) && isWord(text[i - 1])) i -= 1; // clicked just after the word
+  if (!isWord(text[i])) return false;
+  let start = i;
+  let end = i + 1;
+  while (start > 0 && isWord(text[start - 1])) start--;
+  while (end < text.length && isWord(text[end])) end++;
+  const r = document.createRange();
+  r.setStart(node, start);
+  r.setEnd(node, end);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+  return true;
+}
+
+/** Select all text of an editable (triple-click). */
+function selectEditableContents(editable) {
+  const r = document.createRange();
+  r.selectNodeContents(editable);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+function beginCaretDrag(e) {
+  const start = pointToCaret(e.clientX, e.clientY);
+  const sel = window.getSelection();
+  if (!start || !sel) return;
+  sel.setBaseAndExtent(start.node, start.offset, start.node, start.offset);
+  caretDrag = { anchorNode: start.node, anchorOffset: start.offset };
+
+  const onMove = (ev) => {
+    if (!caretDrag) return;
+    if (ev.buttons === 0) { endCaretDrag(); return; }
+    const pos = pointToCaret(ev.clientX, ev.clientY);
+    if (!pos) return;
+    ev.preventDefault();
+    // Keep the anchor fixed; extend the focus to the pointer.
+    // Re-read the live node from the selection anchor: if the anchor node was
+    // detached by a re-render, use what we saved.
+    window.getSelection().setBaseAndExtent(caretDrag.anchorNode, caretDrag.anchorOffset, pos.node, pos.offset);
+  };
+  const endCaretDrag = () => {
+    caretDrag = null;
+    document.removeEventListener("mousemove", onMove, true);
+    document.removeEventListener("mouseup", endCaretDrag, true);
+  };
+  document.addEventListener("mousemove", onMove, true);
+  document.addEventListener("mouseup", endCaretDrag, true);
+}
+
+/** Is the current selection non-empty and spanning more than one block? */
+function isMultiBlockSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+  const range = sel.getRangeAt(0);
+  const anc = range.commonAncestorContainer;
+  const el = anc.nodeType === Node.ELEMENT_NODE ? anc : anc.parentElement;
+  return !el?.closest?.('[contenteditable="true"]') && !!el?.closest?.(".block-editor");
+}
+
+/** Markdown of the content of `range` (a fragment within one block editable). */
+function rangeFragmentMarkdown(range) {
+  const div = document.createElement("div");
+  div.appendChild(range.cloneContents());
+  return domToMarkdown(div);
+}
+
+/** Delete a multi-block selection, optionally inserting `insertText` at the junction. */
+function deleteMultiBlockSelection(insertText = "") {
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  const blocks = editorBlocks();
+  const rowOf = (node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return el?.closest?.(".block-row");
+  };
+  const startRow = rowOf(range.startContainer);
+  const endRow = rowOf(range.endContainer);
+  if (!startRow || !endRow) return;
+  const startIdx = blocks.findIndex((b) => String(b.__uid) === String(startRow.dataset.blockUid));
+  const endIdx = blocks.findIndex((b) => String(b.__uid) === String(endRow.dataset.blockUid));
+  if (startIdx < 0 || endIdx < 0 || startIdx === endIdx) return;
+  const startEd = startRow.querySelector('[contenteditable="true"]');
+  const endEd = endRow.querySelector('[contenteditable="true"]');
+  if (!startEd || !endEd) return;
+
+  // Prefix = text of the start block before the selection begins.
+  const before = document.createRange();
+  before.selectNodeContents(startEd);
+  before.setEnd(range.startContainer, range.startOffset);
+  const prefix = rangeFragmentMarkdown(before);
+  // Suffix = text of the end block after the selection ends.
+  const after = document.createRange();
+  after.selectNodeContents(endEd);
+  after.setStart(range.endContainer, range.endOffset);
+  const suffix = rangeFragmentMarkdown(after);
+
+  const startBlock = blocks[startIdx];
+  const mergedText = `${prefix}${insertText}${suffix}`;
+  const isCode = startBlock.type === "code" || startBlock.type === "raw";
+  // Drop every block after the start block up to and including the end block.
+  blocks.splice(startIdx + 1, endIdx - startIdx);
+  startBlock.text = mergedText;
+  // Caret: if we inserted text, place it after the inserted text; otherwise at the junction.
+  // We re-render and put the caret in the start block (at the junction position).
+  const caretOffset = prefix.length + insertText.length;
+  sel.removeAllRanges();
+  blocksCommit();
+  rerenderMain();
+  requestAnimationFrame(() => {
+    const row = document.querySelector(`[data-block-uid="${startBlock.__uid}"]`);
+    const ed = row?.querySelector('[contenteditable="true"]');
+    if (!ed) return;
+    ed.focus();
+    if (!isCode) {
+      // Place the caret inside the editable text at the junction where possible.
+      try {
+        const r = document.createRange();
+        r.selectNodeContents(ed);
+        // Walk text nodes to find the character offset in plain text.
+        const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+        let remaining = caretOffset;
+        let placed = false;
+        let n;
+        while ((n = walker.nextNode())) {
+          const len = n.textContent.length;
+          if (remaining <= len) { r.setStart(n, remaining); r.collapse(true); placed = true; break; }
+          remaining -= len;
+        }
+        if (!placed) { r.selectNodeContents(ed); r.collapse(false); }
+        const s = window.getSelection();
+        s.removeAllRanges();
+        s.addRange(r);
+      } catch {
+        focusBlock(startBlock.__uid, "end");
+      }
+    } else {
+      focusBlock(startBlock.__uid, "end");
+    }
+  });
+}
+
+/** Set the selection from plain-text character offsets inside two blocks. */
+function selectPlainOffsets(startUid, startOff, endUid, endOff) {
+  const findPos = (uid, offset) => {
+    const row = document.querySelector(`[data-block-uid="${uid}"]`);
+    const ed = row?.querySelector('[contenteditable="true"]');
+    if (!ed) return null;
+    const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+    let remaining = offset;
+    let n;
+    while ((n = walker.nextNode())) {
+      const len = n.textContent.length;
+      if (remaining <= len) return { node: n, offset: remaining };
+      remaining -= len;
+    }
+    // Past the end: place at the end of the editable.
+    const r = document.createRange();
+    r.selectNodeContents(ed);
+    r.collapse(false);
+    return { node: r.startContainer, offset: r.startOffset };
+  };
+  const a = findPos(startUid, startOff);
+  const b = findPos(endUid, endOff);
+  if (!a || !b) return;
+  window.getSelection()?.setBaseAndExtent(a.node, a.offset, b.node, b.offset);
+}
+
+/** Format every selected fragment in a multi-block text selection. */
+function applyFormatToMultiBlockSelection(kind, value) {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  const blocks = editorBlocks();
+  const rowOf = (node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return el?.closest?.(".block-row");
+  };
+  const startRow = rowOf(range.startContainer);
+  const endRow = rowOf(range.endContainer);
+  if (!startRow || !endRow) return;
+  const startIdx = blocks.findIndex((b) => String(b.__uid) === String(startRow.dataset.blockUid));
+  const endIdx = blocks.findIndex((b) => String(b.__uid) === String(endRow.dataset.blockUid));
+  if (startIdx < 0 || endIdx < 0 || startIdx >= endIdx) return;
+
+  // Split the selection into per-block fragments of markdown.
+  const frags = []; // { block, ed, prefixMd, fragMd, suffixMd }
+  for (let i = startIdx; i <= endIdx; i++) {
+    const block = blocks[i];
+    const row = document.querySelector(`[data-block-uid="${block.__uid}"]`);
+    const ed = row?.querySelector('[contenteditable="true"]');
+    if (!ed) { frags.push({ block, ed: null, skip: true, prefixMd: "", fragMd: "", suffixMd: "" }); continue; }
+    const isCodeBlock = block.type === "code" || block.type === "raw";
+    // Code/raw blocks are plain text; inline markdown formatting doesn't apply there.
+    if (isCodeBlock) { frags.push({ block, ed, skip: true, prefixMd: "", fragMd: "", suffixMd: "" }); continue; }
+    let prefixMd = "";
+    let suffixMd = "";
+    let fragMd = "";
+    if (i === startIdx) {
+      const pre = document.createRange();
+      pre.selectNodeContents(ed);
+      pre.setEnd(range.startContainer, range.startOffset);
+      prefixMd = rangeFragmentMarkdown(pre);
+      const fr = document.createRange();
+      fr.selectNodeContents(ed);
+      fr.setStart(range.startContainer, range.startOffset);
+      fragMd = rangeFragmentMarkdown(fr);
+    } else if (i === endIdx) {
+      const fr = document.createRange();
+      fr.selectNodeContents(ed);
+      fr.setEnd(range.endContainer, range.endOffset);
+      fragMd = rangeFragmentMarkdown(fr);
+      const suf = document.createRange();
+      suf.selectNodeContents(ed);
+      suf.setStart(range.endContainer, range.endOffset);
+      suffixMd = rangeFragmentMarkdown(suf);
+    } else {
+      fragMd = block.text || "";
+    }
+    frags.push({ block, ed, prefixMd, fragMd, suffixMd });
+  }
+
+  // Toggle semantics: if every selected token already carries the format, remove it.
+  const allTokens = frags.filter((f) => !f.skip).flatMap((f) => inlineTokens(f.fragMd));
+  if (allTokens.length === 0) return;
+  let add = true;
+  if (kind === "clear") add = false;
+  else if (kind === "bold" || kind === "italic" || kind === "underline" || kind === "strike" || kind === "code") {
+    add = !allTokens.every((t) => !!t[kind]);
+  } else if (kind === "highlight" || kind === "color" || kind === "link") {
+    add = !allTokens.every((t) => t[kind] === value);
+  }
+  const applyTokens = (tokens) => {
+    for (const t of tokens) {
+      if (kind === "bold") t.bold = add;
+      else if (kind === "italic") t.italic = add;
+      else if (kind === "underline") t.underline = add;
+      else if (kind === "strike") t.strike = add;
+      else if (kind === "highlight") { if (add) t.highlight = value; else delete t.highlight; }
+      else if (kind === "color") { if (add) t.color = value; else delete t.color; }
+      else if (kind === "link") { if (add) t.link = value; else delete t.link; }
+      else if (kind === "code") { t.code = add; }
+      else if (kind === "clear") { t.bold = false; t.italic = false; t.underline = false; t.strike = false; t.code = false; delete t.link; delete t.highlight; delete t.color; }
+    }
+  };
+
+  // Remember plain-text offsets so the selection can be restored after re-render.
+  const startBlock = frags[0];
+  const endBlock = frags[frags.length - 1];
+  const startOff = plainTextOfMarkdown(startBlock.prefixMd).length;
+  let endOff = 0;
+
+  for (const f of frags) {
+    if (f.skip) continue;
+    const toks = inlineTokens(f.fragMd);
+    applyTokens(toks);
+    const formatted = tokensToMarkdown(toks);
+    f.block.text = `${f.prefixMd}${formatted}${f.suffixMd}`;
+    if (f === endBlock) endOff = plainTextOfMarkdown(`${f.prefixMd}${formatted}`).length;
+  }
+  blocksCommit();
+  rerenderMain();
+  requestAnimationFrame(() => {
+    selectPlainOffsets(startBlock.block.__uid, startOff, endBlock.block.__uid, endOff);
+  });
+}
+
+// ---- Block drag & drop reordering (mouse on the drag handle) ----
+let blockDrag = null; // { uid, startX, startY, dragging, dropIndex, indicator }
+
+function removeDropIndicator() {
+  document.querySelector(".drop-indicator")?.remove();
+}
+
+/** Compute where the dragged block would land from the pointer's Y position.
+ *  Returns the index in the full `blocks` array the block should be inserted at
+ *  (after removing the dragged block), or null when unchanged. */
+/** Uids participating in a drag: the whole block selection when the dragged
+ *  block is part of a marquee selection, otherwise just that block. */
+function dragGroupUids(uid) {
+  const key = String(uid);
+  if (state.selectedBlocks.has(key) && state.selectedBlocks.size > 1) return new Set(state.selectedBlocks);
+  return new Set([key]);
+}
+
+function dropTargetIndex(clientY, groupUids) {
+  const rows = [...document.querySelectorAll(".block-editor .block-row")];
+  // Slot = number of non-dragged rows whose vertical midpoint is above the pointer.
+  let slot = 0;
+  let indicatorY = null;
+  for (const row of rows) {
+    if (groupUids.has(String(row.dataset.blockUid))) continue;
+    const r = row.getBoundingClientRect();
+    if (clientY > r.top + r.height / 2) { slot++; indicatorY = r.bottom; }
+    else if (indicatorY === null) { indicatorY = r.top; }
+  }
+  if (indicatorY === null) {
+    const ed = document.querySelector(".block-editor");
+    indicatorY = ed ? ed.getBoundingClientRect().top : 0;
+  }
+  blockDrag.indicatorY = indicatorY;
+  blockDrag.dropIndex = slot;
+  return slot;
+}
+
+function renderDropIndicator(y, x, width) {
+  let ind = document.querySelector(".drop-indicator");
+  if (!ind) {
+    ind = el("div", { class: "drop-indicator" });
+    document.body.append(ind);
+  }
+  ind.style.top = `${Math.round(y - 1)}px`;
+  ind.style.left = `${Math.round(x)}px`;
+  ind.style.width = `${Math.round(width)}px`;
+  ind.style.display = "block";
+}
+
+/** Compact a column row after blocks left it: renumber columns; collapse to
+ *  plain blocks when fewer than 2 columns remain. */
+function compactColumnRow(rowBlocks) {
+  const cols = [...new Set(rowBlocks.map((b) => b.column || 0))].sort((a, b) => a - b);
+  if (cols.length >= 2) {
+    for (const b of rowBlocks) {
+      b.column = cols.indexOf(b.column || 0);
+      b.columns = cols.length;
+    }
+  } else {
+    for (const b of rowBlocks) {
+      b.columns = 0;
+      b.column = 0;
+      delete b.column_group;
+    }
+  }
+}
+
+/** Take a block out of its column row (compacting what remains). */
+function detachFromColumns(block, blocks) {
+  if ((block.columns || 0) < 2) return;
+  const row = columnRowOf(block, blocks);
+  if (row) compactColumnRow(row.rowBlocks.filter((b) => b !== block));
+  block.columns = 0;
+  block.column = 0;
+  delete block.column_group;
+}
+
+/** Drop `draggedUid` as a new column to the left/right of `targetUid`. */
+function dropIntoColumn(draggedUid, targetUid, side) {
+  const blocks = editorBlocks();
+  const dragged = blocks.find((b) => String(b.__uid) === String(draggedUid));
+  const target = blocks.find((b) => String(b.__uid) === String(targetUid));
+  if (!dragged || !target || dragged === target) return false;
+  // Plain blocks only: moving a whole column row's block is not supported here.
+  const targetInRow = (target.columns || 0) >= 2;
+  if (targetInRow && target.columns >= 4) return false;
+
+  // Remove dragged from its current place first (and from its old column row).
+  const fromIdx = blocks.indexOf(dragged);
+  detachFromColumns(dragged, blocks);
+  blocks.splice(fromIdx, 1);
+  const tIdx = blocks.indexOf(target);
+
+  if (targetInRow) {
+    const row = columnRowOf(target, blocks);
+    if (!row) return false;
+    const newN = row.n + 1;
+    if (newN > 4) return false;
+    const insertCol = side === "left" ? (target.column || 0) : (target.column || 0) + 1;
+    if (!row.group) {
+      const gid = newColumnGroupId();
+      for (const rb of row.rowBlocks) rb.column_group = gid;
+      row.group = gid;
+    }
+    for (const rb of row.rowBlocks) {
+      rb.columns = newN;
+      if ((rb.column || 0) >= insertCol) rb.column = (rb.column || 0) + 1;
+    }
+    dragged.columns = newN;
+    dragged.column = insertCol;
+    dragged.column_group = row.group;
+    // Insert inside the contiguous row run.
+    const rowStart = blocks.indexOf(row.rowBlocks[0]);
+    blocks.splice(rowStart + row.rowBlocks.length, 0, dragged);
+    return true;
+  }
+
+  // Target is a plain block: create a 2-column row [dragged, target] or [target, dragged].
+  const groupId = newColumnGroupId();
+  dragged.columns = 2;
+  target.columns = 2;
+  dragged.column_group = groupId;
+  target.column_group = groupId;
+  if (side === "left") { dragged.column = 0; target.column = 1; }
+  else { dragged.column = 1; target.column = 0; }
+  if (side === "left") blocks.splice(tIdx, 0, dragged);
+  else blocks.splice(tIdx + 1, 0, dragged);
+  return true;
+}
+
+/** Vertical drop indicator at the left/right edge of a block: dropping there
+ *  puts the dragged block beside it as a column. */
+function renderColumnDropIndicator(rowRect, side) {
+  let ind = document.querySelector(".col-drop-indicator");
+  if (!ind) {
+    ind = el("div", { class: "col-drop-indicator" });
+    document.body.append(ind);
+  }
+  const x = side === "left" ? rowRect.left - 6 : rowRect.right + 6;
+  ind.style.left = `${Math.round(x)}px`;
+  ind.style.top = `${Math.round(rowRect.top)}px`;
+  ind.style.height = `${Math.round(Math.max(28, rowRect.height))}px`;
+  ind.style.display = "block";
+  // Hide the horizontal indicator while in column mode.
+  const h = document.querySelector(".drop-indicator");
+  if (h) h.style.display = "none";
+  // Highlight the target row edge.
+  document.querySelectorAll(".column-drop-target").forEach((r) => r.classList.remove("column-drop-target", "left", "right"));
+  const targetRow = document.querySelector(`[data-block-uid="${blockDrag?.columnDrop?.targetUid}"]`);
+  targetRow?.classList.add("column-drop-target", side);
+}
+
+/** Drop a block above/below a block that's inside a column: the dragged block
+ *  joins that same column, stacked before/after the target. */
+function dropIntoColumnStack(draggedUid, targetUid, side) {
+  const blocks = editorBlocks();
+  const dragged = blocks.find((b) => String(b.__uid) === String(draggedUid));
+  const target = blocks.find((b) => String(b.__uid) === String(targetUid));
+  if (!dragged || !target || dragged === target) return false;
+  if ((target.columns || 0) < 2) return false;
+  const fromIdx = blocks.indexOf(dragged);
+  detachFromColumns(dragged, blocks);
+  blocks.splice(fromIdx, 1);
+  const tIdx = blocks.indexOf(target);
+  dragged.columns = target.columns;
+  dragged.column = target.column || 0;
+  dragged.column_group = target.column_group;
+  blocks.splice(side === "before" ? tIdx : tIdx + 1, 0, dragged);
+  return true;
+}
+
+function startBlockDrag(e, block, blocks) {
+  const handle = e.currentTarget;
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const groupUids = dragGroupUids(block.__uid);
+  blockDrag = { uid: block.__uid, groupUids, startX, startY, dragging: false, dropIndex: null, indicatorY: null };
+  closeBlockMenu();
+
+  const onMove = (ev) => {
+    if (!blockDrag) return;
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    if (!blockDrag.dragging && Math.hypot(dx, dy) < 5) return;
+    if (!blockDrag.dragging) {
+      blockDrag.dragging = true;
+      document.body.classList.add("dragging-block");
+      for (const uid of blockDrag.groupUids) {
+        document.querySelector(`[data-block-uid="${uid}"]`)?.classList.add("block-dragging");
+      }
+    }
+    // Column drop: hovering near the left/right edge of another block offers to
+    // put the dragged block beside it as a new column (single block only).
+    let colDrop = null;
+    if (blockDrag.groupUids.size === 1) {
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = under?.closest?.(".block-row");
+      if (row && !blockDrag.groupUids.has(String(row.dataset.blockUid))) {
+        const rb = row.getBoundingClientRect();
+        const zone = Math.min(60, rb.width * 0.25);
+        let side = null;
+        if (ev.clientX < rb.left + zone) side = "left";
+        else if (ev.clientX > rb.right - zone) side = "right";
+        if (side) {
+          const tb = editorBlocks().find((b) => String(b.__uid) === String(row.dataset.blockUid));
+          if (tb && !(tb.columns >= 4)) {
+            colDrop = { targetUid: String(tb.__uid), side, rect: rb };
+          }
+        }
+      }
+    }
+    blockDrag.columnDrop = colDrop;
+    if (colDrop) {
+      blockDrag.columnInsert = null;
+      renderColumnDropIndicator(colDrop.rect, colDrop.side);
+      return;
+    }
+    // Inside a column: dropping above/below a column block stacks the dragged
+    // block into that same column (before/after the target block).
+    let colInsert = null;
+    if (blockDrag.groupUids.size === 1) {
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = under?.closest?.(".block-row");
+      if (row && !blockDrag.groupUids.has(String(row.dataset.blockUid))) {
+        const tb = editorBlocks().find((b) => String(b.__uid) === String(row.dataset.blockUid));
+        if (tb && tb.columns >= 2) {
+          const rb = row.getBoundingClientRect();
+          const side = ev.clientY < rb.top + rb.height / 2 ? "before" : "after";
+          colInsert = { targetUid: String(tb.__uid), side, rect: rb };
+        }
+      }
+    }
+    blockDrag.columnInsert = colInsert;
+    if (colInsert) {
+      document.querySelector(".col-drop-indicator")?.remove();
+      const y = colInsert.side === "before" ? colInsert.rect.top : colInsert.rect.bottom;
+      renderDropIndicator(y, colInsert.rect.left, colInsert.rect.width);
+      return;
+    }
+    const ed = document.querySelector(".block-editor");
+    const edRect = ed.getBoundingClientRect();
+    dropTargetIndex(ev.clientY, blockDrag.groupUids);
+    if (blockDrag.indicatorY != null) {
+      renderDropIndicator(blockDrag.indicatorY, edRect.left + 30, edRect.width - 30);
+    }
+  };
+
+  const onUp = () => {
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    const d = blockDrag;
+    blockDrag = null;
+    document.body.classList.remove("dragging-block");
+    document.querySelectorAll(".block-dragging").forEach((r) => r.classList.remove("block-dragging"));
+    document.querySelector(".col-drop-indicator")?.remove();
+    document.querySelectorAll(".column-drop-target").forEach((r) => r.classList.remove("column-drop-target", "left", "right"));
+    removeDropIndicator();
+    if (!d) return;
+    if (d.dragging && d.columnDrop) {
+      if (dropIntoColumn(d.uid, d.columnDrop.targetUid, d.columnDrop.side)) {
+        blocksCommit();
+        rerenderMain();
+      }
+      return;
+    }
+    if (d.dragging && d.columnInsert) {
+      if (dropIntoColumnStack(d.uid, d.columnInsert.targetUid, d.columnInsert.side)) {
+        blocksCommit();
+        rerenderMain();
+      }
+      return;
+    }
+    if (d.dragging) {
+      const all = editorBlocks();
+      const moved = all.filter((b) => d.groupUids.has(String(b.__uid)));
+      if (moved.length === 0 || d.dropIndex == null) return;
+      const remaining = all.filter((b) => !d.groupUids.has(String(b.__uid)));
+      const to = Math.max(0, Math.min(remaining.length, d.dropIndex));
+      remaining.splice(to, 0, ...moved);
+      all.splice(0, all.length, ...remaining);
+      blocksCommit();
+      rerenderMain();
+      return;
+    }
+    // A plain click (no movement) opens the context menu, as before.
+    const r = handle.getBoundingClientRect();
+    if (blockMenu && blockMenu.uid === block.uid) { closeBlockMenu(); return; }
+    blockMenu = { uid: block.__uid, x: r.right + 6, y: r.top, submenu: null };
+    renderBlockMenu();
+  };
+
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+}
+
+// ---- Marquee (rectangle) selection of blocks -------------------------------
+// Dragging on empty space around the blocks (gutter, gaps, below the editor)
+// draws a selection rectangle; every block it touches becomes "selected".
+let marquee = null; // { startX, startY, dragging, rect, uids }
+
+function clearBlockSelection() {
+  if (state.selectedBlocks.size === 0) return;
+  state.selectedBlocks.clear();
+  document.querySelectorAll(".block-row.block-selected").forEach((r) => r.classList.remove("block-selected"));
+}
+
+function selectedBlockUidsInOrder() {
+  return editorBlocks().filter((b) => state.selectedBlocks.has(String(b.__uid))).map((b) => String(b.__uid));
+}
+
+/** Delete all marquee-selected blocks (keeps one empty paragraph if all go). */
+function deleteSelectedBlocks() {
+  const uids = new Set(selectedBlockUidsInOrder());
+  if (uids.size === 0) return;
+  const all = editorBlocks();
+  const remaining = all.filter((b) => !uids.has(String(b.__uid)));
+  if (remaining.length === 0) {
+    const nb = newBlock("paragraph", "");
+    nb.__uid = blockEditorData().__uid.next++;
+    all.splice(0, all.length, nb);
+  } else {
+    all.splice(0, all.length, ...remaining);
+  }
+  state.selectedBlocks.clear();
+  blocksCommit();
+  rerenderMain();
+}
+
+// ---- Clipboard for block selections: copy / cut / paste -------------------
+let appClipboard = null; // { blocks: [{type,text,checked,depth}], text: "markdown" }
+
+/** Markdown-ish text for a block (for the system clipboard). */
+function blockMarkdownForClipboard(b) {
+  const t = b.text || "";
+  switch (b.type) {
+    case "h1": return `# ${t}`;
+    case "h2": return `## ${t}`;
+    case "h3": return `### ${t}`;
+    case "h4": return `#### ${t}`;
+    case "bullet": return `${"  ".repeat(b.depth || 0)}- ${t}`;
+    case "numbered": return `${"  ".repeat(b.depth || 0)}1. ${t}`;
+    case "todo": return `${"  ".repeat(b.depth || 0)}- [${b.checked ? "x" : " "}] ${t}`;
+    case "quote": return `> ${t}`;
+    case "code": return "```" + (b.lang || "") + "\n" + t + "\n```";
+    case "divider": return "---";
+    case "raw": return t;
+    default: return t;
+  }
+}
+
+/** Plain text of a multi-block TEXT selection (across the editable blocks). */
+function multiBlockSelectionText() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return "";
+  const range = sel.getRangeAt(0);
+  const edits = [...document.querySelectorAll(".block-editor .block-editable")];
+  const startIdx = edits.findIndex((e) => e.contains(range.startContainer));
+  const endIdx = edits.findIndex((e) => e.contains(range.endContainer));
+  if (startIdx < 0 || endIdx < 0) return "";
+  const parts = [];
+  for (let i = startIdx; i <= endIdx; i++) {
+    const ed = edits[i];
+    const r = document.createRange();
+    r.selectNodeContents(ed);
+    if (i === startIdx) r.setStart(range.startContainer, range.startOffset);
+    if (i === endIdx) r.setEnd(range.endContainer, range.endOffset);
+    parts.push(r.toString());
+  }
+  return parts.join("\n");
+}
+
+/** Snapshot plain block objects for the app clipboard (keeps code lang/linenos). */
+function snapshotBlocks(blocks) {
+  return blocks.map((b) => {
+    const c = { type: b.type, text: b.text || "", checked: !!b.checked, depth: b.depth || 0 };
+    if (b.type === "code") {
+      if (b.lang) c.lang = b.lang;
+      if (b.line_numbers) c.line_numbers = true;
+    }
+    return c;
+  });
+}
+
+function copyBlocks(blocks) {
+  if (!blocks.length) return false;
+  const copies = snapshotBlocks(blocks);
+  const text = copies.map(blockMarkdownForClipboard).join("\n\n");
+  appClipboard = { blocks: copies, text };
+  try { navigator.clipboard.writeText(text).catch(() => {}); } catch { /* clipboard unavailable */ }
+  showToast(`Copied ${copies.length} block(s)`);
+  return true;
+}
+
+/** Remove the given blocks from the model (keeps one empty paragraph if all go). */
+function deleteBlocksByUids(uids) {
+  const set = new Set(uids.map(String));
+  if (set.size === 0) return;
+  const all = editorBlocks();
+  const remaining = all.filter((b) => !set.has(String(b.__uid)));
+  if (remaining.length === 0) {
+    const nb = newBlock("paragraph", "");
+    nb.__uid = blockEditorData().__uid.next++;
+    all.splice(0, all.length, nb);
+  } else {
+    all.splice(0, all.length, ...remaining);
+  }
+  state.selectedBlocks.clear();
+  blocksCommit();
+  rerenderMain();
+}
+
+function copySelectedBlocks() {
+  const blocks = editorBlocks().filter((b) => state.selectedBlocks.has(String(b.__uid)));
+  return copyBlocks(blocks);
+}
+
+function cutSelectedBlocks() {
+  if (!copySelectedBlocks()) return false;
+  deleteSelectedBlocks();
+  showToast(`Cut ${appClipboard?.blocks?.length ?? 0} block(s)`);
+  return true;
+}
+
+/** Insert the app clipboard blocks after the block with uid `afterUid` (or at the end). */
+function pasteCopiedBlocks(afterUid) {
+  if (!appClipboard || !appClipboard.blocks?.length) return false;
+  const data = blockEditorData();
+  if (!data) return false;
+  const all = data.blocks;
+  const fresh = appClipboard.blocks.map((b) => {
+    const nb = b.type === "todo" ? { type: b.type, text: b.text, checked: !!b.checked } : { type: b.type, text: b.text };
+    if (b.depth) nb.depth = b.depth;
+    if (b.type === "code") {
+      if (b.lang) nb.lang = b.lang;
+      if (b.line_numbers) nb.line_numbers = true;
+    }
+    nb.__uid = data.__uid.next++;
+    return nb;
+  });
+  let idx = -1;
+  if (afterUid != null) idx = all.findIndex((b) => String(b.__uid) === String(afterUid));
+  if (idx < 0) {
+    // No specific anchor: after the last selected block or at the end.
+    const selUids = selectedBlockUidsInOrder();
+    const lastSel = selUids.length ? all.findIndex((b) => String(b.__uid) === selUids[selUids.length - 1]) : -1;
+    idx = lastSel >= 0 ? lastSel : all.length - 1;
+  }
+  all.splice(idx + 1, 0, ...fresh);
+  state.selectedBlocks.clear();
+  blocksCommit();
+  rerenderMain();
+  focusBlock(fresh[0].__uid, "end");
+  return true;
+}
+
+/** Clipboard keyboard handling for block selections and multi-block text selections. */
+function handleClipboardKeydown(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key !== "c" && key !== "x" && key !== "v") return;
+  // Don't hijack copy/paste inside inputs (title, rename, etc.).
+  if (document.activeElement?.matches?.("input, textarea")) return;
+
+  // 1) Marquee block selection (copy/cut blocks, paste after selection).
+  if (state.selectedBlocks.size > 0 && key !== "v") {
+    e.preventDefault();
+    if (key === "c") copySelectedBlocks();
+    else if (key === "x") cutSelectedBlocks();
+    return;
+  }
+  if (key === "v" && appClipboard && state.selectedBlocks.size > 0) {
+    e.preventDefault();
+    pasteCopiedBlocks();
+    return;
+  }
+  // 2) Multi-block TEXT selection.
+  if (isMultiBlockSelection() && key !== "v") {
+    e.preventDefault();
+    const text = multiBlockSelectionText();
+    try { navigator.clipboard.writeText(text).catch(() => {}); } catch { /* ignore */ }
+    if (key === "x") deleteMultiBlockSelection("");
+    return;
+  }
+  // 3) Paste app-copied blocks at the caret block (when the app clipboard is set).
+  if (key === "v" && appClipboard) {
+    const ae = document.activeElement;
+    const row = ae?.closest?.(".block-row");
+    const sel = window.getSelection();
+    if (row && document.querySelector(".block-editor")) {
+      // If the OS clipboard carries an image, do NOT swallow the paste: the
+      // paste event handler inserts an image block instead.
+      const proceed = () => {
+        e.preventDefault();
+        const uid = row.dataset.blockUid;
+        // If the caret block is an empty paragraph, replace it with the pasted blocks.
+        const blocks = editorBlocks();
+        const b = blocks.find((x) => String(x.__uid) === String(uid));
+        if (b && b.type === "paragraph" && !(b.text || "").trim() && sel?.isCollapsed) {
+          const at = blocks.indexOf(b);
+          const copies = appClipboard.blocks.map((src) => {
+            const nb = src.type === "todo" ? { type: src.type, text: src.text, checked: !!src.checked } : { type: src.type, text: src.text };
+            if (src.depth) nb.depth = src.depth;
+            nb.__uid = blockEditorData().__uid.next++;
+            return nb;
+          });
+          blocks.splice(at, 1, ...copies);
+          blocksCommit();
+          rerenderMain();
+          focusBlock(copies[copies.length - 1].__uid, "end");
+        } else {
+          pasteCopiedBlocks(uid);
+        }
+      };
+      if (navigator.clipboard?.read) {
+        e.preventDefault();
+        navigator.clipboard.read().then((items) => {
+          const hasImage = items.some((it) => it.types.some((t) => t.startsWith("image/")));
+          if (!hasImage) proceed();
+          // If it has an image, do nothing: let the paste event fire? It was prevented;
+          // so read the first image and insert it directly.
+          else {
+            const it = items.find((x) => x.types.some((t) => t.startsWith("image/")));
+            const t = it.types.find((x) => x.startsWith("image/"));
+            it.getType(t).then((blob) => insertImageFromFile(new File([blob], "pasted-image.png", { type: t }), uid));
+          }
+        }).catch(() => proceed());
+        return;
+      }
+      proceed();
+      return;
+    }
+  }
+}
+
+document.addEventListener("keydown", handleClipboardKeydown, true);
+
+// Image paste when focus is NOT inside a block editable (title, sidebar, or
+// nothing focused): append an image block at the end of the open page.
+document.addEventListener("paste", (e) => {
+  if (state.selection.kind !== "page") return;
+  const ae = document.activeElement;
+  if (ae?.closest?.(".block-editable, .code-input")) return; // block paste handles it
+  if (ae?.matches?.("input, textarea")) return; // don't hijack pasting text into title
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+  if (!files.length) return;
+  e.preventDefault();
+  for (const f of files) insertImageFromFile(f, null);
+});
+
+// Dropping files outside the block editor must not navigate the window to the file.
+window.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
+window.addEventListener("drop", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
+
+function updateMarquee(x, y) {
+  const m = marquee;
+  const r = m.rect;
+  const left = Math.min(m.startX, x);
+  const top = Math.min(m.startY, y);
+  const width = Math.abs(x - m.startX);
+  const height = Math.abs(y - m.startY);
+  r.style.left = `${left}px`;
+  r.style.top = `${top}px`;
+  r.style.width = `${width}px`;
+  r.style.height = `${height}px`;
+  const sel = new Set();
+  for (const row of document.querySelectorAll(".block-editor .block-row")) {
+    const b = row.getBoundingClientRect();
+    const intersects = b.left < left + width && b.right > left && b.top < top + height && b.bottom > top;
+    row.classList.toggle("block-selected", intersects);
+    if (intersects) sel.add(String(row.dataset.blockUid));
+  }
+  m.uids = sel;
+}
+
+function startMarquee(e) {
+  const rect = el("div", { class: "marquee-rect" });
+  marquee = { startX: e.clientX, startY: e.clientY, dragging: false, rect, uids: new Set() };
+  const onMove = (ev) => {
+    if (!marquee) return;
+    if (!marquee.dragging) {
+      if (Math.hypot(ev.clientX - marquee.startX, ev.clientY - marquee.startY) < 4) return;
+      marquee.dragging = true;
+      document.body.classList.add("marquee-active");
+      document.body.append(marquee.rect);
+    }
+    ev.preventDefault();
+    updateMarquee(ev.clientX, ev.clientY);
+  };
+  const onUp = () => {
+    document.removeEventListener("mousemove", onMove, true);
+    document.removeEventListener("mouseup", onUp, true);
+    const m = marquee;
+    marquee = null;
+    document.body.classList.remove("marquee-active");
+    m?.rect.remove();
+    if (!m) return;
+    if (m.dragging) {
+      // Commit: keep the class on the intersected rows and store the selection.
+      state.selectedBlocks = new Set(m.uids);
+      for (const row of document.querySelectorAll(".block-editor .block-row")) {
+        row.classList.toggle("block-selected", state.selectedBlocks.has(String(row.dataset.blockUid)));
+      }
+    } else {
+      // A plain click on empty space clears the block selection.
+      clearBlockSelection();
+    }
+  };
+  document.addEventListener("mousemove", onMove, true);
+  document.addEventListener("mouseup", onUp, true);
+}
+
+// A mousedown on empty space around the blocks starts a marquee selection.
+// Anything interactive (editables, buttons, inputs, controls, menus) is excluded
+// so normal clicks/typing are unaffected.
+document.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  if (state.selection.kind !== "page") return;
+  const t = e.target;
+  if (!(t instanceof Element)) return;
+  if (!t.closest("main.main")) return;
+  if (t.closest('[contenteditable="true"], button, input, textarea, select, a, .props-panel, .icon-btn, .block-menu, .page-menu, .fmt-bar, .icon-picker, .slash-menu, .linkpage-picker, .sidebar, .topstrip')) return;
+  startMarquee(e);
+}, true);
+
+// ---- Block controls: hover "+", drag handle menu, active highlight ----
+let blockMenu = null; // { uid, x, y, submenu: null|"turn" }
+
+function closeBlockMenu() {
+  if (!blockMenu) return;
+  blockMenu = null;
+  document.querySelector(".block-menu")?.remove();
+}
+
+/** The blocks a block-menu action applies to: the whole marquee selection if
+ *  the right-clicked block is part of it, otherwise just that block. */
+function blockMenuGroup(block, blocks) {
+  if (state.selectedBlocks.has(String(block.__uid)) && state.selectedBlocks.size > 1) {
+    return blocks.filter((b) => state.selectedBlocks.has(String(b.__uid)));
+  }
+  return [block];
+}
+
+function renderBlockMenu() {
+  document.querySelector(".block-menu")?.remove();
+  if (!blockMenu) return;
+  const blocks = editorBlocks();
+  const block = blocks.find((b) => b.__uid === blockMenu.uid);
+  if (!block) { closeBlockMenu(); return; }
+  const group = blockMenuGroup(block, blocks);
+  const multi = group.length > 1;
+  const menu = el("div", { class: "block-menu", style: `left:${blockMenu.x}px; top:${blockMenu.y}px` });
+  if (multi) {
+    menu.append(el("div", { class: "block-menu-head" }, `${group.length} blocks selected`));
+  }
+
+  const item = (label, onClick, extra) =>
+    el("button", { class: `block-menu-item${extra ? " " + extra : ""}`, onmousedown: (e) => { e.preventDefault(); onClick(); } }, label);
+
+  if (!multi && block.type === "code") {
+    menu.append(
+      item(`${block.line_numbers ? "✓ " : ""}Line numbers`, () => {
+        block.line_numbers = !block.line_numbers;
+        closeBlockMenu();
+        blocksCommit();
+        rerenderMain();
+      }),
+    );
+  }
+  if (!multi && block.type === "link") {
+    const info = parseLinkLine(block.text || "");
+    if (info) {
+      const setStyle = (style) => { applyLinkBlock(block, style, info.url, info.meta); closeBlockMenu(); };
+      menu.append(
+        ...(youtubeId(info.url) ? [item(`${info.style === "embed" ? "✓ " : ""}Link style: Player`, () => setStyle("embed"))] : []),
+        item(`${info.style === "card" ? "✓ " : ""}Link style: Card`, () => setStyle("card")),
+        item(`${info.style === "url" ? "✓ " : ""}Link style: URL`, () => setStyle("url")),
+        item(`${info.style === "title" ? "✓ " : ""}Link style: Title`, () => setStyle("title")),
+        el("div", { class: "menu-sep" }),
+        item("Open link", () => { closeBlockMenu(); api.openExternal(info.url); }),
+        item("Copy link", () => { closeBlockMenu(); navigator.clipboard?.writeText(info.url).catch(() => {}); }),
+      );
+    }
+  }
+  if (!multi && block.type === "image") {
+    const info = parseImageLine(block.text || "");
+    if (block.__prevAnnotatePath) {
+      menu.append(item("Undo annotate", () => {
+        if (!info) return;
+        block.text = formatImageLine({ alt: info.alt, path: block.__prevAnnotatePath, width: info.width, crop: info.crop });
+        delete block.__prevAnnotatePath;
+        closeBlockMenu();
+        blocksCommit();
+        rerenderMain();
+      }));
+    }
+    menu.append(
+      item("Edit (crop / draw)…", () => { closeBlockMenu(); openImageAnnotator(block, block.__uid); }),
+      item("Reset crop", () => {
+        if (!info) return;
+        block.text = formatImageLine({ alt: info.alt, path: info.path, width: info.width, crop: null });
+        closeBlockMenu();
+        blocksCommit();
+        rerenderMain();
+      }, info && info.crop ? "" : "disabled"),
+    );
+  }
+  if (!multi && LIST_TYPES.has(block.type)) {
+    menu.append(
+      item("Indent", () => {
+        if (indentBlock(block, blocks)) {
+          closeBlockMenu();
+          blocksCommit();
+          rerenderMain();
+          focusBlock(block.__uid, "end");
+        }
+      }, (block.depth || 0) >= 8 ? "disabled" : ""),
+      item("Outdent", () => {
+        if (outdentBlock(block)) {
+          closeBlockMenu();
+          blocksCommit();
+          rerenderMain();
+          focusBlock(block.__uid, "end");
+        }
+      }, (block.depth || 0) === 0 ? "disabled" : ""),
+    );
+  }
+
+  // Copy / Cut / Paste: the whole group when several blocks are selected,
+  // otherwise just this block.
+  menu.append(
+    item("Copy", () => { copyBlocks(group); closeBlockMenu(); }),
+    item("Cut", () => {
+      copyBlocks(group);
+      if (multi) {
+        deleteSelectedBlocks();
+      } else {
+        deleteBlocksByUids([String(block.__uid)]);
+      }
+      closeBlockMenu();
+      showToast(`Cut ${group.length} block(s)`);
+    }),
+    appClipboard ? item("Paste", () => { pasteCopiedBlocks(); closeBlockMenu(); }) : "",
+  );
+
+  menu.append(
+    item("Duplicate", () => {
+      const lastIdx = blocks.indexOf(group[group.length - 1]);
+      const copies = group.map((b) => {
+        const copy = { ...b };
+        copy.__uid = blockEditorData().__uid.next++;
+        return copy;
+      });
+      blocks.splice(lastIdx + 1, 0, ...copies);
+      closeBlockMenu();
+      blocksCommit();
+      rerenderMain();
+    }),
+    item("Delete", () => {
+      if (multi) {
+        deleteSelectedBlocks();
+        closeBlockMenu();
+        return;
+      }
+      // Always keep at least one block so there is something to type into.
+      const idx = blocks.indexOf(block);
+      if (blocks.length === 1) {
+        block.type = "paragraph";
+        block.text = "";
+        block.checked = false;
+      } else {
+        blocks.splice(idx, 1);
+      }
+      closeBlockMenu();
+      blocksCommit();
+      rerenderMain();
+    }),
+    item("Turn into ▸", () => {
+      blockMenu.submenu = blockMenu.submenu === "turn" ? null : "turn";
+      renderBlockMenu();
+    }),
+    !multi ? item("Columns ▸", () => {
+      blockMenu.submenu = blockMenu.submenu === "columns" ? null : "columns";
+      renderBlockMenu();
+    }) : "",
+  );
+
+  if (blockMenu.submenu === "columns" && !multi) {
+    const inRow = (block.columns || 0) >= 2;
+    const row = inRow ? columnRowOf(block, blocks) : null;
+    const col = block.column || 0;
+    const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
+    const colItem = (label, op, disabled) =>
+      el("button", {
+        class: `block-menu-item${disabled ? " disabled" : ""}`,
+        onmousedown: (e) => {
+          e.preventDefault();
+          if (disabled) return;
+          const focusUid = columnsOp(block, blocks, op);
+          if (focusUid == null) return;
+          closeBlockMenu();
+          blocksCommit();
+          rerenderMain();
+          if (op !== "add-left" && op !== "add-right" && op !== "move-left" && op !== "move-right") focusBlock(block.__uid, "end");
+        },
+      }, label);
+    sub.append(
+      colItem("Move left", "move-left", inRow && col === 0),
+      colItem("Move right", "move-right", inRow && col >= row.n - 1),
+      el("div", { class: "menu-sep" }),
+      colItem("Add column left", "add-left", inRow && row.n >= 4),
+      colItem("Add column right", "add-right", inRow && row.n >= 4),
+      el("div", { class: "menu-sep" }),
+      colItem("Remove from columns", "remove", !inRow),
+    );
+    menu.append(sub);
+  }
+
+  if (blockMenu.submenu === "turn") {
+    const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
+    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "divider"];
+    for (const t of turnTypes) {
+      const c = BLOCK_COMMANDS.find((x) => x.type === t);
+      if (!c) continue;
+      const current = !multi && block.type === t;
+      sub.append(
+        el("button", {
+          class: `block-menu-item${current ? " current" : ""}`,
+          onmousedown: (e) => {
+            e.preventDefault();
+            turnBlockInto(group, t);
+          },
+        }, c.label),
+      );
+    }
+    menu.append(sub);
+  }
+
+  document.body.append(menu);
+}
+
+/** Convert one block (or every block in a group) to another block type. */
+function turnBlockInto(blocksOrOne, type) {
+  const blocks = Array.isArray(blocksOrOne) ? blocksOrOne : [blocksOrOne];
+  for (const block of blocks) {
+    block.type = type;
+    if (type === "divider") block.text = "";
+    if (type === "todo") block.checked = !!block.checked;
+    if (type !== "paragraph" && type !== "divider" && block.depth) block.depth = block.depth;
+  }
+  closeBlockMenu();
+  blocksCommit();
+  rerenderMain();
+  if (type !== "divider") focusBlock(blocks[0].__uid, "end");
+}
+
+/** Indent a list block (Tab). Clamped: can only go one level deeper than the previous block. */
+function indentBlock(block, blocks) {
+  if (!LIST_TYPES.has(block.type)) return false;
+  const idx = blocks.indexOf(block);
+  const depth = block.depth || 0;
+  const prev = idx > 0 ? blocks[idx - 1] : null;
+  const maxDepth = prev && LIST_TYPES.has(prev.type) ? (prev.depth || 0) + 1 : 1;
+  const next = Math.min(depth + 1, maxDepth, 8);
+  if (next === depth) return false;
+  block.depth = next;
+  return true;
+}
+
+/** Outdent a list block (Shift+Tab), down to depth 0. */
+function outdentBlock(block) {
+  if (!LIST_TYPES.has(block.type)) return false;
+  const depth = block.depth || 0;
+  if (depth === 0) return false;
+  block.depth = depth - 1;
+  if (block.depth === 0) delete block.depth;
+  return true;
+}
+
+function setActiveBlock(uid) {
+  if (state.activeBlockUid === uid) return;
+  state.activeBlockUid = uid;
+  for (const row of document.querySelectorAll(".block-row")) {
+    row.classList.toggle("block-active", row.dataset.blockUid === String(uid));
+  }
+}
+
+function insertBlockBelow(block, blocks) {
+  const idx = blocks.indexOf(block);
+  const nb = newBlock("paragraph", "");
+  nb.__uid = blockEditorData().__uid.next++;
+  blocks.splice(idx + 1, 0, nb);
+  blocksCommit();
+  rerenderMain();
+  focusBlock(nb.__uid, "end");
+}
+
+// ---- Code blocks: language picker, highlight, line numbers, copy ----------
+const CODE_LANGUAGES = [
+  ["", "Plain text"], ["javascript", "JavaScript"], ["typescript", "TypeScript"], ["python", "Python"],
+  ["rust", "Rust"], ["json", "JSON"], ["bash", "Bash"], ["shell", "Shell"], ["css", "CSS"],
+  ["xml", "HTML / XML"], ["sql", "SQL"], ["yaml", "YAML"], ["markdown", "Markdown"], ["go", "Go"],
+  ["c", "C"], ["cpp", "C++"], ["java", "Java"], ["kotlin", "Kotlin"], ["php", "PHP"], ["ruby", "Ruby"],
+  ["swift", "Swift"], ["csharp", "C#"], ["dockerfile", "Dockerfile"], ["ini", "TOML / INI"],
+  ["powershell", "PowerShell"], ["lua", "Lua"], ["r", "R"], ["scala", "Scala"], ["dart", "Dart"],
+  ["graphql", "GraphQL"],
+];
+
+/** Highlight code with hljs (falls back to escaped plain text). */
+function highlightCode(text, lang) {
+  const safeLang = lang && hljs.getLanguage(lang) ? lang : null;
+  try {
+    if (safeLang) return hljs.highlight(text, { language: safeLang, ignoreIllegals: true }).value;
+  } catch { /* fall through */ }
+  return escapeHtml(text || "");
+}
+
+/** Update just the highlighted <pre> behind a code textarea (no full re-render). */
+function updateCodeHighlight(codeBlockEl, text, lang) {
+  const pre = codeBlockEl.querySelector(".code-hl code");
+  if (pre) pre.innerHTML = highlightCode(text, lang);
+  const gutter = codeBlockEl.querySelector(".code-gutter");
+  if (gutter) {
+    const n = text.split("\n").length;
+    gutter.textContent = Array.from({ length: n }, (_, i) => String(i + 1)).join("\n");
+  }
+}
+
+/** Render the code block component: language picker (top-left), copy (top-right),
+ *  optional line-number gutter, highlighted <pre> behind a transparent textarea. */
+function renderCodeBlock(block, uid, blocks) {
+  const text = block.text || "";
+  const lang = block.lang || "";
+  const codeBlockEl = el("div", { class: "code-block" });
+
+  // Top-left: language selector.
+  const select = el("select", { class: "code-lang", title: "Language" },
+    ...CODE_LANGUAGES.map(([val, label]) => el("option", { value: val, selected: val === lang ? "selected" : null }, label)),
+  );
+  select.addEventListener("change", () => {
+    block.lang = select.value || undefined;
+    if (!block.lang) delete block.lang;
+    updateCodeHighlight(codeBlockEl, block.text || "", block.lang);
+    blocksCommit();
+    codeInput.focus();
+  });
+
+  // Top-right: copy to clipboard.
+  const copyBtn = el("button", {
+    class: "code-copy", title: "Copy code",
+    onmousedown: (e) => {
+      e.preventDefault();
+      try { navigator.clipboard.writeText(block.text || "").catch(() => {}); } catch { /* ignore */ }
+      showToast("Copied code");
+    },
+  }, "⧉ Copy");
+
+  const toolbar = el("div", { class: "code-toolbar" }, select, el("span", { class: "code-spacer" }), copyBtn);
+
+  // Gutter (line numbers) — shown when block.line_numbers is set.
+  const lineCount = text.split("\n").length;
+  const gutter = el("pre", {
+    class: "code-gutter",
+    "aria-hidden": "true",
+    "data-linenos": block.line_numbers ? "1" : null,
+  }, Array.from({ length: lineCount }, (_, i) => String(i + 1)).join("\n"));
+  if (!block.line_numbers) gutter.style.display = "none";
+
+  // Highlighted display layer + transparent textarea input layer.
+  const pre = el("pre", { class: "code-hl" }, el("code", { class: "hljs" }));
+  pre.firstChild.innerHTML = highlightCode(text, lang);
+
+  const codeInput = el("textarea", { class: "code-input", spellcheck: "false", wrap: "off", "data-uid": String(uid) });
+  codeInput.value = text;
+
+  const autoSize = () => {
+    codeInput.style.height = "auto";
+    codeInput.style.height = `${Math.max(codeInput.scrollHeight, 22)}px`;
+  };
+  codeInput.addEventListener("input", () => {
+    const newText = codeInput.value;
+    block.text = newText;
+    updateCodeHighlight(codeBlockEl, newText, block.lang);
+    autoSize();
+    blocksCommit();
+  });
+  codeInput.addEventListener("scroll", () => {
+    // Sync horizontal scroll with the highlight layer behind the textarea.
+    pre.style.transform = `translateX(${-codeInput.scrollLeft}px)`;
+  });
+  codeInput.addEventListener("focus", () => setActiveBlock(uid));
+  codeInput.addEventListener("keydown", (e) => onCodeKeydown(e, block, uid, blocks, codeInput));
+  codeInput.addEventListener("blur", () => {
+    block.text = codeInput.value;
+    blocksCommit();
+  });
+
+  const body = el("div", { class: "code-body" }, gutter, el("div", { class: "code-layers" }, pre, codeInput));
+  codeBlockEl.append(toolbar, body);
+  requestAnimationFrame(autoSize);
+  return codeBlockEl;
+}
+
+/** Keyboard handling for the code textarea: Tab/Shift+Tab indentation, Enter
+ *  auto-indent, caret navigation out of the block at the edges. */
+function onCodeKeydown(e, block, uid, blocks, input) {
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  const value = input.value;
+  const setRange = (pos) => { input.selectionStart = input.selectionEnd = pos; };
+  const sync = () => {
+    block.text = input.value;
+    const cb = input.closest(".code-block");
+    if (cb) updateCodeHighlight(cb, input.value, block.lang);
+    input.style.height = "auto";
+    input.style.height = `${Math.max(input.scrollHeight, 22)}px`;
+    blocksCommit();
+  };
+  const INDENT = "  ";
+
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    if (e.shiftKey) {
+      // Outdent: remove up to one indent level from lines touched by the selection.
+      const lineEnd = end === start || end === 0 ? value.indexOf("\n", end) : end;
+      const stop = lineEnd === -1 ? value.length : lineEnd;
+      const seg = value.slice(lineStart, stop);
+      const dedented = seg.replace(/^( {1,2}|\t)/gm, "");
+      input.value = value.slice(0, lineStart) + dedented + value.slice(stop);
+      const removed = seg.length - dedented.length;
+      input.selectionStart = Math.max(lineStart, start - Math.min(INDENT.length, start - lineStart));
+      input.selectionEnd = Math.max(input.selectionStart, end - removed);
+      sync();
+      return;
+    }
+    if (end > start && value.slice(lineStart, end).includes("\n")) {
+      // Indent every selected line.
+      const lineEnd = value.indexOf("\n", end);
+      const stop = lineEnd === -1 ? value.length : lineEnd;
+      const seg = value.slice(lineStart, stop).replace(/^/gm, INDENT);
+      input.value = value.slice(0, lineStart) + seg + value.slice(stop);
+      input.selectionStart = start + INDENT.length;
+      input.selectionEnd = end + (seg.length - (stop - lineStart));
+    } else {
+      input.value = value.slice(0, start) + INDENT + value.slice(end);
+      setRange(start + INDENT.length);
+    }
+    sync();
+    return;
+  }
+
+  if (e.key === "Enter" && !e.shiftKey) {
+    // Auto-indent: newline + leading whitespace of the current line.
+    e.preventDefault();
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    const before = value.slice(lineStart, start);
+    const indent = (/^\s*/.exec(before) || [""])[0];
+    const insertion = "\n" + indent;
+    input.value = value.slice(0, start) + insertion + value.slice(end);
+    setRange(start + insertion.length);
+    sync();
+    return;
+  }
+
+  if (e.key === "ArrowUp" && start === 0 && input.selectionEnd === 0) {
+    const j = prevNonDividerIndex(blocks, blocks.indexOf(block));
+    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "end"); }
+    return;
+  }
+  if (e.key === "ArrowDown" && start === value.length && end === value.length) {
+    const j = nextNonDividerIndex(blocks, blocks.indexOf(block));
+    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); }
+    return;
+  }
+  if (e.key === "ArrowLeft" && start === 0 && end === 0) {
+    const j = prevNonDividerIndex(blocks, blocks.indexOf(block));
+    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "end"); }
+    return;
+  }
+  if (e.key === "ArrowRight" && start === value.length && end === value.length) {
+    const j = nextNonDividerIndex(blocks, blocks.indexOf(block));
+    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); }
+    return;
+  }
+  if (e.key === "Backspace" && start === 0 && end === 0) {
+    // At the very start of the code block: merge the code into the previous block.
+    const idx = blocks.indexOf(block);
+    if (idx > 0 && blocks[idx - 1].type !== "divider") {
+      e.preventDefault();
+      const prev = blocks[idx - 1];
+      prev.text = (prev.text || "") + (block.text || "");
+      delete block.text;
+      blocks.splice(idx, 1);
+      blocksCommit();
+      rerenderMain();
+      focusBlock(prev.__uid, "end");
+    }
+  }
+}
+
+function prevNonDividerIndex(blocks, idx) {
+  let j = idx - 1;
+  while (j >= 0 && blocks[j].type === "divider") j--;
+  return j;
+}
+function nextNonDividerIndex(blocks, idx) {
+  let j = idx + 1;
+  while (j < blocks.length && blocks[j].type === "divider") j++;
+  return j >= blocks.length ? -1 : j;
+}
+
+// ---- Column layouts (up to 4 equal-width columns per row) -------------------
+let columnGroupSeq = 0;
+function newColumnGroupId() {
+  columnGroupSeq += 1;
+  return `cg-${Date.now().toString(36)}-${columnGroupSeq}`;
+}
+
+/** The contiguous run of blocks that share a column group with `block`. */
+function columnRowOf(block, blocks) {
+  if ((block.columns || 0) < 2) return null;
+  const idx = blocks.indexOf(block);
+  if (idx < 0) return null;
+  const group = block.column_group;
+  let start = idx;
+  while (start > 0 && blocks[start - 1].columns === block.columns && (!group || blocks[start - 1].column_group === group)) start--;
+  let end = idx + 1;
+  while (end < blocks.length && blocks[end].columns === block.columns && (!group || blocks[end].column_group === group)) end++;
+  return { start, end, n: block.columns, group, rowBlocks: blocks.slice(start, end) };
+}
+
+function newEmptyBlock() {
+  const nb = newBlock("paragraph", "");
+  nb.__uid = blockEditorData().__uid.next++;
+  return nb;
+}
+
+/** Render block rows, wrapping column groups into a CSS grid row with equal columns. */
+function renderBlocksForEditor() {
+  const blocks = editorBlocks();
+  const out = [];
+  let i = 0;
+  while (i < blocks.length) {
+    const b = blocks[i];
+    if ((b.columns || 0) >= 2) {
+      const row = columnRowOf(b, blocks);
+      const n = row.n;
+      const cells = [];
+      for (let c = 0; c < n; c++) {
+        const colBlocks = row.rowBlocks.filter((x) => (x.column || 0) === c);
+        cells.push(el("div", { class: "column-cell", "data-column": String(c) },
+          ...colBlocks.map((cb) => renderBlockRow(cb, blocks.indexOf(cb), blocks)),
+        ));
+      }
+      out.push(el("div", { class: "column-row", "data-columns": String(n), style: `grid-template-columns:repeat(${n},minmax(0,1fr))` }, ...cells));
+      i = row.end;
+    } else {
+      out.push(renderBlockRow(b, i, blocks));
+      i++;
+    }
+  }
+  return out;
+}
+
+/** Column menu operations. Returns true when the page changed. */
+function columnsOp(block, blocks, op) {
+  const inRow = (block.columns || 0) >= 2;
+  if (op === "add-right" || op === "add-left") {
+    if (!inRow) {
+      const groupId = newColumnGroupId();
+      const nb = newEmptyBlock();
+      block.columns = 2;
+      block.column_group = groupId;
+      block.column = op === "add-left" ? 1 : 0;
+      nb.columns = 2;
+      nb.column_group = groupId;
+      nb.column = op === "add-left" ? 0 : 1;
+      blocks.splice(blocks.indexOf(block) + 1, 0, nb);
+      return nb.__uid;
+    }
+    const row = columnRowOf(block, blocks);
+    if (row.n >= 4) return null;
+    const n = row.n + 1;
+    for (const rb of row.rowBlocks) rb.columns = n;
+    const nb = newEmptyBlock();
+    nb.columns = n;
+    nb.column_group = row.group || (row.rowBlocks[0].column_group = newColumnGroupId());
+    if (op === "add-right") {
+      nb.column = n - 1;
+      blocks.splice(row.end, 0, nb);
+    } else {
+      for (const rb of row.rowBlocks) rb.column = (rb.column || 0) + 1;
+      nb.column = 0;
+      blocks.splice(row.start, 0, nb);
+    }
+    return nb.__uid;
+  }
+  if (op === "move-left" || op === "move-right") {
+    if (!inRow) {
+      // Moving a full-width block left/right of "nothing": create a 2-column row
+      // with an empty block on the other side.
+      const groupId = newColumnGroupId();
+      const nb = newEmptyBlock();
+      block.columns = 2;
+      block.column_group = groupId;
+      block.column = op === "move-left" ? 0 : 1;
+      nb.columns = 2;
+      nb.column_group = groupId;
+      nb.column = op === "move-left" ? 1 : 0;
+      blocks.splice(blocks.indexOf(block) + 1, 0, nb);
+      return nb.__uid;
+    }
+    const row = columnRowOf(block, blocks);
+    const c = block.column || 0;
+    const target = op === "move-left" ? c - 1 : c + 1;
+    if (target < 0 || target >= row.n) return null;
+    for (const rb of row.rowBlocks) {
+      if ((rb.column || 0) === c) rb.column = target;
+      else if ((rb.column || 0) === target) rb.column = c;
+    }
+    return block.__uid;
+  }
+  if (op === "remove") {
+    if (!inRow) return null;
+    const row = columnRowOf(block, blocks);
+    const c = block.column || 0;
+    const idx = blocks.indexOf(block);
+    blocks.splice(idx, 1);
+    // Remove the whole column: any other blocks in the same column leave the row too.
+    const sameCol = row.rowBlocks.filter((rb) => rb !== block && (rb.column || 0) === c);
+    for (const rb of sameCol) { blocks.splice(blocks.indexOf(rb), 1); }
+    const remaining = row.rowBlocks.filter((rb) => rb !== block && !sameCol.includes(rb));
+    const n = remaining.length ? Math.max(...remaining.map((rb) => (rb.column || 0) + 1)) : 0;
+    // Re-index remaining columns (0..n-1 compacted) and set the new count.
+    const usedCols = [...new Set(remaining.map((rb) => rb.column || 0))].sort((a, b) => a - b);
+    if (usedCols.length >= 2) {
+      for (const rb of remaining) {
+        rb.column = usedCols.indexOf(rb.column || 0);
+        rb.columns = usedCols.length;
+      }
+    } else {
+      for (const rb of remaining) { rb.columns = 0; rb.column = 0; delete rb.column_group; }
+    }
+    // Put the removed block (and its column companions) after the row as plain blocks.
+    const insertAt = Math.min(blocks.length, row.end - row.rowBlocks.length + remaining.length);
+    const detached = [block, ...sameCol];
+    for (const d of detached) { d.columns = 0; d.column = 0; delete d.column_group; }
+    blocks.splice(insertAt, 0, ...detached);
+    return block.__uid;
+  }
+  return null;
+}
+
+// ---- Image blocks: render, resize, insert (drag/drop, paste, /image) -------
+function assetFileUrl(rel) {
+  return attachmentUrl(rel);
+}
+
+/** Render an image block with width + non-destructive crop applied. */
+function renderImageBlock(block, uid, blocks) {
+  const info = parseImageLine(block.text || "");
+  const wrap = el("div", { class: "image-wrap" });
+  if (!info) { wrap.append(el("span", { class: "image-missing" }, "Invalid image")); return wrap; }
+  const img = el("img", { src: assetFileUrl(info.path), alt: info.alt || "", draggable: "false" });
+  wrap.append(img);
+  // Crop is a viewport over the full image: viewport shows the (l..1-r, t..1-b)
+  // region of the scaled image, via transform on the inner img.
+  const view = el("div", { class: "image-view" }, img);
+  wrap.append(view);
+  // Crop = viewport showing the (l..1-r, t..1-b) region. Inner img is scaled
+  // so the full source fills viewport width / cw; viewport aspect must match
+  // the source's own aspect * crop ratios (not cw/ch), so we need natural size.
+  const apply = (width, crop) => {
+    const fill = info.fill === "container";
+    wrap.classList.toggle("fill", fill);
+    if (fill) {
+      // Fill mode: width tracks the containing block/column at 100%.
+      wrap.style.width = "";
+      wrap.style.display = "block";
+    } else if (width) {
+      wrap.style.width = `${width}px`;
+    } else {
+      wrap.style.width = "";
+    }
+    wrap.classList.toggle("sized", !!width && !fill);
+    wrap.classList.toggle("cropped", !!crop);
+    const lay = () => {
+      if (!crop) {
+        view.style.aspectRatio = ""; img.style.width = ""; img.style.transform = "";
+        return;
+      }
+      const [l, t, r, b] = crop;
+      const cw = 1 - l - r, ch = 1 - t - b;
+      if (cw <= 0.01 || ch <= 0.01) return;
+      const g = cropGeometry(crop, img.naturalWidth || 0, img.naturalHeight || 0);
+      view.style.aspectRatio = g.aspectRatio;
+      img.style.width = `${g.imgWidthPct}%`;
+      img.style.transform = `translate(${g.translateXPct}%, ${g.translateYPct}%)`;
+    };
+    if (crop && !(img.naturalWidth && img.naturalHeight) && !img.__onloadHooked) {
+      img.__onloadHooked = true;
+      img.addEventListener("load", () => apply(info.width, info.crop), { once: true });
+    }
+    lay();
+    return img;
+  };
+  apply(info.width, info.crop);
+  // Keep an explicit width within its container when the window/panel resizes.
+  const clampToContainer = () => {
+    if (info.fill === "container") return; // CSS keeps it at 100% of the container
+    if (info.width) {
+      const max = containerWidth();
+      if (info.width > max) { info.width = max; wrap.style.width = `${max}px`; }
+    }
+  };
+  const hostEl = () => wrap.closest(".block-row") || wrap.closest(".block-editor");
+  const ro = new ResizeObserver(() => {
+    if (!wrap.isConnected) { ro.disconnect(); return; }
+    clampToContainer();
+  });
+  if (hostEl()) ro.observe(hostEl());
+  const natural = () => img.naturalWidth || 600;
+  // Cap = width of the block row the image lives in — which is the column cell
+  // inside a column layout, or the editor column otherwise. Measured live so
+  // column resizes / panel toggles / window resizes are honoured.
+  const containerWidth = () => {
+    const host = wrap.closest(".block-row") || wrap.closest(".block-editor");
+    const r = host?.getBoundingClientRect();
+    if (!r || !r.width) return 720;
+    // The wrap has 3px padding on each side.
+    return Math.max(40, Math.floor(r.width - 6));
+  };
+  const clampWidth = (w) => Math.round(Math.max(40, Math.min(w, containerWidth())));
+  // Snap zone around the image's natural width (px on each side) while dragging.
+  const SNAP_PX = 14;
+  const snapToNatural = (w, nw) => (Math.abs(w - nw) <= SNAP_PX ? nw : w);
+  const commit = (width, crop) => {
+    block.text = formatImageLine({ alt: info.alt, path: info.path, width: info.width || null, crop: crop ?? info.crop, fill: info.fill || null });
+    // keep current effective width as persisted value when resized
+    if (width) block.text = formatImageLine({ alt: info.alt, path: info.path, width, crop: crop ?? info.crop, fill: info.fill || null });
+    blocksCommit();
+  };
+  const handle = (side) => el("div", {
+    class: `image-resize-handle ${side}`,
+    title: "Drag to resize (snaps to original size)",
+    onmousedown: (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      // Resizing explicitly leaves fill mode.
+      if (info.fill === "container") { info.fill = null; wrap.classList.remove("fill"); wrap.style.display = ""; }
+      const startW = wrap.getBoundingClientRect().width || natural();
+      const startX = ev.clientX;
+      const onMove = (mv) => {
+        let w = clampWidth(startW + (side === "w" ? -(mv.clientX - startX) : mv.clientX - startX));
+        // Magnetic snap to the image's natural width (crop width when cropped).
+        const nw = natural();
+        const nwVisible = info.crop ? Math.max(40, Math.round(nw * (1 - info.crop[0] - info.crop[2]))) : nw;
+        w = snapToNatural(w, nwVisible);
+        wrap.style.width = `${w}px`;
+        wrap.classList.toggle("snap-natural", w === nwVisible);
+        info.width = w;
+      };
+      const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        wrap.classList.remove("snap-natural");
+        commit(info.width, info.crop);
+      };
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    },
+  });
+  wrap.append(handle("e"), handle("w"));
+  // Toolbar overlay on the selected image: icon buttons — fill-container
+  // toggle (stretch icon) and Edit (crop / draw).
+  const iconBtn = (title, svg) => {
+    const b = el("button", { class: "image-tool-btn image-icon-btn", title });
+    b.innerHTML = svg;
+    return b;
+  };
+  const STRETCH_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 8h12.4"/><path d="M4.4 5.4 1.8 8l2.6 2.6"/><path d="M11.6 5.4 14.2 8l-2.6 2.6"/></svg>';
+  const EDIT_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 3.2 12.8 6.4"/><path d="M3 13l.9-3 6.6-6.6a1.1 1.1 0 0 1 1.6 0l1.5 1.5a1.1 1.1 0 0 1 0 1.6L7 13.1z"/></svg>';
+  const fillBtn = iconBtn("Always fill the container width", STRETCH_SVG);
+  fillBtn.classList.toggle("active", info.fill === "container");
+  fillBtn.onmousedown = (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    info.fill = info.fill === "container" ? null : "container";
+    fillBtn.classList.toggle("active", info.fill === "container");
+    if (info.fill === "container") { info.width = null; }
+    apply(info.width, info.crop);
+    commit(info.width, info.crop);
+  };
+  const editBtn = iconBtn("Edit image (crop and draw)", EDIT_SVG);
+  editBtn.onmousedown = (ev) => { ev.preventDefault(); ev.stopPropagation(); openImageAnnotator(block, uid); };
+  const tools = el("div", { class: "image-tools" }, fillBtn, editBtn);
+  wrap.append(tools);
+  wrap.onmousedown = (ev) => {
+    if (ev.target.closest(".image-resize-handle, .image-tools")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    document.querySelectorAll(".image-wrap.selected").forEach((w) => w.classList.remove("selected"));
+    wrap.classList.add("selected");
+  };
+  return wrap;
+}
+
+// ---- Image annotation editor (Markup-style layers → flattened on Apply) ----
+const ANNOTATE_COLORS = ["#ff4d4f", "#ffd166", "#4ade80", "#60a5fa", "#ffffff", "#111111"];
+const ANNOTATE_STROKES = [2, 4, 8];
+const ANNOTATE_TEXT_SIZES = [0.04, 0.06, 0.09, 0.14]; // fraction of image height
+let annotator = null; // { overlay, layers, redo, tool, color, stroke, selectedId, ... }
+
+/** Parse "#rrggbb" / "rgb(r,g,b)" to a normalized "#rrggbb" (or null). */
+function normalizeColor(input) {
+  const s = String(input || "").trim();
+  let m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+  if (m) {
+    const h = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+    return "#" + h.toLowerCase();
+  }
+  m = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(s);
+  if (m) {
+    const v = [m[1], m[2], m[3]].map((n) => Math.min(255, Number(n)));
+    return "#" + v.map((n) => n.toString(16).padStart(2, "0")).join("");
+  }
+  return null;
+}
+
+function svgEl(tag, attrs = {}) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) n.setAttribute(k, String(v));
+  return n;
+}
+
+/** Build an SVG element for one layer inside a w×h box (mirrors drawLayers). */
+function svgLayerEl(layer, w, h) {
+  const color = layer.color || ANNOTATE_COLORS[0];
+  const lw = strokePx(layer.stroke || 1, w, h);
+  switch (layer.kind) {
+    case "rect": {
+      const x = Math.min(layer.x, layer.x + layer.w) * w, y = Math.min(layer.y, layer.y + layer.h) * h;
+      const cx = (layer.x + layer.w / 2) * w, cy = (layer.y + layer.h / 2) * h;
+      const rot = layer.rot ? ` rotate(${layer.rot} ${cx} ${cy})` : "";
+      return svgEl("rect", { x, y, width: Math.abs(layer.w) * w, height: Math.abs(layer.h) * h, fill: "none", stroke: color, "stroke-width": lw, "stroke-linejoin": "round", transform: rot || null });
+    }
+    case "ellipse": {
+      const cx = (layer.x + layer.w / 2) * w, cy = (layer.y + layer.h / 2) * h;
+      const rot = layer.rot ? ` rotate(${layer.rot} ${cx} ${cy})` : "";
+      return svgEl("ellipse", { cx, cy, rx: Math.abs(layer.w / 2) * w, ry: Math.abs(layer.h / 2) * h, fill: "none", stroke: color, "stroke-width": lw, transform: rot || null });
+    }
+    case "line": {
+      const pts = linePoints(layer, 24).map(([x, y]) => `${x * w},${y * h}`).join(" ");
+      return svgEl("polyline", { points: pts, fill: "none", stroke: color, "stroke-width": lw, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    }
+    case "arrow": {
+      const g = svgEl("g");
+      const pts = linePoints(layer, 24);
+      const xy = pts.map(([x, y]) => `${x * w},${y * h}`).join(" ");
+      const chord = Math.hypot(layer.x1 - layer.x0, layer.y1 - layer.y0);
+      const headSize = Math.min(Math.max(10, lw * 4), (chord * Math.max(w, h)) * 0.5 || 10);
+      g.append(svgEl("polyline", { points: xy, fill: "none", stroke: color, "stroke-width": lw, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      const tip = pts[pts.length - 1];
+      const tangent = lineEndTangent(layer);
+      const ang = tangent[2];
+      const spread = Math.PI / 7;
+      const a = [tip[0] + Math.cos(ang + Math.PI - spread) * headSize / w, tip[1] + Math.sin(ang + Math.PI - spread) * headSize / h];
+      const b = [tip[0] + Math.cos(ang + Math.PI + spread) * headSize / w, tip[1] + Math.sin(ang + Math.PI + spread) * headSize / h];
+      g.append(svgEl("polyline", { points: `${a[0] * w},${a[1] * h} ${tip[0] * w},${tip[1] * h} ${b[0] * w},${b[1] * h}`, fill: "none", stroke: color, "stroke-width": lw, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      return g;
+    }
+    case "pen": {
+      const pts = layer.points || [];
+      const ptsStr = pts.map(([x, y]) => `${x * w},${y * h}`).join(" ");
+      return svgEl("polyline", { points: ptsStr, fill: "none", stroke: color, "stroke-width": lw, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    }
+    case "text": {
+      const sizePx = Math.max(8, (layer.size || 0.06) * h);
+      // Measure + wrap with a scratch canvas so the preview matches the flatten.
+      const scratch = svgLayerEl.__scratch || (svgLayerEl.__scratch = document.createElement("canvas").getContext("2d"));
+      scratch.font = textFont(layer, sizePx);
+      const lines = layer.w ? wrapText(scratch, layer.text || "", layer.w * w) : String(layer.text || "").split("\n");
+      const t = svgEl("text", {
+        x: layer.x * w, y: layer.y * h, transform: layer.rot ? `rotate(${layer.rot} ${(layer.x + (layer.w || 0) / 2) * w} ${(layer.y + (layer.h || 0) / 2) * h})` : null,
+        fill: color, "font-size": sizePx, "font-weight": layer.bold ? 700 : 400,
+        "font-style": layer.italic ? "italic" : "normal",
+        "font-family": layer.mono ? "ui-monospace, SFMono-Regular, Menlo, monospace" : "system-ui, -apple-system, sans-serif",
+        "dominant-baseline": "text-before-edge",
+      });
+      lines.forEach((line, i) => {
+        const ts = svgEl("tspan", { x: layer.x * w, dy: i === 0 ? 0 : sizePx * 1.25 });
+        ts.textContent = line;
+        t.append(ts);
+      });
+      return t;
+    }
+    default:
+      return svgEl("g");
+  }
+}
+
+/** Render the layer list into the editor's SVG preview. */
+function renderAnnotateLayers() {
+  if (!annotator) return;
+  const { svg, layers, selectedId, box } = annotator;
+  const w = box.width, h = box.height;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("width", w);
+  svg.setAttribute("height", h);
+  const nodes = [];
+  if (annotator && annotator.tool === "crop") { svg.replaceChildren(); annotator.onChange?.(); return; }
+  for (const layer of layers) {
+    // Each layer lives in its own <g> so the selection outline is a sibling
+    // (never a child of a <rect>/<ellipse>).
+    const g = svgEl("g");
+    g.append(svgLayerEl(layer, w, h));
+    if (selectedId && layer.id === selectedId) {
+      const rot = layer.rot ? ` rotate(${layer.rot} ${(layer.x + (layer.w || 0) / 2) * w} ${(layer.y + (layer.h || 0) / 2) * h})` : null;
+      const b = layerBounds(layer);
+      const pad = 4 / Math.max(w, h);
+      g.append(svgEl("rect", { x: (b.x0 - pad) * w, y: (b.y0 - pad) * h, width: (b.x1 - b.x0 + pad * 2) * w, height: (b.y1 - b.y0 + pad * 2) * h, fill: "none", stroke: "#8fb8ff", "stroke-width": 1.5, "stroke-dasharray": "4 3", "pointer-events": "none", transform: rot }));
+      if (layer.kind === "line" || layer.kind === "arrow") {
+        const P = (x, y) => [x * w, y * h];
+        const [p0, p1] = [P(layer.x0, layer.y0), P(layer.x1, layer.y1)];
+        const [mx, my] = P(...lineMidpoint(layer));
+        for (const [x, y, cls] of [[p0[0], p0[1], "end"], [p1[0], p1[1], "end"], [mx, my, "bend"]]) {
+          const c = svgEl("circle", { cx: x, cy: y, r: 5, class: `annotate-handle annotate-handle-${cls}`, "data-handle": cls });
+          g.append(c);
+        }
+      } else if (layer.kind === "rect" || layer.kind === "ellipse" || layer.kind === "text") {
+        // 8 resize handles around the (rotated) bbox + a rotate handle above.
+        const hx = [b.x0, (b.x0 + b.x1) / 2, b.x1], hy = [b.y0, (b.y0 + b.y1) / 2, b.y1];
+        const names = [["nw", "n", "ne"], ["w", null, "e"], ["sw", "s", "se"]];
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+          const name = names[r][c];
+          if (!name) continue;
+          const [rx, ry] = rotatePoint(hx[c] * w, hy[r] * h, (layer.x + (layer.w || 0) / 2) * w, (layer.y + (layer.h || 0) / 2) * h, (layer.rot || 0) * Math.PI / 180);
+          g.append(svgEl("rect", { x: rx - 4, y: ry - 4, width: 8, height: 8, rx: 1.5, class: `annotate-handle annotate-handle-${name}`, "data-handle": name }));
+        }
+        const cx = (layer.x + (layer.w || 0) / 2) * w, cy = (layer.y + (layer.h || 0) / 2) * h;
+        const [rhx, rhy] = rotatePoint(cx, b.y0 * h - 24, cx, cy, (layer.rot || 0) * Math.PI / 180);
+        g.append(svgEl("line", { x1: cx, y1: cy, x2: rhx, y2: rhy, stroke: "#8fb8ff", "stroke-width": 1, "pointer-events": "none", transform: rot }));
+        g.append(svgEl("circle", { cx: rhx, cy: rhy, r: 5, class: "annotate-handle annotate-handle-rotate", "data-handle": "rotate" }));
+      }
+    }
+    nodes.push(g);
+  }
+  svg.replaceChildren(...nodes);
+  annotator?.onChange?.();
+}
+
+function openImageAnnotator(block, uid) {
+  closeAnnotator();
+  const info = parseImageLine(block.text || "");
+  if (!info) return;
+  const row = document.querySelector(`[data-block-uid="${uid}"]`);
+  if (!row) return;
+
+  // Editor shows the currently visible region (crop applied) fit to the window.
+  const crop = info.crop || [0, 0, 0, 0];
+  const [cl, ct, cr, cb] = crop;
+  const cw = Math.max(0.01, 1 - cl - cr), ch = Math.max(0.01, 1 - ct - cb);
+  const imageEl = el("img", { class: "annotate-img", src: assetFileUrl(info.path), alt: "", draggable: "false" });
+  const overlay = el("div", { class: "annotate-overlay" });
+  const panel = el("div", { class: "annotate-panel" });
+  const svg = svgEl("svg", { class: "annotate-svg" });
+  const stage = el("div", { class: "annotate-stage" }, imageEl, svg);
+  const sizeHint = el("span", { class: "annotate-size" });
+
+  const state = {
+    overlay, stage, svg, imageEl, block, uid, info,
+    layers: [], redo: [],
+    tool: "rect", color: ANNOTATE_COLORS[0], stroke: ANNOTATE_STROKES[1],
+    textSize: 0.06, textBold: false, textItalic: false, textMono: false,
+    selectedId: null, box: { width: 400, height: 300 }, idSeq: 1,
+  };
+  annotator = state;
+  state.cropDraft = info.crop ? [...info.crop] : null; // pending crop in source fractions
+
+  // ---- Crop overlay (shown when the Crop tool is active over the full source) ----
+  let cropLayer = null;
+  let cropDrag = null;
+  const renderCropOverlay = () => {
+    cropLayer?.remove();
+    cropLayer = null;
+    if (state.tool !== "crop") return;
+    const w = state.box.width, h = state.box.height;
+    const layer = svgEl("g", { class: "annotate-crop-layer" });
+    // Dim everything, punch a hole via 4 shade rects around the selection.
+    const [l, t, r, b] = state.cropSel || [0, 0, 0, 0];
+    const x0 = l * w, y0 = t * h, x1 = (1 - r) * w, y1 = (1 - b) * h;
+    const shade = (x, y, ww, hh) => svgEl("rect", { x, y, width: Math.max(0, ww), height: Math.max(0, hh), fill: "rgba(10,12,16,0.6)", "pointer-events": "none" });
+    layer.append(
+      shade(0, 0, w, y0), shade(0, y1, w, h - y1), shade(0, y0, x0, y1 - y0), shade(x1, y0, w - x1, y1 - y0),
+      svgEl("rect", { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0), fill: "none", stroke: "#8fb8ff", "stroke-width": 1.5, "stroke-dasharray": "4 3", "pointer-events": "none" }),
+    );
+    for (const [hx, hy, name] of [[x0, y0, "nw"], [x1, y0, "ne"], [x0, y1, "sw"], [x1, y1, "se"], [(x0 + x1) / 2, y0, "n"], [(x0 + x1) / 2, y1, "s"], [x0, (y0 + y1) / 2, "w"], [x1, (y0 + y1) / 2, "e"]]) {
+      layer.append(svgEl("rect", { x: hx - 4, y: hy - 4, width: 8, height: 8, rx: 1.5, class: `annotate-handle annotate-crop-handle annotate-handle-${name}`, "data-crop-handle": name }));
+    }
+    svg.append(layer);
+    cropLayer = layer;
+  };
+
+  const fit = (fullSource = false) => {
+    const nw = imageEl.naturalWidth || 600, nh = imageEl.naturalHeight || 400;
+    // In crop mode the whole source is shown; otherwise the visible (cropped) region.
+    const srcW = fullSource ? Math.max(1, Math.round(nw)) : Math.max(1, Math.round(nw * cw));
+    const srcH = fullSource ? Math.max(1, Math.round(nh)) : Math.max(1, Math.round(nh * ch));
+    const maxW = Math.max(200, window.innerWidth - 80), maxH = Math.max(160, window.innerHeight - 150);
+    const k = Math.min(maxW / srcW, maxH / srcH, 1);
+    // Preserve the source aspect: clamp the long side, derive the short side.
+    let w = Math.round(srcW * k), h = Math.round(srcH * k);
+    if (w < 80 || h < 60) {
+      if (srcW >= srcH) { w = Math.max(80, w); h = Math.max(1, Math.round((w * srcH) / srcW)); }
+      else { h = Math.max(60, h); w = Math.max(1, Math.round((h * srcW) / srcH)); }
+    }
+    state.box = { width: w, height: h };
+    state.cropView = fullSource;
+    stage.classList.toggle("crop-mode", fullSource);
+    stage.style.width = `${w}px`;
+    stage.style.height = `${h}px`;
+    if (fullSource) {
+      imageEl.style.width = `${w}px`;
+      imageEl.style.height = `${h}px`;
+      imageEl.style.left = "0px";
+      imageEl.style.top = "0px";
+      sizeHint.textContent = `${srcW} × ${srcH}`;
+    } else {
+      imageEl.style.width = `${w / cw}px`;
+      imageEl.style.height = `${h / ch}px`;
+      imageEl.style.left = `${(-cl / cw) * w}px`;
+      imageEl.style.top = `${(-ct / ch) * h}px`;
+      sizeHint.textContent = `${srcW} × ${srcH}`;
+    }
+    renderAnnotateLayers();
+    if (fullSource) renderCropOverlay();
+  };
+  if (imageEl.complete && imageEl.naturalWidth) fit();
+  else imageEl.addEventListener("load", () => fit(state.tool === "crop"), { once: true });
+
+  // History: every layer mutation goes through pushLayer / remove / clear so
+  // Undo and Redo work symmetrically.
+  const record = (fn) => { state.redo = []; fn(); };
+  const clearHistory = () => { state.redo = []; };
+  const undo = () => {
+    if (!state.layers.length) return;
+    const last = state.layers.pop();
+    state.redo.push(last);
+    if (state.selectedId === last.id) state.selectedId = null;
+    syncSelectionUI();
+    renderAnnotateLayers();
+  };
+  const redo = () => {
+    if (!state.redo.length) return;
+    const layer = state.redo.pop();
+    state.layers.push(layer);
+    state.idSeq = Math.max(state.idSeq, (layer.id || 0) + 1);
+    syncSelectionUI();
+    renderAnnotateLayers();
+  };
+  const pushLayer = (layer) => record(() => { state.layers.push(layer); });
+  const dropLayer = (layer) => record(() => { state.layers = state.layers.filter((l) => l !== layer); });
+
+  // ---- Toolbar ----
+  // Simple inline SVG glyphs (crisper than unicode: the old "▷" read as a play
+  // symbol and "╱" read as a divider).
+  const GLYPH = {
+    select:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M3 1.5v11.2l2.9-2.7 1.9 4.2 1.7-.8-1.9-4.1h3.9L3 1.5z"/></svg>',
+    rect:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.2" y="3.6" width="11.6" height="8.8" rx="1.2"/></svg>',
+    ellipse:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><ellipse cx="8" cy="8" rx="6" ry="4.6"/></svg>',
+    line:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="2.6" y1="13.4" x2="13.4" y2="2.6"/></svg>',
+    arrow:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.6" y1="13.4" x2="12.6" y2="3.4"/><polyline points="6.4,3.4 12.6,3.4 12.6,9.6"/></svg>',
+    pen:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 10.4c1.4-2.6 2.8-2.6 4.2-0.6s2.8 2 4.2-0.6 2.8-2 4.2 0.2"/><path d="M12.4 2.6l1 1-6.6 6.6-1.6.6.6-1.6z" fill="currentColor" stroke="none" opacity="0.85"/></svg>',
+    text:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M2.4 2.2h11.2v2.4h-1.4V3.6H8.8v8.8h2v1.4H5.2v-1.4h2.2V3.6H4V4.6H2.4z"/></svg>',
+    undo:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 3.2 2.4 6l2.8 2.8"/><path d="M2.8 6h6.4a3.6 3.6 0 0 1 0 7.2H6.6"/></svg>',
+    redo:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.8 3.2 13.6 6l-2.8 2.8"/><path d="M13.2 6H6.8a3.6 3.6 0 0 0 0 7.2h2.6"/></svg>',
+    clear:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"/></svg>',
+    crop:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 1.8v9.6h9.6"/><path d="M1.8 4.6h9.6v9.6"/></svg>',
+  };
+  const glyphEl = (name) => { const s = el("span", { class: "annotate-glyph" }); s.innerHTML = GLYPH[name]; return s; };
+
+  const toolDefs = [
+    ["select", "Select — click a layer to move it, Delete removes it", "V"],
+    ["rect", "Rectangle", "R"],
+    ["ellipse", "Ellipse", "O"],
+    ["line", "Line", "L"],
+    ["arrow", "Arrow", "A"],
+    ["pen", "Freehand", "P"],
+    ["text", "Text — click to type at a point, or drag to draw a text box", "T"],
+    ["crop", "Crop — drag to choose the visible area, then Apply", "C"],
+  ];
+  const toolBtns = new Map();
+  const setTool = (t) => {
+    const prev = state.tool;
+    state.tool = t;
+    for (const [k, b] of toolBtns) b.classList.toggle("active", k === t);
+    // The text-box sub-controls only show while the Text tool is active.
+    textOpts.style.display = t === "text" ? "flex" : "none";
+    svg.style.cursor = t === "select" ? "default" : t === "text" ? "text" : "crosshair";
+    if (t !== "select") { state.selectedId = null; renderAnnotateLayers(); }
+    // Crop mode shows the full source image; leaving crop restores the view.
+    if (t === "crop") { state.cropPreview = state.cropDraft || info.crop || null; state.cropSel = state.cropDraft || info.crop || null; fit(true); renderCropOverlay(); }
+    else if (prev === "crop") { state.cropSel = null; renderCropOverlay(); fit(false); }
+    renderAnnotateLayers();
+  };
+  const toolRow = el("div", { class: "annotate-row" });
+  for (const [key, title, skey] of toolDefs) {
+    const b = el("button", { class: "annotate-tool", title: `${title} (${skey})`, onmousedown: (ev) => { ev.preventDefault(); setTool(key); } }, glyphEl(key));
+    toolBtns.set(key, b);
+    toolRow.append(b);
+  }
+
+  // Colors: quick swatches + custom picker + hex/rgb field.
+  const colorRow = el("div", { class: "annotate-row" });
+  const syncColorUI = () => {
+    const preset = ANNOTATE_COLORS.includes(state.color);
+    colorRow.querySelectorAll(".annotate-swatch[data-color]").forEach((s) => {
+      if (!s.dataset.color) return; // custom storage circle handled below
+      s.classList.toggle("active", normalizeColor(s.dataset.color) === state.color);
+    });
+    colorRow.querySelector(".annotate-rainbow")?.classList.toggle("active", !preset);
+    const custom = state.customColor;
+    if (custom) {
+      customSwatch.style.display = "inline-block";
+      customSwatch.dataset.color = custom;
+      customSwatch.style.background = custom;
+      customSwatch.title = `Custom color ${custom}`;
+      customSwatch.classList.toggle("active", state.color === custom);
+    } else {
+      customSwatch.style.display = "none";
+    }
+    state.colorPicker.value = state.color;
+  };
+  const selectedLayer = () => (state.selectedId ? state.layers.find((l) => l.id === state.selectedId) : null);
+  const setColor = (c) => {
+    const n = normalizeColor(c);
+    if (!n) return false;
+    state.color = n;
+    const sel = selectedLayer();
+    if (sel) {
+      record(() => { sel.color = n; });
+      renderAnnotateLayers();
+    }
+    syncColorUI();
+    return true;
+  };
+  for (const c of ANNOTATE_COLORS) {
+    const b = el("button", { class: "annotate-swatch", title: c, "data-color": c, style: `background:${c}`, onmousedown: (ev) => { ev.preventDefault(); setColor(c); } });
+    colorRow.append(b);
+  }
+  // Custom color: a rainbow-gradient circle the same size as the swatches; the
+  // real <input type=color> sits invisibly on top so clicking opens the picker.
+  const CUSTOM_COLOR_KEY = "baseless.annotateCustomColor";
+  state.colorPicker = el("input", {
+    class: "annotate-color-input", type: "color", title: "Custom color",
+    oninput: (ev) => {
+      const n = normalizeColor(ev.target.value);
+      if (n && !ANNOTATE_COLORS.includes(n)) {
+        state.customColor = n;
+        try { localStorage.setItem(CUSTOM_COLOR_KEY, n); } catch { /* ignore */ }
+      }
+      setColor(ev.target.value);
+    },
+  });
+  const rainbow = el("label", { class: "annotate-swatch annotate-rainbow", title: "Custom color" }, state.colorPicker);
+  // Single "last picked" storage circle for a custom color so it can be reused.
+  state.customColor = (() => {
+    try { return localStorage.getItem(CUSTOM_COLOR_KEY) || null; } catch { return null; }
+  })();
+  const customSwatch = el("button", {
+    class: "annotate-swatch annotate-custom-swatch", title: "Last custom color", "data-color": "",
+    onmousedown: (ev) => { ev.preventDefault(); if (state.customColor) setColor(state.customColor); },
+  });
+  colorRow.append(rainbow, customSwatch);
+
+  // Stroke width: presets + numeric custom field.
+  const strokeRow = el("div", { class: "annotate-row annotate-stroke-row" });
+  const strokeBtns = new Map();
+  const syncStrokeUI = () => {
+    for (const [k, btn] of strokeBtns) btn.classList.toggle("active", Number(k) === Number(state.stroke));
+    state.strokeNum.value = String(state.stroke);
+  };
+  const setStroke = (n) => {
+    const v = Math.max(1, Math.min(200, Math.round(Number(n) || 0)));
+    if (!Number.isFinite(v) || v < 1) return;
+    state.stroke = v;
+    const sel = selectedLayer();
+    if (sel && sel.kind !== "text") {
+      record(() => { sel.stroke = v; });
+      renderAnnotateLayers();
+    }
+    syncStrokeUI();
+  };
+  for (const st of ANNOTATE_STROKES) {
+    const b = el("button", { class: "annotate-stroke-btn", title: `Stroke ${st}px`, onmousedown: (ev) => { ev.preventDefault(); setStroke(st); } },
+      el("span", { style: `height:${Math.max(2, Math.min(12, st))}px` }));
+    strokeBtns.set(st, b);
+    strokeRow.append(b);
+  }
+  state.strokeNum = el("input", { class: "annotate-stroke-num", type: "number", min: "1", max: "200", step: "1", title: "Custom stroke width (px)", value: String(state.stroke) });
+  state.strokeNum.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Enter") { ev.preventDefault(); setStroke(state.strokeNum.value); state.strokeNum.blur(); }
+    else if (ev.key === "Escape") { ev.preventDefault(); state.strokeNum.value = String(state.stroke); state.strokeNum.blur(); }
+  });
+  state.strokeNum.addEventListener("change", () => setStroke(state.strokeNum.value));
+  strokeRow.append(state.strokeNum, el("span", { class: "annotate-size" }, "px"));
+
+  // Text options (size presets + B/I/M), shown when the Text tool is active.
+  const textOpts = el("div", { class: "annotate-row annotate-text-opts" });
+  const textSizeBtns = new Map();
+  const syncTextUI = () => {
+    for (const [k, btn] of textSizeBtns) btn.classList.toggle("active", Math.abs(Number(k) - state.textSize) < 1e-9);
+    const selText = selectedLayer()?.kind === "text" ? selectedLayer() : null;
+    state.textBoldBtn.classList.toggle("active", selText ? !!selText.bold : state.textBold);
+    state.textItalicBtn.classList.toggle("active", selText ? !!selText.italic : state.textItalic);
+    state.textMonoBtn.classList.toggle("active", selText ? !!selText.mono : state.textMono);
+    if (selText) {
+      state.textSizeNum.value = String(Math.round((selText.size || 0.06) * 100));
+      for (const [k, btn] of textSizeBtns) btn.classList.toggle("active", Math.abs(Number(k) - (selText.size || 0.06)) < 1e-9);
+    } else {
+      state.textSizeNum.value = String(Math.round(state.textSize * 100));
+    }
+  };
+  for (const size of ANNOTATE_TEXT_SIZES) {
+    const b = el("button", { class: "annotate-tool annotate-text-style", title: `Text size ${Math.round(size * 100)}% of image height`, onmousedown: (ev) => {
+      ev.preventDefault();
+      state.textSize = size;
+      const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null;
+      if (selT) { record(() => { selT.size = size; selT.h = Math.max(selT.h || 0, size * 1.3); }); renderAnnotateLayers(); }
+      syncTextUI();
+    } }, `${Math.round(size * 100)}`);
+    b.style.fontSize = `${9 + Math.round(size * 60)}px`;
+    textSizeBtns.set(size, b);
+    textOpts.append(b);
+  }
+  state.textSizeNum = el("input", { class: "annotate-stroke-num", type: "number", min: "2", max: "40", step: "1", title: "Text size (% of image height)", value: String(Math.round(state.textSize * 100)) });
+  const onTextSize = () => {
+    const v = Number(state.textSizeNum.value);
+    if (!Number.isFinite(v) || v < 1) { syncTextUI(); return; }
+    const size = Math.max(0.01, Math.min(0.5, v / 100));
+    state.textSize = size;
+    const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null;
+    if (selT) { record(() => { selT.size = size; selT.h = Math.max(selT.h || 0, size * 1.3); }); renderAnnotateLayers(); }
+    syncTextUI();
+  };
+  state.textSizeNum.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Enter") { ev.preventDefault(); onTextSize(); state.textSizeNum.blur(); } else if (ev.key === "Escape") { ev.preventDefault(); state.textSizeNum.value = String(Math.round(state.textSize * 100)); state.textSizeNum.blur(); } });
+  state.textSizeNum.addEventListener("change", onTextSize);
+  textOpts.append(state.textSizeNum, el("span", { class: "annotate-size" }, "%"));
+  state.textBoldBtn = el("button", { class: "annotate-tool annotate-text-style", title: "Bold", onmousedown: (ev) => { ev.preventDefault(); const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null; if (selT) { record(() => { selT.bold = !selT.bold; }); renderAnnotateLayers(); } else state.textBold = !state.textBold; syncTextUI(); } }, el("b", {}, "B"));
+  state.textItalicBtn = el("button", { class: "annotate-tool annotate-text-style", title: "Italic", onmousedown: (ev) => { ev.preventDefault(); const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null; if (selT) { record(() => { selT.italic = !selT.italic; }); renderAnnotateLayers(); } else state.textItalic = !state.textItalic; syncTextUI(); } }, el("i", {}, "I"));
+  state.textMonoBtn = el("button", { class: "annotate-tool annotate-text-style", title: "Monospace", onmousedown: (ev) => { ev.preventDefault(); const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null; if (selT) { record(() => { selT.mono = !selT.mono; }); renderAnnotateLayers(); } else state.textMono = !state.textMono; syncTextUI(); } }, "M");
+  textOpts.append(state.textBoldBtn, state.textItalicBtn, state.textMonoBtn);
+
+  const undoBtn = el("button", { class: "annotate-tool", title: "Undo (Ctrl+Z)", onmousedown: (ev) => { ev.preventDefault(); if (!undoBtn.disabled) undo(); } }, glyphEl("undo"));
+  const redoBtn = el("button", { class: "annotate-tool", title: "Redo (Ctrl+Shift+Z)", onmousedown: (ev) => { ev.preventDefault(); if (!redoBtn.disabled) redo(); } }, glyphEl("redo"));
+  const clearBtn = el("button", { class: "annotate-tool", title: "Reset / clear all annotations", onmousedown: (ev) => { ev.preventDefault(); if (clearBtn.disabled) return; record(() => { state.layers = []; state.redo = []; state.selectedId = null; }); renderAnnotateLayers(); } }, glyphEl("clear"));
+  const cancelBtn = el("button", { class: "annotate-btn", onmousedown: (ev) => { ev.preventDefault(); state.requestClose?.(); } }, "Cancel");
+  const applyBtn = el("button", { class: "annotate-btn primary", onmousedown: (ev) => { ev.preventDefault(); applyAnnotator(); } }, "Apply");
+
+  const group = (label, ...nodes) =>
+    el("div", { class: "annotate-group" },
+      el("span", { class: "annotate-group-label" }, label),
+      el("div", { class: "annotate-group-body" }, ...nodes),
+    );
+  const bar = el("div", { class: "annotate-bar" },
+    group("Tools", toolRow, textOpts),
+    group("Color", colorRow),
+    group("Stroke", strokeRow),
+    group("History", undoBtn, redoBtn, clearBtn),
+    el("div", { class: "annotate-spacer" }),
+    el("div", { class: "annotate-row" }, sizeHint, cancelBtn, applyBtn),
+  );
+
+  // Disable history buttons when there is nothing to do.
+  const syncHistoryUI = () => {
+    undoBtn.disabled = state.layers.length === 0;
+    redoBtn.disabled = state.redo.length === 0;
+    clearBtn.disabled = state.layers.length === 0;
+  };
+  const _renderAnnotateLayers = renderAnnotateLayers;
+  // (renderAnnotateLayers is a module function using global annotator; wrap via annotator hook)
+  state.onChange = syncHistoryUI;
+  panel.append(bar, stage);
+  overlay.append(panel);
+  overlay.addEventListener("mousedown", (ev) => { if (ev.target === overlay) state.requestClose?.(); });
+  document.body.append(overlay);
+  setTool("rect");
+  syncColorUI();
+  syncStrokeUI();
+  syncTextUI();
+  syncHistoryUI();
+  renderAnnotateLayers();
+
+  // Reflect the selected layer's style in the toolbar (changing the toolbar
+  // then edits that selection).
+  const syncSelectionUI = () => {
+    const sel = selectedLayer();
+    if (sel) {
+      state.color = normalizeColor(sel.color) || state.color;
+      if (sel.kind !== "text") state.stroke = Number(sel.stroke) || state.stroke;
+      if (sel.kind === "text") {
+        state.textSize = sel.size || state.textSize;
+        state.textBold = !!sel.bold; state.textItalic = !!sel.italic; state.textMono = !!sel.mono;
+      }
+    }
+    syncColorUI();
+    syncStrokeUI();
+    syncTextUI();
+  };
+
+  // ---- Interaction ----
+  const pt = (ev) => clampPoint(ev.clientX, ev.clientY, svg.getBoundingClientRect());
+  let draw = null; // { layer, sx, sy }
+  let move = null; // { layer, snapshot, px, py }
+  let handleDrag = null; // { handle, layer, snapshot, px, py, cx, cy, startAngle, startRot }
+
+  // Start dragging a selection handle: resize (8 compass handles), rotate, or a
+  // line/arrow endpoint ("end") / bend midpoint ("bend").
+  function startHandleDrag(handle, layer, p) {
+    if (handle === "bend" && (layer.kind === "line" || layer.kind === "arrow")) {
+      const [mx, my] = lineMidpoint(layer);
+      handleDrag = { handle, layer, snapshot: JSON.parse(JSON.stringify(layer)), ox: mx, oy: my, px: p.x, py: p.y };
+      return;
+    }
+    if (handle === "end" && (layer.kind === "line" || layer.kind === "arrow")) {
+      // Which endpoint is closer to the pointer?
+      const d0 = Math.hypot(p.x - layer.x0, p.y - layer.y0);
+      const d1 = Math.hypot(p.x - layer.x1, p.y - layer.y1);
+      handleDrag = { handle, which: d0 <= d1 ? 0 : 1, layer, snapshot: JSON.parse(JSON.stringify(layer)) };
+      return;
+    }
+    if (handle === "rotate") {
+      const cx = layer.x + (layer.w || 0) / 2, cy = layer.y + (layer.h || 0) / 2;
+      handleDrag = { handle, layer, snapshot: JSON.parse(JSON.stringify(layer)), cx, cy, startAngle: Math.atan2(p.y - cy, p.x - cx), startRot: layer.rot || 0 };
+      return;
+    }
+    if (["n", "s", "e", "w", "ne", "nw", "se", "sw"].includes(handle)) {
+      handleDrag = { handle, layer, snapshot: JSON.parse(JSON.stringify(layer)), px: p.x, py: p.y };
+    }
+  }
+
+  // Inline text editing. `box` (optional) is the layer's text box (normalized);
+  // without it, text is a single free-flowing line at the clicked point.
+  const editText = (layerOrNull, at, { isNewBox = false } = {}) => {
+    // `isNewBox`: layerOrNull is a not-yet-pushed text layer carrying the
+    // drawn box (x,y,w,h); committing pushes it to the layer list.
+    const layer = layerOrNull;
+    const layerId = layer ? layer.id : state.idSeq++;
+    const text = layer ? layer.text : "";
+    const color = layer ? layer.color : state.color;
+    const size = layer ? layer.size : state.textSize;
+    const fontStyle = layer
+      ? { bold: !!layer.bold, italic: !!layer.italic, mono: !!layer.mono }
+      : { bold: state.textBold, italic: state.textItalic, mono: state.textMono };
+    const sizePx = Math.max(10, size * state.box.height);
+    // Multiline contenteditable-style textarea: Shift+Enter adds a line, Enter commits.
+    const t = el("textarea", { class: "annotate-text-input", rows: "1", placeholder: "Type text…", spellcheck: "false" });
+    t.value = text;
+    const bx = layer ? layer.x : at.x, by = layer ? layer.y : at.y;
+    const bw = layer && layer.w ? layer.w : null, bh = layer && layer.h ? layer.h : null;
+    t.style.left = `${bx * state.box.width}px`;
+    t.style.top = `${by * state.box.height}px`;
+    t.style.fontSize = `${sizePx}px`;
+    t.style.color = color;
+    t.style.fontFamily = fontStyle.mono ? "ui-monospace, SFMono-Regular, Menlo, monospace" : "system-ui, -apple-system, sans-serif";
+    t.style.fontWeight = fontStyle.bold ? "700" : "400";
+    t.style.fontStyle = fontStyle.italic ? "italic" : "normal";
+    if (bw) {
+      t.style.width = `${Math.max(24, bw * state.box.width)}px`;
+      t.style.minHeight = `${Math.max(sizePx * 1.3, (bh || 0) * state.box.height)}px`;
+      t.addEventListener("input", () => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; });
+    }
+    stage.append(t);
+    t.focus();
+    if (layer) t.select();
+    let done = false;
+    const commit = () => {
+      if (done) return;
+      done = true;
+      const v = t.value.trim();
+      const hPx = t.scrollHeight || sizePx * 1.3;
+      t.remove();
+      if (layer && !isNewBox) {
+        if (v) {
+          // Editing an existing layer: update in place; the edit is itself a
+          // history step, so the redo branch clears.
+          layer.text = v;
+          if (bw) layer.w = bw;
+          layer.h = Math.max(layer.h || 0, hPx / state.box.height);
+          clearHistory();
+        } else {
+          dropLayer(layer);
+        }
+      } else if (v) {
+        const existing = state.layers.find((l) => l.id === layerId);
+        const newLayer = { id: layerId, kind: "text", x: clamp01(bx), y: clamp01(by), text: v, size, color, ...fontStyle };
+        if (layer && isNewBox) newLayer.id = layer.id;
+        if (bw) {
+          newLayer.w = clamp01(bw);
+          newLayer.h = Math.min(1 - clamp01(by), hPx / state.box.height);
+        } else {
+          // Free-flowing text: no box width → one line, width from the text.
+          const scratch = svgLayerEl.__scratch || (svgLayerEl.__scratch = document.createElement("canvas").getContext("2d"));
+          scratch.font = textFont(newLayer, sizePx);
+          newLayer.w = Math.max(0.01, Math.min(1 - clamp01(bx), scratch.measureText(v).width / state.box.width));
+          newLayer.h = Math.min(1 - clamp01(by), sizePx * 1.3 / state.box.height);
+        }
+        if (existing) Object.assign(existing, newLayer);
+        else pushLayer(newLayer);
+      }
+      renderAnnotateLayers();
+    };
+    t.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); commit(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); done = true; t.remove(); renderAnnotateLayers(); }
+    });
+    t.addEventListener("blur", commit);
+  };
+
+  const topLayerAt = (p, kinds = null) => {
+    for (let i = state.layers.length - 1; i >= 0; i--) {
+      const L = state.layers[i];
+      if (kinds && !kinds.includes(L.kind)) continue;
+      if (hitTestLayer(L, p.x, p.y, 0.03)) return L;
+    }
+    return null;
+  };
+
+  const onDown = (ev) => {
+    if (ev.button !== 0 || ev.target.closest(".annotate-text-input")) return;
+    ev.preventDefault();
+    const p = pt(ev);
+    if (state.tool === "crop") {
+      const handle = ev.target.closest?.(".annotate-crop-handle");
+      const cur = state.cropSel || [0, 0, 0, 0];
+      if (handle) {
+        const name = handle.dataset.cropHandle;
+        const x0 = cur[0], y0 = cur[1], x1 = 1 - cur[2], y1 = 1 - cur[3];
+        cropDrag = {
+          handle: name, start: { x0, y0, x1, y1 },
+          anchor: { x: name.includes("w") ? x1 : name.includes("e") ? x0 : (x0 + x1) / 2, y: name.includes("n") ? y1 : name.includes("s") ? y0 : (y0 + y1) / 2 },
+        };
+      } else {
+        cropDrag = { newSel: true, start: { x: p.x, y: p.y } };
+        state.cropSel = [p.x, p.y, 1 - p.x, 1 - p.y];
+      }
+      renderCropOverlay();
+      return;
+    }
+    if (state.tool === "select") {
+      // Handles take priority over layer hit-testing.
+      const handle = ev.target.closest?.(".annotate-handle");
+      const sel = selectedLayer();
+      if (handle && sel) {
+        startHandleDrag(handle.dataset.handle, sel, p);
+        return;
+      }
+      const hit = topLayerAt(p);
+      state.selectedId = hit ? hit.id : null;
+      syncSelectionUI();
+      renderAnnotateLayers();
+      if (hit) move = { layer: hit, snapshot: JSON.parse(JSON.stringify(hit)), px: p.x, py: p.y };
+      return;
+    }
+    if (state.tool === "text") {
+      // Text with no drag = "type from this point". Waiting for mouseup tells
+      // us whether the user is drawing a box instead.
+      draw = { textStart: p, sx: p.x, sy: p.y };
+      return;
+    }
+    const base = { id: state.idSeq++, color: state.color, stroke: state.stroke };
+    let layer;
+    if (state.tool === "pen") layer = { ...base, kind: "pen", points: [[p.x, p.y]] };
+    else if (state.tool === "rect" || state.tool === "ellipse") layer = { ...base, kind: state.tool, x: p.x, y: p.y, w: 0, h: 0 };
+    else layer = { ...base, kind: state.tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    state.layers.push(layer);
+    draw = { layer, sx: p.x, sy: p.y };
+    renderAnnotateLayers();
+  };
+
+  const onMove = (ev) => {
+    if (!draw && !move && !handleDrag && !cropDrag) return;
+    const p = pt(ev);
+    if (cropDrag) {
+      if (cropDrag.newSel) {
+        const sx = cropDrag.start.x, sy = cropDrag.start.y;
+        const x0 = Math.min(sx, p.x), x1 = Math.max(sx, p.x), y0 = Math.min(sy, p.y), y1 = Math.max(sy, p.y);
+        state.cropSel = [x0, y0, 1 - x1, 1 - y1];
+      } else {
+        const s0 = cropDrag.start, a = cropDrag.anchor, h = cropDrag.handle;
+        let x0 = s0.x0, y0 = s0.y0, x1 = s0.x1, y1 = s0.y1;
+        if (h.includes("n")) { y0 = Math.min(p.y, a.y - 0.02); y1 = a.y; }
+        if (h.includes("s")) { y1 = Math.max(p.y, a.y + 0.02); y0 = a.y; }
+        if (h.includes("w")) { x0 = Math.min(p.x, a.x - 0.02); x1 = a.x; }
+        if (h.includes("e")) { x1 = Math.max(p.x, a.x + 0.02); x0 = a.x; }
+        if (h === "n" || h === "s") { x0 = s0.x0; x1 = s0.x1; }
+        if (h === "w" || h === "e") { y0 = s0.y0; y1 = s0.y1; }
+        const cl = Math.max(0, Math.round(x0 * 1000) / 1000), ct = Math.max(0, Math.round(y0 * 1000) / 1000);
+        const cr = Math.max(0, Math.round((1 - x1) * 1000) / 1000), cb = Math.max(0, Math.round((1 - y1) * 1000) / 1000);
+        state.cropSel = [cl, ct, cr, cb];
+      }
+      renderCropOverlay();
+      return;
+    }
+    if (handleDrag) {
+      const h = handleDrag, L = h.layer, s = h.snapshot;
+      if (h.handle === "rotate") {
+        const ang = Math.atan2(p.y - h.cy, p.x - h.cx) - h.startAngle;
+        let deg = h.startRot + (ang * 180) / Math.PI;
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        L.rot = Math.round(deg * 10) / 10;
+        syncSelectionUI(); // (no-op for rotate)
+      } else if (h.handle === "bend") {
+        // Compute the perpendicular offset that puts the curve midpoint under
+        // the pointer: bend = (p - chordMidpoint) projected / normalised.
+        const chordDx = s.x1 - s.x0, chordDy = s.y1 - s.y0;
+        const len = Math.hypot(chordDx, chordDy) || 1;
+        const nx = -chordDy / len, ny = chordDx / len; // unit normal
+        const dx = p.x - (s.x0 + s.x1) / 2, dy = p.y - (s.y0 + s.y1) / 2;
+        const off = dx * nx + dy * ny; // normalized perpendicular distance
+        L.bend = Math.round(off * len * 1000);
+      } else if (h.handle === "end") {
+        const dx = p.x - (h.which === 0 ? s.x0 : s.x1), dy = p.y - (h.which === 0 ? s.y0 : s.y1);
+        if (h.which === 0) {
+          L.x0 = Math.max(0, Math.min(1, s.x0 + dx)); L.y0 = Math.max(0, Math.min(1, s.y0 + dy));
+        } else {
+          L.x1 = Math.max(0, Math.min(1, s.x1 + dx)); L.y1 = Math.max(0, Math.min(1, s.y1 + dy));
+        }
+      } else {
+        const dx = p.x - h.px, dy = p.y - h.py;
+        if (L.rot) resizeRotatedLayer(L, s, h.handle, dx, dy);
+        else resizeLayerFromHandle(L, s, h.handle, dx, dy);
+      }
+      renderAnnotateLayers();
+      return;
+    }
+    if (move) {
+      const L = move.layer, s = move.snapshot;
+      // Clamp the delta as a whole using the layer's bounding box so the
+      // shape never squeezes/deforms at the edges.
+      const b = layerBounds(s);
+      let dx = p.x - move.px, dy = p.y - move.py;
+      dx = Math.max(-b.x0, Math.min(1 - b.x1, dx));
+      dy = Math.max(-b.y0, Math.min(1 - b.y1, dy));
+      const shift = (x, y) => [Math.max(0, Math.min(1, x + dx)), Math.max(0, Math.min(1, y + dy))];
+      if (L.kind === "rect" || L.kind === "ellipse" || L.kind === "text") {
+        L.x = s.x + dx; L.y = s.y + dy;
+      } else if (L.kind === "pen") {
+        L.points = s.points.map(([x, y]) => shift(x, y));
+      } else {
+        [L.x0, L.y0] = shift(s.x0, s.y0);
+        [L.x1, L.y1] = shift(s.x1, s.y1);
+      }
+      renderAnnotateLayers();
+      return;
+    }
+    if (draw.textStart) {
+      // Text-box drag preview (a faint dashed rectangle while dragging).
+      if (!draw.preview) {
+        draw.preview = svgEl("rect", { class: "annotate-textbox-preview", fill: "rgba(111,140,255,0.08)", stroke: "#8fb8ff", "stroke-width": 1.2, "stroke-dasharray": "4 3", "pointer-events": "none" });
+        svg.append(draw.preview);
+        draw.box = { x: draw.textStart.x, y: draw.textStart.y, w: 0, h: 0 };
+      }
+      const w = p.x - draw.sx, h = p.y - draw.sy;
+      const box = { x: Math.min(draw.sx, p.x), y: Math.min(draw.sy, p.y), w: Math.abs(w), h: Math.abs(h) };
+      draw.box = box;
+      draw.preview.setAttribute("x", box.x * state.box.width);
+      draw.preview.setAttribute("y", box.y * state.box.height);
+      draw.preview.setAttribute("width", box.w * state.box.width);
+      draw.preview.setAttribute("height", box.h * state.box.height);
+      return;
+    }
+    const L = draw.layer;
+    if (L.kind === "pen") {
+      const last = L.points[L.points.length - 1];
+      if (Math.hypot(p.x - last[0], p.y - last[1]) > 0.002) L.points.push([p.x, p.y]);
+    } else if (L.kind === "rect" || L.kind === "ellipse") {
+      L.x = Math.min(draw.sx, p.x); L.y = Math.min(draw.sy, p.y);
+      L.w = Math.abs(p.x - draw.sx); L.h = Math.abs(p.y - draw.sy);
+    } else {
+      L.x1 = p.x; L.y1 = p.y;
+    }
+    renderAnnotateLayers();
+  };
+
+  const onUp = () => {
+    if (cropDrag) {
+      const [l, t, r, b] = state.cropSel || [0, 0, 0, 0];
+      // Normalize: a zero-area selection means the full image.
+      state.cropSel = [l, t, r, b].map((n) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000)));
+      const cw2 = 1 - state.cropSel[0] - state.cropSel[2], ch2 = 1 - state.cropSel[1] - state.cropSel[3];
+      state.cropDraft = cw2 > 0.01 && ch2 > 0.01 ? state.cropSel : null;
+      cropDrag = null;
+      return;
+    }
+    if (handleDrag) {
+      clearHistory();
+      handleDrag = null;
+      return;
+    }
+    if (draw?.textStart) {
+      const start = draw.textStart, box = draw.box;
+      draw.preview?.remove();
+      if (box && box.w > 0.02 && box.h > 0.02) {
+        // Drawn rectangle → constrained text box.
+        editText({ id: state.idSeq++, kind: "text", x: box.x, y: box.y, w: box.w, h: box.h, text: "", size: state.textSize, color: state.color,
+          bold: state.textBold, italic: state.textItalic, mono: state.textMono }, { x: box.x, y: box.y }, { isNewBox: true });
+      } else {
+        // Plain click → free-flowing text from that point.
+        editText(null, start);
+      }
+      draw = null;
+      move = null;
+      return;
+    }
+    if (draw) {
+      const L = draw.layer;
+      const b = layerBounds(L);
+      const tiny = L.kind === "pen"
+        ? (L.points || []).length < 2
+        : b.x1 - b.x0 < 0.01 && b.y1 - b.y0 < 0.01;
+      if (tiny) {
+        state.layers = state.layers.filter((x) => x !== L);
+        renderAnnotateLayers();
+      } else {
+        // A new layer is a history step: clear the redo branch.
+        clearHistory();
+      }
+    }
+    if (move) clearHistory();
+    draw = null;
+    move = null;
+  };
+
+  const onDblClick = (ev) => {
+    if (state.tool !== "select") return;
+    const p = pt(ev);
+    const hit = topLayerAt(p, ["text"]);
+    if (!hit) return;
+    ev.preventDefault();
+    editText(hit, { x: hit.x, y: hit.y });
+  };
+
+  const hasChanges = () => state.layers.length > 0
+    || JSON.stringify(state.cropDraft || null) !== JSON.stringify(info.crop || null);
+  state.requestClose = async () => {
+    if (!hasChanges()) { closeAnnotator(); return; }
+    const ok = await confirmDialog({
+      title: "Discard changes?",
+      message: "You have unsaved changes to this image. Close the editor and discard them?",
+      confirmLabel: "Discard",
+    });
+    if (ok) closeAnnotator();
+  };
+  const onKey = (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      if (document.activeElement?.matches?.(".annotate-text-input")) return; // text box handles its own Esc
+      state.requestClose();
+      return;
+    }
+    if (document.activeElement?.matches?.("input, textarea")) return;
+    const k = ev.key.toLowerCase();
+    if ((ev.ctrlKey || ev.metaKey) && k === "s") { ev.preventDefault(); applyAnnotator(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && k === "z") {
+      ev.preventDefault();
+      if (ev.shiftKey) redo(); else undo();
+      return;
+    }
+    if ((ev.ctrlKey || ev.metaKey) && k === "y") {
+      ev.preventDefault();
+      redo();
+      return;
+    }
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const hit = toolDefs.find(([, , skey]) => skey.toLowerCase() === k);
+      if (hit) { ev.preventDefault(); setTool(hit[0]); return; }
+    }
+    if ((ev.key === "Delete" || ev.key === "Backspace") && state.tool === "select" && state.selectedId) {
+      ev.preventDefault();
+      const id = state.selectedId;
+      record(() => { state.layers = state.layers.filter((x) => x.id !== id); state.selectedId = null; });
+      renderAnnotateLayers();
+    }
+  };
+
+  // A toolbar button mousedown prevents default focus handling; if the user
+  // releases over the toolbar, the window-level mouseup/pointerup still ends
+  // the drag. `blur` covers the window losing focus mid-drag.
+  const endDrag = () => { draw?.preview?.remove(); draw = null; move = null; handleDrag = null; cropDrag = null; };
+  svg.addEventListener("mousedown", onDown);
+  svg.addEventListener("dblclick", onDblClick);
+  document.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp, true);
+  window.addEventListener("pointerup", onUp, true);
+  window.addEventListener("blur", endDrag);
+  document.addEventListener("keydown", onKey);
+  state.cleanup = () => {
+    document.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp, true);
+    window.removeEventListener("pointerup", onUp, true);
+    window.removeEventListener("blur", endDrag);
+    document.removeEventListener("keydown", onKey);
+  };
+}
+
+function closeAnnotator() {
+  if (!annotator) return;
+  annotator.cleanup?.();
+  annotator.overlay.remove();
+  annotator = null;
+}
+
+/** Flatten layers into a new PNG asset and rewrite the block to point at it. */
+async function applyAnnotator() {
+  const state = annotator;
+  if (!state || state.applying) return;
+  // Commit any open inline text box before flattening.
+  if (document.activeElement?.matches?.(".annotate-text-input")) document.activeElement.blur();
+  const info = state.info;
+  const nextCrop = state.cropDraft && state.cropDraft.some((n) => n > 0.0005) ? state.cropDraft : null;
+  const cropChanged = JSON.stringify(nextCrop || null) !== JSON.stringify(info.crop || null);
+  if (!state.layers.length && !cropChanged) { closeAnnotator(); return; }
+  state.applying = true;
+  const { block } = state;
+  // Crop-only change: keep the existing asset and just store the new crop region
+  // (non-destructive, like the old crop tool).
+  if (!state.layers.length) {
+    block.text = formatImageLine({ alt: info.alt, path: info.path, width: info.width, crop: nextCrop });
+    closeAnnotator();
+    blocksCommit();
+    rerenderMain();
+    return;
+  }
+  const img = state.imageEl;
+  if (!img.complete || !img.naturalWidth) { showToast("Image not loaded yet"); state.applying = false; return; }
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  const [l, t, r, b] = nextCrop || [0, 0, 0, 0];
+  const cw = Math.max(0.01, 1 - l - r), ch = Math.max(0.01, 1 - t - b);
+  const srcX = Math.round(nw * l), srcY = Math.round(nh * t);
+  const outW = Math.max(1, Math.round(nw * cw)), outH = Math.max(1, Math.round(nh * ch));
+  const canvas = document.createElement("canvas");
+  canvas.width = outW; canvas.height = outH;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, srcX, srcY, outW, outH, 0, 0, outW, outH);
+  drawLayers(ctx, state.layers, outW, outH);
+  const dataUrl = canvas.toDataURL("image/png");
+  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+  const res = await api.request("store_asset", { filename: "annotated.png", data_base64: base64 });
+  if (!res.ok) { showToast(`Couldn't save annotated image: ${res.error}`); state.applying = false; return; }
+  block.__prevAnnotatePath = info.path;
+  block.text = formatImageLine({ alt: info.alt, path: res.result.path, width: info.width, crop: null });
+  closeAnnotator();
+  blocksCommit();
+  rerenderMain();
+}
+
+// Clicking anywhere outside an image (or pressing Escape) deselects it and
+// hides its resize handles / tools.
+document.addEventListener("mousedown", (e) => {
+  if (e.target.closest?.(".image-wrap")) return;
+  document.querySelectorAll(".image-wrap.selected").forEach((w) => w.classList.remove("selected"));
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".image-wrap.selected").forEach((w) => w.classList.remove("selected"));
+  const cropping = document.querySelector(".image-wrap.cropping");
+  if (cropping) cropping.__cancelCrop?.();
+});
+
+/**
+ * Crop mode. All overlay elements live INSIDE `.image-view`, positioned in
+ * view-relative px, so the selection always lines up with what's visible.
+ * The crop stored is absolute source fractions taking any existing crop into
+ * account (re-cropping narrows the current crop, never shifts it).
+ */
+function enterImageCrop(block, uid) {
+  const row = document.querySelector(`[data-block-uid="${uid}"]`);
+  const wrap = row?.querySelector(".image-wrap");
+  const view = wrap?.querySelector(".image-view");
+  if (!wrap || !view || wrap.classList.contains("cropping")) return;
+  wrap.classList.add("cropping");
+  const info = parseImageLine(block.text || "");
+  const oldCrop = info?.crop || [0, 0, 0, 0];
+
+  const stage = el("div", { class: "image-crop-stage" });
+  const shade = el("div", { class: "image-crop-shade" });
+  const sel = el("div", { class: "image-crop-sel" });
+  const bar = el(
+    "div",
+    { class: "image-crop-bar" },
+    el("span", { class: "image-crop-hint" }, "Drag to select the crop area"),
+    el("button", { class: "image-tool-btn", onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); cancel(); } }, "Cancel"),
+    el("button", { class: "image-tool-btn primary", onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); apply(); } }, "Apply"),
+  );
+  stage.append(shade, sel, bar);
+  view.append(stage);
+
+  let drag = null;
+  const clearSel = () => { sel.style.display = "none"; sel.style.left = ""; sel.style.top = ""; sel.style.width = ""; sel.style.height = ""; };
+  const teardown = () => {
+    wrap.classList.remove("cropping");
+    stage.remove();
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    wrap.__cancelCrop = undefined;
+  };
+  const cancel = () => { drag = null; teardown(); };
+  wrap.__cancelCrop = cancel;
+
+  const onDown = (ev) => {
+    if (ev.target.closest(".image-crop-bar")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const v = view.getBoundingClientRect();
+    const x0 = Math.max(v.left, Math.min(v.right, ev.clientX));
+    const y0 = Math.max(v.top, Math.min(v.bottom, ev.clientY));
+    drag = { x0, y0, v };
+    sel.style.display = "block";
+    sel.style.left = `${x0 - v.left}px`;
+    sel.style.top = `${y0 - v.top}px`;
+    sel.style.width = "0px";
+    sel.style.height = "0px";
+  };
+  const onMove = (ev) => {
+    if (!drag) return;
+    const v = drag.v;
+    const x1 = Math.max(v.left, Math.min(v.right, ev.clientX));
+    const y1 = Math.max(v.top, Math.min(v.bottom, ev.clientY));
+    const l = Math.min(drag.x0, x1), t = Math.min(drag.y0, y1);
+    sel.style.left = `${l - v.left}px`;
+    sel.style.top = `${t - v.top}px`;
+    sel.style.width = `${Math.abs(x1 - drag.x0)}px`;
+    sel.style.height = `${Math.abs(y1 - drag.y0)}px`;
+  };
+  const onUp = () => { drag = null; };
+
+  const apply = () => {
+    const v = view.getBoundingClientRect();
+    const sr = sel.getBoundingClientRect();
+    let nextCrop = info?.crop ?? null;
+    if (info && sr.width > 4 && sr.height > 4) {
+      // Selection as fractions of the currently visible viewport.
+      const vl = Math.max(0, (sr.left - v.left) / v.width);
+      const vt = Math.max(0, (sr.top - v.top) / v.height);
+      const vr = Math.max(0, (v.right - sr.right) / v.width);
+      const vb = Math.max(0, (v.bottom - sr.bottom) / v.height);
+      // Map through the existing crop to absolute source fractions.
+      const cw = 1 - oldCrop[0] - oldCrop[2], ch = 1 - oldCrop[1] - oldCrop[3];
+      const l = oldCrop[0] + vl * cw, t = oldCrop[1] + vt * ch;
+      const r = oldCrop[2] + vr * cw, b = oldCrop[3] + vb * ch;
+      nextCrop = [l, t, r, b].map((n) => Math.round(Math.max(0, Math.min(1, n)) * 1000) / 1000);
+    }
+    teardown();
+    if (info) {
+      block.text = formatImageLine({ alt: info.alt, path: info.path, width: info.width, crop: nextCrop });
+      blocksCommit();
+      rerenderMain();
+    }
+  };
+
+  view.addEventListener("mousedown", onDown, true);
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+}
+
+/** Read a File as base64 (no data: prefix) and resolve its natural size. */
+function fileToBase64NoPrefix(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const s = String(fr.result || "");
+      const i = s.indexOf(",");
+      resolve(i >= 0 ? s.slice(i + 1) : s);
+    };
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+
+function imageSizeFromBase64(base64) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve(null);
+    img.src = `data:image/*;base64,${base64}`;
+  });
+}
+
+/**
+ * Insert an image block, storing the asset. `placement` is either:
+ *   - a uid (number|string): insert after that block
+ *   - { beforeIndex: n }: insert at index n (before the current block at n)
+ *   - null/undefined: append at the end
+ * Captures the page identity before awaiting so a selection change while a
+ * picker or asset store is in flight cannot land the image in another page.
+ */
+async function insertImageFromBase64({ name, base64 }, placement = null) {
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  const size = await imageSizeFromBase64(base64);
+  if (!size) { showToast("Couldn't read that image"); return; }
+  const r = await api.request("store_asset", { filename: name || "image.png", data_base64: base64 });
+  if (!r.ok) { showToast(`Couldn't store image: ${r.error}`); return; }
+  if (state.selection.kind !== "page" || state.selection.id !== pageId) return; // page changed mid-insert
+  const blocks = editorBlocks();
+  const nb = newBlock("image", formatImageLine({ alt: name || "image", path: r.result.path }));
+  nb.__uid = blockEditorData().__uid.next++;
+  if (placement && typeof placement === "object" && "beforeIndex" in placement) {
+    const at = Math.max(0, Math.min(blocks.length, placement.beforeIndex));
+    blocks.splice(at, 0, nb);
+  } else if (placement != null) {
+    const idx = blocks.findIndex((b) => String(b.__uid) === String(placement));
+    if (idx >= 0) blocks.splice(idx + 1, 0, nb);
+    else blocks.push(nb);
+  } else {
+    blocks.push(nb);
+  }
+  blocksCommit();
+  rerenderMain();
+}
+
+async function insertImageFromFile(file, placement = null) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    showToast("Only images can be inserted here yet");
+    return;
+  }
+  try {
+    const base64 = await fileToBase64NoPrefix(file);
+    await insertImageFromBase64({ name: file.name || "image.png", base64 }, placement);
+  } catch (err) {
+    showToast(`Couldn't insert image: ${err?.message || err}`);
+  }
+}
+
+async function pickImageForBlock(afterUid) {
+  if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  const pick = await api.pickImage();
+  if (!pick) return;
+  if (pick.error) { showToast(`Couldn't open image: ${pick.error}`); return; }
+  if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+  await insertImageFromBase64(pick, afterUid);
+}
+
+// OS file drop on the block editor: insert at the nearest block gap.
+let editorFileDropLine = null;
+function blockDropIndexAtY(y) {
+  const rows = [...document.querySelectorAll(".block-editor .block-row")];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i].getBoundingClientRect();
+    if (y < r.top + r.height / 2) return i;
+  }
+  return rows.length;
+}
+function editorHasFiles(ev) {
+  return [...(ev.dataTransfer?.types || [])].includes("Files");
+}
+
+// ---- Link blocks: paste chooser + style conversion -------------------------
+let linkChooser = null;
+
+function closeLinkChooser() {
+  linkChooser?.pop?.remove();
+  linkChooser = null;
+}
+
+/** Resolve link metadata from the main process (or a failed/empty meta). */
+async function fetchLinkMeta(url) {
+  const empty = { title: "", description: "", site: "", image: "" };
+  if (typeof api.linkPreview !== "function") return { ok: false, url, meta: empty };
+  try {
+    const r = await api.linkPreview(url);
+    if (!r || !r.ok) return { ok: false, url, meta: empty };
+    let image = "";
+    if (r.imageBase64) {
+      const st = await api.request("store_asset", { filename: r.imageName || "link-preview.png", data_base64: r.imageBase64 });
+      if (st.ok) image = st.result.path;
+    }
+    const vid = youtubeId(r.url || url) || "";
+    return { ok: true, url: r.url || url, isImage: !!r.isImage, meta: { title: r.title || "", description: r.description || "", site: r.site || "", image, videoId: vid } };
+  } catch {
+    return { ok: false, url, meta: empty, isImage: false };
+  }
+}
+
+/** Download an image URL and replace `block` with an image block pointing at the local asset. */
+async function insertImageFromUrlBlock(block, url) {
+  if (typeof api.downloadImage !== "function") { showToast("Image download unavailable"); return; }
+  showToast("Downloading image…");
+  const r = await api.downloadImage(url);
+  if (!r || !r.ok) { showToast(`Couldn't download image: ${r?.error || "unknown error"}`); return; }
+  const st = await api.request("store_asset", { filename: r.name || "image.png", data_base64: r.base64 });
+  if (!st.ok) { showToast(`Couldn't store image: ${st.error}`); return; }
+  const blocks = editorBlocks();
+  const at = blocks.indexOf(block);
+  if (at < 0) return;
+  const nb = newBlock("image", formatImageLine({ alt: r.name || "image", path: st.result.path }));
+  nb.__uid = blockEditorData().__uid.next++;
+  blocks.splice(at, 1, nb);
+  const after = newBlock("paragraph", "");
+  after.__uid = blockEditorData().__uid.next++;
+  if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) blocks.splice(at + 1, 0, after);
+  blocksCommit();
+  rerenderMain();
+  focusBlock(after.__uid, "end");
+}
+
+/** Replace `block` with a link block in the given style. */
+function applyLinkBlock(block, style, url, meta) {
+  if (style === "embed" && !(meta && meta.videoId)) {
+    const vid = youtubeId(url);
+    if (vid) meta = { ...meta, videoId: vid };
+  }
+  block.type = "link";
+  block.text = formatLinkLine({ style, url, meta });
+  const blocks = editorBlocks();
+  const at = blocks.indexOf(block);
+  if (at >= 0 && !(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
+    const after = newBlock("paragraph", "");
+    after.__uid = blockEditorData().__uid.next++;
+    blocks.splice(at + 1, 0, after);
+    blocksCommit(); rerenderMain();
+    focusBlock(after.__uid, "end");
+  } else {
+    blocksCommit(); rerenderMain();
+  }
+}
+
+/**
+ * Popover asking how to embed a link (Card / URL / Title). Used when pasting
+ * a URL and when converting an existing link block to another style.
+ */
+function openLinkChooser(anchorEl, { url, meta, previewPromise, onPick, onCancel }) {
+  closeLinkChooser();
+  const r = anchorEl?.getBoundingClientRect?.() || { left: 120, bottom: 120, right: 160, top: 100 };
+  const pop = el("div", { class: "link-chooser" });
+  const status = el("div", { class: "link-chooser-status" }, previewPromise ? "Fetching link preview…" : "");
+  const opts = el("div", { class: "link-chooser-opts" });
+  const choice = (style, label, desc) => {
+    const b = el("button", { class: "link-chooser-opt", "data-style": style, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeLinkChooser(); onPick(style); } },
+      el("span", { class: "link-chooser-label" }, label),
+      el("span", { class: "link-chooser-desc" }, desc));
+    return b;
+  };
+  opts.append(
+    choice("card", "Card", "Preview card with title, description and image"),
+    choice("url", "URL", "The raw URL as a clickable link"),
+    choice("title", "Title", "The page title as a clickable link"),
+  );
+  // Image option: appears when the URL points at an image (extension hint, or
+  // the preview fetch reports an image content-type).
+  const looksImage = /\.(png|jpe?g|gif|webp|svg|avif|bmp)(\?|#|$)/i.test(url);
+  let imageBtn = null;
+  const addImageOption = () => {
+    if (imageBtn) return;
+    imageBtn = choice("image", "Image", "Download the image and embed it in the note");
+    opts.append(imageBtn);
+    const pr2 = pop.getBoundingClientRect();
+    if (parseFloat(pop.style.top) + pr2.height > window.innerHeight - 8) {
+      pop.style.top = `${Math.max(8, window.innerHeight - pr2.height - 8)}px`;
+    }
+  };
+  if (looksImage) addImageOption();
+  const ytId = youtubeId(url);
+  if (ytId) {
+    const playerBtn = choice("embed", "Player", "Embed a YouTube video player");
+    opts.prepend(playerBtn);
+  }
+  pop.append(el("div", { class: "link-chooser-head" }, "Embed link"), el("div", { class: "link-chooser-url" }, url), status, opts);
+  document.body.append(pop);
+  // Position under the anchor, clamped to the viewport.
+  const pr = pop.getBoundingClientRect();
+  let left = r.left, top = r.bottom + 6;
+  if (left + pr.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - pr.width - 8);
+  if (top + pr.height > window.innerHeight - 8) top = Math.max(8, r.top - pr.height - 6);
+  pop.style.left = `${Math.round(left)}px`; pop.style.top = `${Math.round(top)}px`;
+  // Disable card while metadata isn't ready.
+  const cardBtn = opts.querySelector('[data-style="card"]');
+  if (previewPromise) {
+    cardBtn.disabled = true;
+    previewPromise.then((res) => {
+      if (!linkChooser || linkChooser.pop !== pop) return;
+      if (res.isImage) addImageOption();
+      status.textContent = res.ok
+        ? (res.isImage ? "This link is an image" : (res.meta.title || res.meta.site || "Preview ready"))
+        : "Couldn't fetch preview — card will use the URL";
+      cardBtn.disabled = false;
+    });
+  }
+  const onDown = (e) => {
+    if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
+    if (e.target.closest?.(".link-chooser")) return;
+    closeLinkChooser();
+    onCancel?.();
+  };
+  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+  linkChooser = { pop, url, meta, onCancel };
+}
+
+function openLinkStyleChooser(block, anchorEl) {
+  const info = parseLinkLine(block.text || "");
+  if (!info) return;
+  openLinkChooser(anchorEl, {
+    url: info.url, meta: info.meta,
+    onPick: (style) => {
+      if (style === "image") insertImageFromUrlBlock(block, info.url);
+      else applyLinkBlock(block, style, info.url, info.meta);
+    },
+  });
+}
+
+/** Render the block for a link line (card / url / title). */
+function renderLinkBlock(block) {
+  const info = parseLinkLine(block.text || "");
+  if (!info) { const wrap = el("div", { class: "link-block" }); wrap.append(el("span", { class: "image-missing" }, "Invalid link")); return wrap; }
+  const open = (ev) => { ev.preventDefault(); ev.stopPropagation(); api.openExternal(info.url); };
+  const { style, url, meta } = info;
+  const label = meta.title || url;
+  let content;
+  if (style === "embed") {
+    const vid = meta.videoId || youtubeId(url);
+    if (vid) {
+      const origin = state.embedOrigin || "";
+      const src = origin ? `${origin}/youtube/${encodeURIComponent(vid)}` : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0`;
+      const fill = meta.fill === "container";
+      const fillBtn = el("button", {
+        class: `image-tool-btn image-icon-btn image-tools-inline${fill ? " active" : ""}`,
+        title: "Always fill the container width",
+        onmousedown: (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          const next = { ...meta, fill: fill ? "" : "container" };
+          const idx = editorBlocks().indexOf(block);
+          block.text = formatLinkLine({ style: "embed", url, meta: next });
+          blocksCommit();
+          rerenderMain();
+        },
+      });
+      fillBtn.innerHTML = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 8h12.4"/><path d="M4.4 5.4 1.8 8l2.6 2.6"/><path d="M11.6 5.4 14.2 8l-2.6 2.6"/></svg>';
+      content = el("div", { class: `link-block link-embed${fill ? " fill" : ""}` },
+        el("iframe", {
+          class: "link-embed-frame",
+          src,
+          allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share",
+          allowfullscreen: "true", frameborder: "0", loading: "lazy",
+          title: meta.title || "YouTube video",
+        }),
+        el("div", { class: "link-embed-tools" }, fillBtn),
+      );
+    } else {
+      content = el("div", { class: "link-block link-url" }, el("a", { href: url, onmousedown: open, title: url }, url));
+    }
+  } else if (style === "url") {
+    content = el("div", { class: "link-block link-url" }, el("a", { href: url, onmousedown: open, title: url }, url));
+  } else if (style === "title") {
+    content = el("div", { class: "link-block link-title" }, el("a", { href: url, onmousedown: open, title: url }, label));
+  } else {
+    const img = meta.image ? el("img", { class: "link-card-img", src: attachmentUrl(meta.image), alt: "" }) : null;
+    content = el("div", { class: "link-block link-card", onmousedown: open, title: url },
+      el("div", { class: "link-card-body" },
+        el("div", { class: "link-card-title" }, meta.title || url),
+        meta.description ? el("div", { class: "link-card-desc" }, meta.description) : null,
+        el("div", { class: "link-card-site" }, meta.site || (() => { try { return new URL(url).hostname; } catch { return ""; } })()),
+      ),
+      img,
+    );
+  }
+  const styleBtn = el("button", { class: "link-style-btn", title: "Change link style", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openLinkStyleChooser(block, e.currentTarget); } }, "⇄");
+  content.append(styleBtn);
+  return content;
+}
+
+function renderBlockRow(block, index, blocks) {
+  const uid = block.__uid;
+  const type = block.type;
+  const rowClass = `block-row block-${type}`;
+
+  const controls = () =>
+    el(
+      "div",
+      { class: "block-controls" },
+      el("button", {
+        class: "block-ctl block-plus",
+        title: "Add a block below",
+        contenteditable: "false",
+        onmousedown: (e) => {
+          e.preventDefault();
+          insertBlockBelow(block, blocks);
+        },
+      }, "+"),
+      el("button", {
+        class: "block-ctl block-handle",
+        title: "Drag to move · click for actions",
+        contenteditable: "false",
+        onmousedown: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (blockMenu && blockMenu.uid === uid) { closeBlockMenu(); return; }
+          closeSlash();
+          startBlockDrag(e, block, blocks);
+        },
+      }, el("span", { class: "block-handle-dots", "aria-hidden": "true" })),
+    );
+
+  const depth = block.depth || 0;
+  const isList = LIST_TYPES.has(type);
+
+  const marker = () => {
+    if (type === "bullet") return el("span", { class: "block-marker" }, "•");
+    if (type === "numbered") {
+      // Count consecutive numbered blocks at the same depth for the displayed number.
+      let n = 1;
+      for (let i = index - 1; i >= 0 && blocks[i].type === "numbered"; i--) {
+        const d = blocks[i].depth || 0;
+        if (d < depth) break;
+        if (d === depth) n++;
+      }
+      return el("span", { class: "block-marker" }, `${n}.`);
+    }
+    if (type === "todo") {
+      return el("span", {
+        class: `block-marker block-check${block.checked ? " checked" : ""}`,
+        onmousedown: (e) => {
+          e.preventDefault();
+          block.checked = !block.checked;
+          blocksCommit();
+          rerenderMain();
+        },
+      }, block.checked ? "✓" : "");
+    }
+    // No gutter for text blocks: their text aligns with the title/properties
+    // above (the page container's content edge). Lists show a marker there.
+    return null;
+  };
+
+  const rowAttrs = () => ({
+    class: `${rowClass}${isList ? " block-list" : ""}${state.activeBlockUid === uid ? " block-active" : ""}${state.selectedBlocks.has(String(uid)) ? " block-selected" : ""}`,
+    "data-block-uid": uid,
+    "data-depth": String(depth),
+    style: isList && depth > 0 ? `--depth-indent:${depth * 24}px` : "",
+    oncontextmenu: (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeBlockMenu();
+      closeSlash();
+      blockMenu = { uid, x: Math.round(ev.clientX), y: Math.round(ev.clientY), submenu: null };
+      renderBlockMenu();
+    },
+  });
+
+  if (type === "divider") {
+    return el("div", rowAttrs(), controls(), marker(), el("hr", { class: "block-divider" }));
+  }
+  if (type === "image") {
+    // Image blocks have no text editable, so the marker/placeholder is skipped.
+    return el("div", rowAttrs(), controls(), renderImageBlock(block, uid, blocks));
+  }
+  if (type === "link") {
+    return el("div", rowAttrs(), controls(), renderLinkBlock(block));
+  }
+  if (type === "pagelink") {
+    // Page link block: a non-editable reference card (click opens the page).
+    const m = /^\[\[([^\]]+)\]\]$/.exec((block.text || "").trim());
+    const pageId = m ? m[1] : "";
+    const target = state.elements.find((e) => e.id === pageId);
+    const iconEl = target ? renderIconEl(target.icon, target.icon_image, { className: "pagelink-block-icon", color: target.icon_color }) : null;
+    const card = el("div", {
+      class: "pagelink-block",
+      title: "Open page",
+      onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); if (pageId && target) openElement(target.kind, target.id); },
+    },
+      iconEl || defaultTypeIcon(target?.kind || "page", "pagelink-block-icon"),
+      el("span", { class: "pagelink-block-title" }, target?.title || pageId || "Missing page"),
+    );
+    return el("div", rowAttrs(), controls(), card);
+  }
+
+  if (type === "code") {
+    return el("div", rowAttrs(), controls(), marker(), renderCodeBlock(block, uid, blocks));
+  }
+
+  const isCode = type === "raw";
+  const editable = el("div", {
+    class: "block-editable",
+    contenteditable: "true",
+    "data-placeholder": isCode ? "Code…" : "Press / to insert blocks",
+    "data-always-placeholder": index === 0 && type === "paragraph" ? "1" : null,
+    oninput: (e) => {
+      const text = isCode ? e.target.innerText.replace(/\n$/, "") : domToMarkdown(e.target);
+      e.target.__raw = text;
+      onBlockInput(block, text, e.target, blocks);
+      // Instant inline formatting: when the markdown toggles formatting state
+      // (e.g. the closing ** of **bold** was just typed), re-render the block
+      // HTML and keep the caret at the end.
+      if (!isCode && block.type !== "divider" && e.target.isConnected) {
+        const html = renderInlineHtml(block.text);
+        if (html !== e.target.innerHTML) {
+          e.target.innerHTML = html;
+          const range = document.createRange();
+          range.selectNodeContents(e.target);
+          range.collapse(false);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+    },
+    onkeydown: (e) => onBlockKeydown(e, block, index, blocks),
+    onfocus: () => setActiveBlock(uid),
+    onmousedown: (e) => {
+      const ref = e.target.closest?.("[data-page-ref]");
+      if (ref) {
+        e.preventDefault();
+        const targetId = ref.getAttribute("data-page-ref");
+        if (state.elements.some((el) => el.id === targetId)) openElement("page", targetId);
+        return;
+      }
+      setActiveBlock(uid);
+      if (e.button === 0 && state.selectedBlocks.size) clearBlockSelection();
+      if (e.button === 0) {
+        // Own the caret placement so a drag can extend the selection across
+        // other blocks (native drag would stop at this contenteditable).
+        // preventDefault also stops the browser focusing the editable, so do it.
+        e.preventDefault();
+        e.currentTarget?.focus?.();
+        // Double-click selects the word under the pointer; triple-click the block's text.
+        // (Native word selection is suppressed by our preventDefault above.)
+        if (e.detail >= 3) {
+          selectEditableContents(e.currentTarget);
+          return;
+        }
+        if (e.detail === 2) {
+          if (!selectWordAtPoint(e.clientX, e.clientY)) {
+            // Clicked on whitespace/punctuation: collapse to the caret position.
+            beginCaretDrag(e);
+          }
+          return;
+        }
+        beginCaretDrag(e);
+      }
+    },
+    onblur: (e) => {
+      // Leaving the block: commit current text (avoid clobbering rendered inline markup)
+      if (e.target.__raw !== undefined) block.text = e.target.__raw;
+      else if (isCode) block.text = e.target.innerText.replace(/\n$/, "");
+      if (slash && slash.blockUid === uid) closeSlash();
+      blocksCommit();
+    },
+    onpaste: (e) => {
+      // Image on the clipboard → insert an image block after this one.
+      const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+      if (files.length) {
+        e.preventDefault();
+        for (const f of files) insertImageFromFile(f, uid);
+        return;
+      }
+      // Plain-text paste keeps the block model clean.
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+      const sel = window.getSelection();
+      if (!sel.rangeCount) return;
+      // Pasting a lone URL: ask how to embed it (card / URL / title).
+      const pastedUrl = !isCode ? isSingleUrl(text) : null;
+      if (pastedUrl) {
+        const whole = String(block.text || "").trim() === "" || window.getSelection()?.toString() === String(block.text || "");
+        if (whole) {
+          const target = block;
+          const previewPromise = fetchLinkMeta(pastedUrl);
+          openLinkChooser(document.querySelector(`[data-block-uid="${uid}"]`), {
+            url: pastedUrl,
+            meta: { title: "", description: "", site: "", image: "" },
+            previewPromise,
+            onPick: async (style) => {
+              const res = await previewPromise;
+              if (style === "image") {
+                await insertImageFromUrlBlock(target, res.url || pastedUrl);
+                return;
+              }
+              applyLinkBlock(target, style, res.url || pastedUrl, res.meta);
+            },
+            onCancel: () => {
+              // Fall back to a plain text paste into the block.
+              block.text = pastedUrl;
+              blocksCommit();
+              rerenderMain();
+            },
+          });
+          return;
+        }
+      }
+      // Markdown pasted as text (multi-line or block syntax): split into blocks.
+      // The text before the caret stays in the current block, the pasted blocks
+      // are inserted after it, and any text after the caret becomes a paragraph.
+      if (!isCode && looksLikeMarkdown(text)) {
+        const range = sel.getRangeAt(0);
+        // Text before and after the caret within the editable (markdown form).
+        const beforeRange = document.createRange();
+        beforeRange.selectNodeContents(e.target);
+        beforeRange.setEnd(range.startContainer, range.startOffset);
+        const afterRange = document.createRange();
+        afterRange.selectNodeContents(e.target);
+        afterRange.setStart(range.endContainer, range.endOffset);
+        const before = domToMarkdown(beforeRange.cloneContents());
+        const after = domToMarkdown(afterRange.cloneContents());
+        const parsed = parseMarkdownBlocks(text);
+        const all = blocks;
+        const at = all.indexOf(block);
+        if (at < 0 || parsed.length === 0) return;
+        const insert = [];
+        // Carry the depth of a list block if pasting into one? No: pasted blocks keep their own types.
+        for (const p of parsed) {
+          const nb = newBlock(p.type, p.text, !!p.checked, p.depth || 0);
+          if (p.lang) nb.lang = p.lang;
+          nb.__uid = blockEditorData().__uid.next++;
+          insert.push(nb);
+        }
+        if (after) {
+          const trailing = newBlock("paragraph", after);
+          trailing.__uid = blockEditorData().__uid.next++;
+          insert.push(trailing);
+        }
+        // Text before the caret stays as a paragraph before the pasted blocks;
+        // with the caret at the start the current block is replaced outright.
+        if (before) {
+          const lead = newBlock("paragraph", before);
+          lead.__uid = blockEditorData().__uid.next++;
+          all.splice(at, 1, lead, ...insert);
+        } else {
+          all.splice(at, 1, ...insert);
+        }
+        blocksCommit();
+        rerenderMain();
+        focusBlock(insert[insert.length - 1].__uid, "end");
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(document.createTextNode(text));
+      range.collapse(false);
+      const md = isCode ? e.target.innerText.replace(/\n$/, "") : domToMarkdown(e.target);
+      e.target.__raw = md;
+      block.text = md;
+      blocksCommit();
+    },
+  });
+  if (isCode) editable.textContent = block.text || "";
+  else editable.innerHTML = renderInlineHtml(block.text || "");
+
+  return el("div", rowAttrs(), controls(), marker(), editable);
+}
+
+function slashQueryAtEnd(text) {
+  // A slash trigger starts at the beginning of the block or after whitespace,
+  // and runs to the end of the text (no spaces inside the query).
+  const m = /(^|\s)(\/[^\s]*)$/.exec(text);
+  return m ? m[2].slice(1) : null;
+}
+
+function onBlockInput(block, text, editable, blocks) {
+  block.text = text;
+  // Slash menu: opens when the text ends with "/" or "/query", and continues
+  // while it stays a command query. Closes if the slash trigger is gone.
+  const q = slashQueryAtEnd(text);
+  if (q !== null) {
+    if (!slash || slash.blockUid !== block.__uid) openSlash(block.__uid, q);
+    else { slash.query = q; slash.index = 0; renderSlashMenu(); }
+  } else if (slash && slash.blockUid === block.__uid) {
+    closeSlash();
+  }
+
+  // Markdown input rule: "# " / "- " / "1. " / "> " / "---" / "- [ ] " / "```"
+  // instantly converts the block (only for text blocks, not code/raw).
+  if (block.type !== "code" && block.type !== "raw" && block.type !== "divider") {
+    const rule = markdownInputRule(text);
+    if (rule) {
+      block.type = rule.type;
+      block.text = rule.text;
+      if (rule.type === "todo") block.checked = !!rule.checked;
+      // Render the block with its new type and keep the caret at the end.
+      const editableEl = document.querySelector(`[data-block-uid="${block.__uid}"]`);
+      if (editableEl) editableEl.replaceWith(renderBlockRow(block, blocks.indexOf(block), blocks));
+      focusBlock(block.__uid, "end");
+      blocksCommit();
+      return;
+    }
+  }
+  blocksCommit();
+}
+
+let ctrlAllState = null; // { uid, time } — first Ctrl+A selects the block's text; second selects all blocks.
+
+function selectAllBlocks() {
+  const uids = editorBlocks().map((b) => String(b.__uid));
+  state.selectedBlocks = new Set(uids);
+  for (const row of document.querySelectorAll(".block-editor .block-row")) {
+    row.classList.toggle("block-selected", state.selectedBlocks.has(String(row.dataset.blockUid)));
+  }
+}
+
+function onBlockKeydown(e, block, index, blocks) {
+  const editable = e.target;
+  // Ctrl/Cmd+A: first press selects the current block's text, a second press
+  // (right after) selects all blocks.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    e.stopPropagation();
+    const hasText = !!(editable && editable.textContent && editable.textContent.length > 0);
+    const { step, state: next } = nextCtrlAStep(ctrlAllState, block.__uid, Date.now(), hasText);
+    if (step === "selectText") {
+      // First press: select all text in the active editable.
+      setActiveBlock(block.__uid);
+      selectEditableContents(editable);
+      ctrlAllState = next;
+      return;
+    }
+    // Second press (or empty block): select every block.
+    ctrlAllState = null;
+    window.getSelection()?.removeAllRanges?.();
+    selectAllBlocks();
+    return;
+  }
+  ctrlAllState = null;
+  // Marquee-selected blocks: Delete/Backspace removes them all; Escape clears.
+  if (state.selectedBlocks.size > 0 && (e.key === "Backspace" || e.key === "Delete")) {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      e.preventDefault();
+      deleteSelectedBlocks();
+      return;
+    }
+  }
+  // A selection spanning several blocks: Backspace/Delete removes it, a typed
+  // character replaces it. (Native editing only understands one editable.)
+  if (isMultiBlockSelection() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      deleteMultiBlockSelection("");
+      return;
+    }
+    if (e.key.length === 1) {
+      e.preventDefault();
+      deleteMultiBlockSelection(e.key);
+      return;
+    }
+    if (e.key === "Escape") {
+      window.getSelection()?.removeAllRanges();
+      return;
+    }
+  }
+  const caretAtStart = () => {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    if (!range.collapsed) return false;
+    // At start if the caret's range starts at offset 0 of the editable's first text node.
+    if (range.startOffset !== 0) return false;
+    const pre = window.getSelection().anchorNode;
+    if (pre === editable) return true;
+    return pre && pre.textContent === "" || pre === editable.firstChild;
+  };
+  const caretAtEnd = () => {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    if (!range.collapsed) return false;
+    const text = editable.innerText.replace(/\n$/, "");
+    return range.startOffset === (range.startContainer.textContent || "").length && (range.startContainer === editable ? range.startOffset === text.length : true);
+  };
+
+  // Slash menu navigation.
+  if (slash && slash.blockUid === block.__uid) {
+    const items = filteredCommands();
+    if (e.key === "ArrowDown") { e.preventDefault(); slash.index = (slash.index + 1) % Math.max(items.length, 1); renderSlashMenu(); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); slash.index = (slash.index - 1 + Math.max(items.length, 1)) % Math.max(items.length, 1); renderSlashMenu(); return; }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (items[slash.index]) applyCommand(items[slash.index].type); return; }
+    if (e.key === "Escape") { e.preventDefault(); closeSlash(); return; }
+  }
+
+  // Tab / Shift+Tab indent and outdent list items.
+  if (e.key === "Tab" && LIST_TYPES.has(block.type)) {
+    e.preventDefault();
+    const changed = e.shiftKey ? outdentBlock(block) : indentBlock(block, blocks);
+    if (changed) {
+      blocksCommit();
+      rerenderMain();
+      focusBlock(block.__uid, "end");
+    }
+    return;
+  }
+
+  // Left/Right arrows at the very start/end of a block move the caret into the
+  // previous/next block (skipping divider blocks which have no text).
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey) {
+    const sel = window.getSelection();
+    if (sel.rangeCount && sel.isCollapsed) {
+      const r = sel.getRangeAt(0);
+      const pre = document.createRange();
+      pre.selectNodeContents(editable);
+      pre.setEnd(r.startContainer, r.startOffset);
+      const post = document.createRange();
+      post.selectNodeContents(editable);
+      post.setStart(r.endContainer, r.endOffset);
+      const atStart = pre.toString() === "";
+      const atEnd = post.toString() === "";
+      if (e.key === "ArrowLeft" && atStart) {
+        let j = index - 1;
+        while (j >= 0 && blocks[j].type === "divider") j--;
+        if (j >= 0) {
+          e.preventDefault();
+          focusBlock(blocks[j].__uid, "end");
+          return;
+        }
+      }
+      if (e.key === "ArrowRight" && atEnd) {
+        let j = index + 1;
+        while (j < blocks.length && blocks[j].type === "divider") j++;
+        if (j < blocks.length) {
+          e.preventDefault();
+          focusBlock(blocks[j].__uid, "start");
+          return;
+        }
+      }
+    }
+  }
+
+  // Arrow keys: when the caret sits on the first/last visual line of the block,
+  // move to the previous/next block (Notion-like).
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
+    const sel = window.getSelection();
+    if (sel.rangeCount) {
+      const range = sel.getRangeAt(0);
+      let caret = range.getClientRects()[0];
+      if (!caret || (caret.top === 0 && caret.bottom === 0)) caret = range.getBoundingClientRect();
+      const box = editable.getBoundingClientRect();
+      const lineHeight = parseFloat(getComputedStyle(editable).lineHeight) || 24;
+      // Collapsed ranges can report a zero-height rect: treat by line index using the caret's top.
+      const caretTop = caret.top || box.top;
+      const caretBottom = caret.bottom || caretTop + lineHeight;
+      const onFirstLine = caretTop - box.top < lineHeight / 2;
+      const onLastLine = box.bottom - caretBottom < lineHeight / 2;
+      if (e.key === "ArrowUp" && onFirstLine && index > 0) {
+        const prev = blocks[index - 1];
+        if (prev.type === "divider") return;
+        e.preventDefault();
+        focusBlock(prev.__uid, "end");
+        return;
+      }
+      if (e.key === "ArrowDown" && onLastLine && index < blocks.length - 1) {
+        const next = blocks[index + 1];
+        if (next.type === "divider") return;
+        e.preventDefault();
+        focusBlock(next.__uid, "start");
+        return;
+      }
+    }
+  }
+
+  if (e.key === "Enter" && !e.shiftKey) {
+    if (block.type === "code") return; // allow newlines inside code
+    e.preventDefault();
+    const text = (block.text || "").replace(/\n/g, " ");
+    // Enter on an empty list item: an indented item outdents first; a root item
+    // turns back into a paragraph (Notion behaviour).
+    if (LIST_TYPES.has(block.type) && text.trim() === "") {
+      if ((block.depth || 0) > 0) {
+        outdentBlock(block);
+      } else {
+        block.type = "paragraph";
+      }
+      rerenderMain();
+      focusBlock(block.__uid, "end");
+      blocksCommit();
+      return;
+    }
+    // Split at caret: keep left side in this block, put the right side in a new block.
+    const sel = window.getSelection();
+    let left = text, right = "";
+    if (sel.rangeCount) {
+      const range = sel.getRangeAt(0);
+      const before = document.createRange();
+      before.selectNodeContents(editable);
+      before.setEnd(range.startContainer, range.startOffset);
+      left = before.toString();
+      const after = document.createRange();
+      after.selectNodeContents(editable);
+      after.setStart(range.endContainer, range.endOffset);
+      right = after.toString();
+    }
+    block.text = left;
+    const nextType = ["h1", "h2", "h3", "h4", "quote"].includes(block.type) ? "paragraph" : block.type;
+    const next = newBlock(nextType === "todo" ? "todo" : nextType, right, false, LIST_TYPES.has(nextType) ? (block.depth || 0) : 0);
+    const data = blockEditorData();
+    next.__uid = data.__uid.next++;
+    blocks.splice(index + 1, 0, next);
+    blocksCommit();
+    rerenderMain();
+    focusBlock(next.__uid, "start");
+    return;
+  }
+
+  if (e.key === "Backspace") {
+    // At the start of an indented list item: outdent it first (Notion-like).
+    if (caretAtStart() && LIST_TYPES.has(block.type) && (block.depth || 0) > 0) {
+      e.preventDefault();
+      outdentBlock(block);
+      blocksCommit();
+      rerenderMain();
+      focusBlock(block.__uid, "start");
+      return;
+    }
+    if (block.text === "" || (!block.text && caretAtStart())) {
+      e.preventDefault();
+      if (block.type !== "paragraph") {
+        block.type = "paragraph";
+        if (block.depth) delete block.depth;
+        rerenderMain();
+        focusBlock(block.__uid, "start");
+        blocksCommit();
+        return;
+      }
+      if (index > 0) {
+        const prev = blocks[index - 1];
+        if (prev.type !== "divider") {
+          prev.text = (prev.text || "") + (block.text || "");
+          blocks.splice(index, 1);
+          blocksCommit();
+          rerenderMain();
+          focusBlock(prev.__uid, "end");
+        }
+      }
+      return;
+    }
+    // At the start of a non-empty paragraph with a previous block: merge.
+    if (index > 0 && caretAtStart() && block.type === "paragraph") {
+      const prev = blocks[index - 1];
+      if (prev.type === "paragraph" || TEXT_TYPES.has(prev.type)) {
+        e.preventDefault();
+        prev.text = (prev.text || "") + (block.text || "");
+        blocks.splice(index, 1);
+        blocksCommit();
+        rerenderMain();
+        focusBlock(prev.__uid, "end");
+      }
+    }
+  }
+}
+
+async function toggleFullWidth(id) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data) return;
+  const full = !(sel.data.properties && sel.data.properties.full_width);
+  const r = await api.request("save_page", {
+    id,
+    title: sel.data.title || "",
+    blocks: sel.data.blocks || [],
+    properties: { full_width: full },
+  });
+  if (r.ok && sel.data) sel.data.properties = r.result.properties;
+  if (state.propsPanelOpen) render();
+  else rerenderMain();
+}
+
+// ---- Shared view chrome (top bar, cover, icon, properties) ----------------
+const COVER_GRADIENTS = [
+  ["sunset", "linear-gradient(135deg, #ff5f6d 0%, #ffc371 100%)"],
+  ["ocean", "linear-gradient(135deg, #2193b0 0%, #6dd5ed 100%)"],
+  ["forest", "linear-gradient(135deg, #134e5e 0%, #71b280 100%)"],
+  ["dusk", "linear-gradient(135deg, #2b5876 0%, #4e4376 100%)"],
+  ["peach", "linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)"],
+  ["lavender", "linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)"],
+  ["ember", "linear-gradient(135deg, #f12711 0%, #f5af19 100%)"],
+  ["mint", "linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)"],
+  ["midnight", "linear-gradient(135deg, #141e30 0%, #243b55 100%)"],
+  ["candy", "linear-gradient(135deg, #ff9a9e 0%, #fad0c4 100%)"],
+];
+const COVER_GRADIENT_PREFIX = "gradient:";
+
+/** Resolve a cover value: "gradient:<name>" → CSS gradient; else an asset URL. */
+function coverKind(cover) {
+  return typeof cover === "string" && cover.startsWith(COVER_GRADIENT_PREFIX) ? "gradient" : "image";
+}
+function coverGradient(cover) {
+  const name = cover.slice(COVER_GRADIENT_PREFIX.length);
+  return (COVER_GRADIENTS.find(([n]) => n === name) || COVER_GRADIENTS[0])[1];
+}
+
+/** Persist a cover image for a page/database (null clears). */
+async function setViewCover(kind, id, cover, coverPos = undefined) {
+  const args = { kind, id, cover };
+  if (coverPos !== undefined) args.pos = coverPos;
+  const r = await api.request("set_cover", args);
+  if (!r.ok) { showToast(`Couldn't save cover: ${r.error}`); return; }
+  if (state.selection.kind === kind && state.selection.id === id && state.selection.data) {
+    if (kind === "page") {
+      const props = { ...(state.selection.data.properties || {}) };
+      if (cover) props.cover = cover; else { delete props.cover; delete props.cover_pos; }
+      if (coverPos !== undefined) { if (coverPos) props.cover_pos = coverPos; else delete props.cover_pos; }
+      state.selection.data.properties = props;
+    } else {
+      state.selection.data.cover = cover;
+      if (coverPos !== undefined) state.selection.data.cover_pos = coverPos || null;
+    }
+  }
+  await refresh();
+  closePageMenu();
+  rerenderMain();
+}
+
+/** Current cover vertical offset (0..100 %, 50 = centred) for an element. */
+function coverPosOf(kind, data) {
+  const v = kind === "page" ? data?.properties?.cover_pos : data?.cover_pos;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+}
+
+/** Let the user drag the cover image vertically to reposition it (object-position). */
+function startCoverReposition(ev, kind, id, data, img) {
+  if (!img || !img.tagName) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const startY = ev.clientY;
+  const startPos = coverPosOf(kind, data);
+  const box = img.parentElement?.getBoundingClientRect();
+  const h = box?.height || 180;
+  let pos = startPos;
+  const apply = () => {
+    img.style.objectPosition = `50% ${pos}%`;
+  };
+  document.body.classList.add("repositioning-cover");
+  const onMove = (mv) => {
+    const dy = mv.clientY - startY;
+    // Moving the image up (negative dy) reveals more of its bottom → higher %.
+    pos = Math.max(0, Math.min(100, Math.round(startPos - (dy / h) * 100)));
+    apply();
+  };
+  const onUp = async () => {
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    document.body.classList.remove("repositioning-cover");
+    if (pos !== startPos) await setViewCover(kind, id, kind === "page" ? data.properties?.cover : data.cover, pos);
+    else rerenderMain();
+  };
+  document.addEventListener("mousemove", onMove);
+  document.addEventListener("mouseup", onUp);
+  // Starting a drag from inside the banner shouldn't open the reposition mode
+  // when the user clicked the action buttons.
+  if (ev.target.closest?.(".view-cover-actions")) return;
+}
+
+async function pickViewCover(kind, id) {
+  if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
+  const pick = await api.pickImage();
+  if (!pick || pick.error) { if (pick?.error) showToast(`Couldn't open image: ${pick.error}`); return; }
+  const res = await api.request("store_asset", { filename: pick.name || "cover.png", data_base64: pick.base64 });
+  if (!res.ok) { showToast(`Couldn't store cover: ${res.error}`); return; }
+  await setViewCover(kind, id, res.result.path);
+}
+
+/** Popover for choosing a gradient cover (or switching a gradient image back). */
+function openGradientPicker(anchor, kind, id, current) {
+  document.querySelector(".gradient-picker")?.remove();
+  const r = anchor.getBoundingClientRect();
+  const pop = el("div", { class: "gradient-picker", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 6)}px` });
+  pop.append(el("div", { class: "gradient-picker-head" }, "Cover gradient"));
+  const grid = el("div", { class: "gradient-grid" });
+  for (const [name, bg] of COVER_GRADIENTS) {
+    const value = COVER_GRADIENT_PREFIX + name;
+    const b = el("button", {
+      class: `gradient-swatch${current === value ? " active" : ""}`,
+      title: name,
+      style: `background: ${bg}`,
+      onmousedown: async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        pop.remove();
+        await setViewCover(kind, id, value, 50);
+      },
+    });
+    grid.append(b);
+  }
+  pop.append(grid, el("div", { class: "gradient-picker-hint" }, "Click a gradient to set the cover"));
+  document.body.append(pop);
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 6)}px`;
+  });
+  // Close on outside click.
+  const onDown = (e) => {
+    if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
+    if (e.target.closest?.(".gradient-picker")) return;
+    pop.remove();
+    document.removeEventListener("mousedown", onDown, true);
+  };
+  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+}
+
+/** Page/database "…" menu anchored at a button. */
+function openElementMenu(ev, kind, id) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const r = ev.currentTarget?.getBoundingClientRect?.() || { right: ev.clientX, bottom: ev.clientY };
+  if (state.pageMenu) {
+    const same = state.pageMenu.kind === kind && state.pageMenu.id === id;
+    closePageMenu();
+    if (same) return;
+  }
+  state.pageMenu = { kind, id, x: Math.round(r.right - 200), y: Math.round(r.bottom + 4) };
+  renderPageMenu();
+}
+
+/** Breadcrumbs for the current element: grandparent › parent › current, each with icon. */
+function renderBreadcrumbs(sel, currentTitle) {
+  const chain = breadcrumbChain(state.elements, sel.kind, sel.id);
+  const crumbs = [];
+  chain.forEach((c, i) => {
+    const last = i === chain.length - 1;
+    if (i > 0) crumbs.push(el("span", { class: "crumb-sep" }, "›"));
+    const elInfo = state.elements.find((e) => e.id === c.id);
+    const iconEl = renderIconEl(elInfo?.icon, elInfo?.icon_image, { className: "crumb-icon", color: elInfo?.icon_color });
+    const label = last ? (currentTitle || c.title || "Untitled") : (c.title || "Untitled");
+    if (last) {
+      crumbs.push(el("span", { class: "crumb crumb-current", title: label },
+        iconEl ? el("span", { class: "crumb-ic" }, iconEl) : null,
+        el("span", { class: "crumb-text" }, label)));
+    } else {
+      crumbs.push(el("button", { class: "crumb", title: c.title || c.id, onclick: () => openElement(c.kind, c.id) },
+        iconEl ? el("span", { class: "crumb-ic" }, iconEl) : null,
+        el("span", { class: "crumb-text" }, label)));
+    }
+  });
+  return el("nav", { class: "breadcrumbs", "aria-label": "Breadcrumbs" }, ...crumbs);
+}
+
+/**
+ * Top bar for page/database views. Lives in the app frame (outside `.main`),
+ * full width, its own background, so it reads as chrome describing the page.
+ */
+function renderViewTopbar(sel, opts) {
+  const { kind, id, data } = opts;
+  const isPage = kind === "page";
+  const favorite = isPage ? !!data?.properties?.favorite : !!data?.favorite;
+  const moreBtn = el("button", {
+    class: "small-btn page-more-btn",
+    title: `${isPage ? "Page" : "Database"} options`,
+    onmousedown: (e) => openElementMenu(e, kind, id),
+  }, "⋯");
+  return el("div", { class: "view-topbar" },
+    el("div", { class: "view-topbar-left" }, renderBreadcrumbs(sel, opts.title)),
+    el("div", { class: "view-topbar-right" },
+      favoriteStarButton(kind, id, favorite),
+      moreBtn,
+    ),
+  );
+}
+
+/**
+ * Shared chrome for page and database views:
+ *   top bar (breadcrumbs | favorite + ⋯)
+ *   optional cover image
+ *   optional icon (overlaps cover bottom when cover exists)
+ *   collapsible properties section (hidden when no user-defined props)
+ *   content
+ */
+function renderViewChrome(sel, opts) {
+  const { kind, data } = opts;
+  const isPage = kind === "page";
+  const cover = isPage ? data.properties?.cover : data.cover;
+  const icon = isPage ? data.properties?.icon : data.icon;
+  const iconImage = isPage ? data.properties?.icon_image : data.icon_image;
+  const iconColor = isPage ? data.properties?.icon_color : data.icon_color;
+  const iconEl = renderIconEl(icon, iconImage, { className: "page-icon", color: iconColor });
+
+  // Icon row always in normal flow; overlaps the cover's bottom edge when a
+  // cover is present (negative margin; both scroll with the page content).
+  const iconBtn = el("button", {
+    class: `icon-btn${iconEl ? " has-icon" : ""}`,
+    title: iconEl ? "Change icon" : "Add icon",
+    onmousedown: (e) => { e.preventDefault(); openIconPicker(kind, opts.id, e.currentTarget); },
+  }, iconEl || "＋ Add icon");
+  const iconRow = el("div", { class: `view-icon-row${opts.hasCover ? " over-cover" : ""}` }, iconBtn);
+
+  // Title belongs to the content (not the breadcrumbs).
+  const titleEl = opts.titleNode || null;
+
+  // Properties (collapsible; hidden when there are no user-defined properties)
+  const propsNode = isPage ? renderProperties(data.properties) : null;
+  let propsEl = null;
+  if (propsNode) {
+    const open = state.propsExpandedOpen !== false;
+    propsEl = el("div", { class: `view-props${open ? " open" : ""}` },
+      el("button", {
+        class: "view-props-head",
+        onmousedown: (e) => { e.preventDefault(); state.propsExpandedOpen = !open; rerenderMain(); },
+      }, el("span", { class: "view-props-chevron" }, open ? "▾" : "▸"), el("span", {}, "Properties")),
+      open ? el("div", { class: "view-props-body" }, propsNode) : null,
+    );
+  }
+
+  return el("div", { class: `view-chrome${opts.fullWidth ? " full" : ""}` },
+    iconRow, titleEl, propsEl, opts.content,
+  );
+}
+
+function renderPageEditor(d, sel) {
+  const fullWidth = !!(d.properties && d.properties.full_width);
+  const editor = el(
+    "div",
+    {
+      class: "block-editor",
+      ondragover: (ev) => {
+        if (!editorHasFiles(ev)) return;
+        if (blockDrag?.dragging) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "copy";
+        const y = ev.clientY;
+        if (!editorFileDropLine) {
+          editorFileDropLine = el("div", { class: "block-drop-line" });
+          document.body.append(editorFileDropLine);
+        }
+        const idx = blockDropIndexAtY(y);
+        const rows = [...document.querySelectorAll(".block-editor .block-row")];
+        const next = rows[idx];
+        const prev = rows[idx - 1];
+        const lineY = next ? next.getBoundingClientRect().top : (prev ? prev.getBoundingClientRect().bottom : ev.currentTarget.getBoundingClientRect().top);
+        const edRect = ev.currentTarget.getBoundingClientRect();
+        editorFileDropLine.style.top = `${Math.round(lineY - 1)}px`;
+        editorFileDropLine.style.left = `${Math.round(edRect.left)}px`;
+        editorFileDropLine.style.width = `${Math.round(edRect.width)}px`;
+        editorFileDropLine.dataset.index = String(idx);
+      },
+      ondragleave: (ev) => {
+        if (ev.relatedTarget && ev.currentTarget.contains(ev.relatedTarget)) return;
+        editorFileDropLine?.remove();
+        editorFileDropLine = null;
+      },
+      ondrop: async (ev) => {
+        if (!editorHasFiles(ev)) return;
+        if (blockDrag?.dragging) return;
+        ev.preventDefault();
+        const idx = Number(editorFileDropLine?.dataset.index ?? blockDropIndexAtY(ev.clientY));
+        editorFileDropLine?.remove();
+        editorFileDropLine = null;
+        const files = [...(ev.dataTransfer?.files || [])];
+        if (!files.length) return;
+        const blocks = editorBlocks();
+        const prev = blocks[idx - 1];
+        let placement = idx === 0 ? { beforeIndex: 0 } : (prev ? prev.__uid : null);
+        for (const f of files) {
+          await insertImageFromFile(f, placement);
+          const list = editorBlocks();
+          const insertedUid = typeof placement === "object"
+            ? (list[placement.beforeIndex]?.__uid ?? null)
+            : (() => { const at = placement != null ? list.findIndex((b) => String(b.__uid) === String(placement)) : -1; return at >= 0 ? list[at + 1]?.__uid ?? null : list[list.length - 1]?.__uid ?? null; })();
+          if (insertedUid != null) placement = insertedUid;
+        }
+      },
+    },
+    ...renderBlocksForEditor(),
+    el("div", {
+      class: "block-add",
+      onclick: () => {
+        const data = blockEditorData();
+        const nb = newBlock("paragraph", "");
+        nb.__uid = data.__uid.next++;
+        data.blocks.push(nb);
+        blocksCommit();
+        rerenderMain();
+        focusBlock(nb.__uid, "end");
+      },
+    }, "+ New block"),
+  );
+  const titleNode = el("div", { class: "view-title-row" },
+    el("input", {
+      class: "page-title view-title",
+      type: "text",
+      value: d.title || "",
+      placeholder: "Untitled",
+      onblur: (e) => saveTitle(sel.id, e.target.value),
+      onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); },
+    }),
+  );
+  const chrome = renderViewChrome(sel, {
+    kind: "page", id: sel.id, data: d,
+    fullWidth,
+    hasCover: !!d.properties?.cover,
+    titleNode,
+    content: editor,
+  });
+  // The TOC rail sits below the cover (so it starts under it) and sticks to
+  // the top of the scroll viewport once the page scrolls past the cover.
+  return el("main", { class: "main" },
+    el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
+    renderPageToc(editorBlocks()),
+    el("div", { class: `page-container${fullWidth ? " full" : " narrow"}` }, chrome),
+  );
+}
+
+let tocState = null; // { cleanup }
+
+/** Tear down the previous TOC scroll listener. */
+function teardownPageToc() {
+  if (!tocState) return;
+  tocState.cleanup?.();
+  tocState = null;
+}
+
+/**
+ * Page table-of-contents rail: small lines when idle (one per heading, the
+ * section in view highlighted), expanding to a card of heading titles on hover.
+ * Returns null when the page has fewer than two headings.
+ */
+function renderPageToc(blocks) {
+  teardownPageToc();
+  const headings = extractHeadings(blocks);
+  if (headings.length < 2) return null;
+  // Each heading is ONE button that shows its title inside the collapsed card;
+  // in idle state the card is collapsed into a tiny line (see CSS), so moving
+  // the mouse in/out morphs the same elements between lines and the full TOC.
+  const items = headings.map((h, i) =>
+    el("button", {
+      class: `toc-item toc-item-l${Math.min(4, Math.max(1, h.level))}`,
+      "data-uid": String(h.uid),
+      "data-index": String(i),
+      title: h.text,
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        items.forEach((it, j) => it.classList.toggle("active", j === i));
+        jumpToHeading(h.uid);
+      },
+    },
+      el("span", { class: "toc-item-line" }),
+      el("span", { class: "toc-item-text" }, h.text),
+    ),
+  );
+  const card = el("div", { class: "toc-card" }, el("div", { class: "toc-card-inner" }, ...items));
+  const wrap = el("div", { class: "page-toc" }, card);
+  const lines = items;
+  // Scrollspy: highlight the heading currently in view (throttled with rAF).
+  const update = () => {
+    const main = document.querySelector("main.main");
+    if (!main || !wrap.isConnected) return;
+    const rows = headings.map((h) => document.querySelector(`[data-block-uid="${h.uid}"]`));
+    const mainTop = main.getBoundingClientRect().top;
+    const threshold = main.clientHeight * 0.25;
+    const tops = rows.map((r) => (r ? r.getBoundingClientRect().top - mainTop : Infinity));
+    const idx = activeHeadingIndex(tops, threshold);
+    lines.forEach((ln, i) => ln.classList.toggle("active", i === idx));
+    items.forEach((it, i) => it.classList.toggle("active", i === idx));
+  };
+  let raf = 0;
+  const onScroll = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; update(); });
+  };
+  const main = document.querySelector("main.main");
+  // The TOC is appended into the new main after this function returns; attach
+  // the listener on the next frame so the DOM is in place.
+  requestAnimationFrame(() => {
+    const m = document.querySelector("main.main");
+    if (m) {
+      m.addEventListener("scroll", onScroll, { passive: true });
+      update();
+      tocState = { cleanup: () => m.removeEventListener("scroll", onScroll) };
+    }
+  });
+  return wrap;
+}
+
+function jumpToHeading(uid) {
+  const row = document.querySelector(`[data-block-uid="${uid}"]`);
+  const main = document.querySelector("main.main");
+  if (!row || !main) return;
+  // Scroll the block to a fixed offset from the top of the scroll viewport
+  // (a bit below the top, like a scrollspy landing point).
+  const OFFSET = 80;
+  const mainRect = main.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const top = main.scrollTop + (rowRect.top - mainRect.top) - OFFSET;
+  main.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  // Ensure the block is active for keyboard flow.
+  setActiveBlock(uid);
+}
+
+/** SVG chevron for the back/forward nav buttons. */
+function chevronIcon(dir) {
+  const span = el("span", { class: "nav-chevron" });
+  span.innerHTML = dir === "left"
+    ? '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="10,3 5,8 10,13"/></svg>'
+    : '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6,3 11,8 6,13"/></svg>';
+  return span;
+}
+
+// Hover popover for tab titles (shows the full title when the tab is clipped).
+let tabTitlePop = null;
+let tabTitlePopTimer = null;
+function hideTabTitlePop() {
+  clearTimeout(tabTitlePopTimer);
+  tabTitlePop?.remove();
+  tabTitlePop = null;
+}
+function showTabTitlePop(tabEl, text) {
+  hideTabTitlePop();
+  const titleEl = tabEl.querySelector(".tab-title");
+  // Only show when the title is actually truncated (or the tab is icon-only).
+  const truncated = !titleEl || titleEl.scrollWidth > titleEl.clientWidth + 1 || titleEl.clientWidth < 8;
+  if (!truncated) return;
+  tabTitlePopTimer = setTimeout(() => {
+    const r = tabEl.getBoundingClientRect();
+    const pop = el("div", { class: "tab-title-pop" }, text);
+    document.body.append(pop);
+    const pr = pop.getBoundingClientRect();
+    let left = Math.min(r.left, window.innerWidth - pr.width - 8);
+    left = Math.max(8, left);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${r.bottom + 6}px`;
+    tabTitlePop = pop;
+  }, 350);
+}
+
+function renderTopStrip() {
+  const canBack = state.historyIndex > 0;
+  const canForward = state.historyIndex < state.history.length - 1;
+  return el(
+    "div",
+    { class: "topstrip" },
+    el("div", { class: "strip-nav" },
+      el("button", {
+        class: "nav-btn sidebar-toggle",
+        title: state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar",
+        onclick: toggleSidebar,
+      }, state.sidebarCollapsed ? "☰" : "◧"),
+      el("button", {
+        class: "nav-btn nav-back",
+        title: "Back",
+        disabled: canBack ? null : "disabled",
+        onclick: () => goHistory(-1),
+      }, chevronIcon("left")),
+      el("button", {
+        class: "nav-btn nav-forward",
+        title: "Forward",
+        disabled: canForward ? null : "disabled",
+        onclick: () => goHistory(1),
+      }, chevronIcon("right")),
+    ),
+    el(
+      "div",
+      { class: "tabbar" },
+      ...state.tabs.map((t, i) => {
+        const elInfo = state.elements.find((e) => e.kind === t.kind && e.id === t.id);
+        const iconEl = elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
+        return el(
+          "div",
+          {
+            class: `tab${i === state.activeTab ? " active" : ""}`, title: t.title || t.id, onclick: () => switchTab(i),
+            onmouseenter: (e) => showTabTitlePop(e.currentTarget, t.title || t.id),
+            onmouseleave: hideTabTitlePop,
+            onmousedown: (e) => { if (e.button === 1) { e.preventDefault(); closeTab(i); } },
+          },
+          iconEl || defaultTypeIcon(t.kind, "tab-icon-default"),
+          el("span", { class: "tab-title" }, t.title || t.id),
+          el("button", {
+            class: "tab-close",
+            title: "Close tab",
+            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTab(i); },
+          }, "×"),
+        );
+      }),
+      el("button", {
+        class: "tab-new-btn",
+        title: "Open a page or database in a new tab",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openFuzzyFinder({ openInNewTab: true }); },
+      }, "+"),
+    ),
+  );
+}
+
+function renderMain(opts = {}) {
+  return renderMainContent(opts);
+}
+
+function renderMainContent(opts = {}) {
+  const sel = state.selection;
+
+  if (sel.kind === "page") {
+    if (sel.error) return el("main", { class: "main" }, el("div", { class: "error" }, sel.error));
+    const d = sel.data;
+    if (!d) return el("main", { class: "main" }, el("div", { class: "placeholder" }, "Loading…"));
+    blockEditorData();
+    return renderPageEditor(d, sel);
+  }
+
+  if (sel.kind === "database") {
+    if (sel.error) return el("main", { class: "main" }, el("div", { class: "error" }, sel.error));
+    const d = sel.data;
+    if (!d) return el("main", { class: "main" }, el("div", { class: "placeholder" }, "Loading…"));
+    const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
+    const dbData = { ...d, favorite: !!sidEl?.favorite, cover: d.cover ?? sidEl?.cover ?? null, cover_pos: d.cover_pos ?? sidEl?.cover_pos ?? null };
+    const content = el("div", { class: "view-content" }, renderTable(d.columns, d.rows));
+    const titleNode = el("div", { class: "view-title-row" }, el("h1", { class: "view-title" }, d.name || "Untitled database"));
+    const chrome = renderViewChrome(sel, {
+      kind: "database", id: sel.id, data: dbData,
+      fullWidth: false,
+      hasCover: !!dbData.cover,
+      titleNode,
+      content,
+    });
+    return el("main", { class: "main" },
+      el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
+      el("div", { class: "page-container full" }, chrome),
+    );
+  }
+
+  if (sel.kind === "query") {
+    return el(
+      "main",
+      { class: "main" },
+      el("div", { class: "topbar" }, el("h1", {}, "SQL console"), el("span", { class: "sub" }, "Read-only queries over the materialized index")),
+      el(
+        "div",
+        { class: "toolbar" },
+        el("input", {
+          type: "text",
+          value: state.queryText,
+          placeholder: "SELECT id, title FROM doc_ref WHERE active = 1",
+          oninput: (e) => (state.queryText = e.target.value),
+          onkeydown: (e) => {
+            if (e.key === "Enter") runQuery();
+          },
+        }),
+        el("button", { onclick: runQuery }, "Run"),
+      ),
+      state.queryError ? el("div", { class: "error" }, state.queryError) : null,
+      state.queryResult ? renderTable(state.queryResult.columns, state.queryResult.rows) : el("div", { class: "placeholder" }, "Results appear here."),
+    );
+  }
+
+  if (sel.kind === "settings") {
+    return renderSettingsView();
+  }
+
+  return renderWelcomeView();
+}
+
+/** Choose a workspace folder, then reload the app with it. */
+async function chooseWorkspaceFolder() {
+  const res = await api.chooseWorkspace?.();
+  if (!res || !res.root) return;
+  state.root = res.root;
+  await api.request("ingest");
+  await refresh();
+  state.tabs = [];
+  state.activeTab = -1;
+  state.selection = { kind: "welcome" };
+  state.history = [];
+  state.historyIndex = -1;
+  showToast(`Workspace: ${res.root}`);
+  render();
+}
+
+/** Settings view (reached from the welcome page). */
+function renderSettingsView() {
+  return el("main", { class: "main" },
+    el("div", { class: "page-container narrow" },
+      el("div", { class: "welcome" },
+        el("div", { class: "welcome-head" },
+          el("div", { class: "welcome-logo" }, brandSvg()),
+          el("div", {},
+            el("h1", { class: "welcome-title" }, "Settings"),
+            el("p", { class: "welcome-sub" }, "Workspace and application preferences."),
+          ),
+        ),
+        el("section", { class: "welcome-card" },
+          el("h2", { class: "welcome-h2" }, "Workspace folder"),
+          el("p", { class: "welcome-p" }, "Your pages are markdown files and your databases are log segments stored in this folder."),
+          el("div", { class: "welcome-path" }, state.root || "—"),
+          el("div", { class: "welcome-actions" },
+            el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…"),
+            el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "welcome" }; render(); } }, "Back"),
+          ),
+        ),
+        el("section", { class: "welcome-card" },
+          el("h2", { class: "welcome-h2" }, "About"),
+          el("p", { class: "welcome-p" }, "Baseless — a local-first notes and databases app with plain markdown files."),
+        ),
+      ),
+    ),
+  );
+}
+
+/** Default view when nothing is selected: workspace picker, getting started, shortcuts. */
+function renderWelcomeView() {
+  const shortcuts = [
+    ["Ctrl / Cmd + N", "New page (or database)"],
+    ["Ctrl / Cmd + P", "Search pages & databases"],
+    ["Ctrl / Cmd + W", "Close tab"],
+    ["/", "Insert a block (text, heading, image, link…)"],
+    ["Ctrl / Cmd + B", "Bold selected text"],
+  ];
+  const steps = [
+    { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
+    { n: 2, title: "Create a page", text: "Pages are markdown files — write with blocks, add images, draw annotations.", action: el("button", { class: "welcome-btn", onclick: () => createElement("page") }, "+ New page") },
+    { n: 3, title: "Create a database", text: "Databases are tables of rows you can edit inline and query with SQL.", action: el("button", { class: "welcome-btn", onclick: () => createElement("database") }, "+ New database") },
+  ];
+  return el("main", { class: "main" },
+    el("div", { class: "page-container narrow" },
+      el("div", { class: "welcome" },
+        el("div", { class: "welcome-head" },
+          el("div", { class: "welcome-logo" }, brandSvg()),
+          el("div", {},
+            el("h1", { class: "welcome-title" }, "Welcome to Baseless"),
+            el("p", { class: "welcome-sub" }, "Local-first notes and databases, stored as plain markdown files in a folder you control."),
+          ),
+        ),
+        el("div", { class: "welcome-workspace" },
+          el("div", { class: "welcome-workspace-label" }, "Workspace folder"),
+          el("div", { class: "welcome-workspace-row" },
+            el("span", { class: "welcome-path", title: state.root || "" }, state.root || "No workspace selected"),
+            el("button", { class: "welcome-btn", onclick: chooseWorkspaceFolder }, "Change folder…"),
+          ),
+        ),
+        el("section", {},
+          el("h2", { class: "welcome-h2" }, "Getting started"),
+          el("div", { class: "welcome-steps" },
+            ...steps.map((st) =>
+              el("div", { class: "welcome-step" },
+                el("div", { class: "welcome-step-n" }, String(st.n)),
+                el("div", { class: "welcome-step-body" },
+                  el("div", { class: "welcome-step-title" }, st.title),
+                  el("div", { class: "welcome-step-text" }, st.text),
+                  el("div", { class: "welcome-step-action" }, st.action),
+                ),
+              ),
+            ),
+          ),
+        ),
+        el("div", { class: "welcome-cols" },
+          el("section", { class: "welcome-card" },
+            el("h2", { class: "welcome-h2" }, "Keyboard shortcuts"),
+            el("div", { class: "welcome-keys" },
+              ...shortcuts.map(([k, v]) => el("div", { class: "welcome-key-row" },
+                el("kbd", { class: "welcome-kbd" }, k),
+                el("span", { class: "welcome-key-desc" }, v),
+              )),
+            ),
+          ),
+          el("section", { class: "welcome-card" },
+            el("h2", { class: "welcome-h2" }, "More"),
+            el("p", { class: "welcome-p" }, "Pick an item in the sidebar, or use ",
+              el("kbd", { class: "welcome-kbd" }, "Ctrl / Cmd + P"), " to jump to any page or database."),
+            el("div", { class: "welcome-actions" },
+              el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "settings" }; render(); } }, "Settings"),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function render() {
+  const app = document.querySelector("#app");
+  app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
+  const sidebar = state.sidebarCollapsed ? null : renderSidebar();
+  if (sidebar) sidebar.append(renderSidebarResizer(sidebar));
+  const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
+  app.replaceChildren(
+    ...(sidebar ? [sidebar] : []),
+    el(
+      "div",
+      { class: "content" },
+      renderTopStrip(),
+      renderViewTopbarRow(),
+      panel,
+      el("div", { class: "main-row" }, renderMain()),
+    ),
+  );
+  // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
+  requestAnimationFrame(() => {
+    const active = document.querySelector(".sidebar-row.active");
+    if (active) active.scrollIntoView({ block: "nearest" });
+  });
+}
+
+/** Full-bleed cover banner, rendered in the app frame directly under the view
+ *  top bar (100% width, fixed height, spans the whole content column). */
+function renderCoverBanner(kind, id, data) {
+  const isPage = kind === "page";
+  const cover = isPage ? data?.properties?.cover : data?.cover;
+  if (!cover) {
+    return el("div", { class: "view-cover-empty" },
+      el("button", { class: "view-cover-add", title: "Add cover image", onmousedown: (e) => { e.preventDefault(); pickViewCover(kind, id); } }, "＋ Add cover"),
+      el("button", { class: "view-cover-add", title: "Choose a color gradient cover", onmousedown: (e) => { e.preventDefault(); openGradientPicker(e.currentTarget, kind, id, null); } }, "Gradient"),
+    );
+  }
+  const coverPos = coverPosOf(kind, data);
+  const isGradient = coverKind(cover) === "gradient";
+  const img = isGradient
+    ? el("div", { class: "view-cover-img view-cover-gradient", style: `background: ${coverGradient(cover)}` })
+    : el("img", {
+        class: "view-cover-img", src: attachmentUrl(cover), alt: "", draggable: "false",
+        style: `object-position: 50% ${coverPos}%`,
+      });
+  if (!isGradient) img.onmousedown = (e) => startCoverReposition(e, kind, id, data, img);
+  return el("div", { class: "view-cover" },
+    img,
+    el("div", { class: "view-cover-actions" },
+      el("button", { class: "view-cover-btn", title: "Change cover image", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); pickViewCover(kind, id); } }, "Change image"),
+      el("button", { class: "view-cover-btn", title: "Choose a color gradient", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openGradientPicker(e.currentTarget, kind, id, coverKind(cover) === "gradient" ? cover : null); } }, "Gradient"),
+      el("button", { class: "view-cover-btn", title: "Remove cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setViewCover(kind, id, null); } }, "Remove"),
+    ),
+  );
+}
+
+/** View top bar (breadcrumbs + favorite + ⋯) + cover banner, in the app frame. */
+function renderViewTopbarRow() {
+  const sel = state.selection;
+  let bar = null, fullWidth = false;
+  if (sel.kind === "page" && sel.data) {
+    bar = renderViewTopbar(sel, { kind: "page", id: sel.id, data: sel.data, title: sel.data.title || "" });
+    fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
+  } else if (sel.kind === "database" && sel.data) {
+    const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
+    const data = { favorite: !!sidEl?.favorite, cover: sel.data.cover ?? sidEl?.cover ?? null, cover_pos: sel.data.cover_pos ?? sidEl?.cover_pos ?? null };
+    bar = renderViewTopbar(sel, { kind: "database", id: sel.id, data, title: sel.data.name || "Untitled database" });
+  }
+  if (!bar) return null;
+  return el("div", { class: `view-frame${fullWidth ? " full" : ""}` }, bar);
+}
+
+/** Cover banner for the current selection (inside the scrolling page content). */
+function renderViewCoverSlot() {
+  const sel = state.selection;
+  if (sel.kind === "page" && sel.data) return renderCoverBanner("page", sel.id, sel.data);
+  if (sel.kind === "database" && sel.data) {
+    const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
+    const data = { cover: sel.data.cover ?? sidEl?.cover ?? null, cover_pos: sel.data.cover_pos ?? sidEl?.cover_pos ?? null };
+    return renderCoverBanner("database", sel.id, data);
+  }
+  return null;
+}
+
+/** Drag handle on the sidebar's right edge — resizes it (persisted). */
+function renderSidebarResizer(sidebarEl) {
+  const rz = el("div", { class: "sidebar-resizer", title: "Drag to resize · double-click to reset" });
+  rz.addEventListener("mousedown", (startEv) => {
+    startEv.preventDefault();
+    const startX = startEv.clientX;
+    const startW = state.sidebarWidth;
+    rz.classList.add("dragging");
+    document.body.classList.add("resizing-sidebar");
+    const onMove = (ev) => {
+      const w = Math.max(180, Math.min(640, Math.round(startW + (ev.clientX - startX))));
+      state.sidebarWidth = w;
+      document.querySelector("#app").style.setProperty("--sidebar-width", `${w}px`);
+    };
+    const onUp = () => {
+      rz.classList.remove("dragging");
+      document.body.classList.remove("resizing-sidebar");
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      localStorage.setItem("baseless.sidebarWidth", String(state.sidebarWidth));
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  });
+  rz.addEventListener("dblclick", () => {
+    state.sidebarWidth = 250;
+    document.querySelector("#app").style.setProperty("--sidebar-width", "250px");
+    localStorage.setItem("baseless.sidebarWidth", "250");
+  });
+  return rz;
+}
+
+// Close the block context menu on outside click / Escape.
+document.addEventListener("scroll", () => { if (slash) renderSlashMenu(); }, true);
+window.addEventListener("resize", () => { if (slash) renderSlashMenu(); });
+document.addEventListener("mousedown", (e) => {
+  if (blockMenu && !e.target.closest?.(".block-menu") && !e.target.closest?.(".block-handle")) closeBlockMenu();
+  if (slash && !e.target.closest?.(".slash-menu") && !e.target.closest?.(".block-editable")) closeSlash();
+  if (iconPicker && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn")) closeIconPicker();
+  if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
+  if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
+  if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
+  if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
+});
+document.addEventListener("keydown", (e) => {
+  if (fuzzy) {
+    if (e.key === "Escape") { e.preventDefault(); closeFuzzyFinder(); }
+    return;
+  }
+  if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  // Ctrl/Cmd+W: close the active tab.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w") {
+    if (document.activeElement?.matches?.("input, textarea")) return;
+    if (state.activeTab >= 0 && state.tabs[state.activeTab]) {
+      e.preventDefault();
+      closeTab(state.activeTab);
+    }
+    return;
+  }
+  // Ctrl/Cmd+P: fuzzy finder over pages and databases.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+    if (document.activeElement?.matches?.("input, textarea")) return;
+    e.preventDefault();
+    openFuzzyFinder();
+    return;
+  }
+  // New page shortcut: Ctrl/Cmd+N opens the page-or-database menu (then P / D).
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "n") {
+    if (document.activeElement?.matches?.("input, textarea")) return;
+    e.preventDefault();
+    openNewPageMenu();
+    return;
+  }
+  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); clearBlockSelection(); }
+  // Marquee-selected blocks with focus outside an editable: Delete removes them.
+  if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
+    const ae = document.activeElement;
+    const inEditable = ae?.closest?.('[contenteditable="true"]') || ae?.matches?.("input, textarea");
+    const sel = window.getSelection();
+    if (!inEditable && (!sel || sel.isCollapsed)) {
+      e.preventDefault();
+      deleteSelectedBlocks();
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Selection formatting toolbar (B, I, U, S, code, link, highlight, clear)
+// ---------------------------------------------------------------------------
+let fmtBar = null; // { editable, blockUid }
+let fmtLinkInput = false;
+let fmtSavedRange = null; // the selection range while the link URL input is focused
+
+function editableFromSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  // A selection spanning several blocks isn't a single editable: the inline
+  // format toolbar doesn't apply there (it works per textual range).
+  if (isMultiBlockSelection()) return null;
+  const n = sel.anchorNode;
+  const el = n && (n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement);
+  const editable = el?.closest?.('[contenteditable="true"]');
+  if (!editable) return null;
+  // Not in code/raw blocks (they are plain text) — formatting doesn't apply there.
+  const row = editable.closest(".block-row");
+  if (!row || row.classList.contains("block-code") || row.classList.contains("block-raw") || row.classList.contains("block-divider")) return null;
+  return editable;
+}
+
+function hideFormatBar() {
+  fmtBar = null;
+  fmtLinkInput = false;
+  fmtSavedRange = null;
+  document.querySelector(".fmt-bar")?.remove();
+}
+
+function showFormatBar(editable) {
+  const row = editable.closest(".block-row");
+  const uid = row?.dataset.blockUid;
+  const sel = window.getSelection();
+  const rect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+  if (!rect || (rect.width === 0 && rect.height === 0)) { hideFormatBar(); return; }
+  fmtBar = { editable, blockUid: uid };
+  renderFormatBar(rect);
+}
+
+function renderFormatBar(rect) {
+  document.querySelector(".fmt-bar")?.remove();
+  if (!fmtBar) return;
+  const bar = el("div", { class: "fmt-bar" });
+  const B = (label, title, onClick, extra) =>
+    el("button", {
+      class: `fmt-btn${extra ? " " + extra : ""}`,
+      title,
+      onmousedown: (e) => { e.preventDefault(); onClick(); },
+    }, label);
+
+  bar.append(
+    B("B", "Bold", () => applyInlineFormat("bold"), "fmt-bold"),
+    B("I", "Italic", () => applyInlineFormat("italic"), "fmt-italic"),
+    B("U", "Underline", () => applyInlineFormat("underline"), "fmt-underline"),
+    B("S", "Strikethrough", () => applyInlineFormat("strike"), "fmt-strike"),
+    B("</>", "Code", () => applyInlineFormat("code"), "fmt-code"),
+    B("🔗", "Link", () => {
+      const s = window.getSelection();
+      fmtSavedRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+      fmtLinkInput = true;
+      renderFormatBar(rect);
+    }),
+    B("🖍", "Highlight", () => toggleHighlightPalette(bar, "highlight"), "fmt-hl"),
+    B("A", "Text color", () => toggleHighlightPalette(bar, "color"), "fmt-color"),
+    B("✕", "Clear formatting", () => applyInlineFormat("clear"), "fmt-clear"),
+  );
+  if (fmtLinkInput) {
+    const input = el("input", { class: "fmt-link-input", type: "text", placeholder: "https://…" });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); const url = input.value.trim(); if (url) applyInlineFormat("link", url); }
+      if (e.key === "Escape") { fmtLinkInput = false; hideFormatBar(); }
+    });
+    bar.append(input);
+    requestAnimationFrame(() => input.focus());
+  }
+  document.body.append(bar);
+  requestAnimationFrame(() => {
+    const r = bar.getBoundingClientRect();
+    let left = rect.left + rect.width / 2 - r.width / 2;
+    left = Math.max(8, Math.min(window.innerWidth - r.width - 8, left));
+    let top = rect.top - r.height - 8;
+    if (top < 8) top = rect.bottom + 8;
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+  });
+}
+
+let activePalette = null; // { mode: "highlight"|"color", bar }
+
+function toggleHighlightPalette(bar, mode = "highlight") {
+  if (activePalette && activePalette.mode === mode) {
+    bar.querySelector(".hl-palette")?.remove();
+    activePalette = null;
+    return;
+  }
+  bar.querySelector(".hl-palette")?.remove();
+  activePalette = { mode, bar };
+  const pal = el("div", { class: `hl-palette pale-${mode}` });
+  for (const color of HIGHLIGHT_COLORS) {
+    pal.append(
+      el("button", {
+        class: `hl-swatch ${mode === "color" ? `fg-swatch fg-${color}` : `hl-${color}`}`,
+        title: color,
+        "data-color": color,
+        onmousedown: (e) => {
+          e.preventDefault();
+          applyInlineFormat(mode, color);
+          pal.remove();
+          activePalette = null;
+        },
+      }, mode === "color" ? "A" : ""),
+    );
+  }
+  bar.append(pal);
+}
+
+/** Re-derive the block's markdown from the (mutated) editable and schedule a save. */
+function commitEditable(editable) {
+  const row = editable.closest(".block-row");
+  const uid = row?.dataset.blockUid;
+  const block = editorBlocks().find((b) => String(b.__uid) === String(uid));
+  if (!block) return;
+  const md = domToMarkdown(editable);
+  editable.__raw = md;
+  block.text = md;
+  blocksCommit();
+  setActiveBlock(block.__uid);
+}
+
+function selectionInside(editable) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  if (!editable.contains(range.commonAncestorContainer)) return null;
+  return range;
+}
+
+function restoreSelection(range) {
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function applyInlineFormat(kind, value) {
+  // While the link URL input was focused, the document selection was lost:
+  // restore the range captured when the Link button was pressed.
+  if (kind === "link" && fmtSavedRange) {
+    const sel0 = window.getSelection();
+    sel0.removeAllRanges();
+    sel0.addRange(fmtSavedRange);
+  }
+  // A selection spanning several blocks is formatted fragment-by-block.
+  if (isMultiBlockSelection()) {
+    applyFormatToMultiBlockSelection(kind, value);
+    return;
+  }
+  const editable = fmtBar?.editable;
+  if (!editable || !editable.isConnected) { hideFormatBar(); return; }
+  const range = selectionInside(editable);
+  if (!range) { hideFormatBar(); return; }
+  const sel = window.getSelection();
+  if (kind === "clear") {
+    // Unwrap every formatting ancestor of the selection up to the editable
+    // (innermost first), replacing each with its plain text.
+    const FORMAT_TAGS = "strong,em,u,s,strike,del,code,mark,a,b,i,span[data-color]";
+    let anchor = range.commonAncestorContainer;
+    let el = anchor.nodeType === Node.ELEMENT_NODE ? anchor : anchor.parentElement;
+    let textNode = null;
+    for (let guard = 0; guard < 12; guard++) {
+      const f = el?.closest?.(FORMAT_TAGS);
+      if (!f || !editable.contains(f)) break;
+      const text = document.createTextNode(f.textContent || "");
+      f.replaceWith(text);
+      textNode = text;
+      el = text.parentElement || editable;
+    }
+    if (textNode) {
+      const r = document.createRange();
+      r.selectNodeContents(textNode);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    commitEditable(editable);
+    hideFormatBar();
+    return;
+  }
+  if (kind === "bold" || kind === "italic" || kind === "underline" || kind === "strike") {
+    document.execCommand("styleWithCSS", false, false);
+    const cmd = { bold: "bold", italic: "italic", underline: "underline", strike: "strikeThrough" }[kind];
+    document.execCommand(cmd, false, null);
+    commitEditable(editable);
+    rerenderFormatBar();
+    return;
+  }
+  if (kind === "code" || kind === "highlight" || kind === "link" || kind === "color") {
+    // If the selection is already inside a mark / color span, just recolor it.
+    if (kind === "highlight" || kind === "color") {
+      const n = range.commonAncestorContainer;
+      const pe = n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement;
+      const existing = pe?.closest?.(kind === "highlight" ? "mark" : 'span[data-color]');
+      if (existing && editable.contains(existing)) {
+        existing.setAttribute("data-color", value);
+        existing.className = `${kind === "highlight" ? "hl" : "fg"}-${value}`;
+        commitEditable(editable);
+        rerenderFormatBar();
+        return;
+      }
+    }
+    const tag = kind === "code" ? "CODE" : kind === "highlight" ? "MARK" : kind === "color" ? "SPAN" : "A";
+    const wrapper = document.createElement(tag);
+    if (kind === "highlight") { wrapper.setAttribute("data-color", value); wrapper.className = `hl-${value}`; }
+    if (kind === "color") { wrapper.setAttribute("data-color", value); wrapper.className = `fg-${value}`; }
+    if (kind === "link") { wrapper.setAttribute("href", value); wrapper.setAttribute("target", "_blank"); }
+    const frag = range.extractContents();
+    wrapper.appendChild(frag);
+    range.insertNode(wrapper);
+    const r = document.createRange();
+    r.selectNodeContents(wrapper);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    // If the link input had focus, give focus back to the block so selection
+    // changes are observed normally again (and don't re-mount the input).
+    if (kind === "link") fmtLinkInput = false;
+    if (document.activeElement?.closest?.(".fmt-bar")) document.activeElement.blur();
+    commitEditable(editable);
+    rerenderFormatBar();
+    return;
+  }
+}
+
+function rerenderFormatBar() {
+  if (!fmtBar) return;
+  const sel = window.getSelection();
+  const rect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+  if (!rect) { hideFormatBar(); return; }
+  renderFormatBar(rect);
+}
+
+document.addEventListener("selectionchange", () => {
+  // Clicking inside our own toolbar must not dismiss it.
+  if (document.activeElement?.closest?.(".fmt-bar")) return;
+  // Multi-block selection: the same toolbar works, applied per block.
+  if (isMultiBlockSelection()) {
+    if (fmtBar && fmtBar.multi) return;
+    const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) { hideFormatBar(); return; }
+    fmtBar = { multi: true };
+    renderFormatBar(rect);
+    return;
+  }
+  const editable = editableFromSelection();
+  if (!editable) { hideFormatBar(); return; }
+  if (fmtBar && fmtBar.editable === editable) return; // already shown for this block
+  showFormatBar(editable);
+});
+
+/** Replace only the <main> panel (editor interactions keep the sidebar intact). */
+function rerenderMain() {
+  teardownPageToc();
+  const old = document.querySelector("main.main");
+  if (!old) { render(); return; }
+  const scroll = old.scrollTop;
+  const fresh = renderMain();
+  old.replaceWith(fresh);
+  fresh.scrollTop = scroll;
+  // The view top bar + cover banner live in the app frame; refresh them too.
+  const frame = document.querySelector(".content > .view-frame");
+  const nextFrame = renderViewTopbarRow();
+  if (frame && nextFrame) frame.replaceWith(nextFrame);
+  else if (frame && !nextFrame) frame.remove();
+  else if (!frame && nextFrame) document.querySelector(".topstrip")?.after(nextFrame);
+}
+
+// ---- Fuzzy finder (Ctrl/Cmd+P): search + preview ---------------------------
+let fuzzy = null; // { overlay, input, listEl, previewEl, results, selected, seq, previewSeq, ... }
+
+function closeFuzzyFinder() {
+  if (!fuzzy) return;
+  clearTimeout(fuzzy.searchTimer);
+  clearTimeout(fuzzy.previewTimer);
+  fuzzy.overlay.remove();
+  fuzzy = null;
+}
+
+function fuzzyElementHit(e) {
+  return { kind: e.kind, id: e.id, title: e.title || "", icon: e.icon || null, icon_image: e.icon_image || null, icon_color: e.icon_color || null, path: e.path || null, snippet: "", score: 0 };
+}
+
+/** Title with matched character positions wrapped in <mark>. */
+function fuzzyHighlightedTitle(title, positions) {
+  const text = String(title || "");
+  const set = new Set(positions || []);
+  if (!set.size) return [text];
+  const out = [];
+  let buf = "";
+  let inMark = false;
+  for (let i = 0; i < text.length; i++) {
+    const m = set.has(i);
+    if (m !== inMark) {
+      if (buf) out.push(inMark ? el("mark", { class: "fuzzy-mark" }, buf) : buf);
+      buf = "";
+      inMark = m;
+    }
+    buf += text[i];
+  }
+  if (buf) out.push(inMark ? el("mark", { class: "fuzzy-mark" }, buf) : buf);
+  return out;
+}
+
+function fuzzySubtitle(hit) {
+  if (hit.snippet) return hit.snippet;
+  const chain = breadcrumbChain(state.elements, hit.kind, hit.id);
+  if (chain.length > 1) return chain.slice(0, -1).map((c) => c.title || "Untitled").join(" › ");
+  return hit.kind === "database" ? "Database" : "Page";
+}
+
+function renderFuzzyList() {
+  if (!fuzzy) return;
+  const { listEl, results, selected } = fuzzy;
+  if (!results.length) {
+    listEl.replaceChildren(el("div", { class: "fuzzy-empty" }, fuzzy.query ? "No results" : "No pages yet"));
+    return;
+  }
+  const rows = results.map((hit, i) => {
+    const iconEl = renderIconEl(hit.icon, hit.icon_image, { className: "fuzzy-icon", color: hit.icon_color });
+    const row = el("div", {
+      class: `fuzzy-item${i === selected ? " active" : ""}`,
+      "data-index": String(i),
+      onmousedown: (e) => {
+        if (e.button === 1) { e.preventDefault(); fuzzyOpen(hit, true); return; }
+        if (e.button !== 0) return;
+        e.preventDefault();
+        fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey || e.shiftKey);
+      },
+    },
+      el("span", { class: "fuzzy-item-icon" }, iconEl || defaultTypeIcon(hit.kind, "fuzzy-icon-default")),
+      el("span", { class: "fuzzy-item-main" },
+        el("span", { class: "fuzzy-item-title" }, ...fuzzyHighlightedTitle(hit.title || hit.id, hit.matchPositions)),
+        el("span", { class: "fuzzy-item-sub" }, fuzzySubtitle(hit)),
+      ),
+    );
+    return row;
+  });
+  listEl.replaceChildren(...rows);
+  const active = listEl.querySelector(".fuzzy-item.active");
+  active?.scrollIntoView({ block: "nearest" });
+}
+
+function fuzzySelect(index) {
+  if (!fuzzy || !fuzzy.results.length) return;
+  const n = fuzzy.results.length;
+  fuzzy.selected = ((index % n) + n) % n;
+  renderFuzzyList();
+  scheduleFuzzyPreview();
+}
+
+function fuzzyOpen(hit, newTab) {
+  if (!hit) return;
+  closeFuzzyFinder();
+  openElement(hit.kind, hit.id, { newTab: !!newTab });
+}
+
+// ---- Preview pane ----
+function renderPreviewBlocks(blocks) {
+  const wrap = el("div", { class: "fuzzy-pv-blocks" });
+  const out = [];
+  for (const b of (blocks || []).slice(0, 20)) {
+    const type = b.type;
+    if (type === "divider") { out.push(el("hr", { class: "fuzzy-pv-hr" })); continue; }
+    if (type === "link") {
+    return el("div", rowAttrs(), controls(), renderLinkBlock(block));
+  }
+  if (type === "pagelink") {
+      const mm = /^\[\[([^\]]+)\]\]$/.exec((b.text || "").trim());
+      const target = mm ? state.elements.find((e) => e.id === mm[1]) : null;
+      const iconEl = target ? renderIconEl(target.icon, target.icon_image, { className: "pagelink-block-icon", color: target.icon_color }) : null;
+      out.push(el("div", { class: "pagelink-block" }, iconEl || defaultTypeIcon("page", "pagelink-block-icon"), el("span", { class: "pagelink-block-title" }, target?.title || (mm ? mm[1] : "Missing page"))));
+      continue;
+    }
+    if (type === "image") {
+      const info = parseImageLine(b.text || "");
+      if (info) out.push(el("img", { class: "fuzzy-pv-img", src: attachmentUrl(info.path), alt: info.alt || "" }));
+      continue;
+    }
+    const html = (text) => { const d = el("div"); d.innerHTML = renderInlineHtml(text || ""); return d; };
+    if (type === "code") {
+      out.push(el("pre", { class: "fuzzy-pv-code" }, b.text || ""));
+      continue;
+    }
+    const tag = { h1: "h1", h2: "h2", h3: "h3", h4: "h4", quote: "blockquote" }[type] || "p";
+    const node = el(tag, { class: `fuzzy-pv-${tag}` });
+    if (type === "bullet" || type === "numbered" || type === "todo") {
+      const pre = type === "bullet" ? "• " : type === "todo" ? (b.checked ? "☑ " : "☐ ") : "";
+      if (pre) node.append(pre);
+    }
+    node.append(html(b.text));
+    out.push(node);
+  }
+  wrap.append(...out);
+  return wrap;
+}
+
+function renderFuzzyPreviewLoading(hit) {
+  if (!fuzzy) return;
+  fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Loading preview…"));
+}
+
+async function loadFuzzyPreview() {
+  if (!fuzzy) return;
+  const hit = fuzzy.results[fuzzy.selected];
+  if (!hit) { fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Nothing to preview")); return; }
+  const seq = ++fuzzy.previewSeq;
+  renderFuzzyPreviewLoading(hit);
+  const req = hit.kind === "page" ? api.request("page", { id: hit.id }) : api.request("table", { tableId: hit.id });
+  const r = await req;
+  if (!fuzzy || seq !== fuzzy.previewSeq) return; // stale or closed
+  if (!fuzzy.results[fuzzy.selected] || fuzzy.results[fuzzy.selected].id !== hit.id) return;
+  if (!r.ok) { fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Couldn't load preview")); return; }
+  const d = r.result;
+  if (hit.kind === "page") {
+    const iconEl = renderIconEl(d.properties?.icon ?? hit.icon, d.properties?.icon_image ?? hit.icon_image, { className: "fuzzy-pv-icon", color: d.properties?.icon_color ?? hit.icon_color });
+    const blocks = d.blocks || [];
+    fuzzy.previewEl.replaceChildren(
+      el("div", { class: "fuzzy-pv-head" }, iconEl || defaultTypeIcon("page", "fuzzy-pv-icon"), el("span", { class: "fuzzy-pv-title" }, d.title || hit.title || "Untitled")),
+      blocks.length ? renderPreviewBlocks(blocks) : el("div", { class: "fuzzy-pv-placeholder" }, "Empty page"),
+    );
+  } else {
+    const sidEl = state.elements.find((e) => e.kind === "database" && e.id === hit.id);
+    const iconEl = renderIconEl(d.icon ?? hit.icon, d.icon_image ?? hit.icon_image, { className: "fuzzy-pv-icon", color: sidEl?.icon_color ?? hit.icon_color });
+    const cols = d.columns || [], rows = (d.rows || []).slice(0, 8);
+    const tableHead = el("thead", {}, el("tr", {}, ...cols.map((c) => el("th", {}, String(c)))));
+    const tableBody = el("tbody", {}, ...rows.map((row) =>
+      el("tr", {}, ...cols.map((c) => {
+        const v = row[c];
+        return el("td", {}, v == null ? "" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v));
+      })),
+    ));
+    const table = rows.length
+      ? el("div", { class: "fuzzy-pv-tablewrap" },
+          el("table", { class: "fuzzy-pv-table" }, tableHead, tableBody))
+      : el("div", { class: "fuzzy-pv-placeholder" }, "No rows");
+    fuzzy.previewEl.replaceChildren(
+      el("div", { class: "fuzzy-pv-head" }, iconEl || defaultTypeIcon("database", "fuzzy-pv-icon"), el("span", { class: "fuzzy-pv-title" }, d.name || hit.title || "Untitled database")),
+      el("div", { class: "fuzzy-pv-meta" }, `${(d.rows || []).length} row(s)${(d.rows || []).length > 8 ? " · showing first 8" : ""}`),
+      table,
+    );
+  }
+}
+
+function scheduleFuzzyPreview() {
+  if (!fuzzy) return;
+  clearTimeout(fuzzy.previewTimer);
+  fuzzy.previewTimer = setTimeout(loadFuzzyPreview, 120);
+}
+
+async function runFuzzySearch(query) {
+  if (!fuzzy) return;
+  fuzzy.query = query;
+  const seq = ++fuzzy.seq;
+  const trimmed = query.trim();
+  let hits;
+  if (!trimmed) {
+    hits = state.elements.map(fuzzyElementHit);
+  } else {
+    let r;
+    try {
+      r = await api.request("search", { query: trimmed, limit: 50 });
+    } catch (err) {
+      if (!fuzzy || seq !== fuzzy.seq) return;
+      r = { ok: false, error: String(err?.message || err) };
+    }
+    if (!fuzzy || seq !== fuzzy.seq) return;
+    hits = r.ok ? (r.result?.results || []) : [];
+  }
+  if (!fuzzy || seq !== fuzzy.seq) return;
+  fuzzy.results = rankResults(trimmed, hits);
+  fuzzy.selected = fuzzy.results.length ? 0 : -1;
+  renderFuzzyList();
+  scheduleFuzzyPreview();
+}
+
+function openFuzzyFinder(opts = {}) {
+  closeFuzzyFinder();
+  const overlay = el("div", { class: "fuzzy-overlay" });
+  const input = el("input", {
+    class: "fuzzy-input", type: "text", spellcheck: "false", autocomplete: "off",
+    placeholder: "Search pages and databases…",
+  });
+  const listEl = el("div", { class: "fuzzy-list" });
+  const previewEl = el("div", { class: "fuzzy-preview" },
+    el("div", { class: "fuzzy-pv-placeholder" }, "Nothing to preview"));
+  const panel = el("div", { class: "fuzzy-panel" },
+    el("div", { class: "fuzzy-input-row" }, input, el("span", { class: "fuzzy-esc-hint" }, "Esc")),
+    el("div", { class: "fuzzy-body" }, listEl, previewEl),
+    el("div", { class: "fuzzy-foot" },
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), " move"),
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), opts.openInNewTab ? " open in new tab" : " open"),
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "⌘/Ctrl+Enter"), " open in new tab"),
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Shift+Enter"), " new tab"),
+    ),
+  );
+  overlay.append(panel);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeFuzzyFinder(); });
+  document.body.append(overlay);
+  fuzzy = { overlay, input, listEl, previewEl, results: [], selected: -1, seq: 0, previewSeq: 0, query: "", searchTimer: null, previewTimer: null, openInNewTab: !!opts.openInNewTab };
+
+  input.addEventListener("input", () => {
+    if (!fuzzy) return;
+    clearTimeout(fuzzy.searchTimer);
+    const q = input.value;
+    fuzzy.searchTimer = setTimeout(() => runFuzzySearch(q), 100);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (!fuzzy) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); fuzzySelect(fuzzy.selected + 1); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); fuzzySelect(fuzzy.selected - 1); return; }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const hit = fuzzy.results[fuzzy.selected];
+      if (hit) fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey || e.shiftKey);
+      return;
+    }
+    if (e.key === "Escape") { e.preventDefault(); closeFuzzyFinder(); return; }
+    e.stopPropagation();
+  });
+  runFuzzySearch("");
+  requestAnimationFrame(() => input.focus());
+}
+
+(async () => {
+  api.onMenuNewPage?.(() => {
+    if (document.activeElement?.matches?.("input, textarea")) return;
+    openNewPageMenu();
+  });
+  api.onMenuFuzzyFinder?.(() => {
+    if (document.activeElement?.matches?.("input, textarea")) return;
+    openFuzzyFinder();
+  });
+  api.onMenuCloseTab?.(() => {
+    if (state.activeTab >= 0 && state.tabs[state.activeTab]) closeTab(state.activeTab);
+  });
+  state.embedOrigin = (await api.embedOrigin?.()) || "";
+  const info = await api.workspaceInfo();
+  state.root = info.root;
+  await api.request("ingest");
+  await refresh();
+  // Deep link (new window): #open=<kind>:<id>
+  const m = /^#open=([^:]+):(.+)$/.exec(location.hash || "");
+  let initial = null;
+  if (m) {
+    const kind = decodeURIComponent(m[1]);
+    const id = decodeURIComponent(m[2]);
+    if (state.elements.some((e) => e.kind === kind && e.id === id)) initial = { kind, id };
+  }
+  if (!initial && state.elements[0]) initial = { kind: state.elements[0].kind, id: state.elements[0].id };
+  if (initial) {
+    state.tabs.push({ kind: initial.kind, id: initial.id, title: "" });
+    state.activeTab = 0;
+    pushHistory(initial.kind, initial.id);
+    await loadElement(initial.kind, initial.id);
+  }
+  render();
+})();

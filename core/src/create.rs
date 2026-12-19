@@ -1,0 +1,1443 @@
+//! Write path: create pages (docs/*.md) and databases (log segments).
+//! This is the first mutation path in the app; it keeps the on-disk format
+//! rules: pages are markdown with YAML frontmatter, databases are immutable
+//! checksummed NDJSON segments.
+use crate::db;
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::Path;
+
+const RESERVED_FRONTMATTER: &[&str] = &["id", "title", "summary", "tags", "created_at", "updated_at", "created_by", "last_edited_by"];
+
+/// The local user name recorded as created_by / last_edited_by.
+fn current_user() -> String {
+    std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "local".into())
+}
+
+fn rand_hex(n: usize) -> String {
+    // 8 random bytes from /dev/urandom; fall back to time-based hex.
+    let mut bytes = vec![0u8; n];
+    if let Ok(mut f) = fs::File::open("/dev/urandom") {
+        use std::io::Read;
+        let _ = f.read_exact(&mut bytes);
+    } else {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) as u64;
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = ((t >> (i * 7)) & 0xff) as u8;
+        }
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Quote a YAML scalar only when needed (colon, leading special chars, etc.).
+fn yaml_scalar(v: &Value) -> String {
+    match v {
+        Value::String(s) => {
+            let needs = s.is_empty()
+                || s.contains(':')
+                || s.contains('#')
+                || s.starts_with([' ', '-', '[', '{', '"', '\'', '*', '&', '!', '|', '>', '%', '@', '`'])
+                || s.contains('\n');
+            if needs {
+                format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+            } else {
+                s.clone()
+            }
+        }
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => "null".into(),
+        other => format!("\"{}\"", other.to_string().replace('"', "\\\"")),
+    }
+}
+
+fn frontmatter_value_line(key: &str, v: &Value) -> String {
+    match v {
+        Value::Array(items) if items.iter().all(|x| x.is_string()) => {
+            let parts: Vec<String> = items.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect();
+            format!("{key}: [{}]", parts.join(", "))
+        }
+        _ => format!("{key}: {}", yaml_scalar(v)),
+    }
+}
+
+fn now_iso() -> String {
+    db::now_utc()
+}
+
+/// HLC timestamp with millisecond precision and a strictly increasing counter
+/// (process-global), so two ops written in the same millisecond (e.g. create
+/// then delete) still order correctly.
+fn hlc_now() -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let secs = ms / 1000;
+    let millis = ms % 1000;
+    let c = COUNTER.fetch_add(1, Ordering::Relaxed) % 10000;
+    let base = db::now_utc_for(secs as i64);
+    let with_ms = base.trim_end_matches('Z').to_string() + &format!(".{millis:03}Z");
+    format!("{with_ms}-{c:04}-local")
+}
+
+pub struct Created {
+    pub id: String,
+    pub path: String,
+}
+
+/// Create a page: a `.md` file under `docs/` with frontmatter carrying the
+/// default properties (title, created_at, updated_at, created_by, last_edited_by) plus any custom
+/// ones. Returns the stable id and the path relative to `docs/`.
+pub fn create_page(sync_root: &Path, title: &str, custom: &Value, parent_id: Option<&str>) -> Result<Created, String> {
+    create_page_inner(sync_root, title, custom, parent_id, true)
+}
+
+/// Like `create_page`, but `validate_parent = false` skips the "parent must be
+/// an existing page" check (used when a parent is known to exist as a
+/// database or was just duplicated).
+fn create_page_inner(sync_root: &Path, title: &str, custom: &Value, parent_id: Option<&str>, validate_parent: bool) -> Result<Created, String> {
+    if title.trim().is_empty() {
+        return Err("title is required".into());
+    }
+    let docs_dir = sync_root.join("docs");
+    fs::create_dir_all(&docs_dir).map_err(|e| e.to_string())?;
+    if validate_parent {
+        if let Some(pid) = parent_id {
+            if find_page_file(&docs_dir, pid).is_none() {
+                return Err(format!("parent page {pid} not found"));
+            }
+        }
+    }
+
+    let id = format!("DOC-{}", rand_hex(6));
+    let now = now_iso();
+    let user = current_user();
+
+    // File name is the stable id: it never changes when the title is edited.
+    let rel = format!("{id}.md");
+    if docs_dir.join(&rel).exists() {
+        return Err(format!("page file {rel} already exists"));
+    }
+
+    // Order: id, title, defaults, then custom properties.
+    let mut lines: Vec<String> = Vec::new();
+    lines.push("---".into());
+    lines.push(format!("id: {id}"));
+    lines.push(format!("title: {}", yaml_scalar(&Value::String(title.to_string()))));
+    lines.push(format!("created_at: {now}"));
+    lines.push(format!("updated_at: {now}"));
+    lines.push(format!("created_by: {}", yaml_scalar(&Value::String(user.clone()))));
+    lines.push(format!("last_edited_by: {}", yaml_scalar(&Value::String(user))));
+    if let Some(pid) = parent_id {
+        lines.push(format!("parent: {pid}"));
+    }
+    if let Some(obj) = custom.as_object() {
+        for (k, v) in obj {
+            if RESERVED_FRONTMATTER.contains(&k.as_str()) {
+                continue;
+            }
+            lines.push(frontmatter_value_line(k, v));
+        }
+    }
+    lines.push("---".into());
+    lines.push(String::new()); // empty body after frontmatter
+    let content = lines.join("\n");
+    fs::write(docs_dir.join(&rel), content).map_err(|e| e.to_string())?;
+
+    Ok(Created { id, path: rel })
+}
+
+/// Create a database: a `table` entity written as a fresh immutable segment.
+/// The segment header includes the checksum so ingest accepts it unmodified.
+pub fn create_database(sync_root: &Path, title: &str, parent_id: Option<&str>) -> Result<Created, String> {
+    if title.trim().is_empty() {
+        return Err("title is required".into());
+    }
+    let docs_dir = sync_root.join("docs");
+    if let Some(pid) = parent_id {
+        if find_page_file(&docs_dir, pid).is_none() {
+            return Err(format!("parent page {pid} not found"));
+        }
+    }
+    let log_dir = sync_root.join("log");
+    fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+
+    let id = format!("TBL-{}", rand_hex(6));
+    let now = now_iso();
+    let mut fields = serde_json::Map::new();
+    fields.insert("name".into(), json!(title));
+    fields.insert("description".into(), json!(""));
+    if let Some(pid) = parent_id {
+        fields.insert("parent_id".into(), json!(pid));
+    }
+    let op = json!({
+        "op_id": format!("op-{}", rand_hex(6)),
+        "hlc": hlc_now(),
+        "node_id": "local",
+        "entity_id": id,
+        "entity_type": "table",
+        "op": "upsert",
+        "fields": Value::Object(fields)
+    });
+    let body = serde_json::to_string(&op).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    h.update(body.as_bytes());
+    let sha = format!("{:x}", h.finalize());
+    let header = json!({
+        "segment_id": format!("seg-{}", rand_hex(6)),
+        "origin_node": "local",
+        "created_at": now,
+        "prev_segment_ids": [],
+        "sha256": sha
+    });
+    let filename = format!("{}-{}-{}.ndjson", now.replace([':', '-'], "").replace('T', "-").replace('Z', ""), "local", &rand_hex(3));
+    fs::write(log_dir.join(&filename), format!("{}\n{}", header, body)).map_err(|e| e.to_string())?;
+
+    Ok(Created { id, path: format!("log/{filename}") })
+}
+
+/// Root-level sidebar elements: pages (from doc_ref, active only) and
+/// databases (live table entities), each with a kind, id, title and path.
+pub fn sidebar(conn: &Connection) -> Result<Value, String> {
+    let mut elements: Vec<Value> = Vec::new();
+    fn icon_fields(props: &Value) -> (Value, Value) {
+        let obj = props.as_object();
+        let icon = obj.and_then(|m| m.get("icon")).filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        let img = obj.and_then(|m| m.get("icon_image")).filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        (icon, img)
+    }
+    // Active page per id — includes the winner of a conflict pair (active=1,
+    // is_conflict=1); the losing copy is active=0 and therefore excluded.
+    let mut stmt = conn
+        .prepare("SELECT id, title, path, properties_json FROM doc_ref WHERE active = 1 ORDER BY title COLLATE NOCASE")
+        .map_err(|e| e.to_string())?;
+    let pages: Vec<Value> = stmt
+        .query_map([], |r| {
+            let props_json: Option<String> = r.get(3)?;
+            let props: Value = props_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or(Value::Null);
+            let (icon, icon_image) = icon_fields(&props);
+            let icon_color = props.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+            let favorite = props.get("favorite").and_then(|v| v.as_bool()).unwrap_or(false);
+            let parent = props.get("parent").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+            let order = props.get("order").cloned().unwrap_or(Value::Null);
+            let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+            let cover_pos = props.get("cover_pos").cloned().unwrap_or(Value::Null);
+            Ok(json!({
+                "kind": "page",
+                "id": r.get::<_, String>(0)?,
+                "title": r.get::<_, Option<String>>(1)?,
+                "path": r.get::<_, String>(2)?,
+                "icon": icon,
+                "icon_image": icon_image,
+                "icon_color": icon_color,
+                "cover": cover,
+                "cover_pos": cover_pos,
+                "favorite": favorite,
+                "parent_id": parent,
+                "order": order,
+            }))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    elements.extend(pages);
+
+    let mut tstmt = conn
+        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
+        .map_err(|e| e.to_string())?;
+    let dbs: Vec<Value> = tstmt
+        .query_map([], |r| {
+            Ok(json!({
+                "kind": "database",
+                "id": r.get::<_, String>(0)?,
+                "title": r.get::<_, Option<String>>(1)?,
+                "path": Value::Null,
+                "icon": r.get::<_, Option<String>>(2)?,
+                "icon_image": r.get::<_, Option<String>>(3)?,
+                "favorite": r.get::<_, i64>(4)? != 0,
+                "parent_id": r.get::<_, Option<String>>(5)?,
+                "icon_color": r.get::<_, Option<String>>(6)?,
+                "cover": r.get::<_, Option<String>>(8)?,
+                "cover_pos": r.get::<_, Option<i64>>(9)?,
+                "order": r.get::<_, Option<i64>>(7)?.map(Value::from).unwrap_or(Value::Null),
+            }))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    elements.extend(dbs);
+
+    // Order: by the element's `order` (missing last), then title.
+    elements.sort_by(|a, b| {
+        let oa = a.get("order").and_then(|v| v.as_f64()).unwrap_or(f64::MAX);
+        let ob = b.get("order").and_then(|v| v.as_f64()).unwrap_or(f64::MAX);
+        oa.partial_cmp(&ob)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                let ta = a.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                let tb = b.get("title").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                ta.cmp(&tb)
+            })
+    });
+
+    Ok(json!({"elements": elements}))
+}
+
+fn find_page_file(docs_dir: &Path, doc_id: &str) -> Option<(String, std::path::PathBuf, serde_json::Map<String, Value>, String)> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.filter_map(|e| e.ok()) {
+            let p = e.path();
+            if p.is_dir() { walk(&p, root, out); }
+            else if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                if let Ok(rel) = p.strip_prefix(root) { out.push((rel.to_string_lossy().replace('\\', "/"), p.clone())); }
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(docs_dir, docs_dir, &mut files);
+    files.sort(); // deterministic: first match wins if duplicates share an id
+    for (rel, path) in files {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let (valid, fm, body) = db::parse_frontmatter_pub(&text);
+        if valid && fm.get("id").and_then(|v| v.as_str()) == Some(doc_id) {
+            return Some((rel, path, fm, body));
+        }
+    }
+    None
+}
+
+/// Read a page for the editor: its frontmatter (as a JSON map), its body
+/// markdown, and its path relative to docs/.
+pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
+    let docs_dir = sync_root.join("docs");
+    let Some((rel, _path, fm, body)) = find_page_file(&docs_dir, doc_id) else {
+        return Err(format!("page {doc_id} not found"));
+    };
+    let mut props = fm.clone();
+    props.remove("id");
+    let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(&body).iter().map(crate::blocks::block_to_json).collect();
+    Ok(json!({
+        "id": doc_id,
+        "path": rel,
+        "title": fm.get("title").cloned().unwrap_or(Value::Null),
+        "properties": Value::Object(props),
+        "body": body,
+        "blocks": blocks,
+    }))
+}
+
+/// Save a page: rewrite its `.md` file with the new title and body (and
+/// optional property overrides merged over the existing frontmatter).
+/// `id` and `created_at` are preserved; `updated_at` is refreshed; profile
+/// defaults (`created_by`, `last_edited_by`) are kept/refreshed. Body is stored verbatim.
+pub fn save_page(sync_root: &Path, doc_id: &str, title: &str, body: &str, overrides: Option<&Value>, blocks: Option<&Value>) -> Result<Value, String> {
+    let docs_dir = sync_root.join("docs");
+    let Some((rel, path, fm, _old_body)) = find_page_file(&docs_dir, doc_id) else {
+        return Err(format!("page {doc_id} not found"));
+    };
+    // If the caller sent blocks (the editor model), serialize them to markdown
+    // and store that as the body. Plain `body` remains the fallback.
+    let rendered_body: String = if let Some(bl) = blocks.and_then(|v| v.as_array()) {
+        let parsed: Vec<crate::blocks::Block> = bl.iter().filter_map(crate::blocks::block_from_json).collect();
+        crate::blocks::blocks_to_markdown(&parsed)
+    } else {
+        body.to_string()
+    };
+    let body = rendered_body.as_str();
+    let now = now_iso();
+    let user = current_user();
+    let mut props = fm.clone();
+    props.remove("id");
+    if !title.is_empty() {
+        props.insert("title".into(), Value::String(title.to_string()));
+    }
+    props.insert("updated_at".into(), Value::String(now.clone()));
+    if !props.contains_key("created_at") {
+        props.insert("created_at".into(), Value::String(now.clone()));
+    }
+    if !props.contains_key("created_by") {
+        props.insert("created_by".into(), Value::String(user.clone()));
+    }
+    props.insert("last_edited_by".into(), Value::String(user));
+    if let Some(obj) = overrides.and_then(|v| v.as_object()) {
+        for (k, v) in obj {
+            if k == "id" || k == "created_at" || k == "updated_at" { continue; }
+            // A null override removes the property (e.g. clearing an icon).
+            if v.is_null() {
+                props.remove(k);
+            } else {
+                props.insert(k.clone(), v.clone());
+            }
+        }
+    }
+
+    // Deterministic frontmatter order: id, title, created_at, updated_at,
+    // created_by, last_edited_by, rest.
+    let mut lines: Vec<String> = vec!["---".into(), format!("id: {doc_id}")];
+    for key in ["title", "created_at", "updated_at", "created_by", "last_edited_by"] {
+        if let Some(v) = props.get(key) {
+            lines.push(frontmatter_value_line(key, v));
+        }
+    }
+    for (k, v) in &props {
+        if ["title", "created_at", "updated_at", "created_by", "last_edited_by"].contains(&k.as_str()) { continue; }
+        lines.push(frontmatter_value_line(k, v));
+    }
+    lines.push("---".into());
+    // Body follows the closing `---\n` verbatim (no extra blank line), matching
+    // the parser's body offset so a read→save round-trip is byte-stable.
+    let content = format!("{}\n{}", lines.join("\n"), body);
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+
+    let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
+    Ok(json!({
+        "id": doc_id,
+        "path": rel,
+        "title": props.get("title").cloned().unwrap_or(Value::Null),
+        "properties": Value::Object(props),
+        "body": body,
+        "blocks": blocks,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Icons: every page / database can carry an emoji icon or an image icon.
+// Images are content-addressed under attachments/<aa>/<sha256>_<safe-name>.
+// ---------------------------------------------------------------------------
+
+fn safe_filename(name: &str) -> String {
+    let base = Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or("image");
+    let cleaned: String = base
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    if cleaned.is_empty() { "image".into() } else { cleaned }
+}
+
+/// Store image bytes as a content-addressed attachment and return its path
+/// relative to the sync root (`attachments/<prefix>/<sha256>_<name>`).
+pub fn store_attachment(sync_root: &Path, bytes: &[u8], filename: &str) -> Result<String, String> {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    let sha = format!("{:x}", h.finalize());
+    let prefix = &sha[..2];
+    let rel = format!("attachments/{prefix}/{sha}_{}", safe_filename(filename));
+    let full = sync_root.join(&rel);
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    if !full.exists() {
+        fs::write(&full, bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(rel)
+}
+
+/// Store arbitrary file bytes as a content-addressed asset and return its path
+/// relative to the sync root (`assets/<prefix>/<sha256><ext>`). Same bytes
+/// always map to the same path (dedupe by content; extension from the name).
+pub fn store_asset(sync_root: &Path, bytes: &[u8], filename: &str) -> Result<String, String> {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    let sha = format!("{:x}", h.finalize());
+    let prefix = &sha[..2];
+    let safe = safe_filename(filename);
+    let ext = Path::new(&safe).extension().and_then(|s| s.to_str()).unwrap_or("");
+    let ext = if ext.is_empty() { String::new() } else { format!(".{ext}") };
+    let rel = format!("assets/{prefix}/{sha}{ext}");
+    let full = sync_root.join(&rel);
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    if !full.exists() {
+        fs::write(&full, bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(rel)
+}
+
+/// Delete `assets/` files that are not referenced by any `docs/` markdown file
+/// and whose mtime is older than `grace_secs`. Returns removed relative paths.
+pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u64) -> Result<Vec<String>, String> {
+    use std::time::SystemTime;
+    let assets_dir = sync_root.join("assets");
+    if !assets_dir.exists() {
+        return Ok(Vec::new());
+    }
+    // Collect all markdown text under docs/ (recursively).
+    fn collect_md(dir: &Path, out: &mut String) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                collect_md(&p, out);
+            } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                if let Ok(s) = fs::read_to_string(&p) {
+                    out.push_str(&s);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    let mut docs_text = String::new();
+    collect_md(&sync_root.join("docs"), &mut docs_text);
+    // Database covers live in `tables.cover` (not in docs/): include them too.
+    if let Ok(mut stmt) = conn.prepare("SELECT cover FROM tables WHERE cover IS NOT NULL AND cover <> ''") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for c in rows.flatten() {
+                docs_text.push_str(&c);
+                docs_text.push('\n');
+            }
+        }
+    }
+
+    let now = SystemTime::now();
+    let mut removed = Vec::new();
+    fn walk(dir: &Path, root: &Path, docs_text: &str, now: SystemTime, grace_secs: u64, removed: &mut Vec<String>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, root, docs_text, now, grace_secs, removed);
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(root) else { continue };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if docs_text.contains(&rel) {
+                continue;
+            }
+            // Grace period: skip files modified within the last `grace_secs`.
+            if grace_secs > 0 {
+                if let Ok(meta) = fs::metadata(&p) {
+                    if let Ok(mtime) = meta.modified() {
+                        if let Ok(age) = now.duration_since(mtime) {
+                            if age.as_secs() < grace_secs {
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            if fs::remove_file(&p).is_ok() {
+                removed.push(rel);
+            }
+        }
+    }
+    walk(&assets_dir, sync_root, &docs_text, now, grace_secs, &mut removed);
+    Ok(removed)
+}
+
+/// Write a checksummed segment containing the given ops (one per line).
+fn write_segment_ops(sync_root: &Path, ops: Vec<Value>) -> Result<(), String> {
+    let log_dir = sync_root.join("log");
+    fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    let now = now_iso();
+    let body = ops
+        .iter()
+        .map(|o| serde_json::to_string(o).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n");
+    let mut h = Sha256::new();
+    h.update(body.as_bytes());
+    let sha = format!("{:x}", h.finalize());
+    let header = json!({
+        "segment_id": format!("seg-{}", rand_hex(6)),
+        "origin_node": "local",
+        "created_at": now,
+        "prev_segment_ids": [],
+        "sha256": sha
+    });
+    let filename = format!("{}-{}-{}.ndjson", now.replace([':', '-'], "").replace('T', "-").replace('Z', ""), "local", &rand_hex(3));
+    fs::write(log_dir.join(&filename), format!("{}\n{}", header, body)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn local_op(entity_id: &str, entity_type: &str, op_kind: &str, fields: Value) -> Value {
+    let now = now_iso();
+    json!({
+        "op_id": format!("op-{}", rand_hex(6)),
+        "hlc": hlc_now(),
+        "node_id": "local",
+        "entity_id": entity_id,
+        "entity_type": entity_type,
+        "op": op_kind,
+        "fields": fields,
+    })
+}
+
+fn write_table_fields_segment(sync_root: &Path, entity_id: &str, fields: Value) -> Result<(), String> {
+    write_segment_ops(sync_root, vec![local_op(entity_id, "table", "upsert", fields)])
+}
+
+/// Set (or clear, with null) an icon on a page or a database.
+/// `icon` = emoji string (null clears); `image_base64` = image bytes (stored as
+/// a content-addressed attachment). Returns the stored icon fields.
+pub fn set_icon(
+    sync_root: &Path,
+    conn: &mut Connection,
+    kind: &str,
+    id: &str,
+    icon: Option<&Value>,
+    image_base64: Option<&str>,
+    filename: Option<&str>,
+    icon_color: Option<&Value>,
+) -> Result<Value, String> {
+    use base64::Engine;
+    let mut props: serde_json::Map<String, Value> = serde_json::Map::new();
+
+    if let Some(img_b64) = image_base64 {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(img_b64).map_err(|e| format!("bad base64: {e}"))?;
+        let rel = store_attachment(sync_root, &bytes, filename.unwrap_or("icon.png"))?;
+        props.insert("icon_image".into(), Value::String(rel));
+        props.insert("icon".into(), Value::Null); // an image icon replaces the emoji
+        props.insert("icon_color".into(), Value::Null); // images aren't tinted
+    } else if let Some(v) = icon {
+        if v.is_null() {
+            props.insert("icon".into(), Value::Null);
+            props.insert("icon_color".into(), Value::Null);
+        } else if let Some(s) = v.as_str() {
+            props.insert("icon".into(), Value::String(s.to_string()));
+            props.insert("icon_image".into(), Value::Null); // an emoji / material icon replaces an image icon
+            // Icon colour: a palette name (validated) or null for the default.
+            match icon_color.and_then(|c| c.as_str()) {
+                Some(c) if ICON_COLORS.contains(&c) => { props.insert("icon_color".into(), Value::String(c.to_string())); }
+                _ => { props.insert("icon_color".into(), Value::Null); }
+            }
+        } else {
+            return Err("icon must be a string or null".into());
+        }
+    } else if let Some(c) = icon_color {
+        // Re-colouring without changing the icon.
+        match c.as_str() {
+            Some(name) if ICON_COLORS.contains(&name) => { props.insert("icon_color".into(), Value::String(name.to_string())); }
+            _ => { props.insert("icon_color".into(), Value::Null); }
+        }
+    }
+
+    match kind {
+        "page" => {
+            // Reuse the page save path: merge the icon properties into frontmatter.
+            let docs_dir = sync_root.join("docs");
+            let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
+                return Err(format!("page {id} not found"));
+            };
+            let overrides = Value::Object(props);
+            // Keep the title unchanged: read_page gives current title.
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let saved = save_page(sync_root, id, &title, &body, Some(&overrides), None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            let p = saved.get("properties").cloned().unwrap_or(json!({}));
+            Ok(json!({"id": id, "icon": p.get("icon").cloned().unwrap_or(Value::Null), "icon_image": p.get("icon_image").cloned().unwrap_or(Value::Null), "icon_color": p.get("icon_color").cloned().unwrap_or(Value::Null)}))
+        }
+        "database" => {
+            let exists: bool = conn
+                .query_row("SELECT 1 FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![id], |_| Ok(true))
+                .unwrap_or(false);
+            if !exists {
+                return Err(format!("database {id} not found"));
+            }
+            write_table_fields_segment(sync_root, id, Value::Object(props))?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            let (icon_v, img_v, color_v): (Option<String>, Option<String>, Option<String>) = conn
+                .query_row("SELECT icon, icon_image, icon_color FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap_or((None, None, None));
+            Ok(json!({"id": id, "icon": icon_v.map(Value::String).unwrap_or(Value::Null), "icon_image": img_v.map(Value::String).unwrap_or(Value::Null), "icon_color": color_v.map(Value::String).unwrap_or(Value::Null)}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
+
+/// The ten palette colours that can tint an icon (same names as highlight).
+pub const ICON_COLORS: [&str; 10] = ["yellow", "orange", "red", "pink", "purple", "blue", "cyan", "green", "gray", "brown"];
+
+fn database_exists(conn: &Connection, id: &str) -> bool {
+    conn.query_row("SELECT 1 FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![id], |_| Ok(true)).unwrap_or(false)
+}
+
+/// Rename a page (frontmatter title) or a database (table name, new segment).
+pub fn rename_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, title: &str) -> Result<Value, String> {
+    if title.trim().is_empty() {
+        return Err("title is required".into());
+    }
+    match kind {
+        "page" => {
+            let docs_dir = sync_root.join("docs");
+            let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
+                return Err(format!("page {id} not found"));
+            };
+            let current = read_page(sync_root, id)?;
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            let saved = save_page(sync_root, id, title, body, None, None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "title": saved.get("title").cloned().unwrap_or(Value::Null)}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            write_table_fields_segment(sync_root, id, json!({"name": title}))?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "title": title}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
+
+/// Delete a page (remove its .md file) or a database (soft `del` op in a segment).
+pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str) -> Result<Value, String> {
+    let exists = match kind {
+        "page" => find_page_file(&sync_root.join("docs"), id).is_some(),
+        "database" => database_exists(conn, id),
+        _ => return Err(format!("unknown kind: {kind}")),
+    };
+    if !exists {
+        return Err(format!("{kind} {id} not found"));
+    }
+    // Refresh the doc index so descendant discovery sees current parents.
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    // Collect the element + all descendants (pages and databases).
+    fn collect(conn: &Connection, kind: &str, id: &str, out: &mut Vec<(String, String)>) {
+        out.push((kind.to_string(), id.to_string()));
+        for (k, cid) in child_elements(conn, id) {
+            collect(conn, &k, &cid, out);
+        }
+    }
+    let mut order: Vec<(String, String)> = Vec::new();
+    collect(conn, kind, id, &mut order);
+    // Delete leaves first so a failure part-way never orphans children under a
+    // deleted parent.
+    for (k, eid) in order.iter().rev() {
+        match k.as_str() {
+            "page" => {
+                let docs_dir = sync_root.join("docs");
+                if let Some((_rel, path, _fm, _body)) = find_page_file(&docs_dir, eid) {
+                    fs::remove_file(&path).map_err(|e| e.to_string())?;
+                }
+            }
+            "database" => {
+                write_segment_ops(sync_root, vec![local_op(eid, "table", "del", json!({}))])?;
+                crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            }
+            _ => {}
+        }
+    }
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    // Automatic orphan cleanup with a 24h grace period (assets only referenced
+    // by deleted pages/databases become orphans).
+    let _ = clean_orphaned_assets(sync_root, conn, 24 * 3600);
+    let deleted: Vec<String> = order.iter().map(|(_, e)| e.clone()).collect();
+    Ok(json!({"id": id, "deleted": true, "deleted_ids": deleted}))
+}
+
+/// Duplicate a page (new .md with "Copy of …" title, same properties/body) or
+/// a database (new table with the same columns, rows and field values).
+/// Rewrite `[[<old id>]]` links in `body` to their mapped new ids.
+fn remap_page_links(body: &str, map: &std::collections::HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(start) = rest.find("[[") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("]]") {
+            let id = &after[..end];
+            if let Some(new_id) = map.get(id) {
+                out.push_str("[[");
+                out.push_str(new_id);
+                out.push_str("]]");
+            } else {
+                out.push_str(&rest[start..start + 2 + end + 2]);
+            }
+            rest = &after[end + 2..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Children (pages and databases) whose parent_id == `parent`.
+fn child_elements(conn: &Connection, parent: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT id FROM doc_ref WHERE active = 1") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for pid in rows.flatten() {
+                if let Ok(pg) = read_page(std::path::Path::new("/"), &pid) { let _ = pg; }
+                let parent_of = page_parent(conn, &pid);
+                if parent_of.as_deref() == Some(parent) { out.push(("page".into(), pid)); }
+            }
+        }
+    }
+    if let Ok(mut stmt) = conn.prepare("SELECT id FROM tables WHERE deleted = 0 AND overlay = '' AND parent_id = ?1") {
+        if let Ok(rows) = stmt.query_map(rusqlite::params![parent], |r| r.get::<_, String>(0)) {
+            for tid in rows.flatten() { out.push(("database".into(), tid)); }
+        }
+    }
+    out
+}
+
+/// Parent id of a page from doc_ref properties_json.
+fn page_parent(conn: &Connection, doc_id: &str) -> Option<String> {
+    let props: Option<String> = conn
+        .query_row("SELECT properties_json FROM doc_ref WHERE id = ?1 AND active = 1", rusqlite::params![doc_id], |r| r.get(0))
+        .ok()
+        .flatten();
+    let v: Value = props.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
+    v.get("parent").and_then(|p| p.as_str()).map(|s| s.to_string())
+}
+
+/// Duplicate one element (no recursion): returns the new id. Internal links in
+/// the copy are rewritten using `map` (already-populated old→new ids).
+fn duplicate_one(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, map: &std::collections::HashMap<String, String>, parent_override: Option<&str>) -> Result<String, String> {
+    // For pages owned by another parent, keep `parent_override` so children land
+    // under the duplicated parent.
+    let prev_parent = match kind {
+        "page" => page_parent(conn, id),
+        "database" => conn.query_row("SELECT parent_id FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| r.get::<_, Option<String>>(0)).ok().flatten(),
+        _ => None,
+    };
+    let _ = prev_parent;
+    let result = duplicate_one_inner(sync_root, conn, kind, id, parent_override)?;
+    let new_id = result["id"].as_str().unwrap_or("").to_string();
+    // Remap links inside the fresh copy.
+    if kind == "page" && !new_id.is_empty() {
+        if let Ok(current) = read_page(sync_root, &new_id) {
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            let remapped = remap_page_links(body, map);
+            if remapped != body {
+                save_page(sync_root, &new_id, &title, &remapped, None, None)?;
+            }
+        }
+        crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    }
+    Ok(new_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, parent_override: Option<&str>) -> Result<Value, String> {
+    match kind {
+        "page" => {
+            let docs_dir = sync_root.join("docs");
+            let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
+                return Err(format!("page {id} not found"));
+            };
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled");
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            // Carry over the page properties (except identity/timestamps/title).
+            let mut props = serde_json::Map::new();
+            if let Some(obj) = current.get("properties").and_then(|v| v.as_object()) {
+                for (k, v) in obj {
+                    // `parent` is passed explicitly via create_page (the original's
+                    // parent, or the duplicated parent when recursing). A copy is
+                    // never a favorite and doesn't inherit its sibling order.
+                    if ["title", "created_at", "updated_at", "created_by", "last_edited_by", "full_width", "parent", "favorite", "order"].contains(&k.as_str()) { continue; }
+                    props.insert(k.clone(), v.clone());
+                }
+            }
+            // Keep the original parent unless the caller (recursive copy) overrides it.
+            let parent = parent_override.map(|s| s.to_string()).or_else(|| {
+                current.get("properties").and_then(|p| p.get("parent")).and_then(|v| v.as_str()).map(|s| s.to_string())
+            }).or_else(|| page_parent(conn, id));
+            // Only the duplicate root gets a numbered title; descendants keep theirs.
+            let is_root = parent_override.is_none();
+            let new_title = if !is_root {
+                title.to_string()
+            } else {
+                let mut titles: Vec<String> = Vec::new();
+                if let Ok(mut stmt) = conn.prepare("SELECT title FROM doc_ref WHERE active = 1") {
+                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, Option<String>>(0)) {
+                        for t in rows.flatten().flatten() { titles.push(t); }
+                    }
+                }
+                // Include pages not yet indexed (just created).
+                let docs_dir = sync_root.join("docs");
+                if let Ok(rd) = fs::read_dir(&docs_dir) {
+                    for e in rd.flatten() {
+                        if let Ok(text) = fs::read_to_string(e.path()) {
+                            let (_v, fm, _b) = crate::db::parse_frontmatter_pub(&text);
+                            if let Some(t) = fm.get("title").and_then(|v| v.as_str()) { titles.push(t.to_string()); }
+                        }
+                    }
+                }
+                next_duplicate_title(&title, titles.iter().map(|s| s.as_str()))
+            };
+            let created = create_page_inner(sync_root, &new_title, &Value::Object(props), parent.as_deref(), false)?;
+            let saved = save_page(sync_root, &created.id, &new_title, body, None, None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": created.id, "path": created.path, "title": saved.get("title").cloned().unwrap_or(Value::Null)}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            let name: String = conn
+                .query_row("SELECT COALESCE(name, 'Untitled') FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| r.get(0))
+                .unwrap_or_else(|_| "Untitled".into());
+            let parent_id: Option<String> = parent_override.map(|s| s.to_string()).or_else(|| conn
+                .query_row("SELECT parent_id FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| r.get(0))
+                .ok()
+                .flatten());
+            let new_tid = format!("TBL-{}", rand_hex(6));
+            let mut ops: Vec<Value> = Vec::new();
+            let mut table_fields = serde_json::Map::new();
+            let is_root = parent_override.is_none();
+            let new_name = if is_root {
+                let mut names: Vec<String> = Vec::new();
+                if let Ok(mut stmt) = conn.prepare("SELECT name FROM tables WHERE deleted = 0 AND overlay = ''") {
+                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, Option<String>>(0)) {
+                        for t in rows.flatten().flatten() { names.push(t); }
+                    }
+                }
+                next_duplicate_title(&name, names.iter().map(|s| s.as_str()))
+            } else {
+                name.clone()
+            };
+            table_fields.insert("name".into(), json!(new_name.clone()));
+            table_fields.insert("favorite".into(), json!(false));
+            if let Some(p) = &parent_id { table_fields.insert("parent_id".into(), json!(p)); }
+            ops.push(local_op(&new_tid, "table", "upsert", Value::Object(table_fields)));
+
+            // Copy columns and remember field types by key.
+            let mut col_rows: Vec<(String, String, Option<String>, String, Option<String>)> = Vec::new();
+            {
+                let mut stmt = conn
+                    .prepare("SELECT id, key, label, field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+                    .map_err(|e| e.to_string())?;
+                let it = stmt.query_map(rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                    .map_err(|e| e.to_string())?;
+                col_rows = it.filter_map(|r| r.ok()).collect();
+            }
+            let mut field_types: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+            for (cid, key, label, ftype, cfg) in &col_rows {
+                let new_cid = format!("COL-{}", rand_hex(6));
+                let mut fields = serde_json::Map::new();
+                fields.insert("table_id".into(), json!(new_tid));
+                fields.insert("key".into(), json!(key));
+                if let Some(l) = label { fields.insert("label".into(), json!(l)); }
+                fields.insert("field_type".into(), json!(ftype));
+                if let Some(c) = cfg { if let Ok(v) = serde_json::from_str::<Value>(c) { fields.insert("config".into(), v); } }
+                let _ = cid;
+                ops.push(local_op(&new_cid, "column", "upsert", Value::Object(fields)));
+                field_types.insert(key.clone(), ftype.clone());
+            }
+
+            // Copy rows with their field values.
+            let row_ids: Vec<String> = {
+                let mut stmt = conn.prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''").map_err(|e| e.to_string())?;
+                let it = stmt.query_map(rusqlite::params![id], |r| r.get(0)).map_err(|e| e.to_string())?;
+                it.filter_map(|r| r.ok()).collect()
+            };
+            for rid in row_ids {
+                let new_rid = format!("ROW-{}", rand_hex(6));
+                let mut fields = serde_json::Map::new();
+                fields.insert("table_id".into(), json!(new_tid));
+                // scalars
+                {
+                    let mut stmt = conn
+                        .prepare("SELECT field_key, value_json FROM row_field_scalar WHERE row_id = ?1 AND overlay = '' AND deleted = 0")
+                        .map_err(|e| e.to_string())?;
+                    let it = stmt.query_map(rusqlite::params![rid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))).map_err(|e| e.to_string())?;
+                    for (k, v) in it.filter_map(|r| r.ok()) {
+                        if let Some(vj) = v {
+                            if let Ok(parsed) = serde_json::from_str::<Value>(&vj) {
+                                fields.insert(k, parsed);
+                            }
+                        }
+                    }
+                }
+                // live set elements
+                {
+                    let mut stmt = conn
+                        .prepare("SELECT field_key, value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND tomb_hlc IS NULL")
+                        .map_err(|e| e.to_string())?;
+                    let it = stmt.query_map(rusqlite::params![rid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?;
+                    let mut by_field: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+                    for (k, v) in it.filter_map(|r| r.ok()) { by_field.entry(k).or_default().push(v); }
+                    for (k, vals) in by_field { fields.insert(k, json!(vals)); }
+                }
+                ops.push(local_op(&new_rid, "row", "upsert", Value::Object(fields)));
+            }
+
+            write_segment_ops(sync_root, ops)?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": new_tid, "title": new_name}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
+
+
+/// Next available "name (N)" title for a duplicate: scans existing page
+/// titles / database names for the "name" or "name (N)" pattern.
+fn next_duplicate_title<'a>(base: &'a str, existing: impl Iterator<Item = &'a str>) -> String {
+    let existing: std::collections::HashSet<String> = existing.map(|s| s.to_string()).collect();
+    // Already looks like "name (N)"? Bump N from the base name.
+    let mut n = 1u32;
+    loop {
+        let cand = format!("{base} ({n})");
+        if !existing.contains(&cand) { return cand; }
+        n += 1;
+        if n > 9999 { return cand; }
+    }
+}
+
+/// Duplicate a page or database together with all its descendants (pages and
+/// databases), rewiring `[[page-id]]` links inside the copies to the new ids.
+pub fn duplicate_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str) -> Result<Value, String> {
+    // Collect descendants depth-first (parent before children) via the live index.
+    fn collect(conn: &Connection, kind: &str, id: &str, out: &mut Vec<(String, String)>) {
+        out.push((kind.to_string(), id.to_string()));
+        for (k, cid) in child_elements(conn, id) {
+            collect(conn, &k, &cid, out);
+        }
+    }
+    let exists = match kind {
+        "page" => find_page_file(&sync_root.join("docs"), id).is_some(),
+        "database" => database_exists(conn, id),
+        _ => return Err(format!("unknown kind: {kind}")),
+    };
+    if !exists { return Err(format!("{kind} {id} not found")); }
+
+    // Make sure the doc index reflects the files on disk before walking children.
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    let mut order: Vec<(String, String)> = Vec::new();
+    collect(conn, kind, id, &mut order);
+    let mut map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut root_result: Option<String> = None;
+    for (idx, (k, eid)) in order.iter().enumerate() {
+        // Children are attached under the duplicated parent id.
+        let parent_override = if idx == 0 {
+            None
+        } else {
+            // Find the original parent id and map it; the original parent is the
+            // nearest already-visited ancestor — track via map lookup on parents.
+            let parent_of = match k.as_str() {
+                "page" => page_parent(conn, eid),
+                "database" => conn.query_row("SELECT parent_id FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![eid], |r| r.get::<_, Option<String>>(0)).ok().flatten(),
+                _ => None,
+            };
+            parent_of.and_then(|p| map.get(&p).cloned())
+        };
+        let new_id = duplicate_one(sync_root, conn, k, eid, &map, parent_override.as_deref())?;
+        map.insert(eid.clone(), new_id.clone());
+        if idx == 0 { root_result = Some(new_id); }
+    }
+    // Second pass: all ids are known now — rewrite internal links in every
+    // duplicated page body from the ORIGINAL body with the full id map.
+    for (old_id, new_id) in map.clone() {
+        // Determine the original kind by looking it up in order.
+        let is_page = order.iter().any(|(k, id)| id == &old_id && k == "page");
+        if !is_page { continue; }
+        if let Ok(current) = read_page(sync_root, &new_id) {
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            // Body may already have some remapped ids; re-read from the ORIGINAL
+            // source body and remap once for correctness.
+            let orig_body = read_page(sync_root, &old_id).ok().and_then(|p| p.get("body").and_then(|v| v.as_str()).map(|s| s.to_string())).unwrap_or_default();
+            let remapped = remap_page_links(&orig_body, &map);
+            let _ = body;
+            if remapped != current.get("body").and_then(|v| v.as_str()).unwrap_or("") {
+                save_page(sync_root, &new_id, &title, &remapped, None, None)?;
+            } else if orig_body.is_empty() && body.is_empty() {
+                let _ = save_page(sync_root, &new_id, &title, body, None, None);
+            }
+        }
+    }
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    let root_id = root_result.ok_or_else(|| "duplicate failed".to_string())?;
+    let title = match kind {
+        "page" => read_page(sync_root, &root_id).ok().and_then(|p| p.get("title").and_then(|v| v.as_str()).map(|s| s.to_string())).unwrap_or_default(),
+        _ => conn.query_row("SELECT COALESCE(name, 'Untitled') FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![root_id], |r| r.get::<_, String>(0)).unwrap_or_else(|_| "Untitled".into()),
+    };
+    let path = if kind == "page" {
+        conn.query_row("SELECT path FROM doc_ref WHERE id = ?1 AND active = 1", rusqlite::params![root_id], |r| r.get::<_, String>(0)).ok()
+    } else { None };
+    Ok(json!({"id": root_id, "title": title, "path": path, "children": map.len().saturating_sub(1)}))
+}
+/// Mark/unmark a page or database as a favorite.
+pub fn set_favorite(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, favorite: bool) -> Result<Value, String> {
+    match kind {
+        "page" => {
+            let docs_dir = sync_root.join("docs");
+            let Some((_rel, _path, _fm, _body)) = find_page_file(&docs_dir, id) else {
+                return Err(format!("page {id} not found"));
+            };
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let overrides = json!({"favorite": favorite});
+            save_page(sync_root, id, &title, &body, Some(&overrides), None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "favorite": favorite}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            write_table_fields_segment(sync_root, id, json!({"favorite": favorite}))?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "favorite": favorite}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
+
+/// Set (or clear, with null) the cover image path on a page or a database.
+pub fn set_cover(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, cover: Option<&str>) -> Result<Value, String> {
+    set_cover_with_pos(sync_root, conn, kind, id, cover, None, false)
+}
+
+/// Set (or clear) the cover and optionally its vertical position (0..100 %).
+/// `pos_given` distinguishes "leave the position as-is" from "clear it".
+pub fn set_cover_with_pos(
+    sync_root: &Path,
+    conn: &mut Connection,
+    kind: &str,
+    id: &str,
+    cover: Option<&str>,
+    pos: Option<i64>,
+    pos_given: bool,
+) -> Result<Value, String> {
+    let pos = pos.map(|p| p.clamp(0, 100));
+    match kind {
+        "page" => {
+            let docs_dir = sync_root.join("docs");
+            if find_page_file(&docs_dir, id).is_none() {
+                return Err(format!("page {id} not found"));
+            }
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let mut overrides = json!({"cover": cover});
+            if cover.is_none() {
+                // Clearing the cover clears its position too.
+                overrides["cover_pos"] = Value::Null;
+            } else if pos_given {
+                overrides["cover_pos"] = json!(pos);
+            }
+            save_page(sync_root, id, &title, &body, Some(&overrides), None)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "cover": cover, "cover_pos": pos}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            let mut fields = json!({"cover": cover});
+            if cover.is_none() {
+                fields["cover_pos"] = Value::Null;
+            } else if pos_given {
+                fields["cover_pos"] = json!(pos);
+            }
+            write_table_fields_segment(sync_root, id, fields)?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "cover": cover, "cover_pos": pos}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Full-text search across pages (title + markdown body) and databases
+// (name + columns + row values). Used by the Ctrl+P fuzzy finder.
+// ---------------------------------------------------------------------------
+
+/// Find the first case-insensitive match of `tok` in `text` and return the
+/// byte offset of the match in the ORIGINAL text (char-boundary safe: lowering
+/// can change byte lengths for some Unicode chars, so we walk chars).
+fn find_ci(text: &str, tok: &str) -> Option<usize> {
+    let tok_l = tok.to_lowercase();
+    for (byte_idx, _) in text.char_indices() {
+        if byte_idx + tok_l.len() > text.len() { break; }
+        // Build lowered text starting at this char boundary and compare.
+        let tail_l: String = text[byte_idx..].chars().take(tok.chars().count() + 4).flat_map(|c| c.to_lowercase()).collect();
+        if tail_l.starts_with(&tok_l) { return Some(byte_idx); }
+    }
+    None
+}
+
+/// Snippet (in characters) around a match; `needle_pos` is always a char
+/// boundary in `text` (from `find_ci`).
+fn search_snippet(text: &str, needle_pos: usize, token_len: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let pos = text[..needle_pos.min(text.len())].chars().count();
+    let start = pos.saturating_sub(40);
+    let end = (pos + token_len + 40).min(chars.len());
+    let mut s = String::new();
+    if start > 0 { s.push('…'); }
+    s.extend(&chars[start..end]);
+    if end < chars.len() { s.push('…'); }
+    s.replace('\n', " ")
+}
+
+pub fn search_elements(sync_root: &Path, conn: &Connection, query: &str, limit: usize) -> Result<Vec<Value>, String> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tokens: Vec<&str> = q.split_whitespace().collect();
+    // Split query into (text, byte offset of first match) per token.
+    let find_in = |hay: &str, tok: &str| -> Option<usize> { find_ci(hay, tok) };
+    let mut hits: Vec<(i64, Value)> = Vec::new();
+
+    // Pages: doc_ref active rows + body from disk.
+    let mut stmt = conn
+        .prepare("SELECT id, title, path, properties_json FROM doc_ref WHERE active = 1")
+        .map_err(|e| e.to_string())?;
+    let pages: Vec<(String, Option<String>, String, Option<String>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    for (id, title, path, props_json) in pages {
+        let title = title.unwrap_or_default();
+        let body = fs::read_to_string(sync_root.join("docs").join(&path)).unwrap_or_default();
+        let title_l = title.to_lowercase();
+        let body_l = body.to_lowercase();
+        // Every token must appear in title or body.
+        let mut ok = true;
+        let mut score: i64 = 0;
+        let mut snippet = String::new();
+        for tok in &tokens {
+            let in_title = title_l.contains(tok);
+            let pos_body = find_in(&body, tok);
+            if !in_title && pos_body.is_none() { ok = false; break; }
+            if in_title {
+                let pos = title_l.find(tok).unwrap();
+                score += 100;
+                if pos == 0 || title_l[..pos].chars().last().map(|c| !c.is_alphanumeric()).unwrap_or(true) { score += 20; }
+            }
+            if let Some(pos) = pos_body {
+                let count = body_l.matches(*tok).count() as i64;
+                score += 5 * count;
+                score += (10 - (pos as i64 / 10)).max(0);
+                if snippet.is_empty() { snippet = search_snippet(&body, pos, tok.len()); }
+            }
+        }
+        if !ok { continue; }
+        let props: Value = props_json.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
+        let icon = props.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        let icon_image = props.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        let icon_color = props.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        hits.push((score, json!({
+            "kind": "page", "id": id, "title": title, "icon": icon, "icon_image": icon_image, "icon_color": icon_color,
+            "path": path, "snippet": snippet, "score": score,
+        })));
+    }
+
+    // Databases: name + columns + row scalar/set values.
+    let mut tstmt = conn
+        .prepare("SELECT id, name, icon, icon_image, icon_color FROM tables WHERE deleted = 0 AND overlay = ''")
+        .map_err(|e| e.to_string())?;
+    let tables: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>)> = tstmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    for (id, name, icon, icon_image, icon_color) in tables {
+        let name = name.unwrap_or_default();
+        let mut text = name.clone();
+        // Columns
+        if let Ok(mut cs) = conn.prepare("SELECT key, label FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''") {
+            if let Ok(rows) = cs.query_map(rusqlite::params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) {
+                for (k, l) in rows.flatten() {
+                    text.push('\n'); text.push_str(&k);
+                    if let Some(l) = l { text.push(' '); text.push_str(&l); }
+                }
+            }
+        }
+        // Row values
+        if let Ok(mut rs) = conn.prepare("SELECT value_json FROM row_field_scalar WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND deleted = 0 AND overlay = ''") {
+            if let Ok(vals) = rs.query_map(rusqlite::params![id], |r| r.get::<_, Option<String>>(0)) {
+                for v in vals.flatten().flatten() {
+                    text.push('\n'); text.push_str(&v);
+                }
+            }
+        }
+        if let Ok(mut ss) = conn.prepare("SELECT value FROM row_field_set WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND tomb_hlc IS NULL AND overlay = ''") {
+            if let Ok(vals) = ss.query_map(rusqlite::params![id], |r| r.get::<_, String>(0)) {
+                for v in vals.flatten() {
+                    text.push('\n'); text.push_str(&v);
+                }
+            }
+        }
+        let text_l = text.to_lowercase();
+        let name_l = name.to_lowercase();
+        let mut ok = true;
+        let mut score: i64 = 0;
+        let mut snippet = String::new();
+        for tok in &tokens {
+            if !text_l.contains(tok) { ok = false; break; }
+            if name_l.contains(tok) {
+                let pos = name_l.find(tok).unwrap();
+                score += 100;
+                if pos == 0 || name_l[..pos].chars().last().map(|c| !c.is_alphanumeric()).unwrap_or(true) { score += 20; }
+            } else if let Some(pos) = find_in(&text, tok) {
+                let count = text_l.matches(*tok).count() as i64;
+                score += 5 * count;
+                score += (10 - (pos as i64 / 10)).max(0);
+                if snippet.is_empty() { snippet = search_snippet(&text, pos, tok.len()); }
+            }
+        }
+        if !ok { continue; }
+        hits.push((score, json!({
+            "kind": "database", "id": id, "title": name, "icon": icon, "icon_image": icon_image, "icon_color": icon_color,
+            "path": Value::Null, "snippet": snippet, "score": score,
+        })));
+    }
+
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1["title"].as_str().unwrap_or("").to_lowercase().cmp(&b.1["title"].as_str().unwrap_or("").to_lowercase())));
+    Ok(hits.into_iter().take(limit.max(1)).map(|(_, v)| v).collect())
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar move: change an element's parent and sibling order.
+// ---------------------------------------------------------------------------
+
+fn page_parent_of(sync_root: &Path, doc_id: &str) -> Option<String> {
+    let current = read_page(sync_root, doc_id).ok()?;
+    current
+        .get("properties")
+        .and_then(|p| p.get("parent"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+struct Sibling {
+    kind: String,
+    id: String,
+    title: String,
+    parent: Option<String>,
+    order: Option<f64>,
+}
+
+fn collect_siblings(sync_root: &Path, conn: &Connection) -> Vec<Sibling> {
+    let mut out: Vec<Sibling> = Vec::new();
+    let page_ids: Vec<String> = conn
+        .prepare("SELECT id FROM doc_ref WHERE active = 1")
+        .ok()
+        .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0)).ok().map(|it| it.filter_map(|r| r.ok()).collect()))
+        .unwrap_or_default();
+    for id in page_ids {
+        let parent = page_parent_of(sync_root, &id);
+        let page = read_page(sync_root, &id).ok();
+        let order = page.as_ref().and_then(|p| p.get("properties").and_then(|pr| pr.get("order")).and_then(|o| o.as_f64()));
+        let title = page.as_ref().and_then(|p| p.get("title")).and_then(|t| t.as_str()).unwrap_or("").to_string();
+        out.push(Sibling { kind: "page".into(), id, title, parent, order });
+    }
+    let mut stmt = match conn.prepare("SELECT id, name, parent_id, sort_order FROM tables WHERE deleted = 0 AND overlay = ''") {
+        Ok(s) => s,
+        Err(_) => return out,
+    };
+    let dbs: Vec<(String, Option<String>, Option<String>, Option<i64>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    for (id, name, parent, sort_order) in dbs {
+        let parent = parent.filter(|p| !p.is_empty());
+        out.push(Sibling { kind: "database".into(), id, title: name.unwrap_or_default(), parent, order: sort_order.map(|v| v as f64) });
+    }
+    out
+}
+
+fn sibling_sort_key(s: &Sibling) -> (f64, String, String) {
+    (s.order.unwrap_or(1_000_000.0), s.title.to_lowercase(), s.id.clone())
+}
+
+/// Move an element: set its parent (`None` = root) and place it at `index`
+/// among the destination parent's children. Writes the new order to the
+/// destination siblings (and the moved element's parent).
+pub fn move_element(
+    sync_root: &Path,
+    conn: &mut Connection,
+    kind: &str,
+    id: &str,
+    parent_id: Option<&str>,
+    index: usize,
+) -> Result<Value, String> {
+    // Validate the element exists.
+    match kind {
+        "page" => {
+            if find_page_file(&sync_root.join("docs"), id).is_none() {
+                return Err(format!("page {id} not found"));
+            }
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+        }
+        other => return Err(format!("unknown kind: {other}")),
+    }
+    // Validate parent: must be an existing page and not the element / its descendant.
+    if let Some(pid) = parent_id {
+        if pid == id {
+            return Err("cannot move an element into itself".into());
+        }
+        if find_page_file(&sync_root.join("docs"), pid).is_none() {
+            return Err(format!("parent page {pid} not found"));
+        }
+        let mut cur = Some(pid.to_string());
+        let mut guard = 0;
+        while let Some(c) = cur {
+            if c == id { return Err("cannot move a page into its own descendant".into()); }
+            cur = page_parent_of(sync_root, &c);
+            guard += 1;
+            if guard > 200 { return Err("parent chain too deep".into()); }
+        }
+    }
+
+    // Destination siblings (sorted), excluding the moved element itself.
+    let mut sibs: Vec<Sibling> = collect_siblings(sync_root, conn)
+        .into_iter()
+        .filter(|s| s.parent.as_deref() == parent_id && !(s.kind == kind && s.id == id))
+        .collect();
+    sibs.sort_by(|a, b| sibling_sort_key(a).partial_cmp(&sibling_sort_key(b)).unwrap_or(std::cmp::Ordering::Equal));
+    let at = index.min(sibs.len());
+
+    // Write order on destination siblings (pages via frontmatter, databases via a segment).
+    for (i, s) in sibs.iter().enumerate() {
+        let order = if i < at { i } else { i + 1 };
+        match s.kind.as_str() {
+            "page" => {
+                let cur = read_page(sync_root, &s.id)?;
+                let title = cur.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let body = cur.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                save_page(sync_root, &s.id, &title, &body, Some(&json!({"order": order})), None)?;
+            }
+            "database" => {
+                write_table_fields_segment(sync_root, &s.id, json!({"sort_order": order}))?;
+            }
+            _ => {}
+        }
+    }
+    // Write the moved element: new parent + order.
+    match kind {
+        "page" => {
+            let cur = read_page(sync_root, id)?;
+            let title = cur.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = cur.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let overrides = json!({"order": at, "parent": parent_id});
+            save_page(sync_root, id, &title, &body, Some(&overrides), None)?;
+        }
+        "database" => {
+            write_table_fields_segment(sync_root, id, json!({"sort_order": at, "parent_id": parent_id.unwrap_or("")}))?;
+        }
+        _ => {}
+    }
+
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    Ok(json!({"id": id, "parent_id": parent_id, "index": at}))
+}

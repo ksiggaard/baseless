@@ -1,0 +1,55 @@
+# Baseless
+
+A local-first, file-driven relational + document database with an editor-friendly UI.
+
+## Layout
+
+```
+core/      Rust core: reducer, SQLite materializer, NDJSON protocol server (the load-bearing asset)
+electron/  Shell: main process spawns the core, preload bridge, renderer UI
+src/       TS conformance oracle (reducer) — not production code
+samples/   acme workspace: log/ segments + docs/*.md to open in the app
+test/      TS conformance tests
+```
+
+## Run the app (Linux)
+
+```bash
+# 1. build the core (release binary)
+cargo build --release --manifest-path core/Cargo.toml
+
+# 2. open the sample workspace (or point BASELESS_ROOT at any folder)
+BASELESS_ROOT=$(pwd)/samples/acme npm start
+```
+
+`npm start` is a **dev launcher** (`scripts/launch.mjs`): it selects the X11 ozone backend on Linux (the flags must be on the command line, not `app.commandLine`), and stays current while you work:
+
+- **Renderer / preload changes** (`electron/renderer/**`, `electron/preload.cjs`) → the open window reloads.
+- **Core changes** (`core/src/**`, `core/Cargo.toml`) → the release binary rebuilds and the app restarts on the new core.
+
+Pass `--prod` to skip the watchers: `npm start -- --prod`. After editing `electron/main.js` or `core-client.js`, restart the app manually (the main process isn't hot-reloaded).
+
+## Tests
+
+```bash
+npm test          # TS reducer oracle + Rust conformance/db/protocol tests
+npm run typecheck
+```
+
+## Workspace format
+
+- `log/*.ndjson` — immutable, checksummed op segments (each file: a header line + op lines)
+- `docs/*.md` — human-editable notes with YAML frontmatter (`id` required, `title`, `tags`, `updated_at`)
+- `local/index.sqlite` — disposable SQLite index (never synced; rebuilt from files)
+
+The core exposes an NDJSON request/response protocol over stdio:
+
+```
+{"id":1,"cmd":"ingest"}
+{"id":2,"cmd":"view","args":{"viewId":"VIEW-1"}}
+{"id":3,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1"}}
+```
+
+Commands: `ping`, `ingest`, `query`, `view`, `tables`, `views`, `sidebar`, `page`, `table`, `create`.
+
+The sidebar lists root-level **elements** only: pages (`docs/*.md`) and databases (`table` entities). Pages have a title plus arbitrary frontmatter properties, with `created_at`, `updated_at`, `created_by` and `last_edited_by` by default. `create` writes a new page file or a new log segment.

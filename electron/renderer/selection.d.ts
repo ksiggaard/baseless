@@ -1,0 +1,1 @@
+export declare function nextCtrlAStep(prev: { uid: any; time: number } | null, uid: any, now: number, hasText: boolean, windowMs?: number): { step: "selectText" | "selectBlocks"; state: { uid: any; time: number } | null };
