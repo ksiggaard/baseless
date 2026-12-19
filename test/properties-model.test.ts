@@ -215,3 +215,13 @@ test("column width helpers clamp and read config.width", () => {
   assert.equal(columnWidth({ config: {} }), null);
   assert.equal(columnWidth(null), null);
 });
+
+import { columnOverflow, COLUMN_OVERFLOWS } from "../electron/renderer/properties-model.js";
+test("columnOverflow reads config.overflow with ellipsis default", () => {
+  assert.deepEqual(COLUMN_OVERFLOWS, ["ellipsis", "wrap", "resize"]);
+  assert.equal(columnOverflow({ config: { overflow: "wrap" } }), "wrap");
+  assert.equal(columnOverflow({ config: { overflow: "resize" } }), "resize");
+  assert.equal(columnOverflow({ config: { overflow: "bogus" } }), "ellipsis");
+  assert.equal(columnOverflow({ config: {} }), "ellipsis");
+  assert.equal(columnOverflow(null), "ellipsis");
+});

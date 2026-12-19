@@ -29,3 +29,5 @@ export declare const COLUMN_WIDTH_MIN: number;
 export declare const COLUMN_WIDTH_MAX: number;
 export declare function clampColumnWidth(w: unknown): number | null;
 export declare function columnWidth(def: any): number | null;
+export declare const COLUMN_OVERFLOWS: string[];
+export declare function columnOverflow(def: any): "ellipsis" | "wrap" | "resize";
