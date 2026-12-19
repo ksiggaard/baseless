@@ -14,7 +14,7 @@ Every row references a page (hidden from the sidebar): hovering a row shows
 an **OPEN** button over its title cell (which also carries the row page's
 icon) that opens the page, and its properties are the database's columns
 with that row's values (editing them edits the cells). Every database starts with a `title` column (labelled **Name**) that
-is required — it cannot be cleared; new rows start as "Untitled". Deleting a row deletes its page;
+is required — it cannot be cleared; new rows start as "Untitled". Deleting a row deletes its page (deleting the database in **orphan** mode also removes its rows and their row pages; other children of the database are kept in the Library);
 adding a row creates one.
 
 A **database** is a table of rows. Its schema is a list of columns; each

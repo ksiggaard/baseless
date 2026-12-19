@@ -41,3 +41,4 @@ status line.
 | [0008](0008-mobile-snapshot.md) | Read-only mobile snapshot: VACUUM INTO + manifest + referenced blobs | accepted |
 | [0009](0009-workspace-meta-readonly-lock-and-bundled-guide.md) | Workspace meta, read-only/lock enforcement, workspace popup, bundled guide | accepted |
 | [0010](0010-database-rows-reference-pages.md) | Every database row references a page; row page properties are the database columns | accepted |
+| [0011](0011-library-and-orphan-delete.md) | Flat Library view of all pages & databases; parentless/unreferenced orphans; orphan delete mode | accepted |
