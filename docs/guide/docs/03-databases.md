@@ -10,10 +10,10 @@ icon: "material:table_chart"
 > database (in the sidebar) so you can see columns, tag sets, relations and a
 > rollup in action.
 
-Every row references a page (hidden from the sidebar): the first column of
-the table is an open-page icon button that opens it, and its properties are
-the database's columns with that row's values (editing them edits the
-cells). Every database starts with a `title` column (labelled **Name**) that
+Every row references a page (hidden from the sidebar): hovering a row shows
+an **OPEN** button over its title cell (which also carries the row page's
+icon) that opens the page, and its properties are the database's columns
+with that row's values (editing them edits the cells). Every database starts with a `title` column (labelled **Name**) that
 is required — it cannot be cleared; new rows start as "Untitled". Deleting a row deletes its page;
 adding a row creates one.
 
