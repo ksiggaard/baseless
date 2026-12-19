@@ -41,7 +41,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | Command | Description |
 | --- | --- |
 | `sidebar` | root/element list (pages + databases) with metadata |
-| `page` | read a page: title, properties, body, blocks, locked, `view` options |
+| `page` | read a page: title, properties, body, blocks, locked, `view` options; a database row page also returns `row` and `row_properties` (relation columns: `type: "relation"`, `value` = member ids, `titles` = resolved titles with raw-id fallback) |
 | `save_page` | write title/body/blocks/properties back to the `.md` file |
 | `create` | create a `page` or `database` (optional `parent_id`) |
 | `rename_element` | rename a page or database |
@@ -65,8 +65,8 @@ Commands that target a locked page/database are rejected with `locked`.
 | `views` | list saved views |
 | `table` | rows + column labels + `column_defs` + `locked` + `view` options for one table |
 | `view` | materialize a saved view |
-| `add_column` | add a column (key, label, `field_type`, config) |
-| `update_column` | change label, type or config (incl. rollup) |
+| `add_column` | add a column (key, label, `field_type`, config); a relation config is `{prop_type:"relation", relation:{target_table, cardinality:"one"|"many", paired_column?}}`; optional `create_reverse_column`, `reverse_label`, `reverse_key`, `reverse_cardinality` create the paired reverse column in the same segment (response adds `reverse: {id, table_id, key} \| null`) |
+| `update_column` | change label, type or config (incl. rollup); relation options: pass the full `config` (a `paired_column` pairs the partner, omitting it unpairs, changing `target_table` while paired is rejected), optional `create_reverse_column`/`reverse_label`/`reverse_key`/`reverse_cardinality` create + pair the reverse column |
 | `add_column_option` | append an option to a select/multi-select column's `config.options` |
 | `rename_column_option` | rename an option and every row using it |
 | `delete_column_option` | delete an option and remove it from every row |
@@ -74,12 +74,12 @@ Commands that target a locked page/database are rejected with `locked`.
 | `reorder_column_options` | reorder a column's option list (`names`) |
 | `reorder_columns` | reorder a table's columns (`tableId`, `ids`), stored as `sort_order` |
 | `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, copies values) |
-| `delete_column` | soft-delete a column |
+| `delete_column` | soft-delete a column; a paired relation column unlinks its partner (rejects `locked` when the partner table is locked) |
 | `add_row` | add a row (optional initial fields) |
 | `move_row` | move a row to an index in the table's custom row order (`position` row field) |
 | `delete_row` | soft-delete a row |
-| `set_cell` | set one cell (scalar, set, relation, ordered list) |
-| `set_row_property` | set a column value from a row page (`pageId`, `name`, `value`) |
+| `set_cell` | set one cell (scalar, set, relation, ordered list); relation edits on a paired column mirror to the partner column, `one` cardinality rejects more than one id (`relation column '<key>' holds a single item`) |
+| `set_row_property` | set a column value from a row page (`pageId`, `name`, `value`); relation values are member ids (array or single string) and mirror to the partner |
 
 ## Querying & sync
 

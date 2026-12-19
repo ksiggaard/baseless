@@ -19,6 +19,21 @@ mirrors them into the `edges` table with a deterministic id
 `EDGE-{row_id}-{field_key}-{target}`. Removals tombstone both the set member
 and the edge; later re-adds win.
 
+## Paired relations (reverse column)
+
+A relation column can be **paired** with a reverse column on the target
+database (`config.relation.paired_column` names the partner on each side).
+Both sides are ordinary `edge_ref` columns with their own members and edges,
+kept in sync on every write: setting a cell emits the matching
+`add_element`/`remove_element` ops on the partner rows in the same segment,
+with one HLC per link change. Editing from either side updates the other.
+A `one` relation rejects more than one target and replaces the previous
+target on both sides. Self-relations (a column paired with another column on
+the same database) work the same way. Rollups work on either side because
+each side has its own edges (`relation = <column key>`). Deleting a row or
+page leaves dangling members (resolved as missing), and deleting a database
+leaves pair pointers that are treated as unpaired.
+
 ## Rollups
 
 A rollup is a **computed column** whose definition lives in
