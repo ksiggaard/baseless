@@ -113,6 +113,9 @@ there or in the row page popover also stores it on the column. Commands:
   where the row lands; stored as the row's `position` field); the **checkbox**
   selects rows (a bar shows "N rows selected" with **Delete selected** /
   **Clear**). `+ New row` at the bottom still appends a row.
+- **Title column** — the first column showing the row pages' titles also shows
+  each row page's icon (emoji, Material icon or image; a page glyph when the
+  page has none), like Notion.
 - **Edit a cell** inline: click and type; Enter commits, Escape cancels.
   Scalars accept text; `null` clears a value. Sets take one entry at a
   time. Relation cells open a picker listing active rows and pages.

@@ -420,3 +420,28 @@ fn move_row_changes_custom_row_order_and_persists() {
     let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "move_row", "args": {"rowId": r["id"], "index": 0}}));
     assert_eq!(bad["ok"], false, "{bad}");
 }
+
+#[test]
+fn table_rows_expose_the_row_pages_icon() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    // no icon by default
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert!(row.get("page_icon").map(|v| v.is_null()).unwrap_or(true), "{row}");
+    // set a material icon + color on the row page
+    ok(&mut conn, &root, "set_icon", json!({"kind": "page", "id": pid, "icon": "material:work", "icon_color": "orange"}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["page_icon"], "material:work", "{row}");
+    assert_eq!(row["page_icon_color"], "orange", "{row}");
+    assert!(!t["columns"].as_array().unwrap().iter().any(|c| c == "page_icon"), "not a visible column: {t}");
+    // clear the icon
+    ok(&mut conn, &root, "set_icon", json!({"kind": "page", "id": pid, "icon": null}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert!(row.get("page_icon").map(|v| v.is_null()).unwrap_or(true), "{row}");
+}
