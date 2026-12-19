@@ -258,11 +258,11 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .block-row.block-list .block-marker.block-check { margin-left: 0; }
 .block-row.block-list .block-editable { padding-left: 0; }
 .block-menu-item.disabled { opacity: .4; pointer-events: none; }
-.block-row .block-check { width: 18px; height: 18px; min-width: 18px; margin-top: 2px; border: 1.5px solid #7b8294; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1; color: #fff; background: transparent; cursor: pointer; user-select: none; transition: background .12s, border-color .12s, transform .08s; }
-.block-row .block-check:hover { border-color: var(--accent); background: rgba(111,140,255,0.12); }
-.block-row .block-check.checked { background: var(--accent); border-color: var(--accent); }
-.block-row .block-check.checked:hover { background: #7f93ff; }
-.block-row .block-check.checked + .block-editable, .block-row.block-todo:has(.block-check.checked) .block-editable { color: var(--muted); text-decoration: line-through; }
+.block-row .block-marker.block-check { width: 18px; height: 18px; min-width: 18px; margin-top: 2px; border: 1.5px solid #7b8294; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1; color: #fff; background: transparent; cursor: pointer; user-select: none; transition: background .12s, border-color .12s, transform .08s; }
+.block-row .block-marker.block-check:hover { border-color: var(--accent); background: rgba(111,140,255,0.12); }
+.block-row .block-marker.block-check.checked { background: var(--accent); border-color: var(--accent); }
+.block-row .block-marker.block-check.checked:hover { background: #7f93ff; }
+.block-row .block-marker.block-check.checked + .block-editable, .block-row.block-todo:has(.block-check.checked) .block-editable { color: var(--muted); text-decoration: line-through; }
 /* Nested/indented checkboxes follow the list indent. */
 .block-row.block-list .block-check { margin-top: 2px; }
 .block-editable { flex: 1; min-width: 0; outline: none; line-height: 1.7; white-space: pre-wrap; word-break: break-word; padding: 1px 2px; color: var(--text); min-height: 1.7em; }
