@@ -10,10 +10,12 @@ icon: "material:table_chart"
 > database (in the sidebar) so you can see columns, tag sets, relations and a
 > rollup in action.
 
-Every row references a page (hidden from the sidebar): **Open page** in the
-row's `⋯` menu opens it, and its properties are the database's columns with
-that row's values (editing them edits the cells). Deleting a row deletes its
-page; adding a row creates one.
+Every row references a page (hidden from the sidebar): the first column of
+the table is an open-page icon button that opens it, and its properties are
+the database's columns with that row's values (editing them edits the
+cells). The row's title column (`title` or `name`) is required — it cannot be
+cleared; new rows start as "Untitled". Deleting a row deletes its page;
+adding a row creates one.
 
 A **database** is a table of rows. Its schema is a list of columns; each
 row stores values per column key. Databases are stored as opaque operation

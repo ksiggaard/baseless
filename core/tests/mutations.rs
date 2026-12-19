@@ -140,7 +140,9 @@ fn add_row_creates_empty_row_and_returns_id() {
     let rows = t["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{rows:?}");
     let new_row = rows.iter().find(|x| x["id"] == rid).unwrap();
-    assert_eq!(new_row["Title"], Value::Null);
+    // ADR-0010: rows always have a title (default "Untitled") and a page.
+    assert_eq!(new_row["Title"], "Untitled");
+    assert!(new_row["page"].as_str().unwrap().starts_with("DOC-"));
     // Also registered in refs
     let q = call(&mut conn, &root, json!({"id":2,"cmd":"query","args":{"sql":"SELECT kind, table_id, active FROM refs WHERE entity_id = 'ROW-404' OR entity_id = '" } }));
     let _ = q;

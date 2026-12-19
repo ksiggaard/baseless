@@ -1723,14 +1723,8 @@ function openRollupDialog(def, tableId) {
   relInput.focus();
 }
 
-function openRowMenu(anchor, rowId, tableId, pageId) {
+function openRowMenu(anchor, rowId, tableId) {
   const menu = el("div", { class: "page-menu" });
-  if (pageId) {
-    menu.append(el("button", {
-      class: "page-menu-item",
-      onmousedown: (e) => { e.preventDefault(); menu.remove(); openElement("page", pageId, { newTab: true }); },
-    }, "Open page"));
-  }
   menu.append(el("button", {
     class: "page-menu-item danger",
     onmousedown: async (e) => { e.preventDefault(); menu.remove(); const res = await dbRequest("delete_row", { rowId }); if (res) await reloadTable(tableId); },
@@ -1780,6 +1774,13 @@ function renderEditableCell(row, def, tableId) {
   });
   input.addEventListener("blur", async () => {
     const text = input.value;
+    const isTitle = def.key === "title" || def.key === "name";
+    if (isTitle && text.trim() === "") {
+      // Row titles are required (ADR-0010): keep the previous title.
+      showToast("The title cannot be empty");
+      input.value = val == null ? "" : String(val);
+      return;
+    }
     const newVal = text === "" ? null : text;
     if ((val == null ? null : String(val)) === (newVal == null ? null : String(newVal))) return;
     const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: newVal });
@@ -1818,6 +1819,8 @@ function renderEditableTable(tableId, data) {
   const rows = data.rows || [];
   const table = el("table", {});
   const headRow = el("tr", {});
+  // First column: open-page icon button (opens the row's page).
+  headRow.append(el("th", { class: "col-open" }));
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const th = el("th", {}, el("span", { class: "th-label" }, c));
@@ -1837,6 +1840,16 @@ function renderEditableTable(tableId, data) {
   const tbody = el("tbody", {});
   for (const row of rows) {
     const tr = el("tr", { "data-row-id": row.id });
+    tr.append(el("td", { class: "col-open" },
+      row.page
+        ? el("button", {
+            class: "row-open-btn mi",
+            title: "Open page",
+            "aria-label": "Open page",
+            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", row.page, { newTab: true }); },
+          }, "open_in_new")
+        : null,
+    ));
     for (const c of columns) {
       const def = columnDefByLabel(defs, c);
       if (def) {
@@ -1847,7 +1860,7 @@ function renderEditableTable(tableId, data) {
     }
     if (!ro) tr.append(el("td", { class: "row-actions" }, el("button", { class: "row-menu-btn", title: "Row actions", onmousedown: (e) => {
       e.preventDefault();
-      openRowMenu(tr, row.id, tableId, row.page || null);
+      openRowMenu(tr, row.id, tableId);
     } }, "⋯")));
     tbody.append(tr);
   }
@@ -8545,7 +8558,17 @@ function renderPageEditor(d, sel) {
       value: d.title || "",
       placeholder: "Untitled",
       readOnly: ro,
-      onblur: (e) => { if (!ro) saveTitle(sel.id, e.target.value); },
+      onblur: (e) => {
+        if (ro) return;
+        const t = e.target.value;
+        if (d.row && t.trim() === "") {
+          // Row pages need a title: restore the previous one.
+          showToast("The title cannot be empty");
+          e.target.value = d.title || "";
+          return;
+        }
+        saveTitle(sel.id, t);
+      },
       onkeydown: (e) => {
         if (e.key === "Enter") { e.target.blur(); return; }
         if (e.key === "ArrowDown" && !ro) {

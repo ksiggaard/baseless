@@ -1835,6 +1835,14 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     let mut f = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
     f.insert("table_id".into(), json!(table_id));
     f.insert("page".into(), json!(page_id));
+    // Row titles are required: default the title column to "Untitled" (the
+    // page title) when the caller did not provide a non-empty one.
+    if let Some(tkey) = title_column_key(conn, table_id) {
+        let provided = f.get(&tkey).and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
+        if !provided {
+            f.insert(tkey, json!("Untitled"));
+        }
+    }
     write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f))])?;
     Ok(json!({"id": id, "table_id": table_id, "page": page_id}))
 }
@@ -2019,6 +2027,13 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
     let Some(ftype) = field_type_of(conn, &table_id, key) else {
         return Err(format!("column '{key}' not found in table {table_id}"));
     };
+    // The title column is required: null / empty / whitespace-only is rejected.
+    if title_column_key(conn, &table_id).as_deref() == Some(key) {
+        let ok = value.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        if !ok {
+            return Err("the title cannot be empty".into());
+        }
+    }
     ensure_row_page(sync_root, conn, &table_id, row_id)?;
     let hlc = hlc_now();
     match ftype.as_str() {
@@ -2299,6 +2314,21 @@ pub fn ensure_row_page(sync_root: &Path, conn: &mut Connection, table_id: &str, 
     let hlc = hlc_now();
     let mut f = serde_json::Map::new();
     f.insert("page".into(), json!(pid));
+    // Legacy rows may have an empty title cell: fill it with the page title.
+    if let Some(tkey) = title_column_key(conn, table_id) {
+        let cur: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
+                rusqlite::params![row_id, tkey],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten();
+        let empty = cur.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_str().map(|s| s.trim().is_empty())).unwrap_or(true);
+        if empty {
+            f.insert(tkey, json!("Untitled"));
+        }
+    }
     let mut fh = serde_json::Map::new();
     fh.insert("page".into(), json!(hlc));
     let op = json!({
@@ -2308,4 +2338,23 @@ pub fn ensure_row_page(sync_root: &Path, conn: &mut Connection, table_id: &str, 
     });
     write_and_ingest(sync_root, conn, vec![op])?;
     Ok(Some(pid))
+}
+
+/// The column key that holds a table's row title: `title` or `name`
+/// (preferring `title`). Row titles are required (non-nullable).
+pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT key FROM columns WHERE table_id = ?1 AND COALESCE(label, key) = key AND key IN ('title','name') AND deleted = 0 AND overlay = '' ORDER BY CASE key WHEN 'title' THEN 0 ELSE 1 END, rowid LIMIT 1",
+        rusqlite::params![table_id],
+        |r| r.get(0),
+    )
+    .ok()
+    .or_else(|| {
+        conn.query_row(
+            "SELECT key FROM columns WHERE table_id = ?1 AND key IN ('title','name') AND deleted = 0 AND overlay = '' ORDER BY CASE key WHEN 'title' THEN 0 ELSE 1 END, rowid LIMIT 1",
+            rusqlite::params![table_id],
+            |r| r.get(0),
+        )
+        .ok()
+    })
 }
