@@ -1,0 +1,102 @@
+# How we work on Baseless
+
+This is the working agreement for contributors (human and AI). It records the
+process we actually follow — TDD, ADRs, small commits — and what to do when a
+decision is not already covered.
+
+## 1. Read before writing
+
+- Read `docs/adr/README.md` and the relevant ADRs before changing on-disk
+  formats, the core protocol, or reducer semantics.
+- The code is the behaviour; ADRs are the *why*. If they disagree, treat it
+  as a bug to report/fix, not something to paper over.
+- Check `docs/superpowers/specs/` and `docs/superpowers/plans/` for feature
+  designs before inventing a new shape.
+
+## 2. Test-driven development (mandatory)
+
+For **every** behaviour change and bug fix:
+
+1. Write a failing test that names the production change it pins.
+2. Run it and **watch it fail for the right reason** (not a typo/import error).
+3. Write the minimal code to pass.
+4. Run the whole suite (`cargo test --manifest-path core/Cargo.toml` plus
+   `npm run test:ts`) and confirm green with no new warnings.
+5. Commit — one logical change per commit, message says what and why.
+
+Never write production code before a failing test exists. If you already
+wrote code without one, delete it and start from the test. Tests live in
+`core/tests/*.rs` (Rust integration) or colocated `#[cfg(test)]` in
+`core/src/*.rs` for private helpers, and `test/**/*.test.ts` for renderer
+modules / the TS reducer oracle.
+
+## 3. Decisions go in ADRs (not in your head, not in commit messages)
+
+When you choose a library, change a data/on-disk/protocol shape, pick a
+non-obvious semantic, or deliberately defer/reject an option:
+
+1. Copy `docs/adr/TEMPLATE.md` to `docs/adr/NNNN-kebab-title.md`.
+2. Fill Context / Decision / Consequences / Alternatives considered.
+3. Add the row to the index in `docs/adr/README.md`.
+4. If it supersedes a prior ADR, update that ADR's Status line; never delete.
+
+Routine bug fixes and UI tweaks do not need an ADR. When in doubt: if a
+future contributor could ask "why is it like this?", write it down.
+
+The ADR list is how we remember earlier choices: `0001` source of truth,
+`0002` overlay gate, `0003` frontmatter/yaml-rust2, `0004` refs/edges,
+`0005` mutations & rollups, `0006` node identity & chaining, `0007` compaction,
+`0008` mobile snapshot.
+
+## 4. Rulings during execution
+
+When a plan/spec is silent or conflicts with reality mid-task, decide the
+smallest change that satisfies the spec and record it:
+- briefly in the commit message if local, and
+- as an ADR if it changes a durable convention or semantic.
+
+Do not silently deviate from an ADR. If the ADR turns out wrong, supersede it
+with a new one.
+
+## 5. Verification before claiming done
+
+- `cargo test --manifest-path core/Cargo.toml` — all green.
+- `npm run test:ts` — all green.
+- `npm run typecheck` — clean.
+- `node --check electron/renderer/app.js` if the renderer changed.
+- Run the app when touching protocol/UI integration:
+  `BASELESS_ROOT=$(pwd)/samples/acme npm start -- --prod`.
+  Build the release core first: `cargo build --release --manifest-path core/Cargo.toml`.
+
+Report the commands and their results; "should pass" is not evidence.
+
+## 6. Repo conventions
+
+- **Core** (`core/`): Rust, `rusqlite` (bundled), `yaml-rust2`. Modules:
+  `reducer` (in-memory reference), `db` (SQLite materializer + schema),
+  `create` (page/DB write paths + mutation commands), `frontmatter`, `node`
+  (identity/heads), `compact`, `snapshot`, `protocol` (NDJSON dispatch).
+- **Shell** (`electron/`): vanilla JS Electron; `main.js` spawns the core and
+  proxies `api.request(cmd, args)`; renderer is `electron/renderer/app.js`.
+- **Samples**: `samples/acme` is the sample workspace. Never commit its
+  `local/` index or `.baseless/` (both gitignored).
+- **Generated/ignored**: `node_modules/`, `*.sqlite*`, `dist/`,
+  `core/target/`, `.baseless/`. Do not commit build artifacts.
+- **Protocol**: one JSON request per line on core stdin, one response per
+  line on stdout. New commands are added in `protocol.rs::dispatch`; mutating
+  commands must go through the overlay gate (`is_read_only`).
+- **Op-log writes**: always via `create::write_and_ingest` or
+  `create::write_segment_ops` (which chains `prev_segment_ids` and updates
+  `heads.json`). Never stamp `"local"` or an empty `prev_segment_ids` manually.
+- **Derived data**: rollups/refs live only in SQLite; never write computed
+  values into segments.
+- **Frontmatter**: parse with `frontmatter::parse`, emit with
+  `frontmatter::emit` (deterministic key order). Don't hand-quote YAML.
+
+## 7. Commit checklist
+
+- [ ] Failing test existed and was seen failing before the fix/feature.
+- [ ] Full Rust + TS suites green; typecheck clean.
+- [ ] ADR added/updated if a decision was made.
+- [ ] No build artifacts or local-only files staged (`git status`).
+- [ ] Commit message: `type(scope): what` and, in the body, why + any ruling.
