@@ -2,13 +2,16 @@
 id: DOC-a98a299cc22c
 title: Bjørk er cool
 created_at: "2026-12-19T11:29:00Z"
-updated_at: "2026-12-19T11:53:35Z"
+updated_at: "2026-12-19T11:55:53Z"
 created_by: kasper
 last_edited_by: kasper
 cover: "gradient:sunset"
 cover_pos: 50
+density: normal
 icon: "material:heart_check"
 icon_color: red
+locked: true
+toc: false
 ---
 ##
 
