@@ -67,13 +67,22 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let mut stmt = conn
                 .prepare("SELECT id, name, description, icon, icon_image FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name")
                 .map_err(|e| e.to_string())?;
-            let rows: Vec<Value> = stmt
+            let base: Vec<Value> = stmt
                 .query_map([], |r| {
                     Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, Option<String>>(1)?, "description": r.get::<_, Option<String>>(2)?, "icon": r.get::<_, Option<String>>(3)?, "icon_image": r.get::<_, Option<String>>(4)?}))
                 })
                 .map_err(|e| e.to_string())?
                 .filter_map(|r| r.ok())
                 .collect();
+            // Each database carries its live column_defs so the renderer can
+            // build relation/rollup pickers from one payload.
+            let mut rows: Vec<Value> = Vec::with_capacity(base.len());
+            for mut t in base {
+                let tid = t["id"].as_str().unwrap_or("").to_string();
+                let cols = table_column_defs(conn, &tid).unwrap_or_else(|_| json!([]));
+                t["columns"] = cols;
+                rows.push(t);
+            }
             Ok(json!({"tables": rows}))
         }
         "views" => {

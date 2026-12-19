@@ -185,3 +185,101 @@ fn forward_rollup_inferred_when_direction_absent_and_unambiguous() {
     let t = table(&mut w.conn, &w.root, &w.tasks);
     assert_eq!(row_by_id(&t, &w.t1)["ambiguous"], json!([42]), "{t}");
 }
+
+// ---------------------------------------------------------------------------
+// Validation, tables.columns, row_properties
+// ---------------------------------------------------------------------------
+
+fn err_of(conn: &mut rusqlite::Connection, root: &Path, cmd: &str, args: Value) -> String {
+    let r = call(conn, root, json!({"id": 1, "cmd": cmd, "args": args}));
+    assert_eq!(r["ok"], false, "{cmd} should fail: {r}");
+    r["error"].as_str().unwrap_or("").to_string()
+}
+
+#[test]
+fn rollup_config_validation_and_legacy_compat() {
+    let mut w = setup();
+    // unknown aggregate
+    let e = err_of(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r1", "label": "R1", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "bogus"}}
+    }));
+    assert_eq!(e, "unknown rollup aggregate 'bogus'", "{e}");
+    // unknown display
+    let e = err_of(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r2", "label": "R2", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list", "display": "weird"}}
+    }));
+    assert_eq!(e, "unknown rollup display 'weird'", "{e}");
+    // non-count without target_field
+    let e = err_of(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r3", "label": "R3", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "project", "direction": "forward", "aggregate": "sum"}}
+    }));
+    assert_eq!(e, "rollup target_field is required", "{e}");
+    // count without target_field is fine
+    ok(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r_count", "label": "R count", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "project", "direction": "forward", "aggregate": "count"}}
+    }));
+    // empty relation
+    let e = err_of(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r4", "label": "R4", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "", "direction": "forward", "aggregate": "count"}}
+    }));
+    assert_eq!(e, "rollup relation is required", "{e}");
+    // forward rollup naming a non-edge_ref local column
+    ok(&mut w.conn, &w.root, "add_column", json!({"tableId": w.tasks, "key": "notrel", "label": "Not relation", "field_type": "scalar"}));
+    let e = err_of(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r5", "label": "R5", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "notrel", "direction": "forward", "aggregate": "count"}}
+    }));
+    assert_eq!(e, "rollup relation column must be a relation", "{e}");
+    // legacy no-direction rollup on the scalar `total` column of Projects: re-sending it while
+    // changing overflow must succeed
+    ok(&mut w.conn, &w.root, "add_column", json!({"tableId": w.projects, "key": "total", "label": "Total", "field_type": "scalar"}));
+    let col = ok(&mut w.conn, &w.root, "query", json!({"sql": format!("SELECT id FROM columns WHERE table_id = '{}' AND key = 'total'", w.projects)}))["rows"][0]["id"].as_str().unwrap().to_string();
+    ok(&mut w.conn, &w.root, "update_column", json!({"columnId": col, "config": {"rollup": {"relation": "project", "aggregate": "sum", "target_field": "budget"}}}));
+    ok(&mut w.conn, &w.root, "update_column", json!({"columnId": col, "config": {"rollup": {"relation": "project", "aggregate": "sum", "target_field": "budget"}, "overflow": "wrap"}}));
+}
+
+#[test]
+fn tables_lists_each_databases_columns() {
+    let mut w = setup();
+    let res = ok(&mut w.conn, &w.root, "tables", json!({}));
+    let tables = res["tables"].as_array().expect("tables");
+    let tasks = tables.iter().find(|t| t["id"] == w.tasks.as_str()).expect("tasks table in tables");
+    let cols = tasks["columns"].as_array().expect("columns array on table");
+    let project = cols.iter().find(|c| c["key"] == "project").expect("project column");
+    assert_eq!(project["field_type"], "edge_ref", "{project}");
+    assert_eq!(project["config"]["relation"]["target_table"], w.projects.as_str(), "{project}");
+    assert!(project["label"].is_string(), "{project}");
+    assert!(project["id"].as_str().unwrap().starts_with("COL-"), "{project}");
+    let projects = tables.iter().find(|t| t["id"] == w.projects.as_str()).unwrap();
+    assert!(projects["columns"].as_array().unwrap().iter().any(|c| c["key"] == "budget"), "{projects}");
+}
+
+#[test]
+fn row_properties_expose_rollup_type_and_computed_value() {
+    let mut w = setup();
+    add_rollup(&mut w, "project_budget", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list", "display": "lines"}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == w.t1.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    let pg = ok(&mut w.conn, &w.root, "page", json!({"id": pid}));
+    let props = pg["row_properties"].as_array().unwrap();
+    let rb = props.iter().find(|p| p["name"] == "project_budget").unwrap();
+    assert_eq!(rb["type"], "rollup", "{rb}");
+    assert_eq!(rb["value"], json!([5000]), "{rb}");
+    assert_eq!(rb["config"]["rollup"]["display"], "lines", "{rb}");
+
+    // a legacy scalar column carrying config.rollup also reports type "rollup"
+    ok(&mut w.conn, &w.root, "add_column", json!({"tableId": w.projects, "key": "total", "label": "Total", "field_type": "scalar"}));
+    let col = ok(&mut w.conn, &w.root, "query", json!({"sql": format!("SELECT id FROM columns WHERE table_id = '{}' AND key = 'total'", w.projects)}))["rows"][0]["id"].as_str().unwrap().to_string();
+    ok(&mut w.conn, &w.root, "update_column", json!({"columnId": col, "config": {"rollup": {"relation": "project", "aggregate": "count"}}}));
+    let tp = table(&mut w.conn, &w.root, &w.projects);
+    let ppid = tp["rows"].as_array().unwrap().iter().find(|r| r["id"] == w.p1.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    let ppg = ok(&mut w.conn, &w.root, "page", json!({"id": ppid}));
+    let total = ppg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "total").unwrap();
+    assert_eq!(total["type"], "rollup", "{total}");
+    assert_eq!(total["value"], 1, "{total}");
+}
