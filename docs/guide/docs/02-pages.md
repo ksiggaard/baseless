@@ -61,9 +61,12 @@ Every page can set, from the `⋯` menu (View section):
 
 - **Density** — Compact, Normal (default) or Comfy;
 - **Font** — Sans Serif (default), Serif or Monospace;
-- **Cover / icon / properties** — above the title, **+ Add cover** and **+ Add icon** appear
-  when missing; **+ Add property** (below the title, or under the properties table)
-  adds a user property by name and value.
+- **Cover / icon / properties** — above the title, **+ Add icon** and **+ Add cover**
+  appear when missing; **Add cover** opens a popover with three tabs: **Upload**
+  (click to pick a file, drag an image onto the box, or paste from the clipboard),
+  **Link** (download an image from an http(s) URL), and **Gradient** (pick a
+  color gradient). **+ Add property** (below the title, or under the properties
+  table) adds a user property by name and value.
 - **Show table of contents** — on by default; the TOC rail appears when the
   page has at least two headings;
 - **Max width…** — set a custom maximum content width in pixels (minimum

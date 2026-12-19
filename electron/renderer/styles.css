@@ -998,9 +998,25 @@ table.rendered-table, .view-content table th, .view-content table td { }
 
 /* "+ Add cover" / "+ Add icon" inline row (no cover banner) and "+ Add property". */
 .view-icon-row.no-cover-empty { align-items: center; gap: 14px; }
+.view-icon-row.over-cover { align-items: center; gap: 12px; }
+.view-icon-row.over-cover .view-cover-add-inline { color: var(--text); background: rgba(18,20,26,0.72); padding: 4px 10px; border-radius: 6px; }
 .view-cover-add-inline { opacity: 1; border: 0; padding: 2px 2px; font-size: 13px; color: var(--muted); background: transparent; }
 .view-cover-add-inline:hover { color: var(--text); border: 0; text-decoration: underline; }
 .view-props-addonly { margin: 2px 0 8px; }
 .view-props-add { display: inline-block; background: transparent; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
 .view-props-add:hover { color: var(--text); background: #1f2430; }
 .view-props-body .view-props-add { margin-top: 2px; }
+
+/* Cover popover: tabs Upload / Link / Gradient. */
+.cover-picker { width: 320px; }
+.cover-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -2px 0 8px; }
+.cover-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; cursor: pointer; border-radius: 5px 5px 0 0; }
+.cover-tab:hover { color: var(--text); }
+.cover-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.cover-tab-body { display: flex; flex-direction: column; gap: 8px; }
+.cover-dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 120px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 14px 10px; text-align: center; cursor: pointer; color: var(--muted); outline: none; transition: border-color .12s, background .12s; }
+.cover-dropzone:hover, .cover-dropzone:focus, .cover-dropzone.drag-over { border-color: var(--accent); background: rgba(111,140,255,0.08); color: var(--text); }
+.cover-dropzone-icon { font-size: 26px; }
+.cover-dropzone-title { font-size: 12.5px; line-height: 1.35; }
+.cover-dropzone-hint { font-size: 11px; opacity: .8; }
+.cover-url-input { width: 100%; margin: 0; }
