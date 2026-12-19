@@ -17,6 +17,8 @@ and page reference is a **block**. The editor supports:
 
 - headings (H1–H4), paragraphs, bullets, numbered lists, nested lists (Tab /
   Shift+Tab), todos, quotes, code blocks with syntax highlighting, dividers;
+- type `[] ` or `[x] ` at the start of a block (or `- [ ] `) to turn it into
+  a checkbox item; click the box to toggle it;
 - **columns** — drag blocks side by side into rows of equal-width columns
   (up to 4);
 - **images** — paste, drop or insert; stored under `assets/` and referenced

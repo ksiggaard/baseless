@@ -35,3 +35,28 @@ test("todo lists, code fences and image/page-link lines", () => {
 test("plain single-line text stays one paragraph", () => {
   assert.deepEqual(parseMarkdownBlocks("hello world"), [{ type: "paragraph", text: "hello world" }]);
 });
+
+import { todoInputRule } from "../electron/renderer/md-blocks.js";
+test("todoInputRule turns [] and [x] prefixes into checkbox items", () => {
+  assert.deepEqual(todoInputRule("[] buy milk"), { checked: false, text: "buy milk" });
+  assert.deepEqual(todoInputRule("[x] done"), { checked: true, text: "done" });
+  assert.deepEqual(todoInputRule("[X] done"), { checked: true, text: "done" });
+  assert.deepEqual(todoInputRule("- [] nested"), { checked: false, text: "nested" });
+  assert.deepEqual(todoInputRule("* [x] star"), { checked: true, text: "star" });
+  assert.deepEqual(todoInputRule("- [ ] classic"), { checked: false, text: "classic" });
+  assert.deepEqual(todoInputRule("[] "), { checked: false, text: "" }, "empty todo allowed");
+  assert.equal(todoInputRule("[]nospace"), null);
+  assert.equal(todoInputRule("hello [] world"), null);
+  assert.deepEqual(todoInputRule("[ ] "), { checked: false, text: "" }, "bracketed space with no bullet also works");
+  assert.equal(todoInputRule(""), null);
+});
+
+test("parseMarkdownBlocks recognises [] / [x] todo lines", () => {
+  const blocks = parseMarkdownBlocks("[] open\n[x] done\n- [ ] classic\n- [x] classic done\n");
+  assert.deepEqual(blocks.map((b) => [b.type, b.text, b.checked]), [
+    ["todo", "open", false],
+    ["todo", "done", true],
+    ["todo", "classic", false],
+    ["todo", "classic done", true],
+  ]);
+});
