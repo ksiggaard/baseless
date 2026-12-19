@@ -1,0 +1,57 @@
+---
+id: DOC-GUIDE-DATABASES
+title: Databases
+parent: DOC-GUIDE-WELCOME
+order: 3
+icon: "material:table_chart"
+---
+# Databases
+
+A **database** is a table of rows. Its schema is a list of columns; each
+row stores values per column key. Databases are stored as opaque operation
+segments in `log/` and materialized into SQLite for fast reading and
+querying.
+
+## Column types
+
+| `field_type` | Meaning |
+| --- | --- |
+| `scalar` | text, number, boolean or null (one value per cell) |
+| `set` | a set of tags/strings; add and remove independently |
+| `edge_ref` | a relation: a set of ids pointing at rows or pages |
+| `ordered_list` | ordered members with fractional positions |
+
+Columns carry a `key` (stable identifier), a `label` (display name) and
+optional `config` JSON (used by rollups and relation settings).
+
+## Editing
+
+- **Add / rename / delete column** via the header menu (`⋯` on a column
+  header, `+` in the header row).
+- **Add / delete row** via the `+ New row` button and row `⋯` menu.
+- **Edit a cell** inline: click and type; Enter commits, Escape cancels.
+  Scalars accept text; `null` clears a value. Sets take one entry at a
+  time. Relation cells open a picker listing active rows and pages.
+- **Rollup columns** are configured from the column menu (relation column,
+  aggregate, target field).
+
+## Relation columns
+
+An `edge_ref` column points at anything in the unified `refs` namespace
+(rows and pages). Stale targets (deleted rows/pages) still show their raw id
+in API responses; the UI shows them as a missing reference.
+
+## Locking a database
+
+Toggle **Lock database** from the database `⋯` menu (`set_locked`). While
+locked, `set_cell`, `add_row`, `delete_row`, `add_column`, `update_column`,
+`delete_column`, rename, delete, icon, cover and favorite are rejected by
+the core. Read commands (`table`, `query`, `search`) keep working.
+Duplicating a locked database yields an unlocked copy.
+
+## Views
+
+Views (`views` entities) save a `QueryDef` over a table: either a structured
+AST (`source`, `filters`, `sort`, `select`) or a raw SQL string. Active
+overlays (`overlay` column) are reserved for future branching; only the
+default overlay `''` is writable today.

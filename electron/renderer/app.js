@@ -3,6 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta } from "./workspace-ui.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
@@ -13,8 +14,23 @@ import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoin
 
 const api = window.baseless;
 
+/** True when the whole workspace is read-only (workspace.json readonly). */
+function workspaceReadonly() {
+  return isReadonlyMeta(state.meta);
+}
+
+/** True when the current selection is read-only: workspace readonly or the
+ *  element is locked (page/database). */
+function currentReadonly() {
+  if (workspaceReadonly()) return true;
+  const sel = state.selection;
+  if (sel && sel.data && isElementLocked(sel.data)) return true;
+  return false;
+}
+
 const state = {
   root: "",
+  meta: { name: "", readonly: false, version: null }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   selection: { kind: "welcome" },
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
@@ -186,6 +202,16 @@ async function loadPage(id) {
 async function loadTable(id) {
   const r = await api.request("table", { tableId: id });
   state.selection = { kind: "database", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
+}
+
+/** Toggle the lock on a page or database (set_locked), then refresh. */
+async function toggleLocked(kind, id, locked) {
+  const r = await api.request("set_locked", { kind, id, locked });
+  if (!r.ok) { showToast(`Lock failed: ${r.error}`); return; }
+  await reload();
+  await reopenSelection();
+  render();
+  showToast(locked ? "Locked (read-only)" : "Unlocked");
 }
 
 async function savePage(id, title, blocks, properties) {
@@ -1344,6 +1370,12 @@ function renderEditableCell(row, def, tableId) {
   const val = row[label];
   const ftype = def.field_type || "scalar";
   const isSet = ftype === "set" || ftype === "edge_ref" || ftype === "ordered_list";
+  if (currentReadonly()) {
+    // Read-only cells: plain chips/text, no inputs or add buttons.
+    if (val == null || val === "") return el("td", { class: "empty" }, "—");
+    if (Array.isArray(val)) return el("td", {}, ...val.map((x) => el("span", { class: "chip" }, String(x))));
+    return el("td", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
+  }
   if (isSet) {
     const cell = el("td", { class: "cell-edit" });
     const chips = (val || []).map((x) => el("span", { class: "chip" }, String(x)));
@@ -1404,6 +1436,7 @@ async function setCellMembers(tableId, rowId, key, change) {
  * console and fuzzy previews.
  */
 function renderEditableTable(tableId, data) {
+  const ro = currentReadonly();
   const defs = data.column_defs || [];
   const columns = (data.columns || []).filter((c) => c !== "id");
   const rows = data.rows || [];
@@ -1412,7 +1445,7 @@ function renderEditableTable(tableId, data) {
   for (const c of columns) {
     const def = columnDefByLabel(defs, c);
     const th = el("th", {}, el("span", { class: "th-label" }, c));
-    if (def) {
+    if (def && !ro) {
       th.append(el("button", { class: "th-menu-btn", title: "Column actions", onmousedown: (e) => {
         e.preventDefault();
         openColumnMenu(th, def, tableId);
@@ -1420,7 +1453,7 @@ function renderEditableTable(tableId, data) {
     }
     headRow.append(th);
   }
-  headRow.append(el("th", { class: "th-actions" }, el("button", { class: "th-add-btn", title: "Add column", onmousedown: (e) => {
+  if (!ro) headRow.append(el("th", { class: "th-actions" }, el("button", { class: "th-add-btn", title: "Add column", onmousedown: (e) => {
     e.preventDefault();
     openAddColumnDialog(tableId, data);
   } }, "+")));
@@ -1436,7 +1469,7 @@ function renderEditableTable(tableId, data) {
         tr.append(renderValue(row[c]));
       }
     }
-    tr.append(el("td", { class: "row-actions" }, el("button", { class: "row-menu-btn", title: "Row actions", onmousedown: (e) => {
+    if (!ro) tr.append(el("td", { class: "row-actions" }, el("button", { class: "row-menu-btn", title: "Row actions", onmousedown: (e) => {
       e.preventDefault();
       openRowMenu(tr, row.id, tableId);
     } }, "⋯")));
@@ -1451,7 +1484,7 @@ function renderEditableTable(tableId, data) {
   const wrap = el("div", { class: "tablewrap" }, table);
   return el("div", { class: "db-table-editor" }, wrap,
     rows.length === 0 ? el("div", { class: "placeholder" }, "No rows.") : null,
-    el("div", { class: "db-table-footer" }, addRow));
+    ro ? null : el("div", { class: "db-table-footer" }, addRow));
 }
 
 function renderTable(columns, rows) {
@@ -1498,16 +1531,117 @@ function renderSidebar() {
     el(
       "div",
       { class: "new-row" },
-      el("button", { class: "small-btn new-page-btn", onmousedown: (e) => openNewPageMenu(e) }, "+ New page"),
+      workspaceReadonly() ? null : el("button", { class: "small-btn new-page-btn", onmousedown: (e) => openNewPageMenu(e) }, "+ New page"),
       el("button", { class: "small-btn", onclick: reload }, "↻"),
     ),
     renderSidebarItems(),
     el("div", { class: "spacer" }),
-    el("div", { class: "sidebar-foot" },
-      el("div", { class: "rootline", title: state.root }, state.root),
-      el("button", { class: "sidebar-settings-btn", title: "Settings", onmousedown: (e) => { e.preventDefault(); state.selection = { kind: "settings" }; render(); } }, "⚙"),
-    ),
+    renderSidebarFoot(),
   );
+}
+
+// Workspace popup menu (footer): Settings, Switch workspace, New workspace,
+// Documentation. Also shows the workspace pretty name + read-only badge.
+let workspaceMenuEl = null;
+
+function closeWorkspaceMenu() {
+  workspaceMenuEl?.remove();
+  workspaceMenuEl = null;
+}
+
+function renderSidebarFoot() {
+  const name = displayWorkspaceName(state.meta, state.root);
+  const ro = workspaceReadonly();
+  const btn = el("button", {
+    class: "workspace-btn",
+    title: state.root || "",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleWorkspaceMenu(e.currentTarget); },
+  },
+    el("span", { class: "workspace-btn-name" }, name),
+    ro ? el("span", { class: "workspace-ro-badge", title: "Read-only workspace" }, "read-only") : null,
+  );
+  return el("div", { class: "sidebar-foot" }, btn);
+}
+
+function toggleWorkspaceMenu(anchor) {
+  if (workspaceMenuEl) { closeWorkspaceMenu(); return; }
+  const menu = el("div", { class: "page-menu workspace-menu" });
+  for (const item of workspaceMenuItems()) {
+    menu.append(el("button", {
+      class: "page-menu-item",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeWorkspaceMenu(); runWorkspaceMenu(item.id); },
+    }, el("span", { class: "page-menu-check" }, ""), el("span", {}, item.label)));
+  }
+  document.body.append(menu);
+  workspaceMenuEl = menu;
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.round(r.left)}px`;
+  menu.style.bottom = `${Math.round(window.innerHeight - r.top + 6)}px`;
+  menu.style.top = "auto";
+}
+
+async function runWorkspaceMenu(id) {
+  if (id === "settings") { state.selection = { kind: "settings" }; render(); return; }
+  if (id === "switch") {
+    const info = await api.chooseWorkspace?.();
+    if (info && info.root) await applyWorkspaceInfo(info);
+    return;
+  }
+  if (id === "new") {
+    // Ask for a name first, then choose/create the folder.
+    const name = await promptText("New workspace", "Workspace name", "");
+    if (name === null) return;
+    const info = await api.createWorkspace?.({ name });
+    if (info && info.root) await applyWorkspaceInfo(info);
+    return;
+  }
+  if (id === "documentation") {
+    const info = await api.openDocumentation?.();
+    if (info && info.root) await applyWorkspaceInfo(info);
+    return;
+  }
+}
+
+/** Adopt a workspace switch: refresh meta, re-ingest, reset tabs/selection. */
+async function applyWorkspaceInfo(info) {
+  state.root = info.root;
+  state.meta = { name: info.name || "", readonly: !!info.readonly, version: info.version || null };
+  await api.request("ingest");
+  await refresh();
+  state.tabs = [];
+  state.activeTab = -1;
+  state.selection = { kind: "welcome" };
+  state.history = [];
+  state.historyIndex = -1;
+  showToast(`Workspace: ${displayWorkspaceName(state.meta, state.root)}`);
+  render();
+}
+
+/** Small text prompt dialog (Promise resolves to the string, or null on cancel). */
+function promptText(title, label, initial = "") {
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay" });
+    const input = el("input", { class: "form-input", type: "text", value: initial });
+    let done = false;
+    const close = (v) => { if (done) return; done = true; overlay.remove(); resolve(v); };
+    const dialog = el("div", { class: "confirm-dialog" },
+      el("h3", {}, title),
+      label ? el("label", { class: "form-label" }, label) : null,
+      input,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", onclick: () => close(null) }, "Cancel"),
+        el("button", { class: "small-btn primary", onclick: () => close(input.value) }, "OK"),
+      ),
+    );
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); close(input.value); }
+      if (e.key === "Escape") close(null);
+    });
+    overlay.append(dialog);
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.body.append(overlay);
+    input.focus(); input.select();
+  });
 }
 
 // Built-in ("locked") page properties: always present, read-only from the
@@ -1647,10 +1781,17 @@ function renderPageMenu() {
     item(cover ? "Change cover" : "Add cover", () => { closePageMenu(); pickViewCover(kind, id); }),
     cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }) : "",
   ];
+  const elCfg = state.elements.find((e) => e.kind === kind && e.id === id);
+  const isLocked = !!(onCurrent ? isElementLocked(sel.data) : elCfg && isElementLocked(elCfg));
+  const lockItem = item(isLocked ? "Unlock page" : "Lock page", () => {
+    closePageMenu();
+    toggleLocked(kind, id, !isLocked);
+  }, isLocked);
   if (kind === "page" && onCurrent) {
     const fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
     menu.append(
       item("Full width", () => { closePageMenu(); toggleFullWidth(id); }, fullWidth),
+      lockItem,
       ...coverItems,
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
@@ -1676,6 +1817,10 @@ function renderPageMenu() {
     );
   } else if (kind === "database") {
     menu.append(
+      item(isLocked ? "Unlock database" : "Lock database", () => {
+        closePageMenu();
+        toggleLocked("database", id, !isLocked);
+      }, isLocked),
       ...coverItems,
       el("div", { class: "menu-sep" }),
       item("Clean unused assets", async () => {
@@ -5404,6 +5549,7 @@ function renderBlockRow(block, index, blocks) {
   const rowClass = `block-row block-${type}`;
 
   const controls = () =>
+    (currentReadonly() ? null :
     el(
       "div",
       { class: "block-controls" },
@@ -5428,7 +5574,7 @@ function renderBlockRow(block, index, blocks) {
           startBlockDrag(e, block, blocks);
         },
       }, el("span", { class: "block-handle-dots", "aria-hidden": "true" })),
-    );
+    ));
 
   const depth = block.depth || 0;
   const isList = LIST_TYPES.has(type);
@@ -5510,7 +5656,7 @@ function renderBlockRow(block, index, blocks) {
   const isCode = type === "raw";
   const editable = el("div", {
     class: "block-editable",
-    contenteditable: "true",
+    contenteditable: currentReadonly() ? "false" : "true",
     "data-placeholder": isCode ? "Code…" : "Press / to insert blocks",
     "data-always-placeholder": index === 0 && type === "paragraph" ? "1" : null,
     oninput: (e) => {
@@ -6297,15 +6443,18 @@ function renderPageEditor(d, sel) {
       },
     }, "+ New block"),
   );
+  const ro = currentReadonly();
   const titleNode = el("div", { class: "view-title-row" },
     el("input", {
       class: "page-title view-title",
       type: "text",
       value: d.title || "",
       placeholder: "Untitled",
-      onblur: (e) => saveTitle(sel.id, e.target.value),
+      readOnly: ro,
+      onblur: (e) => { if (!ro) saveTitle(sel.id, e.target.value); },
       onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); },
     }),
+    ro ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
   );
   const chrome = renderViewChrome(sel, {
     kind: "page", id: sel.id, data: d,
@@ -6524,7 +6673,11 @@ function renderMainContent(opts = {}) {
     const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
     const dbData = { ...d, favorite: !!sidEl?.favorite, cover: d.cover ?? sidEl?.cover ?? null, cover_pos: d.cover_pos ?? sidEl?.cover_pos ?? null };
     const content = el("div", { class: "view-content" }, renderEditableTable(sel.id, d));
-    const titleNode = el("div", { class: "view-title-row" }, el("h1", { class: "view-title" }, d.name || "Untitled database"));
+    const dbRo = currentReadonly();
+    const titleNode = el("div", { class: "view-title-row" },
+      el("h1", { class: "view-title" }, d.name || "Untitled database"),
+      dbRo ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
+    );
     const chrome = renderViewChrome(sel, {
       kind: "database", id: sel.id, data: dbData,
       fullWidth: false,
@@ -6573,16 +6726,7 @@ function renderMainContent(opts = {}) {
 async function chooseWorkspaceFolder() {
   const res = await api.chooseWorkspace?.();
   if (!res || !res.root) return;
-  state.root = res.root;
-  await api.request("ingest");
-  await refresh();
-  state.tabs = [];
-  state.activeTab = -1;
-  state.selection = { kind: "welcome" };
-  state.history = [];
-  state.historyIndex = -1;
-  showToast(`Workspace: ${res.root}`);
-  render();
+  await applyWorkspaceInfo(res);
 }
 
 /** Settings view (reached from the welcome page). */
@@ -6808,6 +6952,7 @@ document.addEventListener("mousedown", (e) => {
   if (iconPicker && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn")) closeIconPicker();
   if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
   if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
+  if (workspaceMenuEl && !workspaceMenuEl.contains(e.target) && !e.target.closest?.(".workspace-btn")) closeWorkspaceMenu();
   if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
 });
@@ -6840,7 +6985,7 @@ document.addEventListener("keydown", (e) => {
     openNewPageMenu();
     return;
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); clearBlockSelection(); }
+  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); clearBlockSelection(); }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;
@@ -7385,7 +7530,7 @@ function openFuzzyFinder(opts = {}) {
 
 (async () => {
   api.onMenuNewPage?.(() => {
-    if (document.activeElement?.matches?.("input, textarea")) return;
+    if (document.activeElement?.matches?.("input, textarea") || workspaceReadonly()) return;
     openNewPageMenu();
   });
   api.onMenuFuzzyFinder?.(() => {
@@ -7398,6 +7543,7 @@ function openFuzzyFinder(opts = {}) {
   state.embedOrigin = (await api.embedOrigin?.()) || "";
   const info = await api.workspaceInfo();
   state.root = info.root;
+  state.meta = { name: info.name || "", readonly: !!info.readonly, version: info.version || null };
   await api.request("ingest");
   await refresh();
   // Deep link (new window): #open=<kind>:<id>

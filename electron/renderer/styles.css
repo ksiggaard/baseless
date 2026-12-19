@@ -771,3 +771,12 @@ h1.view-title { border-bottom: 0; }
 .ref-picker-item:hover { background: #232838; }
 .ref-picker-kind { font-size: 10px; color: var(--muted); text-transform: uppercase; min-width: 30px; padding-top: 2px; }
 .ref-picker-empty { color: var(--muted); font-size: 12px; padding: 6px; }
+
+/* Workspace footer button + popup + read-only/lock badges. */
+.workspace-btn { flex: 1; display: flex; align-items: center; gap: 6px; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--text); font: inherit; padding: 5px 8px; cursor: pointer; text-align: left; min-width: 0; }
+.workspace-btn:hover { background: var(--chip); border-color: var(--line); }
+.workspace-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.workspace-ro-badge { font-size: 10px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; flex: none; }
+.workspace-menu { min-width: 200px; }
+.lock-badge { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); white-space: nowrap; }
+.block-editor [contenteditable="false"] { cursor: default; }

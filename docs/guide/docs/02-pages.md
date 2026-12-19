@@ -1,0 +1,56 @@
+---
+id: DOC-GUIDE-PAGES
+title: Pages & editing
+parent: DOC-GUIDE-WELCOME
+order: 2
+icon: "material:description"
+---
+# Pages & editing
+
+A **page** is a markdown file under `docs/` with YAML frontmatter. Its `id`
+frontmatter key is its stable identity (`DOC-…`); the file name never changes
+when you rename the title.
+
+## Blocks
+
+Every paragraph, heading, list item, quote, code block, divider, image, link
+and page reference is a **block**. The editor supports:
+
+- headings (H1–H4), paragraphs, bullets, numbered lists, nested lists (Tab /
+  Shift+Tab), todos, quotes, code blocks with syntax highlighting, dividers;
+- **columns** — drag blocks side by side into rows of equal-width columns
+  (up to 4);
+- **images** — paste, drop or insert; stored under `assets/` and referenced
+  by path; annotate with pen/arrow/crop;
+- **links** — paste a URL to get a link card with title/description/image;
+  YouTube links embed a player;
+- **page references** — `[[DOC-…]]` opens the linked page.
+
+## Formatting and slash menu
+
+Select text for the format bar (bold, italic, underline, strike, code,
+colors, highlight). Type `/` at the start of an empty block to insert any
+block type.
+
+## Covers, icons and properties
+
+Every page can have a **cover** image (with vertical position), an **icon**
+(emoji, colored material icon or uploaded image) and arbitrary
+**properties** in the frontmatter. Built-in properties: `title`,
+`created_at`, `updated_at`, `created_by`, `last_edited_by`, `parent`,
+`order`, `favorite`, `full_width`, `locked`. Anything else you add is a
+user property.
+
+## Page tree
+
+Pages and databases live in a tree ordered by `order`. Drag elements in the
+sidebar to reparent/reorder. Duplicate a page (with its descendants)
+rewrites internal `[[…]]` links to the copies.
+
+## Locked pages
+
+A page with `locked: true` in its frontmatter is **read-only** — the editor
+disables editing and the core rejects `save_page`, rename, delete, icon and
+cover changes. Toggle the lock from the page `⋯` menu. Duplicating a locked
+page creates an unlocked copy. Locking a page does **not** lock its child
+pages.

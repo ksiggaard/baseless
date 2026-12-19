@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, sep } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = join(__dirname, "..");
-import { mkdirSync, watch } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, watch } from "node:fs";
+import { syncGuide } from "./guide-sync.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 
 // On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
@@ -56,6 +57,45 @@ let currentRoot = null;
 
 function dataDir() {
   return join(app.getPath("userData"), "baseless");
+}
+
+const appVersion = (() => {
+  try { return JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).version || "0.0.0"; } catch { return "0.0.0"; }
+})();
+
+/** Where the bundled guide workspace source lives (dev repo copy or packaged extraResource). */
+function guideSourceDir() {
+  const packaged = join(process.resourcesPath || "", "guide");
+  if (existsSync(join(packaged, "workspace.json"))) return packaged;
+  return join(appDir, "docs", "guide");
+}
+
+/** Installed writable copy of the bundled guide (readonly via workspace.json). */
+function guideDestDir() {
+  return join(app.getPath("userData"), "guide");
+}
+
+function ensureGuide() {
+  try {
+    return syncGuide(guideSourceDir(), guideDestDir(), appVersion);
+  } catch {
+    return { updated: false, version: null };
+  }
+}
+
+/** Workspace meta read from <root>/workspace.json (name/readonly/version). */
+function readWorkspaceMeta(root) {
+  try {
+    const v = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
+    return { name: typeof v.name === "string" && v.name.trim() ? v.name : basename(root), readonly: v.readonly === true, version: v.version || null };
+  } catch {
+    return { name: basename(root), readonly: false, version: null };
+  }
+}
+
+function workspaceInfo(root = currentRoot) {
+  const meta = readWorkspaceMeta(root);
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, appVersion, guideRoot: guideDestDir() };
 }
 
 function openRoot(root) {
@@ -138,6 +178,7 @@ function debounce(fn, ms) {
 }
 
 app.whenReady().then(() => {
+  ensureGuide();
   const defaultRoot = process.env.BASELESS_ROOT || join(dataDir(), "workspace");
   openRoot(defaultRoot);
 
@@ -155,10 +196,10 @@ app.whenReady().then(() => {
     const w = createWindow({ kind, id }, from);
     return { opened: true, id: w.id };
   });
-  ipcMain.handle("workspace:info", () => ({ root: currentRoot, defaultRoot: join(dataDir(), "workspace") }));
+  ipcMain.handle("workspace:info", () => workspaceInfo());
   ipcMain.handle("workspace:open", async (_e, root) => {
     openRoot(root);
-    return { root: currentRoot };
+    return workspaceInfo();
   });
   ipcMain.handle("assets:pick-image", async () => {
     const res = await dialog.showOpenDialog(win, {
@@ -280,14 +321,45 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("workspace:choose", async () => {
     const res = await dialog.showOpenDialog(win, {
-      title: "Choose a synced workspace folder",
+      title: "Choose a workspace folder",
       properties: ["openDirectory", "createDirectory"],
       defaultPath: currentRoot,
     });
     if (res.canceled || !res.filePaths[0]) return null;
     openRoot(res.filePaths[0]);
-    return { root: currentRoot };
+    return workspaceInfo();
   });
+  ipcMain.handle("workspace:create", async (_e, opts = {}) => {
+    // New workspace: choose a folder (or use opts.root) and write workspace.json
+    // plus docs/ and log/ there. Existing workspace.json is opened as-is.
+    let root = typeof opts.root === "string" && opts.root ? opts.root : null;
+    if (!root) {
+      const res = await dialog.showOpenDialog(win, {
+        title: "Choose a folder for the new workspace",
+        properties: ["openDirectory", "createDirectory"],
+        defaultPath: currentRoot,
+      });
+      if (res.canceled || !res.filePaths[0]) return null;
+      root = res.filePaths[0];
+    }
+    mkdirSync(join(root, "docs"), { recursive: true });
+    mkdirSync(join(root, "log"), { recursive: true });
+    if (!existsSync(join(root, "workspace.json"))) {
+      const name = (typeof opts.name === "string" && opts.name.trim()) || basename(root);
+      writeFileSync(join(root, "workspace.json"), JSON.stringify({ name, readonly: false }, null, 2) + "\n");
+    }
+    openRoot(root);
+    return workspaceInfo();
+  });
+  ipcMain.handle("workspace:documentation", async () => {
+    ensureGuide();
+    const dest = guideDestDir();
+    mkdirSync(join(dest, "docs"), { recursive: true });
+    mkdirSync(join(dest, "log"), { recursive: true });
+    openRoot(dest);
+    return workspaceInfo();
+  });
+  ipcMain.handle("workspace:sync-guide", async () => ensureGuide());
 
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
