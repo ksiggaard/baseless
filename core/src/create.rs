@@ -1032,7 +1032,25 @@ pub fn rename_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
 }
 
 /// Delete a page (remove its .md file) or a database (soft `del` op in a segment).
+/// Default mode is `"cascade"` (delete the whole subtree) — see
+/// `delete_element_mode` for the `"orphan"` variant.
 pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str) -> Result<Value, String> {
+    delete_element_mode(sync_root, conn, kind, id, "cascade")
+}
+
+/// Delete an element. `mode`:
+/// - `"cascade"` (default): delete the element and all of its descendants;
+///   scrub `[[id]]` links to them from other pages.
+/// - `"orphan"`: delete only the element; clear the parent of every surviving
+///   descendant (pages: `parent` removed, databases: `parent_id` cleared) so
+///   they stay in the Library as parentless root elements; locked descendants
+///   are left untouched (still pointing at the deleted parent); links to the
+///   deleted element/descendants are not scrubbed. Deleting a database still
+///   deletes its rows and row pages (they belong to the table).
+pub fn delete_element_mode(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, mode: &str) -> Result<Value, String> {
+    if mode != "cascade" && mode != "orphan" {
+        return Err(format!("unknown delete mode: {mode}"));
+    }
     let exists = match kind {
         "page" => find_page_file(&sync_root.join("docs"), id).is_some(),
         "database" => database_exists(conn, id),
@@ -1057,6 +1075,10 @@ pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
     }
     let mut order: Vec<(String, String)> = Vec::new();
     collect(conn, kind, id, &mut order);
+
+    if mode == "orphan" {
+        return delete_element_orphan(sync_root, conn, kind, id, &order);
+    }
     // Delete leaves first so a failure part-way never orphans children under a
     // deleted parent.
     for (k, eid) in order.iter().rev() {
@@ -1088,7 +1110,88 @@ pub fn delete_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
     // by deleted pages/databases become orphans).
     let _ = clean_orphaned_assets(sync_root, conn, 24 * 3600);
     let deleted: Vec<String> = order.iter().map(|(_, e)| e.clone()).collect();
-    Ok(json!({"id": id, "deleted": true, "deleted_ids": deleted}))
+    Ok(json!({"id": id, "deleted": true, "deleted_ids": deleted, "orphaned_ids": []}))
+}
+
+/// `delete_element_mode` with `mode = "orphan"`: delete only the target; make
+/// every surviving descendant a root Library element (parent cleared) unless
+/// it is locked. Row pages are not descendants that get re-parented — a
+/// deleted database takes its rows and row pages with it.
+fn delete_element_orphan(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, order: &[(String, String)]) -> Result<Value, String> {
+    // 1. Delete the target element.
+    match kind {
+        "page" => {
+            let docs_dir = sync_root.join("docs");
+            if let Some((_rel, path, fm, _body)) = find_page_file(&docs_dir, id) {
+                if let Some((_tid, rid)) = page_row_link(conn, &fm) {
+                    let _ = clear_row_page(sync_root, conn, &rid);
+                }
+                fs::remove_file(&path).map_err(|e| e.to_string())?;
+            }
+        }
+        "database" => {
+            // The table's rows and their row pages belong to the table.
+            let row_ids: Vec<String> = conn
+                .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+                .map_err(|e| e.to_string())?
+                .query_map(rusqlite::params![id], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .filter_map(|r| r.ok())
+                .collect();
+            for rid in row_ids {
+                let _ = delete_row_raw(sync_root, conn, &rid);
+            }
+            write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, id, "table", "del", json!({}))])?;
+        }
+        _ => {}
+    }
+    // 2. Surviving descendants (excluding row pages) become parentless.
+    let mut orphaned_ids: Vec<String> = Vec::new();
+    for (k, eid) in order.iter().skip(1) {
+        match k.as_str() {
+            "page" => {
+                let docs_dir = sync_root.join("docs");
+                let Some((_rel, _path, fm, _body)) = find_page_file(&docs_dir, eid) else { continue };
+                // Row pages are database-owned; never re-parent them.
+                if page_row_link(conn, &fm).is_some() {
+                    continue;
+                }
+                if fm.get("locked").and_then(|v| v.as_bool()) == Some(true) {
+                    continue;
+                }
+                let title = fm.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let body = _body.clone();
+                save_page(sync_root, eid, &title, &body, Some(&json!({"parent": Value::Null})), None)?;
+                orphaned_ids.push(eid.clone());
+            }
+            "database" => {
+                if table_is_locked(conn, eid) {
+                    continue;
+                }
+                write_table_fields_segment(sync_root, eid, json!({"parent_id": ""}))?;
+                orphaned_ids.push(eid.clone());
+            }
+            _ => {}
+        }
+    }
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    Ok(json!({"id": id, "deleted": true, "deleted_ids": [id], "orphaned_ids": orphaned_ids}))
+}
+
+/// Delete a row's op + row page file without lock checks (used when its
+/// database is being deleted in orphan mode; the table lock was already
+/// checked by the caller).
+fn delete_row_raw(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Result<(), String> {
+    let page_id = row_page_id(conn, row_id);
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, row_id, "row", "del", json!({}))])?;
+    if let Some(pid) = &page_id {
+        let docs_dir = sync_root.join("docs");
+        if let Some((_rel, path, _fm, _body)) = find_page_file(&docs_dir, pid) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+    Ok(())
 }
 
 /// Duplicate a page (new .md with "Copy of …" title, same properties/body) or
