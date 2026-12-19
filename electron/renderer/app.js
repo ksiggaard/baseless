@@ -6711,7 +6711,16 @@ function renderPageEditor(d, sel) {
       placeholder: "Untitled",
       readOnly: ro,
       onblur: (e) => { if (!ro) saveTitle(sel.id, e.target.value); },
-      onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); },
+      onkeydown: (e) => {
+        if (e.key === "Enter") { e.target.blur(); return; }
+        if (e.key === "ArrowDown" && !ro) {
+          // ArrowDown from the title moves the caret into the first block.
+          e.preventDefault();
+          e.target.blur();
+          const blocks = editorBlocks();
+          if (blocks.length > 0) focusBlock(blocks[0].__uid, "start");
+        }
+      },
     }),
     ro ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
   );
