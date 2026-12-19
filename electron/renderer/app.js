@@ -1838,7 +1838,15 @@ async function toggleFavorite(kind, id) {
       state.selection.data.favorite = fav;
     }
   }
+  // The sidebar's Favorites section (and its visibility) follows `state.elements`.
+  refreshSidebarItems();
   rerenderMain();
+}
+
+/** Re-render just the sidebar item list (sections, favorites, tree). */
+function refreshSidebarItems() {
+  const items = document.querySelector(".sidebar .items");
+  if (items) items.replaceWith(renderSidebarItems());
 }
 
 function favoriteStarButton(kind, id, favorite) {
