@@ -83,10 +83,10 @@ there or in the row page popover also stores it on the column. Commands:
 - **Column menu** — clicking a column header (or its `⋯`) opens the property
   menu: an inline name input (rename), **Change type ▸** (pick the Notion
   style property type), **Sort ▸** (Ascending / Descending / Custom order),
-  **Edit options…** for select-like columns, **Icon…** (pick a Material icon
-  for the column — it defaults to the type's standard icon; "Default icon"
-  resets it; stored as `config.icon`), **Duplicate property**, **Configure
-  rollup…**, **Delete property**. `+` in the header row adds a column.
+  **Edit options…** for select-like columns, **icon next to the name** (click
+  it to pick a Material icon for the column — defaults to the type's standard
+  icon; "Default icon" resets it; stored as `config.icon`), **Duplicate
+  property**, **Configure rollup…**, **Delete property**. `+` in the header row adds a column.
 - **Add / delete / reorder rows** via the `+ New row` button and the hover
   handle `⋮⋮` at the left edge of a row (like block handles on pages):
   **click** it to open the popover with **Delete row**, **drag** it to move

@@ -1773,12 +1773,16 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
   nameInput.addEventListener("blur", () => { const v = nameInput.value.trim(); if (v && v !== label) rename(v); });
   nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); nameInput.blur(); } if (e.key === "Escape") { e.preventDefault(); closeMenu(); } });
   nameInput.addEventListener("mousedown", (e) => e.stopPropagation());
-  menu.append(
-    el("div", { class: "col-menu-head" },
-      el("span", { class: "prop-type-icon mi", title: "Property icon" }, columnIcon(def)),
-      nameInput,
-    ),
-  );
+  // Clicking the icon next to the name opens the icon picker (the menu stays
+  // open underneath so the new icon shows immediately).
+  const iconBtn = el("button", {
+    class: "prop-type-icon mi col-menu-icon", title: "Change property icon",
+    onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openColumnIconPicker(iconBtn, def, tableId, label, async () => { closeMenu(); await reloadTable(tableId); });
+    },
+  }, columnIcon(def));
+  menu.append(el("div", { class: "col-menu-head" }, iconBtn, nameInput));
 
   const sortSpec = state.tableSort[tableId] || null;
   const isSortedHere = sortSpec && sortSpec.key === label;
@@ -1799,7 +1803,6 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
       ]);
     } }),
     selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
-    item("Icon…", () => openColumnIconPicker(anchor, def, tableId, label), { icon: "emoji_symbols" }),
     el("div", { class: "prop-menu-sep" }),
     item("Duplicate property", async () => {
       const res = await dbRequest("duplicate_column", { columnId: def.id });
@@ -1839,7 +1842,6 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
 /** Searchable Material Symbols picker for a database property's icon (stored
  *  as `config.icon` on the column; default is the property type's icon). */
 function openColumnIconPicker(anchor, def, tableId, label, after = null) {
-  document.querySelectorAll(".column-menu, .prop-menu").forEach((n) => n.remove());
   document.querySelectorAll(".col-icon-picker").forEach((n) => n.remove());
   const r = anchor.getBoundingClientRect();
   const pop = el("div", { class: "prop-popover col-icon-picker", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` });
