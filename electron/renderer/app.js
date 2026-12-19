@@ -1634,7 +1634,7 @@ async function refCandidates(tableId = null) {
 }
 
 function openRefPicker(anchor, onPick, opts = {}) {
-  const { tableId = null, excludeIds = [], single = false } = opts || {};
+  const { tableId = null, excludeIds = [] } = opts || {};
   const excluded = new Set(excludeIds || []);
   const pop = el("div", { class: "ref-picker" });
   const input = el("input", { class: "ref-picker-input", type: "text", placeholder: tableId ? "Reference to a row…" : "Reference to row or page…" });
@@ -1643,7 +1643,7 @@ function openRefPicker(anchor, onPick, opts = {}) {
   const draw = () => {
     const q = input.value.trim().toLowerCase();
     list.innerHTML = "";
-    const filtered = items
+    const filtered = relationTargets(items, tableId ? { target_table: tableId, cardinality: "many", paired_column: null } : null)
       .filter((it) => !excluded.has(it.entity_id))
       .filter((it) => !q || (it.title || it.entity_id).toLowerCase().includes(q) || it.entity_id.toLowerCase().includes(q));
     for (const it of filtered.slice(0, 30)) {
@@ -1677,7 +1677,6 @@ function openRefPicker(anchor, onPick, opts = {}) {
   refCandidates(tableId).then((rows) => { items = rows; draw(); });
   draw();
   input.focus();
-  void single;
   document.addEventListener("mousedown", onDoc, true);
   document.addEventListener("keydown", onKey, true);
 }
@@ -1794,10 +1793,20 @@ async function openRelationSetupDialog({ tableId, columnDef = null, label = "", 
   const reverseHint = el("div", { class: "form-hint" }, "creates a linked column on the related database");
   const alreadyPaired = !!(columnDef && cur && cur.paired_column);
   if (alreadyPaired) {
-    reverseBox.disabled = true;
+    // Already paired: the box controls whether the pair is kept or removed.
+    // Unchecking removes the pair (both columns keep their values as
+    // independent data); the reverse name/one controls only apply when a
+    // new reverse column is created.
     reverseInput.disabled = true;
     reverseOne.disabled = true;
-    reverseHint.textContent = "already paired with a column on the related database";
+    reverseHint.textContent = "paired with an existing column — uncheck to remove the pair (values are kept on both sides)";
+  }
+  // A relation whose target database was deleted has no live target: fall
+  // back to the first database (or none) instead of leaving the select blank.
+  if (cur?.target_table && !tables.some((t) => t.id === cur.target_table)) {
+    targetSel.value = tables[0]?.id || "";
+  } else if (!cur?.target_table && columnDef && tables.length) {
+    targetSel.value = tables[0]?.id || "";
   }
   const errorEl = el("div", { class: "form-warning", role: "alert" });
   const submit = async () => {
@@ -2646,8 +2655,13 @@ function renderEditableCell(row, def, tableId) {
     // limited to the relation's target database. Current ids come from the
     // read model because the row value carries resolved titles.
     const rel = relationConfig(def) || { target_table: null, cardinality: "many", paired_column: null };
+    // A target database that no longer exists is inert: the picker falls back
+    // to all refs (legacy behaviour) instead of showing "No targets".
+    const knownTables = state.elements.filter((e) => e.kind === "database").map((e) => e.id);
+    const targetTable = rel.target_table && knownTables.includes(rel.target_table) ? rel.target_table : null;
+    const cardinality = targetTable ? rel.cardinality : "many";
     const titles = Array.isArray(val) ? val.map(String) : (val == null || val === "" ? [] : [String(val)]);
-    const shown = rel.cardinality === "one" ? titles.slice(0, 1) : titles;
+    const shown = cardinality === "one" ? titles.slice(0, 1) : titles;
     const td = cell({ class: "cell-edit" });
     // Removal resolves the id that actually carries this title (the display
     // list comes from the table read; ids come from the read model).
@@ -2656,10 +2670,10 @@ function renderEditableCell(row, def, tableId) {
       const hit = members.find((m) => String(m.title) === title) || members.find((m) => m.id === title);
       if (!hit) return;
       const ids = members.map((m) => m.id).filter((id) => id !== hit.id);
-      await setRelationValue(tableId, row.id, def.key, ids, rel.cardinality);
+      await setRelationValue(tableId, row.id, def.key, ids, cardinality);
     };
     td.append(el("div", { class: "cell-pills" },
-      ...shown.map((t) => el("span", { class: "chip chip-removable" }, t,
+      ...shown.map((t) => el("span", { class: `chip chip-removable${/^ROW-|^DOC-/.test(t) ? " missing" : ""}` }, t,
         el("span", { class: "chip-x", title: "Remove reference", onmousedown: async (e) => {
           e.preventDefault(); e.stopPropagation();
           await removeByTitle(t);
@@ -2668,9 +2682,9 @@ function renderEditableCell(row, def, tableId) {
       e.preventDefault(); e.stopPropagation();
       const ids = (await liveRelationMembers(row.id, def.key)).map((m) => m.id);
       openRefPicker(td, async (targetId) => {
-        const next = rel.cardinality === "one" ? [targetId] : [...ids, targetId];
-        await setRelationValue(tableId, row.id, def.key, next, rel.cardinality);
-      }, { tableId: rel.target_table, excludeIds: ids, single: rel.cardinality === "one" });
+        const next = cardinality === "one" ? [targetId] : [...ids, targetId];
+        await setRelationValue(tableId, row.id, def.key, next, cardinality);
+      }, { tableId: targetTable, excludeIds: ids });
     } }, "+"));
     return td;
   }
@@ -9538,15 +9552,18 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     const ids = Array.isArray(value) ? value.map(String) : (value == null || value === "" ? [] : [String(value)]);
     const titles = Array.isArray(entry.titles) ? entry.titles.map(String) : ids.slice();
     const rel = relationConfig({ field_type: "edge_ref", config: entry.config || {} }) || { target_table: null, cardinality: "many", paired_column: null };
-    const shownCount = rel.cardinality === "one" ? 1 : ids.length;
+    const knownTables = state.elements.filter((e) => e.kind === "database").map((e) => e.id);
+    const targetTable = rel.target_table && knownTables.includes(rel.target_table) ? rel.target_table : null;
+    const cardinality = targetTable ? rel.cardinality : "many";
+    const shownCount = cardinality === "one" ? 1 : ids.length;
     const setIds = async (next) => {
-      const v = relationSetValue(ids, next, rel.cardinality);
+      const v = relationSetValue(ids, next, cardinality);
       await savePageProperties(pageId, { [name]: v.length ? v : null });
     };
     const chipsHost = el("div", { class: "prop-multi prop-relation" });
     const drawChips = () => {
       chipsHost.replaceChildren(
-        ...ids.slice(0, shownCount).map((id, i) => el("span", { class: "chip chip-removable" }, titles[i] ?? id,
+        ...ids.slice(0, shownCount).map((id, i) => el("span", { class: `chip chip-removable${titles[i] === id && /^ROW-|^DOC-/.test(id) ? " missing" : ""}` }, titles[i] ?? id,
           ro ? null : el("span", { class: "chip-x", title: "Remove reference", onmousedown: async (e) => {
             e.preventDefault(); e.stopPropagation();
             await setIds(ids.filter((x) => x !== id));
@@ -9559,9 +9576,9 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     const add = el("button", { class: "cell-add-btn prop-relation-add", title: "Add reference", onmousedown: (e) => {
       e.preventDefault(); e.stopPropagation();
       openRefPicker(e.currentTarget, async (targetId) => {
-        const next = rel.cardinality === "one" ? [targetId] : [...ids, targetId];
+        const next = cardinality === "one" ? [targetId] : [...ids, targetId];
         await setIds(next);
-      }, { tableId: rel.target_table, excludeIds: ids, single: rel.cardinality === "one" });
+      }, { tableId: targetTable, excludeIds: ids });
     } }, "+");
     return el("div", { class: "prop-relation-wrap" }, chipsHost, add);
   }

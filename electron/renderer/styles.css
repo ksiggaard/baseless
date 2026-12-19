@@ -313,6 +313,7 @@ td.empty { color: var(--muted); font-style: italic; }
 .chip-removable { display: inline-flex; align-items: center; }
 .chip-x { margin-left: 4px; opacity: .6; cursor: pointer; font-size: 11px; line-height: 1; }
 .chip-x:hover { opacity: 1; }
+.chip.missing { background: #3a2a1e; color: #ffcf9a; }
 .prop-relation-wrap { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .prop-relation { cursor: default; }
 .muted { color: var(--muted); }

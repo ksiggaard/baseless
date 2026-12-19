@@ -555,3 +555,136 @@ fn set_row_property_relation_writes_through_and_mirrors() {
     let team = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "team").unwrap();
     assert_eq!(team["titles"], json!(["Grace"]), "{team}");
 }
+
+// ---------------------------------------------------------------------------
+// Final review fixes
+// ---------------------------------------------------------------------------
+
+#[test]
+fn reverse_column_keeps_its_label() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, _) = setup_two_tables(&mut conn, &root);
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "team", "label": "Team", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "Projects"
+    }));
+    let te = table(&mut conn, &root, &emp);
+    assert_eq!(col_def(&te, "projects")["label"], "Projects", "{te}");
+    // update_column create_reverse_column path too
+    let team2 = ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "client2", "label": "Client2", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}}
+    }))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "update_column", json!({
+        "columnId": team2,
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "Clients"
+    }));
+    let te = table(&mut conn, &root, &emp);
+    assert_eq!(col_def(&te, "clients")["label"], "Clients", "{te}");
+}
+
+#[test]
+fn set_cell_paired_write_respects_partner_table_lock() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, _proj, emp_rows, proj_row) = make_team_pair(&mut conn, &root);
+    ok(&mut conn, &root, "set_locked", json!({"kind": "database", "id": emp, "locked": true}));
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "set_cell", "args": {"rowId": proj_row, "key": "team", "value": [emp_rows[0]]}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    assert!(bad["error"].as_str().unwrap().contains("locked"), "{bad}");
+    // nothing was written on either side
+    assert!(live_members(&mut conn, &root, &proj_row, "team").is_empty());
+    assert!(live_members(&mut conn, &root, &emp_rows[0], "projects").is_empty());
+}
+
+#[test]
+fn relation_with_deleted_target_database_stays_editable() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, _) = setup_two_tables(&mut conn, &root);
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "team", "label": "Team", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "Projects"
+    }));
+    let tp = table(&mut conn, &root, &proj);
+    let team = col_def(&tp, "team")["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "delete_element", json!({"kind": "database", "id": emp}));
+    // the relation column's own config can still be saved (label change), duplicated, and re-targeted
+    ok(&mut conn, &root, "update_column", json!({
+        "columnId": team, "label": "Team2",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "many"}}
+    }));
+    ok(&mut conn, &root, "duplicate_column", json!({"columnId": team}));
+    // re-targeting to a live table works (the old pair target is gone)
+    let emp2 = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Employees2"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "update_column", json!({
+        "columnId": team,
+        "config": {"prop_type": "relation", "relation": {"target_table": emp2, "cardinality": "many"}}
+    }));
+    let tp = table(&mut conn, &root, &proj);
+    assert_eq!(col_def(&tp, "team")["config"]["relation"]["target_table"], emp2.as_str(), "{tp}");
+}
+
+#[test]
+fn self_relation_reverse_key_does_not_collide_with_forward_key() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "People"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    // forward key "people" equals the default reverse key (source name slug)
+    let res = ok(&mut conn, &root, "add_column", json!({
+        "tableId": tid, "key": "people", "label": "People", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": tid, "cardinality": "many"}},
+        "create_reverse_column": true, "reverse_label": "People"
+    }));
+    assert_eq!(res["reverse"]["key"], "people_2", "{res}");
+    let t = table(&mut conn, &root, &tid);
+    let keys: Vec<&str> = t["column_defs"].as_array().unwrap().iter().map(|d| d["key"].as_str().unwrap()).collect();
+    let count = keys.iter().filter(|k| **k == "people").count();
+    assert_eq!(count, 1, "no duplicate key: {keys:?}");
+}
+
+#[test]
+fn changing_type_away_from_relation_unpairs_the_partner() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, _rows, _prow) = make_team_pair(&mut conn, &root);
+    let tp = table(&mut conn, &root, &proj);
+    let team = col_def(&tp, "team")["id"].as_str().unwrap().to_string();
+    // The renderer spreads the old config when changing type, so the old
+    // relation block (including paired_column) is still present in the call;
+    // the core must drop it for a non-edge_ref type and unlink the partner.
+    let tp = table(&mut conn, &root, &proj);
+    let old_cfg = col_def(&tp, "team")["config"].clone();
+    let mut cfg = old_cfg.clone();
+    cfg["prop_type"] = json!("text");
+    ok(&mut conn, &root, "update_column", json!({
+        "columnId": team, "field_type": "scalar", "config": cfg
+    }));
+    let tp = table(&mut conn, &root, &proj);
+    assert_eq!(col_def(&tp, "team")["field_type"], "scalar");
+    assert!(col_def(&tp, "team")["config"].get("relation").is_none(), "relation block dropped: {tp}");
+    let te = table(&mut conn, &root, &emp);
+    assert!(col_def(&te, "projects")["config"]["relation"].get("paired_column").is_none(), "partner unpaired: {te}");
+}
+
+#[test]
+fn cardinality_one_accepts_duplicate_single_id() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, _) = setup_two_tables(&mut conn, &root);
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "client", "label": "Client", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "one"}}
+    }));
+    let proj_row = project_row(&mut conn, &root, &proj);
+    let t = table(&mut conn, &root, &emp);
+    let emp_rows: Vec<String> = t["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "client", "value": [emp_rows[0], emp_rows[0]]}));
+    assert_eq!(live_members(&mut conn, &root, &proj_row, "client"), vec![emp_rows[0].clone()]);
+}
