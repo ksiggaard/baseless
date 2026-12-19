@@ -887,14 +887,20 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-grid td.table-header.row-hover, .table-grid td.table-header.col-hover { background: #222839; }
 .table-grid td.cell-selected { background: rgba(111,140,255,0.18); box-shadow: inset 0 0 0 1px var(--accent); }
 .table-grid td.table-header.cell-selected { background: rgba(111,140,255,0.26); }
-/* Column / row line handles (blue grip pill, shown on row/col hover). */
-.table-col-handle, .table-row-handle { position: absolute; display: none; align-items: center; justify-content: center; width: 16px; height: 18px; background: #3b82f6; border: 0; border-radius: 4px; cursor: pointer; z-index: 6; padding: 0; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+/* Column / row handles: a subtle accent line on hover of the column/row's
+   cells; hovering the line expands it into the blue grip pill handle. */
+.table-col-handle, .table-row-handle { position: absolute; display: none; align-items: center; justify-content: center; width: 16px; height: 18px; background: #3b82f6; border: 0; border-radius: 4px; cursor: pointer; z-index: 6; padding: 0; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: width .1s, height .1s, background .1s, border-radius .1s, top .1s, left .1s; }
 .table-col-handle.visible, .table-row-handle.visible { display: inline-flex; }
-.table-col-handle { top: -18px; left: 50%; transform: translateX(-50%); width: 24px; height: 15px; }
-.table-row-handle { left: -17px; top: 50%; transform: translateY(-50%); width: 14px; height: 22px; }
-.grip-dots { display: inline-block; width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 1px 1px; opacity: .95; }
+/* Subtle line state (column: line along the top edge; row: line along the left edge). */
+.table-col-handle.visible { top: -6px; left: 0; width: 100%; height: 6px; transform: none; border-radius: 3px; background: rgba(120,150,255,0.55); box-shadow: none; }
+.table-row-handle.visible { left: -6px; top: 0; width: 6px; height: 100%; transform: none; border-radius: 3px; background: rgba(120,150,255,0.55); box-shadow: none; }
+.table-col-handle.visible .grip-dots, .table-row-handle.visible .grip-dots { opacity: 0; }
+/* Hover the line → the full grip pill. */
+.table-col-handle:hover { top: -18px; left: 50%; width: 24px; height: 15px; transform: translateX(-50%); border-radius: 4px; background: #5b9bff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.table-row-handle:hover { left: -17px; top: 50%; width: 14px; height: 22px; transform: translateY(-50%); border-radius: 4px; background: #5b9bff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.table-col-handle:hover .grip-dots, .table-row-handle:hover .grip-dots { opacity: .95; }
+.grip-dots { display: inline-block; width: 8px; height: 10px; background-image: radial-gradient(#fff 1px, transparent 1.1px); background-size: 4px 4px; background-position: 1px 1px; opacity: .95; transition: opacity .1s; }
 .table-col-handle .grip-dots { width: 10px; height: 8px; transform: rotate(90deg); }
-.table-col-handle:hover, .table-row-handle:hover { background: #5b9bff; }
 /* Column / row action menu (searchable, like the block menu). */
 .table-line-menu { width: 240px; padding: 6px; gap: 4px; }
 .table-line-search { width: 100%; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; color: var(--text); padding: 7px 10px; font: inherit; font-size: 13px; outline: none; }
