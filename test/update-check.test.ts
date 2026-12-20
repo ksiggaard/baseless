@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   parseSemver, compareSemver, isNewerSemver, parseReleaseTag, pickUpdate,
-  platformAssetName, checksumForAsset, verifyChecksum,
+  platformAssetName, checksumForAsset, verifyChecksum, shortChecksum,
 } from "../electron/update-check.js";
 
 test("parseSemver parses X.Y.Z with optional prerelease and rejects junk", () => {
@@ -52,7 +52,7 @@ test("pickUpdate selects the newest valid release-* tag and reports whether it i
   assert.equal(r.newer, true);
   assert.equal(r.url, "https://github.com/x/y/releases/tag/release-0.2.0");
   assert.equal(r.notes, "notes");
-  assert.equal(r.assets.length, 1);
+  assert.equal(r.assets?.length, 1);
   assert.equal(pickUpdate({ current: "0.2.0", releases }).newer, false);
   assert.equal(pickUpdate({ current: "0.2.1", releases }).newer, false);
   assert.deepEqual(pickUpdate({ current: "0.1.54", releases: [] }), { latest: null, newer: false });
@@ -65,6 +65,13 @@ test("platformAssetName names the platform artifact per OS", () => {
   assert.equal(platformAssetName("darwin", "0.2.0"), "Baseless-0.2.0.dmg");
   assert.equal(platformAssetName("win32", "0.2.0"), "Baseless Setup 0.2.0.exe");
   assert.equal(platformAssetName("freebsd", "0.2.0"), null);
+});
+
+test("shortChecksum shows the first 12 hex chars and rejects non-hex", () => {
+  assert.equal(shortChecksum("ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789"), "abcdef012345");
+  assert.equal(shortChecksum(null), "");
+  assert.equal(shortChecksum("not-hex"), "");
+  assert.equal(shortChecksum(""), "");
 });
 
 test("checksumForAsset parses sha256sum text and verifyChecksum compares hex case-insensitively", () => {
