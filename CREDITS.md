@@ -1,0 +1,39 @@
+# Credits & attribution
+
+Baseless is only possible because of the open-source software and public services
+it builds on. Thank you to every maintainer and contributor.
+
+The list below is also shown in the app: **Settings → About → Credits**.
+Keep this file and `electron/renderer/credits-data.js` in sync.
+
+## Libraries
+
+| Library | Version | Licence | Copyright | Used for |
+| --- | --- | --- | --- | --- |
+| [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause | Copyright © 2006, Ivan Sagalaev | Syntax highlighting in code blocks |
+| [material-symbols](https://github.com/google/material-design-icons) | 0.51.0 | Apache-2.0 | Google LLC / Material Design Icons contributors | Monochrome icon font (Material Symbols Rounded) |
+| [emojilib](https://github.com/muan/emojilib) | 4.0.3 | MIT | Copyright © 2014 Mu-An Chiou | Emoji search keywords and data |
+| [rusqlite](https://github.com/rusqlite/rusqlite) | 0.44.0 | MIT | The rusqlite developers | SQLite bindings for Rust (SQLite itself is public domain) |
+| [yaml-rust2](https://github.com/Ethiraric/yaml-rust2) | 0.13.2 | MIT OR Apache-2.0 | Ethiraric and contributors | YAML frontmatter parser |
+| [serde / serde_json](https://github.com/serde-rs/serde) | 1.0 | MIT OR Apache-2.0 | Serde developers | Protocol and data serialization |
+| [sha2](https://github.com/RustCrypto/hashes) | 0.10 | MIT OR Apache-2.0 | RustCrypto Developers | Content addressing and log checksums |
+| [base64](https://github.com/marshallpierce/rust-base64) | 0.23 | MIT OR Apache-2.0 | Alice Ryhl and contributors | Asset encoding |
+| [tempfile](https://github.com/Stebalien/tempfile) (dev) | 3.27 | MIT OR Apache-2.0 | Steven Allen and contributors | Temporary directories in the test suite |
+
+Full licence texts are distributed with the corresponding dependency packages
+(npm `node_modules/*/LICENSE`, Cargo registry sources) and in the application
+bundle.
+
+## Services
+
+| Service | Terms / data licence | Used for |
+| --- | --- | --- |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL 1.0 · data © OpenStreetMap contributors | Map tiles in the Place property picker |
+| [Nominatim](https://nominatim.org/) | OpenStreetMap Nominatim usage policy | Place search and reverse geocoding in the Place property picker |
+| [YouTube no-cookie embed](https://www.youtube.com/t/terms) | YouTube Terms of Service | Inline video links play through the privacy-enhanced `youtube-nocookie.com` player |
+
+## Other projects
+
+The workspace format, the op-log/index model and the Block-based page editor
+were inspired by and owe a debt to the wider local-first and note-taking
+community. Thank you to their authors and users.

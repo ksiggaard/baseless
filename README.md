@@ -2,6 +2,9 @@
 
 A local-first, file-driven relational + document database with an editor-friendly UI.
 
+Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
+libraries and external services it borrows and their licences.
+
 ## Layout
 
 ```
