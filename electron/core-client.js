@@ -86,13 +86,13 @@ export function coreBinCandidates({
   return out;
 }
 
-export function resolveCoreBin(appDir) {
+export function resolveCoreBin(appDir, packaged = false) {
   const candidates = coreBinCandidates({
     appDir,
     env: process.env,
     platform: process.platform,
     resourcesPath: process.resourcesPath,
-    packaged: !!process.resourcesPath && appDir.includes("app.asar"),
+    packaged: !!packaged,
   });
   for (const c of candidates) if (existsSync(c)) return c;
   throw new Error(`baseless-core binary not found (looked in: ${candidates.join(", ")})`);

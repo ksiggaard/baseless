@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   parseSemver, compareSemver, isNewerSemver, parseReleaseTag, pickUpdate,
-  platformAssetName, checksumForAsset, verifyChecksum, shortChecksum,
+  platformAssetName, checksumForAsset, verifyChecksum, shortChecksum, isInsideDir,
 } from "../electron/update-check.js";
 
 test("parseSemver parses X.Y.Z with optional prerelease and rejects junk", () => {
@@ -60,11 +60,41 @@ test("pickUpdate selects the newest valid release-* tag and reports whether it i
   assert.deepEqual(pickUpdate({ current: "0.1.54", releases: null as any }), { latest: null, newer: false });
 });
 
-test("platformAssetName names the platform artifact per OS", () => {
+test("platformAssetName names the platform artifact per OS and refuses unsupported architectures", () => {
   assert.equal(platformAssetName("linux", "0.2.0"), "Baseless-0.2.0.AppImage");
+  assert.equal(platformAssetName("linux", "0.2.0", "x64"), "Baseless-0.2.0.AppImage");
   assert.equal(platformAssetName("darwin", "0.2.0"), "Baseless-0.2.0.dmg");
+  assert.equal(platformAssetName("darwin", "0.2.0", "arm64"), "Baseless-0.2.0.dmg");
+  assert.equal(platformAssetName("darwin", "0.2.0", "x64"), "Baseless-0.2.0.dmg");
   assert.equal(platformAssetName("win32", "0.2.0"), "Baseless Setup 0.2.0.exe");
+  assert.equal(platformAssetName("win32", "0.2.0", "x64"), "Baseless Setup 0.2.0.exe");
+  assert.equal(platformAssetName("linux", "0.2.0", "arm64"), null, "no arm64 Linux build is published");
+  assert.equal(platformAssetName("win32", "0.2.0", "arm64"), null, "no arm64 Windows build is published");
   assert.equal(platformAssetName("freebsd", "0.2.0"), null);
+});
+
+test("pickUpdate skips GitHub-marked prereleases and drafts for a stable current version", () => {
+  const stable = { tag_name: "release-0.2.0", prerelease: false, html_url: "u2", assets: [] };
+  const rc = { tag_name: "release-0.3.0-rc.1", prerelease: true, html_url: "u3", assets: [] };
+  const draft = { tag_name: "release-0.4.0", draft: true, prerelease: false, html_url: "u4", assets: [] };
+  const r = pickUpdate({ current: "0.2.0", releases: [stable, rc, draft] });
+  assert.equal(r.latest, "0.2.0");
+  assert.equal(r.newer, false, "a stable user is not offered 0.3.0-rc.1 or a draft");
+  const rcUser = pickUpdate({ current: "0.3.0-rc.1", releases: [stable, rc] });
+  assert.equal(rcUser.latest, "0.3.0-rc.1");
+  // A stable release still wins over a lower-numbered rc even for rc users.
+  const newerStable = { tag_name: "release-0.4.0", prerelease: false, html_url: "u4", assets: [] };
+  assert.equal(pickUpdate({ current: "0.3.0-rc.1", releases: [newerStable, rc] }).latest, "0.4.0");
+  // An rc with no stable flag still counts if GitHub doesn't mark it prerelease (tag says -rc).
+  assert.equal(pickUpdate({ current: "0.2.0", releases: [{ tag_name: "release-0.3.0-rc.1", html_url: "u3", assets: [] }] }).latest, "0.3.0-rc.1");
+});
+
+test("isInsideDir only accepts paths under the given directory", () => {
+  assert.equal(isInsideDir("/home/u/Downloads/baseless-update", "/home/u/Downloads/baseless-update/Baseless-0.2.0.AppImage"), true);
+  assert.equal(isInsideDir("/home/u/Downloads/baseless-update", "/home/u/Downloads/baseless-update/../evil.sh"), false);
+  assert.equal(isInsideDir("/home/u/Downloads/baseless-update", "/etc/passwd"), false);
+  assert.equal(isInsideDir("/home/u/Downloads/baseless-update", "/home/u/Downloads/baseless-update-other/x"), false);
+  assert.equal(isInsideDir("/home/u/Downloads/baseless-update", ""), false);
 });
 
 test("shortChecksum shows the first 12 hex chars and rejects non-hex", () => {

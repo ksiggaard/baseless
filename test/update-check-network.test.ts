@@ -46,6 +46,9 @@ test("coreBinCandidates prefers the packaged resources binary on each platform, 
   assert.deepEqual(dev.slice(0, 2), ["/repo/core/target/release/baseless-core", "/repo/core/target/debug/baseless-core"]);
   const packagedLinux = coreBinCandidates({ appDir: "/app/resources/app.asar", env: {}, platform: "linux", resourcesPath: "/app/resources", packaged: true });
   assert.equal(packagedLinux[0], "/app/resources/baseless-core");
+  // Packaged without asar: appDir is a plain folder, still uses resources/.
+  const packagedNoAsar = coreBinCandidates({ appDir: "/app/resources/app", env: {}, platform: "linux", resourcesPath: "/app/resources", packaged: true });
+  assert.equal(packagedNoAsar[0], "/app/resources/baseless-core");
   const packagedWin = coreBinCandidates({ appDir: "C:/app/resources/app.asar", env: {}, platform: "win32", resourcesPath: "C:/app/resources", packaged: true });
   assert.equal(packagedWin[0], "C:/app/resources/baseless-core.exe");
   const envOverride = coreBinCandidates({ appDir: "/repo", env: { BASELESS_CORE: "/custom/core" }, platform: "linux", resourcesPath: "/r", packaged: true });

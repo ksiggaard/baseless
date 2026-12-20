@@ -7,13 +7,15 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, sep } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = join(__dirname, "..");
-import { mkdirSync, readFileSync, writeFileSync, existsSync, watch, unlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, watch, unlinkSync, createWriteStream } from "node:fs";
+import { once } from "node:events";
+import { Readable } from "node:stream";
 import { syncGuide } from "./guide-sync.js";
 import { workspaceIndexPath } from "./workspace-index.js";
 import { touchRecent, resolvedRecents, removeRecent, readRecents } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { createHash } from "node:crypto";
-import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum } from "./update-check.js";
+import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, isInsideDir } from "./update-check.js";
 
 // On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
 // via argv — app.commandLine is too late for the browser process. Disable GPU
@@ -147,7 +149,7 @@ function openRoot(root) {
   const index = workspaceIndexPath(root);
   mkdirSync(join(root, "local"), { recursive: true });
   core?.stop();
-  core = new CoreClient({ root, index, bin: resolveCoreBin(appDir) }).start();
+  core = new CoreClient({ root, index, bin: resolveCoreBin(appDir, app.isPackaged) }).start();
   currentRoot = root;
   // Record the client version in workspace.json (unless the workspace is
   // read-only: the guide copy must stay untouched) and remember it as recent.
@@ -175,10 +177,12 @@ async function runUpdateCheck() {
       if (r && r.ok && r.newer && win && !win.isDestroyed()) {
         const name = platformAssetName(process.platform, r.latest);
         const asset = (r.assets || []).find((a) => a && a.name === name) || null;
-        win.webContents.send("updates:available", {
-          current: r.current, latest: r.latest, newer: true, url: r.url, notes: r.notes || "",
-          asset: asset ? { name: asset.name, url: asset.browser_download_url } : null,
-        });
+        for (const w of BrowserWindow.getAllWindows()) {
+          if (w && !w.isDestroyed()) w.webContents.send("updates:available", {
+            current: r.current, latest: r.latest, newer: true, url: r.url, notes: r.notes || "",
+            asset: updateAssetInfo(r),
+          });
+        }
       }
       return r;
     } finally {
@@ -189,10 +193,22 @@ async function runUpdateCheck() {
 }
 
 function updateAssetInfo(info) {
-  const name = platformAssetName(process.platform, info.latest);
+  const name = platformAssetName(process.platform, info.latest, process.arch);
+  if (!name) return null;
   const asset = (info.assets || []).find((a) => a && a.name === name);
   if (!asset || !/^https:\/\//i.test(asset.browser_download_url || "")) return null;
   return { name, url: asset.browser_download_url };
+}
+
+/** fetch with a timeout (ms); returns a Response or throws. */
+async function fetchWithTimeout(url, { timeoutMs = 15000, headers = {} } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { headers, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Fetch SHA256SUMS.txt for a release and return the expected hash for `assetName`. */
@@ -200,34 +216,61 @@ async function expectedChecksumFor(info, assetName) {
   const sumsAsset = (info.assets || []).find((a) => a && a.name === "SHA256SUMS.txt" && /^https:\/\//i.test(a.browser_download_url || ""));
   if (!sumsAsset) return { ok: false, error: "release has no SHA256SUMS.txt" };
   try {
-    const res = await fetch(sumsAsset.browser_download_url, { headers: { "user-agent": `Baseless/${appVersion} (update check)` } });
+    const res = await fetchWithTimeout(sumsAsset.browser_download_url, { timeoutMs: 15000, headers: { "user-agent": `Baseless/${appVersion} (update check)` } });
     if (!res.ok) return { ok: false, error: `SHA256SUMS.txt HTTP ${res.status}` };
     const expected = checksumForAsset(await res.text(), assetName);
     if (!expected) return { ok: false, error: "checksum missing for this platform build" };
     return { ok: true, expected };
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    return { ok: false, error: e && e.name === "AbortError" ? "could not fetch SHA256SUMS.txt (timeout)" : String((e && e.message) || e) };
   }
 }
 
+function updateDownloadDir() {
+  return join(app.getPath("downloads"), "baseless-update");
+}
+
+/** Stream the asset to a .partial file while hashing it; only rename into
+ *  place when the SHA-256 matches. Never hold the whole installer in RAM and
+ *  never leave a partial file under the final name. */
 async function downloadUpdate(info) {
   const asset = updateAssetInfo(info);
   if (!asset) return { ok: false, error: "no build available for this platform" };
   const sum = await expectedChecksumFor(info, asset.name);
   if (!sum.ok) return sum;
-  const dir = join(app.getPath("downloads"), "baseless-update");
+  const dir = updateDownloadDir();
   mkdirSync(dir, { recursive: true });
   const filePath = join(dir, asset.name);
+  const partial = `${filePath}.partial`;
+  let out = null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10 * 60 * 1000);
   try {
-    const res = await fetch(asset.url, { headers: { "user-agent": `Baseless/${appVersion} (update download)` } });
+    const res = await fetch(asset.url, { signal: ctrl.signal, headers: { "user-agent": `Baseless/${appVersion} (update download)` } });
     if (!res.ok) return { ok: false, error: `download HTTP ${res.status}` };
-    const buf = Buffer.from(await res.arrayBuffer());
-    const actual = createHash("sha256").update(buf).digest("hex");
-    if (!verifyChecksum(actual, sum.expected)) return { ok: false, error: "checksum mismatch — download discarded" };
-    writeFileSync(filePath, buf);
+    const len = Number(res.headers.get("content-length") || 0);
+    if (len > 600 * 1024 * 1024) return { ok: false, error: "download too large" };
+    const hash = createHash("sha256");
+    out = createWriteStream(partial);
+    const nodeStream = Readable.fromWeb(res.body);
+    for await (const chunk of nodeStream) {
+      hash.update(chunk);
+      if (!out.write(chunk)) await once(out, "drain");
+    }
+    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+    out = null;
+    if (!verifyChecksum(hash.digest("hex"), sum.expected)) {
+      try { unlinkSync(partial); } catch { /* ignore */ }
+      return { ok: false, error: "checksum mismatch — download discarded" };
+    }
+    renameSync(partial, filePath);
     return { ok: true, path: filePath, sha256: sum.expected };
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    try { unlinkSync(partial); } catch { /* ignore */ }
+    return { ok: false, error: e && e.name === "AbortError" ? "download timed out" : String((e && e.message) || e) };
+  } finally {
+    clearTimeout(timer);
+    try { out?.destroy(); } catch { /* ignore */ }
   }
 }
 
@@ -328,6 +371,8 @@ app.whenReady().then(() => {
   ipcMain.handle("updates:check", async () => {
     const r = await runUpdateCheck();
     if (!r || !r.ok) return { ok: false, current: appVersion, error: r ? r.error : "check failed" };
+    // runUpdateCheck already cached `updateResult = r`, so an on-demand
+    // check that finds an update makes updates:download work immediately.
     return {
       ok: true, current: appVersion, latest: r.latest, newer: !!r.newer, url: r.url,
       notes: r.notes || "", asset: r.newer ? updateAssetInfo(r) : null,
@@ -339,8 +384,9 @@ app.whenReady().then(() => {
     return downloadUpdate(r);
   });
   ipcMain.handle("updates:reveal", (_e, filePath) => {
+    // Only reveal files the updater itself downloaded into its folder.
     const p = String(filePath || "");
-    if (!p || !existsSync(p)) return { ok: false, error: "file not found" };
+    if (!isInsideDir(updateDownloadDir(), p) || !existsSync(p)) return { ok: false, error: "file not found" };
     shell.showItemInFolder(p);
     return { ok: true };
   });
