@@ -98,3 +98,25 @@ A relation is an `edge_ref` column with `config.prop_type: "relation"` and a
   to edit the link from the linked item too.
 - **Separate link table** — no schema needed; reusing `row_field_set`/`edges`
   keeps rollups, `refs` resolution and compaction unchanged.
+
+## Update (0.2.37): picker display properties and filter
+
+`config.relation` gains two optional picker fields, validated in
+`validate_relation_config`:
+- `display_properties`: array of target column keys (strings) to show next
+  to each candidate's title in the relation picker (the title is always
+  shown). Rejected: `relation display_properties must be an array of column
+  keys`.
+- `filter`: a filter tree over the target table's columns (same shape and
+  validation as view filters, `crate::filters::validate_filter`); only rows
+  matching it are offered as candidates (e.g. `soft_delete = false`). Errors
+  are prefixed `relation filter: ...`.
+
+The renderer's relation picker loads the target table (`table` with
+`raw: true`), applies the filter with `applyFilter` and renders the chosen
+properties (`relationDisplayValue`, e.g. `Level: Senior · Title: …`) under
+each title; search matches title and the shown values. The relation setup
+dialog ("Relation options…"/new relation) edits both: a "Show in picker"
+checklist over the target columns and an embedded filter editor
+(`renderFilterEditor`, shared with the view filter popover, supporting
+AND/OR groups).

@@ -1,4 +1,4 @@
-export interface ViewOptions { density: "compact" | "normal" | "comfy"; font: "sans" | "serif" | "mono"; toc: boolean; maxWidth: number | null; }
+export interface ViewOptions { density: "compact" | "normal" | "comfy"; font: "sans" | "serif" | "mono"; toc: boolean; maxWidth: number | null; rowLimit: number | null; }
 export declare const DENSITIES: Array<{ value: string; label: string }>;
 export declare const FONTS: Array<{ value: string; label: string }>;
 export declare function normalizeViewOptions(raw: any): ViewOptions;

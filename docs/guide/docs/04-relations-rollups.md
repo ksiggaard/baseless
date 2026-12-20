@@ -19,6 +19,19 @@ mirrors them into the `edges` table with a deterministic id
 `EDGE-{row_id}-{field_key}-{target}`. Removals tombstone both the set member
 and the edge; later re-adds win.
 
+## Picking references
+
+Relation cells (table and row page) show their targets as chips that are
+**links**: clicking a chip opens the referenced page directly (a row target
+opens its row page). Editing the relation is separate: the small pencil
+button next to the chips (or clicking the empty cell / "Empty" placeholder)
+opens the relation picker — there is no "+" button. The picker shows the
+**current selection on top** as linked titles with an × to remove each, and
+below a search box that filters both the current selection and the other
+candidates. Candidates are listed by title only (no kind label). Picking a
+candidate adds it: a `one` relation replaces the selection and closes the
+picker, a `many` relation keeps the picker open for more picks.
+
 ## Paired relations (reverse column)
 
 A relation column can be **paired** with a reverse column on the target
@@ -59,7 +72,8 @@ A rollup is a **computed, read-only column** whose definition lives in
   per line).
 
 In the UI, pick these in the rollup dialog (Add property → Rollup,
-Change type → Rollup, or the column menu's **Configure rollup…**): the
+Change type → Rollup, or — on an existing Rollup column — the column menu's
+**Configure rollup…**): the
 *Relation property* dropdown lists this table's relations and relations on
 other tables that point here; the *Property to get* dropdown lists the
 related table's columns. Rollup cells and row page properties are

@@ -36,8 +36,8 @@ CREATE TABLE IF NOT EXISTS entity_state (
 );
 CREATE TABLE IF NOT EXISTS tables (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT, description TEXT,
-  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, section TEXT,
-  deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
+  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, row_limit INTEGER, view_tabs_position TEXT, view_tabs_visibility TEXT, hide_all_rows INTEGER NOT NULL DEFAULT 0, show_view_counts INTEGER NOT NULL DEFAULT 1, layout TEXT, list_items_json TEXT, view_order_json TEXT, section TEXT, board_json TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0, active_view_id TEXT, PRIMARY KEY (id, overlay)
 );
 CREATE TABLE IF NOT EXISTS columns (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', table_id TEXT NOT NULL, key TEXT NOT NULL,
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS attachments (
 CREATE TABLE IF NOT EXISTS views (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, layout TEXT NOT NULL,
   query_json TEXT NOT NULL, visible_columns_json TEXT, active_overlays_json TEXT,
-  deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
+  table_id TEXT, icon TEXT, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, overlay)
 );
 CREATE TABLE IF NOT EXISTS row_field_scalar (
   row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL,
@@ -103,12 +103,36 @@ CREATE TABLE IF NOT EXISTS page_links (
   from_id TEXT NOT NULL, to_id TEXT NOT NULL,
   PRIMARY KEY (from_id, to_id)
 );
+CREATE TABLE IF NOT EXISTS local_meta (
+  key TEXT PRIMARY KEY, value TEXT
+);
+CREATE TABLE IF NOT EXISTS search_docs (
+  kind TEXT NOT NULL, entity_id TEXT NOT NULL, title TEXT, body TEXT,
+  icon TEXT, icon_image TEXT, icon_color TEXT, path TEXT,
+  parent_id TEXT, parent_title TEXT,
+  PRIMARY KEY (kind, entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_rows_table ON rows (table_id, deleted);
+CREATE INDEX IF NOT EXISTS idx_columns_table ON columns (table_id, deleted);
+CREATE INDEX IF NOT EXISTS idx_docref_title ON doc_ref (title);
 CREATE TABLE IF NOT EXISTS row_field_rollup (
   row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL,
   value_json TEXT, computed_at TEXT NOT NULL,
   PRIMARY KEY (row_id, overlay, field_key)
 );
+CREATE TABLE IF NOT EXISTS row_field_formula (
+  row_id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', field_key TEXT NOT NULL,
+  value_json TEXT, computed_at TEXT NOT NULL,
+  PRIMARY KEY (row_id, overlay, field_key)
+);
 "#;
+
+/// The table a view's QueryDef targets: `ast.source.table_id`, or "".
+fn query_table_id(query_json: &str) -> Option<String> {
+    let q: serde_json::Value = serde_json::from_str(query_json).ok()?;
+    let tid = q.get("ast")?.get("source")?.get("table_id")?.as_str()?;
+    if tid.is_empty() { None } else { Some(tid.to_string()) }
+}
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     if let Some(parent) = path.parent() {
@@ -204,6 +228,20 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     if !has_max_width {
         conn.execute_batch("ALTER TABLE tables ADD COLUMN max_width INTEGER")?;
     }
+    let has_row_limit: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'row_limit'")?
+        .exists([])?;
+    if !has_row_limit {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN row_limit INTEGER")?;
+    }
+    for col in ["view_tabs_position", "view_tabs_visibility", "view_order_json"] {
+        let has: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = ?1")?
+            .exists([col])?;
+        if !has {
+            conn.execute_batch(&format!("ALTER TABLE tables ADD COLUMN {col} TEXT"))?;
+        }
+    }
     let has_section: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'section'")?
         .exists([])?;
@@ -215,6 +253,69 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_col_sort {
         conn.execute_batch("ALTER TABLE columns ADD COLUMN sort_order INTEGER")?;
+    }
+    let has_active_view: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'active_view_id'")?
+        .exists([])?;
+    if !has_active_view {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN active_view_id TEXT")?;
+    }
+    let has_view_table: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('views') WHERE name = 'table_id'")?
+        .exists([])?;
+    if !has_view_table {
+        conn.execute_batch("ALTER TABLE views ADD COLUMN table_id TEXT")?;
+    }
+    let has_hide_all: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'hide_all_rows'")?
+        .exists([])?;
+    if !has_hide_all {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN hide_all_rows INTEGER NOT NULL DEFAULT 0")?;
+    }
+    let has_layout: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'layout'")?
+        .exists([])?;
+    if !has_layout {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN layout TEXT")?;
+    }
+    let has_list_items: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'list_items_json'")?
+        .exists([])?;
+    if !has_list_items {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN list_items_json TEXT")?;
+    }
+    let has_board_json: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'board_json'")?
+        .exists([])?;
+    if !has_board_json {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN board_json TEXT")?;
+    }
+    let has_show_counts: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'show_view_counts'")?
+        .exists([])?;
+    if !has_show_counts {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN show_view_counts INTEGER NOT NULL DEFAULT 1")?;
+    }
+    let has_view_icon: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('views') WHERE name = 'icon'")?
+        .exists([])?;
+    if !has_view_icon {
+        conn.execute_batch("ALTER TABLE views ADD COLUMN icon TEXT")?;
+    }
+    // Backfill legacy views (written before views carried a table_id) from
+    // their query's table source.
+    let backfill = conn
+        .prepare("SELECT id, overlay, query_json FROM views WHERE table_id IS NULL AND deleted = 0")
+        .and_then(|mut st| {
+            st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+                .map(|it| it.filter_map(|r| r.ok()).collect::<Vec<_>>())
+        });
+    if let Ok(legacy) = backfill {
+        for (id, overlay, qj) in legacy {
+            if let Some(tid) = query_table_id(&qj) {
+                let _ = conn.execute("UPDATE views SET table_id = ?1 WHERE id = ?2 AND overlay = ?3", rusqlite::params![tid, id, overlay]);
+            }
+        }
     }
     register_functions(&conn)?;
     Ok(conn)
@@ -408,6 +509,11 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
         if has_rollup_columns(&tx)? && (full_recompute || !touched_tables.is_empty()) {
             recompute_all_rollups(&tx)?;
         }
+        // Formula columns are derived from the row's properties (and related
+        // rows): recompute them on the same triggers as rollups.
+        if has_formula_columns(&tx)? && (full_recompute || !touched_tables.is_empty()) {
+            crate::formula::recompute_all_formulas(&tx)?;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO applied_segments (segment_id, origin_node, sha256, op_count, applied_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -520,13 +626,38 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                     let max_width_field = fields.get("max_width");
                     let clears_max_width = max_width_field == Some(&serde_json::Value::Null);
                     let max_width: Option<i64> = max_width_field.and_then(|v| v.as_i64());
+                    // row_limit: absent = keep; null = clear (unlimited); number = set.
+                    let row_limit_field = fields.get("row_limit");
+                    let clears_row_limit = row_limit_field == Some(&serde_json::Value::Null);
+                    let row_limit: Option<i64> = row_limit_field.and_then(|v| v.as_i64());
+                    let view_tabs_position: Option<&str> = fields.get("view_tabs_position").and_then(|v| v.as_str());
+                    let view_tabs_visibility: Option<&str> = fields.get("view_tabs_visibility").and_then(|v| v.as_str());
                     // section: absent = keep; null = clear; string = set.
                     let section_field = fields.get("section");
                     let clears_section = section_field == Some(&serde_json::Value::Null);
                     let section: Option<&str> = section_field.and_then(|v| v.as_str());
+                    // active_view_id: absent = keep; null or "" = clear; string = set.
+                    let active_view_field = fields.get("active_view_id");
+                    let clears_active_view = active_view_field == Some(&serde_json::Value::Null)
+                        || active_view_field.and_then(|v| v.as_str()) == Some("");
+                    let active_view: Option<&str> = active_view_field.and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+                    // hide_all_rows: absent = keep; bool = set.
+                    let hide_all_rows: Option<i64> = fields.get("hide_all_rows").and_then(|v| v.as_bool()).map(|b| if b { 1 } else { 0 });
+                    let show_view_counts: Option<i64> = fields.get("show_view_counts").and_then(|v| v.as_bool()).map(|b| if b { 1 } else { 0 });
+                    let layout: Option<&str> = fields.get("layout").and_then(|v| v.as_str());
+                    let list_items_field = fields.get("list_items");
+                    let clears_list_items = list_items_field == Some(&serde_json::Value::Null);
+                    let list_items_json: Option<String> = list_items_field.filter(|v| v.is_array()).map(|v| v.to_string());
+                    let board_field = fields.get("board");
+                    let clears_board = board_field == Some(&serde_json::Value::Null);
+                    let board_json: Option<String> = board_field.filter(|v| v.is_object()).map(|v| v.to_string());
+                    // view_order: absent = keep; null = clear; array = set (JSON text).
+                    let view_order_field = fields.get("view_order");
+                    let clears_view_order = view_order_field == Some(&serde_json::Value::Null);
+                    let view_order_json: Option<String> = view_order_field.filter(|v| v.is_array()).map(|v| v.to_string());
                     conn.execute(
-                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, density, font, toc, max_width, section, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),?17,?18,COALESCE(?19,1),?20,?22,0)
-                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, deleted = 0",
+                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, view_order_json, section, active_view_id, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),?17,?18,COALESCE(?19,1),?20,?26,?28,?29,COALESCE(?30,0),COALESCE(?33,1),?34,?35,?37,?31,?22,?24,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, row_limit = CASE WHEN ?27 THEN NULL ELSE COALESCE(?26, tables.row_limit) END, view_tabs_position = COALESCE(?28, tables.view_tabs_position), view_tabs_visibility = COALESCE(?29, tables.view_tabs_visibility), hide_all_rows = COALESCE(?30, tables.hide_all_rows), show_view_counts = COALESCE(?33, tables.show_view_counts), layout = COALESCE(?34, tables.layout), list_items_json = CASE WHEN ?36 THEN NULL ELSE COALESCE(?35, tables.list_items_json) END, board_json = CASE WHEN ?38 THEN NULL ELSE COALESCE(?37, tables.board_json) END, view_order_json = CASE WHEN ?32 THEN NULL ELSE COALESCE(?31, tables.view_order_json) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, active_view_id = CASE WHEN ?25 THEN NULL ELSE COALESCE(?24, tables.active_view_id) END, deleted = 0",
                         params![entity_id, overlay,
                             fields.get("name").and_then(|v| v.as_str()),
                             fields.get("description").and_then(|v| v.as_str()),
@@ -548,7 +679,22 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                             max_width,
                             clears_max_width,
                             section,
-                            clears_section],
+                            clears_section,
+                            active_view,
+                            clears_active_view,
+                            row_limit,
+                            clears_row_limit,
+                            view_tabs_position,
+                            view_tabs_visibility,
+                            hide_all_rows,
+                            view_order_json,
+                            clears_view_order,
+                            show_view_counts,
+                            layout,
+                            list_items_json,
+                            clears_list_items,
+                            board_json,
+                            clears_board],
                     )?;
                 }
                 "column" => {
@@ -604,15 +750,29 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                     )?;
                 }
                 "view" => {
+                    let query_json = fields.get("query").map(|v| v.to_string()).unwrap_or_else(|| "{}".into());
+                    let table_id: Option<String> = fields
+                        .get("table_id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.to_string())
+                        .or_else(|| query_table_id(&query_json));
+                    // icon: absent = keep; explicit null = clear; string = set.
+                    let icon_field = fields.get("icon");
+                    let clears_icon = icon_field == Some(&serde_json::Value::Null);
+                    let icon: Option<&str> = icon_field.and_then(|v| v.as_str());
                     conn.execute(
-                        "INSERT INTO views (id, overlay, name, layout, query_json, visible_columns_json, active_overlays_json, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,0)
-                         ON CONFLICT(id, overlay) DO UPDATE SET name = excluded.name, layout = excluded.layout, query_json = excluded.query_json, visible_columns_json = excluded.visible_columns_json, active_overlays_json = excluded.active_overlays_json, deleted = 0",
+                        "INSERT INTO views (id, overlay, name, layout, query_json, visible_columns_json, active_overlays_json, table_id, icon, deleted) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = excluded.name, layout = excluded.layout, query_json = excluded.query_json, visible_columns_json = excluded.visible_columns_json, active_overlays_json = excluded.active_overlays_json, table_id = COALESCE(NULLIF(excluded.table_id,''), views.table_id), icon = CASE WHEN ?10 THEN NULL ELSE COALESCE(?9, views.icon) END, deleted = 0",
                         params![entity_id, overlay,
                             fields.get("name").and_then(|v| v.as_str()).unwrap_or(""),
                             fields.get("layout").and_then(|v| v.as_str()).unwrap_or("table"),
-                            fields.get("query").map(|v| v.to_string()).unwrap_or_else(|| "{}".into()),
+                            query_json,
                             fields.get("visible_columns").map(|v| v.to_string()),
-                            fields.get("active_overlays").map(|v| v.to_string())],
+                            fields.get("active_overlays").map(|v| v.to_string()),
+                            table_id,
+                            icon,
+                            clears_icon],
                     )?;
                 }
                 _ => {}
@@ -1055,6 +1215,15 @@ pub struct RollupSpec {
     pub display: String,
 }
 
+pub fn has_formula_columns(conn: &Connection) -> rusqlite::Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM columns WHERE overlay = '' AND deleted = 0 AND (field_type = 'formula' OR config_json LIKE '%\"formula\"%')",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
 pub fn has_rollup_columns(conn: &Connection) -> rusqlite::Result<bool> {
     let c: i64 = conn.query_row("SELECT COUNT(*) FROM columns WHERE overlay = '' AND deleted = 0 AND config_json LIKE '%rollup%'", [], |r| r.get(0))?;
     Ok(c > 0)
@@ -1489,5 +1658,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         }
     }
     tx.commit()?;
+    // Keep the search cache (search_docs) fresh with the scanned docs/rows.
+    let _ = crate::search::rebuild_search_index(conn, sync_root);
     Ok(DocScanStats { indexed: seen.len(), conflicts })
 }

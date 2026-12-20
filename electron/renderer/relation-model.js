@@ -19,7 +19,24 @@ export function relationConfig(def) {
   const target = typeof rel.target_table === "string" && rel.target_table ? rel.target_table : null;
   const cardinality = rel.cardinality === "one" ? "one" : "many";
   const paired = typeof rel.paired_column === "string" && rel.paired_column ? rel.paired_column : null;
-  return { target_table: target, cardinality, paired_column: paired };
+  // Picker display: target column keys shown next to each candidate title.
+  const display = Array.isArray(rel.display_properties)
+    ? rel.display_properties.filter((k) => typeof k === "string" && k.trim())
+    : [];
+  // Picker filter: a filter tree over the target table's columns (same shape
+  // as view filters) limiting which targets can be picked.
+  const filter = rel.filter && typeof rel.filter === "object" && !Array.isArray(rel.filter) ? rel.filter : null;
+  return { target_table: target, cardinality, paired_column: paired, display_properties: display, filter };
+}
+
+/** One-line text for a candidate property value in the relation picker:
+ *  booleans as "Yes"/"No", arrays comma-joined, empty as "" (skipped). */
+export function relationDisplayValue(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.map((v) => (typeof v === "object" && v !== null && "title" in v ? String(v.title) : String(v))).filter(Boolean).join(", ");
+  if (typeof value === "object") return value.title != null ? String(value.title) : (value.text != null ? String(value.text) : JSON.stringify(value));
+  return String(value);
 }
 
 /**
@@ -46,3 +63,34 @@ export function relationSetValue(_currentIds, nextIds, cardinality) {
   }
   return cardinality === "one" ? out.slice(0, 1) : out;
 }
+
+/** Extra property values of relation targets, keyed by target row id:
+ *  `{ [rowId]: [{ key, label, text }] }`. `defs` = target column_defs,
+ *  `rows` = target rows keyed by column label, `displayProperties` = target
+ *  column keys to show (title column excluded — it is already the title).
+ *  Empty values are skipped. */
+export function relationExtras(defs, rows, displayProperties, ids = null) {
+  const props = Array.isArray(displayProperties) ? displayProperties.filter((k) => typeof k === "string" && k) : [];
+  const list = Array.isArray(defs) ? defs : [];
+  const isTitle = (d) => d && (d.key === "title" || d.key === "name");
+  const extraDefs = props
+    .map((k) => list.find((d) => d && d.key === k))
+    .filter((d) => d && !isTitle(d));
+  const byId = {};
+  if (extraDefs.length === 0) return byId;
+  const wanted = Array.isArray(ids) ? new Set(ids.map(String)) : null;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const id = row && row.id != null ? String(row.id) : "";
+    if (!id || (wanted && !wanted.has(id))) continue;
+    const extras = [];
+    for (const d of extraDefs) {
+      const label = d.label || d.key;
+      const raw = row[label] !== undefined ? row[label] : row[d.key];
+      const text = relationDisplayValue(raw);
+      if (text !== "") extras.push({ key: d.key, label, text });
+    }
+    byId[id] = extras;
+  }
+  return byId;
+}
+
