@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches } from "../electron/renderer/workspace-ui.js";
 
-test("workspace menu lists Settings, Switch, New, Documentation in order", () => {
+test("workspace menu lists Workspace, Settings, Documentation in order", () => {
   const items = workspaceMenuItems();
-  assert.deepEqual(items.map((i) => i.id), ["settings", "switch", "new", "documentation"]);
-  assert.deepEqual(items.map((i) => i.label), ["Settings", "Switch workspace…", "New workspace…", "Documentation"]);
-  // Settings is the only one that is not a workspace action.
+  assert.deepEqual(items.map((i) => i.id), ["workspace", "settings", "documentation"]);
+  assert.deepEqual(items.map((i) => i.label), ["Workspace", "Settings", "Documentation"]);
+  // Workspace and Settings are views (not workspace actions); Documentation is an action.
+  assert.equal(items.find((i) => i.id === "workspace")?.kind, "view");
   assert.equal(items.find((i) => i.id === "settings")?.kind, "view");
+  assert.equal(items.find((i) => i.id === "documentation")?.kind, "action");
 });
 
 test("display name prefers the meta name and falls back to the folder basename", () => {

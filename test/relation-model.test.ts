@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { relationConfig, relationTargets, relationSetValue } from "../electron/renderer/relation-model.js";
+import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "../electron/renderer/relation-model.js";
 import { PROPERTY_TYPES, rowPropertyEntries } from "../electron/renderer/properties-model.js";
 
 test("relationConfig normalises config and nulls non-relations", () => {
   const rel = relationConfig({ field_type: "edge_ref", config: { prop_type: "relation", relation: { target_table: "TBL-e", cardinality: "one", paired_column: "COL-b" } } });
-  assert.deepEqual(rel, { target_table: "TBL-e", cardinality: "one", paired_column: "COL-b" });
+  assert.deepEqual(rel, { target_table: "TBL-e", cardinality: "one", paired_column: "COL-b", display_properties: [], filter: null });
   // missing cardinality defaults to many
   assert.deepEqual(relationConfig({ field_type: "edge_ref", config: { prop_type: "relation", relation: { target_table: "TBL-e" } } }),
-    { target_table: "TBL-e", cardinality: "many", paired_column: null });
+    { target_table: "TBL-e", cardinality: "many", paired_column: null, display_properties: [], filter: null });
   // legacy relation: edge_ref + prop_type relation, no relation block
   assert.deepEqual(relationConfig({ field_type: "edge_ref", config: { prop_type: "relation" } }),
-    { target_table: null, cardinality: "many", paired_column: null });
+    { target_table: null, cardinality: "many", paired_column: null, display_properties: [], filter: null });
   // edge_ref with relation block but no prop_type still counts as relation
   assert.deepEqual(relationConfig({ field_type: "edge_ref", config: { relation: { target_table: "TBL-e", cardinality: "bogus" } } }),
-    { target_table: "TBL-e", cardinality: "many", paired_column: null });
+    { target_table: "TBL-e", cardinality: "many", paired_column: null, display_properties: [], filter: null });
   // non-relations
   assert.equal(relationConfig({ field_type: "scalar", config: { prop_type: "text" } }), null);
   assert.equal(relationConfig({ field_type: "set", config: { prop_type: "multi_select" } }), null);
@@ -56,4 +56,62 @@ test("rowPropertyEntries carries relation titles", () => {
   // non-relation entries have titles null
   const [f] = rowPropertyEntries([{ id: "COL-2", name: "x", label: "X", type: "text", value: "hi", field_type: "scalar", config: { prop_type: "text" }, show: "always" }]);
   assert.equal((f as any).titles, null);
+});
+
+test("relationConfig carries picker display_properties and filter", () => {
+  const rel = relationConfig({ field_type: "edge_ref", config: { prop_type: "relation", relation: {
+    target_table: "TBL-e", cardinality: "many",
+    display_properties: ["level", "title", "", 5],
+    filter: { combinator: "and", children: [{ field: "soft_delete", op: "=", value: false }] },
+  } } });
+  assert.deepEqual(rel!.display_properties, ["level", "title"]);
+  assert.deepEqual(rel!.filter, { combinator: "and", children: [{ field: "soft_delete", op: "=", value: false }] });
+  // filter = null / display missing => defaults
+  const plain = relationConfig({ field_type: "edge_ref", config: { prop_type: "relation", relation: { target_table: "TBL-e" } } });
+  assert.deepEqual(plain!.display_properties, []);
+  assert.equal(plain!.filter, null);
+  // non-object filter is ignored
+  const junk = relationConfig({ field_type: "edge_ref", config: { prop_type: "relation", relation: { target_table: "TBL-e", filter: "nope", display_properties: "x" } } });
+  assert.equal(junk!.filter, null);
+  assert.deepEqual(junk!.display_properties, []);
+});
+
+test("relationDisplayValue formats candidate property values", () => {
+  assert.equal(relationDisplayValue("Senior"), "Senior");
+  assert.equal(relationDisplayValue(5), "5");
+  assert.equal(relationDisplayValue(true), "Yes");
+  assert.equal(relationDisplayValue(false), "No");
+  assert.equal(relationDisplayValue(["a", "b"]), "a, b");
+  assert.equal(relationDisplayValue([{ id: "R1", title: "Ada" }]), "Ada");
+  assert.equal(relationDisplayValue(null), "");
+  assert.equal(relationDisplayValue(""), "");
+});
+
+test("relationExtras returns chosen non-title properties per target row", () => {
+  const defs = [
+    { key: "title", label: "Name" },
+    { key: "level", label: "Level" },
+    { key: "active", label: "Active" },
+    { key: "tags", label: "Tags" },
+    { key: "other", label: "Other" },
+  ];
+  const rows = [
+    { id: "ROW-1", Name: "Ada", Level: "Senior", Active: true, Tags: ["a", "b"], Other: "x" },
+    { id: "ROW-2", Name: "Grace", Level: "", Active: false, Tags: [], Other: "y" },
+  ];
+  const ex = relationExtras(defs, rows, ["title", "level", "active", "tags"], ["ROW-1", "ROW-3"]);
+  assert.deepEqual(ex, {
+    "ROW-1": [
+      { key: "level", label: "Level", text: "Senior" },
+      { key: "active", label: "Active", text: "Yes" },
+      { key: "tags", label: "Tags", text: "a, b" },
+    ],
+  });
+  // without ids: all rows, empty values skipped
+  const all = relationExtras(defs, rows, ["level", "active"]);
+  assert.deepEqual(all["ROW-2"], [{ key: "active", label: "Active", text: "No" }]);
+  // no display properties => empty map
+  assert.deepEqual(relationExtras(defs, rows, []), {});
+  // title-only display => empty extras (title is the title)
+  assert.deepEqual(relationExtras(defs, rows, ["title"]), {});
 });

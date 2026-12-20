@@ -9,9 +9,8 @@
  */
 export function workspaceMenuItems() {
   return [
+    { id: "workspace", label: "Workspace", kind: "view" },
     { id: "settings", label: "Settings", kind: "view" },
-    { id: "switch", label: "Switch workspace…", kind: "action" },
-    { id: "new", label: "New workspace…", kind: "action" },
     { id: "documentation", label: "Documentation", kind: "action" },
   ];
 }

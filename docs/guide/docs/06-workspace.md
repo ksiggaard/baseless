@@ -38,26 +38,24 @@ local/                disposable SQLite index (never synced)
   `last_client` than the running app marks the workspace **broken** for this
   client (a simple check: it can't be opened by an older version).
 
-## Workspace menu
+## Workspace menu & the Workspace view
 
-Click the workspace name in the sidebar footer:
+Click the workspace button (icon + name) in the sidebar footer — the whole
+row is clickable with a hover background — to open the workspace menu
+(positioned to match the button's width):
 
-- **Settings** — for normal workspaces: rename the workspace, toggle
-  read-only, see the folder path and workspace **stats** (pages, databases,
-  rows, assets, log segments, node id). The **About** card has a **Credits**
-  button that opens the in-app attribution list (libraries and external
-  services with their licences; also in `CREDITS.md` in the repository), and
-  a quiet **Check for updates** control: the app checks GitHub Releases once
-  at startup (silently, skipped offline) and on demand; when a newer version
-  exists it offers to download the build for your platform, verifies its
-  SHA-256 against the release's `SHA256SUMS.txt`, and reveals it (or opens
-  the release page). For the bundled Documentation it shows a read-only note
-  instead (no rename/edit).
-- **Switch workspace…** — pick from **recent workspaces** (missing folders
-  are hidden; existing-but-broken ones are flagged) or **Choose folder…**
-  to open any folder.
-- **New workspace…** — pick a folder, give it a name; `workspace.json`,
-  `docs/` and `log/` are created there and it is opened.
+- **Workspace** — opens the **Workspace** view (a place of its own, separate
+  from Settings). It shows the **current workspace** — change its name and
+  icon, toggle **read-only**, see the folder path, and **Choose folder…**,
+  **New workspace…** or open the **Documentation** — and lists the **other
+  workspaces** opened previously on this computer (missing folders are
+  hidden; existing-but-broken ones are flagged): click one to switch to it,
+  the folder button opens its location in the default file browser, or `×`
+  removes it from the list.
+- **Settings** — application preferences: **Regional** (number separators,
+  date/time formats, first day of week), **Maintenance** (stats, database
+  health, **Optimize database**, **Rebuild search index**) and **About**
+  (version, updates, credits).
 - **Documentation** — open the bundled read-only guide workspace (a copy
   of `docs/guide` kept in sync with the app version).
 
@@ -94,3 +92,52 @@ and one JSON operation per line. Operations are HLC-ordered and commute, so
 segments can be ingested in any order. `compact` collapses a node's
 segments into one `CMP-*` segment; `export_snapshot` produces a read-only
 mobile snapshot (`manifest.json`, `snapshot.sqlite`, referenced `blobs/`).
+
+## Settings
+
+Settings (workspace menu → **Settings**) is organized in tabs: **Regional**
+(number separators, date/time formats, first day of week), **Maintenance**
+(stats, **Optimize database**, **Rebuild search index**) and **About**
+(version, updates, credits). Workspace details (name, icon, read-only,
+folder, switching and creating workspaces, recent workspaces) live in the
+separate **Workspace** view.
+
+- **Database health** (top of Maintenance) shows a score gauge and badge —
+  **Optimized** (green, ≥ 80), **Needs a tune-up** (amber, ≥ 50) or **Messy**
+  (red) — with the score out of 100, the **last optimized** date (in the
+  regional date/time format, e.g. "2026-12-20 20:23 · just now", or "Never
+  optimized"), a list of issues (never optimized, last optimized N days ago,
+  fragmented free pages worth reclaiming) and index size / free pages / WAL
+  size. The score drops as time passes since the last optimize and when the
+  index has free pages; clicking Optimize refreshes it to 100.
+- **Optimize database** runs `PRAGMA optimize`, `ANALYZE` and `VACUUM` on the
+  local SQLite index — compacts it and refreshes query-planner statistics.
+  The result panel shows size before → after, bytes saved (and % smaller),
+  page count before → after, analyzed tables and elapsed time (plus a toast
+  with the headline). Workspace files are untouched (works in a read-only
+  workspace).
+- **Rebuild search index** re-reads every page and database into the search
+  cache (`search_docs`); it also happens automatically on ingest, so search
+  stays fast without re-reading files on every keystroke. The result panel
+  shows entries indexed (pages incl. row pages, databases), indexed text
+  size and elapsed time.
+
+## Regional formatting
+
+**Settings → Regional formatting** sets how the workspace displays numbers,
+dates and times (stored in `workspace.json` as `regional`):
+
+- **Decimal separator** — `.` (dot) or `,` (comma); switching swaps a
+  conflicting thousands separator automatically.
+- **Thousands separator** — comma, dot, space or none (e.g. `1,234,567` or
+  `1.234.567`).
+- **Default date format** — ISO (`2026-12-19`), European (`19/12/2026`), US
+  (`12/19/2026`) or human readable (`Dec 19, 2026`).
+- **First day of week** — Monday or Sunday.
+- **Time format** — 24-hour (`14:05`) or 12-hour (`2:05 PM`).
+
+Number columns can also carry their own display format (column menu →
+**Number format…**): decimal places (auto, 0–6), thousands separator on/off,
+**Number** or **Percentage (%)** style, and a custom **prefix** and
+**suffix** (e.g. `$`, ` DKK`). The format only affects display (list layout
+views, formatted values) — stored values are unchanged.

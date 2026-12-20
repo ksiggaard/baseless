@@ -7,7 +7,6 @@ export const PROPERTY_TYPES = [
   { id: "number", label: "Number", icon: "numbers" },
   { id: "select", label: "Select", icon: "arrow_drop_down_circle" },
   { id: "multi_select", label: "Multi-select", icon: "format_list_bulleted" },
-  { id: "status", label: "Status", icon: "radio_button_checked" },
   { id: "date", label: "Date", icon: "event" },
   { id: "person", label: "Person", icon: "person" },
   { id: "files", label: "Files & media", icon: "attach_file" },
@@ -15,7 +14,7 @@ export const PROPERTY_TYPES = [
   { id: "url", label: "URL", icon: "link" },
   { id: "email", label: "Email", icon: "alternate_email" },
   { id: "phone", label: "Phone", icon: "call" },
-  { id: "formula", label: "Formula", icon: "functions", disabled: true },
+  { id: "formula", label: "Formula", icon: "functions" },
   { id: "relation", label: "Relation", icon: "hub" },
   { id: "rollup", label: "Rollup", icon: "query_stats" },
   { id: "created_time", label: "Created time", icon: "schedule" },
@@ -76,7 +75,7 @@ export function normalizeMeta(raw) {
 }
 
 export const TYPE_DEFAULTS = {
-  text: "", number: null, select: "", multi_select: [], status: "", date: "", person: [],
+  text: "", number: null, select: "", multi_select: [], date: "", person: [],
   files: [], checkbox: false, url: "", email: "", phone: "", long_text: "",
   created_time: "", created_by: "", last_edited_time: "", last_edited_by: "",
   button: "", place: "", id: "",
@@ -192,7 +191,7 @@ export function coerceValue(fromType, toType, value) {
   }
   if (toType === "checkbox") return value === true || String(value).toLowerCase() === "true";
   if (toType === "multi_select" || toType === "person" || toType === "files") return splitList(value);
-  if (toType === "select" || toType === "status") return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
+  if (toType === "select") return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
   if (toType === "text" || toType === "long_text" || toType === "url" || toType === "email" || toType === "phone" || toType === "date") {
     if (value == null) return "";
     if (Array.isArray(value)) return value.join(", ");
@@ -229,7 +228,6 @@ export function parsePropertyValue(type, raw) {
     case "checkbox":
       return { ok: true, value: text === "true" || text === "1" || text === "yes", error: null };
     case "select":
-    case "status":
       return { ok: true, value: text, error: null };
     case "multi_select":
     case "person":
@@ -274,7 +272,7 @@ export function optionsFor(props, types, name, type, includeOwn = false) {
 }
 
 const STATUS_PALETTE = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink"];
-/** Deterministic palette index (0..7) for a select/status option label. */
+/** Deterministic palette index (0..7) for a select option label. */
 export function statusColor(label) {
   const s = String(label ?? "");
   let h = 0;
@@ -328,7 +326,7 @@ export function columnIcon(def) {
 export function columnSpecFor(propType) {
   // Select-like columns always carry a persisted option list (`config.options`),
   // even when empty, so options exist independently of the rows' values.
-  const withOptions = (cfg) => (["select", "multi_select", "status"].includes(propType) ? { ...cfg, options: [] } : cfg);
+  const withOptions = (cfg) => (["select", "multi_select"].includes(propType) ? { ...cfg, options: [] } : cfg);
   switch (propType) {
     case "multi_select":
     case "person":
@@ -338,6 +336,8 @@ export function columnSpecFor(propType) {
       return { field_type: "edge_ref", config: { prop_type: "relation" } };
     case "rollup":
       return { field_type: "rollup", config: { prop_type: "rollup" } };
+    case "formula":
+      return { field_type: "formula", config: { prop_type: "formula", formula: { expr: "" } } };
     default:
       return { field_type: "scalar", config: withOptions({ prop_type: propType }) };
   }
@@ -348,9 +348,14 @@ export function propTypeForColumn(def) {
   // rollup regardless of prop_type).
   const rc = def && def.config && def.config.rollup;
   if (rc && typeof rc === "object" && !Array.isArray(rc)) return "rollup";
+  const fm = def && def.config && def.config.formula;
+  if (fm && typeof fm === "object" && !Array.isArray(fm)) return "formula";
   const pt = def && def.config && def.config.prop_type;
+  // Legacy "status" columns are plain selects (the status type was removed).
+  if (pt === "status") return "select";
   if (typeof pt === "string" && isPropertyType(pt) && pt !== "relation") return pt;
   const ft = def?.field_type || "scalar";
+  if (ft === "formula") return "formula";
   if (ft === "set") return "multi_select";
   if (ft === "edge_ref") return "relation";
   if (ft === "ordered_list") return "files";
