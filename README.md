@@ -63,3 +63,4 @@ The core exposes an NDJSON request/response protocol over stdio:
 Commands: `ping`, `ingest`, `query`, `view`, `tables`, `views`, `sidebar`, `page`, `table`, `create`, `save_page`, `set_icon`, `store_asset`, `clean_orphaned_assets`, `move_element`, `rename_element`, `delete_element`, `duplicate_element`, `search`, `set_cover`, `set_favorite`, `add_column`, `update_column`, `delete_column`, `add_row`, `delete_row`, `set_cell`, `compact`, `export_snapshot`.
 
 The sidebar lists root-level **elements** only: pages (`docs/*.md`) and databases (`table` entities). Pages have a title plus arbitrary frontmatter properties, with `created_at`, `updated_at`, `created_by` and `last_edited_by` by default. `create` writes a new page file or a new log segment.
+# baseless
