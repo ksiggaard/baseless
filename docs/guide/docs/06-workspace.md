@@ -46,8 +46,13 @@ Click the workspace name in the sidebar footer:
   read-only, see the folder path and workspace **stats** (pages, databases,
   rows, assets, log segments, node id). The **About** card has a **Credits**
   button that opens the in-app attribution list (libraries and external
-  services with their licences; also in `CREDITS.md` in the repository). For
-  the bundled Documentation it shows a read-only note instead (no rename/edit).
+  services with their licences; also in `CREDITS.md` in the repository), and
+  a quiet **Check for updates** control: the app checks GitHub Releases once
+  at startup (silently, skipped offline) and on demand; when a newer version
+  exists it offers to download the build for your platform, verifies its
+  SHA-256 against the release's `SHA256SUMS.txt`, and reveals it (or opens
+  the release page). For the bundled Documentation it shows a read-only note
+  instead (no rename/edit).
 - **Switch workspace…** — pick from **recent workspaces** (missing folders
   are hidden; existing-but-broken ones are flagged) or **Choose folder…**
   to open any folder.

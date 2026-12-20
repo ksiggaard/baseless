@@ -1,0 +1,71 @@
+# ADR-0015: Tag-driven releases (AppImage / unsigned dmg / NSIS), semver and in-app update check
+
+- **Status:** accepted
+- **Date:** 2026-12-20
+- **Deciders:** Kasper (project owner)
+
+## Context
+
+The repo is public on GitHub. Users need downloadable builds per platform and
+a way to learn that a newer build exists. Changes can affect people's notes
+(workspace format), so releases are semver: MAJOR for a breaking workspace or
+source-of-truth format change, MINOR for features, PATCH for fixes.
+`workspace.json` `last_client` already refuses to open a workspace written by
+a newer app. No signing credentials exist (no Apple Developer ID, no Windows
+certificate).
+
+## Decision
+
+- **Tag trigger**: `release-X.Y.Z` must equal `package.json` `version`
+  (`scripts/release-notes.mjs --verify-tag` fails the run otherwise).
+  `docs/guide/workspace.json` version follows the app version.
+- **Linux distribution**: **AppImage** (x64) only for v1. Portable, no
+  install, no root; Flatpak/deb/rpm deferred.
+- **macOS**: `dmg` + `zip`, ad-hoc unsigned (`identity: null`); README
+  documents quarantine (`xattr -dr com.apple.quarantine`) / Right-click →
+  Open. **Windows**: NSIS installer (x64), unsigned.
+- **Packaging**: `electron-builder` config in `package.json` `build`;
+  `extraResources` ships `core/target/release/baseless-core[.exe]` →
+  `resources/baseless-core[.exe]` and `docs/guide` → `resources/guide`.
+  `coreBinCandidates`/`resolveCoreBin` check `resources/` when packaged
+  (`app.asar`) before the dev `core/target` paths.
+- **Workflow** `.github/workflows/release.yml`: job `prepare` verifies the
+  tag, computes the previous `release-*` tag, generates notes (LLM via
+  `OPENAI_API_KEY` secret; deterministic grouped-commit fallback when the
+  secret is absent or the call fails) and uploads them; job `build` matrix
+  (ubuntu-22.04, macos-latest, windows-latest) builds the core + electron-
+  builder and writes `SHA256SUMS.txt`; job `release` merges checksums and
+  creates the GitHub Release with all assets + notes.
+- **In-app update check**: `electron/update-check.js` pure helpers
+  (`parseSemver`, `compareSemver`, `isNewerSemver`, `parseReleaseTag`,
+  `pickUpdate`, `platformAssetName`, `checksumForAsset`, `verifyChecksum`,
+  `shortChecksum`, `checkGithubRelease`). Main polls
+  `GET https://api.github.com/repos/ksiggaard/baseless/releases` once at
+  startup (silent, ~5 s timeout, never throws, never steals focus) and on
+  demand via IPC `updates:check`/`updates:download`/`updates:reveal`. The
+  renderer shows a quiet block in **Settings → About**: current state,
+  "Check for updates", and when newer: `Update to X.Y.Z` (downloads the
+  platform asset, verifies SHA-256 against the release's `SHA256SUMS.txt`
+  before saving to `Downloads/baseless-update/` and reveals it) plus a
+  `Release page` link. No new protocol commands.
+
+## Consequences
+
+- Positive: no signing accounts required; one workflow publishes all three
+  platforms; updates are verifiable (checksum) and non-intrusive; AppImage
+  needs no packaging infrastructure.
+- Negative: macOS/Windows users see OS security warnings; no in-place
+  auto-replace (the user runs the downloaded AppImage/installer); AI notes
+  depend on a repo secret and fall back to plain grouped notes.
+- Invariants: tag/version equality is enforced in CI; a checksum mismatch
+  discards the download; offline startup resolves quietly.
+
+## Alternatives considered
+
+- **Flatpak** — sandboxing/permissions and portal access to arbitrary
+  workspace folders are a big lift; deferred.
+- **deb/rpm** — easy to add later; not portable enough alone.
+- **In-place auto-update (electron-updater)** — AppImage/Windows workable but
+  macOS requires signing; deferred.
+- **Opening the release page only** — simpler, but the "build ID" check is
+  meaningless; we ship both (download+verify primary, release page fallback).
