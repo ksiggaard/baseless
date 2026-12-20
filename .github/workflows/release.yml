@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "release-*.*.*"
+
+permissions:
+  contents: write
+
+# One release at a time; a newer tag pushed while a release runs waits.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      previous_tag: ${{ steps.meta.outputs.previous_tag }}
+      notes_file: ${{ steps.notes.outputs.file }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history for the previous release-* tag + commit log
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Derive version and verify tag matches package.json
+        id: meta
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION=$(node -p "require('./package.json').version")
+          node scripts/release-notes.mjs --verify-tag "$TAG" --version "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          PREV=$(git tag --list 'release-*' --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)
+          echo "previous_tag=$PREV" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG version=$VERSION previous=$PREV"
+
+      - name: Generate release notes (AI, fallback to grouped commits)
+        id: notes
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PREV: ${{ steps.meta.outputs.previous_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PREV:-}" ]; then
+            node scripts/release-notes.mjs --version "$VERSION" --previous-tag "$PREV" --out release-notes.md
+          else
+            node scripts/release-notes.mjs --version "$VERSION" --out release-notes.md
+          fi
+          echo "file=release-notes.md" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux
+          - os: macos-latest
+            platform: mac
+          - os: windows-latest
+            platform: win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build core (release)
+        run: cargo build --release --manifest-path core/Cargo.toml
+
+      - name: Build installers (electron-builder)
+        shell: bash
+        run: npx electron-builder --${{ matrix.platform }} --publish never
+
+      - name: Write SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            find . -maxdepth 1 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless Setup *.exe' \) -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+          else
+            find . -maxdepth 1 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless Setup *.exe' \) -exec basename {} \; | sort | while read -r f; do shasum -a 256 "$f"; done > SHA256SUMS.txt
+          fi
+          cat SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.platform }}
+          path: |
+            dist/Baseless-*.AppImage
+            dist/Baseless-*.dmg
+            dist/Baseless-*.zip
+            dist/Baseless Setup *.exe
+            dist/SHA256SUMS.txt
+            dist/latest*.yml
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: build-*
+
+      - name: Merge checksums and collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find artifacts -maxdepth 2 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless Setup *.exe' \) -exec cp {} out/ \;
+          # One combined checksum file for every platform asset.
+          : > out/SHA256SUMS.txt
+          for f in out/Baseless-*.AppImage out/Baseless-*.dmg out/Baseless-*.zip out/Baseless\ Setup\ *.exe; do
+            [ -f "$f" ] || continue
+            (cd out && sha256sum "$(basename "$f")") >> out/SHA256SUMS.txt
+          done
+          cat out/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Baseless ${{ needs.prepare.outputs.version }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: out/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
