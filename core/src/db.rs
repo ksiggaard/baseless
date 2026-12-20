@@ -1025,14 +1025,16 @@ pub fn parse_rollup_spec(config_json: Option<&str>, table_id: &str, conn: &Conne
     }
     let local_edge: bool = conn
         .query_row(
-            "SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND field_type = 'edge_ref' AND deleted = 0 AND overlay = ''",
+            "SELECT 1 FROM columns c JOIN tables t ON t.id = c.table_id AND t.overlay = c.overlay
+             WHERE c.table_id = ?1 AND c.key = ?2 AND c.field_type = 'edge_ref' AND c.deleted = 0 AND c.overlay = '' AND t.deleted = 0",
             params![table_id, &spec.relation],
             |_| Ok(()),
         )
         .is_ok();
     let other_edge: bool = conn
         .query_row(
-            "SELECT 1 FROM columns WHERE table_id != ?1 AND key = ?2 AND field_type = 'edge_ref' AND deleted = 0 AND overlay = ''",
+            "SELECT 1 FROM columns c JOIN tables t ON t.id = c.table_id AND t.overlay = c.overlay
+             WHERE c.table_id != ?1 AND c.key = ?2 AND c.field_type = 'edge_ref' AND c.deleted = 0 AND c.overlay = '' AND t.deleted = 0",
             params![table_id, &spec.relation],
             |_| Ok(()),
         )
@@ -1093,6 +1095,31 @@ pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlit
         rows.filter_map(|r| r.ok()).collect()
     };
     let now = now_utc();
+    // A forward rollup is inert when its relation column is no longer a live
+    // edge_ref column on this table (the column was deleted or changed type).
+    let live_relation = |relation: &str| -> bool {
+        conn.query_row(
+            "SELECT 1 FROM columns c JOIN tables t ON t.id = c.table_id AND t.overlay = c.overlay
+             WHERE c.table_id = ?1 AND c.key = ?2 AND c.field_type = 'edge_ref' AND c.deleted = 0 AND c.overlay = '' AND t.deleted = 0",
+            params![table_id, relation],
+            |_| Ok(()),
+        )
+        .is_ok()
+    };
+    // A target field is live when the related table has a live column with
+    // that key (scalar, set, edge_ref or rollup). `None` = no table scoping
+    // known (legacy inbound) → read whatever exists.
+    let target_field_live = |spec: &RollupSpec| -> bool {
+        let Some(field) = spec.target_field.as_deref() else { return true };
+        if field.is_empty() { return true; }
+        conn.query_row(
+            "SELECT 1 FROM columns c JOIN tables t ON t.id = c.table_id AND t.overlay = c.overlay
+             WHERE c.key = ?1 AND c.deleted = 0 AND c.overlay = '' AND t.deleted = 0 LIMIT 1",
+            params![field],
+            |_| Ok(()),
+        )
+        .is_ok()
+    };
     for row_id in &row_ids {
         // A rollup column on this row aggregates values of rows that point AT
         // this row through the relation field: live row_field_set members
@@ -1101,6 +1128,15 @@ pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlit
         // relation = relation key). Both are derived from the same ops, so
         // either works; the set is consulted first, edges as the fallback.
         for (rollup_key, spec) in &rollups {
+            if spec.direction == "forward" && !live_relation(&spec.relation) {
+                let value = aggregate_rows(conn, &[], &RollupSpec { target_field: None, ..spec.clone() })?;
+                conn.execute(
+                    "INSERT INTO row_field_rollup (row_id, overlay, field_key, value_json, computed_at) VALUES (?1,'',?2,?3,?4)
+                     ON CONFLICT(row_id, overlay, field_key) DO UPDATE SET value_json = excluded.value_json, computed_at = excluded.computed_at",
+                    params![row_id, rollup_key, value.map(|v| v.to_string()), now],
+                )?;
+                continue;
+            }
             // forward: this row's own link members (row_field_set on the row,
             // edges fallback). inbound: rows pointing AT this row.
             let (member_sql, member_params): (&str, Vec<String>) = if spec.direction == "forward" {
@@ -1138,7 +1174,11 @@ pub fn recompute_rollups_for_table(conn: &Connection, table_id: &str) -> rusqlit
                     conn.query_row("SELECT 1 FROM rows WHERE id = ?1 AND overlay = '' AND deleted = 0", params![id], |_| Ok(())).is_ok()
                 })
                 .collect();
-            let value = aggregate_rows(conn, &target_ids, &spec)?;
+            let value = if target_field_live(spec) {
+                aggregate_rows(conn, &target_ids, &spec)?
+            } else {
+                aggregate_rows(conn, &[], &RollupSpec { target_field: None, ..spec.clone() })?
+            };
             conn.execute(
                 "INSERT INTO row_field_rollup (row_id, overlay, field_key, value_json, computed_at) VALUES (?1,'',?2,?3,?4)
                  ON CONFLICT(row_id, overlay, field_key) DO UPDATE SET value_json = excluded.value_json, computed_at = excluded.computed_at",

@@ -2238,14 +2238,14 @@ pub fn validate_rollup_config(cfg: &Value, table_id: &str, conn: &Connection) ->
     if aggregate != "count" && target_field.is_empty() {
         return Err("rollup target_field is required".into());
     }
-    // A forward rollup (explicit or inferred-local) needs a relation column
-    // of that key on this table; a legacy inbound config may have no local key.
+    // A forward rollup naming a local column that is not a relation is
+    // rejected. A missing local column (deleted relation or legacy inbound
+    // config) is accepted and inert — an existing column must stay editable.
     let local_type = field_type_of(conn, table_id, relation);
-    let forward = direction == "forward" || (direction.is_empty() && local_type.is_some());
-    if forward {
-        match local_type.as_deref() {
-            Some("edge_ref") => {}
-            _ => return Err("rollup relation column must be a relation".into()),
+    if let Some(t) = local_type.as_deref() {
+        let forward = direction == "forward" || direction.is_empty();
+        if forward && t != "edge_ref" {
+            return Err("rollup relation column must be a relation".into());
         }
     }
     Ok(())
