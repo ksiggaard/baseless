@@ -12,6 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 /** Parse `git log --format=%H%x00%s%x00%b%x1e` output. */
 export function parseCommitLines(raw) {
@@ -96,8 +97,11 @@ export function fallbackNotes({ version, previousTag, commits }) {
 function readGitLog(previousTag) {
   const range = previousTag ? `${previousTag}..HEAD` : "HEAD";
   const format = "%H%x00%s%x00%b%x1e";
+  // With no previous release tag, cap the initial release at the latest 200
+  // commits so the prompt stays a sane size.
+  const limit = previousTag ? [] : ["-n", "200"];
   try {
-    return execFileSync("git", ["log", range, `--format=${format}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return execFileSync("git", ["log", ...limit, range, `--format=${format}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return "";
   }
@@ -159,6 +163,6 @@ async function main() {
   console.error(`release-notes: ${commits.length} commits, ${ai ? "AI" : "fallback"} notes${out ? ` → ${out}` : ""}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("release-notes.mjs")) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   await main();
 }

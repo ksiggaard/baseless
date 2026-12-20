@@ -5,6 +5,8 @@
 // The GitHub fetch lives alongside them (`checkGithubRelease`) but takes an
 // injectable `fetchImpl` so tests stay offline.
 
+import { resolve as pathResolve, sep } from "node:path";
+
 /** Parse `X.Y.Z[-prerelease][+build]`; returns null when not semver. */
 export function parseSemver(input) {
   const s = String(input ?? "").trim().replace(/^v/, "");
@@ -59,14 +61,20 @@ export function parseReleaseTag(tag) {
 
 /**
  * Pick the newest valid release from a GitHub releases payload.
- * `releases` is the releases array (any order). Returns
+ * `releases` is the releases array (any order). Drafts are skipped; releases
+ * GitHub marks `prerelease` are skipped for a stable `current` version (an
+ * rc user may still be offered newer rcs). Returns
  * `{ latest, newer, url, assets, notes, publishedAt }` or `{ latest: null, newer: false }`.
  */
 export function pickUpdate({ current, releases } = {}) {
   const list = Array.isArray(releases) ? releases : [];
+  const currentSemver = parseSemver(current);
+  const currentIsPrerelease = !!currentSemver && currentSemver.prerelease.length > 0;
   let best = null;
   for (const rel of list) {
     if (!rel || typeof rel !== "object") continue;
+    if (rel.draft === true) continue;
+    if (rel.prerelease === true && !currentIsPrerelease) continue;
     const version = parseReleaseTag(rel.tag_name);
     if (!version) continue;
     if (!best || compareSemver(version, best.version) > 0) best = { version, rel };
@@ -82,13 +90,24 @@ export function pickUpdate({ current, releases } = {}) {
   };
 }
 
-/** Expected release asset filename for a platform and version. */
-export function platformAssetName(platform, version) {
+/** Expected release asset filename for a platform/arch and version. Only
+ *  x64 Linux/Windows and x64/arm64 macOS builds are published; other
+ *  architectures return null so the UI offers the release page instead. */
+export function platformAssetName(platform, version, arch = "x64") {
   if (!version) return null;
-  if (platform === "linux") return `Baseless-${version}.AppImage`;
-  if (platform === "darwin") return `Baseless-${version}.dmg`;
-  if (platform === "win32") return `Baseless Setup ${version}.exe`;
+  if (platform === "linux") return arch === "x64" ? `Baseless-${version}.AppImage` : null;
+  if (platform === "darwin") return arch === "x64" || arch === "arm64" ? `Baseless-${version}.dmg` : null;
+  if (platform === "win32") return arch === "x64" ? `Baseless Setup ${version}.exe` : null;
   return null;
+}
+
+/** True when `filePath` resolves to a file directly inside `dir` (no `..` escapes). */
+export function isInsideDir(dir, filePath) {
+  if (!dir || !filePath) return false;
+  const resolvedDir = pathResolve(String(dir));
+  const resolvedFile = pathResolve(String(filePath));
+  if (resolvedFile === resolvedDir) return false;
+  return resolvedFile.startsWith(resolvedDir + sep);
 }
 
 /** Look up the lowercase hex SHA-256 for `assetName` in `sha256sum` text. */
@@ -118,8 +137,8 @@ const DEFAULT_API = "https://api.github.com";
 /**
  * Ask GitHub for the repo's releases and decide whether an update exists.
  * Never throws: network/HTTP/JSON failures resolve to `{ ok: false, ... }`.
- * Note: this endpoint returns the latest few releases; the workflow publishes
- * the newest one last, and `pickUpdate` still picks the highest semver tag.
+ * The list endpoint returns the latest 20 releases; `pickUpdate` picks the
+ * highest eligible semver tag regardless of order.
  */
 export async function checkGithubRelease({
   fetchImpl = globalThis.fetch,

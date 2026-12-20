@@ -11259,13 +11259,13 @@ function renderSettingsView() {
  *  when a newer release exists, download+verify (SHA-256) or open the release. */
 function renderUpdateBlock() {
   const u = state.update;
-  const current = state.meta.appVersion || "";
   const info = u.info;
   const check = async () => {
-    if (u.status === "checking" || !api.checkForUpdates) return;
+    if (state.update.status === "checking" || !api.checkForUpdates) return;
     state.update = { status: "checking", info: null, error: "", path: "", sha256: "" };
     render();
-    const r = await api.checkForUpdates();
+    let r = null;
+    try { r = await api.checkForUpdates(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (!r || !r.ok) {
       state.update = { status: "error", info: null, error: (r && r.error) || "offline", path: "", sha256: "" };
       render();
@@ -11278,16 +11278,18 @@ function renderUpdateBlock() {
     render();
   };
   const download = async () => {
-    if (u.status === "downloading") return;
-    state.update = { ...u, status: "downloading", error: "", path: "", sha256: "" };
+    if (state.update.status === "downloading") return;
+    const base = state.update;
+    state.update = { ...base, status: "downloading", error: "", path: "", sha256: "" };
     render();
-    const r = await api.downloadUpdate?.();
+    let r = null;
+    try { r = await api.downloadUpdate?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (!r || !r.ok) {
-      state.update = { ...u, status: "available", error: (r && r.error) || "download failed", path: "", sha256: "" };
+      state.update = { ...base, status: "available", error: (r && r.error) || "download failed", path: "", sha256: "" };
       render();
       return;
     }
-    state.update = { ...u, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "" };
+    state.update = { ...base, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "" };
     render();
     showToast("Update downloaded and verified");
   };
@@ -11297,13 +11299,19 @@ function renderUpdateBlock() {
   else if (u.status === "error") parts.push(row(`Couldn’t check for updates (${u.error}).`));
   else if (u.status === "current") parts.push(row("You’re up to date."));
   else if (info && info.newer) {
-    parts.push(row(`Update available: ${info.latest}`,
-      el("button", { class: "small-btn primary", onclick: download, disabled: u.status === "downloading" ? "" : null }, u.status === "downloading" ? "Downloading…" : `Update to ${info.latest}`),
-      el("button", { class: "small-btn", title: "Open the release page in your browser", onmousedown: () => { if (info.url) api.openExternal?.(info.url); } }, "Release page"),
-    ));
     const asset = info.asset;
-    if (asset) parts.push(row(`Build: ${asset.name}`, el("span", { class: "update-hash", title: "SHA-256 of the verified download (from SHA256SUMS.txt)" },
-      u.sha256 ? `sha256 ${shortChecksum(u.sha256)}… verified` : "sha256 checked against SHA256SUMS.txt on download")));
+    if (asset) {
+      parts.push(row(`Update available: ${info.latest}`,
+        el("button", { class: "small-btn primary", onclick: download, disabled: u.status === "downloading" ? "" : null }, u.status === "downloading" ? "Downloading…" : `Update to ${info.latest}`),
+        el("button", { class: "small-btn", title: "Open the release page in your browser", onclick: () => { if (info.url) api.openExternal?.(info.url); } }, "Release page"),
+      ));
+      parts.push(row(`Build: ${asset.name}`, el("span", { class: "update-hash", title: "SHA-256 of the verified download (from SHA256SUMS.txt)" },
+        u.sha256 ? `sha256 ${shortChecksum(u.sha256)}… verified` : "sha256 checked against SHA256SUMS.txt on download")));
+    } else {
+      parts.push(row(`Update available: ${info.latest} — no build for this platform (${navigator.platform || "unknown"}).`,
+        el("button", { class: "small-btn", title: "Open the release page in your browser", onclick: () => { if (info.url) api.openExternal?.(info.url); } }, "Release page"),
+      ));
+    }
     if (u.status === "downloaded" && u.path) {
       parts.push(row(`Downloaded: ${u.path}`,
         el("button", { class: "small-btn", onclick: () => api.revealUpdate?.(u.path) }, "Show in folder"),
@@ -11312,7 +11320,7 @@ function renderUpdateBlock() {
     if (u.error) parts.push(row(`Update failed: ${u.error}`));
   }
   parts.push(row("",
-    el("button", { class: "small-btn", disabled: u.status === "checking" ? "" : null, onmousedown: (e) => { e.preventDefault(); check(); } }, "Check for updates"),
+    el("button", { class: "small-btn", disabled: u.status === "checking" ? "" : null, onclick: check }, "Check for updates"),
   ));
   return el("div", { class: "update-block" }, ...parts);
 }

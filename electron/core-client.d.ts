@@ -11,4 +11,4 @@ export declare function coreBinCandidates(opts?: {
   resourcesPath?: string;
   packaged?: boolean;
 }): string[];
-export declare function resolveCoreBin(appDir: string): string;
+export declare function resolveCoreBin(appDir: string, packaged?: boolean): string;

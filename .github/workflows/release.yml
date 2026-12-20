@@ -103,10 +103,15 @@ jobs:
           set -euo pipefail
           cd dist
           if command -v sha256sum >/dev/null 2>&1; then
-            find . -maxdepth 1 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless Setup *.exe' \) -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+            HASH="sha256sum"
           else
-            find . -maxdepth 1 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless Setup *.exe' \) -exec basename {} \; | sort | while read -r f; do shasum -a 256 "$f"; done > SHA256SUMS.txt
+            HASH="shasum -a 256"
           fi
+          : > SHA256SUMS.txt
+          for f in Baseless-*.AppImage Baseless-*.dmg Baseless-*.zip "Baseless Setup "*.exe; do
+            [ -f "$f" ] || continue
+            $HASH "$(basename "$f")" >> SHA256SUMS.txt
+          done
           cat SHA256SUMS.txt
 
       - name: Upload build artifacts
