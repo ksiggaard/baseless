@@ -59,7 +59,7 @@
     "win": {
       "target": ["nsis"],
       "icon": "electron/assets/icon.ico",
-      "artifactName": "Baseless Setup ${version}.${ext}"
+      "artifactName": "Baseless.Setup.${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,

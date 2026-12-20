@@ -61,7 +61,9 @@ test("coreBinCandidates prefers the packaged resources binary on each platform, 
 
 test("checksum helpers still agree for release SHA256SUMS.txt", () => {
   const sums = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  Baseless-0.2.0.AppImage\n";
+  const winSums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Baseless.Setup.0.2.0.exe\n";
   assert.equal(checksumForAsset(sums, platformAssetName("linux", "0.2.0")!), "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+  assert.equal(checksumForAsset(winSums, platformAssetName("win32", "0.2.0")!), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
   assert.equal(parseReleaseTag("release-0.2.0"), "0.2.0");
   assert.equal(pickUpdate({ current: "0.1.54", releases: [{ tag_name: "release-0.2.0", assets: [], html_url: "u" }] }).newer, true);
 });
