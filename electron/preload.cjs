@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("baseless", {
   createWorkspace: (opts) => ipcRenderer.invoke("workspace:create", opts || {}),
   recentWorkspaces: () => ipcRenderer.invoke("workspace:recents"),
   removeRecentWorkspace: (root) => ipcRenderer.invoke("workspace:recent-remove", root),
+  revealWorkspace: (root) => ipcRenderer.invoke("workspace:reveal", root),
   checkWorkspace: (root) => ipcRenderer.invoke("workspace:check", root),
   workspaceStats: () => ipcRenderer.invoke("workspace:stats"),
   renameWorkspace: (name) => ipcRenderer.invoke("workspace:rename", name),

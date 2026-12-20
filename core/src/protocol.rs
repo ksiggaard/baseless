@@ -24,14 +24,14 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
-            | "sidebar" | "library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info"
+            | "sidebar" | "library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info" | "database_health"
     )
 }
 
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_check" | "workspace_stats" | "set_workspace_readonly")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_check" | "workspace_stats" | "set_workspace_readonly" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -50,6 +50,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "ingest" => {
             let stats = db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
             let docs = db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            let _ = crate::search::rebuild_search_index(conn, sync_root);
             Ok(json!({
                 "applied": stats.applied, "skipped": stats.skipped, "quarantined": stats.quarantined,
                 "docs_indexed": docs.indexed, "doc_conflicts": docs.conflicts,
@@ -86,15 +87,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             Ok(json!({"tables": rows}))
         }
         "views" => {
-            let mut stmt = conn
-                .prepare("SELECT id, name, layout FROM views WHERE deleted = 0 AND overlay = '' ORDER BY name")
-                .map_err(|e| e.to_string())?;
-            let rows: Vec<Value> = stmt
-                .query_map([], |r| Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "layout": r.get::<_, String>(2)?})))
-                .map_err(|e| e.to_string())?
-                .filter_map(|r| r.ok())
-                .collect();
-            Ok(json!({"views": rows}))
+            let table_filter = args.get("tableId").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+            let views = list_views(conn, table_filter)?;
+            Ok(json!({"views": views}))
         }
         "table" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("table requires args.tableId")?;
@@ -148,12 +143,191 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                     }
                 }
             }
+            // Saved views of this database, the persisted active one, and the
+            // view/filter this response applies (ADR-0017). The renderer asks
+            // for raw: true and filters locally; API callers get the active
+            // view applied unless they pass viewId/filter themselves.
+            let views = list_views(conn, Some(table_id))?;
+            let active_view_id = crate::create::active_view_id(conn, table_id);
+            let raw = args.get("raw").and_then(|v| v.as_bool()).unwrap_or(false);
+            let requested_view = args.get("viewId").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+            let mut selected_view: Option<Value> = None;
+            if !raw {
+                if let Some(vid) = requested_view {
+                    let v = views.iter().find(|v| v["id"] == vid).cloned();
+                    match v {
+                        Some(v) => selected_view = Some(v),
+                        None => {
+                            let exists_other: bool = conn
+                                .query_row("SELECT table_id FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| r.get::<_, Option<String>>(0))
+                                .ok()
+                                .flatten()
+                                .map(|o| o != table_id)
+                                .unwrap_or(false);
+                            if exists_other {
+                                return Err(format!("view {vid} does not belong to table {table_id}"));
+                            }
+                            return Err(format!("view {vid} not found"));
+                        }
+                    }
+                } else if let Some(aid) = active_view_id.as_deref() {
+                    selected_view = views.iter().find(|v| v["id"] == aid).cloned();
+                }
+            }
             // No explicit projection: execute_ast projects the row id first
             // (as "id") then every column key (labelled), so editing UI has
             // stable row ids; renderTable skips the `id` column in display.
-            let ast = json!({"source": {"kind": "table", "table_id": table_id}});
+            let mut ast = json!({"source": {"kind": "table", "table_id": table_id}});
+            if let Some(v) = &selected_view {
+                if let Some(filter) = v.get("filter").filter(|f| !crate::filters::is_empty_group(f)) {
+                    ast["filter"] = filter.clone();
+                }
+                if let Some(cols) = v.get("visible_columns").and_then(|c| c.as_array()).filter(|c| !c.is_empty()) {
+                    ast["select"] = Value::Array(cols.clone());
+                }
+                if let Some(sort) = v.get("sort").filter(|s| s.is_array()) {
+                    ast["sort"] = sort.clone();
+                }
+                if let Some(g) = v.get("group_by").filter(|g| g.is_object()) {
+                    ast["group_by"] = g.clone();
+                }
+            }
+            if let Some(filter) = args.get("filter").filter(|f| f.is_object()) {
+                ast["filter"] = filter.clone();
+            }
+            if let Some(sort) = args.get("sort").filter(|s| s.is_array()) {
+                ast["sort"] = sort.clone();
+            }
+            let group_by_arg = args.get("group_by").filter(|g| g.is_object());
+            if let Some(g) = group_by_arg {
+                ast["group_by"] = g.clone();
+            }
             let result = execute_ast(conn, &ast, &[])?;
             let mut out = result.as_object().cloned().unwrap_or_default();
+            // ---- Paging (ADR-0017 §8): limit/offset apply to the displayed
+            // set (after the view's filter + sort + group by), in display order.
+            let db_limit = crate::create::table_row_limit(conn, table_id);
+            let arg_limit: Option<i64> = match args.get("limit") {
+                Some(v) if !v.is_null() => {
+                    let n = v.as_i64().ok_or("table limit must be a positive integer")?;
+                    if n <= 0 { return Err(format!("invalid table limit '{n}' (expected a positive integer)")); }
+                    Some(n)
+                }
+                _ => None,
+            };
+            if let Some(l) = args.get("offset").filter(|v| !v.is_null()) {
+                let n = l.as_i64().ok_or("table offset must be a non-negative integer")?;
+                if n < 0 { return Err(format!("invalid table offset '{n}' (expected a non-negative integer)")); }
+            }
+            let offset: usize = args.get("offset").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
+            let effective_limit: Option<i64> = if raw { arg_limit } else { arg_limit.or(db_limit) };
+            let _ = raw;
+            let all_rows: Vec<Value> = out.get("rows").and_then(|r| r.as_array()).cloned().unwrap_or_default();
+            let total = all_rows.len();
+            let page_end: usize = match effective_limit {
+                Some(l) => offset.saturating_add(l as usize).min(total),
+                None => total,
+            };
+            let page_start = offset.min(total);
+            let paged_rows: Vec<Value> = all_rows[page_start..page_end].to_vec();
+            let has_more = page_end < total;
+            // Group-by of the applied view (or args.group_by): sub-tables per
+            // distinct/bucketed value. Groups are computed from the full
+            // filtered/sorted row set (counts + display settings are honest),
+            // then the page slice is applied to the groups in display order.
+            if let Some(g) = ast.get("group_by").filter(|g| g.is_object()) {
+                // Rows returned by execute_ast are label-keyed: map the
+                // group_by field key → column label.
+                let defs: Vec<(String, String)> = table_column_defs(conn, table_id)?
+                    .as_array()
+                    .map(|a| a.iter().map(|c| (c["key"].as_str().unwrap_or("").to_string(), c["label"].as_str().unwrap_or("").to_string())).collect())
+                    .unwrap_or_default();
+                let groups = crate::filters::group_rows(&all_rows, g, &defs);
+                // Group display: the selected view's saved settings, overridden
+                // by explicit args (temporary session state from the renderer).
+                let mut display = selected_view.clone().unwrap_or_else(|| json!({}));
+                if let Some(h) = args.get("hidden_groups").filter(|v| v.is_array()) {
+                    display["hidden_groups"] = h.clone();
+                }
+                if let Some(u) = args.get("hide_ungrouped").and_then(|v| v.as_bool()) {
+                    display["hide_ungrouped"] = json!(u);
+                }
+                if let Some(o) = args.get("group_order").filter(|v| v.is_array()) {
+                    display["group_order"] = o.clone();
+                }
+                // Full groups with display settings applied (order + hidden).
+                let displayed = crate::filters::apply_group_display(groups, &display);
+                // group_counts lists every group (incl. hidden) with its full count.
+                let group_counts: Vec<Value> = displayed
+                    .iter()
+                    .map(|grp| json!({
+                        "key": grp.get("key").cloned().unwrap_or(Value::Null),
+                        "label": grp.get("label").cloned().unwrap_or(Value::Null),
+                        "total_rows": grp.get("rows").and_then(|r| r.as_array()).map(|a| a.len()).unwrap_or(0),
+                        "hidden": grp.get("hidden").cloned().unwrap_or(json!(false)),
+                    }))
+                    .collect();
+                out.insert("group_counts".into(), Value::Array(group_counts));
+                // Apply the row window (offset..end) across the visible groups in order.
+                let mut cursor = 0usize; // rows consumed in the visible (non-hidden) display order
+                let mut page_groups: Vec<Value> = Vec::new();
+                for mut grp in displayed {
+                    let full_count = grp.get("rows").and_then(|r| r.as_array()).map(|a| a.len()).unwrap_or(0);
+                    let start = cursor;
+                    let end = cursor + full_count;
+                    cursor = end;
+                    if grp.get("hidden").and_then(|h| h.as_bool()).unwrap_or(false) {
+                        continue;
+                    }
+                    let lo = page_start.max(start);
+                    let hi = page_end.min(end);
+                    if lo >= hi {
+                        continue;
+                    }
+                    let rows_here: Vec<Value> = grp["rows"].as_array().cloned().unwrap_or_default()[lo - start..hi - start].to_vec();
+                    grp["rows"] = Value::Array(rows_here);
+                    grp["total_rows"] = json!(full_count);
+                    page_groups.push(grp);
+                }
+                out.insert("groups".into(), Value::Array(page_groups));
+                out.insert("rows".into(), Value::Array(all_rows.iter().skip(page_start).take(page_end - page_start).cloned().collect()));
+            } else {
+                out.insert("rows".into(), Value::Array(paged_rows));
+            }
+            out.insert("total".into(), json!(total));
+            out.insert("loaded".into(), json!(page_end.saturating_sub(page_start)));
+            out.insert("has_more".into(), json!(has_more));
+            out.insert("row_limit".into(), json!(db_limit));
+            let tv = crate::create::table_view(conn, table_id);
+            out.insert("view_tabs_position".into(), tv.get("view_tabs_position").cloned().unwrap_or(json!("left")));
+            out.insert("view_tabs_visibility".into(), tv.get("view_tabs_visibility").cloned().unwrap_or(json!("visible")));
+            out.insert("hide_all_rows".into(), tv.get("hide_all_rows").cloned().unwrap_or(json!(false)));
+            out.insert("show_view_counts".into(), tv.get("show_view_counts").cloned().unwrap_or(json!(true)));
+            // Layout: the active/selected view's layout, else the database's
+            // own layout (the "All rows" tab).
+            let layout = selected_view
+                .as_ref()
+                .and_then(|v| v.get("layout").and_then(|l| l.as_str()))
+                .filter(|l| crate::create::VIEW_LAYOUTS.contains(l))
+                .map(|l| l.to_string())
+                .unwrap_or_else(|| tv.get("layout").and_then(|l| l.as_str()).unwrap_or("table").to_string());
+            out.insert("layout".into(), json!(layout));
+            let list_items = selected_view
+                .as_ref()
+                .and_then(|v| v.get("list_items"))
+                .filter(|v| v.is_array())
+                .cloned()
+                .or_else(|| tv.get("list_items").filter(|v| v.is_array()).cloned())
+                .unwrap_or(Value::Null);
+            out.insert("list_items".into(), list_items);
+            // Board config: the selected view's own board config when a view
+            // is active (never the database's All-rows config), else the
+            // database's own (All rows).
+            let board = match selected_view.as_ref() {
+                Some(v) => v.get("board").filter(|b| b.is_object()).cloned().unwrap_or(Value::Null),
+                None => tv.get("board").filter(|b| b.is_object()).cloned().unwrap_or(Value::Null),
+            };
+            out.insert("board".into(), board);
             out.insert("id".into(), json!(table_id));
             out.insert("name".into(), json!(name));
             out.insert("icon".into(), json!(icon));
@@ -167,8 +341,42 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("section".into(), json!(section));
             out.insert("view".into(), crate::create::table_view(conn, table_id));
             out.insert("column_defs".into(), table_column_defs(conn, table_id)?);
+            // Per-view row counts: every view's count is the number of table
+            // rows matching that view's filter (independent of the active
+            // view / paging). Evaluate all rows once and apply each filter.
+            let counts = view_row_counts(conn, table_id, &views)?;
+            let views_with_counts: Vec<Value> = views
+                .into_iter()
+                .map(|mut v| {
+                    let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let c = counts.get(&id).copied().unwrap_or(0);
+                    v["count"] = json!(c);
+                    v
+                })
+                .collect();
+            out.insert("all_rows_count".into(), json!(counts.get("__all__").copied().unwrap_or(0)));
+            out.insert("views".into(), Value::Array(views_with_counts));
+            out.insert("active_view_id".into(), json!(active_view_id));
             out.insert("ancestors".into(), json!(crate::create::ancestor_chain(sync_root, conn, "database", table_id)));
             Ok(Value::Object(out))
+        }
+        "eval_formula" => {
+            // Preview/evaluate a formula expression for a row (or with no row:
+            // after the live column props). Returns {value, display, type}.
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).unwrap_or("");
+            let row_id = args.get("rowId").and_then(|v| v.as_str()).unwrap_or("");
+            let expr = args.get("expr").and_then(|v| v.as_str()).ok_or("eval_formula requires args.expr")?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+            let val = if row_id.is_empty() || table_id.is_empty() {
+                // No row context: evaluate with the table's columns (props null)
+                // via a synthetic row.
+                let ctx = crate::formula::DbCtx { conn, now, cache: std::cell::RefCell::new(std::collections::HashMap::new()) };
+                let row = if table_id.is_empty() { None } else { Some(crate::formula::RowRef { id: String::new(), table_id: table_id.to_string(), title: String::new() }) };
+                crate::formula::eval_source(expr, &ctx, row)?
+            } else {
+                crate::formula::eval_for_row(conn, table_id, row_id, expr, now)?
+            };
+            Ok(json!({"value": val.to_json(), "display": val.to_text(), "type": val.type_name()}))
         }
         "add_column" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("add_column requires args.tableId")?;
@@ -220,7 +428,10 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "duplicate_column" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("duplicate_column requires args.columnId")?;
-            crate::create::duplicate_column(sync_root, conn, column_id)
+            // with_data (default true): also copy the values of every row; false
+            // duplicates the property structure only (empty cells).
+            let with_data = args.get("with_data").and_then(|v| v.as_bool()).unwrap_or(true);
+            crate::create::duplicate_column(sync_root, conn, column_id, with_data)
         }
         "delete_column" => {
             let column_id = args.get("columnId").and_then(|v| v.as_str()).ok_or("delete_column requires args.columnId")?;
@@ -321,6 +532,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let results = crate::create::search_elements(sync_root, conn, query, limit)?;
             Ok(json!({"results": results}))
         }
+        "optimize_database" => crate::create::optimize_database(conn),
+        "database_health" => crate::create::database_health(conn),
+        "rebuild_search_index" => crate::create::rebuild_search_index(conn, sync_root),
         "set_cover" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_cover requires args.kind")?;
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_cover requires args.id")?;
@@ -380,6 +594,39 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             };
             Ok(json!({"id": created.id, "path": created.path}))
         }
+        "upsert_view" => {
+            let id = args.get("id").and_then(|v| v.as_str());
+            let table_id = args.get("tableId").and_then(|v| v.as_str());
+            let name = args.get("name").and_then(|v| v.as_str());
+            let filter = args.get("filter").filter(|v| !v.is_null());
+            let visible_columns = args.get("visible_columns").filter(|v| !v.is_null());
+            let sort = args.get("sort").filter(|v| !v.is_null());
+            let group_by = args.get("group_by").filter(|v| !v.is_null());
+            let hidden_groups = args.get("hidden_groups");
+            let hide_ungrouped = args.get("hide_ungrouped").and_then(|v| v.as_bool());
+            let group_order = args.get("group_order");
+            let icon = args.get("icon");
+            let layout = args.get("layout").and_then(|v| v.as_str());
+            let list_items = args.get("list_items");
+            let hidden_columns = args.get("hidden_columns");
+            let board = args.get("board");
+            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board)
+        }
+        "reorder_views" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_views requires args.tableId")?;
+            let ids = args.get("ids").and_then(|v| v.as_array()).ok_or("reorder_views requires args.ids")?;
+            let ids: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+            crate::create::reorder_views(sync_root, conn, table_id, &ids)
+        }
+        "delete_view" => {
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("delete_view requires args.id")?;
+            crate::create::delete_view(sync_root, conn, id)
+        }
+        "set_view" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("set_view requires args.tableId")?;
+            let view_id = args.get("viewId").and_then(|v| v.as_str());
+            crate::create::set_view(sync_root, conn, table_id, view_id)
+        }
         "set_view_options" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_view_options requires args.kind")?;
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_view_options requires args.id")?;
@@ -388,7 +635,23 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let toc = args.get("toc").and_then(|v| v.as_bool());
             // max_width: absent = no change; null = clear; number = set.
             let max_width: Option<Option<i64>> = args.get("max_width").map(|v| if v.is_null() { None } else { v.as_i64() });
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width)
+            // row_limit: absent = no change; null = unlimited; positive int = limit.
+            let row_limit: Option<Option<i64>> = args.get("row_limit").map(|v| if v.is_null() { None } else { v.as_i64() });
+            if let Some(rl) = &row_limit {
+                if let Some(n) = rl {
+                    if *n <= 0 {
+                        return Err(format!("invalid row_limit '{n}' (expected a positive integer or null)"));
+                    }
+                }
+            }
+            let view_tabs_position = args.get("view_tabs_position").and_then(|v| v.as_str());
+            let view_tabs_visibility = args.get("view_tabs_visibility").and_then(|v| v.as_str());
+            let hide_all_rows = args.get("hide_all_rows").and_then(|v| v.as_bool());
+            let show_view_counts = args.get("show_view_counts").and_then(|v| v.as_bool());
+            let layout = args.get("layout").and_then(|v| v.as_str());
+            let list_items = args.get("list_items");
+            let board = args.get("board");
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board)
         }
         "add_section" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_section requires args.name")?;
@@ -433,12 +696,16 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let m = crate::workspace::meta(sync_root);
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
                 "last_client": m.last_client, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
-                "sections": crate::workspace::sections(sync_root)}))
+                "sections": crate::workspace::sections(sync_root), "regional": crate::workspace::regional(sync_root)}))
         }
         "set_workspace_readonly" => {
             let readonly = args.get("readonly").and_then(|v| v.as_bool()).ok_or("set_workspace_readonly requires args.readonly")?;
             let m = crate::workspace::set_readonly(sync_root, readonly)?;
             Ok(json!({"name": m.name, "readonly": m.readonly}))
+        }
+        "workspace_set_regional" => {
+            let regional = crate::workspace::set_regional(sync_root, args)?;
+            Ok(json!({"regional": regional}))
         }
         "workspace_set_name" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("workspace_set_name requires args.name")?;
@@ -462,9 +729,17 @@ fn table_column_defs(conn: &Connection, table_id: &str) -> Result<Value, String>
             let label: String = r.get(2)?;
             let ftype: String = r.get(3)?;
             let cfg: Option<String> = r.get(4)?;
+            // Legacy `prop_type: "status"` columns read as plain selects
+            // (ADR-0018: the status property primitive was removed).
+            let mut cfg_val = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok());
+            if let Some(cv) = cfg_val.as_mut() {
+                if cv.get("prop_type").and_then(|v| v.as_str()) == Some("status") {
+                    if let Some(o) = cv.as_object_mut() { o.insert("prop_type".into(), json!("select")); }
+                }
+            }
             Ok(json!({
                 "id": id, "key": key, "label": label, "field_type": ftype,
-                "config": cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()),
+                "config": cfg_val,
                 "sort_order": r.get::<_, Option<i64>>(5)?,
             }))
         })
@@ -497,6 +772,106 @@ fn query_rows(conn: &Connection, sql: &str) -> Result<Value, String> {
         .filter_map(|r| r.ok())
         .collect();
     Ok(json!({"columns": col_names, "rows": rows}))
+}
+
+/// Row counts for the table's views (id → count) plus `"__all__"` for the
+/// whole table (no filter). All rows are materialised once (no projection or
+/// sort) and each view's filter is evaluated over the key-named rows.
+fn view_row_counts(conn: &Connection, table_id: &str, views: &[Value]) -> Result<std::collections::HashMap<String, usize>, String> {
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let ast = json!({"source": {"kind": "table", "table_id": table_id}});
+    let result = execute_ast(conn, &ast, &[])?;
+    let rows: Vec<Value> = result.get("rows").and_then(|r| r.as_array()).cloned().unwrap_or_default();
+    // Rows are label-keyed; maps_filter expects column-key fields + known keys.
+    let defs: Vec<(String, String)> = table_column_defs(conn, table_id)?
+        .as_array()
+        .map(|a| a.iter().map(|c| (c["key"].as_str().unwrap_or("").to_string(), c["label"].as_str().unwrap_or("").to_string())).collect())
+        .unwrap_or_default();
+    let known: std::collections::HashSet<String> = defs.iter().map(|(k, _)| k.clone()).collect();
+    let keyed: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut o = serde_json::Map::new();
+            for (k, label) in &defs {
+                let v = row.get(k).or_else(|| row.get(label)).cloned().unwrap_or(Value::Null);
+                o.insert(k.clone(), v);
+            }
+            Value::Object(o)
+        })
+        .collect();
+    counts.insert("__all__".to_string(), keyed.len());
+    for v in views {
+        let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let filter = v.get("filter").cloned().unwrap_or(Value::Null);
+        let n = if filter.is_object() && !crate::filters::is_empty_group(&filter) {
+            keyed.iter().filter(|row| crate::filters::matches_filter(row, &filter, &known)).count()
+        } else {
+            keyed.len()
+        };
+        counts.insert(id, n);
+    }
+    Ok(counts)
+}
+
+/// Live views in the normalized shape used by `views` and `table.views`:
+/// `{id, table_id, name, layout, filter, visible_columns, sort, query}`.
+fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, name, layout, query_json, visible_columns_json, table_id, icon FROM views WHERE deleted = 0 AND overlay = '' ORDER BY name, id")
+        .map_err(|e| e.to_string())?;
+    let raw: Vec<(String, String, String, String, Option<String>, Option<String>, Option<String>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    let mut out = Vec::new();
+    let order: Vec<String> = table_id.map(|t| crate::create::table_view_order(conn, t)).unwrap_or_default();
+    for (id, name, layout, query_json, visible_json, tid, icon) in raw {
+        if let Some(want) = table_id {
+            if tid.as_deref() != Some(want) {
+                continue;
+            }
+        }
+        let query: Value = serde_json::from_str(&query_json).unwrap_or(Value::Null);
+        let ast = query.get("ast");
+        let filter = ast
+            .and_then(|a| a.get("filter"))
+            .filter(|f| f.is_object())
+            .cloned()
+            .unwrap_or_else(|| json!({"combinator": "and", "children": []}));
+        let visible_columns: Option<Value> = visible_json
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .filter(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false))
+            .or_else(|| ast.and_then(|a| a.get("select")).filter(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false)).cloned());
+        let sort = ast.and_then(|a| a.get("sort")).filter(|v| v.is_array()).cloned();
+        let group_by = ast.and_then(|a| a.get("group_by")).filter(|v| v.is_object()).cloned();
+        let hidden_groups: Vec<Value> = ast.and_then(|a| a.get("hidden_groups")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let hidden_columns: Vec<Value> = ast.and_then(|a| a.get("hidden_columns")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let hide_ungrouped = ast.and_then(|a| a.get("hide_ungrouped")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let group_order: Vec<Value> = ast.and_then(|a| a.get("group_order")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let list_items = ast.and_then(|a| a.get("list_items")).filter(|v| v.is_array()).cloned();
+        let board = ast.and_then(|a| a.get("board")).filter(|v| v.is_object()).cloned();
+        out.push(json!({
+            "id": id, "table_id": tid, "name": name, "layout": layout,
+            "filter": filter, "visible_columns": visible_columns,
+            "hidden_columns": hidden_columns, "sort": sort,
+            "group_by": group_by,
+            "hidden_groups": hidden_groups, "hide_ungrouped": hide_ungrouped, "group_order": group_order,
+            "icon": icon,
+            "list_items": list_items,
+            "board": board,
+            "query": query,
+        }));
+    }
+    // Persisted tab order first (ids in `view_order`), then the name order.
+    if !order.is_empty() {
+        let rank = |v: &Value| -> usize {
+            let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            order.iter().position(|o| o == id).unwrap_or(usize::MAX)
+        };
+        out.sort_by_key(rank);
+    }
+    Ok(out)
 }
 
 /// Materialize one view: resolve its QueryDef, assemble rows over active
@@ -607,6 +982,8 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 obj.insert("page_icon".into(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
                 obj.insert("page_icon_image".into(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
                 obj.insert("page_icon_color".into(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                // The row page's cover (frontmatter `cover`) for board cards.
+                obj.insert("page_cover".into(), pv.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
             } else {
                 obj.insert("page".into(), Value::Null);
             }
@@ -679,12 +1056,36 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                         obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
                     }
                 }
+                // Formula columns read their computed value from the formula
+                // read model (only while the column is still a formula).
+                let is_formula_col: bool = conn
+                    .query_row(
+                        "SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' AND (field_type = 'formula' OR config_json LIKE '%\"formula\"%') ORDER BY rowid LIMIT 1",
+                        rusqlite::params![table_id, key],
+                        |_| Ok(()),
+                    )
+                    .is_ok();
+                if is_formula_col {
+                    if let Ok(Some(vj)) = conn.query_row(
+                        "SELECT value_json FROM row_field_formula WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                        rusqlite::params![row_id, key],
+                        |r| r.get::<_, Option<String>>(0),
+                    ) {
+                        obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
+                    }
+                }
             }
             out_rows.push(Value::Object(obj));
         }
-        // Apply AST filters/sort/select.
+        // Apply AST filters/sort/select. `filter` is a group tree (ADR-0017);
+        // `filters` is the legacy implicit-AND array (both may be present).
+        let known_fields: std::collections::HashSet<String> = col_defs.iter().map(|(k, _)| k.clone()).collect();
+        if let Some(filter) = ast.get("filter").filter(|v| v.is_object()) {
+            out_rows.retain(|row| crate::filters::matches_filter(row, filter, &known_fields));
+        }
         if let Some(filters) = ast.get("filters").and_then(|v| v.as_array()) {
-            out_rows.retain(|row| filters.iter().all(|f| match_filter(row, f)));
+            let legacy = json!({"combinator": "and", "children": filters});
+            out_rows.retain(|row| crate::filters::matches_filter(row, &legacy, &known_fields));
         }
         if let Some(sort) = ast.get("sort").and_then(|v| v.as_array()) {
             sort_rows(&mut out_rows, sort);
@@ -697,6 +1098,9 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
         // alongside as the `id` key (outside `columns`) so the editing UI can
         // address rows without mixing the id into the visible columns.
         let explicit_select = ast.get("select").and_then(|v| v.as_array()).is_some();
+        // A view's visible-columns projection is a display filter for the
+        // editing UI: row metadata (id/page/page_icon*) stays on every row.
+        let keep_row_meta = explicit_select;
         let select: Vec<String> = match ast.get("select").and_then(|v| v.as_array()) {
             Some(s) => s.iter().filter_map(|v| v.as_str().map(|x| x.to_string())).collect(),
             None => col_defs.iter().map(|(k, _)| k.clone()).collect(),
@@ -706,12 +1110,13 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             .into_iter()
             .map(|row| {
                 let mut o = Map::new();
-                if !explicit_select {
+                if !explicit_select || keep_row_meta {
                     o.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
                     o.insert("page".into(), row.get("page").cloned().unwrap_or(Value::Null));
                     o.insert("page_icon".into(), row.get("page_icon").cloned().unwrap_or(Value::Null));
                     o.insert("page_icon_image".into(), row.get("page_icon_image").cloned().unwrap_or(Value::Null));
                     o.insert("page_icon_color".into(), row.get("page_icon_color").cloned().unwrap_or(Value::Null));
+                    o.insert("page_cover".into(), row.get("page_cover").cloned().unwrap_or(Value::Null));
                 }
                 for (i, key) in select.iter().enumerate() {
                     o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));

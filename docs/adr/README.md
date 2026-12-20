@@ -47,3 +47,6 @@ status line.
 | [0014](0014-attribution-and-credits.md) | Attribution: repo `CREDITS.md` + quiet in-app Credits view under Settings → About | accepted |
 | [0015](0015-release-packaging-and-update-check.md) | Tag-driven releases (AppImage / unsigned dmg / NSIS), semver, in-app update check | accepted (release-notes part superseded by ADR-0016) |
 | [0016](0016-local-release-notes.md) | Release notes written locally at `docs/releases/<version>.md`; no LLM in CI | accepted |
+| [0017](0017-database-filters-and-views.md) | Database filters (AND/OR groups), named views, group-by and multi-sort | accepted |
+| [0018](0018-board-view-and-status-removal.md) | Board view layout and removal of the status property primitive | accepted |
+| [0019](0019-formula-property.md) | Formula property type (Notion-inspired expression language) | accepted |

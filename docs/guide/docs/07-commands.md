@@ -24,6 +24,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | --- | --- |
 | `workspace_info` | workspace root, pretty name, readonly, version, last client |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
+| `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
@@ -34,13 +35,16 @@ Commands that target a locked page/database are rejected with `locked`.
 | `reorder_sections` | reorder sidebar sections (`ids` array order) |
 | `set_element_section` | set/clear a page's or database's sidebar section (hidden `section` property) |
 | `ping` | liveness check |
-| `ingest` | apply new `log/` segments + re-index `docs/*.md` |
+| `ingest` | apply new `log/` segments + re-index `docs/*.md` + rebuild the search index (`search_docs`) |
+| `optimize_database` | maintain the local SQLite index: `PRAGMA optimize`, `ANALYZE`, `VACUUM`; records `last_optimize_at` in the local index (`local_meta`); returns `before_bytes`, `after_bytes`, `saved_bytes`, `pages_before`, `pages_after`, `page_size`, `analyzed_tables`, `elapsed_ms`, `last_optimized_at`; allowed in a read-only workspace |
+| `database_health` | read-only health of the local SQLite index: `score` (0–100), `level` (`good` ≥ 80, `ok` ≥ 50, `messy`), `issues` strings, `last_optimized_at`, `days_since_optimize`, `size_bytes`, `page_count`, `free_pages`, `free_bytes`, `free_ratio`, `wal_bytes` |
+| `rebuild_search_index` | rebuild the search cache (`search_docs`: every page body + row-page property values + database names/columns/row values); returns `{indexed, pages, databases, text_chars, elapsed_ms}`; runs automatically on `ingest` and after mutations |
 
 ## Pages & elements
 
 | Command | Description |
 | --- | --- |
-| `sidebar` | root/element list (pages + databases) with metadata |
+| `sidebar` | root/element list (pages + databases) with metadata; database elements include `views: [{id, name, icon}]` in tab order |
 | `page` | read a page: title, properties, body, blocks, locked, `view` options; a database row page also returns `row` and `row_properties` (relation columns: `type: "relation"`, `value` = member ids, `titles` = resolved titles with raw-id fallback; rollup columns: `type: "rollup"` with the computed value in `value`) |
 | `save_page` | write title/body/blocks/properties back to the `.md` file |
 | `create` | create a `page` or `database` (optional `parent_id`) |
@@ -53,7 +57,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |
 | `set_locked` | toggle the lock on a page or database |
-| `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off, `max_width` px (null clears) |
+| `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off, `max_width` px (null clears); on databases also `row_limit` (positive integer, or null = unlimited; default null), `view_tabs_position` (`left`\|`top`, default `left`), `layout` (`"table"`|`"list"`|`"board"`, the All rows tab layout), `list_items` (the All rows List layout config, same shape), `board` (the All rows Board layout config, same shape as `upsert_view`'s `board`; null clears), `hide_all_rows` (bool, default false; hides the All rows tab when other views exist) and `show_view_counts` (bool, default true; row counts next to view tabs); `view_tabs_visibility` is accepted for compatibility but the view list is always visible |
 | `store_asset` | store bytes as a content-addressed asset |
 | `clean_orphaned_assets` | remove unreferenced assets older than a grace period |
 
@@ -62,10 +66,33 @@ Commands that target a locked page/database are rejected with `locked`.
 | Command | Description |
 | --- | --- |
 | `tables` | list databases; each entry carries its live `columns` (`column_defs`: id, key, label, field_type, config) for relation/rollup pickers |
-| `views` | list saved views |
-| `table` | rows + column labels + `column_defs` + `locked` + `view` options for one table |
+| `views` | list saved views (`id`, `name`, `layout`, `table_id`, `query`, `filter`, `visible_columns`, `hidden_columns`, `sort`, `icon`); optional `tableId` filters to one database |
+| `table` | rows + column labels + `column_defs` + `locked` + `view` options + `views` + `active_view_id` for one table. Options: `viewId` (apply a saved view of this table), `filter` (ad-hoc filter group, overrides the view's filter for this call), `raw: true` (all rows, all columns — skips the active view), `limit`/`offset` (page size/offset applied to the displayed set after filter/sort/group; `raw: true` ignores the database `row_limit` unless `limit` is given), `sort` (ad-hoc sort list overriding the view's sort), `group_by` (ad-hoc grouping), `hidden_groups`/`hide_ungrouped`/`group_order` (ad-hoc group display overriding the view's). Always returns `total` (rows matching after the view's filter), `loaded` (rows in this response), `has_more`, `row_limit` (database setting), `show_view_counts`, `all_rows_count` (table total), `layout` (the active/selected view's layout, else the database's layout for All rows), `list_items` (the active view's List layout config, else the database's), `board` (the active view's Board layout config — never the database's when a view is active — else the database's for All rows) and per-view `count` (rows matching each view's filter) in `views`. Row metadata includes `page_cover` (the row page's cover, for board cards). When the applied view (or `group_by` arg) has grouping, the response also carries `groups: [{key, label, rows, hidden, total_rows?}]` (only the page rows, sorted by the view's sort within each group; `hidden` reflects the group display settings; groups listed in `group_order` come first) and `group_counts: [{key, label, total_rows, hidden}]` for every group including hidden ones |
 | `view` | materialize a saved view |
-| `add_column` | add a column (key, label, `field_type`, config); a relation config is `{prop_type:"relation", relation:{target_table, cardinality:"one"|"many", paired_column?}}`; optional `create_reverse_column`, `reverse_label`, `reverse_key`, `reverse_cardinality` create the paired reverse column in the same segment (response adds `reverse: {id, table_id, key} \| null`); a rollup config is `{prop_type:"rollup", rollup:{relation, direction?:"forward"|"inbound", target_field?, aggregate?:"list"(default)|"count"|"sum"|"min"|"max"|"avg", display?:"inline"(default)|"lines"}}` (validated: unknown aggregate/display/direction, missing relation or target_field for non-count, forward relation naming a non-relation column) |
+| `upsert_view` | create/update a saved view of a database: `{id?, tableId, name, filter?, visible_columns?, sort?, group_by?}`; `filter` is a filter group (validated: unknown op `unknown filter op '<op>'`, unknown combinator, depth limit 16), `visible_columns` are column keys in display order (stored in `visible_columns_json` and `ast.select`), `hidden_columns` are the hidden column keys in order (stored in `ast.hidden_columns`; validated: `hidden_columns must be an array of column keys`; visible wins if a key is in both; null clears, absent keeps), `sort` entries `{field, direction: "asc"\|"desc"}` (multi-column, applied before grouping), `group_by` is `{field, date?: "hour"\|"day"\|"month"\|"year"\|"decade"\|"century", number?: {mode: "distinct"\|"range", interval?: positive number}}` (validated: `group_by requires field`, `unknown group_by date bucket '<x>'`, `unknown group_by number mode '<x>'`, `group_by.number.interval must be a positive number`); group display fields `hidden_groups: ["<group key>"]`, `hide_ungrouped: bool`, `group_order: ["<group key>"]` (arrays of strings; `""` is the No value group; absent keeps, null/[] clears) `icon` (a `"material:<name>"` string or an emoji; absent keeps, null/"" clears) `layout` (`"table"` default, `"list"` or `"board"`; unknown → `unknown view layout '<x>' (expected table|list|board)`), `list_items` (List layout row display config: array of `{kind:"column", key, hidden?}`, `{kind:"spacer", width}` (positive), `{kind:"flex"}` or `{kind:"separator"}`; validated — `list_items column requires key`, `list_items spacer requires a positive width`, `unknown list_items kind '<x>'`; null clears, absent keeps) and `board` (Board layout config `{by?: column key, card_size?: "small"|"medium"|"large", properties?: [column keys], show_cover?: bool, hidden_options?: [option names], order?: [option names]}`; validated — `board.by must be a column key`, `invalid board.card_size '<x>' (expected small|medium|large)`, `board.show_cover must be a boolean`, `board.<field> must be an array of strings`; null clears, absent keeps). Persisted as a `view` upsert op; rejects a locked database |
+| `delete_view` | soft-delete a saved view (`id`); clears the table's `active_view_id` when it pointed at it; rejects a locked database |
+| `set_view` | set the database's persisted active view (`tableId`, `viewId` or null = all rows); `viewId` must be a live view of that table; rejects a locked database |
+| `reorder_views` | persist the tab order of a database's saved views (`tableId`, `ids` = view ids in display order; unknown ids ignored); returns `{ids}` |
+
+**Filter tree** (`args.filter`, `upsert_view.filter`): a group
+`{"combinator": "and"|"or", "children": [rule|group]}` (combinator defaults
+to `and`; empty group matches every row). A rule is
+`{"field": "<column key>", "op": "<op>", "value": <json>}`. Operators: `=`,
+`!=`, `contains`, `not_contains`, `starts_with`, `ends_with`, `>`, `>=`, `<`,
+`<=`, `is_empty`, `is_not_empty`, `in`, `not_in`. Strings are case-sensitive
+for `=`/`!=` and case-insensitive for the substring/prefix/suffix ops; numbers
+and numeric strings compare numerically; booleans coerce `"true"`/`"false"`;
+set and relation columns match when any element matches (relations compare
+resolved titles); negated ops never match empty values. Rules on missing
+columns or with unknown ops are inert (dropped before evaluating a group).
+
+**Group by** groups the filtered rows into sub-tables: `{field, date?, number?}`
+with optional `date` bucket (`hour` `YYYY-MM-DD HH:00`, `day` `YYYY-MM-DD`,
+`month` `YYYY-MM`, `year` `YYYY`, `decade` `YYYY0s`, `century` `YYYY00s`) and
+optional `number` (`mode: "distinct"` default, or `"range"` with a positive
+`interval`, groups labelled `<a>–<b>`). Missing values form a "No value" group
+(sorted last); date/number buckets sort ascending, text case-insensitively.
+| `add_column` | add a column (key, label, `field_type`, config); a number column's display format is `config.number = {decimals: null\|0..6, thousands?: bool, style?: "plain"\|"percent"\|"bar"\|"donut", prefix?: string, suffix?: string, max?: positive number, rules?: [{op: ">"\|">="\|"<"\|"<="\|"="\|"!=", value: number, color: string}]}` (validated: `number decimals must be an integer between 0 and 6`, `invalid number style '<x>' (expected plain|percent|bar|donut)`, `number max must be a positive number`, `number rule invalid op '<x>'`, `number rule value must be a number`, `number rule color is required`, strings for prefix/suffix); `prop_type` (when present) must be one of text|number|select|multi_select|date|person|files|checkbox|url|email|phone|long_text|relation|place|rollup (`unknown prop_type '<x>'`; `status` was removed — `unknown prop_type 'status' (status was removed — use select)`, and legacy columns stored with `prop_type: "status"` read back as `select`); a formula config is `{prop_type:"formula", formula:{expr}}` (validated: `formula expr is required`, `invalid formula: <parser message>`; `field_type` is `"formula"`; computed values live in the `row_field_formula` read model like rollups and are exposed in `table`/`page` rows and row properties `type: "formula"`); `prop_type` accepts `formula` too; a relation config is `{prop_type:"relation", relation:{target_table, cardinality:"one"|"many", paired_column?, display_properties?, filter?}}` (`display_properties`: array of target column keys shown under picker candidates; `filter`: a filter tree over the target table's columns (same validation as view filters) limiting picker candidates); optional `create_reverse_column`, `reverse_label`, `reverse_key`, `reverse_cardinality` create the paired reverse column in the same segment (response adds `reverse: {id, table_id, key} \| null`); a rollup config is `{prop_type:"rollup", rollup:{relation, direction?:"forward"|"inbound", target_field?, aggregate?:"list"(default)|"count"|"sum"|"min"|"max"|"avg", display?:"inline"(default)|"lines"}}` (validated: unknown aggregate/display/direction, missing relation or target_field for non-count, forward relation naming a non-relation column) |
 | `update_column` | change label, type or config (incl. rollup); relation options: pass the full `config` (a `paired_column` pairs the partner, omitting it unpairs, changing `target_table` while paired is rejected), optional `create_reverse_column`/`reverse_label`/`reverse_key`/`reverse_cardinality` create + pair the reverse column |
 | `add_column_option` | append an option to a select/multi-select column's `config.options` |
 | `rename_column_option` | rename an option and every row using it |
@@ -73,7 +100,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `set_column_option_color` | set an option's background color |
 | `reorder_column_options` | reorder a column's option list (`names`) |
 | `reorder_columns` | reorder a table's columns (`tableId`, `ids`), stored as `sort_order` |
-| `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, copies values) |
+| `duplicate_column` | duplicate a column (`<key>_copy`, `<label> copy`, unique label suffix on repeat); `with_data` (default `true`) copies every row's value in one batch, `with_data: false` copies the property structure only (empty cells) |
 | `delete_column` | soft-delete a column; a paired relation column unlinks its partner (rejects `locked` when the partner table is locked) |
 | `add_row` | add a row (optional initial fields) |
 | `move_row` | move a row to an index in the table's custom row order (`position` row field) |
@@ -85,8 +112,9 @@ Commands that target a locked page/database are rejected with `locked`.
 
 | Command | Description |
 | --- | --- |
+| `eval_formula` | evaluate a formula expression `{expr, tableId?, rowId?}` for a row (row context for `prop(...)`, relations, `current`); returns `{value, display, type}` (type: number/text/boolean/date/list/page/empty); invalid syntax/functions return an error (`invalid formula: …`) |
 | `query` | run read-only SQL against the index |
-| `search` | fuzzy full-text search over pages and databases |
+| `search` | fuzzy full-text search over pages and databases (substring, all tokens must match, title hits score higher); reads the `search_docs` cache (rebuilt on ingest/mutations or lazily when empty) |
 | `compact` | collapse a node's segments into one `CMP-*` segment |
 | `export_snapshot` | write `manifest.json` + `snapshot.sqlite` + `blobs/` |
 
