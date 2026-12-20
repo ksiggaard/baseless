@@ -3,9 +3,9 @@
 // network, no DOM — so node:test can exercise them directly.
 //
 // The GitHub fetch lives alongside them (`checkGithubRelease`) but takes an
-// injectable `fetchImpl` so tests stay offline.
-
-import { resolve as pathResolve, sep } from "node:path";
+// injectable `fetchImpl` so tests stay offline. This module is imported by the
+// sandboxed renderer (shortChecksum), so it must stay free of `node:` imports
+// — Node-only path helpers live in node-paths.js instead.
 
 /** Parse `X.Y.Z[-prerelease][+build]`; returns null when not semver. */
 export function parseSemver(input) {
@@ -99,15 +99,6 @@ export function platformAssetName(platform, version, arch = "x64") {
   if (platform === "darwin") return arch === "x64" || arch === "arm64" ? `Baseless-${version}.dmg` : null;
   if (platform === "win32") return arch === "x64" ? `Baseless.Setup.${version}.exe` : null;
   return null;
-}
-
-/** True when `filePath` resolves to a file directly inside `dir` (no `..` escapes). */
-export function isInsideDir(dir, filePath) {
-  if (!dir || !filePath) return false;
-  const resolvedDir = pathResolve(String(dir));
-  const resolvedFile = pathResolve(String(filePath));
-  if (resolvedFile === resolvedDir) return false;
-  return resolvedFile.startsWith(resolvedDir + sep);
 }
 
 /** Look up the lowercase hex SHA-256 for `assetName` in `sha256sum` text. */

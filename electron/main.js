@@ -15,7 +15,8 @@ import { workspaceIndexPath } from "./workspace-index.js";
 import { touchRecent, resolvedRecents, removeRecent, readRecents } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { createHash } from "node:crypto";
-import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, isInsideDir } from "./update-check.js";
+import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum } from "./update-check.js";
+import { isInsideDir } from "./node-paths.js";
 
 // On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
 // via argv — app.commandLine is too late for the browser process. Disable GPU
