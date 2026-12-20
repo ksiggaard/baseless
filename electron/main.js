@@ -7,11 +7,13 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, sep } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = join(__dirname, "..");
-import { mkdirSync, readFileSync, writeFileSync, existsSync, watch } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, watch, unlinkSync } from "node:fs";
 import { syncGuide } from "./guide-sync.js";
 import { workspaceIndexPath } from "./workspace-index.js";
 import { touchRecent, resolvedRecents, removeRecent, readRecents } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
+import { createHash } from "node:crypto";
+import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum } from "./update-check.js";
 
 // On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
 // via argv — app.commandLine is too late for the browser process. Disable GPU
@@ -156,6 +158,79 @@ function openRoot(root) {
   } catch { /* best effort */ }
 }
 
+// ---- In-app update check (GitHub Releases) --------------------------------
+// One check per app launch (silent, non-blocking, short timeout); the latest
+// result is cached and pushed to the renderer so Settings → About can show a
+// quiet "Update to X.Y.Z" button. Download fetches the platform asset, checks
+// its SHA-256 against the release SHA256SUMS.txt, then reveals it.
+let updateResult = null;
+let updateInFlight = null;
+
+async function runUpdateCheck() {
+  if (updateInFlight) return updateInFlight;
+  updateInFlight = (async () => {
+    try {
+      const r = await checkGithubRelease({ current: appVersion });
+      updateResult = r;
+      if (r && r.ok && r.newer && win && !win.isDestroyed()) {
+        const name = platformAssetName(process.platform, r.latest);
+        const asset = (r.assets || []).find((a) => a && a.name === name) || null;
+        win.webContents.send("updates:available", {
+          current: r.current, latest: r.latest, newer: true, url: r.url, notes: r.notes || "",
+          asset: asset ? { name: asset.name, url: asset.browser_download_url } : null,
+        });
+      }
+      return r;
+    } finally {
+      updateInFlight = null;
+    }
+  })();
+  return updateInFlight;
+}
+
+function updateAssetInfo(info) {
+  const name = platformAssetName(process.platform, info.latest);
+  const asset = (info.assets || []).find((a) => a && a.name === name);
+  if (!asset || !/^https:\/\//i.test(asset.browser_download_url || "")) return null;
+  return { name, url: asset.browser_download_url };
+}
+
+/** Fetch SHA256SUMS.txt for a release and return the expected hash for `assetName`. */
+async function expectedChecksumFor(info, assetName) {
+  const sumsAsset = (info.assets || []).find((a) => a && a.name === "SHA256SUMS.txt" && /^https:\/\//i.test(a.browser_download_url || ""));
+  if (!sumsAsset) return { ok: false, error: "release has no SHA256SUMS.txt" };
+  try {
+    const res = await fetch(sumsAsset.browser_download_url, { headers: { "user-agent": `Baseless/${appVersion} (update check)` } });
+    if (!res.ok) return { ok: false, error: `SHA256SUMS.txt HTTP ${res.status}` };
+    const expected = checksumForAsset(await res.text(), assetName);
+    if (!expected) return { ok: false, error: "checksum missing for this platform build" };
+    return { ok: true, expected };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+async function downloadUpdate(info) {
+  const asset = updateAssetInfo(info);
+  if (!asset) return { ok: false, error: "no build available for this platform" };
+  const sum = await expectedChecksumFor(info, asset.name);
+  if (!sum.ok) return sum;
+  const dir = join(app.getPath("downloads"), "baseless-update");
+  mkdirSync(dir, { recursive: true });
+  const filePath = join(dir, asset.name);
+  try {
+    const res = await fetch(asset.url, { headers: { "user-agent": `Baseless/${appVersion} (update download)` } });
+    if (!res.ok) return { ok: false, error: `download HTTP ${res.status}` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    const actual = createHash("sha256").update(buf).digest("hex");
+    if (!verifyChecksum(actual, sum.expected)) return { ok: false, error: "checksum mismatch — download discarded" };
+    writeFileSync(filePath, buf);
+    return { ok: true, path: filePath, sha256: sum.expected };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
 let cascade = 0; // cascading offset counter for new windows
 
 /** Bounds for a new window: offset (cascaded) from the window that opened it,
@@ -231,6 +306,9 @@ app.whenReady().then(() => {
   ensureGuide();
   const defaultRoot = process.env.BASELESS_ROOT || join(dataDir(), "workspace");
   openRoot(defaultRoot);
+  // Startup update check: silent, non-blocking; result is pushed to the
+  // renderer (Settings → About) when newer — it never steals focus.
+  runUpdateCheck().catch(() => {});
 
   startEmbedHost();
   ipcMain.handle("links:embed-origin", () => embedOrigin);
@@ -247,6 +325,25 @@ app.whenReady().then(() => {
     return { opened: true, id: w.id };
   });
   ipcMain.handle("workspace:info", () => workspaceInfo());
+  ipcMain.handle("updates:check", async () => {
+    const r = await runUpdateCheck();
+    if (!r || !r.ok) return { ok: false, current: appVersion, error: r ? r.error : "check failed" };
+    return {
+      ok: true, current: appVersion, latest: r.latest, newer: !!r.newer, url: r.url,
+      notes: r.notes || "", asset: r.newer ? updateAssetInfo(r) : null,
+    };
+  });
+  ipcMain.handle("updates:download", async () => {
+    const r = updateResult;
+    if (!r || !r.ok || !r.newer) return { ok: false, error: "no update available" };
+    return downloadUpdate(r);
+  });
+  ipcMain.handle("updates:reveal", (_e, filePath) => {
+    const p = String(filePath || "");
+    if (!p || !existsSync(p)) return { ok: false, error: "file not found" };
+    shell.showItemInFolder(p);
+    return { ok: true };
+  });
   ipcMain.handle("workspace:open", async (_e, root) => {
     openRoot(root);
     return workspaceInfo();

@@ -1,4 +1,5 @@
 // Spawns the Rust core binary and speaks the NDJSON protocol over stdio.
+// Also owns the candidate list for locating the binary (dev vs packaged).
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 
@@ -62,12 +63,37 @@ export class CoreClient {
   }
 }
 
+/**
+ * Ordered list of places to look for the core binary. `BASELESS_CORE` wins;
+ * a packaged app ships the binary under `resources/` (extraResources in the
+ * electron-builder config); a dev checkout uses core/target/{release,debug}.
+ * Deduplicated because packaged `resourcesPath` and `appDir` can overlap.
+ */
+export function coreBinCandidates({
+  appDir,
+  env = process.env,
+  platform = process.platform,
+  resourcesPath = process.resourcesPath,
+  packaged = false,
+} = {}) {
+  const exe = platform === "win32" ? "baseless-core.exe" : "baseless-core";
+  const out = [];
+  const push = (p) => { if (p && !out.includes(p)) out.push(p); };
+  push(env && env.BASELESS_CORE);
+  if (packaged && resourcesPath) push(`${resourcesPath}/${exe}`);
+  push(`${appDir}/core/target/release/${exe}`);
+  push(`${appDir}/core/target/debug/${exe}`);
+  return out;
+}
+
 export function resolveCoreBin(appDir) {
-  const candidates = [
-    process.env.BASELESS_CORE,
-    `${appDir}/core/target/release/baseless-core`,
-    `${appDir}/core/target/debug/baseless-core`,
-  ].filter(Boolean);
+  const candidates = coreBinCandidates({
+    appDir,
+    env: process.env,
+    platform: process.platform,
+    resourcesPath: process.resourcesPath,
+    packaged: !!process.resourcesPath && appDir.includes("app.asar"),
+  });
   for (const c of candidates) if (existsSync(c)) return c;
   throw new Error(`baseless-core binary not found (looked in: ${candidates.join(", ")})`);
 }
