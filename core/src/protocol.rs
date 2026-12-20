@@ -659,13 +659,25 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                     }
                     continue;
                 }
-                // Rollup columns read their computed value from the read model.
-                if let Ok(Some(vj)) = conn.query_row(
-                    "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
-                    rusqlite::params![row_id, key],
-                    |r| r.get::<_, Option<String>>(0),
-                ) {
-                    obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
+                // Rollup columns read their computed value from the read model
+                // (only while the column is still a rollup — a stale
+                // row_field_rollup row must not resurface on a column whose
+                // type/config changed away from rollup).
+                let is_rollup_col: bool = conn
+                    .query_row(
+                        "SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' AND (field_type = 'rollup' OR config_json LIKE '%\"rollup\"%') ORDER BY rowid LIMIT 1",
+                        rusqlite::params![table_id, key],
+                        |_| Ok(()),
+                    )
+                    .is_ok();
+                if is_rollup_col {
+                    if let Ok(Some(vj)) = conn.query_row(
+                        "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                        rusqlite::params![row_id, key],
+                        |r| r.get::<_, Option<String>>(0),
+                    ) {
+                        obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
+                    }
                 }
             }
             out_rows.push(Value::Object(obj));

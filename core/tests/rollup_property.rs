@@ -283,3 +283,107 @@ fn row_properties_expose_rollup_type_and_computed_value() {
     assert_eq!(total["type"], "rollup", "{total}");
     assert_eq!(total["value"], 1, "{total}");
 }
+
+// ---------------------------------------------------------------------------
+// Final review fixes
+// ---------------------------------------------------------------------------
+
+#[test]
+fn forward_rollup_stays_editable_after_its_relation_column_is_deleted() {
+    let mut w = setup();
+    add_rollup(&mut w, "project_budget", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list", "display": "inline"}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    let proj_col = t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "project").unwrap()["id"].as_str().unwrap().to_string();
+    let rb_col = t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "project_budget").unwrap()["id"].as_str().unwrap().to_string();
+    ok(&mut w.conn, &w.root, "delete_column", json!({"columnId": proj_col}));
+    // the stored config re-sent while changing overflow still saves
+    ok(&mut w.conn, &w.root, "update_column", json!({"columnId": rb_col, "config": {
+        "prop_type": "rollup",
+        "rollup": {"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list", "display": "inline"},
+        "overflow": "wrap"
+    }}));
+    // and the duplicate works too
+    ok(&mut w.conn, &w.root, "duplicate_column", json!({"columnId": rb_col}));
+}
+
+#[test]
+fn rollup_with_deleted_relation_or_target_is_inert() {
+    let mut w = setup();
+    add_rollup(&mut w, "project_budget", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list"}));
+    add_rollup(&mut w, "budget_sum", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "sum"}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    assert_eq!(row_by_id(&t, &w.t1)["project_budget"], json!([5000]), "{t}");
+    let tp = table(&mut w.conn, &w.root, &w.projects);
+    let budget_col = tp["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "budget").unwrap()["id"].as_str().unwrap().to_string();
+    ok(&mut w.conn, &w.root, "delete_column", json!({"columnId": budget_col}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    assert_eq!(row_by_id(&t, &w.t1)["project_budget"], json!([]), "deleted target field → inert list: {t}");
+    assert_eq!(row_by_id(&t, &w.t1)["budget_sum"], 0, "deleted target field → empty sum: {t}");
+
+    // now delete the relation column itself
+    let tp2 = table(&mut w.conn, &w.root, &w.tasks);
+    let proj_col = tp2["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "project").unwrap()["id"].as_str().unwrap().to_string();
+    ok(&mut w.conn, &w.root, "delete_column", json!({"columnId": proj_col}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    assert_eq!(row_by_id(&t, &w.t1)["project_budget"], json!([]), "deleted relation → inert: {t}");
+    assert_eq!(row_by_id(&t, &w.t1)["budget_sum"], 0, "deleted relation → empty sum: {t}");
+}
+
+#[test]
+fn rollup_display_and_direction_are_kept_in_column_defs_and_bad_direction_rejected() {
+    let mut w = setup();
+    add_rollup(&mut w, "project_budget", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list", "display": "lines"}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    let def = t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "project_budget").unwrap();
+    assert_eq!(def["config"]["rollup"]["display"], "lines", "{def}");
+    assert_eq!(def["config"]["rollup"]["direction"], "forward", "{def}");
+    assert_eq!(def["field_type"], "rollup", "{def}");
+    let e = err_of(&mut w.conn, &w.root, "add_column", json!({
+        "tableId": w.tasks, "key": "r_dir", "label": "R dir", "field_type": "rollup",
+        "config": {"prop_type": "rollup", "rollup": {"relation": "project", "direction": "sideways", "aggregate": "count"}}
+    }));
+    assert_eq!(e, "unknown rollup direction 'sideways'", "{e}");
+}
+
+#[test]
+fn rollup_values_stay_out_of_the_oplog_and_fresh_replay_matches() {
+    let mut w = setup();
+    add_rollup(&mut w, "project_budget", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list"}));
+    let before: Value = table(&mut w.conn, &w.root, &w.tasks);
+    let live = row_by_id(&before, &w.t1)["project_budget"].clone();
+    // no op mentions row_field_rollup or carries a computed rollup value
+    for entry in fs::read_dir(w.root.join("log")).unwrap() {
+        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+        for line in text.lines().skip(1) {
+            assert!(!line.contains("row_field_rollup"), "rollup table leaked: {line}");
+            let op: Value = serde_json::from_str(line).unwrap();
+            if op["entity_id"] == w.t1.as_str() && op["entity_type"] == "row" && op["op"] == "upsert" {
+                assert!(op["fields"].get("project_budget").is_none(), "rollup value written to op: {line}");
+            }
+        }
+    }
+    // fresh replay computes the same
+    let fresh = db::open(&w.root.join("local/fresh_rollup.sqlite")).unwrap();
+    let mut fresh = fresh;
+    ok(&mut fresh, &w.root, "ingest", json!({}));
+    let t = table(&mut fresh, &w.root, &w.tasks);
+    assert_eq!(row_by_id(&t, &w.t1)["project_budget"], live);
+}
+
+#[test]
+fn changing_type_away_from_rollup_clears_the_shown_value() {
+    let mut w = setup();
+    add_rollup(&mut w, "project_budget", json!({"relation": "project", "direction": "forward", "target_field": "budget", "aggregate": "list"}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    let col = t["column_defs"].as_array().unwrap().iter().find(|d| d["key"] == "project_budget").unwrap()["id"].as_str().unwrap().to_string();
+    // change type to text (as the renderer's Change type does)
+    ok(&mut w.conn, &w.root, "update_column", json!({"columnId": col, "field_type": "scalar", "config": {"prop_type": "text"}}));
+    let t = table(&mut w.conn, &w.root, &w.tasks);
+    assert!(row_by_id(&t, &w.t1).get("project_budget").map(|v| v.is_null() || v == "").unwrap_or(true), "stale rollup value must not show: {t}");
+    // and row_properties agrees
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == w.t1.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    let pg = ok(&mut w.conn, &w.root, "page", json!({"id": pid}));
+    let entry = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "project_budget").unwrap();
+    assert_ne!(entry["type"], "rollup", "{entry}");
+    assert!(entry["value"].is_null() || entry["value"] == "", "stale value on row page: {entry}");
+}
