@@ -820,6 +820,13 @@ h1.view-title { border-bottom: 0; }
 .settings-stat-k { color: var(--muted); }
 .settings-stat-v { font-variant-numeric: tabular-nums; text-align: right; word-break: break-all; }
 
+/* About → update check (quiet: one button + status rows). */
+.update-block { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.update-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.update-text { line-height: 1.4; }
+.update-hash { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.small-btn:disabled { opacity: .5; cursor: default; }
+
 /* Credits view (quiet: reached from Settings → About). */
 .credits-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .credits-item { border-bottom: 1px solid var(--line); padding: 0 0 10px; }

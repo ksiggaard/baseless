@@ -5,6 +5,7 @@ import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible } from "./workspace-ui.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
+import { shortChecksum } from "../update-check.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
@@ -185,6 +186,7 @@ const state = {
   queryText: "",
   queryResult: null,
   queryError: "",
+  update: { status: "idle", info: null, error: "", path: "", sha256: "" }, // in-app update check (Settings → About)
 };
 
 function tabKey(t) { return `${t.kind}:${t.id}`; }
@@ -11243,12 +11245,76 @@ function renderSettingsView() {
         el("section", { class: "welcome-card" },
           el("h2", { class: "welcome-h2" }, "About"),
           el("p", { class: "welcome-p" }, `Baseless ${meta.appVersion || ""} — a local-first notes and databases app with plain markdown files.`),
+          renderUpdateBlock(),
           el("div", { class: "welcome-actions" },
             el("button", { class: "small-btn credits-entry-btn", onclick: () => { state.selection = creditsSelection(); render(); } }, CREDITS_ENTRY.label)),
         ),
       ),
     ),
   );
+}
+
+/** Quiet update-check block in Settings → About. A check runs once at app
+ *  start (result pushed from main); this also offers an on-demand check and,
+ *  when a newer release exists, download+verify (SHA-256) or open the release. */
+function renderUpdateBlock() {
+  const u = state.update;
+  const current = state.meta.appVersion || "";
+  const info = u.info;
+  const check = async () => {
+    if (u.status === "checking" || !api.checkForUpdates) return;
+    state.update = { status: "checking", info: null, error: "", path: "", sha256: "" };
+    render();
+    const r = await api.checkForUpdates();
+    if (!r || !r.ok) {
+      state.update = { status: "error", info: null, error: (r && r.error) || "offline", path: "", sha256: "" };
+      render();
+      return;
+    }
+    state.update = {
+      status: r.newer ? "available" : "current",
+      info: r, error: "", path: "", sha256: "",
+    };
+    render();
+  };
+  const download = async () => {
+    if (u.status === "downloading") return;
+    state.update = { ...u, status: "downloading", error: "", path: "", sha256: "" };
+    render();
+    const r = await api.downloadUpdate?.();
+    if (!r || !r.ok) {
+      state.update = { ...u, status: "available", error: (r && r.error) || "download failed", path: "", sha256: "" };
+      render();
+      return;
+    }
+    state.update = { ...u, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "" };
+    render();
+    showToast("Update downloaded and verified");
+  };
+  const row = (text, ...children) => el("div", { class: "update-row" }, text ? el("span", { class: "update-text" }, text) : null, ...children);
+  const parts = [];
+  if (u.status === "checking") parts.push(row("Checking for updates…"));
+  else if (u.status === "error") parts.push(row(`Couldn’t check for updates (${u.error}).`));
+  else if (u.status === "current") parts.push(row("You’re up to date."));
+  else if (info && info.newer) {
+    parts.push(row(`Update available: ${info.latest}`,
+      el("button", { class: "small-btn primary", onclick: download, disabled: u.status === "downloading" ? "" : null }, u.status === "downloading" ? "Downloading…" : `Update to ${info.latest}`),
+      el("button", { class: "small-btn", title: "Open the release page in your browser", onmousedown: () => { if (info.url) api.openExternal?.(info.url); } }, "Release page"),
+    ));
+    const asset = info.asset;
+    if (asset) parts.push(row(`Build: ${asset.name}`, el("span", { class: "update-hash", title: "SHA-256 of the verified download (from SHA256SUMS.txt)" },
+      u.sha256 ? `sha256 ${shortChecksum(u.sha256)}… verified` : "sha256 checked against SHA256SUMS.txt on download")));
+    if (u.status === "downloaded" && u.path) {
+      parts.push(row(`Downloaded: ${u.path}`,
+        el("button", { class: "small-btn", onclick: () => api.revealUpdate?.(u.path) }, "Show in folder"),
+      ));
+    }
+    if (u.error) parts.push(row(`Update failed: ${u.error}`));
+  }
+  parts.push(row("",
+    el("button", { class: "small-btn", disabled: u.status === "checking" ? "" : null, onmousedown: (e) => { e.preventDefault(); check(); } }, "Check for updates"),
+  ));
+  return el("div", { class: "update-block" }, ...parts);
 }
 
 /** Credits view (reached quietly from Settings → About → Credits).
@@ -12184,6 +12250,15 @@ function openFuzzyFinder(opts = {}) {
   });
   api.onMenuCloseTab?.(() => {
     if (state.activeTab >= 0 && state.tabs[state.activeTab]) closeTab(state.activeTab);
+  });
+  api.onUpdateAvailable?.((info) => {
+    // Startup check result: stash it quietly; Settings → About shows the button.
+    if (!info || !info.newer) return;
+    if (state.update.status === "idle") state.update = { status: "available", info, error: "", path: "", sha256: "" };
+    else if (state.update.info && state.update.info.latest !== info.latest) {
+      state.update = { ...state.update, info };
+    }
+    if (state.selection?.kind === "settings") render();
   });
   state.embedOrigin = (await api.embedOrigin?.()) || "";
   const info = await api.workspaceInfo();
