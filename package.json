@@ -49,7 +49,7 @@
     },
     "mac": {
       "target": ["dmg", "zip"],
-      "identity": null,
+      "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "category": "public.app-category.productivity",
