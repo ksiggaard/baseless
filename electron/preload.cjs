@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("baseless", {
   embedOrigin: () => ipcRenderer.invoke("links:embed-origin"),
   checkForUpdates: () => ipcRenderer.invoke("updates:check"),
   downloadUpdate: () => ipcRenderer.invoke("updates:download"),
+  applyUpdate: () => ipcRenderer.invoke("updates:apply"),
   revealUpdate: (path) => ipcRenderer.invoke("updates:reveal", path),
   onUpdateAvailable: (cb) => ipcRenderer.on("updates:available", (_e, info) => cb(info)),
 });
