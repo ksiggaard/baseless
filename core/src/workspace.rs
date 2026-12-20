@@ -399,3 +399,73 @@ pub fn reorder_sections(sync_root: &Path, ids: &[String]) -> Result<Vec<Value>, 
     write_doc(sync_root, &v)?;
     Ok(out)
 }
+
+// ---- Regional formatting settings (workspace.json `regional`) --------------
+pub const DECIMAL_SEPARATORS: [&str; 2] = [".", ","];
+pub const THOUSANDS_SEPARATORS: [&str; 5] = [",", ".", " ", "'", ""];
+pub const DATE_FORMATS: [&str; 4] = ["iso", "euro", "us", "friendly"];
+
+/// Normalized regional settings from `workspace.json` (defaults:
+/// decimal ".", thousands ",", date_format "iso", week_start 1 (Monday),
+/// time24 true).
+pub fn regional(sync_root: &Path) -> Value {
+    let v = read_doc(sync_root);
+    let r = v.get("regional").cloned().unwrap_or_else(|| serde_json::json!({}));
+    let decimal = r.get("decimal").and_then(|x| x.as_str()).filter(|s| DECIMAL_SEPARATORS.contains(s)).unwrap_or(".");
+    let thousands = r.get("thousands").and_then(|x| x.as_str()).filter(|s| THOUSANDS_SEPARATORS.contains(s)).unwrap_or(",");
+    let date_format = r.get("date_format").and_then(|x| x.as_str()).filter(|s| DATE_FORMATS.contains(s)).unwrap_or("iso");
+    let week_start = r.get("week_start").and_then(|x| x.as_i64()).filter(|n| *n == 0 || *n == 1).unwrap_or(1);
+    let time24 = r.get("time24").and_then(|x| x.as_bool()).unwrap_or(true);
+    serde_json::json!({
+        "decimal": decimal, "thousands": thousands, "date_format": date_format,
+        "week_start": week_start, "time24": time24,
+    })
+}
+
+/// Update regional settings in `workspace.json` (partial updates; omitted
+/// fields keep their current value). Validates separators/date format/week day.
+pub fn set_regional(sync_root: &Path, patch: &Value) -> Result<Value, String> {
+    let cur = regional(sync_root);
+    let mut next = cur.clone();
+    if let Some(v) = patch.get("decimal") {
+        let d = v.as_str().ok_or("invalid decimal separator")?;
+        if !DECIMAL_SEPARATORS.contains(&d) {
+            return Err(format!("invalid decimal separator '{d}' (expected . or ,)"));
+        }
+        next["decimal"] = serde_json::json!(d);
+    }
+    if let Some(v) = patch.get("thousands") {
+        let t = v.as_str().ok_or("invalid thousands separator")?;
+        if !THOUSANDS_SEPARATORS.contains(&t) {
+            return Err(format!("invalid thousands separator '{t}'"));
+        }
+        next["thousands"] = serde_json::json!(t);
+    }
+    if next["decimal"].as_str() == next["thousands"].as_str() && next["thousands"].as_str() != Some("") {
+        return Err("thousands separator must differ from the decimal separator".into());
+    }
+    if let Some(v) = patch.get("date_format") {
+        let f = v.as_str().ok_or("invalid date_format")?;
+        if !DATE_FORMATS.contains(&f) {
+            return Err(format!("invalid date_format '{f}' (expected iso|euro|us|friendly)"));
+        }
+        next["date_format"] = serde_json::json!(f);
+    }
+    if let Some(v) = patch.get("week_start") {
+        let w = v.as_i64().ok_or("invalid week_start")?;
+        if w != 0 && w != 1 {
+            return Err(format!("invalid week_start '{w}' (expected 0=Sunday or 1=Monday)"));
+        }
+        next["week_start"] = serde_json::json!(w);
+    }
+    if let Some(v) = patch.get("time24") {
+        let b = v.as_bool().ok_or("invalid time24")?;
+        next["time24"] = serde_json::json!(b);
+    }
+    let mut doc = read_doc(sync_root);
+    if let Some(o) = doc.as_object_mut() {
+        o.insert("regional".into(), next.clone());
+    }
+    write_doc(sync_root, &doc)?;
+    Ok(next)
+}

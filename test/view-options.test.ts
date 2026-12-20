@@ -3,14 +3,14 @@ import { test } from "node:test";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, densityLabel, fontLabel } from "../electron/renderer/view-options.js";
 
 test("defaults: normal density, sans font, toc on", () => {
-  assert.deepEqual(normalizeViewOptions({}), { density: "normal", font: "sans", toc: true, maxWidth: null });
-  assert.deepEqual(normalizeViewOptions(null), { density: "normal", font: "sans", toc: true, maxWidth: null });
+  assert.deepEqual(normalizeViewOptions({}), { density: "normal", font: "sans", toc: true, maxWidth: null, rowLimit: null });
+  assert.deepEqual(normalizeViewOptions(null), { density: "normal", font: "sans", toc: true, maxWidth: null, rowLimit: null });
 });
 
 test("reads and validates stored values", () => {
-  assert.deepEqual(normalizeViewOptions({ density: "compact", font: "serif", toc: false }), { density: "compact", font: "serif", toc: false, maxWidth: null });
-  assert.deepEqual(normalizeViewOptions({ density: "bogus", font: "comic", toc: "no" }), { density: "normal", font: "sans", toc: true, maxWidth: null });
-  assert.deepEqual(normalizeViewOptions({ density: "comfy", font: "mono", toc: 0 }), { density: "comfy", font: "mono", toc: false, maxWidth: null });
+  assert.deepEqual(normalizeViewOptions({ density: "compact", font: "serif", toc: false }), { density: "compact", font: "serif", toc: false, maxWidth: null, rowLimit: null });
+  assert.deepEqual(normalizeViewOptions({ density: "bogus", font: "comic", toc: "no" }), { density: "normal", font: "sans", toc: true, maxWidth: null, rowLimit: null });
+  assert.deepEqual(normalizeViewOptions({ density: "comfy", font: "mono", toc: 0 }), { density: "comfy", font: "mono", toc: false, maxWidth: null, rowLimit: null });
 });
 
 test("option lists and labels", () => {
@@ -61,4 +61,14 @@ test("validateMaxWidth enforces rules before apply (empty = default, min width, 
   assert.deepEqual(validateMaxWidth("1200.5"), { ok: true, value: 1201, error: null });
   assert.ok(validateMaxWidth("100").error?.includes("320"), "error mentions the minimum");
   assert.ok((validateMaxWidth("abc").error?.length ?? 0) > 0);
+});
+
+test("normalizeViewOptions carries rowLimit (positive integer or null)", () => {
+  assert.equal(normalizeViewOptions({}).rowLimit, null);
+  assert.equal(normalizeViewOptions({ row_limit: 50 }).rowLimit, 50);
+  assert.equal(normalizeViewOptions({ row_limit: 200 }).rowLimit, 200);
+  assert.equal(normalizeViewOptions({ row_limit: null }).rowLimit, null);
+  assert.equal(normalizeViewOptions({ row_limit: 0 }).rowLimit, null, "zero means unlimited");
+  assert.equal(normalizeViewOptions({ row_limit: -3 }).rowLimit, null);
+  assert.equal(normalizeViewOptions({ row_limit: 12.5 }).rowLimit, null);
 });

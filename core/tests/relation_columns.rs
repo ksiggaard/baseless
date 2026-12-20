@@ -688,3 +688,75 @@ fn cardinality_one_accepts_duplicate_single_id() {
     ok(&mut conn, &root, "set_cell", json!({"rowId": proj_row, "key": "client", "value": [emp_rows[0], emp_rows[0]]}));
     assert_eq!(live_members(&mut conn, &root, &proj_row, "client"), vec![emp_rows[0].clone()]);
 }
+
+#[test]
+fn relation_config_accepts_picker_display_properties_and_filter() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (emp, proj, _rows) = setup_two_tables(&mut conn, &root);
+    ok(&mut conn, &root, "add_column", json!({"tableId": emp, "key": "level", "label": "Level", "field_type": "scalar", "config": {"prop_type": "number"}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": emp, "key": "soft_delete", "label": "Soft delete", "field_type": "scalar", "config": {"prop_type": "checkbox"}}));
+    ok(&mut conn, &root, "ingest", json!({}));
+
+    // Valid: display_properties (keys) + filter (target table filter tree).
+    let created = ok(&mut conn, &root, "add_column", json!({
+        "tableId": proj, "key": "owner", "label": "Owner", "field_type": "edge_ref",
+        "config": {"prop_type": "relation", "relation": {
+            "target_table": emp, "cardinality": "one",
+            "display_properties": ["level", "title"],
+            "filter": {"combinator": "and", "children": [
+                {"field": "soft_delete", "op": "=", "value": false},
+                {"combinator": "or", "children": [
+                    {"field": "level", "op": ">=", "value": 1},
+                    {"field": "level", "op": "is_empty"}
+                ]}
+            ]}
+        }}
+    }));
+    let cid = created["id"].as_str().unwrap().to_string();
+    let t = table(&mut conn, &root, &proj);
+    let def = col_def(&t, "owner");
+    assert_eq!(def["config"]["relation"]["display_properties"], json!(["level", "title"]));
+    assert_eq!(def["config"]["relation"]["filter"]["children"][0]["field"], "soft_delete");
+    assert_eq!(def["config"]["relation"]["filter"]["children"][1]["combinator"], "or");
+
+    // Updating replaces the relation block wholesale (display_properties can
+    // be changed and the filter cleared).
+    ok(&mut conn, &root, "update_column", json!({
+        "columnId": cid,
+        "config": {"prop_type": "relation", "relation": {
+            "target_table": emp, "cardinality": "one", "display_properties": ["level"]
+        }}
+    }));
+    let t = table(&mut conn, &root, &proj);
+    let def = col_def(&t, "owner");
+    assert_eq!(def["config"]["relation"]["display_properties"], json!(["level"]), "{def}");
+    assert!(def["config"]["relation"].get("filter").is_none(), "{def}");
+
+    // Invalid display_properties (not an array of strings) is rejected.
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {
+        "columnId": cid,
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "one", "display_properties": [1, 2]}}
+    }}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    let err = bad["error"].as_str().unwrap_or("");
+    assert!(err.contains("display_properties"), "{err}");
+
+    // Invalid filter (unknown op) is rejected.
+    let badf = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {
+        "columnId": cid,
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "one",
+            "filter": {"combinator": "and", "children": [{"field": "level", "op": "bogus", "value": 1}]}}}
+    }}));
+    assert_eq!(badf["ok"], false, "{badf}");
+    let errf = badf["error"].as_str().unwrap_or("");
+    assert!(errf.contains("unknown filter op"), "{errf}");
+
+    // Invalid filter combinator is rejected too.
+    let badc = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {
+        "columnId": cid,
+        "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "one",
+            "filter": {"combinator": "xor", "children": []}}}
+    }}));
+    assert_eq!(badc["ok"], false, "{badc}");
+}

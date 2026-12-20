@@ -8,15 +8,18 @@ import {
 
 test("PROPERTY_TYPES lists Notion-like types with ids/labels/icons and disabled stubs", () => {
   const ids = PROPERTY_TYPES.map((t: any) => t.id);
-  for (const id of ["text", "number", "select", "multi_select", "status", "date", "person", "files", "checkbox", "url", "email", "phone", "long_text", "created_time", "created_by", "last_edited_time", "last_edited_by"]) {
+  for (const id of ["text", "number", "select", "multi_select", "date", "person", "files", "checkbox", "url", "email", "phone", "long_text", "created_time", "created_by", "last_edited_time", "last_edited_by"]) {
     assert.ok(ids.includes(id), `missing type ${id}`);
   }
   assert.ok((TYPE_BY_ID.select?.label.length ?? 0) > 0 && (TYPE_BY_ID.select?.icon.length ?? 0) > 0);
   assert.equal(isPropertyType("select"), true);
-  assert.equal(isPropertyType("formula"), false, "stub types are not selectable");
-  const formula = PROPERTY_TYPES.find((t: any) => t.id === "formula");
-  assert.equal(formula?.disabled, true);
+  // Formula is a real, selectable property type now (ADR-0019).
+  assert.equal(isPropertyType("formula"), true);
+  assert.equal(PROPERTY_TYPES.find((t: any) => t.id === "formula")?.disabled, undefined);
   assert.equal(PROPERTY_TYPES.find((t: any) => t.id === "text")?.label, "Text");
+  // The status property primitive was removed (it is just a select).
+  assert.equal(ids.includes("status"), false);
+  assert.equal(isPropertyType("status"), false);
 });
 
 test("inferType guesses from the stored value", () => {
@@ -149,14 +152,16 @@ test("columnSpecFor maps Notion property types to column field_type + config", (
   assert.deepEqual(columnSpecFor("number"), { field_type: "scalar", config: { prop_type: "number" } });
   assert.deepEqual(columnSpecFor("select"), { field_type: "scalar", config: { prop_type: "select", options: [] } });
   assert.deepEqual(columnSpecFor("multi_select"), { field_type: "set", config: { prop_type: "multi_select", options: [] } });
-  assert.deepEqual(columnSpecFor("status"), { field_type: "scalar", config: { prop_type: "status", options: [] } });
   assert.deepEqual(columnSpecFor("person"), { field_type: "set", config: { prop_type: "person" } });
   assert.deepEqual(columnSpecFor("files"), { field_type: "set", config: { prop_type: "files" } });
   assert.deepEqual(columnSpecFor("relation"), { field_type: "edge_ref", config: { prop_type: "relation" } });
+  assert.deepEqual(columnSpecFor("formula"), { field_type: "formula", config: { prop_type: "formula", formula: { expr: "" } } });
 });
 
 test("propTypeForColumn resolves the property type from config or falls back to field_type", () => {
   assert.equal(propTypeForColumn({ field_type: "scalar", config: { prop_type: "url" } }), "url");
+  // Legacy status columns read as selects.
+  assert.equal(propTypeForColumn({ field_type: "scalar", config: { prop_type: "status", options: [{ name: "Open" }] } }), "select");
   assert.equal(propTypeForColumn({ field_type: "set", config: { prop_type: "multi_select" } }), "multi_select");
   assert.equal(propTypeForColumn({ field_type: "set" }), "multi_select");
   assert.equal(propTypeForColumn({ field_type: "edge_ref" }), "relation");

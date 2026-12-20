@@ -223,9 +223,28 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     let dbs: Vec<Value> = tstmt
         .query_map([], |r| {
+            let id: String = r.get(0)?;
+            // Views of the database (in the persisted tab order) so the sidebar
+            // can list them under the database like subpages.
+            let views: Vec<Value> = {
+                let mut out: Vec<Value> = Vec::new();
+                let order = table_view_order(conn, &id);
+                let mut rows: Vec<(String, String, Option<String>)> = conn
+                    .prepare("SELECT id, name, icon FROM views WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE, id")
+                    .and_then(|mut st| {
+                        st.query_map(rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                            .map(|it| it.filter_map(|r| r.ok()).collect())
+                    })
+                    .unwrap_or_default();
+                rows.sort_by_key(|(vid, _, _)| order.iter().position(|o| o == vid).unwrap_or(usize::MAX));
+                for (vid, name, icon) in rows {
+                    out.push(json!({"id": vid, "name": name, "icon": icon}));
+                }
+                out
+            };
             Ok(json!({
                 "kind": "database",
-                "id": r.get::<_, String>(0)?,
+                "id": id,
                 "title": r.get::<_, Option<String>>(1)?,
                 "path": Value::Null,
                 "icon": r.get::<_, Option<String>>(2)?,
@@ -238,6 +257,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "order": r.get::<_, Option<i64>>(7)?.map(Value::from).unwrap_or(Value::Null),
                 "locked": r.get::<_, i64>(10)? != 0,
                 "section": r.get::<_, Option<String>>(15)?,
+                "views": views,
                 "view": {
                     "density": r.get::<_, Option<String>>(11)?.filter(|s| DENSITIES.contains(&s.as_str())).unwrap_or_else(|| "normal".into()),
                     "font": r.get::<_, Option<String>>(12)?.filter(|s| FONTS.contains(&s.as_str())).unwrap_or_else(|| "sans".into()),
@@ -517,15 +537,567 @@ pub fn page_view(fm: &serde_json::Map<String, Value>) -> Value {
 }
 
 /// View options of a database from its `tables` row (defaults normal/sans/toc on).
+pub const VIEW_TABS_POSITIONS: [&str; 2] = ["left", "top"];
+pub const VIEW_TABS_VISIBILITIES: [&str; 3] = ["visible", "auto", "hidden"];
+
 pub fn table_view(conn: &Connection, table_id: &str) -> Value {
-    let row: Option<(Option<String>, Option<String>, i64, Option<i64>)> = conn
-        .query_row("SELECT density, font, toc, max_width FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>)> = conn
+        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?)))
         .ok();
-    let (density, font, toc, max_width) = row.unwrap_or((None, None, 1, None));
+    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None));
+    let layout = layout.as_deref().filter(|l| VIEW_LAYOUTS.contains(l)).unwrap_or("table");
+    let list_items: Value = list_items_json
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_array())
+        .unwrap_or(Value::Null);
+    let board: Value = board_json
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null);
     let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
     let max_width = max_width.filter(|w| *w >= MIN_MAX_WIDTH);
-    json!({"density": density, "font": font, "toc": toc != 0, "max_width": max_width})
+    let row_limit = row_limit.filter(|n| *n > 0);
+    let view_tabs_position = vt_pos.as_deref().filter(|s| VIEW_TABS_POSITIONS.contains(s)).unwrap_or("left");
+    let view_tabs_visibility = vt_vis.as_deref().filter(|s| VIEW_TABS_VISIBILITIES.contains(s)).unwrap_or("visible");
+    json!({
+        "density": density, "font": font, "toc": toc != 0, "max_width": max_width, "row_limit": row_limit,
+        "view_tabs_position": view_tabs_position, "view_tabs_visibility": view_tabs_visibility,
+        "hide_all_rows": hide_all != 0,
+        "show_view_counts": show_counts != 0,
+        "layout": layout,
+        "list_items": list_items,
+        "board": board,
+    })
+}
+
+/// Saved view ids of a database in the persisted tab order (`view_order`),
+/// filtered to live views of that table.
+pub fn table_view_order(conn: &Connection, table_id: &str) -> Vec<String> {
+    let raw: Option<String> = conn
+        .query_row("SELECT view_order_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+        .ok()
+        .flatten();
+    let parsed: Vec<String> = raw
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .map(|v| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for id in parsed {
+        let ok: bool = conn
+            .query_row("SELECT 1 FROM views WHERE id = ?1 AND table_id = ?2 AND deleted = 0 AND overlay = ''", rusqlite::params![id, table_id], |_| Ok(()))
+            .is_ok();
+        if ok && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// Effective row limit of a database (positive integer) or None (unlimited).
+pub fn table_row_limit(conn: &Connection, table_id: &str) -> Option<i64> {
+    conn.query_row("SELECT row_limit FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get::<_, Option<i64>>(0))
+        .ok()
+        .flatten()
+        .filter(|n| *n > 0)
+}
+
+/// Persisted active view id of a database (a `tables` row field), or null.
+/// A stale id whose view was deleted or belongs to another table reads as null.
+/// Stored sentinel for an explicit "All rows" choice (distinct from "unset",
+/// which means the first tab is the default).
+pub const ACTIVE_VIEW_ALL: &str = "__all__";
+
+fn view_is_live(conn: &Connection, table_id: &str, id: &str) -> bool {
+    conn.query_row("SELECT 1 FROM views WHERE id = ?1 AND table_id = ?2 AND deleted = 0 AND overlay = ''", rusqlite::params![id, table_id], |_| Ok(()))
+        .is_ok()
+}
+
+/// The default tab: the first view tab when "All rows" is hidden and views
+/// exist, else None (the "All rows" tab is first). `ordered` are the table's
+/// live views in tab order.
+fn default_tab_view(conn: &Connection, table_id: &str, ordered: &[String]) -> Option<String> {
+    let hide_all: i64 = conn
+        .query_row("SELECT hide_all_rows FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+        .unwrap_or(0);
+    if hide_all != 0 && !ordered.is_empty() {
+        Some(ordered[0].clone())
+    } else {
+        None
+    }
+}
+
+/// Resolve the active view of a database: stored `"__all__"`/unset-with-All-
+/// rows-explicit → None; a live stored view id → Some; unset (NULL) → the
+/// default first tab.
+pub fn active_view_id(conn: &Connection, table_id: &str) -> Option<String> {
+    let stored: Option<String> = conn
+        .query_row("SELECT active_view_id FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+        .ok()
+        .flatten()
+        .filter(|s: &String| !s.is_empty());
+    let ordered = ordered_view_ids(conn, table_id);
+    match stored.as_deref() {
+        None => default_tab_view(conn, table_id, &ordered),
+        Some(ACTIVE_VIEW_ALL) => None,
+        Some(id) => {
+            if view_is_live(conn, table_id, id) {
+                Some(id.to_string())
+            } else {
+                default_tab_view(conn, table_id, &ordered)
+            }
+        }
+    }
+}
+
+/// Live view ids of a table in tab order: `view_order` first, remaining by
+/// name (the same order `list_views` returns).
+fn ordered_view_ids(conn: &Connection, table_id: &str) -> Vec<String> {
+    let order = table_view_order(conn, table_id);
+    let mut by_name: Vec<String> = conn
+        .prepare("SELECT id FROM views WHERE deleted = 0 AND overlay = '' AND table_id = ?1 ORDER BY name, id")
+        .and_then(|mut st| st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0)).map(|it| it.filter_map(|r| r.ok()).collect()))
+        .unwrap_or_default();
+    let mut out: Vec<String> = order;
+    by_name.retain(|id| !out.contains(id));
+    out.extend(by_name);
+    out
+}
+
+/// Validate a view's sort spec: entries `{field: non-empty string, direction:
+/// "asc"|"desc"}`.
+fn validate_view_sort(sort: &Value) -> Result<(), String> {
+    let Some(arr) = sort.as_array() else {
+        return Err("sort must be an array".into());
+    };
+    for s in arr {
+        let field = s.get("field").and_then(|f| f.as_str()).unwrap_or("");
+        if field.trim().is_empty() {
+            return Err("sort entry requires field".into());
+        }
+        let dir = s.get("direction").and_then(|d| d.as_str()).unwrap_or("asc");
+        if dir != "asc" && dir != "desc" {
+            return Err(format!("invalid sort direction '{dir}' (expected asc|desc)"));
+        }
+    }
+    Ok(())
+}
+
+/// Validate a list layout `list_items` array (the List layout's per-row
+/// display config): items are `{kind:"column", key, hidden?}`,
+/// `{kind:"spacer", width}` (positive number), `{kind:"flex"}` or
+/// `{kind:"separator"}`.
+pub fn validate_list_items(v: &Value) -> Result<(), String> {
+    let Some(arr) = v.as_array() else {
+        return Err("list_items must be an array".into());
+    };
+    for it in arr {
+        let Some(o) = it.as_object() else {
+            return Err("list_items entries must be objects".into());
+        };
+        let kind = o.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+        match kind {
+            "column" => {
+                let key = o.get("key").and_then(|k| k.as_str()).unwrap_or("");
+                if key.trim().is_empty() {
+                    return Err("list_items column requires key".into());
+                }
+            }
+            "spacer" => {
+                let w = o.get("width").and_then(|w| w.as_f64()).unwrap_or(0.0);
+                if !(w > 0.0 && w.is_finite()) {
+                    return Err("list_items spacer requires a positive width".into());
+                }
+            }
+            "flex" | "separator" => {}
+            other => return Err(format!("unknown list_items kind '{other}'")),
+        }
+    }
+    Ok(())
+}
+
+/// Create or update a saved view of a database (ADR-0017). The view's filter
+/// tree, visible columns and sort live in `views.query_json.ast` (plus
+/// `visible_columns_json`, which `view` projects). Persisted as a `view`
+/// upsert op through the op-log; respects locks/readonly.
+pub const VIEW_LAYOUTS: [&str; 3] = ["table", "list", "board"];
+
+/// Validate a board layout config (ADR-0018): `{ by?: column key,
+/// card_size?: "small"|"medium"|"large", properties?: [column keys],
+/// show_cover?: bool, hidden_options?: [option names], order?: [option names] }`.
+/// null / absent fields are allowed (they mean defaults / cleared).
+pub fn validate_board_config(v: &Value) -> Result<(), String> {
+    let Some(o) = v.as_object() else {
+        return Err("board config must be an object".into());
+    };
+    if let Some(by) = o.get("by") {
+        if !by.is_null() {
+            match by.as_str() {
+                Some(s) if !s.trim().is_empty() => {}
+                _ => return Err("board.by must be a column key".into()),
+            }
+        }
+    }
+    if let Some(cs) = o.get("card_size") {
+        if !cs.is_null() {
+            let Some(s) = cs.as_str() else { return Err("board.card_size must be small|medium|large".into()); };
+            if !["small", "medium", "large"].contains(&s) {
+                return Err(format!("invalid board.card_size '{s}' (expected small|medium|large)"));
+            }
+        }
+    }
+    if let Some(sc) = o.get("show_cover") {
+        if !sc.is_null() && !sc.is_boolean() {
+            return Err("board.show_cover must be a boolean".into());
+        }
+    }
+    let key_list = |k: &str| -> Result<(), String> {
+        match o.get(k) {
+            None | Some(Value::Null) => Ok(()),
+            Some(Value::Array(arr)) => {
+                for x in arr {
+                    if !x.is_string() {
+                        return Err(format!("board.{k} must be an array of strings"));
+                    }
+                }
+                Ok(())
+            }
+            Some(_) => Err(format!("board.{k} must be an array of strings")),
+        }
+    };
+    key_list("properties")?;
+    key_list("hidden_options")?;
+    key_list("order")?;
+    Ok(())
+}
+
+pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>) -> Result<Value, String> {
+    let existing: Option<(String, String, String, String)> = id.and_then(|vid| {
+        conn.query_row("SELECT table_id, name, query_json, layout FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| {
+            Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+        })
+        .ok()
+    });
+    let view_id = match id {
+        Some(vid) => {
+            if vid.is_empty() {
+                return Err("upsert_view: empty id".into());
+            }
+            vid.to_string()
+        }
+        None => format!("VIEW-{}", rand_hex(8)),
+    };
+    let tid = match (&existing, table_id) {
+        (Some((owner, _, _, _)), Some(given)) if given != owner => {
+            return Err(format!("view {view_id} belongs to table {owner}"));
+        }
+        (Some((owner, _, _, _)), _) => owner.clone(),
+        (None, Some(given)) if !given.is_empty() => given.to_string(),
+        (None, Some(_)) => return Err("upsert_view requires args.tableId".into()),
+        (None, _) => return Err("upsert_view requires args.tableId".into()),
+    };
+    if !database_exists(conn, &tid) {
+        return Err(format!("database {tid} not found"));
+    }
+    ensure_table_unlocked(conn, &tid)?;
+
+    if existing.is_none() && id.is_some() {
+        // Updating a missing/deleted view: reject rather than resurrect under a stale id.
+        return Err(format!("view {view_id} not found"));
+    }
+
+    let prev_name = existing.as_ref().map(|(_, n, _, _)| n.clone());
+    let prev_layout = existing.as_ref().map(|(_, _, _, l)| l.clone());
+    let prev_query: Option<Value> = existing
+        .as_ref()
+        .and_then(|(_, _, qj, _)| serde_json::from_str::<Value>(qj).ok());
+    let prev_filter = prev_query.as_ref().and_then(|q| q.pointer("/ast/filter")).cloned();
+    let prev_visible = prev_query.as_ref().and_then(|q| q.pointer("/ast/select")).cloned();
+    let prev_hidden_columns = prev_query.as_ref().and_then(|q| q.pointer("/ast/hidden_columns")).cloned();
+    let prev_sort = prev_query.as_ref().and_then(|q| q.pointer("/ast/sort")).cloned();
+    let prev_group_by = prev_query.as_ref().and_then(|q| q.pointer("/ast/group_by")).cloned();
+    let prev_list_items = prev_query.as_ref().and_then(|q| q.pointer("/ast/list_items")).cloned();
+    let prev_board = prev_query.as_ref().and_then(|q| q.pointer("/ast/board")).cloned();
+
+    let name_final = match name {
+        Some(n) => {
+            if n.trim().is_empty() {
+                return Err("view name is required".into());
+            }
+            n.to_string()
+        }
+        None => prev_name.clone().ok_or("view name is required")?,
+    };
+    let filter_final: Value = match filter {
+        Some(f) => {
+            crate::filters::validate_filter(f)?;
+            f.clone()
+        }
+        None => prev_filter.unwrap_or_else(|| json!({"combinator": "and", "children": []})),
+    };
+    let visible_final: Option<Value> = match visible_columns {
+        Some(v) if v.is_null() => None,
+        Some(v) => match v.as_array() {
+            Some(arr) => {
+                let cols: Vec<Value> = arr.iter().filter_map(|x| x.as_str().map(|s| json!(s))).collect();
+                if cols.is_empty() { None } else { Some(Value::Array(cols)) }
+            }
+            None => return Err("visible_columns must be an array".into()),
+        },
+        None => prev_visible.clone().filter(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false)),
+    };
+    // hidden_columns: the hidden keys in their list order (the visible keys
+    // are `visible_columns`; the divider is their boundary). Absent keeps;
+    // null/[] clears.
+    let hidden_columns_final: Vec<Value> = match hidden_columns {
+        Some(v) if v.is_null() => Vec::new(),
+        Some(v) => match v.as_array() {
+            Some(arr) => {
+                let mut out: Vec<Value> = Vec::new();
+                for x in arr {
+                    let k = x.as_str().ok_or("hidden_columns must be an array of column keys")?;
+                    if !out.iter().any(|o| o.as_str() == Some(k)) { out.push(json!(k)); }
+                }
+                // A column cannot be both visible and hidden: visible wins.
+                if let Some(vis) = visible_final.as_ref().and_then(|v| v.as_array()) {
+                    out.retain(|k| !vis.iter().any(|v| v.as_str() == k.as_str()));
+                }
+                out
+            }
+            None => return Err("hidden_columns must be an array of column keys".into()),
+        },
+        None => prev_hidden_columns.as_ref().and_then(|v| v.as_array()).cloned().unwrap_or_default()
+            .into_iter()
+            .filter(|k| visible_final.as_ref().and_then(|v| v.as_array()).map(|vis| !vis.iter().any(|v| v == k)).unwrap_or(true))
+            .collect(),
+    };
+    let sort_final: Option<Value> = match sort {
+        Some(v) if v.is_null() => None,
+        Some(v) => {
+            validate_view_sort(v)?;
+            Some(v.clone())
+        }
+        None => prev_sort.clone().filter(|v| v.is_array()),
+    };
+
+    // Group display (ADR-0017 §7): hidden_groups: [key], hide_ungrouped: bool,
+    // group_order: [key]. Absent = keep previous; null/[] clears.
+    let validate_key_list = |v: &Value, name: &str| -> Result<Vec<String>, String> {
+        let Some(arr) = v.as_array() else { return Err(format!("{name} must be an array of strings")); };
+        let mut out = Vec::new();
+        for x in arr {
+            match x.as_str() {
+                Some(s) => out.push(s.to_string()),
+                None => return Err(format!("{name} must be an array of strings")),
+            }
+        }
+        Ok(out)
+    };
+    let prev_hidden = prev_query.as_ref().and_then(|q| q.pointer("/ast/hidden_groups")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| json!(s))).collect::<Vec<_>>());
+    let prev_hide_ungrouped = prev_query.as_ref().and_then(|q| q.pointer("/ast/hide_ungrouped")).and_then(|v| v.as_bool());
+    let prev_group_order = prev_query.as_ref().and_then(|q| q.pointer("/ast/group_order")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| json!(s))).collect::<Vec<_>>());
+    // icon: absent = keep; null/"" = clear; string (material:name or emoji) = set.
+    let prev_icon: Option<String> = id.and_then(|vid| {
+        conn.query_row("SELECT icon FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| r.get::<_, Option<String>>(0)).ok().flatten()
+    });
+    let icon_final: Option<String> = match icon {
+        Some(Value::Null) => None,
+        Some(v) => match v.as_str() {
+            Some(s) if s.trim().is_empty() => None,
+            Some(s) => Some(s.to_string()),
+            None => return Err("view icon must be a string or null".into()),
+        },
+        None => prev_icon.clone().filter(|s| !s.is_empty()),
+    };
+    let hidden_groups_final: Vec<Value> = match hidden_groups {
+        Some(Value::Null) => Vec::new(),
+        Some(v) => validate_key_list(v, "hidden_groups")?.into_iter().map(|s| json!(s)).collect(),
+        None => prev_hidden.clone().unwrap_or_default(),
+    };
+    let hide_ungrouped_final: bool = hide_ungrouped.unwrap_or(prev_hide_ungrouped.unwrap_or(false));
+    let group_order_final: Vec<Value> = match group_order {
+        Some(Value::Null) => Vec::new(),
+        Some(v) => validate_key_list(v, "group_order")?.into_iter().map(|s| json!(s)).collect(),
+        None => prev_group_order.clone().unwrap_or_default(),
+    };
+
+    let group_by_final: Option<Value> = match group_by {
+        Some(v) if v.is_null() => None,
+        Some(v) => {
+            crate::filters::validate_group_by(v)?;
+            Some(v.clone())
+        }
+        None => prev_group_by.filter(|v| v.is_object()),
+    };
+    let layout_final: String = match layout {
+        Some(l) => {
+            if !VIEW_LAYOUTS.contains(&l) {
+                return Err(format!("unknown view layout '{l}' (expected table|list|board)"));
+            }
+            l.to_string()
+        }
+        None => prev_layout.clone().filter(|l| VIEW_LAYOUTS.contains(&l.as_str())).unwrap_or_else(|| "table".into()),
+    };
+    // Board config (ADR-0018): absent keeps; null clears; object replaces.
+    let board_final: Option<Value> = match board {
+        Some(Value::Null) => None,
+        Some(v) => {
+            validate_board_config(v)?;
+            Some(v.clone())
+        }
+        None => prev_board.filter(|v| v.is_object()),
+    };
+    let list_items_final: Option<Value> = match list_items {
+        Some(Value::Null) => None,
+        Some(v) => {
+            validate_list_items(v)?;
+            Some(v.clone())
+        }
+        None => prev_list_items.filter(|v| v.is_array()),
+    };
+    let mut ast = serde_json::Map::new();
+    ast.insert("source".into(), json!({"kind": "table", "table_id": tid}));
+    ast.insert("filter".into(), filter_final.clone());
+    if let Some(cols) = &visible_final {
+        ast.insert("select".into(), cols.clone());
+    }
+    if !hidden_columns_final.is_empty() {
+        ast.insert("hidden_columns".into(), Value::Array(hidden_columns_final.clone()));
+    }
+    if let Some(s) = &sort_final {
+        ast.insert("sort".into(), s.clone());
+    }
+    if let Some(g) = &group_by_final {
+        ast.insert("group_by".into(), g.clone());
+    }
+    if !hidden_groups_final.is_empty() {
+        ast.insert("hidden_groups".into(), Value::Array(hidden_groups_final.clone()));
+    }
+    if hide_ungrouped_final {
+        ast.insert("hide_ungrouped".into(), Value::Bool(true));
+    }
+    if !group_order_final.is_empty() {
+        ast.insert("group_order".into(), Value::Array(group_order_final.clone()));
+    }
+    if let Some(li) = &list_items_final {
+        ast.insert("list_items".into(), li.clone());
+    }
+    if let Some(b) = &board_final {
+        ast.insert("board".into(), b.clone());
+    }
+    let query = json!({"ast": Value::Object(ast)});
+    let mut fields = serde_json::Map::new();
+    fields.insert("name".into(), json!(name_final));
+    fields.insert("layout".into(), json!(layout_final));
+    fields.insert("table_id".into(), json!(tid));
+    fields.insert("query".into(), query);
+    // Always written: null clears, absent keeps (db.rs knows the difference).
+    match &icon_final {
+        Some(i) => fields.insert("icon".into(), json!(i)),
+        None => fields.insert("icon".into(), Value::Null),
+    };
+    if let Some(cols) = &visible_final {
+        fields.insert("visible_columns".into(), cols.clone());
+    } else {
+        // Explicit null clears a previous projection on the SQL mirror.
+        fields.insert("visible_columns".into(), Value::Null);
+    }
+    let op = local_op_node(sync_root, &view_id, "view", "upsert", Value::Object(fields));
+    write_segment_ops(sync_root, vec![op])?;
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+
+    Ok(json!({
+        "id": view_id, "table_id": tid, "name": name_final,
+        "filter": filter_final,
+        "visible_columns": visible_final.unwrap_or(Value::Null),
+        "hidden_columns": Value::Array(hidden_columns_final),
+        "sort": sort_final.unwrap_or(Value::Null),
+        "group_by": group_by_final.unwrap_or(Value::Null),
+        "hidden_groups": Value::Array(hidden_groups_final),
+        "hide_ungrouped": hide_ungrouped_final,
+        "group_order": Value::Array(group_order_final),
+        "icon": match &icon_final { Some(i) => json!(i), None => Value::Null },
+        "layout": layout_final,
+        "list_items": list_items_final.unwrap_or(Value::Null),
+        "board": board_final.unwrap_or(Value::Null),
+    }))
+}
+
+/// Soft-delete a saved view. If it was its table's active view, the active
+/// view is cleared in the same segment. Respects the table's lock.
+pub fn delete_view(sync_root: &Path, conn: &mut Connection, id: &str) -> Result<Value, String> {
+    let tid: String = conn
+        .query_row("SELECT table_id FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![id], |r| r.get::<_, Option<String>>(0))
+        .ok()
+        .flatten()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| format!("view {id} not found"))?;
+    if !database_exists(conn, &tid) {
+        return Err(format!("database {tid} not found"));
+    }
+    ensure_table_unlocked(conn, &tid)?;
+    let active_id: Option<String> = conn
+        .query_row("SELECT active_view_id FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![tid], |r| r.get(0))
+        .ok()
+        .flatten();
+    let mut ops = Vec::new();
+    if active_id.as_deref() == Some(id) {
+        ops.push(local_op_node(sync_root, &tid, "table", "upsert", json!({"active_view_id": null})));
+    }
+    ops.push(local_op_node(sync_root, id, "view", "del", json!({})));
+    write_segment_ops(sync_root, ops)?;
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+    Ok(json!({"deleted": id}))
+}
+
+/// Select the active view of a database (null/"" = all rows). Persisted as a
+/// `table` field in the op-log; respects lock/readonly.
+pub fn set_view(sync_root: &Path, conn: &mut Connection, table_id: &str, view_id: Option<&str>) -> Result<Value, String> {
+    if !database_exists(conn, table_id) {
+        return Err(format!("database {table_id} not found"));
+    }
+    ensure_table_unlocked(conn, table_id)?;
+    let view_id = view_id.filter(|s| !s.is_empty() && *s != ACTIVE_VIEW_ALL);
+    if let Some(vid) = view_id {
+        let owner: Option<String> = conn
+            .query_row("SELECT table_id FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| r.get(0))
+            .ok()
+            .flatten();
+        match owner.as_deref() {
+            None => return Err(format!("view {vid} not found")),
+            Some(o) if o != table_id => return Err(format!("view {vid} does not belong to table {table_id}")),
+            Some(_) => {}
+        }
+    }
+    // Explicit "All rows" is stored as a sentinel so it is distinct from
+    // "never chosen" (which defaults to the first tab).
+    let stored = view_id.unwrap_or(ACTIVE_VIEW_ALL);
+    write_table_fields_segment(sync_root, table_id, json!({"active_view_id": stored}))?;
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+    let resolved = active_view_id(conn, table_id);
+    Ok(json!({"active_view_id": resolved}))
+}
+
+/// Persist the tab order of a database's saved views (`ids`: view ids in
+/// display order; unknown ids ignored, omitted live views keep name order
+/// after the listed ones).
+pub fn reorder_views(sync_root: &Path, conn: &mut Connection, table_id: &str, ids: &[String]) -> Result<Value, String> {
+    if !database_exists(conn, table_id) {
+        return Err(format!("database {table_id} not found"));
+    }
+    ensure_table_unlocked(conn, table_id)?;
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        if !out.contains(id) && view_is_live(conn, table_id, id) {
+            out.push(id.clone());
+        }
+    }
+    write_table_fields_segment(sync_root, table_id, json!({"view_order": out}))?;
+    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+    Ok(json!({"ids": out}))
 }
 
 /// Minimum allowed per-view manual max width (px). There is no upper limit.
@@ -533,7 +1105,37 @@ pub const MIN_MAX_WIDTH: i64 = 320;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
-pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>) -> Result<Value, String> {
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>) -> Result<Value, String> {
+    if let Some(l) = layout {
+        if !VIEW_LAYOUTS.contains(&l) {
+            return Err(format!("unknown layout '{l}' (expected table|list|board)"));
+        }
+    }
+    if let Some(b) = board {
+        if !b.is_null() {
+            validate_board_config(b)?;
+        }
+    }
+    if let Some(li) = list_items {
+        if !li.is_null() {
+            validate_list_items(li)?;
+        }
+    }
+    if let Some(Some(n)) = row_limit {
+        if n <= 0 {
+            return Err(format!("invalid row_limit '{n}' (expected a positive integer or null)"));
+        }
+    }
+    if let Some(p) = view_tabs_position {
+        if !VIEW_TABS_POSITIONS.contains(&p) {
+            return Err(format!("invalid view_tabs_position '{p}' (expected left|top)"));
+        }
+    }
+    if let Some(v) = view_tabs_visibility {
+        if !VIEW_TABS_VISIBILITIES.contains(&v) {
+            return Err(format!("invalid view_tabs_visibility '{v}' (expected visible|auto|hidden)"));
+        }
+    }
     if let Some(d) = density {
         if !DENSITIES.contains(&d) {
             return Err(format!("invalid density '{d}' (expected compact|normal|comfy)"));
@@ -577,6 +1179,14 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(f) = font { fields.insert("font".into(), json!(f)); }
             if let Some(t) = toc { fields.insert("toc".into(), json!(t)); }
             if let Some(mw) = max_width { fields.insert("max_width".into(), match mw { Some(w) => json!(w), None => Value::Null }); }
+            if let Some(rl) = row_limit { fields.insert("row_limit".into(), match rl { Some(n) => json!(n), None => Value::Null }); }
+            if let Some(p) = view_tabs_position { fields.insert("view_tabs_position".into(), json!(p)); }
+            if let Some(v) = view_tabs_visibility { fields.insert("view_tabs_visibility".into(), json!(v)); }
+            if let Some(h) = hide_all_rows { fields.insert("hide_all_rows".into(), json!(h)); }
+            if let Some(sv) = show_view_counts { fields.insert("show_view_counts".into(), json!(sv)); }
+            if let Some(l) = layout { fields.insert("layout".into(), json!(l)); }
+            if let Some(li) = list_items { fields.insert("list_items".into(), if li.is_null() { Value::Null } else { li.clone() }); }
+            if let Some(bd) = board { fields.insert("board".into(), if bd.is_null() { Value::Null } else { bd.clone() }); }
             if !fields.is_empty() {
                 write_table_fields_segment(sync_root, id, Value::Object(fields))?;
                 crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
@@ -857,12 +1467,35 @@ pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u6
 /// Append a segment of ops and immediately ingest it into the index.
 pub fn write_and_ingest(sync_root: &Path, conn: &mut Connection, ops: Vec<Value>) -> Result<crate::db::IngestStats, String> {
     write_segment_ops(sync_root, ops)?;
-    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())
+    let stats = crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+    // Keep the search cache fresh after mutations (cheap: text from SQLite +
+    // doc files already parsed for the index).
+    let _ = crate::search::rebuild_search_index(conn, sync_root);
+    Ok(stats)
 }
 
 /// Write a checksummed segment containing the given ops (one per line). The
 /// segment is chained to this node's previous head (`prev_segment_ids`) and
 /// heads.json is updated atomically afterwards.
+/// Monotonic segment filename timestamp (ms since epoch), strictly increasing
+/// per process even for rapid consecutive writes.
+fn next_segment_ts() -> u128 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut last = LAST.load(Ordering::Relaxed);
+    loop {
+        let next = if now > last { now } else { last + 1 };
+        match LAST.compare_exchange_weak(last, next, Ordering::SeqCst, Ordering::Relaxed) {
+            Ok(_) => return next as u128,
+            Err(cur) => last = cur,
+        }
+    }
+}
+
 pub fn write_segment_ops_returning(sync_root: &Path, ops: Vec<Value>) -> Result<String, String> {
     let log_dir = sync_root.join("log");
     fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
@@ -887,10 +1520,11 @@ pub fn write_segment_ops_returning(sync_root: &Path, ops: Vec<Value>) -> Result<
         "sha256": sha
     });
     // Filename timestamp is milliseconds since epoch (`<ts_ms>-<node>-<rand>`).
-    let ts_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    // Segment filenames sort lexicographically and ingest replays them in
+    // filename order, so the timestamp must be strictly increasing within the
+    // process: two segments written in the same millisecond would otherwise
+    // replay in random-suffix order and break last-writer-wins.
+    let ts_ms = next_segment_ts();
     let filename = format!("{ts_ms}-{node}-{}.ndjson", rand_hex(3));
     fs::write(log_dir.join(&filename), format!("{}\n{}", header, body)).map_err(|e| e.to_string())?;
     crate::node::set_head(sync_root, &node, &segment_id)?;
@@ -1764,7 +2398,7 @@ pub fn set_cover_with_pos(
 /// Find the first case-insensitive match of `tok` in `text` and return the
 /// byte offset of the match in the ORIGINAL text (char-boundary safe: lowering
 /// can change byte lengths for some Unicode chars, so we walk chars).
-fn find_ci(text: &str, tok: &str) -> Option<usize> {
+pub(crate) fn find_ci(text: &str, tok: &str) -> Option<usize> {
     let tok_l = tok.to_lowercase();
     for (byte_idx, _) in text.char_indices() {
         if byte_idx + tok_l.len() > text.len() { break; }
@@ -1777,7 +2411,7 @@ fn find_ci(text: &str, tok: &str) -> Option<usize> {
 
 /// Snippet (in characters) around a match; `needle_pos` is always a char
 /// boundary in `text` (from `find_ci`).
-fn search_snippet(text: &str, needle_pos: usize, token_len: usize) -> String {
+pub(crate) fn search_snippet(text: &str, needle_pos: usize, token_len: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let pos = text[..needle_pos.min(text.len())].chars().count();
     let start = pos.saturating_sub(40);
@@ -1790,164 +2424,154 @@ fn search_snippet(text: &str, needle_pos: usize, token_len: usize) -> String {
 }
 
 pub fn search_elements(sync_root: &Path, conn: &Connection, query: &str, limit: usize) -> Result<Vec<Value>, String> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return Ok(Vec::new());
-    }
-    let tokens: Vec<&str> = q.split_whitespace().collect();
-    // Split query into (text, byte offset of first match) per token.
-    let find_in = |hay: &str, tok: &str| -> Option<usize> { find_ci(hay, tok) };
-    let mut hits: Vec<(i64, Value)> = Vec::new();
+    crate::search::search_elements(sync_root, conn, query, limit)
+}
 
-    // Pages: doc_ref active rows + body from disk.
-    let mut stmt = conn
-        .prepare("SELECT id, title, path, properties_json FROM doc_ref WHERE active = 1")
-        .map_err(|e| e.to_string())?;
-    let pages: Vec<(String, Option<String>, String, Option<String>)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
-    for (id, title, path, props_json) in pages {
-        let title = title.unwrap_or_default();
-        let raw = fs::read_to_string(sync_root.join("docs").join(&path)).unwrap_or_default();
-        // Search the markdown body only — never the raw frontmatter (which
-        // would leak ids/internal keys into results and snippets).
-        let (_valid, fm, body) = crate::db::parse_frontmatter_pub(&raw);
-        // Row pages: the database columns/cells are their properties — include
-        // them in the searchable text (and a readable snippet) too.
-        let mut extra = String::new();
-        if let Some((table_id, row_id)) = page_row_link(conn, &fm) {
-            if let Ok(props) = row_properties(conn, &table_id, &row_id) {
-                for p in props {
-                    let label = p["label"].as_str().unwrap_or("");
-                    let name = p["name"].as_str().unwrap_or("");
-                    if name == "title" || name == "name" { continue; }
-                    let v = &p["value"];
-                    let text = match v {
-                        Value::Null => String::new(),
-                        Value::String(s) => s.clone(),
-                        Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "),
-                        other => other.to_string(),
-                    };
-                    if !text.trim().is_empty() {
-                        extra.push_str(&format!("{label}: {text}\n"));
+/// Rebuild the search index (`search_docs`) from the workspace; returns
+/// `{indexed, pages, databases, text_chars, elapsed_ms}`.
+pub fn rebuild_search_index(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
+    let st = crate::search::rebuild_search_index(conn, sync_root)?;
+    Ok(json!({
+        "indexed": st.indexed,
+        "pages": st.pages,
+        "databases": st.databases,
+        "text_chars": st.text_chars,
+        "elapsed_ms": st.elapsed_ms,
+    }))
+}
+
+/// Optimize the SQLite index: ANALYZE + PRAGMA optimize + VACUUM. Only touches
+/// the local derived index (safe in a read-only workspace). Returns the size
+/// before/after (bytes), elapsed ms and the number of pages reclaimed.
+/// Parse an ISO-8601 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`) to unix seconds.
+pub(crate) fn parse_utc_iso(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 20 {
+        return None;
+    }
+    let num = |range: std::ops::Range<usize>| -> Option<i64> { s.get(range)?.parse().ok() };
+    let (y, mo, d, h, mi, sec) = (num(0..4)?, num(5..7)?, num(8..10)?, num(11..13)?, num(14..16)?, num(17..19)?);
+    // Days from civil (Howard Hinnant's algorithm).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
+    let yoe = y2 - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(days * 86400 + h * 3600 + mi * 60 + sec)
+}
+
+/// Health of the local SQLite index: last optimize time, size/free pages,
+/// WAL size and a 0–100 "how optimized is it" score with a level
+/// (`good` ≥ 80, `ok` ≥ 50, else `messy`) and human-readable issues.
+pub fn database_health(conn: &Connection) -> Result<Value, String> {
+    let page_count: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(0);
+    let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap_or(0);
+    let free_pages: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0)).unwrap_or(0);
+    let size_bytes = page_count * page_size;
+    let free_bytes = free_pages * page_size;
+    let free_ratio = if page_count > 0 { free_pages as f64 / page_count as f64 } else { 0.0 };
+    let wal_bytes: i64 = conn
+        .query_row("PRAGMA database_list", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(2)?)))
+        .ok()
+        .and_then(|(_, path)| {
+            let mut total = 0i64;
+            for suffix in ["-wal", "-shm"] {
+                if let Ok(m) = std::fs::metadata(format!("{path}{suffix}")) {
+                    if suffix == "-wal" {
+                        total += m.len() as i64;
                     }
                 }
             }
-        }
-        let search_text = if extra.is_empty() { body.clone() } else { format!("{body}\n{extra}") };
-        let body = search_text;
-        let title_l = title.to_lowercase();
-        let body_l = body.to_lowercase();
-        // Every token must appear in title or body.
-        let mut ok = true;
-        let mut score: i64 = 0;
-        let mut snippet = String::new();
-        for tok in &tokens {
-            let in_title = title_l.contains(tok);
-            let pos_body = find_in(&body, tok);
-            if !in_title && pos_body.is_none() { ok = false; break; }
-            if in_title {
-                let pos = title_l.find(tok).unwrap();
-                score += 100;
-                if pos == 0 || title_l[..pos].chars().last().map(|c| !c.is_alphanumeric()).unwrap_or(true) { score += 20; }
-            }
-            if let Some(pos) = pos_body {
-                let count = body_l.matches(*tok).count() as i64;
-                score += 5 * count;
-                score += (10 - (pos as i64 / 10)).max(0);
-                if snippet.is_empty() { snippet = search_snippet(&body, pos, tok.len()); }
-            }
-        }
-        if !ok { continue; }
-        let props: Value = props_json.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
-        let icon = props.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
-        let icon_image = props.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
-        let icon_color = props.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
-        // Parent (page title or database name) so the finder can show where a
-        // row page lives.
-        let parent_id = fm.get("parent").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
-        let parent_title: Value = match parent_id.as_str() {
-            None => Value::Null,
-            Some(pid) => {
-                let pt: Option<String> = conn
-                    .query_row("SELECT COALESCE(name, '') FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![pid], |r| r.get(0))
-                    .ok()
-                    .or_else(|| read_page(sync_root, pid).ok().and_then(|p| p.get("title").and_then(|t| t.as_str()).map(|s| s.to_string())));
-                pt.map(Value::String).unwrap_or(Value::Null)
-            }
-        };
-        hits.push((score, json!({
-            "kind": "page", "id": id, "title": title, "icon": icon, "icon_image": icon_image, "icon_color": icon_color,
-            "path": path, "snippet": snippet, "score": score,
-            "parent_id": parent_id, "parent_title": parent_title,
-        })));
-    }
+            Some(total)
+        })
+        .unwrap_or(0);
+    let last_opt: Option<String> = conn
+        .query_row("SELECT value FROM local_meta WHERE key = 'last_optimize_at'", [], |r| r.get(0))
+        .ok()
+        .flatten();
+    let now = db::now_utc();
+    let now_secs = parse_utc_iso(&now).unwrap_or(0);
+    let days_since: Option<f64> = last_opt.as_deref().and_then(parse_utc_iso).map(|t| ((now_secs - t).max(0) as f64) / 86400.0);
 
-    // Databases: name + columns + row scalar/set values.
-    let mut tstmt = conn
-        .prepare("SELECT id, name, icon, icon_image, icon_color FROM tables WHERE deleted = 0 AND overlay = ''")
-        .map_err(|e| e.to_string())?;
-    let tables: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>)> = tstmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
-    for (id, name, icon, icon_image, icon_color) in tables {
-        let name = name.unwrap_or_default();
-        let mut text = name.clone();
-        // Columns
-        if let Ok(mut cs) = conn.prepare("SELECT key, label FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''") {
-            if let Ok(rows) = cs.query_map(rusqlite::params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) {
-                for (k, l) in rows.flatten() {
-                    text.push('\n'); text.push_str(&k);
-                    if let Some(l) = l { text.push(' '); text.push_str(&l); }
+    let mut issues: Vec<String> = Vec::new();
+    let mut score: f64 = 100.0;
+    match &last_opt {
+        None => {
+            score -= 35.0;
+            issues.push("never optimized".into());
+        }
+        Some(_) => {
+            if let Some(days) = days_since {
+                // Slight decay over time (7 days → ~15 pts, 30+ days → ~40 pts).
+                let penalty = (days * 2.0).min(40.0);
+                score -= penalty;
+                if days >= 3.0 {
+                    issues.push(format!("last optimized {} day{} ago", days.floor() as i64, if days.floor() == 1.0 { "" } else { "s" }));
                 }
             }
         }
-        // Row values
-        if let Ok(mut rs) = conn.prepare("SELECT value_json FROM row_field_scalar WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND deleted = 0 AND overlay = ''") {
-            if let Ok(vals) = rs.query_map(rusqlite::params![id], |r| r.get::<_, Option<String>>(0)) {
-                for v in vals.flatten().flatten() {
-                    text.push('\n'); text.push_str(&v);
-                }
-            }
-        }
-        if let Ok(mut ss) = conn.prepare("SELECT value FROM row_field_set WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND tomb_hlc IS NULL AND overlay = ''") {
-            if let Ok(vals) = ss.query_map(rusqlite::params![id], |r| r.get::<_, String>(0)) {
-                for v in vals.flatten() {
-                    text.push('\n'); text.push_str(&v);
-                }
-            }
-        }
-        let text_l = text.to_lowercase();
-        let name_l = name.to_lowercase();
-        let mut ok = true;
-        let mut score: i64 = 0;
-        let mut snippet = String::new();
-        for tok in &tokens {
-            if !text_l.contains(tok) { ok = false; break; }
-            if name_l.contains(tok) {
-                let pos = name_l.find(tok).unwrap();
-                score += 100;
-                if pos == 0 || name_l[..pos].chars().last().map(|c| !c.is_alphanumeric()).unwrap_or(true) { score += 20; }
-            } else if let Some(pos) = find_in(&text, tok) {
-                let count = text_l.matches(*tok).count() as i64;
-                score += 5 * count;
-                score += (10 - (pos as i64 / 10)).max(0);
-                if snippet.is_empty() { snippet = search_snippet(&text, pos, tok.len()); }
-            }
-        }
-        if !ok { continue; }
-        hits.push((score, json!({
-            "kind": "database", "id": id, "title": name, "icon": icon, "icon_image": icon_image, "icon_color": icon_color,
-            "path": Value::Null, "snippet": snippet, "score": score,
-        })));
     }
+    if free_ratio > 0.05 {
+        // Up to 45 pts for wasted free pages.
+        score -= (free_ratio * 100.0 * 1.5).min(45.0);
+        issues.push(format!("{}% free pages ({}) — VACUUM can reclaim them", (free_ratio * 100.0).round() as i64, crate::create::human_bytes(free_bytes)));
+    }
+    let score = score.clamp(0.0, 100.0).round();
+    let level = if score >= 80.0 { "good" } else if score >= 50.0 { "ok" } else { "messy" };
+    Ok(json!({
+        "last_optimized_at": last_opt,
+        "days_since_optimize": days_since.map(|d| (d * 10.0).round() / 10.0),
+        "score": score,
+        "level": level,
+        "issues": issues,
+        "size_bytes": size_bytes,
+        "page_count": page_count,
+        "page_size": page_size,
+        "free_bytes": free_bytes,
+        "free_pages": free_pages,
+        "free_ratio": (free_ratio * 1000.0).round() / 1000.0,
+        "wal_bytes": wal_bytes,
+    }))
+}
 
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1["title"].as_str().unwrap_or("").to_lowercase().cmp(&b.1["title"].as_str().unwrap_or("").to_lowercase())));
-    Ok(hits.into_iter().take(limit.max(1)).map(|(_, v)| v).collect())
+pub(crate) fn human_bytes(n: i64) -> String {
+    let v = n.max(0) as f64;
+    if v < 1024.0 {
+        format!("{} B", n.max(0))
+    } else if v < 1024.0 * 1024.0 {
+        format!("{:.1} KB", v / 1024.0)
+    } else {
+        format!("{:.1} MB", v / (1024.0 * 1024.0))
+    }
+}
+
+pub fn optimize_database(conn: &Connection) -> Result<Value, String> {
+    let pages_of = |c: &Connection| -> i64 { c.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(0) };
+    let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap_or(0);
+    let started = std::time::Instant::now();
+    let pages_before = pages_of(conn);
+    let before = pages_before * page_size;
+    conn.execute_batch("PRAGMA optimize; ANALYZE; VACUUM;").map_err(|e| e.to_string())?;
+    let pages_after = pages_of(conn);
+    let after = pages_after * page_size;
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    let stats_rows = conn.query_row("SELECT COUNT(*) FROM sqlite_stat1", [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+    let now = db::now_utc();
+    let _ = conn.execute("INSERT INTO local_meta (key, value) VALUES ('last_optimize_at', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", rusqlite::params![now]);
+    Ok(json!({
+        "ok": true,
+        "before_bytes": before,
+        "after_bytes": after,
+        "saved_bytes": (before - after).max(0),
+        "pages_before": pages_before,
+        "pages_after": pages_after,
+        "page_size": page_size,
+        "analyzed_tables": stats_rows,
+        "elapsed_ms": elapsed_ms,
+        "last_optimized_at": now,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2150,6 +2774,69 @@ pub fn column_key_for(name: &str, existing: &[String]) -> String {
 
 /// Validate the `relation` block of a column config (if any). Legacy
 /// `{prop_type: "relation"}` without a `relation` block is accepted.
+/// Validate a number column's `config.number` display format:
+/// `{decimals: null|0..6, thousands?: bool, style?: "plain"|"percent",
+/// prefix?: string, suffix?: string}`. Absent `number` block = valid (legacy).
+pub fn validate_number_config(cfg: &Value) -> Result<(), String> {
+    let Some(n) = cfg.get("number") else { return Ok(()) };
+    if n.is_null() { return Ok(()); }
+    let Some(o) = n.as_object() else { return Err("number config must be an object".into()) };
+    if let Some(d) = o.get("decimals") {
+        if !d.is_null() {
+            let v = d.as_f64().ok_or("number decimals must be a number or null")?;
+            if !(0.0..=6.0).contains(&v) || v.fract() != 0.0 {
+                return Err(format!("number decimals must be an integer between 0 and 6 (got {v})"));
+            }
+        }
+    }
+    if let Some(t) = o.get("thousands") {
+        if !t.is_boolean() {
+            return Err("number thousands must be a boolean".into());
+        }
+    }
+    if let Some(s) = o.get("style") {
+        let st = s.as_str().ok_or("number style must be a string")?;
+        if !["plain", "percent", "bar", "donut"].contains(&st) {
+            return Err(format!("invalid number style '{st}' (expected plain|percent|bar|donut)"));
+        }
+    }
+    if let Some(mx) = o.get("max") {
+        if !mx.is_null() {
+            let v = mx.as_f64().ok_or("number max must be a number")?;
+            if !(v > 0.0 && v.is_finite()) {
+                return Err(format!("number max must be a positive number (got {v})"));
+            }
+        }
+    }
+    for k in ["prefix", "suffix"] {
+        if let Some(p) = o.get(k) {
+            if !p.is_string() {
+                return Err(format!("number {k} must be a string"));
+            }
+        }
+    }
+    if let Some(rules) = o.get("rules") {
+        if !rules.is_null() {
+            let arr = rules.as_array().ok_or("number rules must be an array")?;
+            for r in arr {
+                let ro = r.as_object().ok_or("number rule must be an object")?;
+                let op = ro.get("op").and_then(|v| v.as_str()).unwrap_or("");
+                if !["<", "<=", ">", ">=", "=", "!="].contains(&op) {
+                    return Err(format!("number rule invalid op '{op}'"));
+                }
+                if ro.get("value").and_then(|v| v.as_f64()).is_none() {
+                    return Err("number rule value must be a number".into());
+                }
+                let color = ro.get("color").and_then(|v| v.as_str()).unwrap_or("");
+                if color.trim().is_empty() {
+                    return Err("number rule color is required".into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Option<&str>, conn: &Connection) -> Result<(), String> {
     let Some(rel) = cfg.get("relation") else { return Ok(()) };
     if rel.is_null() {
@@ -2161,6 +2848,28 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
     let cardinality = rel.get("cardinality").and_then(|v| v.as_str()).unwrap_or("many");
     if cardinality != "one" && cardinality != "many" {
         return Err(format!("invalid relation cardinality '{cardinality}' (expected one|many)"));
+    }
+    // Picker display: which target properties to show next to each candidate
+    // (`display_properties`: column keys of the target table; null/[] clears).
+    if let Some(dp) = rel.get("display_properties") {
+        if !dp.is_null() {
+            let Some(arr) = dp.as_array() else {
+                return Err("relation display_properties must be an array of column keys".into());
+            };
+            for x in arr {
+                let Some(k) = x.as_str().filter(|s| !s.trim().is_empty()) else {
+                    return Err("relation display_properties must be an array of column keys".into());
+                };
+                let _ = k;
+            }
+        }
+    }
+    // Picker filter: a filter tree over the target table's columns (same shape
+    // as view filters) limiting which target rows can be picked. null clears.
+    if let Some(f) = rel.get("filter") {
+        if !f.is_null() {
+            crate::filters::validate_filter(f).map_err(|e| format!("relation filter: {e}"))?;
+        }
     }
     // A target table that no longer resolves (deleted database) is inert:
     // existing columns whose target was deleted stay editable (rename,
@@ -2303,7 +3012,10 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     let ftype = field_type.unwrap_or("scalar");
     let allow_stale = opts.get("_allow_stale_relation").and_then(|v| v.as_bool()).unwrap_or(false);
     if let Some(c) = config {
+        validate_prop_type(c)?;
         validate_date_config(c)?;
+        validate_number_config(c)?;
+        crate::formula::validate_formula_config(c)?;
         validate_rollup_config(c, table_id, conn)?;
         if allow_stale {
             // Internal: duplicating a column whose relation target database
@@ -2439,7 +3151,10 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
                     }
                 }
             }
+            validate_prop_type(&cfg)?;
             validate_date_config(&cfg)?;
+            validate_number_config(&cfg)?;
+            crate::formula::validate_formula_config(&cfg)?;
             validate_relation_config(&cfg, &table_id, Some(column_id), conn)?;
             validate_rollup_config(&cfg, &table_id, conn)?;
             fields.insert("config".into(), cfg.clone());
@@ -2744,6 +3459,13 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
         let cfg_val: Option<Value> = cfg_json.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok());
         // A column's Notion-style property type comes from `config.prop_type`
         // when present (set by "Add column"); otherwise it is inferred.
+        let mut cfg_val = cfg_val;
+        if let Some(cv) = cfg_val.as_mut() {
+            // Legacy `prop_type: "status"` reads as select (ADR-0018).
+            if cv.get("prop_type").and_then(|v| v.as_str()) == Some("status") {
+                if let Some(o) = cv.as_object_mut() { o.insert("prop_type".into(), json!("select")); }
+            }
+        }
         let cfg_ptype: Option<String> = cfg_val
             .as_ref()
             .and_then(|v| v.get("prop_type").and_then(|x| x.as_str()).map(|s| s.to_string()))
@@ -2806,7 +3528,12 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
         // value from the read model.
         let is_rollup = ftype == "rollup"
             || cfg_val.as_ref().map(|c| c.get("rollup").map(|r| r.is_object()).unwrap_or(false)).unwrap_or(false);
-        let ptype: &str = if is_rollup {
+        let is_formula = ftype == "formula"
+            || cfg_ptype.as_deref() == Some("formula")
+            || cfg_val.as_ref().map(|c| c.get("formula").map(|f| f.is_object()).unwrap_or(false)).unwrap_or(false);
+        let ptype: &str = if is_formula {
+            "formula"
+        } else if is_rollup {
             "rollup"
         } else if is_relation {
             "relation"
@@ -2829,6 +3556,16 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
             let computed: Option<String> = conn
                 .query_row(
                     "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
+                    rusqlite::params![row_id, key],
+                    |r| r.get(0),
+                )
+                .ok()
+                .flatten();
+            computed.and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null)
+        } else if ptype == "formula" {
+            let computed: Option<String> = conn
+                .query_row(
+                    "SELECT value_json FROM row_field_formula WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
                     rusqlite::params![row_id, key],
                     |r| r.get(0),
                 )
@@ -2871,9 +3608,27 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
 /// Property types a database column can declare via `config.prop_type`
 /// (the Notion-style "Add column" types).
 pub const COLUMN_PROPERTY_TYPES: [&str; 16] = [
-    "text", "number", "select", "multi_select", "status", "date", "person", "files", "checkbox",
-    "url", "email", "phone", "long_text", "relation", "place", "rollup",
+    "text", "number", "select", "multi_select", "date", "person", "files", "checkbox",
+    "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula",
 ];
+
+/// Validate a column's declared Notion-style property type (`config.prop_type`)
+/// if present: it must be one of COLUMN_PROPERTY_TYPES. The legacy "status"
+/// primitive was removed (ADR-0018); new/updated columns must use "select".
+fn validate_prop_type(config: &Value) -> Result<(), String> {
+    if let Some(pt) = config.get("prop_type") {
+        if !pt.is_null() {
+            let Some(s) = pt.as_str() else { return Err("prop_type must be a string".into()); };
+            if s == "status" {
+                return Err("unknown prop_type 'status' (status was removed — use select)".into());
+            }
+            if !COLUMN_PROPERTY_TYPES.contains(&s) {
+                return Err(format!("unknown prop_type '{s}'"));
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Set a column value on the row backing a page (ADR-0010): row page
 /// properties write through to the row cells.
@@ -3311,7 +4066,7 @@ pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
 
 /// Duplicate a column: new key `<key>_copy` (uniquified), label `<label> copy`,
 /// same field_type/config (minus visibility), and copy the current cells' values.
-pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
+pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str, with_data: bool) -> Result<Value, String> {
     let Some((table_id, key, old_label, field_type, old_config, _sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
@@ -3323,13 +4078,29 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             Ok(it.filter_map(|r| r.ok()).collect())
         })
         .unwrap_or_default();
+    let existing_labels: Vec<String> = conn
+        .prepare("SELECT COALESCE(label, key) FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
     let mut new_key = format!("{key}_copy");
+    let base_label = if old_label.is_empty() { format!("{key} copy") } else { format!("{old_label} copy") };
+    let mut label = base_label.clone();
     let mut i = 2;
     while existing.iter().any(|k| k == &new_key) {
         new_key = format!("{key}_copy_{i}");
+        // Keep the label in step with the key suffix and unique (row values
+        // are addressed by column label, so duplicate labels would collide).
+        label = format!("{base_label} {i}");
         i += 1;
     }
-    let label = if old_label.is_empty() { format!("{key} copy") } else { format!("{old_label} copy") };
+    let mut j = 2;
+    while existing_labels.iter().any(|l| l == &label) {
+        label = format!("{base_label} {j}");
+        j += 1;
+    }
     let cfg: Option<Value> = old_config
         .as_deref()
         .and_then(|c| serde_json::from_str::<Value>(c).ok())
@@ -3344,7 +4115,13 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             v
         });
     let created = add_column(sync_root, conn, &table_id, &new_key, Some(&label), Some(&field_type), cfg.as_ref(), &json!({"_allow_stale_relation": true}))?;
+    if !with_data {
+        return Ok(json!({"id": created["id"].clone(), "key": new_key, "label": label, "columnId": created["id"], "with_data": false}));
+    }
     // Copy cell values (scalar + set) from the source column for every row.
+    // All copied cells go into ONE segment (an op per value) instead of one
+    // segment + full ingest per cell, so duplicating a column on a large
+    // table is fast.
     let row_ids: Vec<String> = conn
         .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
         .and_then(|mut st| {
@@ -3352,6 +4129,8 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             Ok(it.filter_map(|r| r.ok()).collect())
         })
         .unwrap_or_default();
+    let node = crate::node::node_id(sync_root)?;
+    let mut ops: Vec<Value> = Vec::new();
     for rid in row_ids {
         let scalar: Option<Value> = conn
             .query_row(
@@ -3364,22 +4143,39 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             .and_then(|t| serde_json::from_str::<Value>(&t).ok());
         if let Some(v) = scalar {
             if !v.is_null() {
-                let _ = set_cell(sync_root, conn, &rid, &new_key, &v);
+                let hlc = hlc_now();
+                let mut f = serde_json::Map::new();
+                f.insert(new_key.clone(), v);
+                let mut fh = serde_json::Map::new();
+                fh.insert(new_key.clone(), json!(hlc));
+                ops.push(json!({
+                    "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+                    "entity_id": rid, "entity_type": "row", "op": "upsert",
+                    "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
+                }));
             }
             continue;
         }
-        let vals: Vec<Value> = conn
+        let vals: Vec<String> = conn
             .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
             .and_then(|mut st| {
                 let it = st.query_map(rusqlite::params![rid, key], |r| r.get::<_, String>(0))?;
-                Ok(it.filter_map(|r| r.ok()).map(Value::String).collect())
+                Ok(it.filter_map(|r| r.ok()).collect())
             })
             .unwrap_or_default();
-        if !vals.is_empty() {
-            let _ = set_cell(sync_root, conn, &rid, &new_key, &Value::Array(vals));
+        for m in vals {
+            let hlc = hlc_now();
+            ops.push(json!({
+                "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+                "entity_id": rid, "entity_type": "row", "op": "add_element",
+                "field": new_key, "element": m,
+            }));
         }
     }
-    Ok(json!({"id": created["id"].clone(), "key": new_key, "label": label, "columnId": created["id"]}))
+    if !ops.is_empty() {
+        write_and_ingest(sync_root, conn, ops)?;
+    }
+    Ok(json!({"id": created["id"].clone(), "key": new_key, "label": label, "columnId": created["id"], "with_data": true}))
 }
 
 /// Row ids of a table in custom row order: rows with a numeric `position`

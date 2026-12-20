@@ -29,7 +29,11 @@ export function normalizeViewOptions(raw) {
   const rawW = r.max_width ?? r.maxWidth;
   const w = Number(rawW);
   const maxWidth = Number.isFinite(w) && w >= MAX_WIDTH_MIN ? Math.round(w) : null;
-  return { density, font, toc, maxWidth };
+  // Database row limit: a positive integer, or null/0 = unlimited.
+  const rawLimit = r.row_limit ?? r.rowLimit;
+  const limit = Number(rawLimit);
+  const rowLimit = Number.isInteger(limit) && limit > 0 ? limit : null;
+  return { density, font, toc, maxWidth, rowLimit };
 }
 
 /**
