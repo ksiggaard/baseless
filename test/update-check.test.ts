@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  parseSemver, compareSemver, isNewerSemver, parseReleaseTag, pickUpdate,
+  platformAssetName, checksumForAsset, verifyChecksum,
+} from "../electron/update-check.js";
+
+test("parseSemver parses X.Y.Z with optional prerelease and rejects junk", () => {
+  assert.deepEqual(parseSemver("0.2.0"), { major: 0, minor: 2, patch: 0, prerelease: [] });
+  assert.deepEqual(parseSemver("1.2.3-beta.1"), { major: 1, minor: 2, patch: 3, prerelease: ["beta", "1"] });
+  assert.equal(parseSemver("0.2"), null);
+  assert.equal(parseSemver("0.2.x"), null);
+  assert.equal(parseSemver("1.2.3+meta")?.patch, 3, "build metadata ignored");
+  assert.equal(parseSemver("release-0.2.0"), null);
+  assert.equal(parseSemver(""), null);
+});
+
+test("compareSemver orders by semver precedence including prereleases", () => {
+  assert.equal(compareSemver("0.2.0", "0.1.99"), 1);
+  assert.equal(compareSemver("0.1.99", "0.2.0"), -1);
+  assert.equal(compareSemver("0.2.0", "0.2.0"), 0);
+  assert.equal(compareSemver("0.2.0", "0.2.0-rc.1"), 1, "release beats prerelease");
+  assert.equal(compareSemver("0.2.0-rc.1", "0.1.99"), 1);
+  assert.equal(compareSemver("0.2.0-beta.2", "0.2.0-beta.1"), 1);
+  assert.equal(isNewerSemver("0.2.0", "0.1.54"), true);
+  assert.equal(isNewerSemver("0.1.54", "0.2.0"), false);
+  assert.equal(isNewerSemver("0.2.0", "0.2.0"), false);
+  assert.equal(isNewerSemver("0.2.0-rc.1", "0.2.0"), false);
+  assert.equal(isNewerSemver("0.2.0", "0.2.0-rc.1"), true);
+  assert.equal(isNewerSemver("bad", "0.2.0"), false);
+});
+
+test("parseReleaseTag accepts release-X.Y.Z with optional v prefix and rejects other tags", () => {
+  assert.equal(parseReleaseTag("release-0.2.0"), "0.2.0");
+  assert.equal(parseReleaseTag("release-v0.2.0-rc.1"), "0.2.0-rc.1");
+  assert.equal(parseReleaseTag("release-0.2.0+meta"), "0.2.0");
+  assert.equal(parseReleaseTag("release-foo"), null);
+  assert.equal(parseReleaseTag("v0.2.0"), null);
+  assert.equal(parseReleaseTag("0.2.0"), null);
+  assert.equal(parseReleaseTag(""), null);
+});
+
+test("pickUpdate selects the newest valid release-* tag and reports whether it is newer", () => {
+  const releases = [
+    { tag_name: "release-0.1.50", html_url: "https://github.com/x/y/releases/tag/release-0.1.50", body: "old", assets: [] },
+    { tag_name: "junk-tag", html_url: "https://example.com/junk", body: "", assets: [] },
+    { tag_name: "release-0.2.0", html_url: "https://github.com/x/y/releases/tag/release-0.2.0", body: "notes", published_at: "2026-12-20T00:00:00Z", assets: [{ name: "Baseless-0.2.0.AppImage", browser_download_url: "https://github.com/x/y/releases/download/release-0.2.0/Baseless-0.2.0.AppImage" }] },
+    { tag_name: "release-0.1.60", html_url: "https://github.com/x/y/releases/tag/release-0.1.60", body: "", assets: [] },
+  ];
+  const r = pickUpdate({ current: "0.1.54", releases });
+  assert.equal(r.latest, "0.2.0");
+  assert.equal(r.newer, true);
+  assert.equal(r.url, "https://github.com/x/y/releases/tag/release-0.2.0");
+  assert.equal(r.notes, "notes");
+  assert.equal(r.assets.length, 1);
+  assert.equal(pickUpdate({ current: "0.2.0", releases }).newer, false);
+  assert.equal(pickUpdate({ current: "0.2.1", releases }).newer, false);
+  assert.deepEqual(pickUpdate({ current: "0.1.54", releases: [] }), { latest: null, newer: false });
+  assert.deepEqual(pickUpdate({ current: "0.1.54", releases: [{ tag_name: "release-nope" }] }), { latest: null, newer: false });
+  assert.deepEqual(pickUpdate({ current: "0.1.54", releases: null as any }), { latest: null, newer: false });
+});
+
+test("platformAssetName names the platform artifact per OS", () => {
+  assert.equal(platformAssetName("linux", "0.2.0"), "Baseless-0.2.0.AppImage");
+  assert.equal(platformAssetName("darwin", "0.2.0"), "Baseless-0.2.0.dmg");
+  assert.equal(platformAssetName("win32", "0.2.0"), "Baseless Setup 0.2.0.exe");
+  assert.equal(platformAssetName("freebsd", "0.2.0"), null);
+});
+
+test("checksumForAsset parses sha256sum text and verifyChecksum compares hex case-insensitively", () => {
+  const text = [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Baseless-0.2.0.AppImage",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *Baseless Setup 0.2.0.exe",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  Baseless-0.2.0.dmg",
+  ].join("\n");
+  assert.equal(checksumForAsset(text, "Baseless-0.2.0.AppImage"), "a".repeat(64));
+  assert.equal(checksumForAsset(text, "Baseless Setup 0.2.0.exe"), "b".repeat(64));
+  assert.equal(checksumForAsset(text, "Baseless-0.2.0.dmg"), "c".repeat(64));
+  assert.equal(checksumForAsset(text, "missing.AppImage"), null);
+  assert.equal(checksumForAsset("", "x"), null);
+  assert.equal(verifyChecksum("A".repeat(64), "a".repeat(64)), true);
+  assert.equal(verifyChecksum("a".repeat(64), "b".repeat(64)), false);
+  assert.equal(verifyChecksum(null, "a".repeat(64)), false);
+  assert.equal(verifyChecksum("a".repeat(64), null), false);
+});
