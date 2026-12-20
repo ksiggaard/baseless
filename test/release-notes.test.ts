@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseCommitLines, groupCommits, buildNotesPrompt, matchReleaseTag, releaseVersionFromTag } from "../scripts/release-notes.mjs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseCommitLines, groupCommits, matchReleaseTag, releaseVersionFromTag, notesFilePath, readNotesFile, normalizeNotes } from "../scripts/release-notes.mjs";
 
 test("parseCommitLines parses git log %H%x00%s%x00%b records separated by \\x1e and skips merges/noise", () => {
   const raw = [
@@ -33,21 +36,24 @@ test("groupCommits groups by conventional-commit type into Breaking / Features /
   assert.deepEqual(g.features.map((c) => c.subject), ["feat(rollup): read-only rollup rendering"]);
 });
 
-test("buildNotesPrompt includes previous tag, version, categories and commit list", () => {
-  const p = buildNotesPrompt({
-    version: "0.2.0",
-    previousTag: "release-0.1.54",
-    commits: [
-      { hash: "a", subject: "feat(update): thing", body: "" },
-      { hash: "b", subject: "fix(packaging): bug", body: "" },
-    ],
-  });
-  assert.match(p, /0\.2\.0/);
-  assert.match(p, /release-0\.1\.54/);
-  assert.match(p, /feat\(update\): thing/);
-  assert.match(p, /fix\(packaging\): bug/);
-  assert.match(p, /Breaking Changes/);
-  assert.match(p, /Full Changelog|full changelog/i);
+test("notesFilePath points at docs/releases/<version>.md", () => {
+  assert.equal(notesFilePath("0.2.1"), "docs/releases/0.2.1.md");
+});
+
+test("readNotesFile returns the committed notes for a version, trimmed, or null when missing/empty", () => {
+  const root = mkdtempSync(join(tmpdir(), "rel-notes-"));
+  mkdirSync(join(root, "docs/releases"), { recursive: true });
+  writeFileSync(join(root, "docs/releases/0.2.1.md"), "\n# Baseless 0.2.1\n\n## Fixes\n\n- Fixed blank window\n\n");
+  assert.equal(readNotesFile(root, "0.2.1"), "# Baseless 0.2.1\n\n## Fixes\n\n- Fixed blank window\n");
+  assert.equal(readNotesFile(root, "9.9.9"), null);
+  writeFileSync(join(root, "docs/releases/0.2.2.md"), "   \n");
+  assert.equal(readNotesFile(root, "0.2.2"), null, "whitespace-only notes count as missing");
+});
+
+test("normalizeNotes trims and guarantees a single trailing newline", () => {
+  assert.equal(normalizeNotes("  hello  "), "hello\n");
+  assert.equal(normalizeNotes("hello\n\n"), "hello\n");
+  assert.equal(normalizeNotes(""), "\n");
 });
 
 test("matchReleaseTag / releaseVersionFromTag enforce release-X.Y.Z and match package.json", () => {

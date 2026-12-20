@@ -1,17 +1,24 @@
 #!/usr/bin/env node
-// Release notes generator for GitHub Actions (and local dry runs).
+// Release notes for GitHub Actions (and local runs).
 //
-// Pure helpers (parseCommitLines, groupCommits, buildNotesPrompt,
-// matchReleaseTag, releaseVersionFromTag) are exported for node:test.
-// When run as a script:
-//   node scripts/release-notes.mjs --version 0.2.0 [--previous-tag release-0.1.54] [--out notes.md] [--dry-run]
-// Reads `git log` between the previous release tag and HEAD, asks an LLM
-// (OPENAI_API_KEY, model override via OPENAI_MODEL, default gpt-4o-mini) for
-// categorised markdown notes, and falls back to deterministic grouped notes
-// when no API key is present or the call fails (releases never block on AI).
+// Notes are written locally and committed at `docs/releases/<version>.md`
+// (the agent/human writes them from the diff/log before tagging). The workflow
+// uses that file when present; otherwise it falls back to deterministic
+// grouped commits so a tag never blocks on a missing notes file.
+//
+// Pure helpers (parseCommitLines, groupCommits, matchReleaseTag,
+// releaseVersionFromTag, notesFilePath, readNotesFile, normalizeNotes,
+// fallbackNotes) are exported for node:test.
+//
+// Usage:
+//   node scripts/release-notes.mjs --verify-tag release-X.Y.Z --version X.Y.Z
+//   node scripts/release-notes.mjs --version X.Y.Z [--previous-tag TAG] [--file PATH] [--out notes.md]
+//     --file copies a notes file (trimmed) instead of generating; without it
+//     the committed docs/releases/<version>.md is preferred, then grouped
+//     commits.
 
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 /** Parse `git log --format=%H%x00%s%x00%b%x1e` output. */
@@ -54,23 +61,6 @@ export function groupCommits(commits) {
   return out;
 }
 
-/** Prompt for the LLM release-notes writer. */
-export function buildNotesPrompt({ version, previousTag, commits }) {
-  const g = groupCommits(commits);
-  const line = (c) => `- ${c.subject}${c.body ? `\n  ${c.body.split("\n").slice(0, 3).join("\n  ")}` : ""}`;
-  const section = (title, list) => (list.length ? `## ${title}\n${list.map(line).join("\n")}\n` : "");
-  return [
-    `Write concise GitHub release notes in Markdown for Baseless ${version}.`,
-    `Previous release: ${previousTag || "(none)"}.`,
-    "Rules: start with a one-sentence summary; then sections `## Breaking Changes`, `## Features`, `## Fixes`, `## Other` (omit empty sections);",
-    "keep each bullet short and user-facing (do not just copy commit messages verbatim); call out any workspace/migration or semver relevance;",
-    "end with `**Full Changelog**: <previousTag>...<version>`-style line (use the previous tag if given).",
-    "",
-    "Commits:",
-    section("Breaking", g.breaking) + section("Features", g.features) + section("Fixes", g.fixes) + section("Other", g.other),
-  ].join("\n");
-}
-
 /** True when `tag` is `release-X.Y.Z` and its version equals `version`. */
 export function matchReleaseTag(tag, version) {
   return releaseVersionFromTag(tag) !== null && releaseVersionFromTag(tag) === String(version ?? "").trim();
@@ -82,7 +72,27 @@ export function releaseVersionFromTag(tag) {
   return m ? m[1].replace(/\+.*$/, "") : null;
 }
 
-/** Deterministic fallback notes (no AI). */
+/** Repo-relative location of the hand-written notes for a version. */
+export function notesFilePath(version) {
+  return `docs/releases/${version}.md`;
+}
+
+/** Trim and guarantee a single trailing newline. */
+export function normalizeNotes(text) {
+  return String(text ?? "").trim() + "\n";
+}
+
+/** Read `docs/releases/<version>.md` under `root`; null when missing or empty. */
+export function readNotesFile(root, version) {
+  try {
+    const text = readFileSync(`${root}/${notesFilePath(version)}`, "utf8");
+    return text.trim() ? normalizeNotes(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Deterministic fallback notes built from commit subjects (no AI). */
 export function fallbackNotes({ version, previousTag, commits }) {
   const g = groupCommits(commits);
   const line = (c) => `- ${c.subject}`;
@@ -98,40 +108,12 @@ function readGitLog(previousTag) {
   const range = previousTag ? `${previousTag}..HEAD` : "HEAD";
   const format = "%H%x00%s%x00%b%x1e";
   // With no previous release tag, cap the initial release at the latest 200
-  // commits so the prompt stays a sane size.
+  // commits so the notes stay a sane size.
   const limit = previousTag ? [] : ["-n", "200"];
   try {
     return execFileSync("git", ["log", ...limit, range, `--format=${format}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return "";
-  }
-}
-
-async function aiNotes({ version, previousTag, commits }) {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
-  const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-  const prompt = buildNotesPrompt({ version, previousTag, commits });
-  try {
-    const res = await fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: "You write clear, honest release notes for a desktop notes app. Never invent features not present in the commits." },
-          { role: "user", content: prompt },
-        ],
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content;
-    return typeof text === "string" && text.trim() ? text.trim() + "\n" : null;
-  } catch {
-    return null;
   }
 }
 
@@ -152,15 +134,27 @@ async function main() {
     return;
   }
   const version = arg("--version");
-  if (!version) { console.error("usage: release-notes.mjs --version X.Y.Z [--previous-tag TAG] [--out FILE]"); process.exit(2); }
+  if (!version) { console.error("usage: release-notes.mjs --version X.Y.Z [--previous-tag TAG] [--file PATH] [--out FILE]"); process.exit(2); }
   const previousTag = arg("--previous-tag");
   const out = arg("--out");
-  const commits = parseCommitLines(readGitLog(previousTag));
-  const ai = process.argv.includes("--no-ai") ? null : await aiNotes({ version, previousTag, commits });
-  const notes = ai || fallbackNotes({ version, previousTag, commits });
+  const file = arg("--file");
+  let notes = null;
+  let source = "fallback";
+  if (file) {
+    try { notes = normalizeNotes(readFileSync(file, "utf8")); source = "file"; } catch { /* fall through */ }
+  }
+  if (!notes) {
+    const committed = readNotesFile(process.cwd(), version);
+    if (committed) { notes = committed; source = "committed"; }
+  }
+  if (!notes) {
+    const commits = parseCommitLines(readGitLog(previousTag));
+    notes = fallbackNotes({ version, previousTag, commits });
+    source = `fallback (${commits.length} commits)`;
+  }
   if (out) writeFileSync(out, notes);
   else process.stdout.write(notes);
-  console.error(`release-notes: ${commits.length} commits, ${ai ? "AI" : "fallback"} notes${out ? ` → ${out}` : ""}`);
+  console.error(`release-notes: ${source} notes${out ? ` → ${out}` : ""}`);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
