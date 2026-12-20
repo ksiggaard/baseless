@@ -70,3 +70,20 @@ certificate).
   macOS requires signing; deferred.
 - **Opening the release page only** — simpler, but the "build ID" check is
   meaningless; we ship both (download+verify primary, release page fallback).
+
+## Update (0.2.47): in-place AppImage update
+
+The old flow only downloaded and verified the new build into
+`Downloads/baseless-update/`; nothing replaced the running app, so it never
+updated. On Linux AppImage (Electron sets `APPIMAGE` to the running file),
+after the verified download `updates:download` now calls
+`appimage-update.js::installAppImageUpdate` — copies the verified file next
+to the running AppImage as `<target>.new`, keeps the executable bit and
+renames it over the target (the running process keeps its old inode; the
+next launch is the new version). If the target directory is not writable the
+download still succeeds with `applied: false`/`applyError`. A new IPC
+`updates:apply` relaunches the replaced AppImage (`app.relaunch({execPath:
+APPIMAGE})` + `app.exit(0)`); the About panel shows **Restart & update**
+when `canApply`. macOS/Windows are unchanged (Show in folder; run the
+downloaded file). Pure helpers `appImageTarget`, `installAppImageUpdate`,
+`relaunchPlan` are tested in `test/appimage-update.test.ts`.

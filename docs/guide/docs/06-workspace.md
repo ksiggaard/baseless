@@ -102,6 +102,15 @@ Settings (workspace menu → **Settings**) is organized in tabs: **Regional**
 folder, switching and creating workspaces, recent workspaces) live in the
 separate **Workspace** view.
 
+**Updates** (Settings → About): "Check for updates" asks the GitHub release
+feed for a newer version (also checked quietly at startup). On a Linux
+**AppImage** the downloaded build is verified against `SHA256SUMS.txt`,
+replaces the running AppImage in place and **Restart & update** relaunches
+into the new version (the next launch runs it even without restarting). On
+macOS/Windows the verified download is saved to `Downloads/baseless-update/`
+and **Show in folder** reveals it — run the downloaded installer/dmg to
+update.
+
 - **Database health** (top of Maintenance) shows a score gauge and badge —
   **Optimized** (green, ≥ 80), **Needs a tune-up** (amber, ≥ 50) or **Messy**
   (red) — with the score out of 100, the **last optimized** date (in the

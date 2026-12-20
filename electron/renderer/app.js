@@ -14479,9 +14479,15 @@ function renderUpdateBlock() {
       render();
       return;
     }
-    state.update = { ...base, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "" };
+    state.update = { ...base, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "", applied: !!r.applied, canApply: !!r.canApply, applyError: r.applyError || "" };
     render();
-    showToast("Update downloaded and verified");
+    showToast(r.applied ? "Update downloaded and verified — restart to finish" : "Update downloaded and verified");
+  };
+  const applyUpdate = async () => {
+    if (!api.applyUpdate) return;
+    let r = null;
+    try { r = await api.applyUpdate(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) showToast(`Could not restart into the update: ${(r && r.error) || "unknown error"}`);
   };
   const row = (text, ...children) => el("div", { class: "update-row" }, text ? el("span", { class: "update-text" }, text) : null, ...children);
   const parts = [];
@@ -14504,8 +14510,11 @@ function renderUpdateBlock() {
     }
     if (u.status === "downloaded" && u.path) {
       parts.push(row(`Downloaded: ${u.path}`,
+        u.canApply ? el("button", { class: "small-btn primary", title: "Restart Baseless into the new version", onclick: applyUpdate }, "Restart & update") : null,
         el("button", { class: "small-btn", onclick: () => api.revealUpdate?.(u.path) }, "Show in folder"),
       ));
+      if (u.applied) parts.push(row("The update is installed in place — restart Baseless to use the new version."));
+      else if (u.applyError) parts.push(row(`Could not replace the running app automatically (${u.applyError}); run the downloaded file to update.`));
     }
     if (u.error) parts.push(row(`Update failed: ${u.error}`));
   }
