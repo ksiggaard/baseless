@@ -4,6 +4,7 @@ import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible } from "./workspace-ui.js";
+import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
@@ -11126,6 +11127,10 @@ function renderMainContent(opts = {}) {
     return renderSettingsView();
   }
 
+  if (sel.kind === "credits") {
+    return renderCreditsView();
+  }
+
   return renderWelcomeView();
 }
 
@@ -11238,6 +11243,50 @@ function renderSettingsView() {
         el("section", { class: "welcome-card" },
           el("h2", { class: "welcome-h2" }, "About"),
           el("p", { class: "welcome-p" }, `Baseless ${meta.appVersion || ""} — a local-first notes and databases app with plain markdown files.`),
+          el("div", { class: "welcome-actions" },
+            el("button", { class: "small-btn credits-entry-btn", onclick: () => { state.selection = creditsSelection(); render(); } }, CREDITS_ENTRY.label)),
+        ),
+      ),
+    ),
+  );
+}
+
+/** Credits view (reached quietly from Settings → About → Credits).
+ *  Lists the third-party libraries and external services Baseless borrows,
+ *  with licence, version and a link that opens in the system browser. */
+function renderCreditsView() {
+  const item = (c) => el("li", { class: "credits-item" },
+    el("div", { class: "credits-item-head" },
+      el("span", { class: "credits-item-name" }, c.name),
+      c.version ? el("span", { class: "credits-item-version" }, c.version) : null,
+      el("span", { class: "credits-item-license" }, c.license),
+      el("button", {
+        class: "credits-item-link",
+        title: c.url,
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (typeof api.openExternal === "function") api.openExternal(c.url); },
+      }, "↗"),
+    ),
+    c.copyright ? el("div", { class: "credits-item-copy" }, c.copyright) : null,
+    c.note ? el("div", { class: "credits-item-note" }, c.note) : null,
+  );
+  return el("main", { class: "main" },
+    el("div", { class: "page-container narrow" },
+      el("div", { class: "welcome" },
+        el("div", { class: "welcome-head" },
+          el("div", { class: "welcome-logo" }, brandSvg()),
+          el("div", {},
+            el("h1", { class: "welcome-title" }, CREDITS_ENTRY.label),
+            el("p", { class: "welcome-sub" }, "Baseless is built on the work of others. Thank you to everyone who makes these projects available."),
+          ),
+        ),
+        ...CREDITS_SECTIONS.map((sec) =>
+          el("section", { class: "welcome-card" },
+            el("h2", { class: "welcome-h2" }, sec.title),
+            el("ul", { class: "credits-list" }, ...sec.items.map(item)),
+          ),
+        ),
+        el("div", { class: "welcome-actions" },
+          el("button", { class: "welcome-btn", onclick: () => { state.selection = creditsBackSelection(); render(); } }, "← Back to Settings"),
         ),
       ),
     ),

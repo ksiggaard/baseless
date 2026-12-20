@@ -1,0 +1,119 @@
+// Machine-readable copy of the attribution list (keep in sync with CREDITS.md).
+// Pure data, no DOM, so node:test can check licence/completeness.
+//
+// Entry shape: { name, license, version?, url, note?, copyright? }
+
+/** @type {{ id: string, title: string, items: { name: string, license: string, version?: string, url: string, note?: string, copyright?: string }[] }[]} */
+export const CREDITS_SECTIONS = [
+  {
+    id: "libraries",
+    title: "Libraries",
+    items: [
+      {
+        name: "highlight.js",
+        version: "11.13.0",
+        license: "BSD-3-Clause",
+        url: "https://github.com/highlightjs/highlight.js",
+        copyright: "Copyright © 2006, Ivan Sagalaev",
+        note: "Syntax highlighting in code blocks.",
+      },
+      {
+        name: "material-symbols",
+        version: "0.51.0",
+        license: "Apache-2.0",
+        url: "https://github.com/google/material-design-icons",
+        note: "Monochrome icon font (Material Symbols Rounded).",
+      },
+      {
+        name: "emojilib",
+        version: "4.0.3",
+        license: "MIT",
+        url: "https://github.com/muan/emojilib",
+        copyright: "Copyright © 2014 Mu-An Chiou",
+        note: "Emoji search keywords and data.",
+      },
+      {
+        name: "rusqlite",
+        version: "0.44.0",
+        license: "MIT",
+        url: "https://github.com/rusqlite/rusqlite",
+        note: "SQLite bindings for Rust; the local index is SQLite (SQLite itself is public domain).",
+      },
+      {
+        name: "yaml-rust2",
+        version: "0.13.2",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/Ethiraric/yaml-rust2",
+        note: "YAML frontmatter parser.",
+      },
+      {
+        name: "serde / serde_json",
+        version: "1.0",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/serde-rs/serde",
+        note: "Protocol and data serialization.",
+      },
+      {
+        name: "sha2",
+        version: "0.10",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/RustCrypto/hashes",
+        note: "Content addressing and log checksums.",
+      },
+      {
+        name: "base64",
+        version: "0.23",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/marshallpierce/rust-base64",
+        note: "Asset encoding.",
+      },
+      {
+        name: "tempfile (dev)",
+        version: "3.27",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/Stebalien/tempfile",
+        note: "Temporary directories in the test suite.",
+      },
+    ],
+  },
+  {
+    id: "services",
+    title: "Services",
+    items: [
+      {
+        name: "OpenStreetMap",
+        license: "ODbL 1.0 (data © OpenStreetMap contributors)",
+        url: "https://www.openstreetmap.org/copyright",
+        note: "Map tiles for the Place property picker.",
+      },
+      {
+        name: "Nominatim",
+        license: "OpenStreetMap Nominatim usage policy",
+        url: "https://nominatim.org/",
+        note: "Place search and reverse geocoding for the Place property picker.",
+      },
+      {
+        name: "YouTube (no-cookie embed)",
+        license: "YouTube Terms of Service",
+        url: "https://www.youtube.com/t/terms",
+        note: "Inline video links use the privacy-enhanced youtube-nocookie.com player.",
+      },
+    ],
+  },
+];
+
+/** Every credit entry, flattened in section order. */
+export function creditItems() {
+  return CREDITS_SECTIONS.flatMap((s) => s.items);
+}
+
+/** The quiet Settings → About button that opens the credits view. */
+export const CREDITS_ENTRY = { id: "credits", label: "Credits" };
+
+/** View selection for the Credits page, and the Back target (Settings). */
+export function creditsSelection() {
+  return { kind: "credits" };
+}
+export function creditsBackSelection() {
+  return { kind: "settings" };
+}
