@@ -27,7 +27,6 @@ export declare function isNewerSemver(candidate: string, current: string): boole
 export declare function parseReleaseTag(tag: string | null | undefined): string | null;
 export declare function pickUpdate(input: { current?: string; releases?: unknown[] | null }): UpdateInfo;
 export declare function platformAssetName(platform: string, version: string | null | undefined, arch?: string): string | null;
-export declare function isInsideDir(dir: string | null | undefined, filePath: string | null | undefined): boolean;
 export declare function checksumForAsset(text: string, assetName: string): string | null;
 export declare function verifyChecksum(actualHex: string | null | undefined, expectedHex: string | null | undefined): boolean;
 export declare function shortChecksum(hex: string | null | undefined): string;

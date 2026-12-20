@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import {
   parseSemver, compareSemver, isNewerSemver, parseReleaseTag, pickUpdate,
-  platformAssetName, checksumForAsset, verifyChecksum, shortChecksum, isInsideDir,
+  platformAssetName, checksumForAsset, verifyChecksum, shortChecksum,
 } from "../electron/update-check.js";
+import { isInsideDir } from "../electron/node-paths.js";
+
+test("update-check.js stays renderer-safe: no node: imports (renderer imports it for shortChecksum)", () => {
+  const src = readFileSync(new URL("../electron/update-check.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /from\s+["']node:/, "node: modules cannot be resolved in the sandboxed renderer");
+  assert.doesNotMatch(src, /\brequire\s*\(/, "no CommonJS requires in the ESM module");
+});
 
 test("parseSemver parses X.Y.Z with optional prerelease and rejects junk", () => {
   assert.deepEqual(parseSemver("0.2.0"), { major: 0, minor: 2, patch: 0, prerelease: [] });
