@@ -32,6 +32,26 @@ BASELESS_ROOT=$(pwd)/samples/acme npm start
 
 Pass `--prod` to skip the watchers: `npm start -- --prod`. After editing `electron/main.js` or `core-client.js`, restart the app manually (the main process isn't hot-reloaded).
 
+## Releases
+
+Builds are published from tags of the form `release-X.Y.Z` (semver). Each
+release carries a Linux **AppImage** (x64), a macOS **dmg/zip** (x64/arm64 as
+built) and a Windows **NSIS** installer (x64), plus `SHA256SUMS.txt`.
+
+- **Linux (AppImage)**: `chmod +x Baseless-X.Y.Z.AppImage && ./Baseless-X.Y.Z.AppImage`.
+  No installation needed; you can move the file anywhere.
+- **macOS**: the build is **not signed/notarized**. On first launch, right-click
+  the app → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Baseless.app`).
+- **Windows**: run `Baseless Setup X.Y.Z.exe` (unsigned; SmartScreen may warn).
+
+The app checks GitHub Releases once at startup (silently) and from **Settings
+→ About → Check for updates**. When a newer release exists it offers to
+download the build for your platform, verifies its SHA-256 against the
+release's `SHA256SUMS.txt`, and reveals it — or opens the release page.
+
+Releases can also be built locally: `cargo build --release --manifest-path
+core/Cargo.toml && npm run dist:linux`.
+
 ## Tests
 
 ```bash

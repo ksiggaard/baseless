@@ -1,7 +1,10 @@
 {
   "name": "baseless",
-  "version": "0.1.54",
+  "version": "0.2.0",
   "private": true,
+  "description": "A local-first, file-driven relational + document database with an editor-friendly UI.",
+  "author": "Kasper Siggaard",
+  "desktopName": "baseless",
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
@@ -10,11 +13,64 @@
     "test:ts": "node --test --import tsx \"test/**/*.test.ts\"",
     "test:rust": "cargo test --manifest-path core/Cargo.toml",
     "typecheck": "tsc --noEmit",
-    "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js"
+    "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js",
+    "dist": "electron-builder --publish never",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.ksiggaard.baseless",
+    "productName": "Baseless",
+    "directories": {
+      "output": "dist",
+      "buildResources": "electron/assets"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json",
+      "!electron/**/*.d.ts"
+    ],
+    "extraResources": [
+      {
+        "from": "core/target/release",
+        "to": ".",
+        "filter": ["baseless-core", "baseless-core.exe"]
+      },
+      {
+        "from": "docs/guide",
+        "to": "guide"
+      }
+    ],
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Utility",
+      "syncDesktopName": true,
+      "icon": "electron/assets/icon.png",
+      "artifactName": "Baseless-${version}.${ext}"
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "category": "public.app-category.productivity",
+      "icon": "electron/assets/icon.png",
+      "artifactName": "Baseless-${version}.${ext}"
+    },
+    "win": {
+      "target": ["nsis"],
+      "icon": "electron/assets/icon.ico",
+      "artifactName": "Baseless Setup ${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0"
