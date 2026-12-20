@@ -52,6 +52,12 @@ release's `SHA256SUMS.txt`, and reveals it — or opens the release page.
 Releases can also be built locally: `cargo build --release --manifest-path
 core/Cargo.toml && npm run dist:linux`.
 
+**Cutting a release:** bump the version (`package.json`, lockfile,
+`docs/guide/workspace.json`), write the notes to `docs/releases/<version>.md`,
+commit, tag `release-<version>` and push — see `docs/releases/README.md`. If no
+notes file is committed, the workflow falls back to notes grouped from commit
+subjects.
+
 ## Tests
 
 ```bash

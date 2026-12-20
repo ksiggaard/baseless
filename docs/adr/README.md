@@ -45,4 +45,5 @@ status line.
 | [0012](0012-database-relations-and-reverse-columns.md) | Database relations: target database, one/many, paired reverse column synced on every write | accepted |
 | [0013](0013-rollup-property-and-display.md) | Rollup property: forward/inbound direction, list default, inline/multi-line display, picker dialog | accepted |
 | [0014](0014-attribution-and-credits.md) | Attribution: repo `CREDITS.md` + quiet in-app Credits view under Settings → About | accepted |
-| [0015](0015-release-packaging-and-update-check.md) | Tag-driven releases (AppImage / unsigned dmg / NSIS), semver, in-app update check | accepted |
+| [0015](0015-release-packaging-and-update-check.md) | Tag-driven releases (AppImage / unsigned dmg / NSIS), semver, in-app update check | accepted (release-notes part superseded by ADR-0016) |
+| [0016](0016-local-release-notes.md) | Release notes written locally at `docs/releases/<version>.md`; no LLM in CI | accepted |

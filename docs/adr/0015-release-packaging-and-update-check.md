@@ -30,9 +30,10 @@ certificate).
   `coreBinCandidates`/`resolveCoreBin` check `resources/` when packaged
   (`app.asar`) before the dev `core/target` paths.
 - **Workflow** `.github/workflows/release.yml`: job `prepare` verifies the
-  tag, computes the previous `release-*` tag, generates notes (LLM via
-  `OPENAI_API_KEY` secret; deterministic grouped-commit fallback when the
-  secret is absent or the call fails) and uploads them; job `build` matrix
+  tag, computes the previous `release-*` tag, collects notes (see ADR-0016 —
+  previously an LLM via `OPENAI_API_KEY`, now committed
+  `docs/releases/<version>.md` with a grouped-commit fallback) and uploads
+  them; job `build` matrix
   (ubuntu-22.04, macos-latest, windows-latest) builds the core + electron-
   builder and writes `SHA256SUMS.txt`; job `release` merges checksums and
   creates the GitHub Release with all assets + notes.

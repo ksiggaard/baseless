@@ -42,11 +42,9 @@ jobs:
           echo "previous_tag=$PREV" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG version=$VERSION previous=$PREV"
 
-      - name: Generate release notes (AI, fallback to grouped commits)
+      - name: Collect release notes (committed docs/releases/<version>.md, else grouped commits)
         id: notes
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           VERSION: ${{ steps.meta.outputs.version }}
           PREV: ${{ steps.meta.outputs.previous_tag }}
         run: |
