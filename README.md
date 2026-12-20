@@ -42,7 +42,7 @@ built) and a Windows **NSIS** installer (x64), plus `SHA256SUMS.txt`.
   No installation needed; you can move the file anywhere.
 - **macOS**: the build is **not signed/notarized**. On first launch, right-click
   the app → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Baseless.app`).
-- **Windows**: run `Baseless Setup X.Y.Z.exe` (unsigned; SmartScreen may warn).
+- **Windows**: run `Baseless.Setup.X.Y.Z.exe` (unsigned; SmartScreen may warn).
 
 The app checks GitHub Releases once at startup (silently) and from **Settings
 → About → Check for updates**. When a newer release exists it offers to

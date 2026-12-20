@@ -66,8 +66,10 @@ test("platformAssetName names the platform artifact per OS and refuses unsupport
   assert.equal(platformAssetName("darwin", "0.2.0"), "Baseless-0.2.0.dmg");
   assert.equal(platformAssetName("darwin", "0.2.0", "arm64"), "Baseless-0.2.0.dmg");
   assert.equal(platformAssetName("darwin", "0.2.0", "x64"), "Baseless-0.2.0.dmg");
-  assert.equal(platformAssetName("win32", "0.2.0"), "Baseless Setup 0.2.0.exe");
-  assert.equal(platformAssetName("win32", "0.2.0", "x64"), "Baseless Setup 0.2.0.exe");
+  // GitHub Releases sanitises spaces in asset names to dots (electron-builder's
+  // "Baseless Setup" artifactName becomes Baseless.Setup.<v>.exe on the release).
+  assert.equal(platformAssetName("win32", "0.2.0"), "Baseless.Setup.0.2.0.exe");
+  assert.equal(platformAssetName("win32", "0.2.0", "x64"), "Baseless.Setup.0.2.0.exe");
   assert.equal(platformAssetName("linux", "0.2.0", "arm64"), null, "no arm64 Linux build is published");
   assert.equal(platformAssetName("win32", "0.2.0", "arm64"), null, "no arm64 Windows build is published");
   assert.equal(platformAssetName("freebsd", "0.2.0"), null);
@@ -107,11 +109,11 @@ test("shortChecksum shows the first 12 hex chars and rejects non-hex", () => {
 test("checksumForAsset parses sha256sum text and verifyChecksum compares hex case-insensitively", () => {
   const text = [
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Baseless-0.2.0.AppImage",
-    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *Baseless Setup 0.2.0.exe",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *Baseless.Setup.0.2.0.exe",
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  Baseless-0.2.0.dmg",
   ].join("\n");
   assert.equal(checksumForAsset(text, "Baseless-0.2.0.AppImage"), "a".repeat(64));
-  assert.equal(checksumForAsset(text, "Baseless Setup 0.2.0.exe"), "b".repeat(64));
+  assert.equal(checksumForAsset(text, "Baseless.Setup.0.2.0.exe"), "b".repeat(64));
   assert.equal(checksumForAsset(text, "Baseless-0.2.0.dmg"), "c".repeat(64));
   assert.equal(checksumForAsset(text, "missing.AppImage"), null);
   assert.equal(checksumForAsset("", "x"), null);

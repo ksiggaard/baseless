@@ -108,7 +108,7 @@ jobs:
             HASH="shasum -a 256"
           fi
           : > SHA256SUMS.txt
-          for f in Baseless-*.AppImage Baseless-*.dmg Baseless-*.zip "Baseless Setup "*.exe; do
+          for f in Baseless-*.AppImage Baseless-*.dmg Baseless-*.zip Baseless.Setup.*.exe; do
             [ -f "$f" ] || continue
             $HASH "$(basename "$f")" >> SHA256SUMS.txt
           done
@@ -122,7 +122,7 @@ jobs:
             dist/Baseless-*.AppImage
             dist/Baseless-*.dmg
             dist/Baseless-*.zip
-            dist/Baseless Setup *.exe
+            dist/Baseless.Setup.*.exe
             dist/SHA256SUMS.txt
             dist/latest*.yml
           if-no-files-found: error
@@ -148,10 +148,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          find artifacts -maxdepth 2 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless Setup *.exe' \) -exec cp {} out/ \;
+          find artifacts -maxdepth 2 -type f \( -name 'Baseless-*.AppImage' -o -name 'Baseless-*.dmg' -o -name 'Baseless-*.zip' -o -name 'Baseless.Setup.*.exe' \) -exec cp {} out/ \;
           # One combined checksum file for every platform asset.
           : > out/SHA256SUMS.txt
-          for f in out/Baseless-*.AppImage out/Baseless-*.dmg out/Baseless-*.zip out/Baseless\ Setup\ *.exe; do
+          for f in out/Baseless-*.AppImage out/Baseless-*.dmg out/Baseless-*.zip out/Baseless.Setup.*.exe; do
             [ -f "$f" ] || continue
             (cd out && sha256sum "$(basename "$f")") >> out/SHA256SUMS.txt
           done
@@ -164,7 +164,7 @@ jobs:
           name: Baseless ${{ needs.prepare.outputs.version }}
           body_path: release-notes.md
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
           files: out/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
