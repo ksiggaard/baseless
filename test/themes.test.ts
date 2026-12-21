@@ -5,12 +5,14 @@ import {
   GENERAL_SCHEMES,
   CODE_SCHEMES,
   THEME_HIGHLIGHT_COLORS,
+  HIGHLIGHT_PALETTES,
   FONT_OPTIONS,
   normalizeThemeSettings,
   themeCssVars,
   normalizeSavedThemes,
   saveThemePreset,
   removeThemePreset,
+  pickWelcomeThemes,
 } from "../electron/renderer/themes.js";
 
 test("theme defaults are stable and include editor favourites", () => {
@@ -38,6 +40,7 @@ test("normalizeThemeSettings validates ids, colors and clamps font sizes", () =>
     sansFont: "inter",
     sansSize: "17",
     contrast: 999,
+    highlightPalette: "colorblind",
   });
   assert.equal(n.general, "dracula");
   assert.equal(n.code, "nord");
@@ -49,6 +52,8 @@ test("normalizeThemeSettings validates ids, colors and clamps font sizes", () =>
   assert.equal(n.sansFont, "inter");
   assert.equal(n.sansSize, 17);
   assert.equal(n.contrast, 140);
+  assert.equal(n.highlightPalette, "colorblind");
+  assert.equal(normalizeThemeSettings({ highlightPalette: "nope" }).highlightPalette, "default");
   const bad = normalizeThemeSettings({ general: "nope", code: "nope", highlightColor: "nope", monoFont: "nope", serifFont: "nope", sansFont: "nope", sansSize: "abc", contrast: "abc" });
   assert.deepEqual(bad, DEFAULT_THEME_SETTINGS);
   assert.equal(normalizeThemeSettings({ contrast: 5 }).contrast, 70);
@@ -95,6 +100,26 @@ test("scheme palettes and font options are complete", () => {
     for (const f of opts) assert.ok(f.label && f.stack);
   }
   assert.ok(THEME_HIGHLIGHT_COLORS.some((c: any) => c.id === "yellow" && /^#[0-9a-f]{6}$/i.test(c.hex)));
+  assert.equal(HIGHLIGHT_PALETTES.default.length, 10);
+  assert.equal(HIGHLIGHT_PALETTES.colorblind.length, 10);
+  assert.deepEqual(HIGHLIGHT_PALETTES.colorblind.map((c: any) => c.id), HIGHLIGHT_PALETTES.default.map((c: any) => c.id));
+  assert.equal(new Set(HIGHLIGHT_PALETTES.colorblind.map((c: any) => c.hex.toLowerCase())).size, 10);
+});
+
+test("welcome theme picker returns default + 3 random themes with at least one light", () => {
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0x100000000; };
+  for (let i = 0; i < 12; i++) {
+    const picks = pickWelcomeThemes(rnd);
+    assert.equal(picks.length, 4);
+    assert.equal(picks[0].id, "baseless");
+    assert.equal(new Set(picks.map((p: any) => p.id)).size, 4);
+    assert.ok(picks.some((p: any) => p.dark === false), "at least one light theme");
+  }
+  // Degenerate RNG still produces a valid 4-theme set including a light theme.
+  const extreme = pickWelcomeThemes(() => 0);
+  assert.equal(extreme.length, 4);
+  assert.ok(extreme.some((p: any) => p.dark === false));
 });
 
 test("themeCssVars applies general + code palettes, fonts, sizes and default highlight", () => {
@@ -121,6 +146,11 @@ test("themeCssVars applies general + code palettes, fonts, sizes and default hig
   assert.match(String(vars["--font-mono"]), /JetBrains Mono/);
   assert.match(String(vars["--font-serif"]), /Lora/);
   assert.match(String(vars["--font-sans"]), /Inter/);
+  assert.equal(vars["--hl-yellow"], "#ffe57a");
+  const cb = themeCssVars({ ...DEFAULT_THEME_SETTINGS, highlightPalette: "colorblind", highlightColor: "green" });
+  assert.equal(cb["--hl-yellow"], "#f0e442");
+  assert.equal(cb["--hl-default-bg"], "#009e73");
+  assert.equal(cb["--hl-green"], "#009e73");
 });
 
 test("saved theme presets normalize, save (overwrite by name), load settings and remove", () => {

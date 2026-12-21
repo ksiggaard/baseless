@@ -280,10 +280,18 @@ export function statusColor(label) {
   return h % STATUS_PALETTE.length;
 }
 
+const LONG_SHAPES = ["paragraph", "bullets", "oneline"];
+
 /** Long-text shape: paragraph | bullets | oneline. */
 export function longShapeOf(meta, name) {
   const m = normalizeMeta(meta)[name];
-  return m?.long || "paragraph";
+  return LONG_SHAPES.includes(m?.long) ? m.long : "paragraph";
+}
+
+/** Long-text display shape stored on a database column config. */
+export function longShapeFromConfig(config) {
+  const v = config && typeof config === "object" ? config.long_shape : null;
+  return LONG_SHAPES.includes(v) ? v : "paragraph";
 }
 
 /**
@@ -305,6 +313,7 @@ export function rowPropertyEntries(rowProperties) {
         name: p.name, label: p.label || p.name, type, value: p.value, icon: customIcon || t.icon, show,
         fieldType: p.field_type || "scalar", columnId: p.id || null,
         config, titles: Array.isArray(p.titles) ? p.titles : null,
+        longShape: type === "long_text" ? longShapeFromConfig(config) : null,
       };
     });
 }
@@ -377,6 +386,19 @@ export function columnKeyFor(name, existingKeys = []) {
 export const OPTION_COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
 
 /** Map option name → color from a column's config.options array. */
+/** Default color for a new select option: first unused palette color, else
+ *  the least-used color (first in palette order on ties). Duplicates allowed. */
+export function nextOptionColor(options) {
+  const counts = {};
+  for (const c of OPTION_COLORS) counts[c] = 0;
+  for (const o of Array.isArray(options) ? options : []) {
+    if (o && typeof o.color === "string" && OPTION_COLORS.includes(o.color)) counts[o.color] += 1;
+  }
+  let best = OPTION_COLORS[0];
+  for (const c of OPTION_COLORS) if (counts[c] < counts[best]) best = c;
+  return best;
+}
+
 export function optionColorMap(options) {
   const out = {};
   for (const o of Array.isArray(options) ? options : []) {

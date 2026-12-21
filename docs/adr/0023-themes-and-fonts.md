@@ -24,8 +24,14 @@ configurations.
     lineStrong/input/lineSoft/bgDeep` + `dark` flag.
   - `CODE_SCHEMES` (17 syntax palettes with `bg/gutter/text/keyword/string/
     number/comment/func/type/tag/attr/params/operator/meta/property/deletion`).
-  - `THEME_HIGHLIGHT_COLORS` (the ten highlight colors + hex) and
+  - `THEME_HIGHLIGHT_COLORS` (the ten default highlight colors + hex),
+    `HIGHLIGHT_PALETTES` (`default` and `colorblind` — same ten ids/names,
+    Okabe–Ito/Dark2 inspired hues so existing mark classes keep working) and
     `FONT_OPTIONS` (`mono`/`serif`/`sans`, 12–14 curated fallback stacks).
+  - `pickWelcomeThemes(random, schemes)` returns the default Baseless theme
+    plus three random others, guaranteeing at least one light theme; the
+    welcome page uses it for four clickable preview cards and a **Theme
+    settings…** shortcut to Settings → Themes.
   - `normalizeFontOptions` validates dynamic installed-font lists; system font
     ids are `sys-<slug>` and survive normalization when the installed list
     contains them (otherwise fallback to `system`).
@@ -38,7 +44,8 @@ configurations.
   renderer loads this once at startup before `applyTheme()`; if unavailable
   (non-Linux or command failure) it falls back to `FONT_OPTIONS`.
   - `DEFAULT_THEME_SETTINGS`, `normalizeThemeSettings` (valid ids, font sizes
-    clamped to 8–32 px, `contrast` clamped to 70–140 with default 100),
+    clamped to 8–32 px, `contrast` clamped to 70–140 with default 100,
+    `highlightPalette` default|colorblind),
     `themeCssVars` (maps everything to CSS custom properties; `contrast`
     blends text/muted/accent/line and syntax tokens toward white/black on
     dark/light themes for >100 and toward the scheme background for <100,
@@ -60,7 +67,8 @@ configurations.
 - Settings gains a **Themes** tab (shown in workspaces and bundled docs):
   general + code selects with palette/code preview, a live Contrast range
   slider (70–140%), highlight swatches for the
-  default color, three font rows (family select + size input + live preview),
+  default color + highlight palette (Default / Color-blind friendly), three
+  font rows (family select + size input + live preview),
   save-current-as-name, saved list with Load/Delete, and **Return to default**.
 - Accent-filled controls (primary/save buttons, filter counts, checked
   boxes/checkmarks, active chips) use CSS `color: contrast-color(var(--accent))`

@@ -44,7 +44,9 @@ and page reference is a **block**. The editor supports:
 
 Select text for the format bar (bold, italic, underline, strike, code,
 colors, highlight). The highlight button applies the default highlight color
-chosen in Settings → Themes; the ▾ button opens the ten-color palette. Type
+chosen in Settings → Themes; the ▾ button opens the ten-color palette. A
+color-blind-friendly highlight palette can also be selected in Settings →
+Themes (same color names, accessible hues). Type
 `/` at the start of an empty block to insert any
 block type.
 
@@ -70,7 +72,8 @@ built-in properties only and have no editable property list.
 Row page properties are Notion-style typed. Each row shows a type icon, the name
 and an editable value. `+ Add property` opens a picker (property name + type):
 Text, Number, Select, Multi-select, Status, Date, Person, Files & media,
-Checkbox, URL, Email, Phone, Long text (Paragraph / Bullets / One-liner),
+Checkbox, URL, Email, Phone, Long text (display as Paragraph / Bullets /
+One-liner — a per-column display shape stored in the column config),
 Created time/by, Last edited time/by, Button, Place, ID (Formula is shown as
 soon).
 

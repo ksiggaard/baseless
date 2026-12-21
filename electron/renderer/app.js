@@ -17,19 +17,20 @@ import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode,
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
+import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
-import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView } from "./filter-model.js";
+import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
-import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme } from "./themes.js";
+import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
 
 const api = window.baseless;
 
@@ -208,6 +209,7 @@ const state = {
   update: { status: "idle", info: null, error: "", path: "", sha256: "" }, // in-app update check (Settings → About)
   uiPrefs: { hideAppMenu: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
+  welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
   fontSource: null, // "fc-list" when installed fonts were loaded
   themePresets: normalizeSavedThemes(readStoredJson("baseless.themePresets", [])), // named saved themes
@@ -2969,6 +2971,7 @@ function openEditOptionsDialog(def, tableId) {
   const closePalette = () => { palette?.remove(); palette = null; };
   const listEl = el("div", { class: "opt-list" });
   const addInput = el("input", { class: "form-input", type: "text", placeholder: "New option name" });
+  let addColor = null; // explicit color for the next added option; null = automatic
   let dragFrom = -1;
 
   const refreshDef = async () => {
@@ -2999,7 +3002,7 @@ function openEditOptionsDialog(def, tableId) {
           e.preventDefault(); e.stopPropagation();
           closePalette();
           const res = await dbRequest("set_column_option_color", { columnId: cur.id, name, color: c });
-          if (res) { await refreshDef(); draw(); }
+          if (res) { adoptOptions(res); await refreshDef(); draw(); }
         },
       })));
     document.body.append(pop);
@@ -3094,13 +3097,55 @@ function openEditOptionsDialog(def, tableId) {
         ));
       }
     }
+    syncAddSwatch();
+  };
+  const addSwatch = el("button", {
+    type: "button", class: "opt-swatch-btn", title: "Color for the new option",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddColorPalette(e.currentTarget); },
+  });
+  const syncAddSwatch = () => {
+    const auto = nextOptionColor(opts());
+    const shown = addColor || auto;
+    addSwatch.className = `opt-swatch-btn pill-color-${shown}`;
+    addSwatch.title = addColor
+      ? `New option color: ${addColor} (click to change)`
+      : `Automatic color: ${auto} (first unused or least-used — click to pick)`;
+  };
+  const openAddColorPalette = (anchor) => {
+    closePalette();
+    const r = anchor.getBoundingClientRect();
+    const choose = (c) => { addColor = c; closePalette(); syncAddSwatch(); };
+    const pop = el("div", { class: "opt-color-pop opt-color-pop-add", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 4)}px` },
+      el("button", {
+        class: `opt-color-swatch opt-auto-swatch${addColor == null ? " on" : ""}`,
+        title: "Automatic (first unused color, else least-used)",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); choose(null); },
+      }, "A"),
+      ...OPTION_COLORS.map((c) => el("button", {
+        class: `opt-color-swatch pill-color-${c}${addColor === c ? " on" : ""}`, title: c,
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); choose(c); },
+      })),
+    );
+    document.body.append(pop);
+    palette = pop;
+    setTimeout(() => {
+      const onDown = (e) => {
+        if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
+        if (e.target.closest?.(".opt-color-pop, .opt-swatch-btn")) return;
+        closePalette(); document.removeEventListener("mousedown", onDown, true);
+      };
+      document.addEventListener("mousedown", onDown, true);
+    }, 0);
   };
   const add = async () => {
     const name = addInput.value.trim();
     if (!name) return;
-    const res = await api.request("add_column_option", { columnId: cur.id, name });
+    const args = { columnId: cur.id, name };
+    if (addColor) args.color = addColor;
+    const res = await api.request("add_column_option", args);
     if (!res.ok) { showToast(res.error || "Add failed"); return; }
     addInput.value = "";
+    addColor = null;
     adoptOptions(res.result);
     await refreshDef(); draw();
     addInput.focus();
@@ -3109,9 +3154,9 @@ function openEditOptionsDialog(def, tableId) {
   const titleEl = el("h3", {}, `Options — ${cur.label || cur.key}`);
   const dialog = el("div", { class: "confirm-dialog edit-options-dialog" },
     titleEl,
-    el("p", { class: "form-hint" }, "Rename an option to rename it on every row. Drag or use ↑/↓ to reorder. Deleting removes it from every row."),
+    el("p", { class: "form-hint" }, "Rename an option to rename it on every row. Click a color square to pick any color (colors can repeat); new options get the first unused color, or the least-used one when all are taken. Drag or use ↑/↓ to reorder. Deleting removes it from every row."),
     listEl,
-    el("div", { class: "customize-add-row" }, addInput, el("button", { class: "small-btn primary", onclick: add }, "Add option")),
+    el("div", { class: "customize-add-row" }, addInput, addSwatch, el("button", { class: "small-btn primary", onclick: add }, "Add option")),
     el("div", { class: "form-actions" }, el("button", { class: "small-btn", onclick: close }, "Done")),
   );
   draw();
@@ -3982,9 +4027,10 @@ function renderEditableTable(tableId, data) {
   const groupBy = effectiveGroupBy(tableId, data);
   const sorts = effectiveSorts(tableId, data);
   // Paged responses already carry the server-filtered/sorted/groups slice.
-  // Board layout renders a single board (the base select property is its
-  // grouping); a view's table grouping is ignored in board layout.
-  const groups = groupBy && !boardMode ? (paged && Array.isArray(data.groups) ? data.groups : groupRows(rows, groupBy, defs, sorts || null)) : null;
+  // When grouping is set, board layout renders one board per group stacked
+  // under its group headline; within each board the columns are the options
+  // of the board's base select property.
+  const groups = groupBy ? (paged && Array.isArray(data.groups) ? data.groups : groupRows(rows, groupBy, defs, sorts || null)) : null;
   const groupCounts = Array.isArray(data.group_counts) ? data.group_counts : null;
 
   // Build one editable db-grid for a set of rows (shared header builder).
@@ -4149,6 +4195,7 @@ function renderEditableTable(tableId, data) {
     .map((k) => defs.find((d) => d.key === k))
     .filter((d) => d && d.key !== boardCfg.by && !isTitleColumnDef(d));
   const boardShowCover = boardCfg.show_cover === true;
+  const boardColoredCards = boardCfg.colored_cards === true;
   const boardHidden = new Set(Array.isArray(boardCfg.hidden_options) ? boardCfg.hidden_options.map(String) : []);
   const boardOrder = Array.isArray(boardCfg.order) ? boardCfg.order.map(String) : [];
   const boardOptionDefs = () => {
@@ -4181,8 +4228,45 @@ function renderEditableTable(tableId, data) {
     if (!ordered.includes("")) ordered.push("");
     const visibleNames = ordered.filter((n) => !boardHidden.has(n));
     let dragCard = null;
+    let dropLine = null;
+    let boardDrop = null; // { colName, slot, colEl }
     const ro2 = ro || !!data.locked;
-    const card = (row) => {
+    const sortedBoard = !!(effectiveSorts(tableId, data) || state.tableSort[tableId]);
+    const clearBoardDrop = () => {
+      boardDrop = null;
+      dropLine?.remove();
+      dropLine = null;
+      document.querySelectorAll(".db-board-col.drop-over").forEach((n) => n.classList.remove("drop-over"));
+    };
+    const cardsInCol = (colEl) => [...colEl.querySelectorAll(".db-board-card")].filter((c) => c.dataset.rowId !== dragCard?.rowId);
+    const boardDropSlot = (colEl, clientY) => {
+      const cards = cardsInCol(colEl);
+      let slot = 0;
+      for (const c of cards) {
+        const r = c.getBoundingClientRect();
+        if (clientY >= r.top + r.height / 2) slot++;
+      }
+      return slot;
+    };
+    const showBoardDropLine = (colEl, slot) => {
+      const cards = cardsInCol(colEl);
+      const host = colEl.querySelector(".db-board-cards") || colEl;
+      if (!dropLine) {
+        dropLine = el("div", { class: "drop-indicator db-board-drop" });
+        document.body.append(dropLine);
+      }
+      const hr = host.getBoundingClientRect();
+      let y;
+      if (!cards.length) y = hr.top + 4;
+      else if (slot <= 0) y = cards[0].getBoundingClientRect().top - 4;
+      else if (slot >= cards.length) y = cards[cards.length - 1].getBoundingClientRect().bottom + 4;
+      else y = cards[slot].getBoundingClientRect().top - 4;
+      dropLine.style.left = `${Math.round(hr.left + 3)}px`;
+      dropLine.style.width = `${Math.round(Math.max(20, hr.width - 6))}px`;
+      dropLine.style.top = `${Math.round(y)}px`;
+      dropLine.style.display = "block";
+    };
+    const card = (row, tone = "gray") => {
       const title = row[titleLabel] == null ? "" : String(row[titleLabel]);
       const props = boardProps.map((def) => {
         const node = listValueNode(row, def);
@@ -4190,7 +4274,8 @@ function renderEditableTable(tableId, data) {
       });
       const cover = boardShowCover && row.page_cover ? row.page_cover : null;
       return el("div", {
-        class: "db-board-card", "data-row-id": row.id, draggable: ro || data.locked ? null : "true",
+        class: `db-board-card${boardColoredCards ? ` db-board-card-colored tone-${boardCardTone(tone)}` : ""}`,
+        "data-row-id": row.id, draggable: ro || data.locked ? null : "true",
         ondragstart: (e) => {
           if (ro || data.locked) return;
           dragCard = { rowId: row.id, from: row[baseLabel] == null || row[baseLabel] === "" ? "" : String(row[baseLabel]) };
@@ -4198,7 +4283,11 @@ function renderEditableTable(tableId, data) {
           e.dataTransfer.setData("text/plain", row.id);
           e.currentTarget.classList.add("dragging");
         },
-        ondragend: () => { dragCard = null; document.querySelectorAll(".db-board-card.dragging, .db-board-col.drop-over").forEach((n) => n.classList.remove("dragging", "drop-over")); },
+        ondragend: () => {
+          dragCard = null;
+          clearBoardDrop();
+          document.querySelectorAll(".db-board-card.dragging").forEach((n) => n.classList.remove("dragging"));
+        },
       },
         cover ? (() => {
           const isGrad = coverKind(cover) === "gradient";
@@ -4244,22 +4333,53 @@ function renderEditableTable(tableId, data) {
         ondragover: (e) => {
           if (ro2 || !dragCard) return;
           e.preventDefault();
-          e.currentTarget.classList.add("drop-over");
+          e.dataTransfer.dropEffect = "move";
+          const colEl = e.currentTarget;
+          const slot = boardDropSlot(colEl, e.clientY);
+          colEl.classList.add("drop-over");
+          boardDrop = { colName: name, slot, colEl };
+          showBoardDropLine(colEl, slot);
         },
-        ondragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove("drop-over"); },
+        ondragleave: (e) => {
+          if (e.currentTarget.contains(e.relatedTarget)) return;
+          e.currentTarget.classList.remove("drop-over");
+          if (boardDrop && boardDrop.colEl === e.currentTarget) {
+            boardDrop = null;
+            dropLine?.remove();
+            dropLine = null;
+          }
+        },
         ondrop: async (e) => {
           e.preventDefault();
-          e.currentTarget.classList.remove("drop-over");
+          const colEl = e.currentTarget;
           const dragged = dragCard;
+          const slot = boardDrop && boardDrop.colEl === colEl ? boardDrop.slot : boardDropSlot(colEl, e.clientY);
+          clearBoardDrop();
           dragCard = null;
           if (!dragged || ro2) return;
-          const target = e.currentTarget.getAttribute("data-option") || "";
-          if (dragged.from === target) return;
-          await setCardValue(dragged.rowId, target);
+          if (dragged.from === name) {
+            if (sortedBoard) { showToast("Sorted board — clear the sort (↺ Custom order) to reorder cards"); return; }
+            const orderIds = (data.rows || []).map((r) => r.id);
+            const columnIds = [...colEl.querySelectorAll(".db-board-card")].map((c) => c.dataset.rowId);
+            const index = boardInsertIndex(orderIds, columnIds, slot, dragged.rowId);
+            if (orderIds.indexOf(dragged.rowId) === index) return;
+            const res = await dbRequest("move_row", { rowId: dragged.rowId, index });
+            if (res) await reloadTable(tableId);
+            return;
+          }
+          const res = await dbRequest("set_cell", { rowId: dragged.rowId, key: boardBaseDef.key, value: name === "" ? null : name });
+          if (!res) return;
+          if (!sortedBoard) {
+            const orderIds = (data.rows || []).map((r) => r.id);
+            const columnIds = [...colEl.querySelectorAll(".db-board-card")].map((c) => c.dataset.rowId);
+            const index = boardInsertIndex(orderIds, columnIds, slot, dragged.rowId);
+            if (orderIds.indexOf(dragged.rowId) !== index) await dbRequest("move_row", { rowId: dragged.rowId, index });
+          }
+          await reloadTable(tableId);
         },
       },
         el("div", { class: "db-board-col-head" }, pill, el("span", { class: "db-board-col-count" }, String(rowsIn.length)), addBtn),
-        el("div", { class: "db-board-cards" }, ...rowsIn.map(card)),
+        el("div", { class: "db-board-cards" }, ...rowsIn.map((r) => card(r, colorMap[name]))),
         rowsIn.length === 0 ? el("div", { class: "db-board-col-empty" }, "No cards") : null,
       );
     });
@@ -4603,30 +4723,160 @@ function renderDbViewTabs(tableId, data) {
   return el("div", { class: `db-view-tabs ${position}`, role: "tablist", "aria-label": "Views" }, ...nodes, groupIndex);
 }
 
-/** "New view" dialog: name (+ optional icon is set from the tab menu after). Saves the
- *  current filter/sort/group as a new view and selects it. */
+/** "New view" dialog: name, layout (Table/List/Board + board base property),
+ *  grouping and filters all in the first dialog. Sort/current group display
+ *  come from the current view; the new view is created and selected. */
 function openNewViewDialog(tableId, data) {
   const st = tableViewState(tableId);
   const views = data.views || [];
+  const defs = (data.column_defs || []).slice();
+  const active = st.activeViewId ? views.find((v) => v.id === st.activeViewId) : null;
+  const currentGroup = effectiveGroupBy(tableId, data);
+  const currentBoard = active
+    ? (active.board && typeof active.board === "object" ? active.board : null)
+    : (data.board && typeof data.board === "object" ? data.board : null);
+  let layoutDraft = normalizeViewLayout(data.layout);
+  const boardChoices = boardBaseColumns(defs);
+  let boardBy = (currentBoard && currentBoard.by) || boardChoices[0]?.key || "";
+  const filterDraft = normalizeFilter(structuredClone(effectiveFilter(st, views)));
+  if (filterIsEmpty(filterDraft)) filterDraft.children = [];
+  let groupDraft = normalizeGroupBy(structuredClone(currentGroup));
+  const sorts = effectiveSorts(tableId, data);
+  const gd = effectiveGroupDisplay(tableId, data);
+
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
   const input = el("input", { class: "confirm-input", type: "text", placeholder: "e.g. Active" });
   const error = el("div", { class: "form-warning", role: "alert" });
+  const layoutHost = el("div", { class: "new-view-section" });
+  const groupHost = el("div", { class: "new-view-section" });
+  const countEl = el("span", { class: "filter-pop-count" });
+
+  const updateCount = () => {
+    const rows = applyFilter(data.rows || [], filterDraft, defs);
+    const loadedCount = (data.rows || []).length;
+    if (isTablePaged(data)) {
+      countEl.textContent = filterIsEmpty(filterDraft)
+        ? `${loadedCount} of ${data.total ?? loadedCount} rows loaded`
+        : `${rows.length} of ${loadedCount} loaded rows match`;
+    } else {
+      countEl.textContent = filterIsEmpty(filterDraft) ? `${loadedCount} rows` : `${rows.length} of ${loadedCount} rows match`;
+    }
+  };
+
+  const drawLayout = () => {
+    const layoutSel = el("select", { class: "form-input settings-select" },
+      el("option", { value: "table" }, "Table"),
+      el("option", { value: "list" }, "List"),
+      el("option", { value: "board" }, "Board"),
+    );
+    layoutSel.value = layoutDraft;
+    layoutSel.addEventListener("change", () => { layoutDraft = normalizeViewLayout(layoutSel.value); drawLayout(); });
+    const fields = [
+      el("label", { class: "new-view-field" },
+        el("span", { class: "form-label-text" }, "View layout"),
+        layoutSel,
+      ),
+    ];
+    if (layoutDraft === "board") {
+      if (!boardChoices.length) {
+        fields.push(el("div", { class: "form-warning" }, "Board layout needs a Select property on this database."));
+      } else {
+        const boardSel = el("select", { class: "form-input settings-select" },
+          ...boardChoices.map((d) => el("option", { value: d.key }, d.label || d.key)));
+        if (!boardChoices.some((d) => d.key === boardBy)) boardBy = boardChoices[0].key;
+        boardSel.value = boardBy;
+        boardSel.addEventListener("change", () => { boardBy = boardSel.value; });
+        fields.push(el("label", { class: "new-view-field" },
+          el("span", { class: "form-label-text" }, "Board columns (Select property)"),
+          boardSel,
+        ));
+      }
+    }
+    layoutHost.replaceChildren(el("div", { class: "new-view-section-title" }, "Layout"), el("div", { class: "new-view-fields" }, ...fields));
+  };
+
+  const drawGroup = () => {
+    const fieldSel = el("select", { class: "form-input settings-select" },
+      el("option", { value: "" }, "No grouping"),
+      ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
+    );
+    fieldSel.value = groupDraft ? groupDraft.field : "";
+    const def = groupDraft ? defs.find((d) => d.key === groupDraft.field) : null;
+    const pt = def ? propTypeForColumn(def) : "";
+    fieldSel.addEventListener("change", () => {
+      const key = fieldSel.value;
+      if (!key) groupDraft = null;
+      else {
+        const d = defs.find((x) => x.key === key);
+        const t = d ? propTypeForColumn(d) : "";
+        const dateDefault = t === "date" || t === "created_time" || t === "last_edited_time" ? "day" : null;
+        groupDraft = { field: key, date: dateDefault, number: t === "number" ? { mode: "distinct" } : null };
+      }
+      drawGroup();
+    });
+    const extras = [];
+    if (groupDraft && pt === "number") {
+      const modeSel = el("select", { class: "filter-op", title: "Number grouping" },
+        el("option", { value: "distinct" }, "Each number"),
+        el("option", { value: "range" }, "Range of"),
+      );
+      modeSel.value = groupDraft.number && groupDraft.number.mode === "range" ? "range" : "distinct";
+      extras.push(el("span", { class: "filter-inline-label" }, "Numbers:"), modeSel);
+      if (modeSel.value === "range") {
+        const intervalInp = el("input", { class: "filter-value", type: "number", min: "1", step: "any", value: String(groupDraft.number?.interval ?? 10), title: "Range size" });
+        intervalInp.addEventListener("input", () => {
+          const n = Number(intervalInp.value);
+          groupDraft = { field: groupDraft.field, date: null, number: { mode: "range", interval: Number.isFinite(n) && n > 0 ? n : 10 } };
+        });
+        extras.push(intervalInp);
+      }
+      modeSel.addEventListener("change", () => {
+        groupDraft = modeSel.value === "range"
+          ? { field: groupDraft.field, date: null, number: { mode: "range", interval: groupDraft.number?.interval || 10 } }
+          : { field: groupDraft.field, date: null, number: { mode: "distinct" } };
+        drawGroup();
+      });
+    }
+    if (groupDraft && groupDraft.date) {
+      const dateSel = el("select", { class: "filter-op", title: "Date bucket" },
+        ...DATE_BUCKETS.map((b) => el("option", { value: b.id }, b.label)),
+      );
+      dateSel.value = groupDraft.date;
+      dateSel.addEventListener("change", () => { groupDraft = { ...groupDraft, date: dateSel.value }; });
+      extras.push(el("span", { class: "filter-inline-label" }, "By:"), dateSel);
+    }
+    groupHost.replaceChildren(
+      el("div", { class: "new-view-section-title" }, "Grouping"),
+      el("div", { class: "new-view-group-row" }, fieldSel, ...extras),
+      el("div", { class: "form-hint" }, "Optional: one sub-table per distinct value."),
+    );
+  };
+
   const apply = async () => {
     const name = input.value.trim();
     if (!name) { error.textContent = "Enter a view name."; input.classList.add("invalid"); input.focus(); return; }
+    if (layoutDraft === "board" && !boardChoices.length) {
+      error.textContent = "Board layout needs a Select property on this database.";
+      return;
+    }
     error.textContent = "";
     input.classList.remove("invalid");
-    const filter = effectiveFilter(st, views);
-    const sorts = effectiveSorts(tableId, data);
-    const groupBy = effectiveGroupBy(tableId, data);
-    const gd = effectiveGroupDisplay(tableId, data);
-    const payload = { tableId, name, filter };
+    const payload = {
+      tableId,
+      name,
+      filter: cleanFilterDraft(filterDraft),
+      layout: layoutDraft,
+    };
     if (sorts) payload.sort = sorts;
-    if (groupBy) payload.group_by = groupBy;
-    if (gd && gd.hidden && gd.hidden.size) payload.hidden_groups = [...gd.hidden];
-    if (gd && gd.hideUngrouped) payload.hide_ungrouped = true;
-    if (gd && gd.order && gd.order.length) payload.group_order = gd.order;
+    if (groupDraft) payload.group_by = structuredClone(groupDraft);
+    if (layoutDraft === "board") payload.board = { ...(currentBoard || {}), by: boardBy };
+    // Preserve current group visibility/order only when grouping is unchanged.
+    if (groupDraft && currentGroup && JSON.stringify(groupDraft) === JSON.stringify(currentGroup)) {
+      if (gd && gd.hidden && gd.hidden.size) payload.hidden_groups = [...gd.hidden];
+      if (gd && gd.hideUngrouped) payload.hide_ungrouped = true;
+      if (gd && gd.order && gd.order.length) payload.group_order = gd.order;
+    }
     const res = await dbRequest("upsert_view", payload);
     if (!res) return;
     close();
@@ -4637,13 +4887,26 @@ function openNewViewDialog(tableId, data) {
     s2.tempFilter = null; s2.tempSort = null; s2.tempGroupBy = null; s2.tempGroupDisplay = null;
     await reloadTable(tableId);
   };
-  overlay.append(el("div", { class: "confirm-dialog" },
+
+  const filterHost = el("div", { class: "new-view-section new-view-filter-section" },
+    el("div", { class: "new-view-section-title" }, "Filters"),
+    renderFilterEditor(defs, filterDraft, updateCount),
+  );
+  drawLayout();
+  drawGroup();
+  updateCount();
+
+  overlay.append(el("div", { class: "confirm-dialog new-view-dialog" },
     el("h3", {}, "New view"),
-    el("div", { class: "form-hint" }, "Saves the current filter, sort and grouping as a view."),
+    el("div", { class: "form-hint" }, "Choose the layout, grouping and filters now. Current sort order is kept."),
     el("label", { class: "form-label" },
       el("span", { class: "form-label-text" }, "View name"),
       input,
     ),
+    layoutHost,
+    groupHost,
+    filterHost,
+    el("div", { class: "new-view-dialog-foot" }, countEl),
     error,
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", onclick: close }, "Cancel"),
@@ -4904,9 +5167,11 @@ function openBoardOptionsDialog(tableId, data, onDone = null) {
   const baseDef = cur.by ? defs.find((d) => d.key === cur.by && propTypeForColumn(d) === "select" && !isTitleColumnDef(d)) : null;
   const sizeSel = el("select", { class: "form-input" },
     ...[["small", "Small"], ["medium", "Medium (default)"], ["large", "Large"]].map(([v, l]) => el("option", { value: v, selected: (cur.card_size || "medium") === v }, l)));
-  const propSet = new Set(Array.isArray(cur.properties) ? cur.properties : []);
   const propChoices = defs.filter((d) => d && d.key !== cur.by && !isTitleColumnDef(d));
+  const propSet = new Set((Array.isArray(cur.properties) ? cur.properties : []).filter((k) => propChoices.some((d) => d.key === k)));
+  let propOrder = boardPropertyOrder(cur.properties, propChoices);
   const coverBox = el("input", { type: "checkbox", checked: cur.show_cover === true });
+  const coloredBox = el("input", { type: "checkbox", checked: cur.colored_cards === true });
   const optionList = (() => {
     const opts = baseDef && baseDef.config && Array.isArray(baseDef.config.options) ? baseDef.config.options : [];
     const used = [];
@@ -4939,12 +5204,29 @@ function openBoardOptionsDialog(tableId, data, onDone = null) {
     }));
   };
   drawCols();
+  const propsHost = el("div", { class: "board-options-props" });
+  const drawProps = () => {
+    propsHost.replaceChildren(...propOrder.map((key, idx) => {
+      const d = propChoices.find((x) => x.key === key);
+      if (!d) return null;
+      const box = el("input", { type: "checkbox", checked: propSet.has(key) });
+      box.addEventListener("change", () => { if (box.checked) propSet.add(key); else propSet.delete(key); });
+      return el("div", { class: "board-options-col-row" },
+        box,
+        el("span", { class: "board-options-col-name" }, d.label || d.key),
+        el("button", { class: "small-btn icon-btn", type: "button", title: "Move up", disabled: idx === 0 ? "" : null, onclick: () => { [propOrder[idx - 1], propOrder[idx]] = [propOrder[idx], propOrder[idx - 1]]; drawProps(); } }, "↑"),
+        el("button", { class: "small-btn icon-btn", type: "button", title: "Move down", disabled: idx === propOrder.length - 1 ? "" : null, onclick: () => { [propOrder[idx + 1], propOrder[idx]] = [propOrder[idx], propOrder[idx + 1]]; drawProps(); } }, "↓"),
+      );
+    }));
+  };
+  drawProps();
   const save = async () => {
     const board = {
       ...cur,
       card_size: sizeSel.value,
-      properties: propChoices.filter((d) => propSet.has(d.key)).map((d) => d.key),
+      properties: boardPropertiesValue(propOrder, propSet),
       show_cover: coverBox.checked,
+      colored_cards: coloredBox.checked,
       hidden_options: colOrder.filter((n) => hiddenSet.has(n)),
       order: colOrder,
     };
@@ -4957,12 +5239,9 @@ function openBoardOptionsDialog(tableId, data, onDone = null) {
     baseDef ? null : el("div", { class: "form-hint" }, "Choose the base property first (Board property…)."),
     el("label", { class: "form-label" }, "Card size", sizeSel),
     el("label", { class: "form-check-row" }, coverBox, el("span", {}, "Show the page cover image on top of cards")),
-    el("div", { class: "form-label" }, "Properties on cards"),
-    el("div", { class: "board-options-props" }, ...propChoices.map((d) => {
-      const box = el("input", { type: "checkbox", checked: propSet.has(d.key) });
-      box.addEventListener("change", () => { if (box.checked) propSet.add(d.key); else propSet.delete(d.key); });
-      return el("label", { class: "form-check-row" }, box, el("span", {}, d.label || d.key));
-    })),
+    el("label", { class: "form-check-row" }, coloredBox, el("span", {}, "Use colored cards (tint each card by its Select option color)")),
+    el("div", { class: "form-label" }, "Properties on cards (check to show, arrows to reorder)"),
+    propsHost,
     el("div", { class: "form-label" }, "Columns (uncheck to hide, arrows to reorder)"),
     colsHost,
     el("div", { class: "form-actions" },
@@ -7375,7 +7654,7 @@ function renderIconPicker() {
     // Fill the colour swatches with the palette colours.
     for (const sw of swatches.slice(1)) {
       const c = sw.title;
-      sw.style.background = { yellow: "#ffe57a", orange: "#ffb86b", red: "#ff7b7b", pink: "#ff9ed8", purple: "#c9a3ff", blue: "#8fb8ff", cyan: "#7fe3ef", green: "#8fe39a", gray: "#c3c7d3", brown: "#d9a57a" }[c];
+      sw.style.background = `var(--hl-${c})`;
     }
     return el("div", { class: "icon-color-row" },
       el("span", { class: "icon-color-label" }, "Pick a color for this icon"),
@@ -12724,12 +13003,13 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     return host;
   }
   if (type === "long_text") {
-    const shape = longShapeOf(props.prop_meta, name);
+    const shape = ctx.rowMode && entry.longShape ? entry.longShape : longShapeOf(props.prop_meta, name);
     const text = value == null ? "" : String(value);
     const preview = shape === "oneline" ? text.split("\n")[0] : text;
     return el("button", {
       class: `prop-long prop-long-${shape}`, disabled: ro ? "" : null,
-      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openLongTextPopover(e.currentTarget, pageId, entry, props); },
+      title: `Long text — displayed as ${shape === "oneline" ? "one-liner" : shape}. Click to edit.`,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openLongTextPopover(e.currentTarget, pageId, entry, props, ctx); },
     }, shape === "bullets" ? (text.split(/\r?\n/).filter(Boolean).map((l) => el("div", { class: "prop-long-bullet" }, "• ", l))) : (preview || el("span", { class: "prop-placeholder" }, "Empty")));
   }
   if (type === "place") {
@@ -12852,20 +13132,47 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
   void isStatus;
 }
 
-function openLongTextPopover(anchor, pageId, entry, props) {
-  const shape = longShapeOf(props.prop_meta, entry.name);
+function openLongTextPopover(anchor, pageId, entry, props, ctx = {}) {
+  const rowMode = !!(ctx.rowMode && entry.columnId);
+  const shape = rowMode ? (entry.longShape || longShapeFromConfig(entry.config)) : longShapeOf(props.prop_meta, entry.name);
   const text = entry.value == null ? "" : String(entry.value);
-  const shapes = [["paragraph", "Paragraph"], ["bullets", "Bullets"], ["oneline", "One-liner"]];
+  const shapes = [
+    ["paragraph", "Paragraph", "Show the full text with line breaks"],
+    ["bullets", "Bullets", "Show each non-empty line as a bullet"],
+    ["oneline", "One-liner", "Show only the first line, truncated when long"],
+  ];
   const ta = el("textarea", { class: "prop-pop-ta", rows: "6", placeholder: "Empty" }, text);
-  const buttons = shapes.map(([k, label]) => el("button", { class: `prop-pop-shape${shape === k ? " on" : ""}`, onmousedown: async (e) => {
-    e.preventDefault(); e.stopPropagation();
+  const applyShape = async (k) => {
+    const nextText = ta.value;
     closePropPopover();
-    await savePageProperties(pageId, { prop_meta: withPropMeta(props, entry.name, { long: k === "paragraph" ? null : k }) });
+    if (rowMode) {
+      const cfg = { ...(entry.config || {}) };
+      if (k === "paragraph") delete cfg.long_shape; else cfg.long_shape = k;
+      const r = await api.request("update_column", { columnId: entry.columnId, config: cfg });
+      if (!r.ok) { showToast(`Could not update display shape: ${r.error}`); return; }
+      if (nextText !== text) await savePageProperties(pageId, { [entry.name]: nextText });
+      else await reloadRowPage(pageId);
+      return;
+    }
+    const overrides = { prop_meta: withPropMeta(props, entry.name, { long: k === "paragraph" ? null : k }) };
+    if (nextText !== text) overrides[entry.name] = nextText;
+    await savePageProperties(pageId, overrides);
+  };
+  const buttons = shapes.map(([k, label, title]) => el("button", { class: `prop-pop-shape${shape === k ? " on" : ""}`, title, onmousedown: async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    await applyShape(k);
   } }, label));
   const apply = async () => { const v = ta.value; closePropPopover(); if (v !== text) await savePageProperties(pageId, { [entry.name]: v }); };
   const applyBtn = el("button", { class: "small-btn primary", onclick: apply }, "Save");
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); apply(); } });
-  const pop = showPropPopover(anchor, [el("div", { class: "prop-pop-shapes" }, ...buttons), ta, el("div", { class: "form-actions" }, applyBtn)], { cls: "prop-pop-long" });
+  const pop = showPropPopover(anchor, [
+    el("div", { class: "prop-pop-shapes" },
+      el("span", { class: "prop-pop-shapes-label" }, "Display as"),
+      ...buttons,
+    ),
+    ta,
+    el("div", { class: "form-actions" }, applyBtn),
+  ], { cls: "prop-pop-long" });
   pop?.addEventListener("mousedown", (e) => e.stopPropagation());
   ta.focus();
 }
@@ -14669,8 +14976,9 @@ function renderThemeSettingsPanel() {
       el("span", { class: "hljs-comment" }, "// 42 tokens, theme preview"),
     ),
   );
+  const highlightPalette = HIGHLIGHT_PALETTES[theme.highlightPalette] || THEME_HIGHLIGHT_COLORS;
   const highlightSwatches = el("div", { class: "theme-highlight-swatches" },
-    ...THEME_HIGHLIGHT_COLORS.map((c) => el("button", {
+    ...highlightPalette.map((c) => el("button", {
       class: `theme-highlight-swatch${theme.highlightColor === c.id ? " sel" : ""}`,
       type: "button",
       title: `${c.label} (default)`,
@@ -14678,6 +14986,14 @@ function renderThemeSettingsPanel() {
       style: `background:${c.hex}`,
       onclick: () => { updateTheme({ ...state.theme, highlightColor: c.id }); render(); },
     })),
+  );
+  const highlightPaletteRow = el("div", { class: "settings-regional-row" },
+    el("span", { class: "settings-regional-label" }, "Highlight palette",
+      el("span", { class: "settings-regional-hint" }, "Color-blind friendly keeps the same ten color names but swaps the hues for an Okabe–Ito inspired set")),
+    sel([["default", "Default"], ["colorblind", "Color-blind friendly"]], theme.highlightPalette, (v) => {
+      updateTheme({ ...state.theme, highlightPalette: v });
+      render();
+    }),
   );
   const fontOptions = state.fontOptions || FONT_OPTIONS;
   const fontRow = (label, hint, kind, fontKey, sizeKey) => {
@@ -14743,6 +15059,7 @@ function renderThemeSettingsPanel() {
       el("div", { class: "themes-subhead" }, "Default highlight color"),
       el("p", { class: "form-hint" }, "Used by the highlight button and for plain marks without an explicit color. Other colors remain available from the ▾ palette."),
       highlightSwatches,
+      highlightPaletteRow,
       el("div", { class: "themes-subhead" }, "Typography"),
       el("p", { class: "form-hint" }, state.fontSource
         ? `Font choices are the ${fontOptions.mono.length + fontOptions.serif.length + fontOptions.sans.length - 3} font families installed on this system (plus the System defaults).`
@@ -14983,6 +15300,46 @@ function renderLibraryView() {
 
 /** Default view when nothing is selected: workspace picker, getting started, shortcuts. */
 function renderWelcomeView() {
+  if (!state.welcomeThemes) state.welcomeThemes = pickWelcomeThemes();
+  const themeCard = (scheme) => {
+    const active = state.theme.general === scheme.id;
+    return el("button", {
+      class: `welcome-theme-card${active ? " active" : ""}`,
+      type: "button",
+      title: `Use ${scheme.name} (${scheme.dark ? "dark" : "light"}) theme`,
+      "aria-pressed": active ? "true" : "false",
+      onclick: () => {
+        updateTheme({ ...state.theme, general: scheme.id });
+        render();
+        showToast(`Theme: ${scheme.name}`);
+      },
+    },
+      el("div", { class: "welcome-theme-mock", style: `background:${scheme.bg};border-color:${scheme.line}` },
+        el("div", { class: "welcome-theme-mock-bar", style: `background:${scheme.topbar};border-color:${scheme.line}` },
+          el("span", { class: "welcome-theme-mock-dot", style: `background:${scheme.accent}` }),
+          el("span", { class: "welcome-theme-mock-dot", style: `background:${scheme.muted}` }),
+          el("span", { class: "welcome-theme-mock-dot", style: `background:${scheme.muted}` }),
+        ),
+        el("div", { class: "welcome-theme-mock-body" },
+          el("div", { class: "welcome-theme-mock-side", style: `background:${scheme.panel};border-color:${scheme.line}` },
+            el("span", { class: "welcome-theme-line", style: `background:${scheme.accent};width:72%` }),
+            el("span", { class: "welcome-theme-line", style: `background:${scheme.muted};width:88%;opacity:.65` }),
+            el("span", { class: "welcome-theme-line", style: `background:${scheme.muted};width:60%;opacity:.45` }),
+          ),
+          el("div", { class: "welcome-theme-mock-main", style: `background:${scheme.bg}` },
+            el("span", { class: "welcome-theme-line", style: `background:${scheme.text};width:56%` }),
+            el("span", { class: "welcome-theme-line", style: `background:${scheme.muted};width:82%` }),
+            el("span", { class: "welcome-theme-line", style: `background:${scheme.muted};width:68%` }),
+            el("span", { class: "welcome-theme-chip", style: `background:${scheme.accent}` }),
+          ),
+        ),
+      ),
+      el("div", { class: "welcome-theme-meta" },
+        el("span", { class: "welcome-theme-name" }, scheme.name),
+        el("span", { class: `welcome-theme-kind${scheme.dark ? "" : " light"}` }, scheme.dark ? "Dark" : "Light"),
+      ),
+    );
+  };
   const shortcuts = [
     ["Ctrl / Cmd + N", "New page (or database)"],
     ["Ctrl / Cmd + P", "Search pages & databases"],
@@ -15012,6 +15369,19 @@ function renderWelcomeView() {
             el("span", { class: "welcome-path", title: state.root || "" }, state.root || "No workspace selected"),
             el("button", { class: "welcome-btn", onclick: chooseWorkspaceFolder }, "Change folder…"),
           ),
+        ),
+        el("section", { class: "welcome-themes-section" },
+          el("div", { class: "welcome-section-head" },
+            el("div", {},
+              el("h2", { class: "welcome-h2" }, "Theme"),
+              el("p", { class: "welcome-p" }, "Click a preview to switch instantly. Showing the default theme plus three random themes, always including at least one light theme."),
+            ),
+            el("button", {
+              class: "welcome-btn welcome-theme-settings-btn", type: "button",
+              onclick: () => { state.selection = { kind: "settings" }; state.settingsTab = "themes"; render(); },
+            }, "Theme settings…"),
+          ),
+          el("div", { class: "welcome-theme-grid" }, ...state.welcomeThemes.map(themeCard)),
         ),
         el("section", {},
           el("h2", { class: "welcome-h2" }, "Getting started"),

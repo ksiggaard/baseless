@@ -133,7 +133,11 @@ in the separate **Workspace** view.
   the active scheme's background; backgrounds themselves stay fixed.
   **Default highlight color** chooses the color applied
   by the highlight button and plain marks (the ▾ palette still offers all ten
-  highlight colors). **Typography** sets the font family and size in pixels
+  highlight colors). **Highlight palette** switches between the default hues
+  and a **Color-blind friendly** palette (same ten color names — yellow,
+  orange, red, pink, purple, blue, cyan, green, gray, brown — but
+  Okabe–Ito-inspired hues applied to highlights, text colors and icon colors).
+  **Typography** sets the font family and size in pixels
   for Monospace (code blocks, inline code, formulas), Serif and Sans Serif
   (app UI + pages using those view fonts). Font choices are the font families
   actually installed on this system (enumerated via fontconfig `fc-list` on
@@ -145,6 +149,10 @@ in the separate **Workspace** view.
   themes. Accent buttons (primary/save actions, filter counts, checkmarks)
   pick black or white text automatically with CSS `contrast-color()` so labels
   stay readable on every scheme's accent color.
+- **Welcome page theme previews**: when nothing is open, the welcome page shows
+  the default **Baseless** theme plus three random themes in small preview
+  boxes (always including at least one light theme). Click a preview to switch
+  theme instantly; **Theme settings…** jumps directly to Settings → Themes.
 
 - **Hide the application menu bar** (Settings → Application) hides the
   Electron menu bar at the top of the window on Linux and Windows. Press
