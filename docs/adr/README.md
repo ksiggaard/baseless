@@ -54,3 +54,4 @@ status line.
 | [0021](0021-native-wayland-for-os-display-scaling.md) | Native Wayland backend on Wayland sessions so Electron follows OS display scaling | accepted |
 | [0022](0022-sidebar-modes-and-compact-icon-rail.md) | Three sidebar modes (expanded, compact icon rail, hidden) with `Ctrl/Cmd+\` | accepted |
 | [0023](0023-themes-and-fonts.md) | Themes settings: color schemes, code schemes, default highlight, fonts, saved presets | accepted |
+| [0024](0024-persisted-zoom-shortcuts.md) | In-app zoom shortcuts (50–300%) persisted per install | accepted |

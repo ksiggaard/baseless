@@ -20,6 +20,7 @@ import { isInsideDir } from "./node-paths.js";
 import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs } from "./ui-prefs.js";
 import { viewMenuItems } from "./app-menu.js";
 import { listSystemFonts } from "./system-fonts.js";
+import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -93,6 +94,21 @@ function persistUiPrefs(patch) {
 function toggleAppMenuBar() {
   if (process.platform === "darwin") return;
   persistUiPrefs(toggleAppMenuPrefs(getUiPrefs()));
+}
+
+let zoomFactor = null;
+function getZoomFactor() {
+  if (zoomFactor == null) zoomFactor = readZoomFactor(join(dataDir(), "zoom.json"));
+  return zoomFactor;
+}
+function setZoomFactor(factor) {
+  zoomFactor = writeZoomFactor(join(dataDir(), "zoom.json"), factor);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.setZoomFactor(zoomFactor);
+  }
+}
+function zoomBy(action) {
+  setZoomFactor(nextZoomFactor(getZoomFactor(), action));
 }
 
 const appVersion = (() => {
@@ -341,6 +357,18 @@ function createWindow(openTarget, fromWindow) {
     },
   });
   applyMenuBarVisibility(win, getUiPrefs());
+  const thisWin = win;
+  const applyZoom = () => {
+    if (!thisWin.isDestroyed()) thisWin.webContents.setZoomFactor(getZoomFactor());
+  };
+  applyZoom();
+  win.webContents.on("did-finish-load", applyZoom);
+  win.webContents.on("before-input-event", (event, input) => {
+    const action = zoomAction(input);
+    if (!action) return;
+    event.preventDefault();
+    zoomBy(action);
+  });
   const hash = openTarget ? `#open=${encodeURIComponent(openTarget.kind)}:${encodeURIComponent(openTarget.id)}` : "";
   win.loadFile(join(__dirname, "renderer", "index.html"), hash ? { hash } : undefined);
   // Never navigate the app window to a dropped file/URL.
@@ -664,7 +692,7 @@ app.whenReady().then(() => {
         { type: "separator" },
         { role: "quit" },
       ] },
-      { label: "View", submenu: viewMenuItems({ toggleAppMenuBar: () => toggleAppMenuBar() }) },
+      { label: "View", submenu: viewMenuItems({ toggleAppMenuBar: () => toggleAppMenuBar(), zoomBy: (action) => zoomBy(action) }) },
     ]),
   );
 
