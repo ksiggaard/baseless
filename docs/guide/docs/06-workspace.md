@@ -152,8 +152,9 @@ in the separate **Workspace** view.
   checkbox and the shortcut update each other. The menu commands stay
   available through their keyboard shortcuts (Ctrl/Cmd+N new page,
   Ctrl/Cmd+P go to page, Ctrl/Cmd+W close tab) and the in-app controls.
-  The View menu also has **Zoom In** (`Ctrl/Cmd + Plus`), **Zoom Out**
-  (`Ctrl/Cmd + -`) and **Reset Zoom** (`Ctrl/Cmd + 0`).
+  The View menu also has **Zoom In** (`Ctrl/Cmd + =` or `+`), **Zoom Out**
+  (`Ctrl/Cmd + -`) and **Reset Zoom** (`Ctrl/Cmd + 0`), stepped 50–300% and
+  persisted per install.
   This is a per-install preference (stored outside any workspace, in
   `<userData>/baseless/ui-prefs.json`). On macOS the menu lives in the system
   menu bar, so the option is disabled there.
@@ -177,6 +178,17 @@ in the separate **Workspace** view.
   stays fast without re-reading files on every keystroke. The result panel
   shows entries indexed (pages incl. row pages, databases), indexed text
   size and elapsed time.
+
+## Display scaling and zoom
+
+On Linux Wayland sessions (including Omarchy/Hyprland), Baseless starts with
+native Wayland so fractional display scaling from the compositor is honored;
+KDE Wayland with NVIDIA stays on X11 for reliability, and
+`BASELESS_OZONE_PLATFORM=x11|wayland` overrides the backend. You can also zoom
+the interface in-app with `Ctrl/Cmd + =` (zoom in), `Ctrl/Cmd + -` (zoom out)
+and `Ctrl/Cmd + 0` (actual size); the same commands are in the **View** menu.
+The zoom factor (50–300%) is a per-install preference stored outside workspace
+data in `<userData>/baseless/zoom.json`.
 
 ## Regional formatting
 

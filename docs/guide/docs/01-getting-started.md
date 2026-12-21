@@ -56,7 +56,7 @@ snippet and preview. Enter opens, `Ctrl/Cmd + Enter` opens in a new tab.
 | `Ctrl/Cmd + W` | Close tab |
 | `Ctrl/Cmd + Shift + B` | Cycle sidebar: expanded → compact icon rail → hidden (`Ctrl/Cmd + \` also works where available) |
 | `Ctrl/Cmd + Shift + M` | Show/hide the application menu bar (Linux/Windows) |
-| `Ctrl/Cmd + Plus / - / 0` | Zoom in / zoom out / reset zoom (View menu) |
+| `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset (View menu, 50–300%) |
 | `/` | Insert a block |
 | `Ctrl/Cmd + B / I / U` | Bold / italic / underline |
 | `Escape` | Close menus, pickers, dialogs |

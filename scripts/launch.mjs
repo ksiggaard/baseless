@@ -2,8 +2,8 @@
 // Launcher for `npm start` (dev mode by default):
 // - On Linux the Electron browser process must get its ozone backend on the
 //   *command line* (app.commandLine is too late). Wayland sessions use native
-//   Wayland so OS display scaling (including fractional) applies; X11
-//   sessions fall back to X11.
+//   Wayland so OS display scaling (including fractional) applies; KDE Wayland
+//   with NVIDIA falls back to X11; other X11 sessions use X11.
 // - In dev mode, watch core/src + Cargo.toml and rebuild the release binary;
 //   on success the app restarts so it picks up the new core.
 //   Renderer/preload changes are watched by electron/main.js and reload the window.
