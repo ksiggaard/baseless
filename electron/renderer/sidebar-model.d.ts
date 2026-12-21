@@ -9,3 +9,22 @@ export declare function partitionSidebar(elements: any[], sections: any[], query
   showPages: boolean;
 };
 export declare function moveSection<T>(sections: T[], from: number, to: number): T[];
+export type SidebarMode = "expanded" | "compact" | "hidden";
+export declare const SIDEBAR_MODES: readonly SidebarMode[];
+export declare function normalizeSidebarMode(raw: unknown): SidebarMode;
+export declare function nextSidebarMode(mode: unknown): SidebarMode;
+export interface RecentSidebarElement {
+  kind: "page" | "database";
+  id: string;
+  title?: string;
+}
+export declare function pushRecentElement(list: any[] | null | undefined, entry: any, max?: number): RecentSidebarElement[];
+export declare function compactRecentLimit(viewportHeight: unknown): number;
+export declare function isSidebarToggleShortcut(e: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  getModifierState?(key: string): boolean;
+} | null | undefined): boolean;

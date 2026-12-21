@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Launcher for `npm start` (dev mode by default):
-// - On Linux the Electron browser process must get the X11 ozone backend on
-//   the *command line* (app.commandLine is too late).
+// - On Linux the Electron browser process must get its ozone backend on the
+//   *command line* (app.commandLine is too late). Wayland sessions use native
+//   Wayland so OS display scaling (including fractional) applies; X11
+//   sessions fall back to X11.
 // - In dev mode, watch core/src + Cargo.toml and rebuild the release binary;
 //   on success the app restarts so it picks up the new core.
 //   Renderer/preload changes are watched by electron/main.js and reload the window.
@@ -11,6 +13,8 @@ import { createRequire } from "node:module";
 import { watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { linuxElectronArgs } from "../electron/launch-args.js";
 
 const require = createRequire(import.meta.url);
 const electronPath = require("electron");
@@ -18,8 +22,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const watchMode = !process.argv.includes("--prod");
 const extraArgs = process.argv.slice(2).filter((a) => a !== "--prod");
-const args = [".", ...extraArgs];
-if (process.platform === "linux") args.push("--ozone-platform=x11", "--disable-gpu");
+const nvidia = existsSync("/proc/driver/nvidia/version") || existsSync("/dev/nvidiactl");
+const args = [".", ...extraArgs, ...linuxElectronArgs({ nvidia })];
 
 function launch() {
   const child = spawn(electronPath, args, { stdio: "inherit", env: process.env });

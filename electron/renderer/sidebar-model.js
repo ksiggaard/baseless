@@ -69,6 +69,58 @@ export function partitionSidebar(elements, sections, query = "") {
   };
 }
 
+/** Sidebar display modes: full tree, compact icon rail (VS Code-style), hidden. */
+export const SIDEBAR_MODES = Object.freeze(["expanded", "compact", "hidden"]);
+
+/** Validate a stored sidebar mode, falling back to the expanded sidebar. */
+export function normalizeSidebarMode(raw) {
+  return SIDEBAR_MODES.includes(raw) ? raw : "expanded";
+}
+
+/** Next mode when the sidebar toggle (button or Ctrl/Cmd+Shift+B) is pressed. */
+export function nextSidebarMode(mode) {
+  const i = SIDEBAR_MODES.indexOf(normalizeSidebarMode(mode));
+  return SIDEBAR_MODES[(i + 1) % SIDEBAR_MODES.length];
+}
+
+/** Most-recently-opened page/database entries: newest first, unique by
+ *  kind+id, capped at `max` (default 5). Entries are `{kind,id,title}`. */
+export function pushRecentElement(list, entry, max = 5) {
+  const current = Array.isArray(list) ? list : [];
+  if (!entry || typeof entry !== "object" || (entry.kind !== "page" && entry.kind !== "database") || typeof entry.id !== "string" || !entry.id) {
+    return current.slice();
+  }
+  const next = current.filter((e) => e && !(e.kind === entry.kind && e.id === entry.id));
+  next.unshift({ ...entry });
+  return next.slice(0, Math.max(1, max));
+}
+
+/** How many recent item buttons the compact rail shows for a viewport height:
+ *  1–5, enough to fit between the top cluster, overlay button and workspace. */
+export function compactRecentLimit(viewportHeight) {
+  const h = Number(viewportHeight);
+  if (!Number.isFinite(h)) return 1;
+  if (h >= 560) return 5;
+  if (h >= 500) return 4;
+  if (h >= 440) return 3;
+  if (h >= 380) return 2;
+  return 1;
+}
+
+/** True for the sidebar-toggle chord: Ctrl/Cmd+Shift+B works on every layout
+ *  (Nordic keyboards have no direct backslash key); Ctrl/Cmd+\ is kept as an
+ *  alias and also accepts AltGr-produced backslash (AltGraph modifier). */
+export function isSidebarToggleShortcut(e) {
+  if (!e || !(e.ctrlKey || e.metaKey)) return false;
+  const key = typeof e.key === "string" ? e.key.toLowerCase() : "";
+  if (e.shiftKey && !e.altKey && key === "b") return true;
+  if (!e.shiftKey && e.key === "\\") {
+    if (!e.altKey) return true;
+    if (typeof e.getModifierState === "function" && e.getModifierState("AltGraph")) return true;
+  }
+  return false;
+}
+
 /** Move the section at `from` to index `to` (immutable; out-of-range → copy). */
 export function moveSection(sections, from, to) {
   const list = Array.isArray(sections) ? sections.slice() : [];
