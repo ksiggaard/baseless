@@ -96,7 +96,10 @@ option. New select-like columns start with an empty list. **Edit options…**
 in the column `⋯` menu opens the option editor: add, rename (renames the
 option on every row that has it), delete (removes it from every row), pick a
 background color from the palette (gray, brown, orange, yellow, green, blue,
-purple, pink, red) and reorder by dragging a row or with ↑/↓. Values used by
+purple, pink, red) and reorder by dragging a row or with ↑/↓. Colors can be
+reused on multiple options. New options default to the first unused palette
+color, or — when every color is already used — the least-used color (first in
+palette order on ties); you can also pick a specific color before adding. Values used by
 rows that are missing from the list show under "Used in rows but not in the
 list" with an **Add** button. Multi-select cells in the table show the selected options as pills; clicking
 the pills (or the empty cell) opens the same checkbox option popover as row
@@ -322,6 +325,13 @@ context menu: **Rename**, **Change icon…** (searchable Material icons, an
 emoji, or Default to reset) and **Delete view**. A view's icon is saved on the
 view and shown on its tab.
 
+The **+ New view** button opens one **New view** dialog where you pick the
+**view name**, **view layout** (Table / List / Board — plus the Select property
+for board columns), **grouping** (column, date bucket or number range) and
+**filters** (the full AND/OR rule editor) right away. The current sort order
+is copied to the new view, and current group visibility/order is preserved
+when grouping is unchanged.
+
 The **Views** button in the toolbar controls the view list per database:
 **View list position** — **Left tabs** (vertical list beside the table) or
 **Top tabs** (horizontal tab row above the table, with a **+** to create a
@@ -338,25 +348,35 @@ page) or **Board** (columns per option of a single-select property; see
 below). Pick it in the **Views** popover → **Layout** (Table / List /
 Board): it is saved on the active view (the `All rows` tab's layout is
 stored on the database). Filters, sort, grouping, row limit and the view
-tabs all apply in any layout (grouped list/table views show a heading per
-group and a list/grid under it; the board layout ignores the table's
-grouping — its columns are the options of its base select property).
+tabs all apply in any layout: grouped table/list views show a heading per
+group with a grid/list under it, and grouped board views show **one board per
+group stacked under each other** (each board's columns are the options of its
+base select property).
 
 **Board layout.** A board is based on one **Select** property (e.g. Stage or
 Status — multi-select isn't offered): choosing **Board** asks which Select
 property to base the boards on (**Board view** dialog → **Base on**), and
-saves `board.by` on the view. Each option of that property becomes a column
+saves `board.by` on the view. If the view also has a **Group by**, the rows
+are split into groups and a separate board is rendered for each group, stacked
+vertically under its headline (with the group hide button and sidebar Groups
+index working as in table/list views). Each option of that property becomes a column
 (in the property's option order), plus a **No value** column for rows
 without an option; cards show the row title (click to open the row page) and
-the row page's cover image on top when enabled. Drag a card to another
-column to set that row's property; `+` in a column header adds a new card
-already set to that option. **Board property…** changes the base property;
+the row page's cover image on top when enabled. Drag a card **up/down inside
+its column** to reorder cards (persisted via the custom row order; a sorted
+view shows a hint to clear the sort first), or drag it to another column to
+set that row's property. Dropping between cards inserts it at that position;
+`+` in a column header adds a new card already set to that option. **Board property…** changes the base property;
 **Board options…** edits the layout settings:
 
 - **Card size** — Small / Medium / Large (card and column width);
 - **Show the page cover image on top of cards** (the row page's cover);
-- **Properties on cards** — property checkboxes; ticked properties show
-  under the card title (e.g. Client, FTE demand);
+- **Use colored cards** — tints each card background and border from the
+  color of its Select option (the board base property's option color);
+  unchecked cards use the neutral panel style;
+- **Properties on cards** — property checkboxes plus ↑/↓ buttons to control
+  the order they appear under the card title (e.g. Client, FTE demand); the
+  chosen order is saved on the board config;
 - **Columns** — uncheck to hide an option's column, and reorder with ↑/↓
   (`board.hidden_options` and `board.order`; `""` is the No value column).
 

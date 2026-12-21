@@ -6,6 +6,7 @@ import {
   describeFilter, describeRule, opsForColumn, applyFilter, applyViewColumns, effectiveFilter,
   normalizeGroupBy, describeGroupBy, groupRows, sortRows,
   normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields,
+  normalizeViewLayout, cleanFilterDraft,
 } from "../electron/renderer/filter-model.js";
 import { propTypeForColumn } from "../electron/renderer/properties-model.js";
 
@@ -352,6 +353,34 @@ test("toggleVisibleColumn: hides to the top of the hidden part, shows to the end
   // a `name` title column is locked too
   const nameDefs = [{ key: "name", label: "Name" }, { key: "a", label: "A" }];
   assert.deepEqual(toggleVisibleColumn(nameDefs, null, null, "name", true), { visible_columns: null, hidden_columns: null });
+});
+
+test("normalizeViewLayout accepts table/list/board and falls back to table", () => {
+  assert.equal(normalizeViewLayout("table"), "table");
+  assert.equal(normalizeViewLayout("list"), "list");
+  assert.equal(normalizeViewLayout("board"), "board");
+  assert.equal(normalizeViewLayout("gallery"), "table");
+  assert.equal(normalizeViewLayout(null), "table");
+});
+
+test("cleanFilterDraft strips empty placeholder rules and nested groups", () => {
+  const draft = {
+    combinator: "or",
+    children: [
+      emptyRule(),
+      rule("status", "=", "Active"),
+      { combinator: "and", children: [emptyRule(), rule("age", ">", 5), { combinator: "and", children: [] }] },
+    ],
+  };
+  assert.deepEqual(cleanFilterDraft(draft), {
+    combinator: "or",
+    children: [
+      { field: "status", op: "=", value: "Active" },
+      { combinator: "and", children: [{ field: "age", op: ">", value: 5 }] },
+    ],
+  });
+  assert.deepEqual(cleanFilterDraft({ combinator: "and", children: [emptyRule()] }), emptyGroup());
+  assert.deepEqual(cleanFilterDraft(null), emptyGroup());
 });
 
 test("filterFields collects field keys across nested groups", () => {

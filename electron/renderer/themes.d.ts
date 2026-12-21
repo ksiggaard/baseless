@@ -2,6 +2,7 @@ export interface ThemeSettings {
   general: string;
   code: string;
   highlightColor: string;
+  highlightPalette: "default" | "colorblind";
   monoFont: string;
   monoSize: number;
   serifFont: string;
@@ -17,6 +18,8 @@ export interface SavedTheme {
 export declare const GENERAL_SCHEMES: Array<Record<string, any> & { id: string; name: string; dark: boolean }>;
 export declare const CODE_SCHEMES: Array<Record<string, any> & { id: string; name: string }>;
 export declare const THEME_HIGHLIGHT_COLORS: Array<{ id: string; label: string; hex: string }>;
+export declare const HIGHLIGHT_PALETTES: Record<"default" | "colorblind", Array<{ id: string; label: string; hex: string }>>;
+export declare function pickWelcomeThemes(random?: () => number, schemes?: any[]): any[];
 export declare const FONT_OPTIONS: Record<"mono" | "serif" | "sans", Array<{ id: string; label: string; stack: string }>>;
 export declare const DEFAULT_THEME_SETTINGS: Readonly<ThemeSettings>;
 export declare const CONTRAST_MIN: number;

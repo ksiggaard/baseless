@@ -129,6 +129,38 @@ fn delete_option_removes_it_from_rows_and_options() {
 }
 
 #[test]
+fn add_option_auto_color_prefers_unused_then_least_used_and_allows_duplicates() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, cid, _rids) = setup(&mut conn, &root);
+    let color_of = |conn: &mut rusqlite::Connection, name: &str| -> String {
+        let opts = col_options(conn, &root, &tid, "tags");
+        opts.iter().find(|o| o["name"] == name).unwrap()["color"].as_str().unwrap().to_string()
+    };
+    for n in ["a", "b"] { ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": n})); }
+    assert_eq!(color_of(&mut conn, "a"), "gray");
+    assert_eq!(color_of(&mut conn, "b"), "brown");
+    // Recolor both red: red is used twice, gray/brown become unused.
+    ok(&mut conn, &root, "set_column_option_color", json!({"columnId": cid, "name": "a", "color": "red"}));
+    ok(&mut conn, &root, "set_column_option_color", json!({"columnId": cid, "name": "b", "color": "red"}));
+    ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": "c"}));
+    assert_eq!(color_of(&mut conn, "c"), "gray", "first unused color in palette order");
+    // Explicit duplicate colors are allowed.
+    ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": "d", "color": "blue"}));
+    ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": "e", "color": "blue"}));
+    assert_eq!(color_of(&mut conn, "d"), "blue");
+    assert_eq!(color_of(&mut conn, "e"), "blue");
+    // Fill every remaining palette color; make gray used twice so brown is the
+    // first least-used color (count 1) in palette order.
+    for (n, c) in [("f", "brown"), ("g", "orange"), ("h", "yellow"), ("i", "green"), ("j", "purple"), ("k", "pink")] {
+        ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": n, "color": c}));
+    }
+    ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": "l", "color": "gray"}));
+    ok(&mut conn, &root, "add_column_option", json!({"columnId": cid, "name": "m"}));
+    assert_eq!(color_of(&mut conn, "m"), "brown", "all colors taken -> least-used first in palette order");
+}
+
+#[test]
 fn option_color_and_order() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();

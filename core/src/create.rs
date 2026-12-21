@@ -754,6 +754,11 @@ pub fn validate_board_config(v: &Value) -> Result<(), String> {
             return Err("board.show_cover must be a boolean".into());
         }
     }
+    if let Some(cc) = o.get("colored_cards") {
+        if !cc.is_null() && !cc.is_boolean() {
+            return Err("board.colored_cards must be a boolean".into());
+        }
+    }
     let key_list = |k: &str| -> Result<(), String> {
         match o.get(k) {
             None | Some(Value::Null) => Ok(()),
@@ -4280,6 +4285,25 @@ fn option_color_for(name: &str) -> &'static str {
     OPTION_COLORS[(h as usize) % OPTION_COLORS.len()]
 }
 
+/// Default color for a newly added option: first unused palette color, or if
+/// every color is already used, the least-used color (first in palette order
+/// on ties). Duplicate colors are allowed.
+fn next_option_color(options: &[Value]) -> &'static str {
+    let mut counts = [0usize; OPTION_COLORS.len()];
+    for o in options {
+        if let Some(c) = o.get("color").and_then(|v| v.as_str()) {
+            if let Some(i) = OPTION_COLORS.iter().position(|x| *x == c) {
+                counts[i] += 1;
+            }
+        }
+    }
+    let mut best = 0usize;
+    for i in 1..OPTION_COLORS.len() {
+        if counts[i] < counts[best] { best = i; }
+    }
+    OPTION_COLORS[best]
+}
+
 fn column_config(conn: &Connection, table_id: &str, key: &str) -> Value {
     let raw: Option<String> = conn
         .query_row(
@@ -4376,7 +4400,7 @@ pub fn add_column_option(sync_root: &Path, conn: &mut Connection, column_id: &st
     if options.iter().any(|o| o["name"].as_str() == Some(name)) {
         return Err(format!("option '{name}' already exists"));
     }
-    let color = color.unwrap_or_else(|| option_color_for(name));
+    let color = color.map(|c| c.to_string()).unwrap_or_else(|| next_option_color(&options).to_string());
     options.push(json!({"name": name, "color": color}));
     write_column_options(sync_root, conn, column_id, &table_id, &key, &cfg, &options, sort_order)?;
     Ok(json!({"options": options}))
