@@ -21,6 +21,7 @@ import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs }
 import { viewMenuItems } from "./app-menu.js";
 import { listSystemFonts } from "./system-fonts.js";
 import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
+import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -214,6 +215,7 @@ function openRoot(root) {
 // its SHA-256 against the release SHA256SUMS.txt, then reveals it.
 let updateResult = null;
 let updateInFlight = null;
+let lastUpdateDownload = null; // { path, sha256 } of the last verified update download
 
 async function runUpdateCheck() {
   if (updateInFlight) return updateInFlight;
@@ -450,7 +452,32 @@ app.whenReady().then(() => {
   ipcMain.handle("updates:download", async () => {
     const r = updateResult;
     if (!r || !r.ok || !r.newer) return { ok: false, error: "no update available" };
-    return downloadUpdate(r);
+    const res = await downloadUpdate(r);
+    if (!res || !res.ok) return res;
+    lastUpdateDownload = res;
+    // Linux AppImage: replace the running AppImage in place right away (the
+    // next launch runs the new version); the renderer offers "Restart & update".
+    const target = appImageTarget();
+    if (!target) return { ...res, applied: false, canApply: false };
+    const applied = installAppImageUpdate({ target, downloaded: res.path });
+    return applied.ok
+      ? { ...res, applied: true, canApply: true }
+      : { ...res, applied: false, canApply: true, applyError: applied.error || "could not replace the AppImage" };
+  });
+  ipcMain.handle("updates:apply", () => {
+    // Restart into the updated AppImage. If the in-place replace did not
+    // happen at download time (e.g. it happened from a different location),
+    // try again now before relaunching.
+    const target = appImageTarget();
+    const plan = relaunchPlan();
+    if (!target || !plan) return { ok: false, error: "this build cannot update itself — open the downloaded file instead" };
+    if (lastUpdateDownload && existsSync(lastUpdateDownload.path)) {
+      const res = installAppImageUpdate({ target, downloaded: lastUpdateDownload.path });
+      if (!res.ok) return { ok: false, error: res.error || "could not replace the AppImage" };
+    }
+    app.relaunch(plan);
+    setImmediate(() => app.exit(0));
+    return { ok: true };
   });
   ipcMain.handle("updates:reveal", (_e, filePath) => {
     // Only reveal files the updater itself downloaded into its folder.
