@@ -30,6 +30,7 @@ an optional `board` config object, validated by `validate_board_config`:
       card_size?: "small" | "medium" | "large" (default medium),
       properties?: [column keys shown on cards],
       show_cover?: bool (row page cover image on top of the card),
+      colored_cards?: bool (tint cards by the base Select option color),
       hidden_options?: [option names; "" = the No value column],
       order?: [option names; "" = No value]  (column order; unlisted follow)
     }
@@ -44,15 +45,21 @@ database's), else the database's for All rows. Row metadata gains
 Renderer: Views popover → Layout → **Board** asks which single-select
 property to base the boards on (`openBoardSetupDialog`, Select columns only
 — multi-select excluded); **Board property…** changes it; **Board options…**
-edits card size, card properties, show-cover, hidden and ordered columns
-(`openBoardOptionsDialog`). Columns are the property's options in
+edits card size, card properties (checkboxes + ↑/↓ to control their order on
+cards), show-cover, hidden and ordered columns (`openBoardOptionsDialog`). Columns are the property's options in
 `config.options` order, reordered by `order`, plus options used in rows but
 missing from the list, plus a trailing "No value" column. Cards show title
 (opens row page), the page cover when enabled and the chosen properties;
-dragging a card to another column writes the base property with `set_cell`
-(e.g. `null` for No value); `+` per column adds a card set to that option.
-Board layout ignores the table's `group_by` (the base select is its
-grouping). The sidebar/view-tab default icon for board is `view_kanban`.
+dragging a card up/down inside its column reorders cards via `move_row`
+(insertion indicator between cards; sorted views warn that custom order needs
+the sort cleared); dragging a card to another column writes the base property
+with `set_cell` (e.g. `null` for No value) and inserts at the drop slot;
+`+` per column adds a card set to that option.
+Board layout honors the view's `group_by`: each group renders its own board
+(the base select property's options as columns) stacked under the group
+headline, so grouped boards appear as multiple boards one under another;
+without grouping there is one board. The sidebar Groups index and hide-group
+controls apply as in table/list layouts. The sidebar/view-tab default icon for board is `view_kanban`.
 
 **Status removed.** `status` is gone from renderer `PROPERTY_TYPES`,
 `TYPE_DEFAULTS`, `coerceValue`, `parsePropertyValue`, `withOptions`,

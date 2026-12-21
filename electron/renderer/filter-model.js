@@ -90,6 +90,34 @@ function dropUnknownOps(f) {
   return { combinator: f.combinator === "or" ? "or" : "and", children };
 }
 
+const VIEW_LAYOUTS = ["table", "list", "board"];
+
+/** Normalize a saved-view layout choice; unknown/missing falls back to table. */
+export function normalizeViewLayout(layout) {
+  return VIEW_LAYOUTS.includes(layout) ? layout : "table";
+}
+
+/** Strip empty placeholder rules and empty nested groups from a filter draft
+ *  before saving as a view; returns an empty AND group when nothing remains. */
+export function cleanFilterDraft(group) {
+  const strip = (g) => {
+    if (!g || typeof g !== "object" || !Array.isArray(g.children)) return emptyGroup();
+    const children = [];
+    for (const c of g.children) {
+      if (!c || typeof c !== "object") continue;
+      if (Array.isArray(c.children)) {
+        const sub = strip(c);
+        if (sub.children.length) children.push(sub);
+      } else if (typeof c.field === "string" && c.field.trim()) {
+        children.push({ field: c.field, op: c.op || "=", value: c.value === undefined ? "" : c.value });
+      }
+    }
+    return { combinator: g.combinator === "or" ? "or" : "and", children };
+  };
+  const clean = strip(group);
+  return filterIsEmpty(clean) ? emptyGroup() : clean;
+}
+
 export function filterIsEmpty(f) {
   if (!f || typeof f !== "object") return true;
   if (!Array.isArray(f.children)) return false;

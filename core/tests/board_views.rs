@@ -50,6 +50,7 @@ fn board_view_layout_and_options_round_trip_on_a_view() {
             "card_size": "large",
             "properties": ["owner"],
             "show_cover": true,
+            "colored_cards": true,
             "hidden_options": ["Done"],
             "order": ["Doing", "Todo"]
         }
@@ -60,6 +61,7 @@ fn board_view_layout_and_options_round_trip_on_a_view() {
     assert_eq!(v["board"]["card_size"], "large");
     assert_eq!(v["board"]["properties"], json!(["owner"]));
     assert_eq!(v["board"]["show_cover"], json!(true));
+    assert_eq!(v["board"]["colored_cards"], json!(true));
     assert_eq!(v["board"]["hidden_options"], json!(["Done"]));
     assert_eq!(v["board"]["order"], json!(["Doing", "Todo"]));
 
@@ -92,6 +94,9 @@ fn board_view_layout_and_options_round_trip_on_a_view() {
     let bad_cover = call(&mut conn, &root, json!({"id": 1, "cmd": "upsert_view", "args": {"id": vid, "board": {"show_cover": "yes"}}}));
     assert_eq!(bad_cover["ok"], false, "{bad_cover}");
     assert!(bad_cover["error"].as_str().unwrap().contains("show_cover"), "{bad_cover}");
+    let bad_colored = call(&mut conn, &root, json!({"id": 1, "cmd": "upsert_view", "args": {"id": vid, "board": {"colored_cards": "yes"}}}));
+    assert_eq!(bad_colored["ok"], false, "{bad_colored}");
+    assert!(bad_colored["error"].as_str().unwrap().contains("colored_cards"), "{bad_colored}");
     let bad_by = call(&mut conn, &root, json!({"id": 1, "cmd": "upsert_view", "args": {"id": vid, "board": {"by": 5}}}));
     assert_eq!(bad_by["ok"], false, "{bad_by}");
     let bad_layout = call(&mut conn, &root, json!({"id": 1, "cmd": "upsert_view", "args": {"id": vid, "layout": "gallery"}}));
