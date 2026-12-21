@@ -3,6 +3,10 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("baseless", {
   request: (cmd, args) => ipcRenderer.invoke("core:request", cmd, args),
   workspaceInfo: () => ipcRenderer.invoke("workspace:info"),
+  systemFonts: () => ipcRenderer.invoke("fonts:list"),
+  uiPrefs: () => ipcRenderer.invoke("ui:prefs"),
+  setUiPrefs: (patch) => ipcRenderer.invoke("ui:set-prefs", patch || {}),
+  onUiPrefsChanged: (cb) => ipcRenderer.on("ui:prefs-changed", (_e, prefs) => cb(prefs)),
   openWindow: (kind, id) => ipcRenderer.invoke("window:open", kind, id),
   openWorkspace: (root) => ipcRenderer.invoke("workspace:open", root),
   chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),

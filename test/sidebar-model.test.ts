@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeSections, filterSidebarElements, partitionSidebar } from "../electron/renderer/sidebar-model.js";
+import { normalizeSections, filterSidebarElements, partitionSidebar, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit } from "../electron/renderer/sidebar-model.js";
 
 const E = (id: string, section: string | null = null, extra: any = {}) => ({ kind: "page", id, title: id.toUpperCase(), parent_id: null, favorite: false, section, ...extra });
 
@@ -53,6 +53,57 @@ test("partitionSidebar reports favorites separately and marks sections with item
 });
 
 import { moveSection } from "../electron/renderer/sidebar-model.js";
+test("sidebar modes normalize, cycle expanded → compact → hidden, and fall back to expanded", () => {
+  assert.equal(normalizeSidebarMode("compact"), "compact");
+  assert.equal(normalizeSidebarMode("hidden"), "hidden");
+  assert.equal(normalizeSidebarMode("bogus"), "expanded");
+  assert.equal(normalizeSidebarMode(null), "expanded");
+  assert.equal(nextSidebarMode("expanded"), "compact");
+  assert.equal(nextSidebarMode("compact"), "hidden");
+  assert.equal(nextSidebarMode("hidden"), "expanded");
+  assert.equal(nextSidebarMode("bogus"), "compact");
+});
+
+test("sidebar toggle shortcut handles Ctrl/Cmd+Shift+B (all layouts) and Ctrl/Cmd+\\ (AltGr-aware)", () => {
+  const ev = (over: any = {}) => ({ key: "", ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, getModifierState: () => false, ...over });
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, shiftKey: true, key: "B" })), true);
+  assert.equal(isSidebarToggleShortcut(ev({ metaKey: true, shiftKey: true, key: "b" })), true);
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, key: "\\" })), true);
+  // Nordic layouts type backslash with AltGr, which sets altKey on some systems.
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, altKey: true, key: "\\", getModifierState: (k: string) => k === "AltGraph" })), true);
+  // Ctrl/Cmd+B is Bold, not the sidebar toggle; plain B and Alt+Shift+B are not either.
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, key: "b" })), false);
+  assert.equal(isSidebarToggleShortcut(ev({ key: "b" })), false);
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, altKey: true, shiftKey: true, key: "B" })), false);
+});
+
+test("pushRecentElement keeps newest first, dedupes by kind+id, and caps at max", () => {
+  const a = { kind: "page", id: "a", title: "A" };
+  const b = { kind: "database", id: "b", title: "B" };
+  const c = { kind: "page", id: "a", title: "A2" }; // same kind+id as a
+  assert.deepEqual(pushRecentElement([], a).map((x: any) => x.id), ["a"]);
+  assert.deepEqual(pushRecentElement([a], b).map((x: any) => x.id), ["b", "a"]);
+  assert.deepEqual(pushRecentElement([b, a], c).map((x: any) => x.id), ["a", "b"]);
+  assert.equal(pushRecentElement([b, a], c)[0]?.title, "A2");
+  const many = ["1", "2", "3", "4", "5", "6"].map((id) => ({ kind: "page", id }));
+  assert.deepEqual(pushRecentElement(many, { kind: "page", id: "7" }).map((x: any) => x.id), ["7", "1", "2", "3", "4"]);
+  assert.deepEqual(pushRecentElement(null, null), []);
+});
+
+test("compactRecentLimit shows 1–5 recent items based on viewport height", () => {
+  assert.equal(compactRecentLimit(900), 5);
+  assert.equal(compactRecentLimit(560), 5);
+  assert.equal(compactRecentLimit(559), 4);
+  assert.equal(compactRecentLimit(500), 4);
+  assert.equal(compactRecentLimit(499), 3);
+  assert.equal(compactRecentLimit(440), 3);
+  assert.equal(compactRecentLimit(439), 2);
+  assert.equal(compactRecentLimit(380), 2);
+  assert.equal(compactRecentLimit(379), 1);
+  assert.equal(compactRecentLimit(0), 1);
+  assert.equal(compactRecentLimit(Number.NaN), 1);
+});
+
 test("moveSection reorders sections by from→to index and ignores out-of-range", () => {
   const secs = [{ id: "a" }, { id: "b" }, { id: "c" }];
   assert.deepEqual(moveSection(secs, 2, 0).map((s: any) => s.id), ["c", "a", "b"]);

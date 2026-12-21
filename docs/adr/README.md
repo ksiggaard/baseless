@@ -50,3 +50,7 @@ status line.
 | [0017](0017-database-filters-and-views.md) | Database filters (AND/OR groups), named views, group-by and multi-sort | accepted |
 | [0018](0018-board-view-and-status-removal.md) | Board view layout and removal of the status property primitive | accepted |
 | [0019](0019-formula-property.md) | Formula property type (Notion-inspired expression language) | accepted |
+| [0020](0020-per-install-ui-prefs-hide-app-menu.md) | Per-install UI preferences; hide the native application menu bar | accepted |
+| [0021](0021-native-wayland-for-os-display-scaling.md) | Native Wayland backend on Wayland sessions so Electron follows OS display scaling | accepted |
+| [0022](0022-sidebar-modes-and-compact-icon-rail.md) | Three sidebar modes (expanded, compact icon rail, hidden) with `Ctrl/Cmd+\` | accepted |
+| [0023](0023-themes-and-fonts.md) | Themes settings: color schemes, code schemes, default highlight, fonts, saved presets | accepted |
