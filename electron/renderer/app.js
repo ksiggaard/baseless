@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs } from "./workspace-ui.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum } from "../update-check.js";
 import { rankResults } from "./fuzzy.js";
@@ -13,7 +13,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { normalizeSections, partitionSidebar, moveSection } from "./sidebar-model.js";
+import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
@@ -29,6 +29,7 @@ import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-bloc
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
+import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme } from "./themes.js";
 
 const api = window.baseless;
 
@@ -164,6 +165,15 @@ function currentReadonly() {
   return false;
 }
 
+function readStoredJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const state = {
   root: "",
   meta: { name: "", readonly: false, version: null, appVersion: "", lastClient: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
@@ -174,7 +184,9 @@ const state = {
   activeTab: -1,
   expanded: new Set(), // sidebar tree: ids of expanded pages
   sidebarSections: { favorites: true, pages: true }, // collapsible sidebar sections
-  sidebarCollapsed: false,
+  sidebarMode: normalizeSidebarMode(localStorage.getItem("baseless.sidebarMode")), // expanded | compact | hidden
+  sidebarOverlayOpen: false, // compact rail overlay (transient; closed on outside click/choice)
+  recentElements: [], // most-recently-opened pages/databases: [{kind,id,title}] (newest first)
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
   propsPanelOpen: false, // right-side properties panel (locked page props / editable database props; hidden by default)
@@ -194,7 +206,12 @@ const state = {
   queryResult: null,
   queryError: "",
   update: { status: "idle", info: null, error: "", path: "", sha256: "" }, // in-app update check (Settings → About)
-  settingsTab: "regional", // active tab in the Settings view: regional | maintenance | about
+  uiPrefs: { hideAppMenu: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
+  fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
+  fontSource: null, // "fc-list" when installed fonts were loaded
+  themePresets: normalizeSavedThemes(readStoredJson("baseless.themePresets", [])), // named saved themes
+  settingsTab: "regional", // active tab in the Settings view: regional | themes | application | maintenance | about
 };
 
 function tabKey(t) { return `${t.kind}:${t.id}`; }
@@ -248,9 +265,46 @@ async function switchTab(i) {
   render();
 }
 
-function toggleSidebar() {
-  state.sidebarCollapsed = !state.sidebarCollapsed;
+/** Switch the sidebar display mode (expanded icon+labels, compact icon rail,
+ *  or hidden) and persist it per installation. */
+function setSidebarMode(mode) {
+  state.sidebarMode = normalizeSidebarMode(mode);
+  state.sidebarOverlayOpen = false;
+  try { localStorage.setItem("baseless.sidebarMode", state.sidebarMode); } catch { /* ignore */ }
   render();
+}
+
+function toggleSidebar() {
+  setSidebarMode(nextSidebarMode(state.sidebarMode));
+}
+
+/** Push the active theme's CSS variables onto :root and persist the choice. */
+function applyTheme() {
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(themeCssVars(state.theme, state.fontOptions))) root.style.setProperty(k, v);
+  root.style.colorScheme = generalScheme(state.theme.general).dark ? "dark" : "light";
+}
+function updateTheme(next) {
+  state.theme = normalizeThemeSettings(next, state.fontOptions);
+  try { localStorage.setItem("baseless.theme", JSON.stringify(state.theme)); } catch { /* ignore */ }
+  applyTheme();
+}
+function persistThemePresets() {
+  try { localStorage.setItem("baseless.themePresets", JSON.stringify(state.themePresets)); } catch { /* ignore */ }
+}
+
+/** Show/hide the compact sidebar's full-sidebar overlay (class-only toggle so
+ *  clicks outside don't lose their target; the panel contents are already in
+ *  the DOM). */
+function setSidebarOverlayOpen(open) {
+  state.sidebarOverlayOpen = !!open;
+  document.querySelector(".sidebar-compact")?.classList.toggle("overlay-open", state.sidebarOverlayOpen);
+}
+function closeSidebarOverlay() {
+  if (state.sidebarOverlayOpen) setSidebarOverlayOpen(false);
+}
+function toggleSidebarOverlay() {
+  setSidebarOverlayOpen(!state.sidebarOverlayOpen);
 }
 
 /** Expand every ancestor of the given element in the sidebar so the active row is visible. */
@@ -270,7 +324,17 @@ async function loadElement(kind, id) {
   if (kind === "page") await loadPage(id);
   else await loadTable(id);
   revealInSidebar(kind, id);
+  noteRecentElement(kind, id);
   syncActiveTabTitle();
+}
+
+/** Remember a page/database the user opened (newest first, max 5). */
+function noteRecentElement(kind, id) {
+  if (kind !== "page" && kind !== "database") return;
+  const sel = state.selection;
+  const entry = state.elements.find((e) => e.kind === kind && e.id === id);
+  const dataTitle = sel.kind === kind && sel.id === id && sel.data ? (sel.data.title || sel.data.name || "") : "";
+  state.recentElements = pushRecentElement(state.recentElements, { kind, id, title: dataTitle || entry?.title || id });
 }
 
 /** Re-fetch the flat Library list (all pages + databases). */
@@ -5892,15 +5956,98 @@ function brandSvg() {
   return wrap;
 }
 
-function renderSidebar() {
+let lastCompactRecentLimit = null;
+
+/** Compact sidebar: a slim icon rail with brand/search/new/library, the most
+ *  recently opened pages/databases (1–5 by viewport height), a small button
+ *  that opens the full sidebar as an overlay, and the workspace menu. */
+function renderCompactSidebar() {
+  const ro = workspaceReadonly();
+  const iconBtn = (glyph, title, onclick, opts = {}) => el("button", {
+    class: `compact-btn${opts.active ? " active" : ""}${opts.className ? " " + opts.className : ""}`,
+    type: "button",
+    title,
+    "aria-label": title,
+    onclick,
+  }, glyph);
+  const brandBtn = iconBtn(brandSvg(), "Expand sidebar (Ctrl/Cmd+Shift+B)", () => setSidebarMode("expanded"), { className: "compact-brand" });
+  const searchBtn = iconBtn(el("span", { class: "mi" }, "search"), "Search pages and databases (Ctrl/Cmd+P)", () => openFuzzyFinder());
+  const newBtn = ro ? null : el("button", {
+    class: "compact-btn",
+    type: "button",
+    title: "New page or database (Ctrl/Cmd+N)",
+    "aria-label": "New page or database",
+    onmousedown: (e) => { e.preventDefault(); openNewPageMenu(e.currentTarget, {}); },
+    onclick: (e) => { if (e.detail === 0) openNewPageMenu(e.currentTarget, {}); },
+  }, el("span", { class: "mi" }, "edit_square"));
+  const libraryBtn = iconBtn(el("span", { class: "mi" }, "library_books"), "Library — all pages and databases",
+    () => openLibrary(), { active: state.selection.kind === "library" });
+
+  const fmt = compactRecentLimit(window.innerHeight);
+  lastCompactRecentLimit = fmt;
+  const recentAll = state.recentElements.filter((r) =>
+    state.elements.some((e) => e.kind === r.kind && e.id === r.id)
+    || (state.selection.kind === r.kind && state.selection.id === r.id));
+  const recentBtns = recentAll.slice(0, fmt).map((r) => {
+    const entry = state.elements.find((e) => e.kind === r.kind && e.id === r.id);
+    const active = state.selection.kind === r.kind && state.selection.id === r.id;
+    const iconEl = renderIconEl(entry?.icon, entry?.icon_image, { className: "sidebar-icon compact-el-icon", color: entry?.icon_color });
+    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"}`;
+    return el("button", {
+      class: `compact-btn compact-recent-btn${active ? " active" : ""}`,
+      type: "button",
+      title,
+      "aria-label": title,
+      onclick: async () => { await openElement(r.kind, r.id); },
+    }, iconEl || defaultTypeIcon(r.kind, "compact-el-icon"));
+  });
+  const overlayBtn = el("button", {
+    class: "compact-overlay-btn",
+    type: "button",
+    title: state.sidebarOverlayOpen ? "Hide full sidebar" : "Show full sidebar",
+    "aria-label": state.sidebarOverlayOpen ? "Hide full sidebar" : "Show full sidebar",
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleSidebarOverlay(); },
+  }, el("span", { class: "mi" }, "chevron_right"));
+
+  const wsName = displayWorkspaceName(state.meta, state.root);
+  const wsIcon = renderIconEl(state.meta.icon, state.meta.iconImage, { className: "compact-ws-icon", color: state.meta.iconColor });
+  const wsBtn = el("button", {
+    class: "compact-btn compact-workspace",
+    type: "button",
+    title: `${wsName}${ro ? " (read-only)" : ""} — workspace menu`,
+    "aria-label": `${wsName} workspace menu`,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleWorkspaceMenu(e.currentTarget); },
+    onclick: (e) => { if (e.detail === 0) { e.preventDefault(); toggleWorkspaceMenu(e.currentTarget); } },
+  }, wsIcon || el("span", { class: "mi" }, "folder"));
+
+  const panel = el("div", {
+    class: "sidebar-hover-panel",
+    "aria-label": "Sidebar",
+    onclick: (e) => { if (e.target.closest?.("button")) closeSidebarOverlay(); },
+  }, ...renderSidebarContent());
+
+  return el("aside", { class: `sidebar sidebar-compact${state.sidebarOverlayOpen ? " overlay-open" : ""}`, "aria-label": "Compact sidebar" },
+    el("div", { class: "compact-rail" },
+      el("div", { class: "compact-top" },
+        brandBtn,
+        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn),
+      ),
+      el("div", { class: "compact-recents" }, ...recentBtns, overlayBtn),
+      el("div", { class: "spacer" }),
+      el("div", { class: "compact-bottom" }, wsBtn),
+    ),
+    panel,
+  );
+}
+
+/** Full sidebar contents (shared by the expanded sidebar and compact peeks). */
+function renderSidebarContent() {
   const searchBtn = el("button", {
     class: "sidebar-icon-btn", title: "Search pages and databases (Ctrl+P)", "aria-label": "Search",
     onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
   }, el("span", { class: "mi" }, "search"));
   const reloadBtn = el("button", { class: "sidebar-icon-btn", title: "Reload workspace (re-scan files from disk)", "aria-label": "Reload workspace", onclick: reload }, "↻");
-  return el(
-    "aside",
-    { class: "sidebar" },
+  return [
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
     el("div", { class: "sidebar-library-row" },
       el("div", { class: `sidebar-row${state.selection.kind === "library" ? " active" : ""}` },
@@ -5915,7 +6062,12 @@ function renderSidebar() {
     el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
       el("span", { class: "page-menu-icon", html: PAGE_ICONS.layout }), el("span", {}, "Customize sidebar")),
     renderSidebarFoot(),
-  );
+  ];
+}
+
+function renderSidebar() {
+  if (state.sidebarMode === "compact") return renderCompactSidebar();
+  return el("aside", { class: "sidebar" }, ...renderSidebarContent());
 }
 
 // ---- Custom sections: add / rename / delete dialog -------------------------
@@ -6041,8 +6193,9 @@ function toggleWorkspaceMenu(anchor) {
   workspaceMenuEl = menu;
   // Match the trigger row's position and width.
   const r = anchor.getBoundingClientRect();
-  menu.style.left = `${Math.round(r.left)}px`;
-  menu.style.width = `${Math.round(r.width)}px`;
+  const width = Math.max(210, Math.round(r.width));
+  menu.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - width - 8)))}px`;
+  menu.style.width = `${width}px`;
   menu.style.minWidth = "0";
   menu.style.bottom = `${Math.round(window.innerHeight - r.top + 6)}px`;
   menu.style.top = "auto";
@@ -13854,15 +14007,22 @@ function startTabDrag(ev, i) {
 function renderTopStrip() {
   const canBack = state.historyIndex > 0;
   const canForward = state.historyIndex < state.history.length - 1;
+  const sidebarGlyph = { expanded: "◧", compact: "▥", hidden: "☰" }[state.sidebarMode] || "◧";
+  const sidebarTitle = {
+    expanded: "Sidebar: expanded — switch to compact (Ctrl/Cmd+Shift+B)",
+    compact: "Sidebar: compact — hide (Ctrl/Cmd+Shift+B)",
+    hidden: "Sidebar: hidden — expand (Ctrl/Cmd+Shift+B)",
+  }[state.sidebarMode] || "Toggle sidebar (Ctrl/Cmd+Shift+B)";
   return el(
     "div",
     { class: "topstrip" },
     el("div", { class: "strip-nav" },
       el("button", {
         class: "nav-btn sidebar-toggle",
-        title: state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar",
+        title: sidebarTitle,
+        "aria-label": sidebarTitle,
         onclick: toggleSidebar,
-      }, state.sidebarCollapsed ? "☰" : "◧"),
+      }, sidebarGlyph),
       el("button", {
         class: "nav-btn nav-back",
         title: "Back",
@@ -14178,9 +14338,7 @@ function renderSettingsView() {
   const docs = isBundledDocs();
   const ro = workspaceReadonly();
   const meta = state.meta;
-  const tabs = docs
-    ? [["about", "About"]]
-    : [["regional", "Regional"], ["maintenance", "Maintenance"], ["about", "About"]];
+  const tabs = settingsTabs(docs);
   if (!tabs.some(([id]) => id === state.settingsTab)) state.settingsTab = tabs[0][0];
   const active = state.settingsTab;
 
@@ -14380,6 +14538,8 @@ function renderSettingsView() {
 
   const panel =
     active === "regional" ? [renderRegionalSettingsCard()]
+    : active === "themes" ? renderThemeSettingsPanel()
+    : active === "application" ? [renderApplicationSettingsCard()]
     : active === "maintenance" ? maintenancePanel
     : aboutPanel;
 
@@ -14441,6 +14601,202 @@ function renderRegionalSettingsCard() {
     row("First day of week", sel([["1", "Monday"], ["0", "Sunday"]], String(region.week_start), (v) => apply({ week_start: Number(v) }))),
     row("Time format", sel([["1", "24-hour (14:05)"], ["0", "12-hour (2:05 PM)"]], region.time24 ? "1" : "0", (v) => apply({ time24: v === "1" }))),
     el("div", { class: "settings-regional-preview" }, "Preview: ", preview),
+  );
+}
+
+/** Settings → Themes: general + code color schemes, default highlight color,
+ *  monospace/serif/sans font family & size, named saved themes and reset. */
+function renderThemeSettingsPanel() {
+  const theme = state.theme;
+  const sel = (options, value, onChange) => {
+    const s = el("select", { class: "form-input settings-select" }, ...options.map(([v, l]) => el("option", { value: v }, l)));
+    s.value = value;
+    s.addEventListener("change", () => onChange(s.value));
+    return s;
+  };
+  const colorDots = (scheme) => el("span", { class: "theme-scheme-swatches", title: scheme.name },
+    ...[scheme.bg, scheme.panel, scheme.line, scheme.accent, scheme.text, scheme.chip].map((c) =>
+      el("span", { class: "theme-scheme-swatch", style: `background:${c}` })));
+  const generalRow = el("label", { class: "settings-regional-row" },
+    el("span", { class: "settings-regional-label" }, "General color scheme",
+      el("span", { class: "settings-regional-hint" }, "App background, panels, borders, text and accent")),
+    el("span", { class: "settings-select-wrap" },
+      colorDots(generalScheme(theme.general)),
+      sel(GENERAL_SCHEMES.map((s) => [s.id, s.name]), theme.general, (v) => {
+        updateTheme({ ...state.theme, general: v });
+        render();
+      }),
+    ),
+  );
+  const codeRow = el("label", { class: "settings-regional-row" },
+    el("span", { class: "settings-regional-label" }, "Code color scheme",
+      el("span", { class: "settings-regional-hint" }, "Syntax tokens and code block surface")),
+    sel(CODE_SCHEMES.map((s) => [s.id, s.name]), theme.code, (v) => {
+      updateTheme({ ...state.theme, code: v });
+      render();
+    }),
+  );
+  const contrastValue = el("span", { class: "theme-contrast-value" }, `${theme.contrast}%`);
+  const contrastInput = el("input", {
+    class: "theme-contrast-slider",
+    type: "range", min: String(CONTRAST_MIN), max: String(CONTRAST_MAX), step: "1",
+    value: String(theme.contrast),
+    "aria-label": "Theme contrast",
+    title: "Adjust text, border and syntax contrast for the active schemes (100% = theme default)",
+  });
+  contrastInput.addEventListener("input", () => {
+    updateTheme({ ...state.theme, contrast: Number(contrastInput.value) });
+    contrastValue.textContent = `${state.theme.contrast}%`;
+  });
+  contrastInput.addEventListener("change", () => render());
+  const contrastRow = el("div", { class: "settings-regional-row theme-contrast-row" },
+    el("span", { class: "settings-regional-label" }, "Contrast",
+      el("span", { class: "settings-regional-hint" }, "Push text, borders and syntax colors away from (or toward) the background — 100% is the theme's own balance")),
+    el("span", { class: "theme-contrast-control" },
+      el("span", { class: "theme-contrast-end" }, "Low"),
+      contrastInput,
+      el("span", { class: "theme-contrast-end" }, "High"),
+      contrastValue,
+    ),
+  );
+  const codePreview = el("pre", { class: "theme-code-preview" },
+    el("code", {},
+      el("span", { class: "hljs-keyword" }, "export function"), " ",
+      el("span", { class: "hljs-title function_" }, "greet"), "(",
+      el("span", { class: "hljs-params" }, "name"), ") {\n  ",
+      el("span", { class: "hljs-keyword" }, "return"), " ",
+      el("span", { class: "hljs-string" }, "`Hello ${name}`"), ";\n}\n",
+      el("span", { class: "hljs-comment" }, "// 42 tokens, theme preview"),
+    ),
+  );
+  const highlightSwatches = el("div", { class: "theme-highlight-swatches" },
+    ...THEME_HIGHLIGHT_COLORS.map((c) => el("button", {
+      class: `theme-highlight-swatch${theme.highlightColor === c.id ? " sel" : ""}`,
+      type: "button",
+      title: `${c.label} (default)`,
+      "aria-label": `${c.label} default highlight color`,
+      style: `background:${c.hex}`,
+      onclick: () => { updateTheme({ ...state.theme, highlightColor: c.id }); render(); },
+    })),
+  );
+  const fontOptions = state.fontOptions || FONT_OPTIONS;
+  const fontRow = (label, hint, kind, fontKey, sizeKey) => {
+    const opts = fontOptions[kind].map((f) => [f.id, f.label]);
+    const sizeInput = el("input", {
+      class: "form-input theme-size-input",
+      type: "number", min: "8", max: "32", step: "1",
+      value: String(theme[sizeKey]),
+      "aria-label": `${label} size in pixels`,
+    });
+    sizeInput.addEventListener("change", () => {
+      updateTheme({ ...state.theme, [sizeKey]: sizeInput.value });
+      render();
+    });
+    return el("div", { class: "theme-font-row" },
+      el("span", { class: "theme-font-label" }, label, el("span", { class: "theme-font-hint" }, hint)),
+      el("span", { class: "theme-font-controls" },
+        sel(opts, theme[fontKey], (v) => { updateTheme({ ...state.theme, [fontKey]: v }); render(); }),
+        sizeInput,
+        el("span", { class: "theme-size-unit" }, "px"),
+      ),
+      el("div", { class: `theme-font-preview ${kind}` }, "The quick brown fox jumps over 13 lazy dogs. 0123456789"),
+    );
+  };
+  const savedList = el("div", { class: "theme-saved-list" },
+    state.themePresets.length
+      ? state.themePresets.map((p) => el("div", { class: "theme-saved-row" },
+          el("span", { class: "theme-saved-name", title: p.name }, p.name),
+          el("button", { class: "small-btn", type: "button", onclick: () => {
+            updateTheme({ ...p.settings });
+            render();
+            showToast(`Loaded theme “${p.name}”`);
+          } }, "Load"),
+          el("button", { class: "small-btn", type: "button", title: `Delete saved theme ${p.name}`, onclick: () => {
+            state.themePresets = removeThemePreset(state.themePresets, p.name);
+            persistThemePresets();
+            render();
+            showToast(`Deleted theme “${p.name}”`);
+          } }, "Delete"),
+        ))
+      : el("div", { class: "theme-saved-empty" }, "No saved themes yet — configure the options above and save them under a name."),
+  );
+  const nameInput = el("input", { class: "form-input", type: "text", placeholder: "Theme name (e.g. My Work Theme)" });
+  const savePreset = () => {
+    const name = nameInput.value.trim();
+    if (!name) { showToast("Theme name is required"); nameInput.focus(); return; }
+    state.themePresets = saveThemePreset(state.themePresets, name, state.theme);
+    persistThemePresets();
+    render();
+    showToast(`Saved theme “${name}”`);
+  };
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); savePreset(); } });
+
+  return [
+    el("section", { class: "welcome-card themes-card" },
+      el("h2", { class: "welcome-h2" }, "Themes"),
+      el("p", { class: "welcome-p" }, "Appearance is stored on this computer and applies to every workspace. Changes take effect immediately."),
+      el("div", { class: "themes-subhead" }, "Color schemes"),
+      generalRow,
+      codeRow,
+      contrastRow,
+      codePreview,
+      el("div", { class: "themes-subhead" }, "Default highlight color"),
+      el("p", { class: "form-hint" }, "Used by the highlight button and for plain marks without an explicit color. Other colors remain available from the ▾ palette."),
+      highlightSwatches,
+      el("div", { class: "themes-subhead" }, "Typography"),
+      el("p", { class: "form-hint" }, state.fontSource
+        ? `Font choices are the ${fontOptions.mono.length + fontOptions.serif.length + fontOptions.sans.length - 3} font families installed on this system (plus the System defaults).`
+        : "Could not enumerate system fonts — showing curated font stacks instead."),
+      fontRow("Monospace", "Code blocks, inline code and formulas", "mono", "monoFont", "monoSize"),
+      fontRow("Serif", "Pages using the Serif view font", "serif", "serifFont", "serifSize"),
+      fontRow("Sans serif", "App UI and pages using the Sans Serif view font", "sans", "sansFont", "sansSize"),
+    ),
+    el("section", { class: "welcome-card themes-card" },
+      el("h2", { class: "welcome-h2" }, "Saved themes"),
+      el("p", { class: "welcome-p" }, "Save the current configuration under a name to switch back to it later. Saving an existing name overwrites it."),
+      el("div", { class: "theme-save-row" },
+        nameInput,
+        el("button", { class: "small-btn primary", type: "button", onclick: savePreset }, "Save current theme"),
+      ),
+      savedList,
+      el("div", { class: "welcome-actions" },
+        el("button", { class: "small-btn", type: "button", onclick: () => {
+          updateTheme({ ...DEFAULT_THEME_SETTINGS });
+          render();
+          showToast("Theme reset to default");
+        } }, "Return to default"),
+      ),
+    ),
+  ];
+}
+
+/** Settings → Application: install-wide display preferences, currently the
+ *  option to hide the native application menu bar on Linux/Windows. */
+function renderApplicationSettingsCard() {
+  const prefs = state.uiPrefs || {};
+  const canHide = prefs.canHideAppMenu !== false;
+  const hideBox = el("input", { type: "checkbox", checked: prefs.hideAppMenu === true, disabled: !canHide });
+  hideBox.addEventListener("change", async () => {
+    const wanted = !!hideBox.checked;
+    hideBox.disabled = true;
+    let r = null;
+    try { r = await api.setUiPrefs?.({ hideAppMenu: wanted }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      hideBox.checked = !wanted;
+      hideBox.disabled = !canHide;
+      showToast(`Menu setting failed: ${(r && r.error) || "unavailable"}`);
+      return;
+    }
+    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, canHideAppMenu: r.prefs?.canHideAppMenu !== false };
+    render();
+  });
+  return el("section", { class: "welcome-card settings-application-card" },
+    el("h2", { class: "welcome-h2" }, "Application menu"),
+    el("p", { class: "welcome-p" }, "The native menu bar at the top of the window holds New page, Go to page, Close tab, Quit and View commands."),
+    el("label", { class: "settings-check" }, hideBox, el("span", {}, "Hide the application menu bar")),
+    el("div", { class: "form-hint" }, canHide
+      ? "Hides the menu bar on Linux and Windows. Press Ctrl+Shift+M to show or hide it; keyboard shortcuts (Ctrl+N, Ctrl+P, Ctrl+W) and the in-app controls still work."
+      : "The application menu lives in the macOS system menu bar and cannot be hidden."),
   );
 }
 
@@ -14622,6 +14978,7 @@ function renderWelcomeView() {
     ["Ctrl / Cmd + N", "New page (or database)"],
     ["Ctrl / Cmd + P", "Search pages & databases"],
     ["Ctrl / Cmd + W", "Close tab"],
+    ["Ctrl / Cmd + Shift + B", "Cycle sidebar: expanded → compact → hidden"],
     ["/", "Insert a block (text, heading, image, link…)"],
     ["Ctrl / Cmd + B", "Bold selected text"],
   ];
@@ -14691,8 +15048,8 @@ function render() {
   closeDbRowMenu();
   const app = document.querySelector("#app");
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
-  const sidebar = state.sidebarCollapsed ? null : renderSidebar();
-  if (sidebar) sidebar.append(renderSidebarResizer(sidebar));
+  const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
+  if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
   const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
   app.replaceChildren(
     ...(sidebar ? [sidebar] : []),
@@ -14799,8 +15156,12 @@ function renderSidebarResizer(sidebarEl) {
 
 // Close the block context menu on outside click / Escape.
 document.addEventListener("scroll", () => { if (slash) renderSlashMenu(); }, true);
-window.addEventListener("resize", () => { if (slash) renderSlashMenu(); });
+window.addEventListener("resize", () => {
+  if (slash) renderSlashMenu();
+  if (state.sidebarMode === "compact" && compactRecentLimit(window.innerHeight) !== lastCompactRecentLimit) render();
+});
 document.addEventListener("mousedown", (e) => {
+  if (state.sidebarOverlayOpen && !e.target.closest?.(".sidebar-hover-panel") && !e.target.closest?.(".compact-overlay-btn")) closeSidebarOverlay();
   if (blockMenu && !e.target.closest?.(".block-menu") && !e.target.closest?.(".block-handle")) closeBlockMenu();
   if (slash && !e.target.closest?.(".slash-menu") && !e.target.closest?.(".block-editable")) closeSlash();
   if (iconPicker && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn") && !e.target.closest?.(".icon-picker-anchor")) closeIconPicker();
@@ -14817,6 +15178,12 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  // Ctrl/Cmd+Shift+B (any layout; Ctrl/Cmd+\ alias): cycle sidebar modes.
+  if (isSidebarToggleShortcut(e)) {
+    e.preventDefault();
+    toggleSidebar();
+    return;
+  }
   // Ctrl/Cmd+W: close the active tab.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w") {
     if (document.activeElement?.matches?.("input, textarea")) return;
@@ -14852,7 +15219,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); clearBlockSelection(); }
+  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection(); }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;
@@ -14928,7 +15295,8 @@ function renderFormatBar(rect) {
       fmtLinkInput = true;
       renderFormatBar(rect);
     }),
-    B("🖍", "Highlight", () => toggleHighlightPalette(bar, "highlight"), "fmt-hl"),
+    B("🖍", `Highlight (${state.theme.highlightColor})`, () => applyInlineFormat("highlight", state.theme.highlightColor), "fmt-hl"),
+    B("▾", "Choose highlight color", () => toggleHighlightPalette(bar, "highlight"), "fmt-hl-more"),
     B("A", "Text color", () => toggleHighlightPalette(bar, "color"), "fmt-color"),
     B("✕", "Clear formatting", () => applyInlineFormat("clear"), "fmt-clear"),
   );
@@ -14967,8 +15335,8 @@ function toggleHighlightPalette(bar, mode = "highlight") {
   for (const color of HIGHLIGHT_COLORS) {
     pal.append(
       el("button", {
-        class: `hl-swatch ${mode === "color" ? `fg-swatch fg-${color}` : `hl-${color}`}`,
-        title: color,
+        class: `hl-swatch ${mode === "color" ? `fg-swatch fg-${color}` : `hl-${color}`}${mode === "highlight" && color === state.theme.highlightColor ? " default-hl" : ""}`,
+        title: color === state.theme.highlightColor && mode === "highlight" ? `${color} (default)` : color,
         "data-color": color,
         onmousedown: (e) => {
           e.preventDefault();
@@ -15443,6 +15811,15 @@ function openFuzzyFinder(opts = {}) {
 }
 
 (async () => {
+  try {
+    const installed = await api.systemFonts?.();
+    if (installed && installed.groups) {
+      state.fontOptions = normalizeFontOptions(installed.groups);
+      state.fontSource = installed.source || "system";
+    }
+  } catch { /* fall back to curated font stacks */ }
+  state.theme = normalizeThemeSettings(state.theme, state.fontOptions);
+  applyTheme();
   api.onMenuNewPage?.(() => {
     if (document.activeElement?.matches?.("input, textarea") || workspaceReadonly()) return;
     openNewPageMenu();
@@ -15463,7 +15840,20 @@ function openFuzzyFinder(opts = {}) {
     }
     if (state.selection?.kind === "settings") render();
   });
+  api.onUiPrefsChanged?.((prefs) => {
+    if (!prefs) return;
+    state.uiPrefs = {
+      hideAppMenu: prefs.hideAppMenu === true,
+      canHideAppMenu: prefs.canHideAppMenu !== false,
+    };
+    if (state.selection?.kind === "settings") render();
+  });
   state.embedOrigin = (await api.embedOrigin?.()) || "";
+  const uiPrefs = await api.uiPrefs?.();
+  if (uiPrefs) state.uiPrefs = {
+    hideAppMenu: uiPrefs.hideAppMenu === true,
+    canHideAppMenu: uiPrefs.canHideAppMenu !== false,
+  };
   const info = await api.workspaceInfo();
   adoptMeta(info);
   await api.request("ingest");

@@ -20,6 +20,11 @@ you can also point it at any folder with `BASELESS_ROOT=/path/to/folder`.
 - **Command menu** — click the workspace button for Settings, Switch
   workspace, New workspace and this Documentation workspace.
 
+Baseless follows the desktop's display scaling (on Wayland sessions it runs
+natively on Wayland; KDE Wayland with NVIDIA stays on X11 for reliability). Set
+`BASELESS_OZONE_PLATFORM=x11` or `=wayland` before launching to override the
+backend. In-app zoom from the View menu is applied on top of the desktop scale.
+
 ## Your first page
 
 1. Press `Ctrl/Cmd + N` or click **+ New page**.
@@ -49,6 +54,9 @@ snippet and preview. Enter opens, `Ctrl/Cmd + Enter` opens in a new tab.
 | `Ctrl/Cmd + N` | New page or database |
 | `Ctrl/Cmd + P` | Fuzzy finder |
 | `Ctrl/Cmd + W` | Close tab |
+| `Ctrl/Cmd + Shift + B` | Cycle sidebar: expanded → compact icon rail → hidden (`Ctrl/Cmd + \` also works where available) |
+| `Ctrl/Cmd + Shift + M` | Show/hide the application menu bar (Linux/Windows) |
+| `Ctrl/Cmd + Plus / - / 0` | Zoom in / zoom out / reset zoom (View menu) |
 | `/` | Insert a block |
 | `Ctrl/Cmd + B / I / U` | Bold / italic / underline |
 | `Escape` | Close menus, pickers, dialogs |
