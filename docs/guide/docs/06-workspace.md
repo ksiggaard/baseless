@@ -122,6 +122,15 @@ separate **Workspace** view.
   shows entries indexed (pages incl. row pages, databases), indexed text
   size and elapsed time.
 
+## Display scaling and zoom
+
+On Linux Wayland sessions (including Omarchy/Hyprland), Baseless starts with
+native Wayland so fractional display scaling from the compositor is honored.
+You can also zoom the interface in-app with `Ctrl/Cmd + =` (zoom in),
+`Ctrl/Cmd + -` (zoom out) and `Ctrl/Cmd + 0` (actual size); the same commands
+are in the **View** menu. The zoom factor is a per-install preference stored
+outside workspace data in `<userData>/baseless/zoom.json`.
+
 ## Regional formatting
 
 **Settings → Regional formatting** sets how the workspace displays numbers,

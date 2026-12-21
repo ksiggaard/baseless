@@ -50,3 +50,4 @@ status line.
 | [0017](0017-database-filters-and-views.md) | Database filters (AND/OR groups), named views, group-by and multi-sort | accepted |
 | [0018](0018-board-view-and-status-removal.md) | Board view layout and removal of the status property primitive | accepted |
 | [0019](0019-formula-property.md) | Formula property type (Notion-inspired expression language) | accepted |
+| [0020](0020-wayland-fractional-scaling-and-zoom.md) | Native Wayland for fractional scaling; in-app zoom shortcuts persisted per install | accepted |

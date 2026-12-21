@@ -49,6 +49,7 @@ snippet and preview. Enter opens, `Ctrl/Cmd + Enter` opens in a new tab.
 | `Ctrl/Cmd + N` | New page or database |
 | `Ctrl/Cmd + P` | Fuzzy finder |
 | `Ctrl/Cmd + W` | Close tab |
+| `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset |
 | `/` | Insert a block |
 | `Ctrl/Cmd + B / I / U` | Bold / italic / underline |
 | `Escape` | Close menus, pickers, dialogs |
