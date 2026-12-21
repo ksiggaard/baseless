@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   PROPERTY_TYPES, TYPE_BY_ID, isPropertyType, inferType, normalizeTypes, normalizeMeta,
   propertyEntries, visibleEntries, isEmptyValue, TYPE_DEFAULTS, coerceValue,
-  parsePropertyValue, propertyDraft, optionsFor, statusColor, longShapeOf,
+  parsePropertyValue, propertyDraft, optionsFor, statusColor, longShapeOf, longShapeFromConfig, nextOptionColor,
 } from "../electron/renderer/properties-model.js";
 
 test("PROPERTY_TYPES lists Notion-like types with ids/labels/icons and disabled stubs", () => {
@@ -123,6 +123,26 @@ test("propertyDraft / optionsFor / statusColor / longShapeOf", () => {
 });
 
 import { rowPropertyEntries } from "../electron/renderer/properties-model.js";
+test("nextOptionColor picks an unused palette color, then the least-used one", () => {
+  assert.equal(nextOptionColor([]), "gray");
+  assert.equal(nextOptionColor([{ name: "a", color: "gray" }]), "brown");
+  assert.equal(nextOptionColor([{ name: "a", color: "red" }, { name: "b", color: "red" }]), "gray");
+  assert.equal(nextOptionColor([
+    { color: "gray" }, { color: "gray" }, { color: "brown" }, { color: "orange" }, { color: "yellow" },
+    { color: "green" }, { color: "blue" }, { color: "blue" }, { color: "purple" }, { color: "pink" }, { color: "red" },
+  ]), "brown", "all used -> first with least usage");
+  assert.equal(nextOptionColor(null), "gray");
+});
+
+test("longShapeFromConfig reads the column long-text display shape with paragraph default", () => {
+  assert.equal(longShapeFromConfig({ prop_type: "long_text", long_shape: "bullets" }), "bullets");
+  assert.equal(longShapeFromConfig({ prop_type: "long_text", long_shape: "oneline" }), "oneline");
+  assert.equal(longShapeFromConfig({ prop_type: "long_text", long_shape: "paragraph" }), "paragraph");
+  assert.equal(longShapeFromConfig({ prop_type: "long_text", long_shape: "bogus" }), "paragraph");
+  assert.equal(longShapeFromConfig({ prop_type: "long_text" }), "paragraph");
+  assert.equal(longShapeFromConfig(null), "paragraph");
+});
+
 test("rowPropertyEntries maps database columns + cell values to property entries", () => {
   const entries = rowPropertyEntries([
     { name: "title", label: "Name", type: "text", value: "Write spec", field_type: "scalar" },
@@ -140,6 +160,8 @@ test("rowPropertyEntries maps database columns + cell values to property entries
   assert.equal(withMeta[0]?.columnId, "COL-1");
   assert.equal(withMeta[0]?.show, "hidden");
   assert.equal(withMeta[0]?.config?.prop_type, "url");
+  const longEntry = rowPropertyEntries([{ id: "COL-2", name: "description", label: "Description", type: "long_text", value: "one\ntwo", field_type: "scalar", config: { prop_type: "long_text", long_shape: "bullets" } }]);
+  assert.equal(longEntry[0]?.longShape, "bullets");
   assert.deepEqual(entries[1]?.value, ["open"]);
   assert.equal((entries[1] as any)?.fieldType, "set");
   assert.deepEqual(rowPropertyEntries(null), []);

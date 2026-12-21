@@ -229,7 +229,7 @@ export const CODE_SCHEMES = [
   },
 ];
 
-export const THEME_HIGHLIGHT_COLORS = [
+const DEFAULT_HIGHLIGHT_COLORS = [
   { id: "yellow", label: "Yellow", hex: "#ffe57a" },
   { id: "orange", label: "Orange", hex: "#ffb86b" },
   { id: "red", label: "Red", hex: "#ff7b7b" },
@@ -241,6 +241,28 @@ export const THEME_HIGHLIGHT_COLORS = [
   { id: "gray", label: "Gray", hex: "#c3c7d3" },
   { id: "brown", label: "Brown", hex: "#d9a57a" },
 ];
+
+// Color-blind-friendly highlights keep the same ten names (so existing marks
+// are untouched) but swap the hues for an Okabe–Ito / Dark2 inspired set.
+const COLORBLIND_HIGHLIGHT_COLORS = [
+  { id: "yellow", label: "Yellow", hex: "#f0e442" },
+  { id: "orange", label: "Orange", hex: "#e69f00" },
+  { id: "red", label: "Red", hex: "#d55e00" },
+  { id: "pink", label: "Pink", hex: "#cc79a7" },
+  { id: "purple", label: "Purple", hex: "#7570b3" },
+  { id: "blue", label: "Blue", hex: "#0072b2" },
+  { id: "cyan", label: "Cyan", hex: "#56b4e9" },
+  { id: "green", label: "Green", hex: "#009e73" },
+  { id: "gray", label: "Gray", hex: "#999999" },
+  { id: "brown", label: "Brown", hex: "#a6761d" },
+];
+
+export const HIGHLIGHT_PALETTES = {
+  default: DEFAULT_HIGHLIGHT_COLORS,
+  colorblind: COLORBLIND_HIGHLIGHT_COLORS,
+};
+
+export const THEME_HIGHLIGHT_COLORS = HIGHLIGHT_PALETTES.default;
 
 export const FONT_OPTIONS = {
   mono: [
@@ -295,6 +317,7 @@ export const DEFAULT_THEME_SETTINGS = Object.freeze({
   general: "baseless",
   code: "baseless",
   highlightColor: "yellow",
+  highlightPalette: "default",
   monoFont: "system",
   monoSize: 13,
   serifFont: "system",
@@ -405,6 +428,7 @@ export function normalizeThemeSettings(raw, fontOptions = null) {
     general: pickId(GENERAL_SCHEMES, r.general, DEFAULT_THEME_SETTINGS.general),
     code: pickId(CODE_SCHEMES, r.code, DEFAULT_THEME_SETTINGS.code),
     highlightColor: pickId(THEME_HIGHLIGHT_COLORS, r.highlightColor, DEFAULT_THEME_SETTINGS.highlightColor),
+    highlightPalette: Object.prototype.hasOwnProperty.call(HIGHLIGHT_PALETTES, r.highlightPalette) ? r.highlightPalette : DEFAULT_THEME_SETTINGS.highlightPalette,
     monoFont: pickFontId(fonts.mono, r.monoFont, DEFAULT_THEME_SETTINGS.monoFont, allowUnknownSystem),
     monoSize: clampSize(r.monoSize, DEFAULT_THEME_SETTINGS.monoSize),
     serifFont: pickFontId(fonts.serif, r.serifFont, DEFAULT_THEME_SETTINGS.serifFont, allowUnknownSystem),
@@ -434,7 +458,9 @@ export function themeCssVars(raw, fontOptions = FONT_OPTIONS) {
   const baseG = generalScheme(s.general);
   const g = contrastGeneral(baseG, s.contrast);
   const c = contrastCode(codeScheme(s.code), s.contrast, baseG.dark);
-  const hl = (THEME_HIGHLIGHT_COLORS.find((h) => h.id === s.highlightColor) || THEME_HIGHLIGHT_COLORS[0]).hex;
+  const palette = HIGHLIGHT_PALETTES[s.highlightPalette] || THEME_HIGHLIGHT_COLORS;
+  const hl = (palette.find((h) => h.id === s.highlightColor) || palette[0]).hex;
+  const highlightVars = Object.fromEntries(palette.map((h) => [`--hl-${h.id}`, h.hex]));
   return {
     "--bg": g.bg, "--panel": g.panel, "--line": g.line, "--text": g.text, "--muted": g.muted,
     "--accent": g.accent, "--chip": g.chip, "--hover": g.hover, "--selected": g.selected,
@@ -446,6 +472,7 @@ export function themeCssVars(raw, fontOptions = FONT_OPTIONS) {
     "--code-tag": c.tag, "--code-attr": c.attr, "--code-params": c.params,
     "--code-operator": c.operator, "--code-meta": c.meta, "--code-property": c.property,
     "--code-deletion": c.deletion,
+    ...highlightVars,
     "--hl-default-bg": hl,
     "--font-mono": fontStack("mono", s.monoFont, fontOptions),
     "--font-serif": fontStack("serif", s.serifFont, fontOptions),
@@ -454,6 +481,24 @@ export function themeCssVars(raw, fontOptions = FONT_OPTIONS) {
     "--font-size-serif": `${s.serifSize}px`,
     "--font-size-sans": `${s.sansSize}px`,
   };
+}
+
+/** Welcome-page picker: the default Baseless theme plus three random others,
+ *  guaranteeing at least one light theme. Returns scheme objects in display order. */
+export function pickWelcomeThemes(random = Math.random, schemes = GENERAL_SCHEMES) {
+  const list = Array.isArray(schemes) && schemes.length ? schemes : GENERAL_SCHEMES;
+  const def = list.find((s) => s.id === "baseless") || list[0];
+  const pool = list.filter((s) => s !== def);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const picks = pool.slice(0, 3);
+  if (picks.length && !picks.some((s) => s.dark === false)) {
+    const lights = pool.filter((s) => s.dark === false && !picks.includes(s));
+    if (lights.length) picks[picks.length - 1] = lights[Math.floor(random() * lights.length)] || lights[0];
+  }
+  return [def, ...picks];
 }
 
 /** Normalise saved named presets (unique case-insensitive names, newest first). */
