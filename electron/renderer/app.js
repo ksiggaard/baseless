@@ -4546,7 +4546,7 @@ function openNewViewDialog(tableId, data) {
   const views = data.views || [];
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
-  const input = el("input", { class: "confirm-input", type: "text", placeholder: "e.g. Minors" });
+  const input = el("input", { class: "confirm-input", type: "text", placeholder: "e.g. Active" });
   const error = el("div", { class: "form-warning", role: "alert" });
   const apply = async () => {
     const name = input.value.trim();
