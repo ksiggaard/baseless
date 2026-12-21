@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Launcher for `npm start` (dev mode by default):
-// - On Linux the Electron browser process must get the X11 ozone backend on
-//   the *command line* (app.commandLine is too late).
+// - On Linux the Electron browser process must get the ozone platform on the
+//   *command line* (app.commandLine is too late): native Wayland on Wayland
+//   sessions so fractional compositor scaling (e.g. Hyprland 1.6) is honored,
+//   X11 otherwise.
 // - In dev mode, watch core/src + Cargo.toml and rebuild the release binary;
 //   on success the app restarts so it picks up the new core.
 //   Renderer/preload changes are watched by electron/main.js and reload the window.
@@ -11,6 +13,7 @@ import { createRequire } from "node:module";
 import { watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { platformArgs } from "./launch-args.mjs";
 
 const require = createRequire(import.meta.url);
 const electronPath = require("electron");
@@ -18,8 +21,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const watchMode = !process.argv.includes("--prod");
 const extraArgs = process.argv.slice(2).filter((a) => a !== "--prod");
-const args = [".", ...extraArgs];
-if (process.platform === "linux") args.push("--ozone-platform=x11", "--disable-gpu");
+const args = [".", ...extraArgs, ...platformArgs()];
 
 function launch() {
   const child = spawn(electronPath, args, { stdio: "inherit", env: process.env });

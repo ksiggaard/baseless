@@ -17,10 +17,13 @@ import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { createHash } from "node:crypto";
 import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum } from "./update-check.js";
 import { isInsideDir } from "./node-paths.js";
+import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
 
-// On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
-// via argv — app.commandLine is too late for the browser process. Disable GPU
-// acceleration here as a belt-and-braces measure for software rendering.
+// On Linux the ozone platform is selected by the launcher (scripts/launch.mjs)
+// via argv — app.commandLine is too late for the browser process. Native
+// Wayland on Wayland sessions keeps fractional scaling matching the compositor.
+// Disable GPU acceleration here as a belt-and-braces measure for software
+// rendering.
 if (process.platform === "linux") {
   app.disableHardwareAcceleration();
 }
@@ -64,6 +67,21 @@ let currentRoot = null;
 
 function dataDir() {
   return join(app.getPath("userData"), "baseless");
+}
+
+let zoomFactor = null;
+function getZoomFactor() {
+  if (zoomFactor == null) zoomFactor = readZoomFactor(join(dataDir(), "zoom.json"));
+  return zoomFactor;
+}
+function setZoomFactor(factor) {
+  zoomFactor = writeZoomFactor(join(dataDir(), "zoom.json"), factor);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.setZoomFactor(zoomFactor);
+  }
+}
+function zoomBy(action) {
+  setZoomFactor(nextZoomFactor(getZoomFactor(), action));
 }
 
 const appVersion = (() => {
@@ -310,6 +328,18 @@ function createWindow(openTarget, fromWindow) {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+  const thisWin = win;
+  const applyZoom = () => {
+    if (!thisWin.isDestroyed()) thisWin.webContents.setZoomFactor(getZoomFactor());
+  };
+  applyZoom();
+  win.webContents.on("did-finish-load", applyZoom);
+  win.webContents.on("before-input-event", (event, input) => {
+    const action = zoomAction(input);
+    if (!action) return;
+    event.preventDefault();
+    zoomBy(action);
   });
   const hash = openTarget ? `#open=${encodeURIComponent(openTarget.kind)}:${encodeURIComponent(openTarget.id)}` : "";
   win.loadFile(join(__dirname, "renderer", "index.html"), hash ? { hash } : undefined);
@@ -625,7 +655,16 @@ app.whenReady().then(() => {
         { type: "separator" },
         { role: "quit" },
       ] },
-      { label: "View", submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "togglefullscreen" }] },
+      { label: "View", submenu: [
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { label: "Zoom In", accelerator: "CmdOrCtrl+=", registerAccelerator: false, click: () => zoomBy("in") },
+        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", registerAccelerator: false, click: () => zoomBy("out") },
+        { label: "Actual Size", accelerator: "CmdOrCtrl+0", registerAccelerator: false, click: () => zoomBy("reset") },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ] },
     ]),
   );
 
