@@ -43,7 +43,9 @@ and page reference is a **block**. The editor supports:
 ## Formatting and slash menu
 
 Select text for the format bar (bold, italic, underline, strike, code,
-colors, highlight). Type `/` at the start of an empty block to insert any
+colors, highlight). The highlight button applies the default highlight color
+chosen in Settings → Themes; the ▾ button opens the ten-color palette. Type
+`/` at the start of an empty block to insert any
 block type.
 
 ## Covers, icons and properties

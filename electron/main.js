@@ -17,10 +17,14 @@ import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { createHash } from "node:crypto";
 import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum } from "./update-check.js";
 import { isInsideDir } from "./node-paths.js";
+import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs } from "./ui-prefs.js";
+import { viewMenuItems } from "./app-menu.js";
+import { listSystemFonts } from "./system-fonts.js";
 
-// On Linux the X11 ozone backend is selected by the launcher (scripts/launch.mjs)
-// via argv — app.commandLine is too late for the browser process. Disable GPU
-// acceleration here as a belt-and-braces measure for software rendering.
+// On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
+// selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
+// too late for the browser process. Disable GPU acceleration here as a
+// belt-and-braces measure for software rendering.
 if (process.platform === "linux") {
   app.disableHardwareAcceleration();
 }
@@ -64,6 +68,31 @@ let currentRoot = null;
 
 function dataDir() {
   return join(app.getPath("userData"), "baseless");
+}
+
+let uiPrefs = null;
+function uiPrefsFile() {
+  return join(dataDir(), "ui-prefs.json");
+}
+function getUiPrefs() {
+  if (!uiPrefs) uiPrefs = readUiPrefs(uiPrefsFile());
+  return uiPrefs;
+}
+function uiPrefsInfo() {
+  return { ...getUiPrefs(), canHideAppMenu: process.platform !== "darwin" };
+}
+function persistUiPrefs(patch) {
+  uiPrefs = writeUiPrefs(uiPrefsFile(), patch);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (typeof w.isDestroyed === "function" && w.isDestroyed()) continue;
+    applyMenuBarVisibility(w, uiPrefs);
+    w.webContents.send("ui:prefs-changed", uiPrefsInfo());
+  }
+  return uiPrefsInfo();
+}
+function toggleAppMenuBar() {
+  if (process.platform === "darwin") return;
+  persistUiPrefs(toggleAppMenuPrefs(getUiPrefs()));
 }
 
 const appVersion = (() => {
@@ -311,6 +340,7 @@ function createWindow(openTarget, fromWindow) {
       nodeIntegration: false,
     },
   });
+  applyMenuBarVisibility(win, getUiPrefs());
   const hash = openTarget ? `#open=${encodeURIComponent(openTarget.kind)}:${encodeURIComponent(openTarget.id)}` : "";
   win.loadFile(join(__dirname, "renderer", "index.html"), hash ? { hash } : undefined);
   // Never navigate the app window to a dropped file/URL.
@@ -370,6 +400,15 @@ app.whenReady().then(() => {
     return { opened: true, id: w.id };
   });
   ipcMain.handle("workspace:info", () => workspaceInfo());
+  ipcMain.handle("fonts:list", () => listSystemFonts());
+  ipcMain.handle("ui:prefs", () => uiPrefsInfo());
+  ipcMain.handle("ui:set-prefs", (_e, patch) => {
+    try {
+      return { ok: true, prefs: persistUiPrefs(patch) };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("updates:check", async () => {
     const r = await runUpdateCheck();
     if (!r || !r.ok) return { ok: false, current: appVersion, error: r ? r.error : "check failed" };
@@ -625,7 +664,7 @@ app.whenReady().then(() => {
         { type: "separator" },
         { role: "quit" },
       ] },
-      { label: "View", submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "togglefullscreen" }] },
+      { label: "View", submenu: viewMenuItems({ toggleAppMenuBar: () => toggleAppMenuBar() }) },
     ]),
   );
 

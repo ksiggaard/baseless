@@ -61,6 +61,24 @@ row is clickable with a hover background — to open the workspace menu
 
 ## Sidebar sections & search
 
+The sidebar has three display modes, cycled by `Ctrl/Cmd + Shift + B` (or
+`Ctrl/Cmd + \` where the keyboard has a backslash key) or the sidebar button in
+the top bar (and remembered per install):
+
+- **Expanded** — the full tree with section headers, labels, drag/drop and
+  the resize handle.
+- **Compact** — a narrow VS Code–style icon rail with the brand mark (click to
+  pin the sidebar expanded), search, new page/database, Library and the
+  workspace menu. Below those it shows the **most recently opened pages and
+  databases**, newest on top, with 1–5 items depending on the window height;
+  below them is a small chevron button. Clicking that button slides the full
+  sidebar out as a floating overlay over the rail and content (pages, sections,
+  Customize sidebar and all), hiding the rail while open. Clicking outside the
+  overlay, choosing a page/database/action in it or pressing `Escape` slides it
+  back to the rail. No layout shift.
+- **Hidden** — the sidebar is removed entirely to give the main area the full
+  window width.
+
 The sidebar header has a **search icon** button (next to the reload workspace
 button) that opens the fuzzy finder (also `Ctrl/Cmd+P`) to search pages and
 databases; the **reload** button re-scans the workspace files from disk. **Customize sidebar** creates
@@ -96,11 +114,49 @@ mobile snapshot (`manifest.json`, `snapshot.sqlite`, referenced `blobs/`).
 ## Settings
 
 Settings (workspace menu → **Settings**) is organized in tabs: **Regional**
-(number separators, date/time formats, first day of week), **Maintenance**
-(stats, **Optimize database**, **Rebuild search index**) and **About**
-(version, updates, credits). Workspace details (name, icon, read-only,
-folder, switching and creating workspaces, recent workspaces) live in the
-separate **Workspace** view.
+(number separators, date/time formats, first day of week), **Themes**
+(colors, syntax highlighting, default highlight color, fonts, saved themes),
+**Application** (hide the native application menu bar on Linux/Windows),
+**Maintenance** (stats, **Optimize database**, **Rebuild search index**) and
+**About** (version, updates, credits). Workspace details (name, icon,
+read-only, folder, switching and creating workspaces, recent workspaces) live
+in the separate **Workspace** view.
+
+- **Themes** (Settings → Themes) is stored on this computer and applies to
+  every workspace. **General color scheme** picks the app palette from editor
+  favourites (Baseless, One Dark, Dracula, Nord, Tokyo Night, Catppuccin Mocha
+  / Latte, Gruvbox Dark, Solarized Dark / Light, Monokai, GitHub Dark / Light,
+  Rosé Pine, Everforest Dark, Ayu Mirage, Night Owl). **Code color scheme** independently
+  picks the code-block surface and syntax tokens (same familiar roster, plus
+  a live code preview). The **Contrast** slider (70%–140%, default 100%) nudges
+  text, muted text, borders, accents and syntax tokens away from (or toward)
+  the active scheme's background; backgrounds themselves stay fixed.
+  **Default highlight color** chooses the color applied
+  by the highlight button and plain marks (the ▾ palette still offers all ten
+  highlight colors). **Typography** sets the font family and size in pixels
+  for Monospace (code blocks, inline code, formulas), Serif and Sans Serif
+  (app UI + pages using those view fonts). Font choices are the font families
+  actually installed on this system (enumerated via fontconfig `fc-list` on
+  Linux, classified into monospace/serif/sans, plus the System defaults); if
+  enumeration is unavailable the curated font stacks are shown instead.
+  **Save current theme** stores the
+  current configuration under a name; saved themes can be loaded or deleted.
+  **Return to default** restores the Baseless defaults without removing saved
+  themes. Accent buttons (primary/save actions, filter counts, checkmarks)
+  pick black or white text automatically with CSS `contrast-color()` so labels
+  stay readable on every scheme's accent color.
+
+- **Hide the application menu bar** (Settings → Application) hides the
+  Electron menu bar at the top of the window on Linux and Windows. Press
+  `Ctrl/Cmd + Shift + M` to show or hide the menu bar at any time; the
+  checkbox and the shortcut update each other. The menu commands stay
+  available through their keyboard shortcuts (Ctrl/Cmd+N new page,
+  Ctrl/Cmd+P go to page, Ctrl/Cmd+W close tab) and the in-app controls.
+  The View menu also has **Zoom In** (`Ctrl/Cmd + Plus`), **Zoom Out**
+  (`Ctrl/Cmd + -`) and **Reset Zoom** (`Ctrl/Cmd + 0`).
+  This is a per-install preference (stored outside any workspace, in
+  `<userData>/baseless/ui-prefs.json`). On macOS the menu lives in the system
+  menu bar, so the option is disabled there.
 
 - **Database health** (top of Maintenance) shows a score gauge and badge —
   **Optimized** (green, ≥ 80), **Needs a tune-up** (amber, ≥ 50) or **Messy**

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches } from "../electron/renderer/workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs } from "../electron/renderer/workspace-ui.js";
 
 test("workspace menu lists Workspace, Settings, Documentation in order", () => {
   const items = workspaceMenuItems();
@@ -10,6 +10,11 @@ test("workspace menu lists Workspace, Settings, Documentation in order", () => {
   assert.equal(items.find((i) => i.id === "workspace")?.kind, "view");
   assert.equal(items.find((i) => i.id === "settings")?.kind, "view");
   assert.equal(items.find((i) => i.id === "documentation")?.kind, "action");
+});
+
+test("settings tabs include Themes/Application and keep About first in bundled docs", () => {
+  assert.deepEqual(settingsTabs(false).map((t: any[]) => t[0]), ["regional", "themes", "application", "maintenance", "about"]);
+  assert.deepEqual(settingsTabs(true).map((t: any[]) => t[0]), ["about", "application", "themes"]);
 });
 
 test("display name prefers the meta name and falls back to the folder basename", () => {

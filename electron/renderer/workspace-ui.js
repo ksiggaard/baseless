@@ -15,6 +15,15 @@ export function workspaceMenuItems() {
   ];
 }
 
+/** Tabs of the Settings view as [id, label] pairs. The bundled read-only
+ *  guide shows About (its first/default tab) plus the install-wide
+ *  Application and Themes preferences; workspaces show all tabs. */
+export function settingsTabs(bundledDocs) {
+  return bundledDocs
+    ? [["about", "About"], ["application", "Application"], ["themes", "Themes"]]
+    : [["regional", "Regional"], ["themes", "Themes"], ["application", "Application"], ["maintenance", "Maintenance"], ["about", "About"]];
+}
+
 /** Pretty workspace name: workspace.json name, else the folder basename. */
 export function displayWorkspaceName(meta, root) {
   const name = (meta && typeof meta.name === "string" ? meta.name : "").trim();
