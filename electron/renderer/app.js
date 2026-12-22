@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum } from "../update-check.js";
@@ -210,6 +210,7 @@ const state = {
   queryResult: null,
   queryError: "",
   update: { status: "idle", info: null, error: "", path: "", sha256: "" }, // in-app update check (Settings → About)
+  gitStatus: null, // latest Git hosting status for the current workspace
   uiPrefs: { hideAppMenu: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
@@ -411,6 +412,16 @@ async function refresh() {
   }
 }
 
+async function refreshGitStatus() {
+  try {
+    const r = await api.gitStatus?.();
+    state.gitStatus = r && r.ok ? r.status : null;
+  } catch {
+    state.gitStatus = null;
+  }
+  return state.gitStatus;
+}
+
 async function reload() {
   const r = await api.request("ingest");
   if (!r.ok) {
@@ -419,6 +430,7 @@ async function reload() {
     return;
   }
   await refresh();
+  await refreshGitStatus();
   await reopenSelection();
   render();
 }
@@ -6334,12 +6346,76 @@ function renderCompactSidebar() {
 }
 
 /** Full sidebar contents (shared by the expanded sidebar and compact peeks). */
+function gitLogoSvg() {
+  return `<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="3" r="1.5"/><circle cx="4" cy="13" r="1.5"/><circle cx="12" cy="6" r="1.5"/><path d="M4 4.5v7M4 9c0-2 2-3 4-3h2.5"/></svg>`;
+}
+
+let reloadMenuEl = null;
+function closeReloadMenu() {
+  reloadMenuEl?.remove();
+  reloadMenuEl = null;
+}
+
+function openReloadMenu(anchor) {
+  const existing = document.querySelector(".workspace-reload-menu");
+  if (existing) { existing.remove(); if (reloadMenuEl === existing) reloadMenuEl = null; return; }
+  const menu = el("div", { class: "page-menu workspace-reload-menu" });
+  const close = () => {
+    menu.remove();
+    if (reloadMenuEl === menu) reloadMenuEl = null;
+    document.removeEventListener("mousedown", onDoc, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onDoc = (e) => { if (!menu.isConnected) { close(); return; } if (e.target.closest?.(".workspace-reload-menu, .workspace-reload-btn")) return; close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  const icons = { reload: "refresh", sync: "sync", pull: "download", push: "upload", resolve: "warning", hosting: "settings", "enable-git": "add_link", "clone-git": "download" };
+  for (const item of reloadMenuItems(state.gitStatus)) {
+    menu.append(el("button", {
+      class: "page-menu-item workspace-reload-item",
+      type: "button",
+      onclick: () => {
+        close();
+        if (item.id === "reload") { reload(); return; }
+        if (item.id === "sync" || item.id === "pull" || item.id === "push") { triggerGitSync(item.id); return; }
+        if (item.id === "resolve") { openGitConflictResolver(); return; }
+        if (item.id === "hosting") { state.selection = { kind: "workspace" }; render(); return; }
+        if (item.id === "enable-git") { openGitSetupDialog({ mode: "enable" }); return; }
+        if (item.id === "clone-git") { openGitSetupDialog({ mode: "clone" }); return; }
+      },
+    }, el("span", { class: "page-menu-icon mi" }, icons[item.id] || "chevron_right"), el("span", {}, item.label)));
+  }
+  document.body.append(menu);
+  reloadMenuEl = menu;
+  const r = anchor.getBoundingClientRect();
+  const width = 230;
+  menu.style.width = `${width}px`;
+  menu.style.left = `${Math.round(Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)))}px`;
+  menu.style.top = `${Math.round(r.bottom + 6)}px`;
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+}
+
 function renderSidebarContent() {
   const searchBtn = el("button", {
     class: "sidebar-icon-btn", title: "Search pages and databases (Ctrl+P)", "aria-label": "Search",
     onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
   }, el("span", { class: "mi" }, "search"));
-  const reloadBtn = el("button", { class: "sidebar-icon-btn", title: "Reload workspace (re-scan files from disk)", "aria-label": "Reload workspace", onclick: reload }, "↻");
+  const isGit = !!(state.gitStatus && state.gitStatus.repo);
+  const reloadTitle = isGit
+    ? `Reload or Git actions${state.gitStatus.branch ? ` · branch ${state.gitStatus.branch}` : ""}`
+    : "Reload workspace options";
+  const reloadBtn = el("button", {
+    class: `sidebar-icon-btn workspace-reload-btn${isGit ? " is-git" : ""}`,
+    title: reloadTitle,
+    "aria-label": reloadTitle,
+    "aria-haspopup": "menu",
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); openReloadMenu(e.currentTarget); },
+  },
+    el("span", { class: "workspace-reload-glyph" }, "↻"),
+    isGit ? el("span", { class: "sidebar-git-logo", title: "Git workspace", html: gitLogoSvg() }) : null,
+  );
   return [
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
     el("div", { class: "sidebar-library-row" },
@@ -6660,6 +6736,7 @@ async function applyWorkspaceInfo(info) {
   if (!(await ensureWorkspaceMigrations(info))) return;
   await api.request("ingest");
   await refresh();
+  await refreshGitStatus();
   state.tabs = [];
   state.activeTab = -1;
   state.selection = { kind: "welcome" };
@@ -14682,7 +14759,7 @@ async function gitOpError(r, fallback = "Git operation failed") {
 async function finishGitChange(r, { reloadWorkspace = true, fallback = "Git operation failed" } = {}) {
   if (!(await gitOpError(r, fallback))) return false;
   if (reloadWorkspace) await reload();
-  else render();
+  else { await refreshGitStatus(); render(); }
   return true;
 }
 
@@ -14756,6 +14833,7 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     }
     if (r.pushError) showToast(`Git hosting enabled; push failed: ${r.pushError}`);
     else showToast(mode === "enable" ? "Git hosting enabled" : "Git settings saved");
+    await refreshGitStatus();
     render();
   };
   const dialog = el("div", { class: "confirm-dialog git-setup-dialog" },
@@ -14953,6 +15031,7 @@ async function drawGitHostingCard(host) {
     return;
   }
   const st = res.status;
+  state.gitStatus = st;
   const card = el("section", { class: "welcome-card git-hosting-card" });
   if (!st.repo) {
     card.append(
@@ -16809,6 +16888,7 @@ function openFuzzyFinder(opts = {}) {
   } catch { /* offline or unavailable */ }
   await api.request("ingest");
   await refresh();
+  await refreshGitStatus();
   // Deep link (new window): #open=<kind>:<id>
   const m = /^#open=([^:]+):(.+)$/.exec(location.hash || "");
   let initial = null;

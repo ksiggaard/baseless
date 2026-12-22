@@ -50,3 +50,10 @@ export interface UpdateIndicatorInfo {
   canUpdate: boolean;
 }
 export declare function updateIndicator(update: any): UpdateIndicatorInfo | null;
+
+export interface ReloadMenuItem {
+  id: string;
+  label: string;
+  kind: "local" | "git";
+}
+export declare function reloadMenuItems(gitStatus: any): ReloadMenuItem[];

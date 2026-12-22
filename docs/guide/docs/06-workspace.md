@@ -179,6 +179,11 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   all conflicts are resolved, the workspace reloads automatically.
 - Local-only workspaces have no Git dependency and no `.git` folder. Git
   settings are per-machine and never committed.
+- The **reload** button in the sidebar header becomes a small dropdown. For a
+  Git workspace it shows a tiny Git logo and offers **Reload workspace (this
+  folder)** alongside **Sync**, **Pull**, **Push**, **Resolve Git conflicts**
+  (when a merge is paused) and **Git hosting…**. Local-only workspaces get
+  **Reload workspace**, **Enable Git hosting…** and **Clone from Git…**.
 
 ## Updates and first launch warnings
 

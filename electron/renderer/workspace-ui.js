@@ -148,3 +148,26 @@ export function updateIndicator(update) {
   else title = `Update ${latest} available — open Settings → About`;
   return { latest, status, title, canUpdate: status === "available" || status === "downloaded" };
 }
+
+/** Items of the sidebar reload button dropdown: local reload always, plus
+ *  Git actions for a Git workspace (sync/pull/push/conflicts/hosting) or
+ *  local hosting setup options for a non-Git workspace. */
+export function reloadMenuItems(gitStatus) {
+  const items = [{ id: "reload", label: "Reload workspace (this folder)", kind: "local" }];
+  if (gitStatus && gitStatus.repo) {
+    const conflicts = Array.isArray(gitStatus.conflicts) ? gitStatus.conflicts : [];
+    if (conflicts.length) items.push({ id: "resolve", label: `Resolve Git conflicts (${conflicts.length})…`, kind: "git" });
+    items.push(
+      { id: "sync", label: "Sync with Git", kind: "git" },
+      { id: "pull", label: "Pull from Git", kind: "git" },
+      { id: "push", label: "Push to Git", kind: "git" },
+      { id: "hosting", label: "Git hosting…", kind: "git" },
+    );
+  } else {
+    items.push(
+      { id: "enable-git", label: "Enable Git hosting…", kind: "git" },
+      { id: "clone-git", label: "Clone from Git…", kind: "git" },
+    );
+  }
+  return items;
+}
