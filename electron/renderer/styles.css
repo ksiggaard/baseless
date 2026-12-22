@@ -966,6 +966,12 @@ table.db-grid td:hover .cell-relation-edit, .cell-relation-edit:focus-visible { 
 .workspace-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .workspace-ro-badge { font-size: 10px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; flex: none; }
 .workspace-menu { min-width: 200px; }
+.workspace-menu .page-menu-icon { color: var(--muted); }
+.workspace-update-dot { flex: none; width: 16px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.workspace-update-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(111,140,255,0.16); }
+.workspace-update-dot:hover::before { transform: scale(1.25); }
+.workspace-update-dot.busy::before { opacity: .65; }
+.compact-update-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
 .lock-badge { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); white-space: nowrap; }
 .block-editor [contenteditable="false"] { cursor: default; }
 
@@ -2095,3 +2101,11 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .migration-success { font-size: 12px; color: var(--accent); line-height: 1.45; word-break: break-word; }
 .migration-success:empty { display: none; }
 .migration-actions { flex-wrap: wrap; }
+
+/* Update available banner inside Settings. */
+.settings-update-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; background: var(--panel); }
+.settings-update-banner-icon { font-size: 20px; color: var(--accent); flex: none; }
+.settings-update-banner-text { display: flex; flex-direction: column; gap: 1px; min-width: 160px; flex: 1; }
+.settings-update-banner-text strong { font-size: 13px; color: var(--text); }
+.settings-update-banner-text span { font-size: 12px; color: var(--muted); }
+.settings-update-banner-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

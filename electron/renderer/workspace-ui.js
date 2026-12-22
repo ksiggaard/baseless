@@ -9,9 +9,9 @@
  */
 export function workspaceMenuItems() {
   return [
-    { id: "workspace", label: "Workspace", kind: "view" },
-    { id: "settings", label: "Settings", kind: "view" },
-    { id: "documentation", label: "Documentation", kind: "action" },
+    { id: "workspace", label: "Workspace", kind: "view", icon: "folder" },
+    { id: "settings", label: "Settings", kind: "view", icon: "settings" },
+    { id: "documentation", label: "Documentation", kind: "action", icon: "menu_book" },
   ];
 }
 
@@ -132,4 +132,19 @@ export function migrationWarning(status) {
     schemaVersion: Number(status.schema_version ?? status.schemaVersion) || 0,
     latest: Number(status.latest) || 0,
   };
+}
+
+
+/** Tiny sidebar update indicator: only shown while a newer update is known.
+ *  Returns { latest, status, title, canUpdate } or null. */
+export function updateIndicator(update) {
+  const info = update && update.info;
+  if (!info || info.newer !== true) return null;
+  const latest = String(info.latest || "");
+  const status = (update && update.status) || "available";
+  let title;
+  if (status === "downloading") title = `Downloading update ${latest}…`;
+  else if (status === "downloaded") title = update.applied ? `Update ${latest} installed — restart to finish` : `Update ${latest} downloaded`;
+  else title = `Update ${latest} available — open Settings → About`;
+  return { latest, status, title, canUpdate: status === "available" || status === "downloaded" };
 }
