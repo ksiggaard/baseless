@@ -87,6 +87,17 @@ export function backspaceIntent(block, index, blocks, caretAtStart) {
 /** What the Delete key should do for a focused block. Empty and non-text
  *  blocks are removed directly; at the end of a text block the next text block
  *  is merged into it. */
+/** ArrowDown on the last block creates an empty paragraph below unless that
+ *  block is already empty (Enter is how you add more blocks once there). */
+export function arrowDownCreatesBlock(blocks, index) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  if (index < 0 || index !== list.length - 1) return false;
+  const block = list[index];
+  if (!block) return false;
+  if (TEXT_TYPES.has(block.type)) return String(block.text || "").trim() !== "";
+  return true;
+}
+
 export function deleteIntent(block, index, blocks, caretAtEnd) {
   if (!block) return "none";
   if (!TEXT_TYPES.has(block.type)) return "delete";
