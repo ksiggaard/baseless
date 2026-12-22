@@ -3,6 +3,7 @@ id: DOC-GUIDE-RELATIONS
 title: Relations, rollups & formulas
 order: 4
 icon: "material:hub"
+section: SEC-DOCS
 ---
 # Relations, rollups & formulas
 
@@ -12,7 +13,10 @@ summarises values across that link, and a **formula** calculates a value
 inside a row. All three are optional — start with plain pages and databases
 and add these when they save you time.
 
-The bundled **Demo: Projects** and **Demo: Tasks** databases show all three.
+The bundled **Demos** section shows all three across **Demo: Clients**,
+**Demo: People**, **Demo: Projects** and **Demo: Tasks**: clients have
+projects, projects have clients and leads, tasks have projects and assignees,
+and people are linked as primary contacts and assignees.
 
 ## Relations: linking rows
 

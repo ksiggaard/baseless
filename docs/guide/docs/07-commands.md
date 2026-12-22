@@ -3,6 +3,7 @@ id: DOC-GUIDE-COMMANDS
 title: "Advanced reference: files & automation"
 order: 7
 icon: "material:terminal"
+section: SEC-DOCS
 ---
 # Advanced reference: files & automation
 

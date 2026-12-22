@@ -3,6 +3,7 @@ id: DOC-GUIDE-PAGES
 title: Pages & writing
 order: 2
 icon: "material:description"
+section: SEC-DOCS
 ---
 # Pages & writing
 

@@ -1,7 +1,21 @@
 {
   "name": "Documentation",
   "readonly": true,
-  "version": "0.2.56",
+  "sections": [
+    {
+      "id": "SEC-WELCOME",
+      "name": "Welcome"
+    },
+    {
+      "id": "SEC-DOCS",
+      "name": "Documentation"
+    },
+    {
+      "id": "SEC-DEMOS",
+      "name": "Demos"
+    }
+  ],
+  "version": "0.2.57",
   "schema_version": 0,
   "icon": "material:menu_book",
   "icon_color": "blue"
