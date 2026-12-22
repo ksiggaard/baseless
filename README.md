@@ -24,6 +24,8 @@ no cloud service required.
   contents from one place.
 - **Make it yours** — lock pages or databases, keep workspaces read-only,
   switch themes, choose your fonts and tune the layout.
+- **Keep pictures light** — new images are resized to 4K and saved in the
+  compact WebP format, with image quality adjustable in Settings.
 - **Keep it portable** — every workspace is just a folder. Copying that folder
   is a complete backup, and you can move it to another computer whenever you
   like.

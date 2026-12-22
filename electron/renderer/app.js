@@ -7,6 +7,7 @@ import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMe
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
+import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
@@ -214,7 +215,7 @@ const state = {
   gitStatus: null, // latest Git hosting status for the current workspace
   gitBusy: "", // active slow Git operation id (sync/pull/push/merge/…) or empty
   gitBusyLabel: "",
-  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", imageQuality: 80, canHideAppMenu: true }, // per-install UI preferences (from main process)
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
@@ -7705,7 +7706,13 @@ function closeIconPicker() {
 }
 
 async function applyIcon(kind, id, payload) {
-  const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...payload } : { kind, id, ...payload });
+  let req = { ...(payload || {}) };
+  if (req.image_base64) {
+    const processed = await compressImageForStorage(req.filename || "icon.png", req.image_base64, req.mime || "");
+    req = { ...req, image_base64: processed.base64, filename: processed.name || "icon.webp" };
+  }
+  delete req.mime;
+  const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...req } : { kind, id, ...req });
   if (!r.ok) { state.queryError = r.error; console.error(r.error); return; }
   if (payload.icon) rememberIcon(payload.icon);
   closeIconPicker();
@@ -7748,7 +7755,7 @@ function fileToBase64(file) {
 async function uploadIconFile(kind, id, file) {
   if (!file) return;
   const b64 = await fileToBase64(file);
-  await applyIcon(kind, id, { image_base64: b64, filename: file.name || "icon.png" });
+  await applyIcon(kind, id, { image_base64: b64, filename: file.name || "icon.png", mime: file.type || "" });
 }
 
 const RECENT_ICONS_KEY = "baseless.recentIcons";
@@ -10680,7 +10687,8 @@ async function applyAnnotator() {
   drawLayers(ctx, state.layers, outW, outH);
   const dataUrl = canvas.toDataURL("image/png");
   const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  const res = await api.request("store_asset", { filename: "annotated.png", data_base64: base64 });
+  const processed = await compressImageForStorage("annotated.png", base64, "image/png");
+  const res = await api.request("store_asset", { filename: processed.name || "annotated.webp", data_base64: processed.base64 });
   if (!res.ok) { showToast(`Couldn't save annotated image: ${res.error}`); state.applying = false; return; }
   block.__prevAnnotatePath = info.path;
   block.text = formatImageLine({ alt: info.alt, path: res.result.path, width: info.width, crop: null });
@@ -10821,6 +10829,16 @@ function imageSizeFromBase64(base64) {
   });
 }
 
+/** Compress/resize an image for workspace storage using the current setting. */
+async function compressImageForStorage(name, base64, mime = "") {
+  return compressImageBase64({
+    name: name || "image.png",
+    base64,
+    mime: mime || "",
+    quality: normalizeImageQuality(state.uiPrefs?.imageQuality ?? DEFAULT_IMAGE_QUALITY),
+  });
+}
+
 /**
  * Insert an image block, storing the asset. `placement` is either:
  *   - a uid (number|string): insert after that block
@@ -10829,12 +10847,13 @@ function imageSizeFromBase64(base64) {
  * Captures the page identity before awaiting so a selection change while a
  * picker or asset store is in flight cannot land the image in another page.
  */
-async function insertImageFromBase64({ name, base64 }, placement = null) {
+async function insertImageFromBase64({ name, base64, mime = "" }, placement = null) {
   const pageId = state.selection.kind === "page" ? state.selection.id : null;
   if (!pageId) return;
-  const size = await imageSizeFromBase64(base64);
+  const processed = await compressImageForStorage(name || "image.png", base64, mime);
+  const size = processed.width && processed.height ? { width: processed.width, height: processed.height } : await imageSizeFromBase64(processed.base64);
   if (!size) { showToast("Couldn't read that image"); return; }
-  const r = await api.request("store_asset", { filename: name || "image.png", data_base64: base64 });
+  const r = await api.request("store_asset", { filename: processed.name || "image.png", data_base64: processed.base64 });
   if (!r.ok) { showToast(`Couldn't store image: ${r.error}`); return; }
   if (state.selection.kind !== "page" || state.selection.id !== pageId) return; // page changed mid-insert
   const blocks = editorBlocks();
@@ -10861,7 +10880,7 @@ async function insertImageFromFile(file, placement = null) {
   }
   try {
     const base64 = await fileToBase64NoPrefix(file);
-    await insertImageFromBase64({ name: file.name || "image.png", base64 }, placement);
+    await insertImageFromBase64({ name: file.name || "image.png", base64, mime: file.type || "" }, placement);
   } catch (err) {
     showToast(`Couldn't insert image: ${err?.message || err}`);
   }
@@ -10908,7 +10927,8 @@ async function fetchLinkMeta(url) {
     if (!r || !r.ok) return { ok: false, url, meta: empty };
     let image = "";
     if (r.imageBase64) {
-      const st = await api.request("store_asset", { filename: r.imageName || "link-preview.png", data_base64: r.imageBase64 });
+      const processed = await compressImageForStorage(r.imageName || "link-preview.png", r.imageBase64, "");
+      const st = await api.request("store_asset", { filename: processed.name || "link-preview.webp", data_base64: processed.base64 });
       if (st.ok) image = st.result.path;
     }
     const vid = youtubeId(r.url || url) || "";
@@ -10924,7 +10944,8 @@ async function insertImageFromUrlBlock(block, url) {
   showToast("Downloading image…");
   const r = await api.downloadImage(url);
   if (!r || !r.ok) { showToast(`Couldn't download image: ${r?.error || "unknown error"}`); return; }
-  const st = await api.request("store_asset", { filename: r.name || "image.png", data_base64: r.base64 });
+  const processed = await compressImageForStorage(r.name || "image.png", r.base64, r.contentType || "");
+  const st = await api.request("store_asset", { filename: processed.name || "image.webp", data_base64: processed.base64 });
   if (!st.ok) { showToast(`Couldn't store image: ${st.error}`); return; }
   const blocks = editorBlocks();
   const at = blocks.indexOf(block);
@@ -13948,14 +13969,15 @@ function parseCoverInput(text) {
   if (!t) return null;
   if (t.startsWith(COVER_GRADIENT_PREFIX)) return { kind: "gradient", value: t };
   const m = /^data:image\/([a-z0-9.+-]+);base64,(.+)$/i.exec(t);
-  if (m) return { kind: "data", name: `cover.${m[1] === "jpeg" ? "jpg" : m[1]}`, base64: m[2] };
+  if (m) return { kind: "data", name: `cover.${m[1] === "jpeg" ? "jpg" : m[1]}`, base64: m[2], mime: `image/${m[1].toLowerCase()}` };
   if (/^https?:\/\//i.test(t)) return { kind: "url", url: t };
   return null;
 }
 
 /** Store a base64 image as an asset and set it as the cover. */
-async function setCoverFromBase64(kind, id, name, base64) {
-  const res = await api.request("store_asset", { filename: name || "cover.png", data_base64: base64 });
+async function setCoverFromBase64(kind, id, name, base64, mime = "") {
+  const processed = await compressImageForStorage(name || "cover.png", base64, mime);
+  const res = await api.request("store_asset", { filename: processed.name || "cover.webp", data_base64: processed.base64 });
   if (!res.ok) { showToast(`Couldn't store cover: ${res.error}`); return false; }
   await setViewCover(kind, id, res.result.path);
   return true;
@@ -13967,7 +13989,7 @@ async function setCoverFromUrl(kind, id, url) {
   showToast("Downloading image…");
   const r = await api.downloadImage(url);
   if (!r || !r.ok) { showToast(`Couldn't download image: ${r?.error || "unknown error"}`); return false; }
-  return setCoverFromBase64(kind, id, r.name || "cover.png", r.base64);
+  return setCoverFromBase64(kind, id, r.name || "cover.png", r.base64, r.contentType || "");
 }
 
 /** Handle a dropped or pasted File/image for the cover popover. */
@@ -13975,7 +13997,7 @@ async function handleCoverFile(kind, id, file) {
   if (!file || !String(file.type || "").startsWith("image/")) { showToast("Only image files are supported"); return; }
   try {
     const b64 = await fileToBase64NoPrefix(file);
-    await setCoverFromBase64(kind, id, file.name || "cover.png", b64);
+    await setCoverFromBase64(kind, id, file.name || "cover.png", b64, file.type || "");
   } catch (err) {
     showToast(`Couldn't read image: ${err?.message || err}`);
   }
@@ -14016,7 +14038,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
     const text = e.dataTransfer?.getData?.("text/uri-list") || e.dataTransfer?.getData?.("text/plain") || "";
     if (files[0]) { close(); await handleCoverFile(kind, id, files[0]); return; }
     const parsed = parseCoverInput(text);
-    if (parsed?.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64); return; }
+    if (parsed?.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64, parsed.mime || ""); return; }
     if (parsed?.kind === "url") { close(); await setCoverFromUrl(kind, id, parsed.url); return; }
   });
 
@@ -14026,7 +14048,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
   const urlApply = el("button", { class: "small-btn primary", onclick: async () => {
     const parsed = parseCoverInput(urlInput.value);
     if (!parsed) return;
-    if (parsed.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64); return; }
+    if (parsed.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64, parsed.mime || ""); return; }
     if (parsed.kind === "gradient") { close(); await setViewCover(kind, id, parsed.value, 50); return; }
     close();
     await setCoverFromUrl(kind, id, parsed.url);
@@ -14087,7 +14109,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
       const parsed = parseCoverInput(txt);
       if (parsed) {
         e.preventDefault(); e.stopPropagation(); close();
-        if (parsed.kind === "data") await setCoverFromBase64(kind, id, parsed.name, parsed.base64);
+        if (parsed.kind === "data") await setCoverFromBase64(kind, id, parsed.name, parsed.base64, parsed.mime || "");
         else if (parsed.kind === "url") await setCoverFromUrl(kind, id, parsed.url);
         else await setViewCover(kind, id, parsed.value, 50);
       }
@@ -15926,7 +15948,7 @@ function renderApplicationSettingsCard() {
       showToast(`Menu setting failed: ${(r && r.error) || "unavailable"}`);
       return;
     }
-    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", canHideAppMenu: r.prefs?.canHideAppMenu !== false };
+    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality), canHideAppMenu: r.prefs?.canHideAppMenu !== false };
     render();
   });
   const menuCard = el("section", { class: "welcome-card settings-application-card" },
@@ -15952,6 +15974,7 @@ function renderApplicationSettingsCard() {
       author: r.prefs?.author || "",
       defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
       hideAppMenu: r.prefs?.hideAppMenu === true,
+      imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality),
       canHideAppMenu: r.prefs?.canHideAppMenu !== false,
     };
     showToast(author ? `Author set to ${author}` : `Using system author (${state.uiPrefs.defaultAuthor || "system"})`);
@@ -15973,7 +15996,51 @@ function renderApplicationSettingsCard() {
     ) : null,
   );
   authorInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveAuthor(); } });
-  return [menuCard, authorCard];
+  const imageQuality = normalizeImageQuality(prefs.imageQuality);
+  const imageQualityValue = el("span", { class: "theme-contrast-value" }, `${imageQuality}%`);
+  const imageQualityInput = el("input", {
+    class: "theme-contrast-slider image-quality-slider",
+    type: "range", min: String(MIN_IMAGE_QUALITY), max: String(MAX_IMAGE_QUALITY), step: "5",
+    value: String(imageQuality),
+    "aria-label": "Image quality",
+    title: "Higher keeps more detail; lower makes smaller files",
+  });
+  imageQualityInput.addEventListener("input", () => {
+    state.uiPrefs = { ...state.uiPrefs, imageQuality: normalizeImageQuality(imageQualityInput.value) };
+    imageQualityValue.textContent = `${state.uiPrefs.imageQuality}%`;
+  });
+  imageQualityInput.addEventListener("change", async () => {
+    const q = normalizeImageQuality(imageQualityInput.value);
+    let r = null;
+    try { r = await api.setUiPrefs?.({ imageQuality: q }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { showToast(`Image quality setting failed: ${(r && r.error) || "unavailable"}`); return; }
+    state.uiPrefs = {
+      ...state.uiPrefs,
+      hideAppMenu: r.prefs?.hideAppMenu === true,
+      author: r.prefs?.author || "",
+      defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
+      imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? q),
+      canHideAppMenu: r.prefs?.canHideAppMenu !== false,
+    };
+    showToast(`New images will use ${state.uiPrefs.imageQuality}% quality`);
+  });
+  const imageCard = el("section", { class: "welcome-card settings-images-card" },
+    el("h2", { class: "welcome-h2" }, "Images"),
+    el("p", { class: "welcome-p" }, `New images are resized to fit within 4K (${MAX_IMAGE_EDGE} px on the longest side) and saved as WebP files to keep workspaces small and syncing fast. Existing images are left unchanged.`),
+    el("div", { class: "settings-regional-row" },
+      el("span", { class: "settings-regional-label" }, "Image quality",
+        el("span", { class: "settings-regional-hint" }, "Higher keeps more detail; lower makes smaller files"),
+      ),
+      el("span", { class: "theme-contrast-control" },
+        el("span", { class: "theme-contrast-end" }, "Smaller"),
+        imageQualityInput,
+        el("span", { class: "theme-contrast-end" }, "Best"),
+        imageQualityValue,
+      ),
+    ),
+    el("div", { class: "form-hint" }, "SVG and animated GIF images keep their original format."),
+  );
+  return [menuCard, imageCard, authorCard];
 }
 
 /** Build the progress bar used in the update banner and About block. */
@@ -17168,6 +17235,7 @@ function openFuzzyFinder(opts = {}) {
       hideAppMenu: prefs.hideAppMenu === true,
       author: prefs.author || "",
       defaultAuthor: prefs.defaultAuthor || "",
+      imageQuality: normalizeImageQuality(prefs.imageQuality),
       canHideAppMenu: prefs.canHideAppMenu !== false,
     };
     if (state.selection?.kind === "settings") render();
@@ -17178,6 +17246,7 @@ function openFuzzyFinder(opts = {}) {
     hideAppMenu: uiPrefs.hideAppMenu === true,
     author: uiPrefs.author || "",
     defaultAuthor: uiPrefs.defaultAuthor || "",
+    imageQuality: normalizeImageQuality(uiPrefs.imageQuality),
     canHideAppMenu: uiPrefs.canHideAppMenu !== false,
   };
   const info = await api.workspaceInfo();

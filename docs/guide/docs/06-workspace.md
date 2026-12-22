@@ -121,6 +121,11 @@ When nothing is open, the welcome page shows a few theme preview cards
 
 ### Application
 
+- **Images** — choose **Image quality** from 40% to 100%. New images are
+  resized to fit within 4K (3840 px on the longest side) and saved as WebP
+  files to keep workspaces small and syncing fast; higher values keep more
+  detail while lower values make smaller files. SVG and animated GIF images
+  keep their original format, and existing images are left unchanged.
 - **Author** — set the name shown as the creator of pages you make and as
   the last editor for edits made on this computer. Leave it blank to use your
   computer username; in a Git workspace you can click **Use Git username** to
