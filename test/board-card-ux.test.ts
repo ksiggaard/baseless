@@ -84,4 +84,18 @@ test("board card has a click handler separate from drag and title button", () =>
   assert.match(card, /onclick:/);
   assert.match(card, /openBoardCard\(row\.page\)/);
   assert.match(card, /ondragstart:/);
+  assert.match(card, /oncontextmenu:/);
+  assert.match(card, /openBoardCardMenu\(e, row/);
+});
+
+test("right-clicking a board card opens a card context menu with Delete card", () => {
+  const fn = /function openBoardCardMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(fn, "found openBoardCardMenu");
+  assert.match(fn, /"Open page"|"Open card"/);
+  assert.match(fn, /"Delete card"/);
+  assert.match(fn, /dbRequest\("delete_row"/);
+  assert.match(fn, /reloadTable\(tableId\)/);
+  assert.match(fn, /board-card-menu/);
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  assert.match(guide, /right-click.*card|Delete card/i);
 });

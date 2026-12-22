@@ -332,6 +332,9 @@ example Status: Planned, Active, Done).
 - Open **Board options** (or choose Board in the new-view dialog) to pick
   the Select column, card size (Small, Medium, Large), which properties show
   on cards and whether cards use the option's colour as a tint.
+- Right-click a card for its context menu: **Open page**, **Open in new tab**
+  and **Delete card** (deleted rows and their row pages are removed; hidden
+  when the database is locked or read-only).
 - Click a card to open its row page. On a wide window it opens in a modal
   over the board; the toolbar keeps the favourite star and page `⋯` menu in
   the upper right next to **Open as full page** and close. The page keeps its
