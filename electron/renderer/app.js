@@ -14666,6 +14666,371 @@ async function chooseWorkspaceFolder() {
   await applyWorkspaceInfo(res);
 }
 
+
+// ---- Git workspace hosting / sync ---------------------------------------
+async function gitOpError(r, fallback = "Git operation failed") {
+  if (!r) { showToast(fallback); return false; }
+  if (r.conflicted) {
+    showToast(r.error || "Merge stopped with conflicts — resolve them to continue");
+    await openGitConflictResolver();
+    return false;
+  }
+  if (r.ok === false) { showToast(r.error || fallback); return false; }
+  return true;
+}
+
+async function finishGitChange(r, { reloadWorkspace = true, fallback = "Git operation failed" } = {}) {
+  if (!(await gitOpError(r, fallback))) return false;
+  if (reloadWorkspace) await reload();
+  else render();
+  return true;
+}
+
+async function pickGitFolder() {
+  const p = await api.gitPickFolder?.();
+  return p || null;
+}
+
+/** Shared modal form for enabling Git hosting, cloning or editing remote/auth. */
+function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = null } = {}) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  let dest = status && status.repo && mode === "settings" ? "" : (mode === "clone" ? "" : state.root);
+  const destInput = el("input", { class: "form-input", type: "text", value: dest, placeholder: "/path/to/workspace", readonly: "readonly" });
+  const destRow = mode === "clone" ? el("label", { class: "form-label" }, "Destination folder",
+    el("div", { class: "git-field-row" },
+      destInput,
+      el("button", { class: "small-btn", type: "button", onclick: async () => {
+        const picked = await pickGitFolder();
+        if (picked) destInput.value = picked;
+      } }, "Choose…"),
+    ),
+  ) : null;
+  const remoteInput = el("input", { class: "form-input", type: "text", value: status?.remoteUrl || "", placeholder: "https://… or git@host:user/repo.git" });
+  const branchInput = el("input", { class: "form-input", type: "text", value: mode === "settings" ? (status?.branch || "main") : "main", placeholder: "main" });
+  const authSel = el("select", { class: "form-input settings-select" },
+    el("option", { value: "" }, "Auto-detect from URL"),
+    el("option", { value: "https" }, "HTTPS (system Git credentials)"),
+    el("option", { value: "ssh" }, "SSH (key file or ssh-agent)"),
+  );
+  authSel.value = status?.auth === "ssh" ? "ssh" : status?.auth === "https" ? "https" : "";
+  const keyInput = el("input", { class: "form-input", type: "text", value: status?.sshKeyPath || "", placeholder: "~/.ssh/id_rsa (optional)" });
+  const keyRow = el("label", { class: "form-label" }, "SSH private key (optional)",
+    el("div", { class: "git-field-row" },
+      keyInput,
+      el("button", { class: "small-btn", type: "button", onclick: async () => {
+        const picked = await api.gitPickSshKey?.();
+        if (picked) keyInput.value = picked;
+      } }, "Choose…"),
+    ),
+    el("span", { class: "form-hint" }, "References the key file path; RSA, ed25519 and ECDSA OpenSSH keys are supported. Passphrase-protected keys need ssh-agent."),
+  );
+  const error = el("div", { class: "form-warning", role: "alert" });
+  const submit = async () => {
+    error.textContent = "";
+    const opts = {
+      remoteUrl: remoteInput.value.trim(),
+      branch: branchInput.value.trim() || "main",
+      auth: authSel.value || "",
+      sshKeyPath: keyInput.value.trim(),
+    };
+    if (!opts.remoteUrl) { error.textContent = "Remote URL is required."; remoteInput.focus(); return; }
+    let r = null;
+    try {
+      if (mode === "enable") r = await api.gitInit?.(opts);
+      else if (mode === "clone") {
+        if (!destInput.value.trim()) { error.textContent = "Choose a destination folder."; return; }
+        r = await api.gitClone?.({ ...opts, dest: destInput.value.trim() });
+      } else r = await api.gitConfigure?.(opts);
+    } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      error.textContent = (r && r.error) || "Git operation failed";
+      return;
+    }
+    close();
+    if (mode === "clone") {
+      showToast("Cloned Git workspace");
+      if (r.info && r.info.root) await applyWorkspaceInfo(r.info);
+      else render();
+      return;
+    }
+    if (r.pushError) showToast(`Git hosting enabled; push failed: ${r.pushError}`);
+    else showToast(mode === "enable" ? "Git hosting enabled" : "Git settings saved");
+    render();
+  };
+  const dialog = el("div", { class: "confirm-dialog git-setup-dialog" },
+    el("h3", {}, mode === "clone" ? "Clone from Git" : mode === "enable" ? "Enable Git hosting" : "Git remote & auth"),
+    mode === "enable" ? el("p", { class: "form-hint" }, "Creates a Git repository in this workspace on branch main, adds .gitignore/.gitattributes, commits the current files and pushes to the remote.") : null,
+    destRow,
+    el("label", { class: "form-label" }, "Remote URL", remoteInput),
+    el("label", { class: "form-label" }, "Branch", branchInput),
+    el("label", { class: "form-label" }, "Authentication", authSel),
+    keyRow,
+    error,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: submit }, mode === "clone" ? "Clone" : mode === "enable" ? "Enable Git hosting" : "Save"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  remoteInput.focus();
+}
+
+function chooseGitBranchDialog({ title, branches, current = "", allowRemote = true }) {
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay" });
+    const close = (v) => { overlay.remove(); resolve(v); };
+    const options = [];
+    for (const b of branches.local || []) if (b !== current) options.push({ value: b, label: b });
+    if (allowRemote) for (const b of branches.remote || []) if (b !== current) options.push({ value: b, label: `${b} (remote)` });
+    const sel = el("select", { class: "form-input settings-select" },
+      ...options.map((o) => el("option", { value: o.value }, o.label)));
+    const dialog = el("div", { class: "confirm-dialog" },
+      el("h3", {}, title),
+      options.length ? el("label", { class: "form-label" }, "Branch", sel) : el("p", { class: "form-hint" }, "No other branches found."),
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", onclick: () => close(null) }, "Cancel"),
+        options.length ? el("button", { class: "small-btn primary", onclick: () => close(sel.value) }, "Continue") : null,
+      ),
+    );
+    overlay.append(dialog);
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.body.append(overlay);
+  });
+}
+
+function openGitManualConflictDialog(conflict, onResolved) {
+  const overlay = el("div", { class: "confirm-overlay git-manual-overlay" });
+  const close = () => overlay.remove();
+  const area = el("textarea", { class: "form-input git-conflict-editor", rows: "16", spellcheck: "false" }, conflict.local ?? conflict.remote ?? "");
+  const error = el("div", { class: "form-warning", role: "alert" });
+  const save = async () => {
+    error.textContent = "";
+    let r = null;
+    try { r = await api.gitResolveConflict?.({ path: conflict.path, resolution: "manual", content: area.value }); }
+    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { error.textContent = (r && r.error) || "Could not save resolution"; return; }
+    close();
+    await onResolved(r);
+  };
+  overlay.append(el("div", { class: "confirm-dialog git-conflict-dialog wide" },
+    el("h3", {}, `Edit ${conflict.path}`),
+    el("p", { class: "form-hint" }, "Edit the resolved file content. Invalid frontmatter or IDs may be ignored by the app."),
+    area,
+    error,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: save }, "Save resolution"),
+    ),
+  ));
+  document.body.append(overlay);
+  area.focus();
+}
+
+/** Conflict resolver modal for a paused Git merge (pull/sync/merge branch). */
+async function openGitConflictResolver() {
+  let conflicts = [];
+  try {
+    const r = await api.gitConflicts?.();
+    conflicts = r && r.ok && Array.isArray(r.conflicts) ? r.conflicts : [];
+  } catch { conflicts = []; }
+  if (!conflicts.length) {
+    showToast("No conflicts to resolve");
+    await reload();
+    render();
+    return;
+  }
+  const overlay = el("div", { class: "confirm-overlay git-conflict-overlay" });
+  const closeAll = () => overlay.remove();
+  const list = el("div", { class: "git-conflict-list" });
+  const statusEl = el("div", { class: "form-hint" });
+  const draw = (items) => {
+    conflicts = items;
+    list.replaceChildren(...items.map((c) => {
+      const preview = !c.binary && (c.local || c.remote) ? el("details", { class: "git-conflict-preview" },
+        el("summary", {}, "Preview local / remote"),
+        el("div", { class: "git-conflict-previews" },
+          el("div", {}, el("div", { class: "git-conflict-side" }, "Local"), el("pre", {}, c.local ?? "(deleted)")),
+          el("div", {}, el("div", { class: "git-conflict-side" }, "Remote"), el("pre", {}, c.remote ?? "(deleted)")),
+        ),
+      ) : null;
+      const resolve = async (resolution, content) => {
+        let r = null;
+        try { r = await api.gitResolveConflict?.({ path: c.path, resolution, content }); }
+        catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        if (!r || !r.ok) { showToast((r && r.error) || "Could not resolve conflict"); return; }
+        if (r.remaining === 0 && r.merged) {
+          closeAll();
+          showToast("Merge completed — workspace reloaded");
+          await reload();
+          render();
+          return;
+        }
+        const next = r.conflicts || [];
+        if (next.length) { draw(next); statusEl.textContent = `${next.length} conflict(s) remaining.`; }
+        else { closeAll(); await reload(); render(); }
+      };
+      return el("div", { class: "git-conflict-row" },
+        el("div", { class: "git-conflict-head" },
+          el("strong", {}, c.path),
+          el("span", { class: "git-conflict-kind" }, c.kind === "page" ? "Page" : c.kind === "log" ? "Database log" : c.kind === "workspace" ? "Workspace settings" : c.kind === "binary" ? "Binary file" : "File"),
+        ),
+        preview,
+        el("div", { class: "git-conflict-actions" },
+          el("button", { class: "small-btn", onclick: () => resolve("local") }, "Use local"),
+          el("button", { class: "small-btn", onclick: () => resolve("remote") }, "Use remote"),
+          c.kind !== "workspace" ? el("button", { class: "small-btn", onclick: () => resolve("both") }, "Keep both") : null,
+          el("button", { class: "small-btn", onclick: () => openGitManualConflictDialog(c, async (r) => {
+            if (r.remaining === 0 && r.merged) {
+              closeAll();
+              showToast("Merge completed — workspace reloaded");
+              await reload();
+              render();
+            } else {
+              const next = r.conflicts || [];
+              if (next.length) { draw(next); statusEl.textContent = `${next.length} conflict(s) remaining.`; }
+              else { closeAll(); await reload(); render(); }
+            }
+          }) }, "Edit manually…"),
+        ),
+      );
+    }));
+    statusEl.textContent = `${items.length} conflict(s) remaining. Resolve each file to finish the merge.`;
+  };
+  const abort = async () => {
+    let r = null;
+    try { r = await api.gitAbortMerge?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { showToast((r && r.error) || "Could not abort merge"); return; }
+    closeAll();
+    showToast("Merge aborted");
+    await reload();
+    render();
+  };
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeAll(); });
+  overlay.append(el("div", { class: "confirm-dialog git-conflict-dialog" },
+    el("h3", {}, "Resolve merge conflicts"),
+    el("p", { class: "form-hint" }, "The merge is paused. Choose a version for each conflicted file, or edit it manually. The workspace will reload after the merge commit is created."),
+    statusEl,
+    list,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn confirm-danger", onclick: abort }, "Abort merge"),
+      el("button", { class: "small-btn", onclick: closeAll }, "Close"),
+    ),
+  ));
+  document.body.append(overlay);
+  draw(conflicts);
+}
+
+async function triggerGitSync(kind) {
+  let r = null;
+  try {
+    if (kind === "pull") r = await api.gitPull?.();
+    else if (kind === "push") r = await api.gitPush?.();
+    else if (kind === "sync") r = await api.gitSync?.();
+    else if (kind === "test") r = await api.gitTest?.();
+  } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (kind === "test") {
+    if (r && r.ok) showToast("Git connection OK");
+    else showToast(`Git connection failed: ${(r && r.error) || "unknown error"}`);
+    return;
+  }
+  const ok = await finishGitChange(r, { reloadWorkspace: true, fallback: `Git ${kind} failed` });
+  if (ok) showToast(kind === "pull" ? "Pulled from Git" : kind === "push" ? "Pushed to Git" : "Synced with Git");
+}
+
+/** Render the Git hosting card in the Workspace view, refreshing from disk. */
+async function drawGitHostingCard(host) {
+  if (!api.gitStatus) { host.replaceChildren(); return; }
+  let res = null;
+  try { res = await api.gitStatus(); } catch { res = null; }
+  if (!res || !res.ok) {
+    host.replaceChildren(el("section", { class: "welcome-card git-hosting-card" },
+      el("h2", { class: "welcome-h2" }, "Git hosting"),
+      el("p", { class: "welcome-p" }, `Git status unavailable${res && res.error ? `: ${res.error}` : ""}.`),
+    ));
+    return;
+  }
+  const st = res.status;
+  const card = el("section", { class: "welcome-card git-hosting-card" });
+  if (!st.repo) {
+    card.append(
+      el("h2", { class: "welcome-h2" }, "Git hosting"),
+      el("p", { class: "welcome-p" }, "This workspace is stored only in this folder. Enable Git hosting to sync it with a remote repository over HTTPS or SSH."),
+      el("div", { class: "welcome-actions" },
+        el("button", { class: "welcome-btn primary", type: "button", onclick: () => openGitSetupDialog({ mode: "enable" }) }, "Enable Git hosting…"),
+        el("button", { class: "welcome-btn", type: "button", onclick: () => openGitSetupDialog({ mode: "clone" }) }, "Clone from Git…"),
+      ),
+    );
+    host.replaceChildren(card);
+    return;
+  }
+  const conflictCount = (st.conflicts || []).length;
+  const syncBits = [
+    st.dirty ? `${st.changedCount || 0} uncommitted change${(st.changedCount || 0) === 1 ? "" : "s"}` : "Clean working tree",
+    st.ahead ? `${st.ahead} ahead` : null,
+    st.behind ? `${st.behind} behind` : null,
+    conflictCount ? `${conflictCount} conflict${conflictCount === 1 ? "" : "s"}` : null,
+  ].filter(Boolean);
+  const run = async (fn) => { try { await fn(); } catch (e) { showToast(String((e && e.message) || e)); } };
+  card.append(
+    el("h2", { class: "welcome-h2" }, "Git hosting"),
+    el("div", { class: "git-status-grid" },
+      el("div", {}, el("span", { class: "git-status-label" }, "Repository"), el("span", { class: "git-status-value" }, st.remoteUrl || "(no remote configured)")),
+      el("div", {}, el("span", { class: "git-status-label" }, "Branch"), el("span", { class: "git-status-value" }, st.branch || "—")),
+      el("div", {}, el("span", { class: "git-status-label" }, "Auth"), el("span", { class: "git-status-value" }, st.auth === "ssh" ? `SSH${st.sshKeyPath ? ` · ${st.sshKeyPath}` : ""}` : st.auth === "https" ? "HTTPS (system Git credentials)" : "Auto")),
+      el("div", {}, el("span", { class: "git-status-label" }, "Sync"), el("span", { class: `git-status-value${conflictCount ? " danger" : ""}` }, syncBits.join(" · "))),
+    ),
+    conflictCount ? el("div", { class: "git-conflict-banner" },
+      `Merge paused with ${conflictCount} conflicted file${conflictCount === 1 ? "" : "s"}. Resolve them to finish merging.`,
+      el("div", { class: "welcome-actions" },
+        el("button", { class: "welcome-btn primary", type: "button", onclick: () => run(openGitConflictResolver) }, "Resolve conflicts…"),
+        el("button", { class: "welcome-btn", type: "button", onclick: async () => {
+          let r = null;
+          try { r = await api.gitAbortMerge?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+          if (r && r.ok) { showToast("Merge aborted"); await reload(); render(); }
+          else showToast((r && r.error) || "Could not abort merge");
+        } }, "Abort merge"),
+      ),
+    ) : null,
+    el("div", { class: "welcome-actions" },
+      el("button", { class: "welcome-btn primary", type: "button", onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
+      el("button", { class: "welcome-btn", type: "button", onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
+      el("button", { class: "welcome-btn", type: "button", onclick: () => run(() => triggerGitSync("push")) }, "Push"),
+      el("button", { class: "welcome-btn", type: "button", onclick: () => run(() => triggerGitSync("test")) }, "Test connection"),
+    ),
+    el("div", { class: "welcome-actions" },
+      el("button", { class: "welcome-btn", type: "button", onclick: async () => {
+        const br = await api.gitBranches?.();
+        if (!br || !br.ok) { showToast((br && br.error) || "Could not list branches"); return; }
+        const picked = await chooseGitBranchDialog({ title: "Switch branch", branches: br.branches, current: br.branches.current });
+        if (!picked) return;
+        const r = await api.gitCheckoutBranch?.(picked);
+        if (await finishGitChange(r, { reloadWorkspace: true, fallback: "Switch branch failed" })) showToast(`Switched to ${picked}`);
+      } }, "Switch branch…"),
+      el("button", { class: "welcome-btn", type: "button", onclick: async () => {
+        const name = await promptText("New branch", "Branch name (from current branch)", "");
+        if (name === null || !name.trim()) return;
+        let r = null;
+        try { r = await api.gitCreateBranch?.(name.trim()); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        if (await finishGitChange(r, { reloadWorkspace: false, fallback: "Create branch failed" })) showToast(`On branch ${name.trim()}`);
+      } }, "New branch…"),
+      el("button", { class: "welcome-btn", type: "button", onclick: async () => {
+        const br = await api.gitBranches?.();
+        if (!br || !br.ok) { showToast((br && br.error) || "Could not list branches"); return; }
+        const picked = await chooseGitBranchDialog({ title: "Merge branch into current", branches: br.branches, current: br.branches.current });
+        if (!picked) return;
+        let r = null;
+        try { r = await api.gitMergeBranch?.(picked); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        if (await finishGitChange(r, { reloadWorkspace: true, fallback: "Merge failed" })) showToast(`Merged ${picked}`);
+      } }, "Merge branch…"),
+      el("button", { class: "welcome-btn", type: "button", onclick: () => openGitSetupDialog({ mode: "settings", status: st }) }, "Remote & auth…"),
+    ),
+  );
+  host.replaceChildren(card);
+}
+
 /** Workspace view (workspace menu → Workspace): current workspace (name, icon,
  *  read-only, folder, switch/new) and the other previously opened workspaces. */
 function renderWorkspaceView() {
@@ -14710,6 +15075,7 @@ function renderWorkspaceView() {
       el("div", { class: "workspace-name-inputs" }, nameInput,
         el("button", { class: "small-btn", type: "button", onclick: saveName }, "Rename"))),
   );
+  const hostingHost = el("div", { class: "git-hosting-host" });
   const currentCard = el("section", { class: "welcome-card" },
     el("h2", { class: "welcome-h2" }, docs ? "Documentation" : "Current workspace"),
     docs ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.") : null,
@@ -14769,6 +15135,7 @@ function renderWorkspaceView() {
     );
   };
   drawRecents();
+  if (!docs) drawGitHostingCard(hostingHost);
   const otherCard = el("section", { class: "welcome-card workspace-others-card" },
     el("h2", { class: "welcome-h2" }, "Workspaces"),
     el("p", { class: "welcome-p" }, "Previously opened workspaces on this computer — click one to open it."),
@@ -14790,6 +15157,7 @@ function renderWorkspaceView() {
           ),
         ),
         currentCard,
+        docs ? null : hostingHost,
         otherCard,
       ),
     ),

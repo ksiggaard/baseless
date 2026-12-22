@@ -1,0 +1,59 @@
+export interface GitConfig {
+  remoteUrl: string;
+  branch: string;
+  auth: "https" | "ssh" | "";
+  sshKeyPath: string;
+  autoPull: boolean;
+}
+export interface GitStatus {
+  repo: boolean;
+  branch: string | null;
+  remoteUrl: string;
+  auth: string;
+  sshKeyPath: string;
+  autoPull: boolean;
+  dirty: boolean;
+  changedCount?: number;
+  ahead: number;
+  behind: number;
+  conflicts: string[];
+  clean: boolean;
+}
+export interface GitConflict {
+  path: string;
+  kind: "page" | "log" | "workspace" | "binary" | "other";
+  hasLocal: boolean;
+  hasRemote: boolean;
+  hasBase: boolean;
+  binary: boolean;
+  local: string | null;
+  remote: string | null;
+}
+export declare const DEFAULT_BRANCH: string;
+export declare function gitConfigPath(root: string): string;
+export declare function readGitConfig(root: string): GitConfig;
+export declare function writeGitConfig(root: string, patch?: Partial<GitConfig>): GitConfig;
+export declare function authModeForUrl(url: string): "https" | "ssh" | null;
+export declare function expandKeyPath(keyPath: string, home?: string): string;
+export declare function shellQuote(value: string): string;
+export declare function sshCommandForKey(keyPath: string, home?: string): string;
+export declare function gitEnv(opts?: { auth?: string; sshKeyPath?: string; env?: Record<string, string | undefined> }): Record<string, string | undefined>;
+export declare function gitAvailable(): boolean;
+export declare function isGitRepo(root: string): boolean;
+export declare function gitStatus(root: string): GitStatus;
+export declare function configureGitWorkspace(root: string, patch?: Partial<GitConfig>): GitStatus;
+export declare function initGitWorkspace(root: string, opts?: { remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoPull?: boolean }): { ok: true; status: GitStatus };
+export declare function cloneGitWorkspace(opts: { dest?: string; remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string }): { ok: true; status: GitStatus };
+export declare function testGitConnection(root: string): { ok: true; remoteUrl: string };
+export declare function commitPending(root: string, message?: string): { committed: boolean; status: GitStatus };
+export declare function pullWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
+export declare function pushWorkspace(root: string): { ok: boolean; error?: string; status?: GitStatus };
+export declare function syncWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
+export declare function listBranches(root: string): { current: string; local: string[]; remote: string[] };
+export declare function createBranch(root: string, name: string): { ok: true; status: GitStatus; branches: { current: string; local: string[]; remote: string[] } };
+export declare function checkoutBranch(root: string, name: string): { ok: true; status: GitStatus; branches: { current: string; local: string[]; remote: string[] } };
+export declare function mergeBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
+export declare function conflictPaths(root: string): string[];
+export declare function listConflicts(root: string): GitConflict[];
+export declare function resolveConflict(root: string, opts: { path: string; resolution: "local" | "remote" | "both" | "manual"; content?: string }): { ok: true; remaining: number; merged: boolean; conflicts: GitConflict[]; status: GitStatus };
+export declare function abortMerge(root: string): { ok: true; status: GitStatus };

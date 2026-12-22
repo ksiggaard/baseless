@@ -24,6 +24,12 @@ import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./z
 import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
 import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
 import { backupWorkspace } from "./workspace-backup.js";
+import {
+  gitStatus, configureGitWorkspace, initGitWorkspace, cloneGitWorkspace,
+  testGitConnection, pullWorkspace, pushWorkspace, syncWorkspace,
+  listBranches, createBranch, checkoutBranch, mergeBranch,
+  listConflicts, resolveConflict, abortMerge, isGitRepo,
+} from "./git-workspace.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -229,7 +235,9 @@ async function openRoot(root, { fresh = false } = {}) {
   try {
     const meta = readWorkspaceMeta(root);
     const pending = Array.isArray(currentMigrations?.pending) ? currentMigrations.pending.length : 0;
-    if (!meta.readonly && pending === 0) await core.request("workspace_touch_client", { appVersion }).catch(() => {});
+    // Git workspaces keep workspace.json clean: per-client version noise would
+    // make every open dirty the working tree and conflict across devices.
+    if (!meta.readonly && pending === 0 && !isGitRepo(root)) await core.request("workspace_touch_client", { appVersion }).catch(() => {});
     touchRecent(recentsFile(), { root, name: meta.name, icon: meta.icon, iconColor: meta.icon_color, iconImage: meta.icon_image });
   } catch { /* best effort */ }
 }
@@ -567,6 +575,54 @@ app.whenReady().then(async () => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };
     return backupWorkspace(currentRoot);
   });
+  const gitGuard = (fn) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { return fn(); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  };
+  ipcMain.handle("git:status", () => gitGuard(() => ({ ok: true, status: gitStatus(currentRoot) })));
+  ipcMain.handle("git:configure", (_e, patch) => gitGuard(() => ({ ok: true, status: configureGitWorkspace(currentRoot, patch || {}) })));
+  ipcMain.handle("git:test", () => gitGuard(() => testGitConnection(currentRoot)));
+  ipcMain.handle("git:init", async (_e, opts = {}) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      initGitWorkspace(currentRoot, opts || {});
+      let pushError = null;
+      if (opts && opts.remoteUrl) {
+        try {
+          const pushed = pushWorkspace(currentRoot);
+          if (!pushed.ok) pushError = pushed.error || "push failed";
+        } catch (e) { pushError = String((e && e.message) || e); }
+      }
+      return { ok: true, pushError, status: gitStatus(currentRoot) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("git:pick-folder", async () => {
+    const res = await dialog.showOpenDialog(win, { title: "Choose a folder for the Git workspace", properties: ["openDirectory", "createDirectory"] });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
+  ipcMain.handle("git:pick-ssh-key", async () => {
+    const res = await dialog.showOpenDialog(win, { title: "Choose an SSH private key", properties: ["openFile", "showHiddenFiles"] });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
+  ipcMain.handle("git:clone", async (_e, opts = {}) => {
+    try {
+      const dest = opts && typeof opts.dest === "string" ? opts.dest : "";
+      if (!dest) return { ok: false, error: "Choose a destination folder first" };
+      cloneGitWorkspace({ ...opts, dest });
+      await openRoot(dest);
+      return { ok: true, info: workspaceInfo(), status: gitStatus(dest) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("git:pull", () => gitGuard(() => pullWorkspace(currentRoot)));
+  ipcMain.handle("git:push", () => gitGuard(() => pushWorkspace(currentRoot)));
+  ipcMain.handle("git:sync", () => gitGuard(() => syncWorkspace(currentRoot)));
+  ipcMain.handle("git:branches", () => gitGuard(() => ({ ok: true, branches: listBranches(currentRoot) })));
+  ipcMain.handle("git:create-branch", (_e, name) => gitGuard(() => createBranch(currentRoot, name)));
+  ipcMain.handle("git:checkout-branch", (_e, name) => gitGuard(() => checkoutBranch(currentRoot, name)));
+  ipcMain.handle("git:merge-branch", (_e, name) => gitGuard(() => mergeBranch(currentRoot, name)));
+  ipcMain.handle("git:conflicts", () => gitGuard(() => ({ ok: true, conflicts: listConflicts(currentRoot) })));
+  ipcMain.handle("git:resolve-conflict", (_e, opts) => gitGuard(() => resolveConflict(currentRoot, opts || {})));
+  ipcMain.handle("git:abort-merge", () => gitGuard(() => abortMerge(currentRoot)));
   ipcMain.handle("workspace:dry-run", async () => {
     if (!core || !currentRoot) return { ok: false, error: "no workspace open" };
     try {
