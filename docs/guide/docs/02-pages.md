@@ -57,8 +57,10 @@ Write normally, then use these blocks:
   searchable actions menu.
 - **Images** — paste, drop or insert an image from the `/` menu or cover
   controls. Images are copied into the workspace, so they stay with your
-  notes. You can crop, resize or open the image annotator to add pen strokes,
-  arrows and text.
+  notes. New pictures are resized to 4K and saved as compact WebP files;
+  change **Image quality** in **Settings → Application → Images** if you
+  want smaller files or more detail. You can crop, resize or open the image
+  annotator to add pen strokes, arrows and text.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
   right in the page.
