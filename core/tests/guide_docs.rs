@@ -151,7 +151,7 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     assert_eq!(demo_page["section"], "SEC-DEMOS", "demo tour page in Demos section: {demo_page}");
 
     let row_pages = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id FROM doc_ref WHERE active = 1 AND json_extract(properties_json, '$.row') IS NOT NULL ORDER BY id"}}));
-    assert_eq!(row_pages["result"]["rows"].as_array().unwrap().len(), 19, "every demo row has a row page: {row_pages}");
+    assert_eq!(row_pages["result"]["rows"].as_array().unwrap().len(), 30, "every demo row has a row page: {row_pages}");
 
     let clients = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-CLIENTS"}}));
     let ccols = clients["result"]["column_defs"].as_array().unwrap();
@@ -173,7 +173,20 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let maya = people["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-PERSON1").expect("demo person row");
     assert_eq!(maya["Assigned tasks"], 2, "person assigned tasks rollup: {maya}");
     let pviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-PEOPLE"}}));
-    assert!(pviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Team" && v["layout"] == "list"), "people list view present: {pviews}");
+    let team = pviews["result"]["views"].as_array().unwrap().iter().find(|v| v["name"] == "Team").expect("people Team view");
+    assert_eq!(team["layout"], "list", "people list view present: {pviews}");
+    assert_eq!(team["group_by"]["field"], "role", "Team view is grouped by Role: {team}");
+    let team_table = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PEOPLE","viewId":"VIEW-DEMO-PEOPLE-TEAM"}}));
+    assert_eq!(team_table["ok"], true, "{team_table}");
+    assert_eq!(team_table["result"]["layout"], "list", "{team_table}");
+    assert_eq!(team_table["result"]["total"], 16, "people list is long enough for grouping: {team_table}");
+    let groups = team_table["result"]["groups"].as_array().expect("grouped Team rows");
+    let group_counts: Vec<(&str, u64)> = groups.iter().map(|g| (g["label"].as_str().unwrap_or(""), g["total_rows"].as_u64().unwrap_or(0))).collect();
+    assert_eq!(groups.len(), 4, "four role groups: {group_counts:?}");
+    assert!(group_counts.contains(&("Designer", 4)), "{group_counts:?}");
+    assert!(group_counts.contains(&("Developer", 5)), "{group_counts:?}");
+    assert!(group_counts.contains(&("Project manager", 3)), "{group_counts:?}");
+    assert!(group_counts.contains(&("Client contact", 4)), "{group_counts:?}");
 
     let proj = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
     let prow = proj["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-P1").expect("demo project row");
