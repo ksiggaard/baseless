@@ -109,6 +109,14 @@ export function pushRecentElement(list, entry, max = 5) {
   return next.slice(0, Math.max(1, max));
 }
 
+/** Ctrl/Cmd+Shift+1..5 returns the 1-based compact recent slot, else 0.
+ *  Uses the physical digit code so Shift+1 (typed as "!") still works. */
+export function compactRecentShortcutIndex(e) {
+  if (!e || e.altKey || !e.shiftKey || !(e.ctrlKey || e.metaKey)) return 0;
+  const m = /^(?:Digit|Numpad)([1-5])$/.exec(String(e.code || ""));
+  return m ? Number(m[1]) : 0;
+}
+
 /** How many recent item buttons the compact rail shows for a viewport height:
  *  1–5, enough to fit between the top cluster, overlay button and workspace. */
 export function compactRecentLimit(viewportHeight) {

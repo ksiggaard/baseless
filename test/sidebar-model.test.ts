@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeSections, filterSidebarElements, partitionSidebar, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, firstWorkspaceElement } from "../electron/renderer/sidebar-model.js";
+import { normalizeSections, filterSidebarElements, partitionSidebar, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "../electron/renderer/sidebar-model.js";
 
 const E = (id: string, section: string | null = null, extra: any = {}) => ({ kind: "page", id, title: id.toUpperCase(), parent_id: null, favorite: false, section, ...extra });
 
@@ -131,4 +131,16 @@ test("firstWorkspaceElement picks the first visible sidebar list item (or null w
   assert.equal(firstWorkspaceElement(els2, sections)?.id, "P4", "custom sections render before Pages");
   assert.equal(firstWorkspaceElement([{ kind: "page", id: "P1", title: "Alpha" }, { kind: "database", id: "D1", title: "Beta" }], [])?.id, "P1");
   assert.equal(firstWorkspaceElement([], []), null);
+});
+
+test("compactRecentShortcutIndex maps Ctrl/Cmd+Shift+1..5 by physical digit key", () => {
+  const ev = (over: any = {}) => ({ key: "", code: "", ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...over });
+  assert.equal(compactRecentShortcutIndex(ev({ ctrlKey: true, shiftKey: true, code: "Digit1", key: "!" })), 1);
+  assert.equal(compactRecentShortcutIndex(ev({ metaKey: true, shiftKey: true, code: "Digit5", key: "%" })), 5);
+  assert.equal(compactRecentShortcutIndex(ev({ ctrlKey: true, shiftKey: true, code: "Numpad3", key: "3" })), 3);
+  assert.equal(compactRecentShortcutIndex(ev({ ctrlKey: true, code: "Digit1", key: "1" })), 0, "Shift is required");
+  assert.equal(compactRecentShortcutIndex(ev({ ctrlKey: true, shiftKey: true, code: "Digit6", key: "^" })), 0);
+  assert.equal(compactRecentShortcutIndex(ev({ ctrlKey: true, shiftKey: true, code: "KeyA", key: "A" })), 0);
+  assert.equal(compactRecentShortcutIndex(ev({ ctrlKey: true, shiftKey: true, altKey: true, code: "Digit2" })), 0);
+  assert.equal(compactRecentShortcutIndex(null), 0);
 });

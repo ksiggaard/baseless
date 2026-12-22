@@ -18,7 +18,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, firstWorkspaceElement } from "./sidebar-model.js";
+import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
@@ -7025,6 +7025,15 @@ function brandSvg() {
 
 let lastCompactRecentLimit = null;
 
+/** Recent pages/databases currently visible in the compact rail, newest first. */
+function compactRecentEntries() {
+  const fmt = compactRecentLimit(window.innerHeight);
+  lastCompactRecentLimit = fmt;
+  return state.recentElements.filter((r) =>
+    state.elements.some((e) => e.kind === r.kind && e.id === r.id)
+    || (state.selection.kind === r.kind && state.selection.id === r.id)).slice(0, fmt);
+}
+
 /** Compact sidebar: a slim icon rail with brand/search/new/library, the most
  *  recently opened pages/databases (1–5 by viewport height), a small button
  *  that opens the full sidebar as an overlay, and the workspace menu. */
@@ -7050,23 +7059,21 @@ function renderCompactSidebar() {
   const libraryBtn = iconBtn(el("span", { class: "mi" }, "library_books"), "Library — all pages and databases",
     () => openLibrary(), { active: state.selection.kind === "library" });
 
-  const fmt = compactRecentLimit(window.innerHeight);
-  lastCompactRecentLimit = fmt;
-  const recentAll = state.recentElements.filter((r) =>
-    state.elements.some((e) => e.kind === r.kind && e.id === r.id)
-    || (state.selection.kind === r.kind && state.selection.id === r.id));
-  const recentBtns = recentAll.slice(0, fmt).map((r) => {
+  const recentAll = compactRecentEntries();
+  const recentBtns = recentAll.map((r, i) => {
     const entry = state.elements.find((e) => e.kind === r.kind && e.id === r.id);
     const active = state.selection.kind === r.kind && state.selection.id === r.id;
     const iconEl = renderIconEl(entry?.icon, entry?.icon_image, { className: "sidebar-icon compact-el-icon", color: entry?.icon_color });
-    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"}`;
+    const shortcut = formatShortcut(`Shift+${i + 1}`, APP_PLATFORM);
+    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"} — ${shortcut}`;
     return el("button", {
       class: `compact-btn compact-recent-btn${active ? " active" : ""}`,
       type: "button",
       title,
       "aria-label": title,
       onclick: async () => { await openElement(r.kind, r.id); },
-    }, iconEl || defaultTypeIcon(r.kind, "compact-el-icon"));
+    }, iconEl || defaultTypeIcon(r.kind, "compact-el-icon"),
+    el("span", { class: "compact-shortcut-badge", "aria-hidden": "true" }, String(i + 1)));
   });
   const overlayBtn = el("button", {
     class: "compact-overlay-btn",
@@ -7100,6 +7107,7 @@ function renderCompactSidebar() {
         brandBtn,
         el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn),
       ),
+      recentBtns.length ? el("div", { class: "compact-sep", role: "separator", "aria-hidden": "true" }) : null,
       el("div", { class: "compact-recents" }, ...recentBtns, overlayBtn),
       el("div", { class: "spacer" }),
       el("div", { class: "compact-bottom" }, wsBtn),
@@ -19131,6 +19139,19 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  // Compact sidebar: Ctrl/Cmd+Shift+1..5 jumps to the visible recent page/database.
+  const recentIdx = compactRecentShortcutIndex(e);
+  if (recentIdx && state.sidebarMode === "compact") {
+    const ae = document.activeElement;
+    if (!(ae?.matches?.("input, textarea") || ae?.isContentEditable)) {
+      const entry = compactRecentEntries()[recentIdx - 1];
+      if (entry) {
+        e.preventDefault();
+        openElement(entry.kind, entry.id);
+        return;
+      }
+    }
+  }
   // Assistant shortcuts: Ctrl/Cmd+Shift+A opens chat; Ctrl/Cmd+Shift+N starts a new chat.
   if (isAiChatShortcut(e)) {
     e.preventDefault();

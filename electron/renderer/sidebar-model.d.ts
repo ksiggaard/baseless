@@ -21,6 +21,13 @@ export interface RecentSidebarElement {
 }
 export declare function pushRecentElement(list: any[] | null | undefined, entry: any, max?: number): RecentSidebarElement[];
 export declare function compactRecentLimit(viewportHeight: unknown): number;
+export declare function compactRecentShortcutIndex(e: {
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+} | null | undefined): number;
 export declare function isSidebarToggleShortcut(e: {
   key?: string;
   ctrlKey?: boolean;
