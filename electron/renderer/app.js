@@ -185,6 +185,14 @@ function currentReadonly() {
   return false;
 }
 
+/** Row pages and database template pages derive their attributes from database
+ *  columns, so the built-in locked page-properties panel never applies. */
+function isRowOrTemplatePageData(data) {
+  if (!data || typeof data !== "object") return false;
+  if (data.row) return true;
+  return !!(data.properties && typeof data.properties.template_for === "string" && data.properties.template_for);
+}
+
 function readStoredJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -8303,6 +8311,9 @@ function renderPropsPanel(sel) {
   if (sel.kind === "database") return sel.data ? renderDatabasePropsPanel(sel) : null;
   if (sel.kind !== "page" || !sel.data) return null;
   const d = sel.data;
+  // Row/template pages show their database columns inline; the locked
+  // built-in page attributes panel is only for ordinary pages.
+  if (isRowOrTemplatePageData(sel.data)) return null;
   return el(
     "aside",
     { class: "props-panel" },
@@ -8517,6 +8528,7 @@ function renderPageMenu() {
   const sel = state.selection;
   const onCurrent = sel.kind === kind && sel.id === id && sel.data;
   const cover = kind === "page" ? sel.data?.properties?.cover : (sel.data?.cover ?? state.elements.find((e) => e.kind === "database" && e.id === id)?.cover);
+  const rowPageNoPropsPanel = kind === "page" && onCurrent && isRowOrTemplatePageData(sel.data);
   const elCfg = state.elements.find((e) => e.kind === kind && e.id === id);
   const isLocked = !!(onCurrent ? isElementLocked(sel.data) : elCfg && isElementLocked(elCfg));
   const lockItem = item(isLocked ? (kind === "page" ? "Unlock page" : "Unlock database") : (kind === "page" ? "Lock page" : "Lock database"), () => {
@@ -8707,12 +8719,12 @@ function renderPageMenu() {
       cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
-      item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
+      rowPageNoPropsPanel ? null : item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
         togglePropsPanel();
       }, state.propsPanelOpen, false, null, PAGE_ICONS.panel),
-      el("div", { class: "menu-sep" }),
+      rowPageNoPropsPanel ? null : el("div", { class: "menu-sep" }),
       item("Clean unused assets", async () => {
         closePageMenu();
         const r = await api.request("clean_orphaned_assets", {});

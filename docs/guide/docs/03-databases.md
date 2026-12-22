@@ -47,6 +47,10 @@ item.
   type.
 - Deleting a row also deletes its row page. Deleting a database in orphan
   mode keeps other child pages but removes the database's rows.
+- **Locked page properties** (the built-in id, timestamps, author and
+  favourite fields) are only offered in the page properties panel on ordinary
+  pages. Row pages and template pages derive their attributes from the
+  database columns, so that panel and its menu toggle are not shown there.
 
 ## Creating a database
 
