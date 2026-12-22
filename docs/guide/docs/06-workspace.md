@@ -286,16 +286,19 @@ download is complete and genuine before using it.
 - On Linux AppImage and macOS, the verified update is installed in place:
   click **Restart & update** to relaunch into the new version. On macOS the
   update also clears the download quarantine flag automatically.
-- On Windows, the verified installer is saved to
-  `Downloads/baseless-update/`; click **Show in folder** and run it to update.
+- On Windows, click **Restart & update**: the verified installer runs
+  silently, Baseless closes, and the updated app reopens automatically. The
+  installer stays in `Downloads/baseless-update/` as a manual fallback (for
+  example if Windows asks for permission to install and you cancel it).
 
 The macOS and Windows builds are unsigned because this project does not
 have a paid developer licence or code-signing certificate. If macOS blocks
 the first manual launch, right-click `Baseless.app` → **Open** (or open
 Terminal and run `xattr -dr com.apple.quarantine /Applications/Baseless.app`).
-On Windows, SmartScreen may warn; click **More info** → **Run anyway**. Once
-you are on a version with in-app updates, macOS updates do not require the
-Terminal command again.
+On Windows, SmartScreen may warn on the first manual install; click
+**More info** → **Run anyway**. Once you are on a version with in-app
+updates, macOS updates do not require the Terminal command again, and
+Windows updates install from inside the app with **Restart & update**.
 
 ## Database migrations: stale workspaces
 

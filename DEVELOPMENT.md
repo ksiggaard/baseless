@@ -100,8 +100,11 @@ replace the app in Applications, and use Right-click → **Open** once.
    Unblock-File .\Baseless.Setup.X.Y.Z.exe
    ```
 
-In-app updates on Windows save the verified installer to
-`Downloads/baseless-update/`; run it manually to update.
+In-app updates on Windows download the verified installer to
+`Downloads/baseless-update/` and **Restart & update** launches it silently
+with `/S --updated --force-run`; Baseless exits and the updated app reopens
+when installation finishes. The installer remains in that folder as a manual
+fallback.
 
 ### Update checks
 
@@ -110,8 +113,8 @@ The app checks GitHub Releases once at startup (silently) and from **Settings
 download the build for your platform and verifies its SHA-256 against the
 release's `SHA256SUMS.txt`. On Linux AppImage and macOS `.app` builds the
 verified update is installed in place and **Restart & update** relaunches into
-it; on Windows the verified installer is saved and shown in its folder. The
-release page is always one click away.
+it; on Windows **Restart & update** runs the verified NSIS installer silently
+and reopens the app. The release page is always one click away.
 
 Releases can also be built locally: `cargo build --release --manifest-path
 core/Cargo.toml && npm run dist:linux`.
