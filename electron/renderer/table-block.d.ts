@@ -1,7 +1,7 @@
 export interface TableColumn { key: string; width?: number; }
 export interface TableRow { id: string; height?: number; }
 export interface TableMerge { row: number; col: number; rowspan: number; colspan: number; }
-export interface TableModel { columns: TableColumn[]; rows: TableRow[]; headerRow: boolean; headerCol: boolean; cells: Record<string, string>; merges: TableMerge[]; }
+export interface TableModel { columns: TableColumn[]; rows: TableRow[]; headerRow: boolean; headerCol: boolean; cells: Record<string, string>; merges: TableMerge[]; full_width: boolean; }
 export declare function createTable(rows?: number, cols?: number): TableModel;
 export declare function parseTable(text: string): TableModel;
 export declare function serializeTable(model: TableModel): string;

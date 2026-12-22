@@ -1064,6 +1064,37 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
 
+/** Table and inline database blocks can opt into near-full-width layout. */
+function blockIsFullWidth(block) {
+  if (!block) return false;
+  if (block.type === "table") return parseTable(block.text).full_width === true;
+  if (block.type === "inlinedb") return parseInlineConfig(block.text)?.full_width === true;
+  return false;
+}
+
+/** Toggle the remembered full-width flag inside a table or inline DB block. */
+function toggleBlockFullWidth(block, blocks) {
+  if (!block) return false;
+  if (block.type === "table") {
+    const model = parseTable(block.text);
+    block.text = serializeTable({ ...model, full_width: !model.full_width });
+    return true;
+  }
+  if (block.type === "inlinedb") {
+    const cfg = parseInlineConfig(block.text);
+    if (!cfg) return false;
+    cfg.full_width = !cfg.full_width;
+    block.text = serializeInlineConfig(cfg);
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id && sel.data) {
+      const scope = state.inlineTables[inlineKeyFor(sel.id, cfg.id)];
+      if (scope) scope.config = cfg;
+    }
+    return true;
+  }
+  return false;
+}
+
 /** Unique block id for DOM/state mapping (not persisted). */
 let blockSeq = 0;
 function tagBlocks(blocks) {
@@ -9688,11 +9719,32 @@ function renderBlockMenu() {
     );
   }
 
+  if (!multi && block.type === "inlinedb") {
+    const cfg = parseInlineConfig(block.text);
+    if (cfg) {
+      menu.append(
+        item(`${cfg.full_width ? "✓ " : ""}Full width`, () => {
+          closeBlockMenu();
+          toggleBlockFullWidth(block, blocks);
+          blocksCommit();
+          rerenderMain();
+        }),
+        el("div", { class: "menu-sep" }),
+      );
+    }
+  }
   if (!multi && block.type === "table") {
     const m = parseTable(block.text);
     const addRowAtEnd = () => { tableCommit(block, insertRow(m, m.rows.length)); tableRerender(block); };
     const addColAtEnd = () => { tableCommit(block, insertCol(m, m.columns.length)); tableRerender(block); };
     menu.append(
+      item(`${m.full_width ? "✓ " : ""}Full width`, () => {
+        closeBlockMenu();
+        toggleBlockFullWidth(block, blocks);
+        blocksCommit();
+        rerenderMain();
+      }),
+      el("div", { class: "menu-sep" }),
       item(`${m.headerRow ? "✓ " : ""}Header row`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderRow(m)); tableRerender(block); }),
       item(`${m.headerCol ? "✓ " : ""}Header column`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderCol(m)); tableRerender(block); }),
       el("div", { class: "menu-sep" }),
@@ -12578,7 +12630,7 @@ function renderBlockRow(block, index, blocks) {
   };
 
   const rowAttrs = () => ({
-    class: `${rowClass}${isList ? " block-list" : ""}${state.activeBlockUid === uid ? " block-active" : ""}${state.selectedBlocks.has(String(uid)) ? " block-selected" : ""}`,
+    class: `${rowClass}${isList ? " block-list" : ""}${blockIsFullWidth(block) ? " block-full-width" : ""}${state.activeBlockUid === uid ? " block-active" : ""}${state.selectedBlocks.has(String(uid)) ? " block-selected" : ""}`,
     "data-block-uid": uid,
     "data-depth": String(depth),
     style: isList && depth > 0 ? `--depth-indent:${depth * 24}px` : "",

@@ -63,3 +63,4 @@ status line.
 | [0030](0030-git-revision-mode.md) | Git revision mode: page history/diff/restore; read-only database history/diff | accepted |
 | [0031](0031-optional-ai-assistant.md) | Optional AI assistant: local chats, synced workspace AI files, client memory, provider/Claude CLI and destructive-action confirmations | accepted |
 | [0032](0032-inline-databases.md) | Inline database blocks with page-local views, full-view open button and sidebar view links | accepted |
+| [0033](0033-block-full-width.md) | Block-level full-width flag for table and inline database blocks | accepted |

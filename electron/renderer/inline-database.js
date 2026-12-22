@@ -80,6 +80,7 @@ export function normalizeInlineConfig(raw) {
     hide_all_rows: raw.hide_all_rows === true,
     show_view_counts: raw.show_view_counts !== false,
     row_limit: rowLimit,
+    full_width: raw.full_width === true,
   };
 }
 
