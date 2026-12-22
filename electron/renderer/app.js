@@ -211,7 +211,7 @@ const state = {
   queryError: "",
   update: { status: "idle", info: null, error: "", path: "", sha256: "" }, // in-app update check (Settings → About)
   gitStatus: null, // latest Git hosting status for the current workspace
-  uiPrefs: { hideAppMenu: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", canHideAppMenu: true }, // per-install UI preferences (from main process)
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
@@ -15455,7 +15455,7 @@ function renderSettingsView() {
   const panel =
     active === "regional" ? [renderRegionalSettingsCard()]
     : active === "themes" ? renderThemeSettingsPanel()
-    : active === "application" ? [renderApplicationSettingsCard()]
+    : active === "application" ? renderApplicationSettingsCard()
     : active === "maintenance" ? maintenancePanel
     : aboutPanel;
 
@@ -15714,10 +15714,10 @@ function renderApplicationSettingsCard() {
       showToast(`Menu setting failed: ${(r && r.error) || "unavailable"}`);
       return;
     }
-    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, canHideAppMenu: r.prefs?.canHideAppMenu !== false };
+    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", canHideAppMenu: r.prefs?.canHideAppMenu !== false };
     render();
   });
-  return el("section", { class: "welcome-card settings-application-card" },
+  const menuCard = el("section", { class: "welcome-card settings-application-card" },
     el("h2", { class: "welcome-h2" }, "Application menu"),
     el("p", { class: "welcome-p" }, "The native menu bar at the top of the window holds New page, Go to page, Close tab, Quit and View commands."),
     el("label", { class: "settings-check" }, hideBox, el("span", {}, "Hide the application menu bar")),
@@ -15725,6 +15725,43 @@ function renderApplicationSettingsCard() {
       ? "Hides the menu bar on Linux and Windows. Press Ctrl+Shift+M to show or hide it; keyboard shortcuts (Ctrl+N, Ctrl+P, Ctrl+W) and the in-app controls still work."
       : "The application menu lives in the macOS system menu bar and cannot be hidden."),
   );
+  const authorInput = el("input", {
+    class: "form-input author-input", type: "text",
+    value: prefs.author || "",
+    placeholder: prefs.defaultAuthor ? `System default (${prefs.defaultAuthor})` : "Your name",
+  });
+  const saveAuthor = async () => {
+    const author = authorInput.value.trim();
+    let r = null;
+    try { r = await api.setUiPrefs?.({ author }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { showToast(`Author setting failed: ${(r && r.error) || "unavailable"}`); return; }
+    state.uiPrefs = {
+      ...state.uiPrefs,
+      author: r.prefs?.author || "",
+      defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
+      hideAppMenu: r.prefs?.hideAppMenu === true,
+      canHideAppMenu: r.prefs?.canHideAppMenu !== false,
+    };
+    showToast(author ? `Author set to ${author}` : `Using system author (${state.uiPrefs.defaultAuthor || "system"})`);
+    render();
+  };
+  const gitUser = state.gitStatus && state.gitStatus.userName ? String(state.gitStatus.userName) : "";
+  const authorCard = el("section", { class: "welcome-card settings-author-card" },
+    el("h2", { class: "welcome-h2" }, "Author"),
+    el("p", { class: "welcome-p" }, "The name written to created_by and last_edited_by on pages you create or edit. Useful when several people sync a workspace through Git."),
+    el("label", { class: "form-label" }, "Your author name",
+      el("div", { class: "git-field-row" },
+        authorInput,
+        el("button", { class: "small-btn primary", type: "button", onclick: saveAuthor }, "Save author"),
+      ),
+    ),
+    el("div", { class: "form-hint" }, `Leave blank to use the system username (${prefs.defaultAuthor || "system"}). Saved per installation, not inside workspace data.`),
+    gitUser ? el("div", { class: "welcome-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: () => { authorInput.value = gitUser; saveAuthor(); } }, `Use Git username: ${gitUser}`),
+    ) : null,
+  );
+  authorInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveAuthor(); } });
+  return [menuCard, authorCard];
 }
 
 /** Download the available update, verify it and reflect the result in state. */
@@ -16866,6 +16903,8 @@ function openFuzzyFinder(opts = {}) {
     if (!prefs) return;
     state.uiPrefs = {
       hideAppMenu: prefs.hideAppMenu === true,
+      author: prefs.author || "",
+      defaultAuthor: prefs.defaultAuthor || "",
       canHideAppMenu: prefs.canHideAppMenu !== false,
     };
     if (state.selection?.kind === "settings") render();
@@ -16874,6 +16913,8 @@ function openFuzzyFinder(opts = {}) {
   const uiPrefs = await api.uiPrefs?.();
   if (uiPrefs) state.uiPrefs = {
     hideAppMenu: uiPrefs.hideAppMenu === true,
+    author: uiPrefs.author || "",
+    defaultAuthor: uiPrefs.defaultAuthor || "",
     canHideAppMenu: uiPrefs.canHideAppMenu !== false,
   };
   const info = await api.workspaceInfo();

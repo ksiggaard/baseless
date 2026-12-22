@@ -12,9 +12,40 @@ use std::path::Path;
 const RESERVED_FRONTMATTER: &[&str] = &["id", "title", "summary", "tags", "created_at", "updated_at", "created_by", "last_edited_by"];
 const DEFAULT_FM_ORDER: &[&str] = &["title", "created_at", "updated_at", "created_by", "last_edited_by"];
 
+/// Optional author override configured from Settings (set_author). Blank
+/// clears it and falls back to the environment/system user name.
+static AUTHOR_OVERRIDE: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+
+fn author_override() -> &'static std::sync::Mutex<Option<String>> {
+    AUTHOR_OVERRIDE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Set (or clear with blank/None) the author name recorded in pages'
+/// created_by / last_edited_by frontmatter.
+pub fn set_author(name: Option<&str>) {
+    let next = name.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    if let Ok(mut guard) = author_override().lock() {
+        *guard = next;
+    }
+}
+
 /// The local user name recorded as created_by / last_edited_by.
 fn current_user() -> String {
-    std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "local".into())
+    if let Ok(guard) = author_override().lock() {
+        if let Some(name) = guard.as_deref() {
+            if !name.is_empty() {
+                return name.to_string();
+            }
+        }
+    }
+    std::env::var("BASELESS_AUTHOR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("USER").ok())
+        .or_else(|| std::env::var("USERNAME").ok())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "local".into())
 }
 
 fn rand_hex(n: usize) -> String {
