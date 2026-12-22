@@ -12,3 +12,13 @@ test("selection hot paths bail out cheaply when collapsed or AI is off", () => {
   assert.ok(handler, "found format-bar selectionchange handler");
   assert.match(handler, /sel\.isCollapsed[\s\S]{0,160}if \(fmtBar\) hideFormatBar\(\)/, "collapsed selections skip format-bar DOM work unless it is open");
 });
+
+test("full-screen overlays avoid backdrop blur on the software-rendered path", () => {
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  for (const sel of [".fuzzy-overlay", ".super-overlay", ".confirm-overlay", ".annotate-overlay"]) {
+    const esc = sel.replace(".", "\\.");
+    const rule = new RegExp(`${esc}\\s*\\{[^}]*\\}`).exec(css)?.[0] ?? "";
+    assert.ok(rule, `found CSS rule for ${sel}`);
+    assert.doesNotMatch(rule, /backdrop-filter/, `${sel} should not blur the whole viewport in software rendering`);
+  }
+});
