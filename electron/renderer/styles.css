@@ -1400,6 +1400,9 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .prop-menu-item.danger { color: #ff9b9b; }
 .prop-menu-item.danger:hover { background: #3a2226; }
 .board-card-menu { width: 190px; }
+.board-card-submenu { width: 180px; max-height: 320px; overflow: auto; }
+.prop-menu-item.has-submenu .prop-menu-arrow { margin-left: auto; }
+.prop-menu-item.current { color: var(--accent); }
 .prop-menu-icon { width: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
 .prop-menu-label { flex: 1; }
 .prop-menu-check { color: var(--text); }

@@ -4110,12 +4110,15 @@ function closeDbRowMenu() {
   dbRowMenu = null;
 }
 
-/** Right-click menu on a board card: open the card page or delete the row
- *  (and its row page). Closes on outside click, Escape, scroll, resize. */
-function openBoardCardMenu(ev, row, tableId, locked = false) {
+/** Right-click menu on a board card: open the card page, move it to another
+ *  board column (side submenu), or delete the row (and its row page). Closes
+ *  on outside click, Escape, scroll, resize. */
+function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
   ev.preventDefault();
   ev.stopPropagation();
   closeDbRowMenu();
+  let sub = null;
+  const closeSub = () => { sub?.remove(); sub = null; };
   const item = (label, icon, fn, extra = "") => el("button", {
     class: `prop-menu-item${extra ? " " + extra : ""}`,
     onmousedown: async (e) => {
@@ -4124,15 +4127,62 @@ function openBoardCardMenu(ev, row, tableId, locked = false) {
       fn();
     },
   }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
-  const menu = el("div", { class: "page-menu prop-menu row-menu board-card-menu" },
-    row.page ? item("Open page", "open_in_new", () => openBoardCard(row.page)) : null,
-    row.page ? item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })) : null,
-    (!locked && row.page) ? el("div", { class: "menu-sep" }) : null,
-    !locked ? item("Delete card", "delete", async () => {
+  const menu = el("div", { class: "page-menu prop-menu row-menu board-card-menu" });
+  if (row.page) {
+    menu.append(
+      item("Open page", "open_in_new", () => openBoardCard(row.page)),
+      item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })),
+    );
+  }
+  const moveColumns = move && Array.isArray(move.columns) ? move.columns : null;
+  if (!locked && move && move.key && moveColumns && moveColumns.length) {
+    const openSub = () => {
+      if (sub || !menu.isConnected) return;
+      sub = el("div", { class: "page-menu prop-menu row-menu board-card-menu board-card-submenu" });
+      for (const col of moveColumns) {
+        const label = col === "" ? "No value" : String(col);
+        const isCurrent = String(move.current ?? "") === String(col);
+        sub.append(el("button", {
+          class: `prop-menu-item${isCurrent ? " current" : ""}`,
+          onmousedown: async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            closeDbRowMenu();
+            if (isCurrent) return;
+            const res = await dbRequest("set_cell", { rowId: row.id, key: move.key, value: col === "" ? null : col });
+            if (res) await reloadTable(tableId);
+          },
+        }, el("span", { class: "prop-menu-icon mi" }, isCurrent ? "check" : "view_column"), el("span", { class: "prop-menu-label" }, label)));
+      }
+      document.body.append(sub);
+      const mr = menu.getBoundingClientRect();
+      sub.style.left = `${Math.round(mr.right + 4)}px`;
+      sub.style.top = `${Math.round(mr.top)}px`;
+      requestAnimationFrame(() => {
+        if (!sub) return;
+        const sr = sub.getBoundingClientRect();
+        if (sr.right > window.innerWidth - 8) sub.style.left = `${Math.max(8, mr.left - sr.width - 4)}px`;
+        if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
+      });
+    };
+    const moveItem = el("button", {
+      class: "prop-menu-item has-submenu",
+      onmouseenter: () => openSub(),
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openSub(); },
+    },
+      el("span", { class: "prop-menu-icon mi" }, "swap_horiz"),
+      el("span", { class: "prop-menu-label" }, "Move card to column"),
+      el("span", { class: "prop-menu-arrow" }, "›"),
+    );
+    if (menu.children.length) menu.append(el("div", { class: "menu-sep" }));
+    menu.append(moveItem);
+  }
+  if (!locked) {
+    if (menu.children.length) menu.append(el("div", { class: "menu-sep" }));
+    menu.append(item("Delete card", "delete", async () => {
       const res = await dbRequest("delete_row", { rowId: row.id });
       if (res) await reloadTable(tableId);
-    }, "danger") : null,
-  );
+    }, "danger"));
+  }
   menu.style.left = `${Math.round(ev.clientX)}px`;
   menu.style.top = `${Math.round(ev.clientY)}px`;
   document.body.append(menu);
@@ -4157,6 +4207,7 @@ function openBoardCardMenu(ev, row, tableId, locked = false) {
     window.addEventListener("resize", onResize);
   }, 0);
   dbRowMenuCleanup = () => {
+    closeSub();
     document.removeEventListener("mousedown", onDown, true);
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("scroll", onScroll, true);
@@ -5543,7 +5594,11 @@ function renderEditableTable(tableId, data) {
           if (e.target.closest?.("button, a, input, select, textarea")) return;
           openBoardCard(row.page);
         },
-        oncontextmenu: (e) => openBoardCardMenu(e, row, tableId, ro2),
+        oncontextmenu: (e) => openBoardCardMenu(e, row, tableId, ro2, {
+          columns: visibleNames,
+          current: row[baseLabel] == null || row[baseLabel] === "" ? "" : String(row[baseLabel]),
+          key: boardBaseDef.key,
+        }),
       },
         cover ? (() => {
           const isGrad = coverKind(cover) === "gradient";
