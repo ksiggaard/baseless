@@ -2517,7 +2517,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .super-db-option .mi { font-size: 16px; color: var(--muted); }
 
 /* Board card page modal on large screens */
-.card-modal-overlay { position: fixed; inset: 0; z-index: 225; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
+.card-modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
 .card-modal-panel { width: min(1060px, 86vw); height: min(88vh, 920px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.52); }
 .card-modal-toolbar { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 7px 8px; border-bottom: 1px solid var(--line); background: var(--panel-alt); }
 .card-modal-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
@@ -2526,6 +2526,24 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .card-modal-body > main.main { flex: 1; min-width: 0; min-height: 0; height: auto; }
 .card-modal-overlay.fullscreen { padding: 0; }
 .card-modal-overlay.fullscreen .card-modal-panel { width: 100vw; height: 100vh; max-height: none; border-radius: 0; border: 0; }
+.card-modal-toolbar .fav-toggle, .card-modal-toolbar .page-more-btn { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.card-modal-body .view-icon-row .icon-btn, .card-modal-body .view-icon-row .view-cover-add-inline { opacity: 1; }
+/* Menus/popovers opened from a card modal must sit above its overlay. */
+body:has(.card-modal-overlay) .page-menu,
+body:has(.card-modal-overlay) .icon-picker,
+body:has(.card-modal-overlay) .prop-popover,
+body:has(.card-modal-overlay) .prop-menu,
+body:has(.card-modal-overlay) .block-menu,
+body:has(.card-modal-overlay) .slash-menu,
+body:has(.card-modal-overlay) .fmt-bar,
+body:has(.card-modal-overlay) .linkpage-picker,
+body:has(.card-modal-overlay) .link-chooser,
+body:has(.card-modal-overlay) .ref-picker,
+body:has(.card-modal-overlay) .drop-indicator,
+body:has(.card-modal-overlay) .col-drop-indicator,
+body:has(.card-modal-overlay) .block-drop-line,
+body:has(.card-modal-overlay) .marquee-rect,
+body:has(.card-modal-overlay) .toast { z-index: 120; }
 .board-options-row { padding: 5px 6px; }
 .board-options-row.hidden, .list-layout-row.hidden { opacity: .55; }
 .board-options-row.dragging, .list-layout-row.dragging { opacity: .45; }

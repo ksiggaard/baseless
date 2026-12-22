@@ -333,9 +333,10 @@ example Status: Planned, Active, Done).
   the Select column, card size (Small, Medium, Large), which properties show
   on cards and whether cards use the option's colour as a tint.
 - Click a card to open its row page. On a wide window it opens in a modal
-  over the board; use the fullscreen button in the modal toolbar to expand it
-  and click outside the modal (or the close button) to dismiss it. On narrow
-  windows it opens as a normal tab.
+  over the board; the toolbar keeps the favourite star and page `⋯` menu in
+  the upper right next to fullscreen and close. The page keeps its cover and
+  icon controls (also available from the page `⋯` menu), and clicking outside
+  the modal dismisses it. On narrow windows it opens as a normal tab.
 - Drag cards up and down within a column to reorder them, or drag a card to
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll

@@ -8495,6 +8495,7 @@ const PAGE_ICONS = {
   rows: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="M2.5 6.5h11M2.5 9.8h11"/></svg>',
   check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
   history: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M2.5 3v3h3"/><path d="M8 5.2v3l2 1.2"/></svg>',
+  icon: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M5.8 6.8h.01M10.2 6.8h.01M5.4 9.6c.7.9 1.6 1.3 2.6 1.3s1.9-.4 2.6-1.3"/></svg>',
 };
 
 function renderPageMenu() {
@@ -8712,9 +8713,10 @@ function renderPageMenu() {
       lockItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
-      cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
+      item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
+      item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image),
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
-      cover ? el("div", { class: "menu-sep" }) : "",
+      el("div", { class: "menu-sep" }),
       rowPageNoPropsPanel ? null : item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
@@ -8749,9 +8751,10 @@ function renderPageMenu() {
       lockItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
-      cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
+      item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
+      item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image),
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
-      cover ? el("div", { class: "menu-sep" }) : "",
+      el("div", { class: "menu-sep" }),
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
@@ -19952,6 +19955,35 @@ async function closeCardModal(reload = true) {
   }
 }
 
+function renderCardModalToolbar() {
+  const sel = state.selection;
+  const modal = state.cardModal;
+  if (!modal || sel.kind !== "page" || !sel.data) return el("div", { class: "card-modal-toolbar" });
+  const favorite = !!sel.data.properties?.favorite;
+  const favBtn = favoriteStarButton("page", sel.id, favorite);
+  const moreBtn = el("button", {
+    class: "small-btn page-more-btn",
+    title: "Page options",
+    onmousedown: (e) => openElementMenu(e, "page", sel.id),
+  }, "⋯");
+  const fsBtn = el("button", {
+    class: "card-modal-btn card-modal-fullscreen mi", type: "button",
+    title: modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
+    "aria-label": modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
+    onclick: () => { if (!state.cardModal) return; state.cardModal.fullscreen = !state.cardModal.fullscreen; renderCardModal(); },
+  }, modal.fullscreen ? "fullscreen_exit" : "fullscreen");
+  const closeBtn = el("button", {
+    class: "card-modal-btn card-modal-close mi", type: "button", title: "Close", "aria-label": "Close card",
+    onclick: () => closeCardModal(),
+  }, "close");
+  return el("div", { class: "card-modal-toolbar" },
+    favBtn,
+    moreBtn,
+    fsBtn,
+    closeBtn,
+  );
+}
+
 function renderCardModal() {
   const modal = state.cardModal;
   if (!modal) return;
@@ -19962,20 +19994,7 @@ function renderCardModal() {
     document.body.append(overlay);
   }
   overlay.classList.toggle("fullscreen", !!modal.fullscreen);
-  const fsBtn = el("button", {
-    class: "card-modal-btn card-modal-fullscreen mi", type: "button",
-    title: modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
-    "aria-label": modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
-    onclick: () => { modal.fullscreen = !modal.fullscreen; renderCardModal(); },
-  }, modal.fullscreen ? "fullscreen_exit" : "fullscreen");
-  const closeBtn = el("button", {
-    class: "card-modal-btn card-modal-close mi", type: "button", title: "Close", "aria-label": "Close card",
-    onclick: () => closeCardModal(),
-  }, "close");
-  const toolbar = el("div", { class: "card-modal-toolbar" },
-    fsBtn,
-    closeBtn,
-  );
+  const toolbar = renderCardModalToolbar();
   const body = el("div", { class: "card-modal-body" }, renderMainContent());
   overlay.replaceChildren(el("div", { class: "card-modal-panel" }, toolbar, body));
 }
@@ -20515,6 +20534,8 @@ function rerenderMain() {
     const freshModal = renderMain();
     oldModalMain.replaceWith(freshModal);
     freshModal.scrollTop = scrollModal;
+    const oldToolbar = document.querySelector(".card-modal-toolbar");
+    if (oldToolbar) oldToolbar.replaceWith(renderCardModalToolbar());
     return;
   }
   const old = document.querySelector("main.main");
