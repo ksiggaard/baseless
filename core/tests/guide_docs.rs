@@ -133,10 +133,22 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let proj = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
     let prow = proj["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-P1").expect("demo project row");
     assert_eq!(prow["Total points"], 8, "demo rollup sums task points (3 + 5): {prow}");
+    let pcols = proj["result"]["column_defs"].as_array().unwrap();
+    let status_col = pcols.iter().find(|c| c["key"] == "status").expect("demo status column");
+    let opts = status_col["config"]["options"].as_array().expect("demo status options");
+    assert!(opts.iter().any(|o| o["name"] == "Active" && o["color"] == "blue"), "demo select options have colors: {status_col}");
+    assert!(pcols.iter().any(|c| c["key"] == "due"), "demo date column present: {pcols:?}");
+    let pviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
+    assert!(pviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Board" && v["layout"] == "board"), "demo board view present: {pviews}");
     let tasks = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-TASKS"}}));
     let trow = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T1").expect("demo task row");
     assert_eq!(trow["Project"], json!(["Website redesign"]), "demo relation resolves the target title: {trow}");
     assert_eq!(trow["Tags"], json!(["design"]), "demo set column: {trow}");
+    assert_eq!(trow["Remaining"], 0, "demo formula column computes a done task: {trow}");
+    let t2 = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T2").expect("demo task row 2");
+    assert_eq!(t2["Remaining"], 5, "demo formula column computes an open task: {t2}");
+    let tviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-TASKS"}}));
+    assert!(tviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Open tasks"), "demo filtered view present: {tviews}");
 
     // Mutations are rejected in the read-only guide workspace.
     let w = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"page","title":"X"}}));

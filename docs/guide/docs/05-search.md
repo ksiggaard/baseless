@@ -1,49 +1,108 @@
 ---
 id: DOC-GUIDE-SEARCH
-title: Search & SQL console
+title: Search, sidebar & navigation
 order: 5
 icon: "material:search"
 ---
-# Search & SQL console
+# Search, sidebar & navigation
+
+Baseless is built for large notebooks as well as small ones. These are the
+ways to move around quickly and keep your workspace tidy.
 
 ## Fuzzy finder
 
-`Ctrl/Cmd + P` opens the fuzzy finder. It searches:
+Press `Ctrl/Cmd + P` anywhere to open the fuzzy finder. It searches:
 
-- page titles and **body markdown** (the raw YAML frontmatter — ids,
-  timestamps, internal keys — is never searched and never shown in snippets);
-- database row pages by their **property values** (the database columns'
-  cells);
-- database names, column labels/keys and row values.
+- page titles and page content;
+- database names, column names and values in database rows;
+- row page titles and properties.
 
-Every query word must match; title matches score higher than body matches.
-Each hit shows a readable snippet (never a raw id); a row page's hit shows
-the database it belongs to. The right side previews the page blocks, a row
-page's **properties** (column label + value, with option pills) and content,
-or a small table of the database rows. `Enter` opens it, `Ctrl/Cmd + Enter`
-opens in a new tab.
+Every word you type must match, but the words can appear in any order. Title
+matches appear higher than matches hidden in body text. Results show a
+readable snippet, avoiding internal IDs. The preview pane on the right shows
+the page's blocks, a database preview or a row's properties.
 
-## SQL console
+- `↑` / `↓` — move through results
+- `Enter` — open the highlighted result
+- `Ctrl/Cmd + Enter` — open it in a new tab
+- `Escape` — close the finder
 
-The SQL console runs **read-only** SQL against the disposable SQLite index.
-Useful helper: `jd(value_json)` unwraps a JSON-encoded scalar into a native
-SQLite value.
+The search icon in the sidebar header opens the same finder.
 
-```sql
-SELECT id, title FROM refs WHERE kind = 'page' AND active = 1;
+## Tabs
 
-SELECT r.from_id, r.to_id, refs.title AS target
-FROM edges r LEFT JOIN refs ON refs.entity_id = r.to_id
-WHERE r.relation = 'project' AND r.deleted = 0;
+Every page or database you open stays in a tab. Click a tab to switch back,
+drag tabs to reorder them, or close a tab with `Ctrl/Cmd + W` or its `×`.
+Opening something in a new tab is useful when you want to compare two pages
+or keep a database open while reading notes beside it.
 
-SELECT row_id, value_json FROM row_field_rollup WHERE field_key = 'total';
-```
+## The sidebar
 
-Commands: `query { sql }`.
+The sidebar holds your workspace navigation. You can switch between three
+modes with `Ctrl/Cmd + Shift + B` (or `Ctrl/Cmd + \` where available):
 
-## Views
+1. **Expanded** — the full tree with sections, favourites and page names.
+2. **Compact** — a narrow icon rail with search, new page/database, Library
+   and the workspace menu, plus your most recently opened pages. Click the
+   small chevron or the brand mark to slide out the full sidebar as an
+   overlay.
+3. **Hidden** — the sidebar disappears and the main area uses the full
+   window width.
 
-`view { viewId }` materializes a saved view: it resolves the view's
-`query_json` (raw `sql` or an `ast` with `source`, `filters`, `sort`,
-`select`), runs it and projects it through `visible_columns_json`.
-`tables` and `views` list databases and views for the sidebar.
+### Favourites
+
+Click the star in the top bar of a page or database to add it to
+**Favourites**. Favourites stay at the top of the expanded sidebar for quick
+access. Click the star again to remove an item.
+
+### Custom sections
+
+Use **Customize sidebar** to create your own sections, such as *Projects*,
+*Areas* or *Archive*. You can rename, reorder or delete sections; deleting a
+section moves its items back to **Pages**. Drag a page or database onto a
+section header to move it there, or drag it back to **Pages** to remove it
+from a custom section. Use the **+** next to a section header to create a new
+page directly inside that section.
+
+### Page tree
+
+Drag pages and databases in the sidebar to:
+
+- reorder them;
+- nest a page inside another page;
+- move them into or out of custom sections.
+
+The tree remembers the arrangement. Use the **reload workspace** button in
+the sidebar header if you edit files outside Baseless and want the app to
+re-read the folder.
+
+## Library and orphaned items
+
+Click **Library** in the sidebar under the brand to open a flat list of every
+page and database in the workspace, regardless of where it sits in the tree.
+Each row shows its name, its **Source** (parent page or database), when it
+was created and when it was last edited.
+
+Use the filter chips to focus the list:
+
+- **All** — every page and database (database rows are hidden here; open
+  them from their database).
+- **Parentless** — items with no parent, such as root-level pages.
+- **Unreferenced** — items the sidebar can no longer reach through a parent
+  link, a page link or a database relation. This is useful for finding old
+  notes after reorganising or deleting a parent page.
+
+Deleting an item with children lets you delete the children too, or keep
+them in the Library so they become parentless. Locked children are left
+untouched.
+
+## Finding your way back
+
+- Use the **breadcrumbs** at the top of a page or database to jump to a
+  parent.
+- Use the **back/forward** history in the top bar to retrace your steps.
+- Press `Ctrl/Cmd + P` whenever you are unsure where something lives.
+
+[[DOC-GUIDE-WORKSPACE]]
+
+[[DOC-GUIDE-ARCHITECTURE]]
