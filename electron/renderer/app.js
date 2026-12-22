@@ -3244,7 +3244,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
   const selectLike = ["select", "multi_select"].includes(pt);
 
   menu.append(
-    item("Change type", () => {}, { icon: "swap_horiz", sub: () => {
+    isTitleColumnDef(def) ? null : item("Change type", () => {}, { icon: "swap_horiz", sub: () => {
       const { search, list } = propertyTypeList((type) => { closeMenu(); setType(type); }, pt);
       openSub([el("div", { class: "prop-add-typesearch" }, el("span", { class: "mi" }, "search"), search), list]);
       search.focus();
@@ -3277,7 +3277,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     item("Duplicate property", () => { closeMenu(); duplicatePropertyFlow(def, () => reloadTable(tableId)); }, { icon: "content_copy" }),
     pt === "formula" ? item("Edit formula…", () => openFormulaDialog({ tableId, def, label: def.label || def.key, onDone: async () => { await reloadTable(tableId); } }), { icon: "functions" }) : null,
     pt === "rollup" ? item("Configure rollup…", () => openRollupDialog(def, tableId), { icon: "functions" }) : null,
-    item("Delete property", async () => {
+    isTitleColumnDef(def) ? null : item("Delete property", async () => {
       closeMenu();
       const ok = await confirmDeleteProperty(label);
       if (!ok) return;
@@ -19555,7 +19555,7 @@ async function loadFuzzyPreview() {
       // A row page's properties are the database columns: show label + value.
       const dbName = hit.parent_title || state.elements.find((e) => e.id === d.row.table_id)?.title || "";
       if (dbName) parts.push(el("div", { class: "fuzzy-pv-meta" }, `Row in ${dbName}`));
-      const props = d.row_properties || [];
+      const props = (d.row_properties || []).filter((p) => !isTitleColumnDef({ key: p.name }));
       if (props.length) {
         const meta = {};
         for (const p of props) if (p.config && p.config.options) meta[p.name] = optionColorMap(p.config.options);

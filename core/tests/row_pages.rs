@@ -207,7 +207,8 @@ fn row_title_cannot_be_null_or_empty() {
     ok(&mut conn, &root, "ingest", json!({}));
     // legacy table without `title`, with `name` as the title column
     let t2cols = ok(&mut conn, &root, "table", json!({"tableId": t2}));
-    ok(&mut conn, &root, "delete_column", json!({"columnId": t2cols["column_defs"][0]["id"]}));
+    let t2title_id = t2cols["column_defs"][0]["id"].as_str().unwrap().to_string();
+    conn.execute("UPDATE columns SET deleted = 1 WHERE id = ?1", rusqlite::params![t2title_id]).unwrap();
     // (the table read would heal a column-less table, so add `name` first)
     ok(&mut conn, &root, "add_column", json!({"tableId": t2, "key": "name", "label": "Name", "field_type": "scalar"}));
     let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": t2}));
@@ -249,7 +250,7 @@ fn table_without_columns_is_healed_with_a_title_column() {
     // remove the default title column to simulate a legacy table
     let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
     let cid = t["column_defs"][0]["id"].as_str().unwrap().to_string();
-    ok(&mut conn, &root, "delete_column", json!({"columnId": cid}));
+    conn.execute("UPDATE columns SET deleted = 1 WHERE id = ?1", rusqlite::params![cid]).unwrap();
     // a row added while the table had no columns
     let legacy_row = ok(&mut conn, &root, "add_row", json!({"tableId": tid}))["id"].as_str().unwrap().to_string();
     // reading the now column-less table heals it with a default title column
@@ -504,4 +505,71 @@ fn page_and_table_responses_include_full_ancestor_breadcrumbs() {
     // each ancestor carries id/kind/title (clickable crumbs) — names match
     assert_eq!(c["ancestors"][2]["id"], db.as_str());
     assert_eq!(c["ancestors"][2]["kind"], "database");
+}
+
+
+#[test]
+fn title_column_is_locked_but_renameable_and_stays_in_sync() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let title_col = t["column_defs"].as_array().unwrap().iter().find(|c| c["key"] == "title").unwrap().clone();
+    let title_id = title_col["id"].as_str().unwrap().to_string();
+    let pid = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+
+    // Rename the visible property label: the title still works and remains locked.
+    ok(&mut conn, &root, "update_column", json!({"columnId": title_id, "label": "Idea"}));
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "update_column", "args": {"columnId": title_id, "field_type": "set"}}));
+    assert_eq!(bad["ok"], false, "title type is locked: {bad}");
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "delete_column", "args": {"columnId": title_id}}));
+    assert_eq!(bad["ok"], false, "title column cannot be deleted: {bad}");
+
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "title", "value": "Cell title"}));
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["title"], "Cell title", "{pg}");
+    ok(&mut conn, &root, "save_page", json!({"id": pid, "title": "Page title", "blocks": []}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(t["column_defs"][0]["label"], "Idea", "renamed title label stays in place: {t}");
+    assert_eq!(row["Idea"], "Page title", "page title rename updates the renamed title cell: {row}");
+    // Row-page renaming through rename_element also keeps the cell in sync.
+    ok(&mut conn, &root, "rename_element", json!({"kind": "page", "id": pid, "title": "Sidebar title"}));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Idea"], "Sidebar title", "{row}");
+}
+
+#[test]
+fn a_deleted_title_column_is_restored_from_its_tombstone_and_page_titles() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let t0 = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let title_id = t0["column_defs"].as_array().unwrap().iter().find(|c| c["key"] == "title").unwrap()["id"].as_str().unwrap().to_string();
+    let pid = t0["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap()["page"].as_str().unwrap().to_string();
+    // The user renamed the title property before an old client let them delete it.
+    ok(&mut conn, &root, "update_column", json!({"columnId": title_id, "label": "Idea"}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "title", "value": "Page wins"}));
+    // Simulate the already-corrupted workspace: column tombstoned and row cell stale.
+    conn.execute("UPDATE columns SET deleted = 1 WHERE id = ?1", rusqlite::params![title_id]).unwrap();
+    conn.execute(
+        "UPDATE row_field_scalar SET value_json = '\"Stale cell\"' WHERE row_id = ?1 AND field_key = 'title'",
+        rusqlite::params![rid],
+    ).unwrap();
+    // Reading the table restores the same title column (key/label/order) and syncs from the page file.
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    let defs = t["column_defs"].as_array().unwrap();
+    assert_eq!(defs.len(), 3, "title column restored alongside the other columns: {t}");
+    assert_eq!(defs[0]["id"], title_id.as_str(), "{t}");
+    assert_eq!(defs[0]["key"], "title", "{t}");
+    assert_eq!(defs[0]["label"], "Idea", "renamed title label is preserved: {t}");
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == rid.as_str()).unwrap().clone();
+    assert_eq!(row["Idea"], "Page wins", "page title wins over a stale title cell: {row}");
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["title"], "Page wins", "{pg}");
+    // New rows after healing get their title cell and page title linked again.
+    let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": tid, "fields": {"title": "Fresh"}}));
+    let p2 = r2["page"].as_str().unwrap();
+    assert_eq!(ok(&mut conn, &root, "page", json!({"id": p2}))["title"], "Fresh");
 }

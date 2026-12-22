@@ -302,7 +302,9 @@ export function longShapeFromConfig(config) {
 export function rowPropertyEntries(rowProperties) {
   if (!Array.isArray(rowProperties)) return [];
   return rowProperties
-    .filter((p) => p && typeof p.name === "string" && p.name)
+    // The title column belongs to the page title at the top of the row page;
+    // never repeat it as an editable property.
+    .filter((p) => p && typeof p.name === "string" && p.name && p.name !== "title" && p.name !== "name")
     .map((p) => {
       const type = typeOf(p.type);
       const t = TYPE_BY_ID[type];

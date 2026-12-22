@@ -37,10 +37,14 @@ item.
   above/below, select, delete). You can also hold `Ctrl/Cmd` and click a row's
   name to open its row page directly in a new tab.
 - On a row page, the database columns appear as editable properties under
-  the title. Editing a property there updates the cell in the database, and
-  editing the cell updates the page.
-- The **Name** (title) column is required and cannot be empty; new rows start
-  as *Untitled* until you give them a name.
+  the title. The title itself appears once at the top; it is not repeated in
+  the properties list. Editing a property there updates the cell in the
+  database, and editing the cell updates the page.
+- The **Name** (title) column is the row's page title: editing the table cell
+  or the row page title keeps both in sync. It is required and cannot be
+  empty; new rows start as *Untitled* until you give them a name. You can
+  rename the property, but it cannot be deleted, hidden or changed to another
+  type.
 - Deleting a row also deletes its row page. Deleting a database in orphan
   mode keeps other child pages but removes the database's rows.
 
@@ -184,8 +188,10 @@ across the line to show or hide them, or click **Show all properties** to
 reset. On the unsaved **All rows** tab, visibility changes are temporary for
 the session; save a view to keep them.
 
-The title column is always visible and cannot be deleted or hidden, though
-it can still be moved and resized.
+The title column is the row's page title. It can be renamed, moved and
+resized, but it cannot be deleted, hidden or changed to another type. On a
+row page the title appears once at the top and is not repeated in the
+properties list.
 
 ## Rows and cells
 

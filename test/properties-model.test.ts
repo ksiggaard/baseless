@@ -150,20 +150,21 @@ test("rowPropertyEntries maps database columns + cell values to property entries
     { name: "points", label: "Points", type: "number", value: 3, field_type: "scalar" },
     { type: "text" },
   ]);
+  // The title belongs to the page title at the top, never repeated as a property.
   assert.deepEqual(entries.map((e: any) => [e.name, e.label, e.type, e.icon]), [
-    ["title", "Name", "text", TYPE_BY_ID.text?.icon],
     ["status", "Status", "multi_select", TYPE_BY_ID.multi_select?.icon],
     ["points", "Points", "number", TYPE_BY_ID.number?.icon],
   ]);
-  assert.equal(entries[0]?.value, "Write spec");
+  const legacy = rowPropertyEntries([{ name: "name", label: "Idea", type: "text", value: "Legacy title" }]);
+  assert.deepEqual(legacy, [], "legacy name-keyed title column is also hidden from row properties");
   const withMeta = rowPropertyEntries([{ id: "COL-1", name: "site", label: "Site", type: "url", value: "", field_type: "scalar", config: { prop_type: "url", show: "hidden" }, show: "hidden" }]);
   assert.equal(withMeta[0]?.columnId, "COL-1");
   assert.equal(withMeta[0]?.show, "hidden");
   assert.equal(withMeta[0]?.config?.prop_type, "url");
   const longEntry = rowPropertyEntries([{ id: "COL-2", name: "description", label: "Description", type: "long_text", value: "one\ntwo", field_type: "scalar", config: { prop_type: "long_text", long_shape: "bullets" } }]);
   assert.equal(longEntry[0]?.longShape, "bullets");
-  assert.deepEqual(entries[1]?.value, ["open"]);
-  assert.equal((entries[1] as any)?.fieldType, "set");
+  assert.deepEqual(entries[0]?.value, ["open"]);
+  assert.equal((entries[0] as any)?.fieldType, "set");
   assert.deepEqual(rowPropertyEntries(null), []);
 });
 
