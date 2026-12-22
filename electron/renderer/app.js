@@ -3567,7 +3567,7 @@ function renderEditableCell(row, def, tableId) {
     if (isTitle) {
       const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
         || defaultTypeIcon("page", "cell-page-icon");
-      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val)), rowOpenButton(row)));
+      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val))));
     }
     return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
@@ -3873,7 +3873,6 @@ function renderEditableCell(row, def, tableId) {
         }, "drag_indicator"),
       ),
       input,
-      rowOpenButton(row),
     ));
   }
   return cell({ class: "cell-edit" }, input);
@@ -3891,16 +3890,6 @@ function rowSelectCheck(row, tableId) {
       toggleRowSelection(tableId, row.id);
     },
   }, on ? "✓" : "");
-}
-
-/** Hover "OPEN" button in the title cell: opens the row's page in a new tab. */
-function rowOpenButton(row) {
-  if (!row || !row.page) return null;
-  return el("button", {
-    class: "title-open-btn",
-    title: "Open page in a new tab",
-    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", row.page, { newTab: true }); },
-  }, el("span", { class: "mi" }, "open_in_new"), el("span", {}, "OPEN"));
 }
 
 /** Multi-select option popover for a database table cell: checkboxes over the
