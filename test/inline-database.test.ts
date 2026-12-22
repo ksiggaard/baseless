@@ -134,3 +134,13 @@ test("inline table data overlays page-local views onto the source database rows"
   assert.match(guide, /inline database/i);
   assert.match(guide, /\/inline-database/);
 });
+
+
+test("typing inside an inline database keeps keyboard events out of block editing", () => {
+  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const selectable = /const selectableAttrs = \(\) => \(\{[\s\S]{0,700}?\n  \}\);/.exec(source)?.[0] ?? "";
+  assert.ok(selectable, "found selectableAttrs");
+  assert.match(selectable, /closest\?\.\("input, textarea/, "interactive descendants handle their own keys");
+  assert.match(source, /const NON_EDITABLE_BLOCKS = new Set\(\[[^\]]*"inlinedb"/);
+  assert.match(source, /if \(NON_EDITABLE_BLOCKS\.has\(block\.type\)\) return;/);
+});
