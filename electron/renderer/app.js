@@ -15187,7 +15187,8 @@ function renderUpdateBlock() {
         el("button", { class: "small-btn", onclick: () => api.revealUpdate?.(u.path) }, "Show in folder"),
       ));
       if (u.applied) parts.push(row("The update is installed in place — restart Baseless to use the new version."));
-      else if (u.applyError) parts.push(row(`Could not replace the running app automatically (${u.applyError}); run the downloaded file to update.`));
+      else if (u.applyError) parts.push(row(`Could not replace the running app automatically (${u.applyError}); install the downloaded build manually.`));
+      else if (!u.canApply) parts.push(row("Open the downloaded file to install the update."));
     }
     if (u.error) parts.push(row(`Update failed: ${u.error}`));
   }
