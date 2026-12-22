@@ -24,6 +24,7 @@ import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./z
 import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
 import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
 import { backupWorkspace } from "./workspace-backup.js";
+import { editContextMenuTemplate } from "./edit-context-menu.js";
 import {
   gitStatus, configureGitWorkspace, initGitWorkspace, cloneGitWorkspace,
   testGitConnection, pullWorkspace, pushWorkspace, syncWorkspace,
@@ -401,6 +402,11 @@ function createWindow(openTarget, fromWindow) {
     },
   });
   applyMenuBarVisibility(win, getUiPrefs());
+  win.webContents.on("context-menu", (_event, params) => {
+    const template = editContextMenuTemplate(params);
+    if (!template) return;
+    Menu.buildFromTemplate(template).popup({ window: win });
+  });
   const thisWin = win;
   const applyZoom = () => {
     if (!thisWin.isDestroyed()) thisWin.webContents.setZoomFactor(getZoomFactor());
