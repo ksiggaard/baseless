@@ -149,7 +149,32 @@ export function updateIndicator(update) {
   return { latest, status, title, canUpdate: status === "available" || status === "downloaded" };
 }
 
-/** Keyboard shortcut -> Git action: Ctrl/Cmd+Shift+P push, +L pull, +S sync.
+/** Primary keyboard modifier for the current OS: Cmd on macOS, Ctrl on Linux/Windows. */
+export function shortcutModifier(platform = process.platform) {
+  return platform === "darwin" ? "Cmd" : "Ctrl";
+}
+
+/** Compact platform shortcut label, e.g. formatShortcut("Shift+S", "darwin") -> "Cmd+Shift+S". */
+export function formatShortcut(keys, platform = process.platform) {
+  const mod = shortcutModifier(platform);
+  const rest = String(keys || "");
+  return rest ? `${mod}+${rest}` : mod;
+}
+
+/** Spaced platform shortcut label for menus/prose, e.g. "Ctrl + Shift + S". */
+export function formatShortcutSpaced(keys, platform = process.platform) {
+  const mod = shortcutModifier(platform);
+  const rest = String(keys || "");
+  return rest ? `${mod} + ${rest}` : mod;
+}
+
+/** Replace the neutral `Ctrl/Cmd` token in the bundled guide with this OS's modifier. */
+export function adaptShortcutText(text, platform = process.platform) {
+  if (typeof text !== "string") return text;
+  return text.replace(/Ctrl\s*\/\s*Cmd/g, shortcutModifier(platform));
+}
+
+/** Keyboard shortcut -> Git action: primary+Shift+P push, +L pull, +S sync.
  *  Returns null for other keys/modifiers so typing/shortcuts are unaffected. */
 export function gitShortcutAction(e) {
   if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || !e.shiftKey) return null;
@@ -166,10 +191,10 @@ export function isSettingsShortcut(e) {
   return String(e.key || "") === ",";
 }
 
-/** Human-readable shortcut for a Git action (for menus and button hints). */
-export function gitShortcutLabel(action) {
+/** Human-readable platform shortcut for a Git action (for menus and button hints). */
+export function gitShortcutLabel(action, platform = process.platform) {
   const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "P" : "";
-  return key ? `Ctrl/Cmd+Shift+${key}` : "";
+  return key ? formatShortcut(`Shift+${key}`, platform) : "";
 }
 
 /** Badge/title describing whether a Git workspace has local changes or
@@ -199,15 +224,15 @@ export function gitSyncIndicator(gitStatus) {
 /** Items of the sidebar reload button dropdown: local reload always, plus
  *  Git actions for a Git workspace (sync/pull/push/conflicts/hosting) or
  *  local hosting setup options for a non-Git workspace. */
-export function reloadMenuItems(gitStatus) {
+export function reloadMenuItems(gitStatus, platform = process.platform) {
   const items = [{ id: "reload", label: "Reload workspace (this folder)", kind: "local" }];
   if (gitStatus && gitStatus.repo) {
     const conflicts = Array.isArray(gitStatus.conflicts) ? gitStatus.conflicts : [];
     if (conflicts.length) items.push({ id: "resolve", label: `Resolve Git conflicts (${conflicts.length})…`, kind: "git" });
     items.push(
-      { id: "sync", label: "Sync with Git", kind: "git", shortcut: gitShortcutLabel("sync") },
-      { id: "pull", label: "Pull from Git", kind: "git", shortcut: gitShortcutLabel("pull") },
-      { id: "push", label: "Push to Git", kind: "git", shortcut: gitShortcutLabel("push") },
+      { id: "sync", label: "Sync with Git", kind: "git", shortcut: gitShortcutLabel("sync", platform) },
+      { id: "pull", label: "Pull from Git", kind: "git", shortcut: gitShortcutLabel("pull", platform) },
+      { id: "push", label: "Push to Git", kind: "git", shortcut: gitShortcutLabel("push", platform) },
       { id: "hosting", label: "Git hosting…", kind: "git" },
     );
   } else {

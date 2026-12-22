@@ -101,16 +101,18 @@ test("reload menu has local reload plus git actions for git workspaces and local
   assert.match(conflicted[1]!.label, /Resolve Git conflicts \(1\)/);
 });
 
-test("git shortcut labels are plain and reload menu shows them next to git actions", () => {
-  assert.equal(gitShortcutLabel("sync"), "Ctrl/Cmd+Shift+S");
-  assert.equal(gitShortcutLabel("pull"), "Ctrl/Cmd+Shift+L");
-  assert.equal(gitShortcutLabel("push"), "Ctrl/Cmd+Shift+P");
-  assert.equal(gitShortcutLabel("hosting"), "");
-  const items = reloadMenuItems({ repo: true, branch: "main", conflicts: [] });
-  assert.equal(items.find((i: any) => i.id === "sync")?.shortcut, "Ctrl/Cmd+Shift+S");
-  assert.equal(items.find((i: any) => i.id === "pull")?.shortcut, "Ctrl/Cmd+Shift+L");
-  assert.equal(items.find((i: any) => i.id === "push")?.shortcut, "Ctrl/Cmd+Shift+P");
+test("git shortcut labels are contextual and reload menu shows them next to git actions", () => {
+  assert.equal(gitShortcutLabel("sync", "linux"), "Ctrl+Shift+S");
+  assert.equal(gitShortcutLabel("pull", "win32"), "Ctrl+Shift+L");
+  assert.equal(gitShortcutLabel("push", "darwin"), "Cmd+Shift+P");
+  assert.equal(gitShortcutLabel("hosting", "linux"), "");
+  const items = reloadMenuItems({ repo: true, branch: "main", conflicts: [] }, "linux");
+  assert.equal(items.find((i: any) => i.id === "sync")?.shortcut, "Ctrl+Shift+S");
+  assert.equal(items.find((i: any) => i.id === "pull")?.shortcut, "Ctrl+Shift+L");
+  assert.equal(items.find((i: any) => i.id === "push")?.shortcut, "Ctrl+Shift+P");
   assert.equal(items.find((i: any) => i.id === "hosting")?.shortcut, undefined);
+  const mac = reloadMenuItems({ repo: true, branch: "main", conflicts: [] }, "darwin");
+  assert.equal(mac.find((i: any) => i.id === "sync")?.shortcut, "Cmd+Shift+S");
 });
 
 test("git sync indicator highlights dirty branches, unpushed/unpulled commits and conflicts", () => {

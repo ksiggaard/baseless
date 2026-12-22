@@ -57,7 +57,11 @@ export interface ReloadMenuItem {
   kind: "local" | "git";
   shortcut?: string;
 }
-export declare function reloadMenuItems(gitStatus: any): ReloadMenuItem[];
+export declare function shortcutModifier(platform?: string): "Cmd" | "Ctrl";
+export declare function formatShortcut(keys: string, platform?: string): string;
+export declare function formatShortcutSpaced(keys: string, platform?: string): string;
+export declare function adaptShortcutText(text: string, platform?: string): string;
+export declare function reloadMenuItems(gitStatus: any, platform?: string): ReloadMenuItem[];
 
 export declare function gitShortcutAction(e: {
   key?: string;
@@ -67,7 +71,7 @@ export declare function gitShortcutAction(e: {
   altKey?: boolean;
 } | null | undefined): "push" | "pull" | "sync" | null;
 
-export declare function gitShortcutLabel(action: string): string;
+export declare function gitShortcutLabel(action: string, platform?: string): string;
 export interface GitSyncIndicator {
   tone: "warn" | "danger";
   badge: string;

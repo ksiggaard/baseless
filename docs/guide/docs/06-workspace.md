@@ -134,7 +134,7 @@ When nothing is open, the welcome page shows a few theme preview cards
   your computer so editing the same page on two machines does not create
   needless merge conflicts.
 - **Hide the application menu bar** on Linux and Windows. Press
-  `Ctrl/Cmd + Shift + M` to show or hide it at any time. On macOS the menu
+  `Ctrl + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.
 - Use the **View** menu or shortcuts for zoom in (`Ctrl/Cmd + =`), zoom out
   (`Ctrl/Cmd + -`) and reset zoom (`Ctrl/Cmd + 0`). Zoom runs from 50% to

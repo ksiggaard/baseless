@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("baseless", {
+  platform: process.platform,
   request: (cmd, args) => ipcRenderer.invoke("core:request", cmd, args),
   workspaceInfo: () => ipcRenderer.invoke("workspace:info"),
   systemFonts: () => ipcRenderer.invoke("fonts:list"),
