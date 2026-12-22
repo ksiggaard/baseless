@@ -3,6 +3,7 @@ id: DOC-GUIDE-SEARCH
 title: Search, sidebar & navigation
 order: 5
 icon: "material:search"
+section: SEC-DOCS
 ---
 # Search, sidebar & navigation
 

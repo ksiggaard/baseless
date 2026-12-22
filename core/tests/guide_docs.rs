@@ -88,11 +88,16 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     assert_eq!(r["result"]["doc_conflicts"], 0, "{r}");
     assert!(r["result"]["docs_indexed"].as_u64().unwrap() >= 8, "{r}");
 
-    // Workspace meta: readonly + name + version.
+    // Workspace meta: readonly + name + version + sidebar sections.
     let meta = baseless_core::workspace::meta(&root);
     assert!(meta.readonly, "guide workspace must be read-only");
     assert_eq!(meta.name, "Documentation");
     assert!(meta.version.is_some());
+    let sections = baseless_core::workspace::sections(&root);
+    let section_names: Vec<&str> = sections.iter().filter_map(|s| s["name"].as_str()).collect();
+    assert_eq!(section_names, vec!["Welcome", "Documentation", "Demos"], "guide sidebar sections: {sections:?}");
+    let welcome_page = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id":"DOC-GUIDE-WELCOME"}}));
+    assert_eq!(welcome_page["result"]["properties"]["section"], "SEC-WELCOME");
 
     // All pages present with unique ids and a connected parent chain.
     let q = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1 ORDER BY id"}}));
@@ -129,7 +134,38 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     // The guide demos features: a demo database with a relation and a rollup.
     let tables = call(&mut conn, &root, json!({"id":1,"cmd":"tables","args":{}}));
     let names: Vec<&str> = tables["result"]["tables"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert!(names.contains(&"Demo: Projects") && names.contains(&"Demo: Tasks"), "demo databases present: {names:?}");
+    assert!(
+        names.contains(&"Demo: Clients")
+            && names.contains(&"Demo: People")
+            && names.contains(&"Demo: Projects")
+            && names.contains(&"Demo: Tasks"),
+        "demo databases present: {names:?}"
+    );
+    let sidebar = call(&mut conn, &root, json!({"id":1,"cmd":"sidebar","args":{}}));
+    let side = sidebar["result"]["elements"].as_array().unwrap();
+    for id in ["TBL-DEMO-CLIENTS", "TBL-DEMO-PEOPLE", "TBL-DEMO-PROJECTS", "TBL-DEMO-TASKS"] {
+        let el = side.iter().find(|e| e["id"] == id).expect("demo database in sidebar");
+        assert_eq!(el["section"], "SEC-DEMOS", "demo database in Demos section: {el}");
+    }
+    let demo_page = side.iter().find(|e| e["id"] == "DOC-GUIDE-ARCHITECTURE").expect("demo tour page");
+    assert_eq!(demo_page["section"], "SEC-DEMOS", "demo tour page in Demos section: {demo_page}");
+
+    let clients = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-CLIENTS"}}));
+    let ccols = clients["result"]["column_defs"].as_array().unwrap();
+    assert!(ccols.iter().any(|c| c["key"] == "location" && c["config"]["prop_type"] == "place"), "demo place column: {ccols:?}");
+    let c1 = clients["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-C1").expect("demo client row");
+    assert_eq!(c1["Project value"], 27000, "client project value rollup (18000 + 9000): {c1}");
+    assert_eq!(c1["Projects"], 2, "client project count rollup: {c1}");
+    assert!(c1["Location"].as_str().unwrap_or("").contains("Copenhagen"), "client location value: {c1}");
+    let cviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-CLIENTS"}}));
+    assert!(cviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Industries" && v["layout"] == "board"), "client board view present: {cviews}");
+
+    let people = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PEOPLE"}}));
+    let maya = people["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-PERSON1").expect("demo person row");
+    assert_eq!(maya["Assigned tasks"], 2, "person assigned tasks rollup: {maya}");
+    let pviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-PEOPLE"}}));
+    assert!(pviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Team" && v["layout"] == "list"), "people list view present: {pviews}");
+
     let proj = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
     let prow = proj["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-P1").expect("demo project row");
     assert_eq!(prow["Total points"], 8, "demo rollup sums task points (3 + 5): {prow}");
@@ -138,8 +174,9 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let opts = status_col["config"]["options"].as_array().expect("demo status options");
     assert!(opts.iter().any(|o| o["name"] == "Active" && o["color"] == "blue"), "demo select options have colors: {status_col}");
     assert!(pcols.iter().any(|c| c["key"] == "due"), "demo date column present: {pcols:?}");
-    let pviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
-    assert!(pviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Board" && v["layout"] == "board"), "demo board view present: {pviews}");
+    let proj_views = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
+    assert!(proj_views["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Board" && v["layout"] == "board"), "demo board view present: {proj_views}");
+    assert!(proj_views["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Active projects"), "demo filtered project view present: {proj_views}");
     // Viewing a saved view is read-only and works in the read-only guide:
     // explicit viewId selects it for this call; explicit null returns All rows.
     let board = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS","viewId":"VIEW-DEMO-PROJECTS-BOARD"}}));
@@ -152,6 +189,7 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let tasks = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-TASKS"}}));
     let trow = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T1").expect("demo task row");
     assert_eq!(trow["Project"], json!(["Website redesign"]), "demo relation resolves the target title: {trow}");
+    assert_eq!(trow["Assignee"], json!(["Maya Chen"]), "demo person relation resolves: {trow}");
     assert_eq!(trow["Tags"], json!(["design"]), "demo set column: {trow}");
     assert_eq!(trow["Remaining"], 0, "demo formula column computes a done task: {trow}");
     let t2 = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T2").expect("demo task row 2");

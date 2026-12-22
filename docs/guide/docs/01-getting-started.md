@@ -3,6 +3,7 @@ id: DOC-GUIDE-GETTING-STARTED
 title: Getting started
 order: 1
 icon: "material:rocket_launch"
+section: SEC-DOCS
 ---
 # Getting started
 
