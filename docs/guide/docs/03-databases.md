@@ -15,8 +15,8 @@ anything else you want to sort, filter and update.
 The bundled guide's **Demos** section includes read-only **Clients**,
 **People**, **Projects** and **Tasks** databases so you can
 see everything on this page in action. Every demo row has a working row page:
-hover a row, open its row handle menu and choose **Open page**, or click a
-relation chip, to open it.
+open its row handle menu and choose **Open page**, hold `Ctrl/Cmd` and click
+the row name, or click a relation chip, to open it.
 
 ## Rows are pages
 
@@ -24,9 +24,10 @@ Every row in a database is also a page. That gives you the best of both
 worlds: a compact table for scanning and a full page for notes about one
 item.
 
-- Hover a row's title cell, click the row handle (the drag icon next to the
-  title) and choose **Open page** to open its row page. The same menu can
-  insert rows, select the row or delete it.
+- Each row shows a small drag handle next to its page icon: drag it to reorder
+  rows, or click it for row actions (**Open page**, insert above/below, select,
+  delete). You can also hold `Ctrl/Cmd` and click a row's name to open its row
+  page directly in a new tab.
 - On a row page, the database columns appear as editable properties under
   the title. Editing a property there updates the cell in the database, and
   editing the cell updates the page.

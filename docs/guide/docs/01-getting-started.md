@@ -65,9 +65,9 @@ invoices or ideas.
    due date or **Number** for a score.
 3. Click **+ New row**, type a title and fill in the cells.
 4. Click a cell to edit it. Press `Enter` to save and move on.
-5. Hover a row's title cell, click the row handle (the drag icon that appears
-   next to the title) and choose **Open page** to open its row page: a normal
-   page that shows the same values as properties.
+5. Click the row handle (the drag icon next to the title) and choose **Open
+   page**, or hold `Ctrl/Cmd` and click the row name, to open its row page: a
+   normal page that shows the same values as properties.
 6. Use the **+** in the header to add more columns, and drag column edges to
    resize them.
 

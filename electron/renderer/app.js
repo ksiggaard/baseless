@@ -3567,7 +3567,16 @@ function renderEditableCell(row, def, tableId) {
     if (isTitle) {
       const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
         || defaultTypeIcon("page", "cell-page-icon");
-      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val))));
+      return cell({ class: "cell-title" }, el("div", {
+        class: "cell-title-inner",
+        title: row.page ? "Ctrl/Cmd-click to open row page" : null,
+        onmousedown: (e) => {
+          if ((e.ctrlKey || e.metaKey) && row.page) {
+            e.preventDefault(); e.stopPropagation();
+            openElement("page", row.page, { newTab: true });
+          }
+        },
+      }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val))));
     }
     return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
@@ -3852,9 +3861,16 @@ function renderEditableCell(row, def, tableId) {
   });
   if (isTitle) {
     // The title column shows the row page's icon (emoji/material/image, or the
-    // default page glyph) next to the editable title. On row hover the icon
-    // swaps to a drag handle (reorder; click for the row menu) and a selection
-    // checkbox appears — no floating controls outside the table.
+    // default page glyph) next to the editable title, with a visible drag
+    // handle (reorder; click for the row menu). A selection checkbox appears on
+    // hover; Ctrl/Cmd-clicking the name opens the row page directly.
+    input.title = row.page ? "Ctrl/Cmd-click to open row page" : "";
+    input.addEventListener("mousedown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && row.page) {
+        e.preventDefault(); e.stopPropagation();
+        openElement("page", row.page, { newTab: true });
+      }
+    });
     const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
       || defaultTypeIcon("page", "cell-page-icon");
     return cell({ class: "cell-edit cell-title" }, el("div", { class: "cell-title-inner" },
@@ -3863,7 +3879,7 @@ function renderEditableCell(row, def, tableId) {
         el("span", { class: "cell-page-glyph" }, iconNode),
         el("button", {
           class: "cell-row-handle mi",
-          title: "Drag to reorder · click for actions",
+          title: "Drag to reorder · click for row actions",
           onmousedown: (e) => {
             e.preventDefault();
             e.stopPropagation();
