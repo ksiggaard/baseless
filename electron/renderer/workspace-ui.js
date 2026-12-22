@@ -103,3 +103,33 @@ export function favoriteElements(elements) {
 export function favoritesSectionVisible(elements) {
   return favoriteElements(elements).length > 0;
 }
+
+
+// ---- Workspace database migrations --------------------------------------
+/** Normalize the core's `workspace_migrations` status and return a warning
+ *  descriptor only when the workspace has pending migrations or was written
+ *  by a newer schema version. No pending migrations -> null (no warning). */
+export function migrationWarning(status) {
+  if (!status || typeof status !== "object") return null;
+  const raw = Array.isArray(status.pending) ? status.pending : [];
+  const pending = raw.map((m) => {
+    const version = Number(m && m.version) || 0;
+    const appVersion = m && (m.app_version ?? m.appVersion);
+    const risk = m && (m.data_loss_risk ?? m.dataLossRisk);
+    return {
+      version,
+      appVersion: appVersion ? String(appVersion) : "",
+      title: (m && m.title) ? String(m.title) : `Migration ${version}`,
+      description: m && m.description ? String(m.description) : "",
+      dataLossRisk: risk === undefined ? true : risk !== false,
+    };
+  }).filter((m) => m.version > 0);
+  const newer = status.newer === true;
+  if (!newer && pending.length === 0) return null;
+  return {
+    newer,
+    pending,
+    schemaVersion: Number(status.schema_version ?? status.schemaVersion) || 0,
+    latest: Number(status.latest) || 0,
+  };
+}
