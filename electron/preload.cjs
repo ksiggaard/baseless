@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("baseless", {
   openWorkspace: (root) => ipcRenderer.invoke("workspace:open", root),
   workspaceMigrations: () => ipcRenderer.invoke("workspace:migrations"),
   migrateWorkspace: () => ipcRenderer.invoke("workspace:migrate"),
+  dryRunMigrations: () => ipcRenderer.invoke("workspace:dry-run"),
+  backupWorkspace: () => ipcRenderer.invoke("workspace:backup"),
   quitApp: () => ipcRenderer.invoke("app:quit"),
   chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
   createWorkspace: (opts) => ipcRenderer.invoke("workspace:create", opts || {}),
