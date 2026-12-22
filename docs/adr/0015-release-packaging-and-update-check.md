@@ -125,7 +125,7 @@ user cancels it). Helpers are tested in `test/windows-update.test.ts`.
 ## Update (0.2.67): macOS arm64 only
 
 macOS releases are now Apple silicon (arm64) only. The workflow builds macOS
-on an explicit `macos-15-arm64` runner with `--arm64`, `package.json` restricts
+on an explicit `macos-15` arm64 runner with `--arm64`, `package.json` restricts
 the `dmg` and `zip` targets to `arm64`, and `platformAssetName` refuses the
 `x64` macOS architecture so Intel Macs are not offered a download. Linux and
 Windows remain x64.
