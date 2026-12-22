@@ -18,7 +18,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock } from "./block-nav.js";
+import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
@@ -10128,10 +10128,18 @@ function startBlockDrag(e, block, blocks) {
 // draws a selection rectangle; every block it touches becomes "selected".
 let marquee = null; // { startX, startY, dragging, rect, uids }
 
-function clearBlockSelection() {
+function clearBlockSelection(opts = {}) {
   if (state.selectedBlocks.size === 0) return;
+  const selected = [...state.selectedBlocks];
+  const active = state.activeBlockUid;
   state.selectedBlocks.clear();
   document.querySelectorAll(".block-row.block-selected").forEach((r) => r.classList.remove("block-selected"));
+  // Escape / clicking empty space should leave the caret in a block so
+  // keyboard navigation keeps working without reaching for the mouse.
+  if (opts.restoreFocus) {
+    const uid = selectionEscapeFocusUid(editorBlocks(), selected, active);
+    if (uid) focusBlock(uid, "end");
+  }
 }
 
 function selectedBlockUidsInOrder() {
@@ -10432,8 +10440,9 @@ function startMarquee(e) {
         row.classList.toggle("block-selected", state.selectedBlocks.has(String(row.dataset.blockUid)));
       }
     } else {
-      // A plain click on empty space clears the block selection.
-      clearBlockSelection();
+      // A plain click on empty space clears the block selection and returns
+      // keyboard focus to the page.
+      clearBlockSelection({ restoreFocus: true });
     }
   };
   document.addEventListener("mousemove", onMove, true);
@@ -14041,7 +14050,7 @@ function onBlockKeydown(e, block, index, blocks) {
   }
   if (keyboardSelected && e.key === "Escape") {
     e.preventDefault();
-    clearBlockSelection();
+    clearBlockSelection({ restoreFocus: true });
     return;
   }
   if (keyboardSelected && (e.key === "Backspace" || e.key === "Delete")) {
@@ -20384,7 +20393,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection(); }
+  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true }); }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;
