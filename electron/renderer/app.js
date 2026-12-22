@@ -39,6 +39,7 @@ import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js"
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
+import { AI_SHEET_DEFAULT_FRACTION, isNarrowAiViewport, clampAiSheetHeight, aiSheetHeightToFraction } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 
@@ -238,6 +239,7 @@ const state = {
     prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [] },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
     chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null,
+    sheetHeight: AI_SHEET_DEFAULT_FRACTION,
   },
 };
 
@@ -18097,6 +18099,35 @@ function syncAiPanel(contentBody, oldPanel, oldWasOpen) {
   aiPanelEl = null;
 }
 
+function startAiSheetDrag(panel, handle, down) {
+  if (!panel || !handle || !isNarrowAiViewport(window.innerWidth)) return;
+  if (down.pointerType === "mouse" && down.button !== 0) return;
+  down.preventDefault();
+  const startY = down.clientY;
+  const startHeight = panel.getBoundingClientRect().height;
+  panel.classList.add("dragging");
+  try { handle.setPointerCapture(down.pointerId); } catch { /* pointer capture optional */ }
+  const move = (ev) => {
+    if (ev.pointerId !== down.pointerId) return;
+    const next = clampAiSheetHeight(startHeight + (startY - ev.clientY), window.innerHeight);
+    panel.style.setProperty("--ai-sheet-height", `${next}px`);
+  };
+  const finish = (ev) => {
+    if (ev.pointerId !== down.pointerId) return;
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", finish);
+    handle.removeEventListener("pointercancel", finish);
+    try { handle.releasePointerCapture(down.pointerId); } catch { /* already released */ }
+    panel.classList.remove("dragging");
+    const height = panel.getBoundingClientRect().height;
+    state.ai.sheetHeight = aiSheetHeightToFraction(height, window.innerHeight);
+    panel.style.setProperty("--ai-sheet-height", `${(state.ai.sheetHeight * 100).toFixed(2)}vh`);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", finish);
+  handle.addEventListener("pointercancel", finish);
+}
+
 function renderAiPanel() {
   if (!state.ai.prefs.enabled || !state.ai.open) return null;
   const p = state.ai.prefs;
@@ -18175,13 +18206,38 @@ function renderAiPanel() {
       sendBtn,
     ),
   );
-  return el("aside", { class: "ai-panel", "aria-label": "Assistant" },
+  const sheetHeight = Number.isFinite(state.ai.sheetHeight) ? state.ai.sheetHeight : AI_SHEET_DEFAULT_FRACTION;
+  const dragHandle = el("div", {
+    class: "ai-sheet-handle",
+    role: "separator",
+    "aria-orientation": "horizontal",
+    "aria-label": "Drag to resize assistant",
+    tabindex: "0",
+    title: "Drag to resize",
+  }, el("span", { class: "ai-sheet-grip", "aria-hidden": "true" }));
+  const panel = el("aside", {
+    class: "ai-panel",
+    "aria-label": "Assistant",
+    style: `--ai-sheet-height: ${(sheetHeight * 100).toFixed(2)}vh`,
+  },
+    dragHandle,
     header,
     el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
     msgHost,
     composer,
   );
+  dragHandle.addEventListener("pointerdown", (e) => startAiSheetDrag(panel, dragHandle, e));
+  dragHandle.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if (!isNarrowAiViewport(window.innerWidth)) return;
+    e.preventDefault();
+    const delta = e.key === "ArrowUp" ? 40 : -40;
+    const next = clampAiSheetHeight(panel.getBoundingClientRect().height + delta, window.innerHeight);
+    state.ai.sheetHeight = aiSheetHeightToFraction(next, window.innerHeight);
+    panel.style.setProperty("--ai-sheet-height", `${(state.ai.sheetHeight * 100).toFixed(2)}vh`);
+  });
+  return panel;
 }
 
 function aiProviderMessages(chat) {
