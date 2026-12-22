@@ -16,10 +16,10 @@ unrelated data.
 
 ## Decision
 
-- **Revision mode entry:** in a Git workspace, the page/database top bar has a
-  **History** button. It switches the main view into revision mode for that
-  element; **Exit history** / **Back** returns to the normal view. Local-only
-  workspaces do not show it.
+- **Revision mode entry:** in a Git workspace, the page/database **⋯** menu
+  has a **Revision history** item (and **Exit revision history** while active).
+  It switches the main view into revision mode for that element; **Back**
+  returns to the normal view. Local-only workspaces do not show the item.
 - **Page history (full):**
   - `listFileHistory(root, path)` runs `git log` for the page file
     (`docs/...`), returning newest-first `{ hash, author, email, date,
@@ -28,8 +28,12 @@ unrelated data.
     for that commit restricted to the file; the renderer colours additions,
     deletions, hunk headers and metadata.
   - `fileAtCommit(root, path, hash)` returns the full text of the file at that
-    commit. In revision mode the detail pane offers **Document** (the whole
-    page at that revision) and **Changes** (the diff) tabs.
+    commit and `previousFileAtCommit(root, path, hash)` returns the parent
+    commit's text for change highlighting. In revision mode **Changes** (the
+    diff) is the default tab; **Document** renders the whole page read-only
+    using the same markdown block/inline renderer, highlights blocks changed
+    in that commit against the parent, and hides Git conflict-marker lines
+    from historical snapshots (via `electron/renderer/revision-doc.js`).
   - `restoreFileVersion(root, path, hash)` validates the path is inside the
     workspace and under `docs/`, validates/resolves the commit hash, refuses
     while a merge is paused, writes `git show <commit>:<path>` into the

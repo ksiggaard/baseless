@@ -55,6 +55,7 @@ export interface ReloadMenuItem {
   id: string;
   label: string;
   kind: "local" | "git";
+  shortcut?: string;
 }
 export declare function reloadMenuItems(gitStatus: any): ReloadMenuItem[];
 
@@ -65,3 +66,15 @@ export declare function gitShortcutAction(e: {
   shiftKey?: boolean;
   altKey?: boolean;
 } | null | undefined): "push" | "pull" | "sync" | null;
+
+export declare function gitShortcutLabel(action: string): string;
+export interface GitSyncIndicator {
+  tone: "warn" | "danger";
+  badge: string;
+  title: string;
+  conflicts: number;
+  dirty: number;
+  ahead: number;
+  behind: number;
+}
+export declare function gitSyncIndicator(gitStatus: any): GitSyncIndicator | null;

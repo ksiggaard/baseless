@@ -20,7 +20,7 @@ test("Git actions show a busy spinner, disable buttons and expose shortcuts", ()
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
-  for (const token of ["gitShortcutAction", "gitBusy", "git-spinner", "git-activity", "git-action-btn", "withGitBusy"]) {
+  for (const token of ["gitShortcutAction", "gitBusy", "git-spinner", "git-activity", "git-action-btn", "withGitBusy", "gitSyncIndicator", "workspace-sync-badge", "git-shortcuts-hint", "workspace-reload-status"]) {
     assert.ok(app.includes(token), `app.js should include ${token}`);
   }
   assert.match(css, /\.git-spinner\b/);
@@ -28,6 +28,8 @@ test("Git actions show a busy spinner, disable buttons and expose shortcuts", ()
   assert.match(css, /\.workspace-reload-btn\.is-busy/);
   assert.match(guide, /Ctrl\/Cmd \+ Shift \+ P/);
   assert.match(guide, /spinner/i);
+  assert.match(guide, /dirty|uncommitted changes/i);
+  assert.match(guide, /shortcuts are shown|Shortcuts: Sync|reload menu/i);
 });
 
 test("conflict resolver first view previews only conflicting sections", () => {

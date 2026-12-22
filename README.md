@@ -30,9 +30,9 @@ no cloud service required.
   is a complete backup, and you can move it to another computer whenever you
   like.
 - **Sync when you want to** — optional Git hosting lets you pull, push, sync,
-  use branches, resolve conflicts in the app, view any earlier version of a
-  page in full, review diffs and restore an older version. Local-only
-  workspaces stay local.
+  use branches, resolve conflicts in the app, review revision history and
+  diffs, preview any earlier page read-only as it looked in the app, and
+  restore an older version. Local-only workspaces stay local.
 
 ## Your data stays yours
 

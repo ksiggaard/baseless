@@ -9,7 +9,7 @@ import {
   readGitConfig, writeGitConfig, gitConfigPath, gitStatus, initGitWorkspace, cloneGitWorkspace,
   configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
   createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
-  conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff,
+  conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff,
   pushWorkspace as push,
 } from "../electron/git-workspace.js";
 
@@ -418,6 +418,10 @@ test("page revisions list commits by author, show diffs and restore a past versi
     assert.match(firstFull, /^---\nid: DOC-1/m);
     assert.match(firstFull, /first edit/);
     assert.doesNotMatch(firstFull, /second edit/);
+    const previousSecond = previousFileAtCommit(root, "docs/DOC-1.md", commits[0]!.hash);
+    assert.match(previousSecond ?? "", /first edit/);
+    assert.doesNotMatch(previousSecond ?? "", /second edit/);
+    assert.equal(previousFileAtCommit(root, "docs/DOC-1.md", commits[commits.length - 1]!.hash), null);
 
     // Restoring writes the old file into the working tree without committing.
     const headBefore = git(root, ["rev-parse", "HEAD"]);
