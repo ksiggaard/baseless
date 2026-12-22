@@ -466,6 +466,13 @@ app.whenReady().then(async () => {
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
+  ipcMain.handle("updates:status", () => {
+    const r = updateResult;
+    if (!r || !r.ok || !r.newer) {
+      return { ok: true, current: appVersion, latest: r && r.ok ? r.latest : null, newer: false, url: r && r.url ? r.url : null, notes: r && r.notes ? r.notes : "", asset: null };
+    }
+    return { ok: true, current: appVersion, latest: r.latest, newer: true, url: r.url, notes: r.notes || "", asset: updateAssetInfo(r) };
+  });
   ipcMain.handle("updates:check", async () => {
     const r = await runUpdateCheck();
     if (!r || !r.ok) return { ok: false, current: appVersion, error: r ? r.error : "check failed" };

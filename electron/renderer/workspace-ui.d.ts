@@ -2,6 +2,7 @@ export interface WorkspaceMenuItem {
   id: string;
   label: string;
   kind: string;
+  icon: string;
 }
 
 export declare function workspaceMenuItems(): WorkspaceMenuItem[];
@@ -41,3 +42,11 @@ export interface MigrationWarning {
   latest: number;
 }
 export declare function migrationWarning(status: any): MigrationWarning | null;
+
+export interface UpdateIndicatorInfo {
+  latest: string;
+  status: string;
+  title: string;
+  canUpdate: boolean;
+}
+export declare function updateIndicator(update: any): UpdateIndicatorInfo | null;

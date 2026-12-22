@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator } from "./workspace-ui.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum } from "../update-check.js";
 import { rankResults } from "./fuzzy.js";
@@ -6292,14 +6292,15 @@ function renderCompactSidebar() {
 
   const wsName = displayWorkspaceName(state.meta, state.root);
   const wsIcon = renderIconEl(state.meta.icon, state.meta.iconImage, { className: "compact-ws-icon", color: state.meta.iconColor });
+  const updateInd = updateIndicator(state.update);
   const wsBtn = el("button", {
     class: "compact-btn compact-workspace",
     type: "button",
-    title: `${wsName}${ro ? " (read-only)" : ""} — workspace menu`,
+    title: `${wsName}${ro ? " (read-only)" : ""}${updateInd ? ` — ${updateInd.title}` : ""} — workspace menu`,
     "aria-label": `${wsName} workspace menu`,
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleWorkspaceMenu(e.currentTarget); },
     onclick: (e) => { if (e.detail === 0) { e.preventDefault(); toggleWorkspaceMenu(e.currentTarget); } },
-  }, wsIcon || el("span", { class: "mi" }, "folder"));
+  }, wsIcon || el("span", { class: "mi" }, "folder"), updateInd ? el("span", { class: "compact-update-dot" }) : null);
 
   const panel = el("div", {
     class: "sidebar-hover-panel",
@@ -6440,6 +6441,26 @@ function closeWorkspaceMenu() {
   workspaceMenuEl = null;
 }
 
+function openUpdateSettings() {
+  closeWorkspaceMenu();
+  state.selection = { kind: "settings" };
+  state.settingsTab = "about";
+  render();
+}
+
+function renderSidebarUpdateDot() {
+  const ind = updateIndicator(state.update);
+  if (!ind) return null;
+  return el("button", {
+    class: `workspace-update-dot${ind.status === "downloading" ? " busy" : ""}`,
+    type: "button",
+    title: ind.title,
+    "aria-label": ind.title,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); openUpdateSettings(); },
+  });
+}
+
 function renderSidebarFoot() {
   const name = displayWorkspaceName(state.meta, state.root);
   const ro = workspaceReadonly();
@@ -6457,18 +6478,19 @@ function renderSidebarFoot() {
       el("span", { class: "workspace-btn-name" }, name),
       ro ? el("span", { class: "workspace-ro-badge", title: "Read-only workspace" }, "read-only") : null,
     ),
+    renderSidebarUpdateDot(),
   );
 }
 
 function toggleWorkspaceMenu(anchor) {
   if (workspaceMenuEl) { closeWorkspaceMenu(); return; }
   const menu = el("div", { class: "page-menu workspace-menu" });
-  const addItem = (label, onPick) => menu.append(el("button", {
+  const addItem = (item, onPick) => menu.append(el("button", {
     class: "page-menu-item",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeWorkspaceMenu(); onPick(); },
-  }, el("span", { class: "page-menu-check" }, ""), el("span", {}, label)));
+  }, el("span", { class: "page-menu-icon mi" }, item.icon), el("span", {}, item.label)));
   for (const item of workspaceMenuItems()) {
-    addItem(item.label, () => runWorkspaceMenu(item.id));
+    addItem(item, () => runWorkspaceMenu(item.id));
   }
   document.body.append(menu);
   workspaceMenuEl = menu;
@@ -14980,6 +15002,7 @@ function renderSettingsView() {
             el("p", { class: "welcome-sub" }, docs ? "Bundled read-only documentation workspace." : "Workspace and application preferences."),
           ),
         ),
+        active !== "about" ? renderSettingsUpdateBanner() : null,
         el("div", { class: "settings-tabs", role: "tablist", "aria-label": "Settings sections" },
           ...tabs.map(([id, label]) => el("button", {
             class: `settings-tab${active === id ? " active" : ""}`, type: "button", role: "tab",
@@ -15237,6 +15260,60 @@ function renderApplicationSettingsCard() {
   );
 }
 
+/** Download the available update, verify it and reflect the result in state. */
+async function downloadUpdateNow() {
+  if (state.update.status === "downloading") return;
+  const base = state.update;
+  state.update = { ...base, status: "downloading", error: "", path: "", sha256: "" };
+  render();
+  let r = null;
+  try { r = await api.downloadUpdate?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (!r || !r.ok) {
+    state.update = { ...base, status: "available", error: (r && r.error) || "download failed", path: "", sha256: "" };
+    render();
+    return;
+  }
+  state.update = { ...base, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "", applied: !!r.applied, canApply: !!r.canApply, applyError: r.applyError || "" };
+  render();
+  showToast(r.applied ? "Update downloaded and verified — restart to finish" : "Update downloaded and verified");
+}
+
+/** Relaunch into the downloaded/replaced update. */
+async function applyUpdateNow() {
+  if (!api.applyUpdate) return;
+  let r = null;
+  try { r = await api.applyUpdate(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (!r || !r.ok) showToast(`Could not restart into the update: ${(r && r.error) || "unknown error"}`);
+}
+
+/** Compact update card shown inside Settings (other tabs) when an update is
+ *  available, downloading or ready to restart. */
+function renderSettingsUpdateBanner() {
+  const u = state.update;
+  const ind = updateIndicator(u);
+  if (!ind) return null;
+  const actions = [];
+  if (ind.status === "available" && u.info?.asset) {
+    actions.push(el("button", { class: "small-btn primary", onclick: downloadUpdateNow }, `Update to ${ind.latest}`));
+  }
+  if (ind.status === "downloaded") {
+    if (u.canApply) actions.push(el("button", { class: "small-btn primary", onclick: applyUpdateNow }, "Restart & update"));
+    if (u.path) actions.push(el("button", { class: "small-btn", onclick: () => api.revealUpdate?.(u.path) }, "Show in folder"));
+  }
+  actions.push(el("button", { class: "small-btn", onclick: () => { state.settingsTab = "about"; render(); } }, "Details"));
+  const title = ind.status === "downloading" ? `Downloading update ${ind.latest}…`
+    : ind.status === "downloaded" ? `Update ${ind.latest} ready`
+    : `Update available: ${ind.latest}`;
+  return el("div", { class: "settings-update-banner" },
+    el("span", { class: "mi settings-update-banner-icon" }, ind.status === "downloaded" ? "system_update_alt" : "new_releases"),
+    el("div", { class: "settings-update-banner-text" },
+      el("strong", {}, title),
+      el("span", {}, "A newer version of Baseless is ready."),
+    ),
+    el("div", { class: "settings-update-banner-actions" }, ...actions),
+  );
+}
+
 /** Quiet update-check block in Settings → About. A check runs once at app
  *  start (result pushed from main); this also offers an on-demand check and,
  *  when a newer release exists, download+verify (SHA-256) or open the release. */
@@ -15260,28 +15337,6 @@ function renderUpdateBlock() {
     };
     render();
   };
-  const download = async () => {
-    if (state.update.status === "downloading") return;
-    const base = state.update;
-    state.update = { ...base, status: "downloading", error: "", path: "", sha256: "" };
-    render();
-    let r = null;
-    try { r = await api.downloadUpdate?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-    if (!r || !r.ok) {
-      state.update = { ...base, status: "available", error: (r && r.error) || "download failed", path: "", sha256: "" };
-      render();
-      return;
-    }
-    state.update = { ...base, status: "downloaded", error: "", path: r.path || "", sha256: r.sha256 || "", applied: !!r.applied, canApply: !!r.canApply, applyError: r.applyError || "" };
-    render();
-    showToast(r.applied ? "Update downloaded and verified — restart to finish" : "Update downloaded and verified");
-  };
-  const applyUpdate = async () => {
-    if (!api.applyUpdate) return;
-    let r = null;
-    try { r = await api.applyUpdate(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-    if (!r || !r.ok) showToast(`Could not restart into the update: ${(r && r.error) || "unknown error"}`);
-  };
   const row = (text, ...children) => el("div", { class: "update-row" }, text ? el("span", { class: "update-text" }, text) : null, ...children);
   const parts = [];
   if (u.status === "checking") parts.push(row("Checking for updates…"));
@@ -15291,7 +15346,7 @@ function renderUpdateBlock() {
     const asset = info.asset;
     if (asset) {
       parts.push(row(`Update available: ${info.latest}`,
-        el("button", { class: "small-btn primary", onclick: download, disabled: u.status === "downloading" ? "" : null }, u.status === "downloading" ? "Downloading…" : `Update to ${info.latest}`),
+        el("button", { class: "small-btn primary", onclick: downloadUpdateNow, disabled: u.status === "downloading" ? "" : null }, u.status === "downloading" ? "Downloading…" : `Update to ${info.latest}`),
         el("button", { class: "small-btn", title: "Open the release page in your browser", onclick: () => { if (info.url) api.openExternal?.(info.url); } }, "Release page"),
       ));
       parts.push(row(`Build: ${asset.name}`, el("span", { class: "update-hash", title: "SHA-256 of the verified download (from SHA256SUMS.txt)" },
@@ -15303,7 +15358,7 @@ function renderUpdateBlock() {
     }
     if (u.status === "downloaded" && u.path) {
       parts.push(row(`Downloaded: ${u.path}`,
-        u.canApply ? el("button", { class: "small-btn primary", title: "Restart Baseless into the new version", onclick: applyUpdate }, "Restart & update") : null,
+        u.canApply ? el("button", { class: "small-btn primary", title: "Restart Baseless into the new version", onclick: applyUpdateNow }, "Restart & update") : null,
         el("button", { class: "small-btn", onclick: () => api.revealUpdate?.(u.path) }, "Show in folder"),
       ));
       if (u.applied) parts.push(row("The update is installed in place — restart Baseless to use the new version."));
@@ -16332,13 +16387,13 @@ function openFuzzyFinder(opts = {}) {
     if (state.activeTab >= 0 && state.tabs[state.activeTab]) closeTab(state.activeTab);
   });
   api.onUpdateAvailable?.((info) => {
-    // Startup check result: stash it quietly; Settings → About shows the button.
+    // Startup check result: show the tiny sidebar indicator and Settings CTA.
     if (!info || !info.newer) return;
     if (state.update.status === "idle") state.update = { status: "available", info, error: "", path: "", sha256: "" };
-    else if (state.update.info && state.update.info.latest !== info.latest) {
+    else if (state.update.status === "available" && state.update.info?.latest !== info.latest) {
       state.update = { ...state.update, info };
     }
-    if (state.selection?.kind === "settings") render();
+    if (state.root) render();
   });
   api.onUiPrefsChanged?.((prefs) => {
     if (!prefs) return;
@@ -16357,6 +16412,13 @@ function openFuzzyFinder(opts = {}) {
   const info = await api.workspaceInfo();
   adoptMeta(info);
   if (!(await ensureWorkspaceMigrations(info))) return;
+  // Pick up a startup update check that finished before this window loaded.
+  try {
+    const st = await api.updateStatus?.();
+    if (st && st.ok && st.newer && state.update.status === "idle") {
+      state.update = { status: "available", info: st, error: "", path: "", sha256: "" };
+    }
+  } catch { /* offline or unavailable */ }
   await api.request("ingest");
   await refresh();
   // Deep link (new window): #open=<kind>:<id>

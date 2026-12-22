@@ -1,15 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning } from "../electron/renderer/workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator } from "../electron/renderer/workspace-ui.js";
 
-test("workspace menu lists Workspace, Settings, Documentation in order", () => {
+test("workspace menu lists Workspace, Settings, Documentation in order with icons", () => {
   const items = workspaceMenuItems();
   assert.deepEqual(items.map((i) => i.id), ["workspace", "settings", "documentation"]);
   assert.deepEqual(items.map((i) => i.label), ["Workspace", "Settings", "Documentation"]);
+  assert.deepEqual(items.map((i) => i.icon), ["folder", "settings", "menu_book"]);
   // Workspace and Settings are views (not workspace actions); Documentation is an action.
   assert.equal(items.find((i) => i.id === "workspace")?.kind, "view");
   assert.equal(items.find((i) => i.id === "settings")?.kind, "view");
   assert.equal(items.find((i) => i.id === "documentation")?.kind, "action");
+});
+
+test("updateIndicator is only shown when a newer update is available or downloaded", () => {
+  assert.equal(updateIndicator(null), null);
+  assert.equal(updateIndicator({ status: "idle", info: null }), null);
+  assert.equal(updateIndicator({ status: "current", info: { newer: false, latest: "0.2.53" } }), null);
+  const avail = updateIndicator({ status: "available", info: { newer: true, latest: "0.2.54" } })!;
+  assert.equal(avail.latest, "0.2.54");
+  assert.equal(avail.canUpdate, true);
+  assert.match(avail.title, /Update 0\.2\.54 available/);
+  const downloaded = updateIndicator({ status: "downloaded", info: { newer: true, latest: "0.2.54" }, applied: true })!;
+  assert.match(downloaded.title, /installed/);
 });
 
 test("settings tabs include Themes/Application and keep About first in bundled docs", () => {
