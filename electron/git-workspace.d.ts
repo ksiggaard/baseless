@@ -79,3 +79,22 @@ export declare function previousFileAtCommit(root: string, path: string, hash: s
 export declare function restoreFileVersion(root: string, path: string, hash: string): { ok: true; path: string; commit: string };
 export declare function listDatabaseHistory(root: string, tableId: string, opts?: { limit?: number }): GitCommitInfo[];
 export declare function databaseCommitDiff(root: string, tableId: string, hash: string): string;
+
+export interface GitRowSnapshot {
+  fields: Record<string, any>;
+  deleted: boolean;
+}
+export interface GitRowAtCommit extends GitRowSnapshot {
+  previous: GitRowSnapshot | null;
+}
+export interface GitRowCommit extends GitCommitInfo {
+  pageChanged: boolean;
+  rowChanged: boolean;
+}
+export declare function listRowHistory(
+  root: string,
+  opts: { path?: string; tableId?: string; rowId: string },
+  opts2?: { limit?: number },
+): GitRowCommit[];
+export declare function rowAtCommit(root: string, tableId: string, rowId: string, hash: string): GitRowAtCommit;
+export declare function rowCommitDiff(root: string, tableId: string, rowId: string, hash: string): string;

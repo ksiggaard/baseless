@@ -9,7 +9,7 @@ import {
   readGitConfig, writeGitConfig, gitConfigPath, gitStatus, initGitWorkspace, cloneGitWorkspace,
   configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
   createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
-  conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff,
+  conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
   pushWorkspace as push,
 } from "../electron/git-workspace.js";
 
@@ -480,6 +480,63 @@ test("database revisions list only commits touching that table and diff its chan
     const addDiff = databaseCommitDiff(root, "TBL-T", commits[1]!.hash);
     assert.match(addDiff, /TBL-T/);
     assert.match(addDiff, /ROW-1/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("row revisions include page edits and row property changes with snapshots", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-row-revisions-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    const rowPage = join(root, "docs", "DOC-ROW-1.md");
+    writeFileSync(rowPage, "---\nid: DOC-ROW-1\ntitle: Tobias Aaker\nrow: ROW-1\nparent: TBL-T\n---\n# Notes\n\nStarter note.\n");
+    git(root, ["add", "docs/DOC-ROW-1.md"]);
+    git(root, ["-c", "user.name=Alice", "-c", "user.email=alice@example.com", "commit", "-m", "Add row page"]);
+
+    const writeSegment = (name: string, ops: any[]) => {
+      writeFileSync(join(root, "log", name), [
+        JSON.stringify({ segment_id: `seg-${name}`, sha256: "x" }),
+        ...ops.map((o) => JSON.stringify(o)),
+      ].join("\n") + "\n");
+    };
+    writeSegment("100-emp.ndjson", [
+      { entity_id: "TBL-T", entity_type: "table", op: "upsert", hlc: "2026-12-22T10:00:00Z-0001-n1", node_id: "n1", fields: { name: "Employees" } },
+      { entity_id: "ROW-1", entity_type: "row", op: "upsert", hlc: "2026-12-22T10:00:01Z-0001-n1", node_id: "n1", fields: { table_id: "TBL-T", title: "Tobias Aaker", email: "tobias.aaker@example.com" } },
+    ]);
+    git(root, ["add", "log/100-emp.ndjson"]);
+    git(root, ["-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Add employee"]);
+
+    writeSegment("200-emp.ndjson", [
+      { entity_id: "ROW-1", entity_type: "row", op: "upsert", hlc: "2026-12-22T11:00:00Z-0001-n1", node_id: "n1", fields: { title: "Tobias Aakerson", email: "tobias.aakerson@example.com" } },
+    ]);
+    git(root, ["add", "log/200-emp.ndjson"]);
+    git(root, ["-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Rename employee and email"]);
+
+    writeFileSync(rowPage, "---\nid: DOC-ROW-1\ntitle: Tobias Aakerson\nrow: ROW-1\nparent: TBL-T\n---\n# Notes\n\nStarter note, updated.\n");
+    git(root, ["add", "docs/DOC-ROW-1.md"]);
+    git(root, ["-c", "user.name=Carol", "-c", "user.email=carol@example.com", "commit", "-m", "Update row note"]);
+
+    const history = listRowHistory(root, { path: "docs/DOC-ROW-1.md", tableId: "TBL-T", rowId: "ROW-1" });
+    assert.deepEqual(history.map((c) => c.subject), ["Update row note", "Rename employee and email", "Add employee", "Add row page"]);
+    const rename = history.find((c) => c.subject === "Rename employee and email")!;
+    assert.equal(rename.rowChanged, true);
+    assert.equal(rename.pageChanged, false);
+    const note = history.find((c) => c.subject === "Update row note")!;
+    assert.equal(note.pageChanged, true);
+    assert.equal(note.rowChanged, false);
+
+    const snap = rowAtCommit(root, "TBL-T", "ROW-1", rename.hash);
+    assert.equal(snap.fields.title, "Tobias Aakerson");
+    assert.equal(snap.fields.email, "tobias.aakerson@example.com");
+    assert.equal(snap.previous?.fields.title, "Tobias Aaker");
+    assert.equal(snap.previous?.fields.email, "tobias.aaker@example.com");
+    const diff = rowCommitDiff(root, "TBL-T", "ROW-1", rename.hash);
+    assert.match(diff, /Tobias Aakerson/);
+    assert.match(diff, /ROW-1/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
