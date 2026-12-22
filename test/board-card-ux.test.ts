@@ -27,6 +27,25 @@ test("board cards open in a modal on large screens and outside-click/fullscreen 
   assert.doesNotMatch(css, /\.card-modal-title\s*\{/, "no toolbar title styles");
 });
 
+test("modal page keeps favorite, page menu, cover and icon actions reachable above the modal", () => {
+  assert.match(app, /function renderCardModalToolbar\(/);
+  const toolbar = /function renderCardModalToolbar\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(toolbar, "found renderCardModalToolbar");
+  assert.match(toolbar, /favoriteStarButton\("page"/);
+  assert.match(toolbar, /openElementMenu\(e, "page"/);
+  const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(renderModal, /renderCardModalToolbar\(/);
+  const rerender = /function rerenderMain\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(rerender, /renderCardModalToolbar/);
+  assert.match(app, /Change icon…/);
+  const menu = /function renderPageMenu\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(menu, /Add cover|Change cover/);
+  assert.match(menu, /openIconPicker/);
+  assert.match(css, /\.card-modal-overlay\s*\{[^}]*z-index:\s*100/);
+  assert.match(css, /body:has\(\.card-modal-overlay\)[^{]*\{[^}]*z-index:\s*1[12]0/);
+  assert.match(css, /\.card-modal-body \.view-icon-row \.icon-btn/);
+});
+
 test("board options use a divider drag list without checkboxes or move buttons", () => {
   const dlg = /function openBoardOptionsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(dlg, "found openBoardOptionsDialog");
