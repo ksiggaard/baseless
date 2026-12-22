@@ -6532,6 +6532,7 @@ const valueInput = (rule, def) => {
   if (rule.op === "in" || rule.op === "not_in") {
     const text = Array.isArray(rule.value) ? rule.value.join(", ") : String(rule.value ?? "");
     return el("input", { class: "filter-value", type: "text", placeholder: "Comma-separated values", value: text,
+      spellcheck: "false", autocomplete: "off",
       oninput: (e) => { rule.value = e.target.value.split(",").map((s) => s.trim()).filter(Boolean); onChange(); } });
   }
   const isNum = pt === "number";
@@ -6540,6 +6541,7 @@ const valueInput = (rule, def) => {
     class: "filter-value", type: isDate ? "date" : (isNum ? "number" : "text"),
     placeholder: isNum ? "0" : isDate ? "" : "Value",
     value: rule.value == null ? "" : String(rule.value),
+    spellcheck: "false", autocomplete: "off",
     oninput: (e) => {
       const raw = e.target.value;
       if (isNum) rule.value = raw === "" ? "" : Number(raw);
@@ -6642,7 +6644,13 @@ const renderGroup = (grp, parent, depth) => {
   return host;
 }
 
+let filterPopoverClose = null;
+function closeFilterPopover() {
+  if (filterPopoverClose) filterPopoverClose();
+}
+
 function openFilterPopover(anchor, tableId, data) {
+  closeFilterPopover();
   const st = tableViewState(tableId);
   const views = data.views || [];
   const defs = (data.column_defs || []).slice();
@@ -6656,10 +6664,11 @@ function openFilterPopover(anchor, tableId, data) {
   let draftGroupBy = normalizeGroupBy(st.tempGroupBy || (active && active.group_by) || null);
 
   const pop = el("div", { class: "prop-popover filter-popover" });
+  let countTimer = 0;
   const body = el("div", { class: "filter-pop-body" });
   const settingsBody = el("div", { class: "filter-settings-body" });
   const nameRow = el("div", { class: "filter-pop-name" },
-    el("input", { class: "filter-name-input", type: "text", placeholder: "View name", value: active ? active.name : "" }),
+    el("input", { class: "filter-name-input", type: "text", placeholder: "View name", value: active ? active.name : "", spellcheck: "false", autocomplete: "off" }),
     el("span", { class: "filter-name-hint" }, locked ? "Locked — temporary filters only" : (editingView ? "Saving updates this view" : "Apply saves a new view")),
   );
   const nameInput = nameRow.querySelector("input");
@@ -6680,6 +6689,15 @@ function openFilterPopover(anchor, tableId, data) {
       return;
     }
     countEl.textContent = filterIsEmpty(draft) ? `${loadedCount} rows` : `${rows.length} of ${loadedCount} rows match`;
+  };
+  // Keep typing in a filter value off the hot path: coalesce the row-count
+  // preview until the user pauses briefly.
+  const scheduleCount = () => {
+    clearTimeout(countTimer);
+    countTimer = setTimeout(() => {
+      countTimer = 0;
+      if (pop.isConnected) updateCount();
+    }, 80);
   };
 
   const defFor = (key) => defs.find((d) => d.key === key) || null;
@@ -6780,13 +6798,21 @@ function openFilterPopover(anchor, tableId, data) {
   };
 
   const redraw = () => {
-    body.replaceChildren(renderFilterEditor(defs, draft, updateCount));
+    body.replaceChildren(renderFilterEditor(defs, draft, scheduleCount));
     renderSettings();
     updateCount();
   };
 
   anchor.classList.add("open");
-  const close = () => { pop.remove(); anchor.classList.remove("open"); document.removeEventListener("mousedown", onDoc, true); };
+  const close = () => {
+    clearTimeout(countTimer);
+    countTimer = 0;
+    pop.remove();
+    anchor.classList.remove("open");
+    document.removeEventListener("mousedown", onDoc, true);
+    if (filterPopoverClose === close) filterPopoverClose = null;
+  };
+  filterPopoverClose = close;
   const onDoc = (e) => { if (pop.isConnected && !e.target.closest?.(".filter-popover") && !e.target.closest?.(".db-filter-btn")) close(); };
 
   const setError = (msg) => { err.textContent = msg || ""; };
@@ -17837,6 +17863,7 @@ function selectedTextOutsideAi() {
 }
 
 function trackAiTextSelection() {
+  if (!state.ai.prefs.enabled) return;
   const s = window.getSelection?.();
   if (!s || !s.rangeCount || s.isCollapsed) return;
   const n = s.anchorNode;
@@ -17847,6 +17874,7 @@ function trackAiTextSelection() {
 }
 document.addEventListener("selectionchange", trackAiTextSelection);
 document.addEventListener("select", (e) => {
+  if (!state.ai.prefs.enabled) return;
   const t = e.target;
   if (!(t instanceof Element) || !t.matches?.("input, textarea") || t.closest?.(".ai-panel")) return;
   const text = selectionTextFromElement(t).trim();
@@ -19427,6 +19455,11 @@ function rerenderFormatBar() {
 document.addEventListener("selectionchange", () => {
   // Clicking inside our own toolbar must not dismiss it.
   if (document.activeElement?.closest?.(".fmt-bar")) return;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+    if (fmtBar) hideFormatBar();
+    return;
+  }
   // Multi-block selection: the same toolbar works, applied per block.
   if (isMultiBlockSelection()) {
     if (fmtBar && fmtBar.multi) return;

@@ -264,8 +264,7 @@ function hasString(hay, needle) {
   const list = Array.isArray(hay) ? hay : [hay];
   return list.some((x) => { const t = textOf(x); return t !== null && t.includes(n); });
 }
-function matchRule(row, rule) {
-  const cur = Object.prototype.hasOwnProperty.call(row, rule.field) ? row[rule.field] : null;
+function matchRuleValue(cur, rule) {
   const op = rule.op || "=";
   const target = rule.value === undefined ? null : rule.value;
   switch (op) {
@@ -313,24 +312,35 @@ export function applyFilter(rows, filter, defs) {
   const keyToLabel = new Map();
   for (const d of defsList) if (d && d.key) keyToLabel.set(d.key, d.label || d.key);
   const knownKeys = new Set(keyToLabel.keys());
-  const mappedRow = (row) => {
-    const o = {};
-    for (const [k, label] of keyToLabel) {
-      const has = Object.prototype.hasOwnProperty.call(row, label) || Object.prototype.hasOwnProperty.call(row, k);
-      o[k] = has ? (row[label] !== undefined ? row[label] : row[k]) : null;
+  // Compile the filter tree once per call (not once per row): drop inert rules
+  // and resolve each rule's row-facing column label up front.
+  const compile = (node) => {
+    if (!node || typeof node !== "object") return null;
+    const rawChildren = node.children;
+    if (Array.isArray(rawChildren)) {
+      const children = [];
+      for (const c of rawChildren) {
+        const compiled = compile(c);
+        if (compiled) children.push(compiled);
+      }
+      return { combinator: node.combinator === "or" ? "or" : "and", children };
     }
-    return o;
+    if (isInert(node, knownKeys)) return null;
+    return { rule: node, field: node.field, label: keyToLabel.get(node.field) || node.field };
   };
-  const matchNode = (mrow, node) => {
-    if (!node || typeof node !== "object") return true;
-    if (Array.isArray(node.children)) {
-      const active = node.children.filter((c) => !isInert(c, knownKeys));
-      if (active.length === 0) return true;
-      return node.combinator === "or" ? active.some((c) => matchNode(mrow, c)) : active.every((c) => matchNode(mrow, c));
+  const compiled = compile(filter);
+  if (!compiled) return list.slice();
+  const matchNode = (row, node) => {
+    if (node.rule) {
+      const has = Object.prototype.hasOwnProperty.call(row, node.label) || Object.prototype.hasOwnProperty.call(row, node.field);
+      const cur = has ? (row[node.label] !== undefined ? row[node.label] : row[node.field]) : null;
+      return matchRuleValue(cur, node.rule);
     }
-    return matchRule(mrow, node);
+    if (!node.children.length) return true;
+    if (node.combinator === "or") return node.children.some((c) => matchNode(row, c));
+    return node.children.every((c) => matchNode(row, c));
   };
-  return list.filter((row) => matchNode(mappedRow(row), dropUnknownOps(filter)));
+  return list.filter((row) => matchNode(row, compiled));
 }
 
 /** Project rows to a view's visible columns (keys) while keeping row metadata. */
