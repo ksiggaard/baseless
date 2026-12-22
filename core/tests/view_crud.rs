@@ -116,6 +116,51 @@ fn upsert_view_creates_updates_and_validates() {
 }
 
 #[test]
+fn upsert_view_null_clears_group_by_sort_and_visible_columns() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    seed(&mut conn, &root);
+    let tid = table_id_named(&mut conn, &root, "People");
+    let v = ok(&mut conn, &root, "upsert_view", json!({
+        "tableId": tid, "name": "Grouped",
+        "group_by": {"field": "age"},
+        "sort": [{"field": "age", "direction": "desc"}],
+        "visible_columns": ["title", "age"]
+    }));
+    let vid = v["id"].as_str().unwrap().to_string();
+    assert_eq!(v["group_by"]["field"], "age");
+    assert_eq!(v["sort"][0]["field"], "age");
+    assert_eq!(v["visible_columns"], json!(["title", "age"]));
+
+    // Absent keys keep the stored values.
+    let kept = ok(&mut conn, &root, "upsert_view", json!({"id": vid, "name": "Grouped 2"}));
+    assert_eq!(kept["group_by"]["field"], "age");
+    assert_eq!(kept["sort"][0]["field"], "age");
+    assert_eq!(kept["visible_columns"], json!(["title", "age"]));
+
+    // Explicit null clears grouping, sorting and visible columns.
+    let cleared = ok(&mut conn, &root, "upsert_view", json!({
+        "id": vid, "group_by": null, "sort": null, "visible_columns": null
+    }));
+    assert!(cleared["group_by"].is_null(), "group_by cleared: {cleared}");
+    assert!(cleared["sort"].is_null(), "sort cleared: {cleared}");
+    assert!(cleared["visible_columns"].is_null(), "visible_columns cleared: {cleared}");
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid, "viewId": vid}));
+    assert!(t["groups"].is_null(), "grouping no longer applied: {t}");
+    assert_eq!(t["rows"].as_array().unwrap().len(), 2);
+
+    // A fresh replay sees the cleared view too.
+    let mut fresh = db::open(&root.join("local/fresh.sqlite")).unwrap();
+    ok(&mut fresh, &root, "ingest", json!({}));
+    let views = ok(&mut fresh, &root, "views", json!({"tableId": tid}));
+    let found = views["views"].as_array().unwrap().iter().find(|x| x["id"] == vid).unwrap();
+    assert!(found["group_by"].is_null(), "{found}");
+    assert!(found["sort"].is_null(), "{found}");
+    assert!(found["visible_columns"].is_null(), "{found}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn delete_view_clears_active_and_works_with_lock_and_readonly() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
