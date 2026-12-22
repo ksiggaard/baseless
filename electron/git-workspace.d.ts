@@ -53,11 +53,11 @@ export declare function cloneGitWorkspace(opts: { dest?: string; remoteUrl?: str
 export declare function testGitConnection(root: string): { ok: true; remoteUrl: string };
 export declare function commitPending(root: string, message?: string): { committed: boolean; status: GitStatus };
 export declare function pullWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
-export declare function pushWorkspace(root: string): { ok: boolean; error?: string; status?: GitStatus };
+export declare function pushWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function syncWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function listBranches(root: string): { current: string; local: string[]; remote: string[] };
-export declare function createBranch(root: string, name: string): { ok: true; status: GitStatus; branches: { current: string; local: string[]; remote: string[] } };
-export declare function checkoutBranch(root: string, name: string): { ok: true; status: GitStatus; branches: { current: string; local: string[]; remote: string[] } };
+export declare function createBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
+export declare function checkoutBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
 export declare function mergeBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function conflictPaths(root: string): string[];
 export declare function listConflicts(root: string): GitConflict[];

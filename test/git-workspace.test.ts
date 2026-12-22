@@ -7,9 +7,9 @@ import { join } from "node:path";
 import {
   gitAvailable, authModeForUrl, expandKeyPath, shellQuote, sshCommandForKey, gitEnv,
   readGitConfig, writeGitConfig, gitConfigPath, gitStatus, initGitWorkspace, cloneGitWorkspace,
-  configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, mergeBranch,
-  createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge,
-  pushWorkspace as push,
+  configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
+  createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
+  conflictPaths, pushWorkspace as push,
 } from "../electron/git-workspace.js";
 
 const hasGit = gitAvailable();
@@ -220,6 +220,117 @@ test("non-git workspaces remain local and configureGitWorkspace updates remote",
     configureGitWorkspace(root, { remoteUrl: "https://example.com/me/notes.git", auth: "https" });
     assert.equal(gitStatus(root).remoteUrl, "https://example.com/me/notes.git");
     assert.equal(gitStatus(root).auth, "https");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("unresolved merge conflicts block auto-commit and further git operations", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-guard-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const origin = join(dir, "origin");
+    seedWorkspace(origin);
+    initGitWorkspace(origin, { remoteUrl: remote });
+    pushWorkspace(origin);
+    const a = join(dir, "a");
+    const b = join(dir, "b");
+    cloneGitWorkspace({ dest: a, remoteUrl: remote });
+    cloneGitWorkspace({ dest: b, remoteUrl: remote });
+    writeFileSync(join(a, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nfrom A\n");
+    pushWorkspace(a);
+    writeFileSync(join(b, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nfrom B\n");
+    assert.equal(pullWorkspace(b).conflicted, true);
+
+    const headBefore = git(b, ["rev-parse", "HEAD"]);
+    const countBefore = git(b, ["rev-list", "--count", "HEAD"]);
+    // Every operation while the merge is paused must refuse instead of staging
+    // and committing the working-tree file with conflict markers.
+    for (const res of [
+      pullWorkspace(b),
+      syncWorkspace(b),
+      pushWorkspace(b),
+      mergeBranch(b, "main"),
+      createBranch(b, "feature"),
+      checkoutBranch(b, "main"),
+    ] as any[]) {
+      assert.equal(res.ok, false);
+      assert.equal(res.conflicted, true);
+      assert.equal(res.conflicts.length, 1);
+      assert.match(res.error, /merge is paused|unresolved conflicts/i);
+    }
+    assert.throws(() => commitPending(b, "Auto-commit before pull"), /merge is paused|unresolved conflicts/i);
+    assert.equal(git(b, ["rev-parse", "HEAD"]), headBefore);
+    assert.equal(git(b, ["rev-list", "--count", "HEAD"]), countBefore);
+    assert.deepEqual(conflictPaths(b), ["docs/DOC-1.md"]);
+    assert.match(readFileSync(join(b, "docs", "DOC-1.md"), "utf8"), /^<<<<<<< /m);
+    assert.ok(!listBranches(b).local.includes("feature"));
+
+    // Manual edits that still contain conflict markers are rejected too.
+    assert.throws(() => resolveConflict(b, {
+      path: "docs/DOC-1.md",
+      resolution: "manual",
+      content: "<<<<<<< HEAD\nfrom B\n=======\nfrom A\n>>>>>>> origin/main\n",
+    }), /conflict markers/i);
+    assert.deepEqual(conflictPaths(b), ["docs/DOC-1.md"]);
+
+    // A real resolution still completes the merge afterwards.
+    const resolved = resolveConflict(b, { path: "docs/DOC-1.md", resolution: "local" });
+    assert.equal(resolved.merged, true);
+    assert.match(readFileSync(join(b, "docs", "DOC-1.md"), "utf8"), /from B/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent database log segments merge cleanly; a real log conflict supports keep-both", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-logs-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const origin = join(dir, "origin");
+    seedWorkspace(origin);
+    mkdirSync(join(origin, "log"), { recursive: true });
+    writeFileSync(join(origin, "log", "0100-seg.ndjson"),
+      '{"segment_id":"seg-orig","origin_node":"n1","sha256":"abc"}\n{"entity_type":"row","op":"upsert","entity_id":"R1","fields":{"name":"base"}}\n');
+    initGitWorkspace(origin, { remoteUrl: remote });
+    pushWorkspace(origin);
+    const a = join(dir, "a");
+    const b = join(dir, "b");
+    cloneGitWorkspace({ dest: a, remoteUrl: remote });
+    cloneGitWorkspace({ dest: b, remoteUrl: remote });
+
+    // Normal concurrent database edits write new, node-unique segment files.
+    writeFileSync(join(a, "log", "0200-node-a-aaa.ndjson"),
+      '{"segment_id":"seg-a","origin_node":"a","sha256":"aaa"}\n{"entity_type":"row","op":"upsert","entity_id":"R2","fields":{"name":"A"}}\n');
+    pushWorkspace(a);
+    writeFileSync(join(b, "log", "0201-node-b-bbb.ndjson"),
+      '{"segment_id":"seg-b","origin_node":"b","sha256":"bbb"}\n{"entity_type":"row","op":"upsert","entity_id":"R3","fields":{"name":"B"}}\n');
+    const clean = pullWorkspace(b);
+    assert.equal(clean.ok, true);
+    assert.ok(existsSync(join(b, "log", "0200-node-a-aaa.ndjson")));
+    assert.ok(existsSync(join(b, "log", "0201-node-b-bbb.ndjson")));
+
+    // If the same log file is edited on both sides, Git reports a log conflict.
+    writeFileSync(join(a, "log", "0100-seg.ndjson"),
+      '{"segment_id":"seg-orig","origin_node":"n1","sha256":"aaa"}\n{"entity_type":"row","op":"upsert","entity_id":"R1","fields":{"name":"from A"}}\n');
+    pushWorkspace(a);
+    writeFileSync(join(b, "log", "0100-seg.ndjson"),
+      '{"segment_id":"seg-orig","origin_node":"n1","sha256":"bbb"}\n{"entity_type":"row","op":"upsert","entity_id":"R1","fields":{"name":"from B"}}\n');
+    const conflict = pullWorkspace(b);
+    assert.equal(conflict.conflicted, true);
+    const items = listConflicts(b);
+    assert.equal(items.length, 1);
+    assert.equal(items[0]!.kind, "log");
+    const resolved = resolveConflict(b, { path: "log/0100-seg.ndjson", resolution: "both" });
+    assert.equal(resolved.merged, true);
+    // Original keeps the local segment; the copy keeps the remote body with a fresh segment_id.
+    assert.match(readFileSync(join(b, "log", "0100-seg.ndjson"), "utf8"), /from B/);
+    const copies = execFileSync("ls", [join(b, "log")], { encoding: "utf8" }).split("\n").filter((f) => f.includes("-conflict-"));
+    assert.equal(copies.length, 1);
+    const copyText = readFileSync(join(b, "log", copies[0]!), "utf8");
+    assert.match(copyText, /from A/);
+    assert.doesNotMatch(copyText, /"segment_id":"seg-orig"/);
+    assert.match(copyText, /"segment_id":"conflict-/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
