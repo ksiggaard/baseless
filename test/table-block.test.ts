@@ -36,6 +36,16 @@ test("serialize/parse round-trip keeps widths, heights, headers, cells, merges",
   assert.equal(cellText(back, back.rows[0]!.id, back.columns[0]!.key), "**Name**");
 });
 
+test("table models remember a block-level full_width flag across serialization", () => {
+  let m = createTable(2, 2);
+  assert.equal(m.full_width, false);
+  m = { ...m, full_width: true };
+  const back = parseTable(serializeTable(m));
+  assert.equal(back.full_width, true);
+  const off = parseTable(serializeTable({ ...back, full_width: false }));
+  assert.equal(off.full_width, false);
+});
+
 test("parseTable tolerates garbage and returns a default table", () => {
   const m = parseTable("not json");
   assert.ok(m.rows.length >= 1 && m.columns.length >= 1);

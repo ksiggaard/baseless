@@ -334,6 +334,10 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .linkpage-empty { color: var(--muted); font-size: 12px; padding: 8px; }
 .fmt-link-input:focus { border-color: var(--accent); }
 .block-row { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; border-radius: 4px; }
+/* Full-width table / inline database blocks: nearly edge to edge, leaving a
+   left gutter for the plus/handle controls and breathing room on the right
+   (main.main already adds side padding). */
+.block-row.block-full-width { width: calc(100cqw - 40px); max-width: calc(100cqw - 40px); margin-left: calc(50% - 50cqw + 32px); margin-right: 0; }
 .block-row:hover { background: rgba(255,255,255,0.02); }
 /* Active (focused) blocks tint the row only while the pointer is over the
    editor, so a previously-focused block isn't left looking hovered. */

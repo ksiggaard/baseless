@@ -212,6 +212,9 @@ a child of the page.
   still the database's real data, so edits show up everywhere.
 - Use the **Open** button above an inline database to open the database in its
   full view.
+- Open the block handle menu and choose **Full width** to let an inline
+  database use almost the full page width (with room for the block controls);
+  the setting is remembered on that block.
 - In the sidebar, an inline database appears under its page like a subpage,
   with its page-local views listed beneath it like a database's views.
   Clicking the database or one of those view links opens the database and

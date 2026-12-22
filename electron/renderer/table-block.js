@@ -31,7 +31,7 @@ export function createTable(rows = 3, cols = 3) {
   for (let i = 0; i < c; i++) columns.push({ key: uid("c") });
   const rowList = [];
   for (let i = 0; i < r; i++) rowList.push({ id: uid("r") });
-  return { columns, rows: rowList, headerRow: false, headerCol: false, cells: {}, merges: [] };
+  return { columns, rows: rowList, headerRow: false, headerCol: false, cells: {}, merges: [], full_width: false };
 }
 
 function numOrUndef(v) {
@@ -82,6 +82,7 @@ export function parseTable(text) {
     headerCol: raw.headerCol === true,
     cells,
     merges,
+    full_width: raw.full_width === true,
   };
 }
 
@@ -93,6 +94,7 @@ export function serializeTable(model) {
     headerCol: !!model.headerCol,
     cells: { ...model.cells },
     merges: model.merges.map((m) => ({ row: m.row, col: m.col, rowspan: m.rowspan, colspan: m.colspan })),
+    ...(model.full_width ? { full_width: true } : {}),
   };
   return JSON.stringify(clean);
 }

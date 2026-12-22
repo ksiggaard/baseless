@@ -21,6 +21,9 @@ test("inline database config round-trips and starts with All rows table view", (
   assert.deepEqual(cfg.views, []);
   assert.equal(cfg.active_view_id, null);
   assert.equal(cfg.view_tabs_position, "left");
+  assert.equal(cfg.full_width, false);
+  const wide = { ...cfg, full_width: true };
+  assert.equal(parseInlineConfig(serializeInlineConfig(wide)).full_width, true);
   const parsed = parseInlineConfig(serializeInlineConfig(cfg));
   assert.deepEqual(parsed, cfg);
   assert.equal(parseInlineConfig("not json"), null);
