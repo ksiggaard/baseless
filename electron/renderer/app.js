@@ -5539,7 +5539,7 @@ function renderEditableTable(tableId, data) {
           document.querySelectorAll(".db-board-card.dragging").forEach((n) => n.classList.remove("dragging"));
         },
         onclick: (e) => {
-          if (!row.page) return;
+          if (e.button !== 0 || !row.page) return;
           if (e.target.closest?.("button, a, input, select, textarea")) return;
           openBoardCard(row.page);
         },
@@ -5554,9 +5554,7 @@ function renderEditableTable(tableId, data) {
         el("div", { class: "db-board-card-body" },
           el("div", { class: "db-board-card-title" },
             renderIconEl(row.page_icon, row.page_icon_image, { className: "db-board-card-icon", color: row.page_icon_color }) || null,
-            row.page
-              ? el("button", { class: "db-board-card-title-btn", type: "button", title: "Open page", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openBoardCard(row.page); } }, title || "Untitled")
-              : el("span", { class: "db-board-card-title-text" }, title || "Untitled"),
+            el("span", { class: "db-board-card-title-text" }, title || "Untitled"),
           ),
           ...props,
         ),

@@ -2114,8 +2114,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .db-board-card-body { padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; }
 .db-board-card-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .db-board-card-icon { font-size: 15px; color: var(--muted); flex: none; }
-.db-board-card-title-btn, .db-board-card-title-text { background: transparent; border: 0; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.db-board-card-title-btn:hover { text-decoration: underline; }
+.db-board-card-title-text { color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .db-board-card-prop { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); min-width: 0; }
 .db-board-card-prop-label { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .db-board-card-prop .db-list-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }

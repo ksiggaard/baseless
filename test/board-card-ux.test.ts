@@ -78,7 +78,7 @@ test("list layout uses divider drag visibility and supports hidden spacers/separ
   assert.deepEqual(listDisplayItems(items, defs), [{ kind: "column", key: "a", hidden: false }]);
 });
 
-test("board card has a click handler separate from drag and title button", () => {
+test("board card opens from any left click, not a special title button, and right-click only opens the menu", () => {
   const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
   assert.ok(card, "found board card renderer");
   assert.match(card, /onclick:/);
@@ -86,6 +86,9 @@ test("board card has a click handler separate from drag and title button", () =>
   assert.match(card, /ondragstart:/);
   assert.match(card, /oncontextmenu:/);
   assert.match(card, /openBoardCardMenu\(e, row/);
+  assert.doesNotMatch(card, /db-board-card-title-btn/, "title is not a special button");
+  assert.doesNotMatch(app, /db-board-card-title-btn/);
+  assert.doesNotMatch(css, /db-board-card-title-btn/);
 });
 
 test("right-clicking a board card opens a card context menu with Delete card", () => {
