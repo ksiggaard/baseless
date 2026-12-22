@@ -192,6 +192,15 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   **Reload workspace**, **Enable Git hosting…** and **Clone from Git…**. The
   button shows an active state while its dropdown is open.
 
+**Private repositories and authentication:** GitHub reports
+`Repository not found` for a private repository when Git is not authenticated —
+it hides private repositories instead of revealing that they exist. Over
+HTTPS, configure a Git credential helper first (for GitHub CLI run
+`gh auth setup-git`); Baseless disables interactive terminal prompts, so
+HTTPS cannot ask for a password itself. Over SSH, make sure your key is
+registered on the hosting account; if you have several keys, set the SSH
+private key path in the Git dialog to force a specific key.
+
 **Before hosting in Git:** a Git repository is **not necessarily private** —
 it may be public, visible to a whole organisation, or shared with collaborators
 depending on how the remote is configured. Check repository visibility and

@@ -105,6 +105,35 @@ function cleanGitError(text) {
   return String(text || "").trim().split(/\r?\n/).filter(Boolean).slice(0, 8).join("\n");
 }
 
+/** Turn raw Git transport errors into guidance that explains private-repo
+ *  authentication (GitHub hides private repositories as "Repository not
+ *  found" when Git has no credentials). Unrelated errors pass through. */
+export function friendlyGitError(text, { auth = "", remoteUrl = "", sshKeyPath = "" } = {}) {
+  const raw = String(text || "").trim();
+  if (!raw) return raw;
+  const mode = auth || authModeForUrl(remoteUrl) || "";
+  const lower = raw.toLowerCase();
+  const isNotFound = /repository[^\n]*not found/.test(lower);
+  const isNoCreds = /could not read username|could not read password|terminal prompts disabled|authentication failed/.test(lower);
+  const isSshDenied = /permission denied \(publickey\)/.test(lower);
+  if (!isNotFound && !isNoCreds && !isSshDenied) return raw;
+  if (raw.includes("Private repositories need")) return raw;
+  const lines = [];
+  if (isNotFound) lines.push("Repository not found — GitHub/GitLab hide private repositories when Git is not authenticated or the account has no access.");
+  if (isNoCreds) lines.push("Git could not get HTTPS credentials because terminal prompts are disabled.");
+  if (isSshDenied) lines.push("SSH authentication failed.");
+  if (mode === "https") {
+    lines.push("Private repositories need HTTPS credentials: configure a Git credential helper (for GitHub CLI run `gh auth setup-git`), or switch Authentication to SSH.");
+  } else if (mode === "ssh") {
+    lines.push(sshKeyPath
+      ? "Check the remote URL and that this SSH key is registered on the hosting account with access to the repository."
+      : "Check the remote URL and that your SSH key is registered on the hosting account with access; if you have several keys, set the SSH private key path to use a specific one.");
+  } else {
+    lines.push("Private repositories need credentials: configure HTTPS credentials (for GitHub CLI run `gh auth setup-git`) or use an SSH key.");
+  }
+  return `${lines.join("\n")}\n${raw}`;
+}
+
 function runGitIn(cwd, args, config = {}, { allowFail = false, buffer = false, encoding = "utf8" } = {}) {
   const cfg = sanitizeConfig(config);
   const auth = cfg.auth || authModeForUrl(cfg.remoteUrl) || "https";
@@ -122,7 +151,8 @@ function runGitIn(cwd, args, config = {}, { allowFail = false, buffer = false, e
   const ok = res.status === 0;
   const stdout = res.stdout ?? (buffer ? Buffer.alloc(0) : "");
   const stderr = res.stderr ?? "";
-  const errText = ok ? "" : cleanGitError(buffer ? stderr.toString("utf8") : stderr || stdout || `git ${args[0]} failed (${res.status})`);
+  const rawErr = ok ? "" : cleanGitError(buffer ? stderr.toString("utf8") : stderr || stdout || `git ${args[0]} failed (${res.status})`);
+  const errText = ok ? "" : friendlyGitError(rawErr, { auth, remoteUrl: cfg.remoteUrl, sshKeyPath: cfg.sshKeyPath });
   if (!ok && !allowFail) throw new Error(errText || `git ${args[0]} failed`);
   return { ok, status: res.status, stdout, stderr, error: errText };
 }

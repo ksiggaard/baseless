@@ -14854,6 +14854,7 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     el("label", { class: "form-label" }, "Remote URL", remoteInput),
     el("label", { class: "form-label" }, "Branch", branchInput),
     el("label", { class: "form-label" }, "Authentication", authSel),
+    el("div", { class: "form-hint" }, "Private repositories need credentials: over HTTPS configure a Git credential helper (for GitHub CLI run `gh auth setup-git`); over SSH register your key with the hosting account or choose a key file below."),
     keyRow,
     error,
     el("div", { class: "form-actions" },
