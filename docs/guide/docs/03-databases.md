@@ -257,6 +257,9 @@ changes are shown with a marker until you save or discard them.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
 - Choose **Tabs on top** or **Tabs on the left** to suit your window shape.
+  When the window is narrow, left view tabs automatically turn into a
+  horizontal bar above the database so they never squeeze the content; they
+  return to the left side when there is room again.
 - Use **Show view counts** to show or hide row counts next to each view tab.
 - Use **Row limit** to show a page of rows at a time with **Load more** for
   very large databases.
