@@ -15,6 +15,9 @@ project or different clients, and switch between them whenever you like.
 Opening a non-empty workspace takes you straight to its first page in the
 sidebar list; an empty workspace shows the welcome screen with setup tips.
 
+Baseless remembers the last workspace you had open and opens it again the
+next time you start the app, including after installing an update.
+
 Inside the folder Baseless keeps:
 
 - `workspace.json` — the workspace name, icon, read-only flag and a few
@@ -184,7 +187,7 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   and pushes; **Pull** and **Push** are available separately. The default
   branch is **main**. Shortcuts are shown next to the Git actions in the
   reload menu and in the Git card: `Ctrl/Cmd + Shift + S` sync,
-  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While any Git
+  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + U` push. While any Git
   action runs, a small progress bar slides up at the bottom of the content
   area (never covering the sidebar), the Git card shows a spinner and
   disables its action buttons, and the sidebar reload glyph spins. When the

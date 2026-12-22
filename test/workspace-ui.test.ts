@@ -104,12 +104,12 @@ test("reload menu has local reload plus git actions for git workspaces and local
 test("git shortcut labels are contextual and reload menu shows them next to git actions", () => {
   assert.equal(gitShortcutLabel("sync", "linux"), "Ctrl+Shift+S");
   assert.equal(gitShortcutLabel("pull", "win32"), "Ctrl+Shift+L");
-  assert.equal(gitShortcutLabel("push", "darwin"), "Cmd+Shift+P");
+  assert.equal(gitShortcutLabel("push", "darwin"), "Cmd+Shift+U");
   assert.equal(gitShortcutLabel("hosting", "linux"), "");
   const items = reloadMenuItems({ repo: true, branch: "main", conflicts: [] }, "linux");
   assert.equal(items.find((i: any) => i.id === "sync")?.shortcut, "Ctrl+Shift+S");
   assert.equal(items.find((i: any) => i.id === "pull")?.shortcut, "Ctrl+Shift+L");
-  assert.equal(items.find((i: any) => i.id === "push")?.shortcut, "Ctrl+Shift+P");
+  assert.equal(items.find((i: any) => i.id === "push")?.shortcut, "Ctrl+Shift+U");
   assert.equal(items.find((i: any) => i.id === "hosting")?.shortcut, undefined);
   const mac = reloadMenuItems({ repo: true, branch: "main", conflicts: [] }, "darwin");
   assert.equal(mac.find((i: any) => i.id === "sync")?.shortcut, "Cmd+Shift+S");

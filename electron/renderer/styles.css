@@ -435,7 +435,9 @@ body.dragging-block * { user-select: none !important; }
 .drop-indicator::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 /* Block selection (marquee) */
 .block-row.block-selected { background: rgba(111,140,255,0.16); box-shadow: inset 0 0 0 1px rgba(111,140,255,0.35); }
-.marquee-rect { position: fixed; z-index: 94; border: 1px solid var(--accent); background: rgba(111,140,255,0.10); pointer-events: none; border-radius: 2px; }
+.marquee-rect { position: fixed; z-index: 94; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; border-radius: 2px; }
+.db-row-marquee { z-index: 95; }
+body.row-marquee-active, body.row-marquee-active * { cursor: crosshair !important; user-select: none !important; }
 body.marquee-active { cursor: crosshair !important; user-select: none !important; }
 body.marquee-active * { user-select: none !important; }
 .block-menu-head { font-size: 11px; color: var(--muted); padding: 4px 10px 6px; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
@@ -2377,3 +2379,25 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .ai-skill-card.draft { border-style: dashed; }
 .ai-skill-head { display: flex; align-items: center; gap: 6px; }
 .ai-skill-name { flex: 1; min-width: 0; font-size: 12.5px; }
+
+/* ---- Super tool menu (Ctrl/Cmd+Shift+P) ---- */
+.super-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(8,10,14,0.55); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; backdrop-filter: blur(2px); }
+.super-panel { width: min(620px, calc(100vw - 40px)); max-height: min(65vh, 560px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); overflow: hidden; }
+.super-input { margin: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; outline: none; flex: none; }
+.super-input:focus { border-color: var(--accent); }
+.super-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 2px; }
+.super-group { padding: 8px 8px 3px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 650; }
+.super-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 7px; background: transparent; color: var(--text); padding: 7px 9px; cursor: pointer; font: inherit; text-align: left; }
+.super-item:hover, .super-item.active { background: var(--selected); }
+.super-item.current .super-item-label::after { content: " ✓"; color: var(--accent); }
+.super-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.super-item-label { font-size: 13px; font-weight: 550; color: var(--text); }
+.super-item-hint { font-size: 11px; color: var(--muted); }
+.super-item-shortcut { flex: none; font: 11px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; background: var(--bg); }
+.super-empty { padding: 20px 10px; font-size: 13px; color: var(--muted); text-align: center; }
+.super-foot { flex: none; display: flex; align-items: center; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.super-db-dialog { width: min(380px, calc(100vw - 40px)); }
+.super-db-list { display: flex; flex-direction: column; gap: 3px; max-height: 300px; overflow-y: auto; }
+.super-db-option { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); padding: 7px 9px; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
+.super-db-option:hover { background: var(--selected); border-color: var(--line); }
+.super-db-option .mi { font-size: 16px; color: var(--muted); }

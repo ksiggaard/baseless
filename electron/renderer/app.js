@@ -37,6 +37,7 @@ import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoin
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
+import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -3552,6 +3553,89 @@ async function deleteSelectedRows(tableId) {
   }
   rerenderMain();
   await reloadTable(tableId);
+}
+
+// ---- Database row marquee selection (drag across rows) ---------------------
+let rowMarquee = null; // { tableId, startX, startY, dragging, rect, base, ids }
+
+/** Rows of one database table currently intersect a viewport rectangle. */
+function rowMarqueeHits(tableId, left, top, width, height) {
+  const hit = new Set();
+  const rows = document.querySelectorAll(`.db-table-editor table.db-grid[data-table-id="${CSS.escape(tableId)}"] tbody tr[data-row-id]`);
+  for (const tr of rows) {
+    const b = tr.getBoundingClientRect();
+    const intersects = b.left < left + width && b.right > left && b.top < top + height && b.bottom > top;
+    if (intersects) hit.add(tr.dataset.rowId);
+  }
+  return hit;
+}
+
+function paintRowSelection(tableId, selected) {
+  const rows = document.querySelectorAll(`.db-table-editor table.db-grid[data-table-id="${CSS.escape(tableId)}"] tbody tr[data-row-id]`);
+  for (const tr of rows) {
+    const on = selected.has(tr.dataset.rowId);
+    tr.classList.toggle("row-selected", on);
+    const chk = tr.querySelector(".cell-row-check");
+    if (chk) { chk.classList.toggle("checked", on); chk.textContent = on ? "✓" : ""; }
+  }
+}
+
+function updateRowMarquee(x, y) {
+  const m = rowMarquee;
+  if (!m) return;
+  const left = Math.min(m.startX, x);
+  const top = Math.min(m.startY, y);
+  const width = Math.abs(x - m.startX);
+  const height = Math.abs(y - m.startY);
+  m.rect.style.left = `${left}px`;
+  m.rect.style.top = `${top}px`;
+  m.rect.style.width = `${width}px`;
+  m.rect.style.height = `${height}px`;
+  const hits = rowMarqueeHits(m.tableId, left, top, width, height);
+  const next = new Set(m.base);
+  for (const id of hits) next.add(id);
+  m.ids = next;
+  paintRowSelection(m.tableId, next);
+}
+
+function startRowMarquee(e, tableId) {
+  const additive = !!(e.ctrlKey || e.metaKey);
+  const base = additive ? new Set(rowSelectionFor(tableId)) : new Set();
+  const rect = el("div", { class: "marquee-rect db-row-marquee" });
+  rowMarquee = { tableId, startX: e.clientX, startY: e.clientY, dragging: false, rect, base, ids: new Set(base) };
+  const onMove = (ev) => {
+    if (!rowMarquee) return;
+    if (!rowMarquee.dragging) {
+      if (Math.hypot(ev.clientX - rowMarquee.startX, ev.clientY - rowMarquee.startY) < 4) return;
+      rowMarquee.dragging = true;
+      document.body.classList.add("marquee-active", "row-marquee-active");
+      document.body.append(rowMarquee.rect);
+    }
+    ev.preventDefault();
+    updateRowMarquee(ev.clientX, ev.clientY);
+  };
+  const onUp = (ev) => {
+    document.removeEventListener("mousemove", onMove, true);
+    document.removeEventListener("mouseup", onUp, true);
+    if (rowMarquee && rowMarquee.dragging) updateRowMarquee(ev.clientX, ev.clientY);
+    const m = rowMarquee;
+    rowMarquee = null;
+    document.body.classList.remove("marquee-active", "row-marquee-active");
+    m?.rect.remove();
+    if (!m) return;
+    if (m.dragging) {
+      state.rowSelection[m.tableId] = new Set(m.ids);
+      rerenderMain();
+    } else if (!additive) {
+      const cur = rowSelectionFor(m.tableId);
+      if (cur.size) {
+        state.rowSelection[m.tableId] = new Set();
+        rerenderMain();
+      }
+    }
+  };
+  document.addEventListener("mousemove", onMove, true);
+  document.addEventListener("mouseup", onUp, true);
 }
 
 /** Insert a new row right below `rowId` (or above with `above`). The new row
@@ -9011,6 +9095,22 @@ document.addEventListener("mousedown", (e) => {
   if (!t.closest("main.main")) return;
   if (t.closest('[contenteditable="true"], button, input, textarea, select, a, .props-panel, .icon-btn, .block-menu, .page-menu, .fmt-bar, .icon-picker, .slash-menu, .linkpage-picker, .sidebar, .topstrip')) return;
   startMarquee(e);
+}, true);
+
+// Dragging on a database row cell background draws a row-selection rectangle.
+// Interactive controls (inputs, buttons, checkboxes, row handles) are excluded
+// so editing and drag-reordering keep working normally.
+document.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || rowMarquee) return;
+  if (state.selection.kind !== "database" || !state.selection.data || state.revision) return;
+  const t = e.target;
+  if (!(t instanceof Element)) return;
+  const tr = t.closest(".db-table-editor table.db-grid tbody tr[data-row-id]");
+  if (!tr) return;
+  const table = tr.closest("table[data-table-id]");
+  if (!table) return;
+  if (t.closest('input, textarea, select, button, a, [contenteditable="true"], .cell-row-handle, .cell-row-check, .cell-title-inner, .cell-pills-btn, .place-btn, .prop-check')) return;
+  startRowMarquee(e, table.dataset.tableId);
 }, true);
 
 // ---- Block controls: hover "+", drag handle menu, active highlight ----
@@ -16774,6 +16874,244 @@ async function refreshWorkspaceMeta() {
 }
 
 // ---------------------------------------------------------------------------
+// Super tool menu (Ctrl/Cmd+Shift+P): a context-aware palette of app actions.
+// ---------------------------------------------------------------------------
+
+let superMenu = null;
+
+function closeSuperMenu() {
+  superMenu?.overlay?.remove();
+  superMenu = null;
+}
+
+function currentSuperMenuItems() {
+  if (superMenu?.mode === "theme") return themeMenuItems(GENERAL_SCHEMES, state.theme.general);
+  return superMenuItems({
+    selection: state.selection,
+    gitStatus: state.gitStatus,
+    aiEnabled: state.ai.prefs.enabled,
+    aiConfigured: aiConfigured(),
+    platform: APP_PLATFORM,
+  });
+}
+
+function renderSuperMenu() {
+  if (!superMenu) return;
+  const { input, listEl, panel } = superMenu;
+  input.placeholder = superMenu.mode === "theme" ? "Search color themes…" : "Search tools and actions…";
+  panel.classList.toggle("theme-mode", superMenu.mode === "theme");
+  const all = currentSuperMenuItems();
+  const filtered = filterSuperMenuItems(all, input.value);
+  superMenu.filtered = filtered;
+  if (!filtered.length) superMenu.index = -1;
+  else if (superMenu.index < 0 || superMenu.index >= filtered.length) superMenu.index = 0;
+  listEl.replaceChildren();
+  if (!filtered.length) {
+    listEl.append(el("div", { class: "super-empty" }, "No matching actions"));
+    return;
+  }
+  let lastGroup = "";
+  filtered.forEach((it, idx) => {
+    if (it.group !== lastGroup) {
+      listEl.append(el("div", { class: "super-group" }, it.group));
+      lastGroup = it.group;
+    }
+    const active = idx === superMenu.index;
+    const row = el("button", {
+      class: `super-item${active ? " active" : ""}${it.active ? " current" : ""}`,
+      type: "button", role: "option", "aria-selected": active ? "true" : "false",
+      onmousedown: (e) => { e.preventDefault(); superMenu.index = idx; runSuperItem(it); },
+      onmouseenter: () => { if (superMenu && superMenu.index !== idx) { superMenu.index = idx; renderSuperMenu(); } },
+    },
+      el("span", { class: "super-item-text" },
+        el("span", { class: "super-item-label" }, it.label),
+        it.hint ? el("span", { class: "super-item-hint" }, it.hint) : null,
+      ),
+      it.shortcut ? el("span", { class: "super-item-shortcut" }, it.shortcut) : null,
+    );
+    listEl.append(row);
+  });
+  listEl.querySelector(".super-item.active")?.scrollIntoView?.({ block: "nearest" });
+}
+
+function openSuperMenu(mode = "main") {
+  closeSuperMenu();
+  if (fuzzy) closeFuzzyFinder();
+  const overlay = el("div", { class: "super-overlay" });
+  const panel = el("div", { class: "super-panel", role: "dialog", "aria-label": "Super tool menu" });
+  const input = el("input", { class: "super-input", type: "text", placeholder: "Search tools and actions…", spellcheck: "false", autocomplete: "off" });
+  const listEl = el("div", { class: "super-list", role: "listbox", "aria-label": "Actions" });
+  const foot = el("div", { class: "super-foot" },
+    el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), " navigate"),
+    el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), " run"),
+    el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Esc"), " close"),
+  );
+  panel.append(input, listEl, foot);
+  overlay.append(panel);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeSuperMenu(); });
+  input.addEventListener("input", () => { if (superMenu) { superMenu.index = 0; renderSuperMenu(); } });
+  input.addEventListener("keydown", (e) => {
+    if (!superMenu) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (superMenu.mode === "theme") openSuperMenu("main");
+      else closeSuperMenu();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); e.stopPropagation();
+      if (superMenu.filtered.length) {
+        superMenu.index = moveSuperSelection(superMenu.index, e.key === "ArrowDown" ? 1 : -1, superMenu.filtered.length);
+        renderSuperMenu();
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault(); e.stopPropagation();
+      const item = superMenu.filtered[superMenu.index];
+      if (item) runSuperItem(item);
+      return;
+    }
+    e.stopPropagation();
+  });
+  document.body.append(overlay);
+  superMenu = { overlay, panel, input, listEl, mode, filtered: [], index: 0 };
+  renderSuperMenu();
+  requestAnimationFrame(() => { input.focus(); input.select(); });
+}
+
+function runSuperItem(it) {
+  if (!superMenu) return;
+  closeSuperMenu();
+  Promise.resolve(executeSuperAction(it)).catch((e) => showToast(String((e && e.message) || e)));
+}
+
+function chooseSuperDatabase(tables) {
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay" });
+    const close = (value) => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey, true);
+      resolve(value);
+    };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); } };
+    const list = el("div", { class: "super-db-list" },
+      ...tables.map((t) => el("button", {
+        class: "super-db-option", type: "button",
+        onmousedown: (e) => { e.preventDefault(); close(t); },
+      }, el("span", { class: "mi" }, "table"), el("span", {}, t.name || "Untitled database"))),
+    );
+    overlay.append(el("div", { class: "confirm-dialog super-db-dialog" },
+      el("h3", {}, "Add to database"),
+      el("p", { class: "form-hint" }, "Choose a database. A new row is created with this page's title and note."),
+      list,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(null); } }, "Cancel"),
+      ),
+    ));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+  });
+}
+
+async function addCurrentPageToDatabase() {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data) return;
+  const res = await api.request("tables", {});
+  if (!res || !res.ok) { showToast((res && res.error) || "Could not load databases"); return; }
+  const tables = (res.result && res.result.tables) || [];
+  if (!tables.length) { showToast("Create a database first"); return; }
+  const picked = await chooseSuperDatabase(tables);
+  if (!picked) return;
+  const title = sel.data.title || "Untitled";
+  const row = await dbRequest("add_row", { tableId: picked.id, fields: { title } });
+  if (!row) return;
+  if (row.page && sel.data.body) {
+    await api.request("save_page", { id: row.page, title, body: sel.data.body });
+  }
+  await reload();
+  if (row.page) await openElement("page", row.page, { newTab: true });
+  showToast(`Added to ${picked.name || "database"}`);
+}
+
+async function executeSuperAction(it) {
+  const id = it && it.id ? it.id : "";
+  if (id.startsWith("theme:")) {
+    const themeId = id.slice("theme:".length);
+    updateTheme({ ...state.theme, general: themeId });
+    render();
+    showToast(`Theme: ${generalScheme(themeId).name}`);
+    return;
+  }
+  switch (id) {
+    case "db-add-row": {
+      const sel = state.selection;
+      if (sel.kind !== "database" || !sel.id) return;
+      const row = await dbRequest("add_row", { tableId: sel.id });
+      if (row) await reloadTable(sel.id);
+      return;
+    }
+    case "page-add-to-db": await addCurrentPageToDatabase(); return;
+    case "page-open-new-tab": {
+      const sel = state.selection;
+      if (sel.kind === "page" && sel.id) await openElement("page", sel.id, { newTab: true });
+      return;
+    }
+    case "ai-open": {
+      if (!state.ai.prefs.enabled) { state.selection = { kind: "settings" }; state.settingsTab = "ai"; render(); return; }
+      state.ai.open = true;
+      render();
+      requestAnimationFrame(() => document.querySelector(".ai-input")?.focus());
+      return;
+    }
+    case "ai-new-chat": {
+      if (!state.ai.prefs.enabled) { state.selection = { kind: "settings" }; state.settingsTab = "ai"; render(); return; }
+      state.ai.activeChatId = null;
+      state.ai.error = "";
+      state.ai.open = true;
+      render();
+      requestAnimationFrame(() => document.querySelector(".ai-input")?.focus());
+      return;
+    }
+    case "ai-summarize": {
+      if (!aiConfigured()) {
+        state.selection = { kind: "settings" };
+        state.settingsTab = "ai";
+        render();
+        showToast("Configure AI in Settings → AI first");
+        return;
+      }
+      const sel = state.selection;
+      const what = sel.kind === "database"
+        ? `database “${(sel.data && sel.data.name) || sel.id}”`
+        : `page “${(sel.data && sel.data.title) || sel.id}”`;
+      state.ai.open = true;
+      await sendAiMessage(`Summarise the current ${what} in a few clear bullet points using the current context.`);
+      return;
+    }
+    case "ai-enable":
+      state.selection = { kind: "settings" };
+      state.settingsTab = "ai";
+      render();
+      return;
+    case "theme-change": openSuperMenu("theme"); return;
+    case "zoom-in": await api.zoom?.("in"); return;
+    case "zoom-out": await api.zoom?.("out"); return;
+    case "zoom-reset": await api.zoom?.("reset"); return;
+    case "reload": await reload(); return;
+    case "switch-workspace": openSwitchWorkspaceDialog(); return;
+    case "settings": state.selection = { kind: "settings" }; render(); return;
+    case "documentation": await immediateOpenDocs(); return;
+    case "git-sync": await triggerGitSync("sync"); return;
+    case "git-pull": await triggerGitSync("pull"); return;
+    case "git-push": await triggerGitSync("push"); return;
+    case "git-hosting": state.selection = { kind: "workspace" }; render(); return;
+    default: return;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Optional AI assistant: chat panel, settings, Library workspace files and
 // renderer-side tool execution (with confirmation for destructive actions).
 // ---------------------------------------------------------------------------
@@ -17624,7 +17962,8 @@ function renderWelcomeView() {
     [formatShortcutSpaced("Shift + B", APP_PLATFORM), "Cycle sidebar: expanded → compact → hidden"],
     ["/", "Insert a block (text, heading, image, link…)"],
     [formatShortcutSpaced("B", APP_PLATFORM), "Bold selected text"],
-    [formatShortcutSpaced("Shift + P / L / S", APP_PLATFORM), "Git push / pull / sync (Git workspaces)"],
+    [formatShortcutSpaced("Shift + P", APP_PLATFORM), "Super tool menu (themes, AI, zoom, Git, workspace actions)"],
+    [formatShortcutSpaced("Shift + U / L / S", APP_PLATFORM), "Git push / pull / sync (Git workspaces)"],
     [formatShortcutSpaced(",", APP_PLATFORM), "Open Settings"],
   ];
   const steps = [
@@ -17834,6 +18173,15 @@ document.addEventListener("mousedown", (e) => {
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
 });
 document.addEventListener("keydown", (e) => {
+  if (superMenu) {
+    if (e.key === "Escape") { e.preventDefault(); closeSuperMenu(); }
+    return;
+  }
+  if (isSuperMenuShortcut(e)) {
+    e.preventDefault();
+    openSuperMenu("main");
+    return;
+  }
   if (fuzzy) {
     if (e.key === "Escape") { e.preventDefault(); closeFuzzyFinder(); }
     return;
@@ -17846,7 +18194,7 @@ document.addEventListener("keydown", (e) => {
     render();
     return;
   }
-  // Git shortcuts: Ctrl/Cmd+Shift+P push, +L pull, +S sync.
+  // Git shortcuts: Ctrl/Cmd+Shift+U push, +L pull, +S sync.
   const gitAction = gitShortcutAction(e);
   if (gitAction) {
     const ae = document.activeElement;

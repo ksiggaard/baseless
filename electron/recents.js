@@ -34,6 +34,38 @@ export function removeRecent(file, root) {
   return list;
 }
 
+/** Last active workspace root, persisted across app restarts/updates. */
+export function readActiveWorkspace(file) {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    return raw && typeof raw.root === "string" && raw.root.trim() ? raw.root.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeActiveWorkspace(file, root) {
+  const value = typeof root === "string" ? root.trim() : "";
+  if (!value) return null;
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ root: value }, null, 2) + "\n");
+  renameSync(tmp, file);
+  return value;
+}
+
+/** Startup workspace: BASELESS_ROOT env wins, else last active workspace if it
+ *  exists and is usable, else the default workspace folder. */
+export function startupWorkspaceRoot({ envRoot = "", activeFile, defaultRoot, check = () => ({ exists: true, broken: false }) } = {}) {
+  if (envRoot) return envRoot;
+  const active = activeFile ? readActiveWorkspace(activeFile) : null;
+  if (active) {
+    const c = check(active);
+    if (c && c.exists !== false && c.broken !== true) return active;
+  }
+  return defaultRoot;
+}
+
 /**
  * Recents resolved for the switch dialog: missing folders are dropped,
  * existing-but-broken ones kept & flagged. `check(root)` returns

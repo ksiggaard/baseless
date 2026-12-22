@@ -18,6 +18,14 @@ see everything on this page in action. Every demo row has a working row page:
 hover a row and open its drag handle menu to choose **Open page**, hold
 `Ctrl/Cmd` and click the row name, or click a relation chip, to open it.
 
+## Selecting many rows
+
+You can select several rows at once: drag diagonally across the table starting
+on a cell's background or its empty right-hand area to draw a selection box.
+Every row touched by the box is selected, and a bar appears for bulk actions.
+Hold `Ctrl/Cmd` while dragging to add rows to the existing selection. Click a
+row's checkbox to toggle a single row, or use **Clear** in the selection bar.
+
 ## Rows are pages
 
 Every row in a database is also a page. That gives you the best of both
