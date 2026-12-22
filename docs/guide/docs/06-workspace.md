@@ -189,7 +189,19 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   Git workspace it shows a tiny Git logo and offers **Reload workspace (this
   folder)** alongside **Sync**, **Pull**, **Push**, **Resolve Git conflicts**
   (when a merge is paused) and **Git hosting…**. Local-only workspaces get
-  **Reload workspace**, **Enable Git hosting…** and **Clone from Git…**.
+  **Reload workspace**, **Enable Git hosting…** and **Clone from Git…**. The
+  button shows an active state while its dropdown is open.
+
+**Before hosting in Git:** a Git repository is **not necessarily private** —
+it may be public, visible to a whole organisation, or shared with collaborators
+depending on how the remote is configured. Check repository visibility and
+access permissions before syncing personal or sensitive notes.
+
+**Large files are a bad fit for Git.** Images, attachments, PDFs and other big
+binaries are stored in every revision of Git history, so repository size grows
+quickly and clones become slow. Keep large files out of Git workspaces (use a
+local backup or external file storage instead) and check the **assets/** and
+**attachments/** folders before enabling hosting.
 
 ## Updates and first launch warnings
 
