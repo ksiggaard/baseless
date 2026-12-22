@@ -30,7 +30,7 @@ import {
   testGitConnection, pullWorkspace, pushWorkspace, syncWorkspace,
   listBranches, createBranch, checkoutBranch, mergeBranch,
   listConflicts, resolveConflict, abortMerge, isGitRepo,
-  listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff,
+  listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
 } from "./git-workspace.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
@@ -666,6 +666,9 @@ app.whenReady().then(async () => {
   ipcMain.handle("git:restore-file", (_e, opts = {}) => gitGuard(() => restoreFileVersion(currentRoot, opts.path, opts.hash)));
   ipcMain.handle("git:database-history", (_e, tableId) => gitGuard(() => ({ ok: true, commits: listDatabaseHistory(currentRoot, tableId) })));
   ipcMain.handle("git:database-diff", (_e, opts = {}) => gitGuard(() => ({ ok: true, diff: databaseCommitDiff(currentRoot, opts.tableId, opts.hash) })));
+  ipcMain.handle("git:row-history", (_e, opts = {}) => gitGuard(() => ({ ok: true, commits: listRowHistory(currentRoot, opts || {}) })));
+  ipcMain.handle("git:row-at-commit", (_e, opts = {}) => gitGuard(() => ({ ok: true, ...rowAtCommit(currentRoot, opts.tableId, opts.rowId, opts.hash) })));
+  ipcMain.handle("git:row-diff", (_e, opts = {}) => gitGuard(() => ({ ok: true, diff: rowCommitDiff(currentRoot, opts.tableId, opts.rowId, opts.hash) })));
   ipcMain.handle("workspace:dry-run", async () => {
     if (!core || !currentRoot) return { ok: false, error: "no workspace open" };
     try {

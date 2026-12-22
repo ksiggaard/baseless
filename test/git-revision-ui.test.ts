@@ -13,10 +13,10 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   for (const fn of ["renderRevisionView", "renderRevisionDocument", "openRevisionMode", "exitRevisionMode", "loadRevisionCommits", "loadRevisionDiff", "restoreRevision"]) {
     assert.ok(app.includes(fn), `app.js should include ${fn}`);
   }
-  for (const call of ["api.gitFileHistory", "api.gitFileDiff", "api.gitFileAtCommit", "api.gitRestoreFile", "api.gitDatabaseHistory", "api.gitDatabaseDiff"]) {
+  for (const call of ["api.gitFileHistory", "api.gitFileDiff", "api.gitFileAtCommit", "api.gitRestoreFile", "api.gitDatabaseHistory", "api.gitDatabaseDiff", "api.gitRowHistory", "api.gitRowAtCommit", "api.gitRowDiff"]) {
     assert.ok(app.includes(call), `app.js should call ${call}`);
   }
-  for (const cls of ["revision-layout", "revision-list", "revision-diff", "revision-document", "revision-doc-page", "revision-block-changed", "revision-tabs", "revision-restore-btn"]) {
+  for (const cls of ["revision-layout", "revision-list", "revision-diff", "revision-document", "revision-doc-page", "revision-doc-properties", "revision-row-changes", "revision-block-changed", "revision-tabs", "revision-restore-btn"]) {
     assert.ok(app.includes(cls), `app.js should render .${cls}`);
   }
   assert.match(app, /Restore this version/);
@@ -29,11 +29,14 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   assert.match(preload, /gitFileAtCommit:/);
   assert.match(preload, /gitRestoreFile:/);
   assert.match(preload, /gitDatabaseHistory:/);
+  assert.match(preload, /gitRowHistory:/);
+  assert.match(preload, /gitRowAtCommit:/);
+  assert.match(preload, /gitRowDiff:/);
   assert.match(preload, /gitDatabaseDiff:/);
-  for (const channel of ["git:file-history", "git:file-diff", "git:file-at-commit", "git:restore-file", "git:database-history", "git:database-diff"]) {
+  for (const channel of ["git:file-history", "git:file-diff", "git:file-at-commit", "git:restore-file", "git:database-history", "git:database-diff", "git:row-history", "git:row-at-commit", "git:row-diff"]) {
     assert.ok(main.includes(channel), `main.js should handle ${channel}`);
   }
-  for (const cls of [".revision-layout", ".revision-diff-line.add", ".revision-diff-line.del", ".revision-item.active", ".revision-document", ".revision-doc-page", ".revision-block-changed", ".revision-tab.active"]) {
+  for (const cls of [".revision-layout", ".revision-diff-line.add", ".revision-diff-line.del", ".revision-item.active", ".revision-document", ".revision-doc-page", ".revision-doc-properties", ".revision-row-changes", ".revision-block-changed", ".revision-tab.active"]) {
     assert.ok(css.includes(cls), `styles.css should style ${cls}`);
   }
   assert.match(guide, /Revision history/);
@@ -42,6 +45,7 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   assert.match(guide, /Document/);
   assert.match(guide, /read-only/i);
   assert.match(guide, /conflict markers/i);
+  assert.match(guide, /Row properties|property values|properties alongside/i);
   assert.match(app, /viewTab: "diff"/);
   assert.match(readme, /restore an older version|revision history/i);
 });

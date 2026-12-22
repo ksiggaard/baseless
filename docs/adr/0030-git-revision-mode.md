@@ -34,6 +34,15 @@ unrelated data.
     using the same markdown block/inline renderer, highlights blocks changed
     in that commit against the parent, and hides Git conflict-marker lines
     from historical snapshots (via `electron/renderer/revision-doc.js`).
+  - **Row pages include database properties:** a row page (`row`/`parent`
+    frontmatter) history combines page-file commits and log commits touching
+    that row (`listRowHistory`). `rowAtCommit` replays the append-only
+    `log/*.ndjson` at the commit and its parent to return row property values;
+    **Changes** shows friendly old → new property values (plus page edits and
+    collapsed raw log details) and **Document** shows those properties in the
+    rendered page. Restoring a row page only restores the page note/header,
+    not database cells; restore is hidden for commit entries that only have
+    database property changes.
   - `restoreFileVersion(root, path, hash)` validates the path is inside the
     workspace and under `docs/`, validates/resolves the commit hash, refuses
     while a merge is paused, writes `git show <commit>:<path>` into the
@@ -53,7 +62,8 @@ unrelated data.
     states this and points row-note restoration to the row page's history.
 - **IPC:** main exposes `git:file-history`, `git:file-diff`,
   `git:file-at-commit`, `git:restore-file`, `git:database-history`,
-  `git:database-diff`; preload exposes matching `api.git*` calls. Paths and
+  `git:database-diff`, `git:row-history`, `git:row-at-commit` and
+  `git:row-diff`; preload exposes matching `api.git*` calls. Paths and
   commit hashes are validated before spawning `git` with argument arrays.
 - **No core protocol or on-disk format changes:** revision history is a
   read/restore shell feature over the Git working tree.

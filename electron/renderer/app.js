@@ -14702,12 +14702,15 @@ async function openRevisionMode(kind, id) {
   }
   const sel = state.selection;
   if (!sel || sel.kind !== kind || sel.id !== id || !sel.data) return;
+  const row = kind === "page" && sel.data?.row ? sel.data.row : null;
   const rev = {
     kind, id,
     path: kind === "page" ? pageRepoPath(sel) : null,
+    tableId: row ? row.table_id : null,
+    rowId: row ? row.row_id : null,
     loading: true, error: "", commits: [], selected: "", diff: "", diffLoading: false, diffError: "",
-    content: "", contentError: "", previous: null, viewTab: "diff",
-    restoring: false, diffSeq: 0,
+    content: "", contentError: "", previous: null, rowFields: null, rowPreviousFields: null, rowDeleted: false, rowDiff: "",
+    viewTab: "diff", restoring: false, diffSeq: 0,
   };
   state.revision = rev;
   render();
@@ -14719,6 +14722,7 @@ async function loadRevisionCommits(rev) {
     let r = null;
     if (rev.kind === "page") {
       if (!rev.path) r = { ok: false, error: "This page has no saved file yet" };
+      else if (rev.tableId && rev.rowId) r = await api.gitRowHistory?.(rev.path, rev.tableId, rev.rowId);
       else r = await api.gitFileHistory?.(rev.path);
     } else {
       r = await api.gitDatabaseHistory?.(rev.id);
@@ -14755,22 +14759,33 @@ async function loadRevisionDiff(rev, hash) {
   rev.diffError = "";
   rev.content = "";
   rev.contentError = "";
+  rev.rowFields = null;
+  rev.rowPreviousFields = null;
+  rev.rowDeleted = false;
+  rev.rowDiff = "";
   rev.diffLoading = true;
   render();
   try {
+    const isRowPage = rev.kind === "page" && !!(rev.tableId && rev.rowId);
     const diffReq = rev.kind === "page"
       ? api.gitFileDiff?.(rev.path, hash)
       : api.gitDatabaseDiff?.(rev.id, hash);
     const contentReq = rev.kind === "page"
       ? api.gitFileAtCommit?.(rev.path, hash)
       : Promise.resolve(null);
-    const [r, c] = await Promise.all([diffReq, contentReq]);
+    const rowReq = isRowPage ? api.gitRowAtCommit?.(rev.tableId, rev.rowId, hash) : Promise.resolve(null);
+    const rowDiffReq = isRowPage ? api.gitRowDiff?.(rev.tableId, rev.rowId, hash) : Promise.resolve(null);
+    const [r, c, row, rowDiff] = await Promise.all([diffReq, contentReq, rowReq, rowDiffReq]);
     if (state.revision !== rev || rev.diffSeq !== seq || rev.selected !== hash) return;
     rev.diffError = r && !r.ok ? ((r && r.error) || "Could not load changes for this commit") : "";
     rev.diff = r && r.ok ? String(r.diff || "") : "";
     rev.contentError = c && !c.ok ? ((c && c.error) || "Could not load this revision") : "";
     rev.content = c && c.ok ? String(c.content || "") : "";
     rev.previous = c && c.ok && c.previous != null ? String(c.previous) : null;
+    rev.rowFields = row && row.ok ? (row.fields || {}) : null;
+    rev.rowPreviousFields = row && row.ok && row.previous ? (row.previous.fields || {}) : null;
+    rev.rowDeleted = !!(row && row.ok && row.deleted);
+    rev.rowDiff = rowDiff && rowDiff.ok ? String(rowDiff.diff || "") : "";
     rev.diffLoading = false;
     render();
   } catch (e) {
@@ -14803,9 +14818,10 @@ async function restoreRevision(rev, commit) {
   if (rev.restoring) return;
   if (rev.kind !== "page" || !rev.path) return;
   if (currentReadonly()) { showToast("This page is read-only"); return; }
+  const isRowPage = !!(rev.tableId && rev.rowId);
   const ok = await confirmDialog({
     title: "Restore this version?",
-    message: `Replace the current page with the version from ${formatRevisionDate(commit.date)} by ${commit.author || commit.email || "Unknown author"}? Uncommitted changes to this page will be replaced. You can Sync afterwards to save the restored version in Git.`,
+    message: `Replace the current page with the version from ${formatRevisionDate(commit.date)} by ${commit.author || commit.email || "Unknown author"}? Uncommitted changes to this page will be replaced.${isRowPage ? " This restores the page note and header only; database property values are not changed." : ""} You can Sync afterwards to save the restored version in Git.`,
   });
   if (!ok) return;
   rev.restoring = true;
@@ -14829,6 +14845,60 @@ function revisionInline(tag, attrs, text) {
   return node;
 }
 
+function formatRevisionPropertyValue(entry, value) {
+  if (value == null || value === "") return "—";
+  if (typeof value === "boolean") return value ? "✓" : "—";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  if (entry && ["date", "created_time", "last_edited_time"].includes(entry.type)) {
+    return formatDateRegional(String(value), state.meta.regional);
+  }
+  return String(value);
+}
+
+function sameRevisionValue(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+function revisionRowPropertyChanges(sel, rev) {
+  const defs = rowPropertyEntries(sel.data?.row_properties || []);
+  const before = rev.rowPreviousFields || {};
+  const after = rev.rowFields || {};
+  const changes = [];
+  for (const entry of defs) {
+    if (entry.show === "hidden") continue;
+    const prev = Object.prototype.hasOwnProperty.call(before, entry.name) ? before[entry.name] : null;
+    const curr = Object.prototype.hasOwnProperty.call(after, entry.name) ? after[entry.name] : null;
+    if (!sameRevisionValue(prev, curr)) {
+      changes.push({
+        label: entry.label || entry.name,
+        before: formatRevisionPropertyValue(entry, prev),
+        after: formatRevisionPropertyValue(entry, curr),
+      });
+    }
+  }
+  return changes;
+}
+
+function renderRevisionRowProperties(sel, rev) {
+  if (!sel.data?.row || rev.rowFields == null) return null;
+  const defs = rowPropertyEntries(sel.data.row_properties || []).filter((entry) => entry.show !== "hidden");
+  if (!defs.length) return null;
+  const before = rev.rowPreviousFields;
+  const props = el("div", { class: "revision-doc-properties" });
+  for (const entry of defs) {
+    const hasValue = Object.prototype.hasOwnProperty.call(rev.rowFields, entry.name);
+    const value = hasValue ? rev.rowFields[entry.name] : null;
+    const prev = before && Object.prototype.hasOwnProperty.call(before, entry.name) ? before[entry.name] : null;
+    const changed = before != null && !sameRevisionValue(prev, value);
+    props.append(el("div", { class: `revision-doc-prop${changed ? " revision-block-changed" : ""}` },
+      el("span", { class: "revision-doc-prop-label" }, entry.label || entry.name),
+      el("span", { class: "revision-doc-prop-value" }, formatRevisionPropertyValue(entry, value)),
+    ));
+  }
+  return props;
+}
+
 /** Read-only rendered page, as it looks in the app, for a selected revision.
  *  Blocks added/changed in this commit are softly highlighted. */
 function renderRevisionDocument(sel, rev) {
@@ -14836,6 +14906,9 @@ function renderRevisionDocument(sel, rev) {
   const pageTitle = model.meta.title || (sel.data && sel.data.title) || "Untitled";
   const page = el("article", { class: "revision-doc-page" });
   page.append(el("h1", { class: `revision-doc-title${model.titleChanged ? " revision-block-changed" : ""}` }, pageTitle));
+  const rowProps = renderRevisionRowProperties(sel, rev);
+  if (rowProps) page.append(rowProps);
+  if (rev.rowDeleted) page.append(el("p", { class: "revision-doc-empty" }, "This row was deleted in this revision."));
   const blocks = model.blocks || [];
   if (!blocks.length) {
     page.append(el("p", { class: "revision-doc-empty" }, "This page was empty in this revision."));
@@ -14939,10 +15012,14 @@ function renderRevisionView(sel) {
     );
     const detail = el("div", { class: "revision-detail" });
     if (selected) {
-      const restoreBtn = isPage ? el("button", {
+      const isRowPage = isPage && !!(rev.tableId && rev.rowId);
+      const canRestore = isPage && (!isRowPage || selected.pageChanged !== false);
+      const restoreBtn = canRestore ? el("button", {
         class: "welcome-btn primary revision-restore-btn", type: "button",
         disabled: rev.restoring || currentReadonly() ? "" : null,
-        title: currentReadonly() ? "This page is read-only" : "Replace the current page with this version",
+        title: currentReadonly() ? "This page is read-only"
+          : isRowPage ? "Restore this page note/header version (database property values are not changed)"
+          : "Replace the current page with this version",
         onclick: () => restoreRevision(rev, selected),
       }, rev.restoring ? "Restoring…" : "Restore this version") : null;
       const tabs = isPage ? el("div", { class: "revision-tabs", role: "tablist", "aria-label": "Revision view" },
@@ -14960,6 +15037,32 @@ function renderRevisionView(sel) {
         viewBody = rev.contentError
           ? el("div", { class: "revision-state error" }, rev.contentError)
           : renderRevisionDocument(sel, rev);
+      } else if (isRowPage) {
+        const wrap = el("div", { class: "revision-diff-view" });
+        if (rev.diffError) wrap.append(el("div", { class: "revision-state error" }, rev.diffError));
+        const rowChanges = rev.rowFields != null ? revisionRowPropertyChanges(sel, rev) : [];
+        if (rowChanges.length) {
+          wrap.append(el("div", { class: "revision-row-changes" },
+            el("div", { class: "revision-row-changes-title" }, "Row properties"),
+            ...rowChanges.map((ch) => el("div", { class: "revision-row-change" },
+              el("span", { class: "revision-row-change-label" }, ch.label),
+              el("span", { class: "revision-row-change-before" }, ch.before),
+              el("span", { class: "revision-row-change-arrow" }, "→"),
+              el("span", { class: "revision-row-change-after" }, ch.after),
+            )),
+          ));
+        }
+        if (rev.diff.trim()) {
+          wrap.append(el("div", { class: "revision-row-changes-title" }, "Page changes"), renderRevisionDiff(rev.diff));
+        }
+        if (rev.rowDiff.trim()) {
+          wrap.append(el("details", { class: "revision-raw-details" },
+            el("summary", {}, "Database change details"),
+            renderRevisionDiff(rev.rowDiff),
+          ));
+        }
+        if (!wrap.childNodes.length) wrap.append(el("div", { class: "revision-state" }, "No changes to show for this commit."));
+        viewBody = wrap;
       } else {
         viewBody = rev.diffError
           ? el("div", { class: "revision-state error" }, rev.diffError)
