@@ -9,7 +9,8 @@ import {
   readGitConfig, writeGitConfig, gitConfigPath, gitStatus, initGitWorkspace, cloneGitWorkspace,
   configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
   createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
-  conflictPaths, pushWorkspace as push,
+  conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
+  pushWorkspace as push,
 } from "../electron/git-workspace.js";
 
 const hasGit = gitAvailable();
@@ -380,6 +381,162 @@ test("workspace.json manual resolutions must be valid JSON", { skip: !hasGit }, 
     const mergedText = JSON.stringify({ name: "Merged", readonly: false }, null, 2) + "\n";
     assert.equal(resolveConflict(b, { path: "workspace.json", resolution: "manual", content: mergedText }).merged, true);
     assert.match(readFileSync(join(b, "workspace.json"), "utf8"), /Merged/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("page revisions list commits by author, show diffs and restore a past version", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-revisions-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    const docPath = join(root, "docs", "DOC-1.md");
+    writeFileSync(docPath, "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nfirst edit\n");
+    git(root, ["add", "docs/DOC-1.md"]);
+    git(root, ["-c", "user.name=Alice", "-c", "user.email=alice@example.com", "commit", "-m", "First edit"]);
+    writeFileSync(docPath, "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nsecond edit\n");
+    git(root, ["add", "docs/DOC-1.md"]);
+    git(root, ["-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Second edit"]);
+
+    const commits = listFileHistory(root, "docs/DOC-1.md");
+    assert.ok(commits.length >= 3, JSON.stringify(commits));
+    assert.equal(commits[0]!.subject, "Second edit");
+    assert.equal(commits[0]!.author, "Bob");
+    assert.equal(commits[1]!.subject, "First edit");
+    assert.equal(commits[1]!.author, "Alice");
+    assert.match(commits[0]!.date, /^\d{4}-\d{2}-\d{2}T/);
+
+    const diff = fileCommitDiff(root, "docs/DOC-1.md", commits[0]!.hash);
+    assert.match(diff, /^\+second edit$/m);
+    assert.match(diff, /^-first edit$/m);
+    const firstDiff = fileCommitDiff(root, "docs/DOC-1.md", commits[1]!.hash);
+    assert.match(firstDiff, /^\+first edit$/m);
+    const firstFull = fileAtCommit(root, "docs/DOC-1.md", commits[1]!.hash);
+    assert.match(firstFull, /^---\nid: DOC-1/m);
+    assert.match(firstFull, /first edit/);
+    assert.doesNotMatch(firstFull, /second edit/);
+    const previousSecond = previousFileAtCommit(root, "docs/DOC-1.md", commits[0]!.hash);
+    assert.match(previousSecond ?? "", /first edit/);
+    assert.doesNotMatch(previousSecond ?? "", /second edit/);
+    assert.equal(previousFileAtCommit(root, "docs/DOC-1.md", commits[commits.length - 1]!.hash), null);
+
+    // Restoring writes the old file into the working tree without committing.
+    const headBefore = git(root, ["rev-parse", "HEAD"]);
+    const restored = restoreFileVersion(root, "docs/DOC-1.md", commits[2]!.hash);
+    assert.equal(restored.ok, true);
+    assert.equal(git(root, ["rev-parse", "HEAD"]), headBefore);
+    const text = readFileSync(docPath, "utf8");
+    assert.match(text, /base/);
+    assert.doesNotMatch(text, /second edit/);
+    assert.match(git(root, ["status", "--porcelain"]), /M docs\/DOC-1\.md/);
+
+    assert.throws(() => listFileHistory(root, "../outside.md"), /path/i);
+    assert.throws(() => restoreFileVersion(root, "docs/DOC-1.md", "--help"), /commit/i);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("database revisions list only commits touching that table and diff its change files", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-db-revisions-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    const writeSegment = (name: string, header: any, ops: any[]) => {
+      writeFileSync(join(root, "log", name), [JSON.stringify(header), ...ops.map((o) => JSON.stringify(o))].join("\n") + "\n");
+    };
+    writeSegment("100-a.ndjson", { segment_id: "seg-a", sha256: "x" }, [
+      { entity_id: "TBL-T", entity_type: "table", op: "upsert", fields: { name: "Tasks" } },
+      { entity_id: "ROW-1", entity_type: "row", op: "upsert", fields: { table_id: "TBL-T", title: "One" } },
+    ]);
+    git(root, ["add", "log/100-a.ndjson"]);
+    git(root, ["-c", "user.name=Alice", "-c", "user.email=alice@example.com", "commit", "-m", "Add tasks table"]);
+
+    writeSegment("200-b.ndjson", { segment_id: "seg-b", sha256: "y" }, [
+      { entity_id: "ROW-1", entity_type: "row", op: "upsert", fields: { title: "Two" } },
+    ]);
+    git(root, ["add", "log/200-b.ndjson"]);
+    git(root, ["-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Edit task row"]);
+
+    writeSegment("300-c.ndjson", { segment_id: "seg-c", sha256: "z" }, [
+      { entity_id: "TBL-O", entity_type: "table", op: "upsert", fields: { name: "Other" } },
+      { entity_id: "ROW-2", entity_type: "row", op: "upsert", fields: { table_id: "TBL-O", title: "Other row" } },
+    ]);
+    git(root, ["add", "log/300-c.ndjson"]);
+    git(root, ["-c", "user.name=Carol", "-c", "user.email=carol@example.com", "commit", "-m", "Add other table"]);
+
+    const commits = listDatabaseHistory(root, "TBL-T");
+    assert.deepEqual(commits.map((c) => c.subject), ["Edit task row", "Add tasks table"]);
+    assert.equal(commits[0]!.author, "Bob");
+    const editDiff = databaseCommitDiff(root, "TBL-T", commits[0]!.hash);
+    assert.match(editDiff, /ROW-1/);
+    assert.match(editDiff, /Two/);
+    assert.doesNotMatch(editDiff, /TBL-O|ROW-2/);
+    const addDiff = databaseCommitDiff(root, "TBL-T", commits[1]!.hash);
+    assert.match(addDiff, /TBL-T/);
+    assert.match(addDiff, /ROW-1/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("row revisions include page edits and row property changes with snapshots", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-row-revisions-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    const rowPage = join(root, "docs", "DOC-ROW-1.md");
+    writeFileSync(rowPage, "---\nid: DOC-ROW-1\ntitle: Tobias Aaker\nrow: ROW-1\nparent: TBL-T\n---\n# Notes\n\nStarter note.\n");
+    git(root, ["add", "docs/DOC-ROW-1.md"]);
+    git(root, ["-c", "user.name=Alice", "-c", "user.email=alice@example.com", "commit", "-m", "Add row page"]);
+
+    const writeSegment = (name: string, ops: any[]) => {
+      writeFileSync(join(root, "log", name), [
+        JSON.stringify({ segment_id: `seg-${name}`, sha256: "x" }),
+        ...ops.map((o) => JSON.stringify(o)),
+      ].join("\n") + "\n");
+    };
+    writeSegment("100-emp.ndjson", [
+      { entity_id: "TBL-T", entity_type: "table", op: "upsert", hlc: "2026-12-22T10:00:00Z-0001-n1", node_id: "n1", fields: { name: "Employees" } },
+      { entity_id: "ROW-1", entity_type: "row", op: "upsert", hlc: "2026-12-22T10:00:01Z-0001-n1", node_id: "n1", fields: { table_id: "TBL-T", title: "Tobias Aaker", email: "tobias.aaker@example.com" } },
+    ]);
+    git(root, ["add", "log/100-emp.ndjson"]);
+    git(root, ["-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Add employee"]);
+
+    writeSegment("200-emp.ndjson", [
+      { entity_id: "ROW-1", entity_type: "row", op: "upsert", hlc: "2026-12-22T11:00:00Z-0001-n1", node_id: "n1", fields: { title: "Tobias Aakerson", email: "tobias.aakerson@example.com" } },
+    ]);
+    git(root, ["add", "log/200-emp.ndjson"]);
+    git(root, ["-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Rename employee and email"]);
+
+    writeFileSync(rowPage, "---\nid: DOC-ROW-1\ntitle: Tobias Aakerson\nrow: ROW-1\nparent: TBL-T\n---\n# Notes\n\nStarter note, updated.\n");
+    git(root, ["add", "docs/DOC-ROW-1.md"]);
+    git(root, ["-c", "user.name=Carol", "-c", "user.email=carol@example.com", "commit", "-m", "Update row note"]);
+
+    const history = listRowHistory(root, { path: "docs/DOC-ROW-1.md", tableId: "TBL-T", rowId: "ROW-1" });
+    assert.deepEqual(history.map((c) => c.subject), ["Update row note", "Rename employee and email", "Add employee", "Add row page"]);
+    const rename = history.find((c) => c.subject === "Rename employee and email")!;
+    assert.equal(rename.rowChanged, true);
+    assert.equal(rename.pageChanged, false);
+    const note = history.find((c) => c.subject === "Update row note")!;
+    assert.equal(note.pageChanged, true);
+    assert.equal(note.rowChanged, false);
+
+    const snap = rowAtCommit(root, "TBL-T", "ROW-1", rename.hash);
+    assert.equal(snap.fields.title, "Tobias Aakerson");
+    assert.equal(snap.fields.email, "tobias.aakerson@example.com");
+    assert.equal(snap.previous?.fields.title, "Tobias Aaker");
+    assert.equal(snap.previous?.fields.email, "tobias.aaker@example.com");
+    const diff = rowCommitDiff(root, "TBL-T", "ROW-1", rename.hash);
+    assert.match(diff, /Tobias Aakerson/);
+    assert.match(diff, /ROW-1/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

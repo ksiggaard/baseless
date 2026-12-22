@@ -121,6 +121,11 @@ When nothing is open, the welcome page shows a few theme preview cards
 
 ### Application
 
+- **Images** — choose **Image quality** from 40% to 100%. New images are
+  resized to fit within 4K (3840 px on the longest side) and saved as WebP
+  files to keep workspaces small and syncing fast; higher values keep more
+  detail while lower values make smaller files. SVG and animated GIF images
+  keep their original format, and existing images are left unchanged.
 - **Author** — set the name shown as the creator of pages you make and as
   the last editor for edits made on this computer. Leave it blank to use your
   computer username; in a Git workspace you can click **Use Git username** to
@@ -129,7 +134,7 @@ When nothing is open, the welcome page shows a few theme preview cards
   your computer so editing the same page on two machines does not create
   needless merge conflicts.
 - **Hide the application menu bar** on Linux and Windows. Press
-  `Ctrl/Cmd + Shift + M` to show or hide it at any time. On macOS the menu
+  `Ctrl + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.
 - Use the **View** menu or shortcuts for zoom in (`Ctrl/Cmd + =`), zoom out
   (`Ctrl/Cmd + -`) and reset zoom (`Ctrl/Cmd + 0`). Zoom runs from 50% to
@@ -176,12 +181,39 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   ssh-agent. Use **Test connection** to check the remote.
 - **Sync** commits pending workspace changes, pulls/merges the remote branch
   and pushes; **Pull** and **Push** are available separately. The default
-  branch is **main**. Keyboard shortcuts: `Ctrl/Cmd + Shift + S` sync,
-  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While a remote
-  Git action runs, the Git card shows a spinner and disables its action
-  buttons, a toast names the action, and the sidebar reload glyph spins.
+  branch is **main**. Shortcuts are shown next to the Git actions in the
+  reload menu and in the Git card: `Ctrl/Cmd + Shift + S` sync,
+  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While any Git
+  action runs, a small progress bar slides up at the bottom of the content
+  area (never covering the sidebar), the Git card shows a spinner and
+  disables its action buttons, and the sidebar reload glyph spins. When the
+  action finishes, the bar slides away again. Git work runs in the background
+  so the rest of the app stays responsive, even during a slow network sync.
+- **Dirty / needs sync indicator** — when a Git workspace has uncommitted
+  changes, commits waiting to push or pull, or unresolved conflicts, the
+  sidebar reload button shows a small count badge and an explanatory tooltip.
+  Opening its dropdown shows the same status at the top, with the keyboard
+  shortcuts beside Sync, Pull and Push.
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
+- **Revision history** — in a Git workspace, **Revision history** is
+  available from the **⋯** menu in the top-right corner of every page and
+  database. Page history lists the commits
+  that changed the page, with author, date and message. For the selected
+  commit, **Changes** is shown first as the colour-coded diff; switch to
+  **Document** to see the complete page rendered read-only as it looks in the
+  app, with blocks changed in that commit softly highlighted and any old
+  conflict markers hidden. For a database row's page, history also includes
+  the database property changes for that row: **Changes** lists old → new
+  property values (and page edits), and **Document** shows that row's
+  properties alongside its page note at that revision. **Restore this version**
+  replaces the current page with that commit's version (the page
+  stays changed until you review it and Sync); on a row page it restores the
+  note/header, not database property values. Database history shows commits
+  that changed that database's change files, with a **Changes** diff view. It
+  is read-only: database changes are kept as a continuing history rather than
+  saved snapshots, so a whole database cannot be restored from an old commit.
+  Open a row's page to see and restore its notes instead.
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database change) or
