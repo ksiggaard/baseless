@@ -13,8 +13,8 @@ summarises values across that link, and a **formula** calculates a value
 inside a row. All three are optional — start with plain pages and databases
 and add these when they save you time.
 
-The bundled **Demos** section shows all three across **Demo: Clients**,
-**Demo: People**, **Demo: Projects** and **Demo: Tasks**: clients have
+The bundled **Demos** section shows all three across **Clients**,
+**People**, **Projects** and **Tasks**: clients have
 projects, projects have clients and leads, tasks have projects and assignees,
 and people are linked as primary contacts and assignees.
 
@@ -121,7 +121,7 @@ The demo workspace uses this simple structure, and you can copy it:
 6. Add a page or two with meeting notes and link to projects with `[[`.
 
 That is enough to run a small project system without a spreadsheet. Open the
-**Demo workspace tour** to see this structure in the bundled workspace.
+**Workspace tour** to see this structure in the bundled workspace.
 
 [[DOC-GUIDE-ARCHITECTURE]]
 
