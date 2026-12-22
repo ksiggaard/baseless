@@ -122,6 +122,36 @@ export function shortChecksum(hex) {
   return /^[0-9a-f]+$/.test(s) ? s.slice(0, 12) : "";
 }
 
+/** Download progress percentage (0-100), or null when the total is unknown. */
+export function updatePercent(loaded, total) {
+  const l = Number(loaded);
+  const t = Number(total);
+  if (!Number.isFinite(l) || !Number.isFinite(t) || t <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((l / t) * 100)));
+}
+
+function formatUpdateSize(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+/** Human progress label for the update download card/banner. */
+export function formatUpdateProgress(progress) {
+  if (!progress || typeof progress !== "object") return "Starting download…";
+  const loaded = Math.max(0, Number(progress.loaded) || 0);
+  const total = Math.max(0, Number(progress.total) || 0);
+  const pctRaw = progress.percent != null ? Number(progress.percent) : updatePercent(loaded, total);
+  const pct = Number.isFinite(pctRaw) ? Math.max(0, Math.min(100, Math.round(pctRaw))) : null;
+  if (total > 0 && pct != null) {
+    return `${pct}% · ${formatUpdateSize(loaded)} of ${formatUpdateSize(total)}`;
+  }
+  if (loaded > 0) return `${formatUpdateSize(loaded)} downloaded`;
+  return "Starting download…";
+}
+
 const DEFAULT_REPO = "ksiggaard/baseless";
 const DEFAULT_API = "https://api.github.com";
 

@@ -15,7 +15,7 @@ import { workspaceIndexPath } from "./workspace-index.js";
 import { touchRecent, resolvedRecents, removeRecent, readRecents } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { createHash } from "node:crypto";
-import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum } from "./update-check.js";
+import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, updatePercent } from "./update-check.js";
 import { isInsideDir } from "./node-paths.js";
 import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs } from "./ui-prefs.js";
 import { viewMenuItems } from "./app-menu.js";
@@ -325,7 +325,11 @@ function updateDownloadDir() {
 /** Stream the asset to a .partial file while hashing it; only rename into
  *  place when the SHA-256 matches. Never hold the whole installer in RAM and
  *  never leave a partial file under the final name. */
-async function downloadUpdate(info) {
+async function downloadUpdate(info, onProgress = null) {
+  const report = (loaded, total) => {
+    if (!onProgress) return;
+    try { onProgress({ loaded, total, percent: updatePercent(loaded, total) }); } catch { /* ignore */ }
+  };
   const asset = updateAssetInfo(info);
   if (!asset) return { ok: false, error: "no build available for this platform" };
   const sum = await expectedChecksumFor(info, asset.name);
@@ -345,12 +349,22 @@ async function downloadUpdate(info) {
     const hash = createHash("sha256");
     out = createWriteStream(partial);
     const nodeStream = Readable.fromWeb(res.body);
+    let loaded = 0;
+    let lastReport = 0;
+    report(0, len);
     for await (const chunk of nodeStream) {
       hash.update(chunk);
+      loaded += chunk.length;
       if (!out.write(chunk)) await once(out, "drain");
+      const now = Date.now();
+      if (now - lastReport >= 100 || (len > 0 && loaded >= len)) {
+        report(loaded, len);
+        lastReport = now;
+      }
     }
     await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
     out = null;
+    report(loaded, len || loaded);
     if (!verifyChecksum(hash.digest("hex"), sum.expected)) {
       try { unlinkSync(partial); } catch { /* ignore */ }
       return { ok: false, error: "checksum mismatch — download discarded" };
@@ -507,7 +521,12 @@ app.whenReady().then(async () => {
   ipcMain.handle("updates:download", async () => {
     const r = updateResult;
     if (!r || !r.ok || !r.newer) return { ok: false, error: "no update available" };
-    const res = await downloadUpdate(r);
+    const sendProgress = (progress) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (w && !w.isDestroyed()) w.webContents.send("updates:download-progress", progress);
+      }
+    };
+    const res = await downloadUpdate(r, sendProgress);
     if (!res || !res.ok) return res;
     lastUpdateDownload = res;
     lastUpdateApplied = false;

@@ -27,6 +27,7 @@ export interface GitConflict {
   hasRemote: boolean;
   hasBase: boolean;
   binary: boolean;
+  base: string | null;
   local: string | null;
   remote: string | null;
 }
@@ -42,6 +43,10 @@ export declare function gitEnv(opts?: { auth?: string; sshKeyPath?: string; env?
 export declare function gitAvailable(): boolean;
 export declare function isGitRepo(root: string): boolean;
 export declare function gitConfigUserName(root: string): string;
+export declare function friendlyGitError(
+  text: string,
+  opts?: { auth?: string; remoteUrl?: string; sshKeyPath?: string },
+): string;
 export declare function gitStatus(root: string): GitStatus;
 export declare function configureGitWorkspace(root: string, patch?: Partial<GitConfig>): GitStatus;
 export declare function initGitWorkspace(root: string, opts?: { remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoPull?: boolean }): { ok: true; status: GitStatus };
@@ -49,11 +54,11 @@ export declare function cloneGitWorkspace(opts: { dest?: string; remoteUrl?: str
 export declare function testGitConnection(root: string): { ok: true; remoteUrl: string };
 export declare function commitPending(root: string, message?: string): { committed: boolean; status: GitStatus };
 export declare function pullWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
-export declare function pushWorkspace(root: string): { ok: boolean; error?: string; status?: GitStatus };
+export declare function pushWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function syncWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function listBranches(root: string): { current: string; local: string[]; remote: string[] };
-export declare function createBranch(root: string, name: string): { ok: true; status: GitStatus; branches: { current: string; local: string[]; remote: string[] } };
-export declare function checkoutBranch(root: string, name: string): { ok: true; status: GitStatus; branches: { current: string; local: string[]; remote: string[] } };
+export declare function createBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
+export declare function checkoutBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
 export declare function mergeBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function conflictPaths(root: string): string[];
 export declare function listConflicts(root: string): GitConflict[];

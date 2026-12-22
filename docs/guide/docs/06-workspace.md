@@ -181,8 +181,27 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database segment) or
-  **Edit manually…**; **Abort merge** restores the pre-merge state. After
-  all conflicts are resolved, the workspace reloads automatically.
+  open the **Merge editor…** for text files (pages, workspace settings and
+  other text). The merge editor shows each overlapping section with **Base**,
+  **Local** and **Remote** text and lets you pick **Use local**, **Use remote**
+  or **Use both** per section; changes that do not overlap are merged
+  automatically. The merged result is editable before saving, must not
+  contain conflict markers, and pages must keep valid YAML frontmatter with
+  one `id` and no duplicate fields. **Abort merge** restores the pre-merge
+  state, and after all conflicts are resolved the workspace reloads
+  automatically. While a merge is paused, other Git actions (Pull, Push,
+  Sync and branch changes) are blocked and reopen the resolver — Baseless
+  never auto-commits a file that still contains conflict markers. Manual
+  edits containing `<<<<<<<` / `>>>>>>>` markers are rejected too.
+- **Database conflicts:** databases are stored as immutable per-node log
+  segments (`log/*.ndjson`), so concurrent edits made on different machines
+  normally arrive as different files, merge without a Git conflict, and replay
+  deterministically (newest write per field by HLC/node, set additions win
+  over removals, soft deletes). If the same log file does conflict, **Use
+  local** or **Use remote** keeps that side, **Keep both** keeps the local
+  segment and writes a copy with a fresh segment ID so both change sets
+  replay, and **Edit manually…** lets you repair the JSON header/body (the
+  segment checksum must remain valid or ingest quarantines that file).
 - Local-only workspaces have no Git dependency and no `.git` folder. Git
   settings are per-machine and never committed.
 - The **reload** button in the sidebar header becomes a small dropdown. For a
@@ -191,6 +210,15 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   (when a merge is paused) and **Git hosting…**. Local-only workspaces get
   **Reload workspace**, **Enable Git hosting…** and **Clone from Git…**. The
   button shows an active state while its dropdown is open.
+
+**Private repositories and authentication:** GitHub reports
+`Repository not found` for a private repository when Git is not authenticated —
+it hides private repositories instead of revealing that they exist. Over
+HTTPS, configure a Git credential helper first (for GitHub CLI run
+`gh auth setup-git`); Baseless disables interactive terminal prompts, so
+HTTPS cannot ask for a password itself. Over SSH, make sure your key is
+registered on the hosting account; if you have several keys, set the SSH
+private key path in the Git dialog to force a specific key.
 
 **Before hosting in Git:** a Git repository is **not necessarily private** —
 it may be public, visible to a whole organisation, or shared with collaborators
@@ -213,8 +241,9 @@ the sidebar. Click the dot to jump straight to **Settings → About**.
 
 When an update is available, a card at the top of Settings also offers the
 update directly without leaving the current settings tab. Baseless downloads
-the build for your platform and verifies its checksum against the release's
-`SHA256SUMS.txt`.
+the build for your platform, shows a progress bar with the downloaded size
+(or an indeterminate bar when the server does not send a content length) and
+verifies its checksum against the release's `SHA256SUMS.txt`.
 
 - On Linux AppImage and macOS, the verified update is installed in place:
   click **Restart & update** to relaunch into the new version. On macOS the

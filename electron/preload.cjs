@@ -58,4 +58,5 @@ contextBridge.exposeInMainWorld("baseless", {
   applyUpdate: () => ipcRenderer.invoke("updates:apply"),
   revealUpdate: (path) => ipcRenderer.invoke("updates:reveal", path),
   onUpdateAvailable: (cb) => ipcRenderer.on("updates:available", (_e, info) => cb(info)),
+  onUpdateProgress: (cb) => ipcRenderer.on("updates:download-progress", (_e, progress) => cb(progress)),
 });

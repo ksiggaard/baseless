@@ -9,7 +9,7 @@
 // Node-only module (Electron main process + tests); no Electron imports.
 
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -105,6 +105,35 @@ function cleanGitError(text) {
   return String(text || "").trim().split(/\r?\n/).filter(Boolean).slice(0, 8).join("\n");
 }
 
+/** Turn raw Git transport errors into guidance that explains private-repo
+ *  authentication (GitHub hides private repositories as "Repository not
+ *  found" when Git has no credentials). Unrelated errors pass through. */
+export function friendlyGitError(text, { auth = "", remoteUrl = "", sshKeyPath = "" } = {}) {
+  const raw = String(text || "").trim();
+  if (!raw) return raw;
+  const mode = auth || authModeForUrl(remoteUrl) || "";
+  const lower = raw.toLowerCase();
+  const isNotFound = /repository[^\n]*not found/.test(lower);
+  const isNoCreds = /could not read username|could not read password|terminal prompts disabled|authentication failed/.test(lower);
+  const isSshDenied = /permission denied \(publickey\)/.test(lower);
+  if (!isNotFound && !isNoCreds && !isSshDenied) return raw;
+  if (raw.includes("Private repositories need")) return raw;
+  const lines = [];
+  if (isNotFound) lines.push("Repository not found — GitHub/GitLab hide private repositories when Git is not authenticated or the account has no access.");
+  if (isNoCreds) lines.push("Git could not get HTTPS credentials because terminal prompts are disabled.");
+  if (isSshDenied) lines.push("SSH authentication failed.");
+  if (mode === "https") {
+    lines.push("Private repositories need HTTPS credentials: configure a Git credential helper (for GitHub CLI run `gh auth setup-git`), or switch Authentication to SSH.");
+  } else if (mode === "ssh") {
+    lines.push(sshKeyPath
+      ? "Check the remote URL and that this SSH key is registered on the hosting account with access to the repository."
+      : "Check the remote URL and that your SSH key is registered on the hosting account with access; if you have several keys, set the SSH private key path to use a specific one.");
+  } else {
+    lines.push("Private repositories need credentials: configure HTTPS credentials (for GitHub CLI run `gh auth setup-git`) or use an SSH key.");
+  }
+  return `${lines.join("\n")}\n${raw}`;
+}
+
 function runGitIn(cwd, args, config = {}, { allowFail = false, buffer = false, encoding = "utf8" } = {}) {
   const cfg = sanitizeConfig(config);
   const auth = cfg.auth || authModeForUrl(cfg.remoteUrl) || "https";
@@ -122,7 +151,8 @@ function runGitIn(cwd, args, config = {}, { allowFail = false, buffer = false, e
   const ok = res.status === 0;
   const stdout = res.stdout ?? (buffer ? Buffer.alloc(0) : "");
   const stderr = res.stderr ?? "";
-  const errText = ok ? "" : cleanGitError(buffer ? stderr.toString("utf8") : stderr || stdout || `git ${args[0]} failed (${res.status})`);
+  const rawErr = ok ? "" : cleanGitError(buffer ? stderr.toString("utf8") : stderr || stdout || `git ${args[0]} failed (${res.status})`);
+  const errText = ok ? "" : friendlyGitError(rawErr, { auth, remoteUrl: cfg.remoteUrl, sshKeyPath: cfg.sshKeyPath });
   if (!ok && !allowFail) throw new Error(errText || `git ${args[0]} failed`);
   return { ok, status: res.status, stdout, stderr, error: errText };
 }
@@ -189,7 +219,30 @@ function ensureIdentity(root) {
   if (!email.ok || !String(email.stdout).trim()) runGit(root, ["config", "user.email", "baseless@localhost"]);
 }
 
+function mergeInProgress(root) {
+  return isGitRepo(root) && existsSync(join(root, ".git", "MERGE_HEAD"));
+}
+
+/** When a merge is paused, refuse further Git operations rather than staging
+ *  the working-tree conflict markers into an auto-commit. */
+function pausedMergeResult(root) {
+  const conflicts = conflictPaths(root);
+  const inMerge = mergeInProgress(root);
+  if (!conflicts.length && !inMerge) return null;
+  return {
+    ok: false,
+    conflicted: conflicts.length > 0,
+    error: conflicts.length
+      ? "Merge is paused with unresolved conflicts — resolve them before continuing"
+      : "A merge is already in progress — finish or abort it before continuing",
+    conflicts: conflicts.length ? listConflicts(root) : [],
+    status: gitStatus(root),
+  };
+}
+
 export function commitPending(root, message = "Sync from Baseless") {
+  const paused = pausedMergeResult(root);
+  if (paused) throw new Error(paused.error);
   ensureMetaFiles(root);
   runGit(root, ["add", "-A"]);
   const diff = runGit(root, ["diff", "--cached", "--quiet"], { allowFail: true });
@@ -311,6 +364,8 @@ function conflictResult(root, res) {
 export function pullWorkspace(root) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
   if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   commitPending(root, "Auto-commit before pull");
   fetchRemote(root);
   const branch = currentBranch(root) || readGitConfig(root).branch || DEFAULT_BRANCH;
@@ -325,6 +380,8 @@ export function pullWorkspace(root) {
 export function pushWorkspace(root) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
   if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   commitPending(root, "Sync from Baseless");
   const res = runGit(root, ["push", "-u", "origin", "HEAD"], { allowFail: true });
   if (!res.ok) {
@@ -357,6 +414,8 @@ export function listBranches(root) {
 
 export function createBranch(root, name) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   const branch = String(name || "").trim();
   if (!branch) throw new Error("branch name is required");
   const valid = runGit(root, ["check-ref-format", "--branch", branch], { allowFail: true });
@@ -368,6 +427,8 @@ export function createBranch(root, name) {
 
 export function checkoutBranch(root, name) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   const branch = String(name || "").trim();
   if (!branch) throw new Error("branch name is required");
   commitPending(root, "Auto-commit before switching branch");
@@ -384,6 +445,8 @@ export function checkoutBranch(root, name) {
 
 export function mergeBranch(root, name) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   const branch = String(name || "").trim();
   if (!branch) throw new Error("branch name is required");
   commitPending(root, "Auto-commit before merge");
@@ -440,6 +503,7 @@ export function listConflicts(root) {
       hasRemote: !!remote,
       hasBase: !!base,
       binary,
+      base: text(base),
       local: text(local),
       remote: text(remote),
     };
@@ -492,6 +556,52 @@ function withConflictSegmentId(text) {
   return text;
 }
 
+/** Basic app-level validation for manual/merge-editor resolutions so a bad
+ *  edit cannot silently hide a page, break workspace settings or quarantine a
+ *  database segment. */
+function validateResolvedContent(kind, text) {
+  if (kind === "page") {
+    const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+    if (!m) throw new Error("Page resolution must keep valid YAML frontmatter (--- ... ---).");
+    if (!/^id:\s*\S+/m.test(m[1])) throw new Error("Page resolution frontmatter is missing an id.");
+    const seen = new Set();
+    for (const line of m[1].split(/\r?\n/)) {
+      const km = /^([A-Za-z_][A-Za-z0-9_-]*):/.exec(line);
+      if (!km) continue;
+      if (seen.has(km[1])) {
+        throw new Error(`Page resolution frontmatter has a duplicate '${km[1]}' field — choose one side for that field.`);
+      }
+      seen.add(km[1]);
+    }
+  } else if (kind === "workspace") {
+    let parsed;
+    try { parsed = JSON.parse(text); }
+    catch { throw new Error("Workspace settings resolution must be valid JSON."); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Workspace settings resolution must be a JSON object.");
+    }
+  } else if (kind === "log") {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
+    if (!lines.length) throw new Error("Database log resolution is empty.");
+    let header;
+    try { header = JSON.parse(lines[0]); }
+    catch { throw new Error("Database log resolution has an invalid JSON header."); }
+    if (!header || typeof header !== "object" || typeof header.segment_id !== "string" || !header.segment_id) {
+      throw new Error("Database log resolution header is missing segment_id.");
+    }
+    const bodyLines = lines.slice(1);
+    for (const line of bodyLines) {
+      try { JSON.parse(line); }
+      catch { throw new Error("Database log resolution body has invalid JSON ops."); }
+    }
+    const body = bodyLines.join("\n");
+    const actual = createHash("sha256").update(body).digest("hex");
+    if (typeof header.sha256 !== "string" || header.sha256 !== actual) {
+      throw new Error("Database log resolution checksum does not match its body. Update the header sha256 or use Keep both.");
+    }
+  }
+}
+
 function writeStagedFile(root, absPath, buf) {
   if (buf == null) {
     if (existsSync(absPath)) unlinkSync(absPath);
@@ -540,7 +650,12 @@ export function resolveConflict(root, { path, resolution, content = "" } = {}) {
       writeStagedFile(root, abs, local ?? remote);
     }
   } else if (resolution === "manual") {
-    writeFileSync(abs, String(content ?? ""));
+    const text = String(content ?? "");
+    if (/^<<<<<<< /m.test(text) && /^>>>>>>> /m.test(text)) {
+      throw new Error("File still contains Git conflict markers — resolve them before saving.");
+    }
+    validateResolvedContent(kind, text);
+    writeFileSync(abs, text);
   } else {
     throw new Error(`unknown conflict resolution '${resolution}'`);
   }
