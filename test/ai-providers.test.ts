@@ -31,6 +31,10 @@ test("provider config resolves defaults and validates required settings", () => 
   const openai = resolveProviderConfig({ enabled: true, provider: "openai", apiKey: "k" });
   assert.equal(openai.model, "gpt-4.1-mini");
   assert.equal(openai.baseUrl, "https://api.openai.com/v1");
+  const deepseek = resolveProviderConfig({ enabled: true, provider: "deepseek", apiKey: "sk-ds" });
+  assert.equal(deepseek.model, "deepseek-chat");
+  assert.equal(deepseek.baseUrl, "https://api.deepseek.com");
+  assert.equal(deepseek.label, "DeepSeek");
   const compat = resolveProviderConfig({ enabled: true, provider: "openai-compatible", baseUrl: "http://localhost:11434/v1/", model: "llama" });
   assert.equal(compat.baseUrl, "http://localhost:11434/v1");
   assert.throws(() => resolveProviderConfig({ provider: "anthropic", apiKey: "" }), /API key/);
@@ -85,6 +89,11 @@ test("OpenAI-compatible request maps chat completions and parses tool calls", ()
   assert.deepEqual(parsed.toolCalls, [{ id: "call_1", name: "add_row", arguments: { tableId: "T1" } }]);
   const noKey = buildOpenAiRequest(resolveProviderConfig({ provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "m" }), { systemPrompt: "s", messages: [], tools: [] });
   assert.equal(noKey.headers.Authorization, undefined);
+  const dsCfg = resolveProviderConfig({ provider: "deepseek", apiKey: "sk-ds", model: "deepseek-reasoner" });
+  const dsReq = buildOpenAiRequest(dsCfg, { systemPrompt: "s", messages: [], tools: [] });
+  assert.equal(dsReq.url, "https://api.deepseek.com/chat/completions");
+  assert.equal(dsReq.headers.Authorization, "Bearer sk-ds");
+  assert.equal(dsReq.body.model, "deepseek-reasoner");
 });
 
 test("callProvider handles HTTP success and reports friendly provider errors", async () => {
@@ -113,6 +122,16 @@ test("callProvider handles HTTP success and reports friendly provider errors", a
     }),
     /Could not reach Anthropic/,
   );
+  const ds = await callProvider({ enabled: true, provider: "deepseek", apiKey: "sk-ds" }, { systemPrompt: "s", messages: [{ role: "user", content: "Hi" }], tools: [] }, {
+    fetchImpl: async (url: string, init: any) => {
+      seenUrl = url;
+      seenBody = JSON.parse(init.body);
+      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify({ choices: [{ message: { content: "Hello from DeepSeek" } }] }) };
+    },
+  });
+  assert.equal(seenUrl, "https://api.deepseek.com/chat/completions");
+  assert.equal(seenBody.model, "deepseek-chat");
+  assert.equal(ds.content, "Hello from DeepSeek");
 });
 
 test("Claude CLI provider uses no built-in tools and parses JSON tool calls", async () => {

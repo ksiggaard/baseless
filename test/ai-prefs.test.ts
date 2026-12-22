@@ -22,14 +22,16 @@ test("AI is off by default with a known provider and no key exposed", () => {
   assert.equal(def.provider, "anthropic");
   assert.equal(def.apiKey, "");
   assert.equal(aiProvider("anthropic")?.needsKey, true);
+  assert.equal(aiProvider("deepseek")?.needsKey, true);
   assert.equal(aiProvider("claude-cli")?.cli, true);
-  assert.deepEqual(AI_PROVIDERS.map((p: any) => p.id), ["anthropic", "openai", "openai-compatible", "claude-cli"]);
+  assert.deepEqual(AI_PROVIDERS.map((p: any) => p.id), ["anthropic", "openai", "deepseek", "openai-compatible", "claude-cli"]);
   const pub = publicAiPrefs({ ...def, apiKey: "sk-secret" });
   assert.equal(pub.hasApiKey, true);
   assert.equal("apiKey" in pub, false);
   assert.doesNotMatch(JSON.stringify(pub), /sk-secret/);
   assert.equal(effectiveAiModel({ provider: "anthropic" }), "claude-sonnet-4-5");
   assert.equal(effectiveAiModel({ provider: "openai" }), "gpt-4.1-mini");
+  assert.equal(effectiveAiModel({ provider: "deepseek" }), "deepseek-chat");
   assert.equal(effectiveAiModel({ provider: "anthropic", model: "custom-model" }), "custom-model");
 });
 
@@ -53,6 +55,10 @@ test("validateAiConfig requires an API key or base URL depending on provider", (
   const openai = normalizeAiPrefs({ provider: "openai" });
   assert.equal(validateAiConfig(openai).ok, false);
   assert.equal(validateAiConfig({ ...openai, apiKey: "k" }).ok, true);
+  const deepseek = normalizeAiPrefs({ provider: "deepseek" });
+  assert.equal(validateAiConfig(deepseek).ok, false);
+  assert.match(validateAiConfig(deepseek).error || "", /API key/);
+  assert.equal(validateAiConfig({ ...deepseek, apiKey: "k" }).ok, true);
   const compat = normalizeAiPrefs({ provider: "openai-compatible" });
   assert.equal(validateAiConfig(compat).ok, false);
   assert.match(validateAiConfig(compat).error || "", /base URL/);

@@ -54,7 +54,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /api\.aiChatsSave/);
   assert.match(app, /api\.aiChat\?\.\(/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
-  for (const phrase of ["Enable AI assistant", "Provider", "API key", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
+  for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
     assert.ok(app.includes(phrase), `UI should mention ${phrase}`);
   }
   assert.match(app, /title: `AI assistant/, "top bar has an AI toggle button");
@@ -72,7 +72,7 @@ test("AI panel lives beside the main content and follows the theme, with confirm
 });
 
 test("bundled guide explains optional AI, local chats, synced workspace files, client memory and Claude CLI", () => {
-  for (const phrase of ["off by default", "Settings", "Claude CLI", "API key", "Library", "ai/", "Git", "never synced", "confirmation", "Personal memory", "this computer"]) {
+  for (const phrase of ["off by default", "Settings", "DeepSeek", "Claude CLI", "API key", "Library", "ai/", "Git", "never synced", "confirmation", "Personal memory", "this computer"]) {
     assert.ok(new RegExp(phrase, "i").test(guide), `guide should mention ${phrase}`);
   }
 });

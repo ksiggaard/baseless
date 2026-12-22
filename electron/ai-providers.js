@@ -18,6 +18,7 @@ export function resolveProviderConfig(prefs, { claudeCliAvailable = true } = {})
   let baseUrl = "";
   if (p.provider === "anthropic") baseUrl = "https://api.anthropic.com";
   else if (p.provider === "openai") baseUrl = "https://api.openai.com/v1";
+  else if (p.provider === "deepseek") baseUrl = "https://api.deepseek.com";
   else if (p.provider === "openai-compatible") baseUrl = p.baseUrl.replace(/\/+$/, "");
   return {
     provider: p.provider,
