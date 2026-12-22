@@ -39,3 +39,9 @@ test("vertical views box and tabs follow theme surface/accent variables", () => 
   assert.match(active, /color-mix\(in srgb,\s*var\(--accent\)/, "active view tab uses the theme accent");
   assert.doesNotMatch(active, /rgba\(111,140,255/, "active view tab must not hard-code the default blue accent");
 });
+
+test("sticky row-action cells follow the general theme surface on row hover", () => {
+  const body = ruleBody("table.db-grid tbody tr:hover td.cell-actions");
+  assert.doesNotMatch(body, /--code-gutter/, "row hover must not use the code syntax gutter (which stays dark when general theme changes)");
+  assert.match(body, /var\(--bg\)|var\(--panel-alt\)|var\(--hover\)|color-mix\(in srgb, var\(--bg\)/, "row action hover should use theme surface tokens");
+});
