@@ -78,6 +78,10 @@ test("AI panel fills the height below the tabs and pushes the page topbar left",
   assert.match(body, /display:\s*flex/);
   assert.match(body, /flex:\s*1/);
   assert.match(body, /min-height:\s*0/);
+  assert.match(body, /overflow:\s*clip/, "content body clips the sliding panel without becoming scrollable");
+  const composerFocus = /function focusAiComposer\(\)[\s\S]{0,200}\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(composerFocus, "found assistant composer focus helper");
+  assert.match(composerFocus, /\.focus\(\{\s*preventScroll:\s*true\s*\}\)/, "focusing the composer must not scroll the layout sideways");
   const main = /\.content-main\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(main, /display:\s*flex/);
   assert.match(main, /flex-direction:\s*column/);
