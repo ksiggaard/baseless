@@ -288,7 +288,9 @@ example Status: Planned, Active, Done).
   the Select column, card size (Small, Medium, Large), which properties show
   on cards and whether cards use the option's colour as a tint.
 - Drag cards up and down within a column to reorder them, or drag a card to
-  another column to change its Select value.
+  another column to change its Select value. When the board is wider than its
+  frame, drag a card over the left or right edge fade/arrow to auto-scroll
+  the board.
 - Hide or reorder columns from the board/group controls.
 - The **Projects** database has a **Board** view you can click to see
   this in action.

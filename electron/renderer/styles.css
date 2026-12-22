@@ -1838,6 +1838,8 @@ table.db-grid { table-layout: fixed; }
 .db-scroll-btn .mi { font-size: 20px; line-height: 1; }
 .db-scroll-area.can-scroll-left .db-scroll-btn.left,
 .db-scroll-area.can-scroll-right .db-scroll-btn.right { opacity: .82; pointer-events: auto; }
+/* While dragging a board card, the edge fades/arrows must not intercept the drag. */
+.dragging-board-card .db-scroll-btn { pointer-events: none; }
 .db-scroll-btn:hover, .db-scroll-btn:focus-visible { opacity: 1; pointer-events: auto; background: var(--chip); border-color: var(--line-strong); color: var(--text); outline: none; }
 .db-scroll-btn:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 2px 10px rgba(0,0,0,0.32); }
 /* When the table is wider than the wrapper (fixed widths), make the trailing

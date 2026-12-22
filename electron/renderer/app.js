@@ -16,6 +16,7 @@ import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { scrollAffordanceState } from "./scroll-affordance.js";
+import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
@@ -4761,6 +4762,49 @@ function refreshDbScrollAffordances(root = document) {
   root.querySelectorAll?.(".db-scroll-area").forEach((area) => area.__updateScrollAffordance?.());
 }
 
+let boardDragAuto = null;
+function stopBoardDragAutoScroll() {
+  if (boardDragAuto) {
+    cancelAnimationFrame(boardDragAuto.raf);
+    boardDragAuto.raf = 0;
+    document.removeEventListener("dragover", boardDragAuto.onDragOver, true);
+    document.removeEventListener("drop", boardDragAuto.onDrop, true);
+    document.removeEventListener("dragend", boardDragAuto.onDragEnd, true);
+    boardDragAuto = null;
+  }
+  document.body.classList.remove("dragging-board-card");
+}
+
+/** While a board card is dragged, scroll the board horizontally when the
+ *  pointer nears the left/right edge (over the fade or arrow). */
+function startBoardDragAutoScroll(scroll) {
+  if (!scroll) return;
+  stopBoardDragAutoScroll();
+  const state = { scroll, x: null, raf: 0 };
+  state.onDragOver = (e) => { state.x = e.clientX; };
+  state.onDrop = () => stopBoardDragAutoScroll();
+  state.onDragEnd = () => stopBoardDragAutoScroll();
+  const tick = () => {
+    if (boardDragAuto !== state) return;
+    state.raf = 0;
+    if (state.x != null) {
+      const delta = horizontalDragScrollVelocity(state.x, scroll.getBoundingClientRect());
+      if (delta) {
+        const max = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+        const next = Math.max(0, Math.min(max, scroll.scrollLeft + delta));
+        if (next !== scroll.scrollLeft) scroll.scrollLeft = next;
+      }
+    }
+    state.raf = requestAnimationFrame(tick);
+  };
+  boardDragAuto = state;
+  document.body.classList.add("dragging-board-card");
+  document.addEventListener("dragover", state.onDragOver, true);
+  document.addEventListener("drop", state.onDrop, true);
+  document.addEventListener("dragend", state.onDragEnd, true);
+  state.raf = requestAnimationFrame(tick);
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
@@ -5033,10 +5077,12 @@ function renderEditableTable(tableId, data) {
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", row.id);
           e.currentTarget.classList.add("dragging");
+          startBoardDragAutoScroll(e.currentTarget.closest(".db-board-wrap"));
         },
         ondragend: () => {
           dragCard = null;
           clearBoardDrop();
+          stopBoardDragAutoScroll();
           document.querySelectorAll(".db-board-card.dragging").forEach((n) => n.classList.remove("dragging"));
         },
       },
