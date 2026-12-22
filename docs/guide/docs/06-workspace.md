@@ -147,10 +147,15 @@ open-source libraries and services that make Baseless possible).
 ## Updates and first launch warnings
 
 Baseless checks GitHub Releases for a newer version once at startup
-(quietly) and from **Settings → About → Check for updates**.
+(quietly) and from **Settings → About → Check for updates**. The workspace
+menu items (Workspace, Settings and Documentation) each have an icon, and
+when an update is ready a tiny dot appears beside the workspace button in
+the sidebar. Click the dot to jump straight to **Settings → About**.
 
-When an update is available, Baseless downloads the build for your platform
-and verifies its checksum against the release's `SHA256SUMS.txt`.
+When an update is available, a card at the top of Settings also offers the
+update directly without leaving the current settings tab. Baseless downloads
+the build for your platform and verifies its checksum against the release's
+`SHA256SUMS.txt`.
 
 - On Linux AppImage and macOS, the verified update is installed in place:
   click **Restart & update** to relaunch into the new version. On macOS the
