@@ -1900,12 +1900,8 @@ table.db-grid .cell-title-inner .cell-input { flex: 1; min-width: 0; }
 .cell-row-handle:hover { color: var(--text); background: var(--chip); }
 .cell-row-handle:active { cursor: grabbing; }
 
-/* Title cell: hover "OPEN" button replaces the old open-page column. */
+/* Title cell: icon swaps to the drag handle on hover (row menu has Open page). */
 table.db-grid .cell-title-inner { position: relative; }
-.title-open-btn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; flex: none; background: var(--panel); border: 1px solid var(--line); color: var(--muted); border-radius: 5px; padding: 2px 7px; font: inherit; font-size: 10.5px; font-weight: 650; letter-spacing: .06em; cursor: pointer; opacity: 0; transition: opacity .1s; pointer-events: none; }
-.title-open-btn .mi { font-size: 13px; }
-.db-table-editor tbody tr[data-row-id]:hover .title-open-btn, .title-open-btn:focus-visible { opacity: 1; pointer-events: auto; }
-.title-open-btn:hover { color: var(--text); border-color: var(--line-strong); background: var(--chip); }
 table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Place property: chip + keyless OpenStreetMap picker overlay. */
