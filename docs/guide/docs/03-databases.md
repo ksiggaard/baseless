@@ -199,6 +199,19 @@ it can still be moved and resized.
   row.
 - The database's `+ New page` button adds a row directly below the table.
 
+## Adding rows in filtered and grouped views
+
+When you add a row with **+ New page** while a filter is active, Baseless fills
+in matching values automatically where it can — for example a **Select**,
+**Multi-select** or **Checkbox** column, or simple number/text rules. Adding a
+row from a board column or a group's **+** button also sets that group's value,
+and inserting a row next to another row in a grouped view copies the group
+value.
+
+Rules that depend on dates or timestamps, formulas or rollups are left alone
+because they cannot be chosen reliably; the new row then follows the normal
+empty/default values for those columns.
+
 ## Inline databases
 
 Pages can embed a database directly: type `/inline-database` on an empty line
