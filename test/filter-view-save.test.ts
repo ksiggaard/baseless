@@ -20,3 +20,24 @@ test("the guide explains saving a temporary filter into an existing view", () =>
   assert.match(guide, /temporary filter/i);
   assert.match(guide, /Save view/i);
 });
+
+test("filter popover is single-instance and coalesces count updates while typing", () => {
+  assert.match(app, /let filterPopoverClose = null;/);
+  assert.match(app, /function closeFilterPopover\(/);
+  assert.match(app, /function openFilterPopover\(anchor, tableId, data\) \{\s*closeFilterPopover\(\);/);
+  assert.match(app, /let countTimer = 0;/);
+  assert.match(app, /const scheduleCount = \(\) => \{[\s\S]{0,220}clearTimeout\(countTimer\)/);
+  assert.match(app, /renderFilterEditor\(defs, draft, scheduleCount\)/);
+  assert.match(app, /clearTimeout\(countTimer\)/);
+});
+
+test("filter inputs disable spellcheck and autocomplete on the hot typing path", () => {
+  const nameInput = /el\("input", \{ class: "filter-name-input"[^}]*\}/.exec(app)?.[0] ?? "";
+  assert.match(nameInput, /spellcheck: "false"/);
+  assert.match(nameInput, /autocomplete: "off"/);
+  const inInput = /el\("input", \{ class: "filter-value", type: "text", placeholder: "Comma-separated values"[^}]*\}/.exec(app)?.[0] ?? "";
+  assert.match(inInput, /spellcheck: "false"/);
+  const valInput = /const inp = el\("input", \{\s*class: "filter-value"[\s\S]*?oninput:/ .exec(app)?.[0] ?? "";
+  assert.match(valInput, /spellcheck: "false"/);
+  assert.match(valInput, /autocomplete: "off"/);
+});

@@ -389,3 +389,30 @@ test("filterFields collects field keys across nested groups", () => {
   assert.equal(filterFields(emptyGroup()).size, 0);
   assert.equal(filterFields(null).size, 0);
 });
+
+test("applyFilter compiles the filter tree once per call instead of per row", () => {
+  let childReads = 0;
+  const filter = {
+    combinator: "and",
+    get children() {
+      childReads++;
+      return [{ field: "title", op: "contains", value: "Alice" }];
+    },
+  };
+  const many = Array.from({ length: 400 }, (_, i) => ({ id: `r${i}`, Name: i % 2 ? "Alice" : "Bob", Age: 20 }));
+  const out = applyFilter(many, filter, defs);
+  assert.equal(out.length, 200);
+  assert.ok(childReads <= 1, `filter tree walked once, not once per row (reads=${childReads})`);
+});
+
+test("applyFilter still ignores inert rules and unknown fields", () => {
+  const many = Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, Name: `Name ${i}` }));
+  const out = applyFilter(many, { combinator: "and", children: [{ field: "", op: "=", value: "" }, { field: "missing", op: "contains", value: "x" }, { field: "title", op: "bogus", value: "Name 1" }] }, defs);
+  assert.equal(out.length, 100);
+});
+
+test("OR groups with an empty nested group still match all rows", () => {
+  const many = [{ id: "r1", Name: "Bob" }, { id: "r2", Name: "Cid" }];
+  const out = applyFilter(many, { combinator: "or", children: [{ combinator: "and", children: [] }, { field: "title", op: "=", value: "Nobody" }] }, defs);
+  assert.equal(out.length, 2);
+});
