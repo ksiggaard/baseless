@@ -181,12 +181,18 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database segment) or
-  **Edit manually…**; **Abort merge** restores the pre-merge state. After
-  all conflicts are resolved, the workspace reloads automatically. While a
-  merge is paused, other Git actions (Pull, Push, Sync and branch changes)
-  are blocked and reopen the resolver — Baseless never auto-commits a file
-  that still contains conflict markers. Manual edits containing
-  `<<<<<<<` / `>>>>>>>` markers are rejected too.
+  open the **Merge editor…** for text files (pages, workspace settings and
+  other text). The merge editor shows each overlapping section with **Base**,
+  **Local** and **Remote** text and lets you pick **Use local**, **Use remote**
+  or **Use both** per section; changes that do not overlap are merged
+  automatically. The merged result is editable before saving, must not
+  contain conflict markers, and pages must keep valid YAML frontmatter with
+  one `id` and no duplicate fields. **Abort merge** restores the pre-merge
+  state, and after all conflicts are resolved the workspace reloads
+  automatically. While a merge is paused, other Git actions (Pull, Push,
+  Sync and branch changes) are blocked and reopen the resolver — Baseless
+  never auto-commits a file that still contains conflict markers. Manual
+  edits containing `<<<<<<<` / `>>>>>>>` markers are rejected too.
 - **Database conflicts:** databases are stored as immutable per-node log
   segments (`log/*.ndjson`), so concurrent edits made on different machines
   normally arrive as different files, merge without a Git conflict, and replay

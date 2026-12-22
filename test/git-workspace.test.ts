@@ -241,6 +241,11 @@ test("unresolved merge conflicts block auto-commit and further git operations", 
     pushWorkspace(a);
     writeFileSync(join(b, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nfrom B\n");
     assert.equal(pullWorkspace(b).conflicted, true);
+    const conflictInfo = listConflicts(b);
+    assert.equal(conflictInfo.length, 1);
+    assert.match(conflictInfo[0]!.base ?? "", /base/);
+    assert.match(conflictInfo[0]!.local ?? "", /from B/);
+    assert.match(conflictInfo[0]!.remote ?? "", /from A/);
 
     const headBefore = git(b, ["rev-parse", "HEAD"]);
     const countBefore = git(b, ["rev-list", "--count", "HEAD"]);
@@ -272,6 +277,16 @@ test("unresolved merge conflicts block auto-commit and further git operations", 
       resolution: "manual",
       content: "<<<<<<< HEAD\nfrom B\n=======\nfrom A\n>>>>>>> origin/main\n",
     }), /conflict markers/i);
+    assert.throws(() => resolveConflict(b, {
+      path: "docs/DOC-1.md",
+      resolution: "manual",
+      content: "not a page with frontmatter\n",
+    }), /frontmatter/i);
+    assert.throws(() => resolveConflict(b, {
+      path: "docs/DOC-1.md",
+      resolution: "manual",
+      content: "---\nid: DOC-1\ntitle: A\ntitle: B\n---\n# Home\n",
+    }), /duplicate/i);
     assert.deepEqual(conflictPaths(b), ["docs/DOC-1.md"]);
 
     // A real resolution still completes the merge afterwards.
@@ -321,6 +336,13 @@ test("concurrent database log segments merge cleanly; a real log conflict suppor
     const items = listConflicts(b);
     assert.equal(items.length, 1);
     assert.equal(items[0]!.kind, "log");
+    assert.match(items[0]!.base ?? "", /"base"/);
+    // Manual log edits must keep the body checksum valid.
+    assert.throws(() => resolveConflict(b, {
+      path: "log/0100-seg.ndjson",
+      resolution: "manual",
+      content: '{"segment_id":"seg-orig","sha256":"wrong"}\n{"entity_type":"row","op":"upsert","entity_id":"R1","fields":{"name":"bad"}}\n',
+    }), /checksum/i);
     const resolved = resolveConflict(b, { path: "log/0100-seg.ndjson", resolution: "both" });
     assert.equal(resolved.merged, true);
     // Original keeps the local segment; the copy keeps the remote body with a fresh segment_id.
@@ -331,6 +353,33 @@ test("concurrent database log segments merge cleanly; a real log conflict suppor
     assert.match(copyText, /from A/);
     assert.doesNotMatch(copyText, /"segment_id":"seg-orig"/);
     assert.match(copyText, /"segment_id":"conflict-/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace.json manual resolutions must be valid JSON", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-ws-json-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const origin = join(dir, "origin");
+    seedWorkspace(origin);
+    initGitWorkspace(origin, { remoteUrl: remote });
+    pushWorkspace(origin);
+    const a = join(dir, "a");
+    const b = join(dir, "b");
+    cloneGitWorkspace({ dest: a, remoteUrl: remote });
+    cloneGitWorkspace({ dest: b, remoteUrl: remote });
+    writeFileSync(join(a, "workspace.json"), JSON.stringify({ name: "From A", readonly: false }, null, 2) + "\n");
+    pushWorkspace(a);
+    writeFileSync(join(b, "workspace.json"), JSON.stringify({ name: "From B", readonly: false }, null, 2) + "\n");
+    const conflict = pullWorkspace(b);
+    assert.equal(conflict.conflicted, true);
+    assert.equal(listConflicts(b)[0]!.kind, "workspace");
+    assert.throws(() => resolveConflict(b, { path: "workspace.json", resolution: "manual", content: "{not json" }), /valid JSON/i);
+    const mergedText = JSON.stringify({ name: "Merged", readonly: false }, null, 2) + "\n";
+    assert.equal(resolveConflict(b, { path: "workspace.json", resolution: "manual", content: mergedText }).merged, true);
+    assert.match(readFileSync(join(b, "workspace.json"), "utf8"), /Merged/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
