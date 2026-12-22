@@ -31,6 +31,7 @@ import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyE
 import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
+import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInlineView, deleteInlineView, setInlineActiveView, reorderInlineViews, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "./inline-database.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
@@ -208,6 +209,7 @@ const state = {
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
+  inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
   revision: null,        // active Revision history mode: { kind, id, path, commits, selected, diff, ... }
   sidebarWidth: (() => {
@@ -237,14 +239,74 @@ const state = {
   },
 };
 
-function tabKey(t) { return `${t.kind}:${t.id}`; }
+// ---- Inline database scopes ----------------------------------------------
+// Inline blocks use a synthetic view key (`inline:<pageId>:<inlineId>`) so
+// their page-local views and session filters never touch the real database's
+// saved views.
+const INLINE_KEY_PREFIX = "inline:";
+
+function isInlineKey(key) {
+  return typeof key === "string" && key.startsWith(INLINE_KEY_PREFIX);
+}
+
+function inlineKeyFor(pageId, inlineId) {
+  return `${INLINE_KEY_PREFIX}${pageId}:${inlineId}`;
+}
+
+function realTableId(key) {
+  if (!isInlineKey(key)) return key;
+  return state.inlineTables[key]?.tableId || key;
+}
+
+function ensureInlineScope(key, pageId, config) {
+  let scope = state.inlineTables[key];
+  if (!scope || scope.pageId !== pageId || scope.inlineId !== config.id) {
+    scope = { pageId, inlineId: config.id, tableId: config.table_id, config, data: null, error: "", loading: false };
+    state.inlineTables[key] = scope;
+  } else {
+    scope.config = config;
+    scope.tableId = config.table_id;
+  }
+  return scope;
+}
+
+function findInlineBlockInPage(pageData, inlineId) {
+  const blocks = Array.isArray(pageData?.blocks) ? pageData.blocks : [];
+  for (const block of blocks) {
+    if (block && block.type === "inlinedb") {
+      const cfg = parseInlineConfig(block.text);
+      if (cfg && cfg.id === inlineId) return { block, config: cfg };
+    }
+  }
+  return null;
+}
+
+function findInlineKeyForViewId(viewId) {
+  if (!viewId) return null;
+  for (const [key, scope] of Object.entries(state.inlineTables)) {
+    if (scope.config && (scope.config.views || []).some((v) => v.id === viewId)) return key;
+  }
+  const sel = state.selection;
+  if (sel.kind === "page" && sel.data) {
+    for (const block of sel.data.blocks || []) {
+      if (block && block.type === "inlinedb") {
+        const cfg = parseInlineConfig(block.text);
+        if (cfg && (cfg.views || []).some((v) => v.id === viewId)) return inlineKeyFor(sel.id, cfg.id);
+      }
+    }
+  }
+  return null;
+}
+
+function tabKey(t) { return `${t.kind}:${t.inlineKey || t.id}`; }
 
 /** Open a page/database in the current tab (or a new tab). */
-function pushHistory(kind, id) {
+function pushHistory(kind, id, extra = {}) {
   const cur = state.history[state.historyIndex];
-  if (cur && cur.kind === kind && cur.id === id) return;
+  const inlineKey = extra.inlineKey || null;
+  if (cur && cur.kind === kind && cur.id === id && (cur.inlineKey || null) === inlineKey) return;
   state.history = state.history.slice(0, state.historyIndex + 1);
-  state.history.push({ kind, id });
+  state.history.push({ kind, id, ...(inlineKey ? { inlineKey } : {}) });
   state.historyIndex = state.history.length - 1;
 }
 
@@ -273,7 +335,8 @@ async function goHistory(delta) {
   } else {
     state.tabs[state.activeTab] = { kind: entry.kind, id: entry.id, title: "" };
   }
-  await loadElement(entry.kind, entry.id);
+  if (entry.kind === "database" && entry.inlineKey) await loadInlineDatabaseSelection(entry.inlineKey);
+  else await loadElement(entry.kind, entry.id);
   syncActiveTabTitle();
   render();
 }
@@ -283,8 +346,9 @@ async function switchTab(i) {
   state.activeTab = i;
   const t = state.tabs[i];
   if (!t) return;
-  pushHistory(t.kind, t.id);
-  await loadElement(t.kind, t.id);
+  pushHistory(t.kind, t.id, t.inlineKey ? { inlineKey: t.inlineKey } : {});
+  if (t.kind === "database" && t.inlineKey) await loadInlineDatabaseSelection(t.inlineKey);
+  else await loadElement(t.kind, t.id);
   render();
 }
 
@@ -399,7 +463,8 @@ async function closeTab(i) {
   if (state.activeTab >= state.tabs.length) state.activeTab = state.tabs.length - 1;
   else if (i < state.activeTab) state.activeTab -= 1;
   const t = state.tabs[state.activeTab];
-  await loadElement(t.kind, t.id);
+  if (t.kind === "database" && t.inlineKey) await loadInlineDatabaseSelection(t.inlineKey);
+  else await loadElement(t.kind, t.id);
   render();
 }
 
@@ -488,6 +553,7 @@ async function reopenSelection() {
   const sel = state.selection;
   if (sel.kind === "library") { const r = await api.request("library"); state.library.elements = r.ok ? (r.result.elements || []) : []; return; }
   if (sel.kind === "page") await loadPage(sel.id);
+  else if (sel.kind === "database" && sel.inlineKey) await loadInlineDatabaseSelection(sel.inlineKey);
   else if (sel.kind === "database") await loadTable(sel.id);
   if (sel.kind === "page" || sel.kind === "database") revealInSidebar(sel.kind, sel.id);
 }
@@ -510,7 +576,93 @@ async function loadPage(id) {
   }
 }
 
+async function loadInlineTable(key) {
+  const scope = state.inlineTables[key];
+  if (!scope) return;
+  scope.loading = true;
+  try {
+    let pageData = null;
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id === scope.pageId && sel.data) {
+      pageData = sel.data;
+    } else {
+      const pg = await api.request("page", { id: scope.pageId });
+      if (pg.ok) pageData = pg.result;
+    }
+    const located = pageData ? findInlineBlockInPage(pageData, scope.inlineId) : null;
+    if (located) scope.config = located.config;
+    if (!scope.config) {
+      scope.data = null;
+      scope.error = "Inline database block not found";
+      return;
+    }
+    scope.tableId = scope.config.table_id;
+    const r = await api.request("table", { tableId: scope.tableId, raw: true });
+    if (!r.ok) {
+      scope.data = null;
+      scope.error = r.error || "Could not load database";
+      return;
+    }
+    scope.data = buildInlineTableData(r.result, scope.config);
+    scope.error = "";
+    const st = tableViewState(key);
+    if (!st.sessionView) st.activeViewId = scope.data.active_view_id ?? null;
+    if (state.selection.kind === "database" && state.selection.inlineKey === key) {
+      state.selection.data = scope.data;
+      state.selection.error = scope.error;
+    }
+  } catch (e) {
+    scope.data = null;
+    scope.error = String((e && e.message) || e);
+  } finally {
+    scope.loading = false;
+  }
+}
+
+async function loadInlineDatabaseSelection(key) {
+  const scope = state.inlineTables[key];
+  if (!scope) return false;
+  await loadInlineTable(key);
+  const tableId = scope.tableId;
+  const data = scope.data;
+  if (state.revision) state.revision = null;
+  state.selection = { kind: "database", id: tableId, inlineKey: key, data, error: scope.error || "" };
+  revealInSidebar("page", scope.pageId);
+  return true;
+}
+
+/** Open an inline database in its full database view (optionally on a local view). */
+async function openInlineDatabase(pageId, inlineId, { viewId = null, newTab = false } = {}) {
+  let config = null;
+  const cur = state.selection;
+  if (cur.kind === "page" && cur.id === pageId && cur.data) config = findInlineBlockInPage(cur.data, inlineId)?.config || null;
+  if (!config) {
+    const pg = await api.request("page", { id: pageId });
+    if (pg.ok) config = findInlineBlockInPage(pg.result, inlineId)?.config || null;
+  }
+  if (!config) { showToast("Inline database not found"); return; }
+  const key = inlineKeyFor(pageId, config.id);
+  ensureInlineScope(key, pageId, config);
+  await loadInlineTable(key);
+  if (viewId) await selectTableView(key, viewId);
+  const scope = state.inlineTables[key];
+  if (!scope || !scope.data) { showToast(scope?.error || "Could not open database"); return; }
+  const tab = { kind: "database", id: scope.tableId, title: scope.data.name || "Untitled database", inlineKey: key };
+  if (newTab || state.activeTab < 0 || !state.tabs[state.activeTab]) {
+    state.tabs.push(tab);
+    state.activeTab = state.tabs.length - 1;
+  } else {
+    state.tabs[state.activeTab] = tab;
+  }
+  pushHistory("database", scope.tableId, { inlineKey: key });
+  state.expanded.add(pageId);
+  state.selection = { kind: "database", id: scope.tableId, inlineKey: key, data: scope.data, error: scope.error || "" };
+  syncActiveTabTitle();
+  render();
+}
+
 async function loadTable(id) {
+  if (isInlineKey(id)) { await loadInlineTable(id); return; }
   if (state.revision && (state.revision.kind !== "database" || state.revision.id !== id)) state.revision = null;
   // Metadata first: which view is active, the database row limit and the
   // views list. The row payload itself is fetched through `table` with the
@@ -722,8 +874,9 @@ function displayTableColumns(tableId, data) {
 
 /** Current data of the open database (when that database is selected). */
 function currentTableData(tableId) {
+  if (isInlineKey(tableId)) return state.inlineTables[tableId]?.data || null;
   const sel = state.selection;
-  return sel.kind === "database" && sel.id === tableId ? sel.data : null;
+  return sel.kind === "database" && !sel.inlineKey && sel.id === tableId ? sel.data : null;
 }
 
 /** Save a column layout on the active view (persisted via upsert_view) or as
@@ -780,8 +933,8 @@ async function saveGroupDisplay(tableId, data, display) {
  *  via set_view; in a read-only workspace or locked database it switches the
  *  view for this session only (views remain accessible without edits). */
 async function selectTableView(tableId, viewId) {
-  const data = currentTableData(tableId);
-  const mode = viewSelectionMode({ readonly: currentReadonly(), locked: !!(data && data.locked) });
+  const initialData = currentTableData(tableId);
+  const mode = viewSelectionMode({ readonly: currentReadonly(), locked: !!(initialData && initialData.locked) });
   let selected = viewId || null;
   if (mode === "persist") {
     const res = await dbRequest("set_view", { tableId, viewId: selected });
@@ -885,6 +1038,7 @@ const BLOCK_COMMANDS = [
   { type: "__page", keywords: ["page", "child", "subpage", "sub-page"], label: "Page", hint: "Create a child page inside this page" },
   { type: "__linkpage", keywords: ["link", "link-to-page", "link to page", "reference", "mention", "page link"], label: "Link to page", hint: "Link to an existing page with its icon and title" },
   { type: "__database", keywords: ["database", "db", "table", "child"], label: "Database", hint: "Create a database inside this page" },
+  { type: "__inlinedb", keywords: ["inline", "inline-database", "inline database", "embedded database", "embed database", "database"], label: "Inline database", hint: "Embed a database in this page (existing or new)" },
   { type: "paragraph", keywords: ["text", "paragraph", "p"], label: "Text", hint: "Just start typing" },
   { type: "h1", keywords: ["h1", "heading", "title"], label: "Heading 1", hint: "Big section title" },
   { type: "h2", keywords: ["h2", "heading"], label: "Heading 2", hint: "Medium section title" },
@@ -1062,6 +1216,128 @@ async function createChildElement(kind, slashUid) {
   }
 }
 
+/** Insert an inline database block at the slash-command block. */
+async function insertInlineDatabaseBlock(slashUid, tableId) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data) return false;
+  const config = newInlineConfig(tableId);
+  const blocks = editorBlocks();
+  const b = blocks.find((x) => x.__uid === slashUid);
+  const prefix = b && typeof b.text === "string" ? b.text.replace(/\s*\/[^\s]*$/, "").trimEnd() : "";
+  const block = newBlock("inlinedb", serializeInlineConfig(config));
+  block.__uid = blockEditorData().__uid.next++;
+  if (b) {
+    const at = blocks.indexOf(b);
+    if (prefix) {
+      b.text = prefix;
+      b.type = "paragraph";
+      blocks.splice(at + 1, 0, block);
+    } else {
+      blocks.splice(at, 1, block);
+    }
+  } else {
+    blocks.push(block);
+  }
+  const idx = blocks.indexOf(block);
+  const next = blocks[idx + 1];
+  if (!next || next.type !== "paragraph" || (next.text || "").trim()) {
+    const after = newBlock("paragraph", "");
+    after.__uid = blockEditorData().__uid.next++;
+    blocks.splice(idx + 1, 0, after);
+  }
+  blocksCommit();
+  clearTimeout(bodySaveTimer);
+  const save = await savePage(sel.id, sel.data.title || "", blocks);
+  if (!save.ok) { showToast(save.error || "Could not save page"); return false; }
+  const key = inlineKeyFor(sel.id, config.id);
+  state.expanded.add(sel.id);
+  ensureInlineScope(key, sel.id, config);
+  await loadInlineTable(key);
+  if (document.querySelector(".sidebar .items")) refreshSidebarItems();
+  rerenderMain();
+  return true;
+}
+
+/** "/inline-database" chooser: embed an existing database or create a new one. */
+function openInlineDatabaseChooser(slashUid) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const dbs = state.elements.filter((e) => e.kind === "database");
+  let mode = dbs.length ? "existing" : "new";
+  const err = el("div", { class: "form-warning", role: "alert" });
+  const existingSel = el("select", { class: "form-input" },
+    ...dbs.map((d) => el("option", { value: d.id }, d.title || d.id)));
+  const newName = el("input", { class: "confirm-input", type: "text", value: "Untitled database", placeholder: "Database name" });
+  const existingRadio = el("input", { type: "radio", name: "inline-db-mode" });
+  existingRadio.checked = mode === "existing";
+  existingRadio.disabled = dbs.length === 0;
+  const newRadio = el("input", { type: "radio", name: "inline-db-mode" });
+  newRadio.checked = mode === "new";
+  const body = el("div", { class: "inline-db-chooser-body" });
+  const draw = () => {
+    existingRadio.checked = mode === "existing";
+    newRadio.checked = mode === "new";
+    const field = (child) => el("div", { class: "inline-db-choice-field" }, child);
+    body.replaceChildren(
+      el("label", { class: "inline-db-choice" },
+        existingRadio,
+        el("span", {},
+          el("strong", {}, "Use an existing database"),
+          el("span", { class: "form-hint" }, dbs.length ? "Choose a database from this workspace." : "No databases in this workspace yet."),
+        ),
+      ),
+      ...(mode === "existing" && dbs.length ? [field(existingSel)] : []),
+      el("label", { class: "inline-db-choice" },
+        newRadio,
+        el("span", {},
+          el("strong", {}, "Create a new database"),
+          el("span", { class: "form-hint" }, "Adds a new database as a child of this page."),
+        ),
+      ),
+      ...(mode === "new" ? [field(newName)] : []),
+    );
+  };
+  existingRadio.addEventListener("change", () => { if (existingRadio.checked) { mode = "existing"; draw(); } });
+  newRadio.addEventListener("change", () => { if (newRadio.checked) { mode = "new"; draw(); } });
+  draw();
+  const submit = async () => {
+    err.textContent = "";
+    let tableId = "";
+    if (mode === "new") {
+      const title = newName.value.trim() || "Untitled database";
+      const pageId = state.selection.kind === "page" ? state.selection.id : null;
+      const r = await api.request("create", { kind: "database", title, parent_id: pageId });
+      if (!r.ok) { err.textContent = r.error || "Could not create database"; return; }
+      tableId = r.result.id;
+      await api.request("ingest");
+      await refresh();
+      if (pageId) state.expanded.add(pageId);
+    } else {
+      tableId = existingSel.value;
+      if (!tableId) { err.textContent = "Choose a database."; return; }
+    }
+    close();
+    await insertInlineDatabaseBlock(slashUid, tableId);
+  };
+  overlay.append(el("div", { class: "confirm-dialog inline-db-chooser" },
+    el("h3", {}, "Inline database"),
+    el("div", { class: "form-hint" }, "Embed a database in this page. Its views stay exclusive to this page; the rows and columns come from the database."),
+    body,
+    err,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: submit }, "Insert database"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Enter" && e.target?.tagName === "INPUT") { e.preventDefault(); submit(); }
+  });
+  document.body.append(overlay);
+  if (mode === "existing" && dbs.length) existingSel.focus(); else newName.focus();
+}
+
 // Picker for "/link-to-page": choose an existing page to reference.
 let linkPagePicker = null; // { slashUid }
 
@@ -1158,6 +1434,11 @@ function applyCommand(type) {
     // applyCommand is invoked from mousedown/keydown handlers; run it async.
     closeSlash();
     createChildElement(kind, slashUid);
+    return;
+  }
+  if (type === "__inlinedb") {
+    closeSlash();
+    openInlineDatabaseChooser(slashUid);
     return;
   }
   if (type === "__linkpage") {
@@ -1849,7 +2130,7 @@ function renderSidebarItems() {
   const childrenOf = (id) => all.filter((e) => e.parent_id === id);
   const isActive = (e) =>
     (sel.kind === "page" && e.kind === "page" && sel.id === e.id) ||
-    (sel.kind === "database" && e.kind === "database" && sel.id === e.id);
+    (sel.kind === "database" && !sel.inlineKey && e.kind === "database" && sel.id === e.id);
   const q = "";
   const part = partitionSidebar(all, state.meta.sections || [], q);
   // Tree children lookup must respect the search filter too.
@@ -1863,16 +2144,22 @@ function renderSidebarItems() {
   })();
 
   // View rows: a database's saved views listed under the database like
-  // subpages (click opens the database with that view selected).
-  const viewRowFor = (view, owner, depth) => {
-    const st = state.tableView[owner.id];
-    const active = sel.kind === "database" && sel.id === owner.id && !!(st && st.activeViewId === view.id);
+  // subpages (click opens the database with that view selected). Inline
+  // database views are page-local: clicking them opens the inline database
+  // full view on that local view.
+  const viewRowFor = (view, owner, depth, inlineCtx = null) => {
+    const inlineKey = inlineCtx ? inlineKeyFor(inlineCtx.pageId, inlineCtx.inlineId) : null;
+    const st = state.tableView[inlineKey || owner.id];
+    const active = inlineKey
+      ? sel.kind === "database" && sel.inlineKey === inlineKey && !!(st && st.activeViewId === view.id)
+      : sel.kind === "database" && !sel.inlineKey && sel.id === owner.id && !!(st && st.activeViewId === view.id);
     return el("div", {
       class: `sidebar-row sidebar-view-row${active ? " active" : ""}`,
       style: depth > 0 ? `--tree-depth:${depth * 16}px` : "",
       "data-kind": "view",
       "data-view-id": view.id,
       "data-table-id": owner.id,
+      ...(inlineKey ? { "data-inline-page-id": inlineCtx.pageId, "data-inline-id": inlineCtx.inlineId } : {}),
       "data-depth": String(depth),
     },
       el("button", {
@@ -1881,7 +2168,11 @@ function renderSidebarItems() {
         onclick: async (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          if (state.selection.kind === "database" && state.selection.id === owner.id) {
+          if (inlineCtx) {
+            await openInlineDatabase(inlineCtx.pageId, inlineCtx.inlineId, { viewId: view.id });
+            return;
+          }
+          if (state.selection.kind === "database" && !state.selection.inlineKey && state.selection.id === owner.id) {
             await selectTableView(owner.id, view.id);
           } else {
             await openElement("database", owner.id);
@@ -1903,14 +2194,65 @@ function renderSidebarItems() {
     );
   };
 
+  // A synthetic sidebar row for an inline database that embeds an existing
+  // database (not already a child of this page). It lists the page-local views.
+  const inlineDatabaseRowFor = (pageEl, entry, depth) => {
+    const sid = inlineKeyFor(pageEl.id, entry.id);
+    const dbEl = all.find((x) => x.kind === "database" && x.id === entry.table_id);
+    const views = Array.isArray(entry.views) ? entry.views : [];
+    const expanded = state.expanded.has(sid);
+    const active = sel.kind === "database" && sel.inlineKey === sid;
+    const row = el("div", {
+      class: `sidebar-row sidebar-inline-row${active ? " active" : ""}${views.length ? " has-children" : ""}${expanded ? " expanded" : ""}`,
+      style: depth > 0 ? `--tree-depth:${depth * 16}px` : "",
+      "data-kind": "inline-database",
+      "data-inline-id": entry.id,
+      "data-table-id": entry.table_id,
+      "data-page-id": pageEl.id,
+      "data-depth": String(depth),
+    },
+      el("button", {
+        class: "item",
+        title: dbEl?.title || entry.table_id,
+        onclick: async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (ev.target.closest?.(".tree-chevron")) return;
+          await openInlineDatabase(pageEl.id, entry.id);
+        },
+      },
+        el("span", { class: "sidebar-icon-wrap" },
+          renderIconEl(dbEl?.icon, dbEl?.icon_image, { className: "sidebar-icon", color: dbEl?.icon_color }) || defaultTypeIcon("database"),
+          views.length
+            ? el("span", {
+                class: `tree-chevron${expanded ? " open" : ""}`,
+                title: expanded ? "Collapse" : "Expand",
+                onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); toggleExpanded(sid); },
+              }, expanded ? "▾" : "▸")
+            : null,
+        ),
+        el("span", { class: "item-label" }, dbEl?.title || entry.table_id),
+      ),
+    );
+    const nodes = [row];
+    if (expanded) {
+      for (const v of views) nodes.push(viewRowFor(v, { id: entry.table_id }, depth + 1, { pageId: pageEl.id, inlineId: entry.id }));
+    }
+    return nodes;
+  };
+
   // One sidebar row. In the tree (`treeMode`) a page/database with children
   // gets the hover chevron that replaces its icon; favourite rows are flat.
   // A database's children are its child pages plus its saved views.
-  const rowFor = (e, depth, treeMode = true) => {
+  const rowFor = (e, depth, treeMode = true, inlineCtx = null) => {
     const active = isActive(e);
     const kids = treeMode ? childrenOf(e.id).filter((k) => !visibleIds || visibleIds.has(k.id)) : [];
-    const views = treeMode && e.kind === "database" ? (e.views || []) : [];
-    const hasChildren = kids.length + views.length > 0;
+    const baseViews = treeMode && e.kind === "database" ? (e.views || []) : [];
+    const localViews = inlineCtx
+      ? (inlineCtx.entries || []).flatMap((entry) => (entry.views || []).map((v) => ({ view: v, ctx: { pageId: inlineCtx.pageId, inlineId: entry.id } })))
+      : [];
+    const pageInlineCount = treeMode && e.kind === "page" ? (e.inline_databases || []).length : 0;
+    const hasChildren = kids.length + baseViews.length + localViews.length + pageInlineCount > 0;
     const expanded = state.expanded.has(e.id);
     const iconEl = renderIconEl(e.icon, e.icon_image, { className: "sidebar-icon", color: e.icon_color });
     const nodes = [];
@@ -1934,7 +2276,15 @@ function renderSidebarItems() {
         },
         el(
           "button",
-          { class: "item", onclick: async (ev) => { if (ev.target.closest?.(".tree-chevron")) return; if (sidebarDragJustHappened) { sidebarDragJustHappened = false; return; } await openElement(e.kind, e.id); },
+          { class: "item", onclick: async (ev) => {
+            if (ev.target.closest?.(".tree-chevron")) return;
+            if (sidebarDragJustHappened) { sidebarDragJustHappened = false; return; }
+            if (inlineCtx && inlineCtx.entries && inlineCtx.entries.length) {
+              await openInlineDatabase(inlineCtx.pageId, inlineCtx.entries[0].id);
+              return;
+            }
+            await openElement(e.kind, e.id);
+          },
             onmousedown: (ev) => {
               if (!treeMode || ev.button !== 0) return;
               if (ev.target.closest?.(".tree-chevron") || ev.target.closest?.(".sidebar-actions")) return;
@@ -1977,8 +2327,26 @@ function renderSidebarItems() {
       ),
     );
     if (expanded) {
-      for (const v of views) nodes.push(viewRowFor(v, e, depth + 1));
-      for (const k of kids) nodes.push(...rowFor(k, depth + 1, true));
+      for (const v of baseViews) nodes.push(viewRowFor(v, e, depth + 1));
+      for (const lv of localViews) nodes.push(viewRowFor(lv.view, e, depth + 1, lv.ctx));
+      const pageInline = treeMode && e.kind === "page" ? (e.inline_databases || []) : [];
+      const childDbInline = new Map();
+      const orphanInline = [];
+      for (const entry of pageInline) {
+        const childDb = kids.find((k) => k.kind === "database" && k.id === entry.table_id);
+        if (childDb) {
+          const list = childDbInline.get(childDb.id) || [];
+          list.push(entry);
+          childDbInline.set(childDb.id, list);
+        } else {
+          orphanInline.push(entry);
+        }
+      }
+      for (const entry of orphanInline) nodes.push(...inlineDatabaseRowFor(e, entry, depth + 1));
+      for (const k of kids) {
+        const entries = childDbInline.get(k.id) || null;
+        nodes.push(...rowFor(k, depth + 1, true, entries ? { pageId: e.id, entries } : null));
+      }
     }
     return nodes;
   };
@@ -2281,13 +2649,118 @@ function openRefPicker(anchor, opts = {}) {
   document.addEventListener("keydown", onKey, true);
 }
 
+/** Save an inline block's local view config back into its page markdown. */
+async function persistInlineConfig(key, config) {
+  const scope = state.inlineTables[key];
+  if (!scope) return false;
+  const normalized = parseInlineConfig(serializeInlineConfig(config)) || config;
+  scope.config = normalized;
+  scope.tableId = normalized.table_id;
+  const text = serializeInlineConfig(normalized);
+  const sel = state.selection;
+  if (sel.kind === "page" && sel.id === scope.pageId && sel.data) {
+    const located = findInlineBlockInPage(sel.data, scope.inlineId);
+    if (!located) return false;
+    located.block.text = text;
+    clearTimeout(bodySaveTimer);
+    const r = await api.request("save_page", { id: sel.id, title: sel.data.title || "", blocks: sel.data.blocks || [] });
+    if (!r.ok) { showToast(r.error || "Could not save inline database"); return false; }
+    sel.data.properties = r.result.properties;
+    sel.data.body = r.result.body;
+    recordPageHistory(sel.id, r.result.title, sel.data.blocks, 1200);
+  } else {
+    const pg = await api.request("page", { id: scope.pageId });
+    if (!pg.ok) { showToast(pg.error || "Could not load page"); return false; }
+    const blocks = pg.result.blocks || [];
+    const located = findInlineBlockInPage({ blocks }, scope.inlineId);
+    if (!located) return false;
+    located.block.text = text;
+    const r = await api.request("save_page", { id: scope.pageId, title: pg.result.title || "", blocks });
+    if (!r.ok) { showToast(r.error || "Could not save inline database"); return false; }
+  }
+  await refresh();
+  if (document.querySelector(".sidebar .items")) refreshSidebarItems();
+  return true;
+}
+
+/** Inline database view operations (stored on the page block, not the database). */
+async function inlineViewRequest(cmd, args = {}) {
+  let key = isInlineKey(args.tableId) ? args.tableId : null;
+  if (!key && args.id) key = findInlineKeyForViewId(args.id);
+  if (!key) return null;
+  const scope = state.inlineTables[key];
+  if (!scope) return null;
+  let config = scope.config;
+  let result = null;
+  if (cmd === "upsert_view") {
+    const out = upsertInlineView(config, { ...args, tableId: scope.tableId });
+    if (!out.config) return null;
+    config = out.config;
+    result = out.view;
+  } else if (cmd === "set_view") {
+    const out = setInlineActiveView(config, args.viewId ?? null);
+    config = out.config;
+    result = { active_view_id: out.active_view_id };
+  } else if (cmd === "delete_view") {
+    const out = deleteInlineView(config, args.id);
+    config = out.config;
+    result = { deleted: args.id };
+  } else if (cmd === "reorder_views") {
+    const out = reorderInlineViews(config, args.ids || []);
+    config = out.config;
+    result = { ids: out.ids };
+  } else {
+    return null;
+  }
+  if (!(await persistInlineConfig(key, config))) return null;
+  return result;
+}
+
+/** Inline database view options (stored on the page block, not the database). */
+async function setTableViewOptions(kind, id, patch) {
+  if (kind === "database" && isInlineKey(id)) {
+    const scope = state.inlineTables[id];
+    if (!scope) return { ok: false, error: "Inline database is not loaded" };
+    const next = updateInlineViewOptions(scope.config, patch);
+    if (!next) return { ok: false, error: "Could not update inline database" };
+    const ok = await persistInlineConfig(id, next);
+    return ok ? { ok: true, result: inlineViewOptions(next) } : { ok: false, error: "Could not save inline database" };
+  }
+  return api.request("set_view_options", { kind, id, ...patch });
+}
+
+async function apiTableRequest(cmd, args) {
+  let a = args;
+  if (a && typeof a === "object" && isInlineKey(a.tableId)) a = { ...a, tableId: realTableId(a.tableId) };
+  return api.request(cmd, a);
+}
+
 async function dbRequest(cmd, args) {
-  const r = await api.request(cmd, args);
+  const viewCmd = cmd === "upsert_view" || cmd === "set_view" || cmd === "delete_view" || cmd === "reorder_views";
+  if (viewCmd && (isInlineKey(args?.tableId) || (args?.id && findInlineKeyForViewId(args.id)))) {
+    return inlineViewRequest(cmd, args);
+  }
+  let reqArgs = args;
+  if (reqArgs && typeof reqArgs === "object" && isInlineKey(reqArgs.tableId)) {
+    reqArgs = { ...reqArgs, tableId: realTableId(reqArgs.tableId) };
+  }
+  const r = await api.request(cmd, reqArgs);
   if (!r.ok) { showToast(r.error || "request failed"); return null; }
   return r.result;
 }
 
 async function reloadTable(id) {
+  if (isInlineKey(id)) {
+    await loadInlineTable(id);
+    const scope = state.inlineTables[id];
+    if (state.selection.kind === "database" && state.selection.inlineKey === id) {
+      state.selection.data = scope?.data || null;
+      state.selection.error = scope?.error || "";
+    }
+    if (state.selection.kind === "page" || (state.selection.kind === "database" && state.selection.inlineKey === id)) rerenderMain();
+    if (document.querySelector(".sidebar .items")) refreshSidebarItems();
+    return;
+  }
   // From a row page, a column-level change reloads that row page instead of
   // navigating away to the database table.
   const sel = state.selection;
@@ -2359,10 +2832,10 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null) {
     const payload = (k) => ({ tableId, key: k, label, field_type: spec.field_type, ...(spec.config ? { config: spec.config } : {}) });
     // Work on the raw API so a key collision ("column 'x' already exists") can
     // be retried with a suffixed key instead of showing a toast and failing.
-    let r = await api.request("add_column", payload(key));
+    let r = await apiTableRequest("add_column", payload(key));
     if (!r.ok && /already exists/.test(String(r.error || ""))) {
       key = columnKeyFor(label, [...existingKeys, key, `${key}_2`]);
-      r = await api.request("add_column", payload(key));
+      r = await apiTableRequest("add_column", payload(key));
     }
     if (!r.ok) { showToast(r.error || "request failed"); return; }
     const res = r.result;
@@ -2408,7 +2881,7 @@ async function openRelationSetupDialog({ tableId, columnDef = null, label = "", 
   const tablesRes = await api.request("tables");
   const tables = (tablesRes.ok ? tablesRes.result.tables || [] : []);
   const cur = columnDef ? relationConfig(columnDef) : null;
-  const curTable = tables.find((t) => t.id === tableId);
+  const curTable = tables.find((t) => t.id === realTableId(tableId));
   const sourceName = curTable?.name || "Untitled";
 
   const targetSel = el("select", { class: "form-input" },
@@ -2502,10 +2975,10 @@ async function openRelationSetupDialog({ tableId, columnDef = null, label = "", 
         ...(showOnLinked ? { create_reverse_column: true, reverse_label: reverseInput.value.trim() || sourceName } : {}),
         ...(showOnLinked && reverseOne.checked ? { reverse_cardinality: "one" } : {}),
       };
-      r = await api.request("add_column", payload);
+      r = await apiTableRequest("add_column", payload);
       if (!r.ok && /already exists/.test(String(r.error || ""))) {
         payload.key = columnKeyFor(label, [...existingKeys, payload.key, `${payload.key}_2`]);
-        r = await api.request("add_column", payload);
+        r = await apiTableRequest("add_column", payload);
       }
     } else {
       const payload = { columnId: columnDef.id, field_type: "edge_ref", config: cfg };
@@ -2669,8 +3142,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     if (res) await reloadTable(tableId);
   };
   const applySort = async (dir) => {
-    const selNow = state.selection;
-    const tableData = selNow.kind === "database" && selNow.id === tableId ? selNow.data : null;
+    const tableData = currentTableData(tableId);
     const st = tableViewState(tableId);
     const active = tableData && st.activeViewId ? (tableData.views || []).find((v) => v.id === st.activeViewId) : null;
     if (active) {
@@ -3058,7 +3530,7 @@ function openEditOptionsDialog(def, tableId) {
     await dbRequest("ingest", {});
     await loadTable(tableId);
     rerenderMain();
-    const fresh = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data : null;
+    const fresh = currentTableData(tableId);
     const nd = (fresh?.column_defs || []).find((d) => d.id === cur.id);
     if (nd) { cur = nd; titleEl.textContent = `Options — ${cur.label || cur.key}`; }
   };
@@ -3159,7 +3631,7 @@ function openEditOptionsDialog(def, tableId) {
     });
     // Legacy values used by rows that are not in the stored option list yet.
     const label = cur.label || cur.key;
-    const rows = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data?.rows || [] : [];
+    const rows = currentTableData(tableId)?.rows || [];
     const unlisted = unlistedOptionValues(rows, label, list);
     if (unlisted.length > 0) {
       listEl.append(el("div", { class: "opt-unlisted-head" }, "Used in rows but not in the list"));
@@ -3254,14 +3726,15 @@ async function openRollupSetupDialog({ tableId, columnDef = null, label = "", ex
   const close = () => { overlay.remove(); if (onClose) onClose(); };
   const tablesRes = await api.request("tables");
   const tables = (tablesRes.ok ? tablesRes.result.tables || [] : []);
-  const sources = rollupSources(tableId, tables);
+  const sourceTableId = realTableId(tableId);
+  const sources = rollupSources(sourceTableId, tables);
   if (sources.length === 0) {
     showToast("Add a relation column first");
     close();
     return;
   }
   const cur = columnDef ? rollupConfig(columnDef) : null;
-  const curTable = tables.find((t) => t.id === tableId);
+  const curTable = tables.find((t) => t.id === sourceTableId);
   const sourceName = curTable?.name || "Untitled";
   const sourceSel = el("select", { class: "form-input" });
   const fieldSel = el("select", { class: "form-input" });
@@ -3314,10 +3787,10 @@ async function openRollupSetupDialog({ tableId, columnDef = null, label = "", ex
     if (!columnDef) {
       const key = columnKeyFor(label, existingKeys);
       const payload = { tableId, key, label, field_type: "rollup", config: { prop_type: "rollup", rollup } };
-      let r = await api.request("add_column", payload);
+      let r = await apiTableRequest("add_column", payload);
       if (!r.ok && /already exists/.test(String(r.error || ""))) {
         payload.key = columnKeyFor(label, [...existingKeys, key, `${key}_2`]);
-        r = await api.request("add_column", payload);
+        r = await apiTableRequest("add_column", payload);
       }
       if (!r.ok) { errorEl.textContent = r.error || "request failed"; return; }
     } else {
@@ -3361,19 +3834,19 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
   const errorEl = el("div", { class: "formula-error", role: "alert" });
   const previewEl = el("div", { class: "formula-preview" });
   // Sample row for the preview: the row page's row, or the first loaded row.
-  let sampleTable = tableId, sampleRow = null;
+  let sampleTable = realTableId(tableId), sampleRow = null;
   const sel = state.selection;
+  const openTableData = currentTableData(tableId);
   if (sel.kind === "page" && sel.data && sel.data.row) {
-    sampleTable = sel.data.row.table_id || tableId;
+    sampleTable = sel.data.row.table_id || realTableId(tableId);
     sampleRow = sel.data.row.row_id || null;
-  } else if (sel.kind === "database" && sel.id === tableId && sel.data && Array.isArray(sel.data.rows) && sel.data.rows.length) {
-    sampleRow = sel.data.rows[0].id || null;
+  } else if (openTableData && Array.isArray(openTableData.rows) && openTableData.rows.length) {
+    sampleRow = openTableData.rows[0].id || null;
   }
   // The table's properties (for insertion + the docs hint): prefer the open
   // table data; fall back to loading the table.
-  let defs = [];
-  if (sel.kind === "database" && sel.id === sampleTable && sel.data) defs = sel.data.column_defs || [];
-  else if (sel.kind === "page" && sel.data && sel.data.row) defs = sel.data.row_properties || [];
+  let defs = openTableData ? openTableData.column_defs || [] : [];
+  if (sel.kind === "page" && sel.data && sel.data.row) defs = sel.data.row_properties || [];
   if (!defs.length && sampleTable) {
     const r = await api.request("table", { tableId: sampleTable, raw: true });
     if (r.ok) defs = r.result.column_defs || [];
@@ -3414,7 +3887,7 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
       r = await api.request("update_column", { columnId: def.id, field_type: "formula", config: cfg });
     } else {
       const key = columnKeyFor(label, existingKeys);
-      r = await api.request("add_column", { tableId, key, label, field_type: "formula", config: cfg });
+      r = await apiTableRequest("add_column", { tableId, key, label, field_type: "formula", config: cfg });
     }
     if (!r.ok) { errorEl.textContent = r.error || "request failed"; return; }
     close();
@@ -3472,7 +3945,7 @@ function closeDbRowMenu() {
  *  action. */
 function openRowMenu(anchor, rowId, tableId) {
   closeDbRowMenu();
-  const data = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data : null;
+  const data = currentTableData(tableId);
   const row = (data?.rows || []).find((r) => r.id === rowId) || null;
   const selected = !!(state.rowSelection[tableId] && state.rowSelection[tableId].has(rowId));
   const item = (label, icon, fn, extra = "") => el("button", {
@@ -3641,7 +4114,7 @@ function startRowMarquee(e, tableId) {
 /** Insert a new row right below `rowId` (or above with `above`). The new row
  *  is appended by the core, then moved into place in the custom order. */
 async function addRowNear(tableId, rowId, above) {
-  const data = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data : null;
+  const data = currentTableData(tableId);
   const order = (data?.rows || []).map((r) => r.id);
   const idx = order.indexOf(rowId);
   const target = idx < 0 ? (above ? 0 : order.length) : (above ? idx : idx + 1);
@@ -3732,7 +4205,7 @@ function renderEditableCell(row, def, tableId) {
         paint(btn, next);
         const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: next });
         if (!res) { row[label] = !next; paint(btn, !next); return; }
-        const data = state.selection.kind === "database" && state.selection.id === tableId ? state.selection.data : null;
+        const data = currentTableData(tableId);
         if (!data) return;
         const st = tableViewState(tableId);
         const views = data.views || [];
@@ -3756,7 +4229,7 @@ function renderEditableCell(row, def, tableId) {
       class: "prop-select cell-select",
       onmousedown: (e) => {
         e.preventDefault(); e.stopPropagation();
-        const rowVals = (state.selection.data?.rows || []).map((r) => (r[label] == null || r[label] === "" ? null : String(r[label]))).filter(Boolean);
+        const rowVals = (currentTableData(tableId)?.rows || []).map((r) => (r[label] == null || r[label] === "" ? null : String(r[label]))).filter(Boolean);
         const options = [...new Set([...(cfgOptions ? optionNames(cfgOptions) : []), ...rowVals])];
         openCellSelectPopover(e.currentTarget, shown, options, async (v) => {
           closePropPopover();
@@ -3896,7 +4369,7 @@ function renderEditableCell(row, def, tableId) {
     if (ptype === "multi_select") {
       const cur = Array.isArray(val) ? val.map(String) : [];
       const openPop = (anchor) => {
-        const rowVals = (state.selection.data?.rows || []).flatMap((r) => {
+        const rowVals = (currentTableData(tableId)?.rows || []).flatMap((r) => {
           const v = r[label];
           return Array.isArray(v) ? v.map(String) : (v == null || v === "" ? [] : [String(v)]);
         });
@@ -5117,7 +5590,7 @@ function openListLayoutPopover(anchor, tableId, data) {
       const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, list_items: next });
       if (!res) { redraw(); return; }
     } else {
-      const r = await api.request("set_view_options", { kind: "database", id: tableId, list_items: next });
+      const r = await setTableViewOptions("database", tableId, { list_items: next });
       if (!r.ok) { showToast(`List layout failed: ${r.error}`); redraw(); return; }
     }
     // Refresh the table underneath (keeps the popover open on body).
@@ -5261,7 +5734,7 @@ async function saveBoardConfig(tableId, data, board, layout = null) {
     await reloadTable(tableId);
     return true;
   }
-  const r = await api.request("set_view_options", { kind: "database", id: tableId, ...(layout ? { layout } : {}), board });
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), board });
   if (!r.ok) { showToast(`Board setting failed: ${r.error}`); return false; }
   await reloadTable(tableId);
   return true;
@@ -5344,8 +5817,7 @@ function openBoardOptionsDialog(tableId, data, onDone = null) {
   const optionList = (() => {
     const opts = baseDef && baseDef.config && Array.isArray(baseDef.config.options) ? baseDef.config.options : [];
     const used = [];
-    const sel = state.selection;
-    for (const r of (sel.kind === "database" && sel.id === tableId && sel.data ? sel.data.rows || [] : [])) {
+    for (const r of (currentTableData(tableId)?.rows || [])) {
       const v = baseDef ? r[baseDef.label || baseDef.key] : null;
       const n = v == null || v === "" ? "" : String(v);
       if (n && !opts.some((o) => String(o.name) === n) && !used.includes(n)) used.push(n);
@@ -5437,15 +5909,15 @@ function openViewsSettingsPopover(anchor, tableId, data) {
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
   const set = async (patch) => {
     if (locked) return;
-    const r = await api.request("set_view_options", { kind: "database", id: tableId, ...patch });
+    const r = await setTableViewOptions("database", tableId, patch);
     if (!r.ok) { showToast(`View list setting failed: ${r.error}`); return; }
-    const sel = state.selection;
-    if (sel.kind === "database" && sel.id === tableId && sel.data) {
-      sel.data.view = r.result;
-      if (r.result.view_tabs_position !== undefined) sel.data.view_tabs_position = r.result.view_tabs_position;
-      if (r.result.view_tabs_visibility !== undefined) sel.data.view_tabs_visibility = r.result.view_tabs_visibility;
-      if (r.result.hide_all_rows !== undefined) sel.data.hide_all_rows = r.result.hide_all_rows;
-      if (r.result.show_view_counts !== undefined) sel.data.show_view_counts = r.result.show_view_counts;
+    const targetData = currentTableData(tableId);
+    if (targetData) {
+      targetData.view = r.result;
+      if (r.result.view_tabs_position !== undefined) targetData.view_tabs_position = r.result.view_tabs_position;
+      if (r.result.view_tabs_visibility !== undefined) targetData.view_tabs_visibility = r.result.view_tabs_visibility;
+      if (r.result.hide_all_rows !== undefined) targetData.hide_all_rows = r.result.hide_all_rows;
+      if (r.result.show_view_counts !== undefined) targetData.show_view_counts = r.result.show_view_counts;
     }
     close();
     await reloadTable(tableId);
@@ -11978,6 +12450,69 @@ function startRowResize(e, rowIndex, block) {
   window.addEventListener("mouseup", up);
 }
 
+function renderInlineDatabaseBlock(block, uid, blocks) {
+  const sel = state.selection;
+  const config = parseInlineConfig(block.text);
+  if (sel.kind !== "page" || !sel.data) return el("div", { class: "inline-db-block" }, "Inline database");
+  if (!config) return el("div", { class: "inline-db-block inline-db-error" }, "Invalid inline database block");
+  const key = inlineKeyFor(sel.id, config.id);
+  const nextText = serializeInlineConfig(config);
+  let scope = state.inlineTables[key];
+  if (!scope) {
+    scope = ensureInlineScope(key, sel.id, config);
+  } else if ((scope.config ? serializeInlineConfig(scope.config) : "") !== nextText) {
+    scope.config = config;
+    scope.tableId = config.table_id;
+    scope.data = null;
+    scope.error = "";
+    scope.loading = false;
+  }
+  const load = () => {
+    if (!scope.data && !scope.loading && !scope.error) {
+      loadInlineTable(key).then(() => {
+        if (state.selection.kind === "page" && state.selection.id === sel.id) rerenderMain();
+      });
+    }
+  };
+  load();
+  const dbEl = state.elements.find((e) => e.kind === "database" && e.id === config.table_id);
+  const wrap = el("div", { class: "inline-db-block", "data-inline-db-id": config.id, "data-table-id": config.table_id });
+  const head = el("div", { class: "inline-db-head" },
+    el("span", { class: "inline-db-head-title" },
+      renderIconEl(dbEl?.icon, dbEl?.icon_image, { className: "inline-db-icon", color: dbEl?.icon_color }) || defaultTypeIcon("database", "inline-db-icon"),
+      dbEl?.title || config.table_id,
+    ),
+    el("button", {
+      class: "small-btn inline-db-open", type: "button", title: "Open this database in its full view",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openInlineDatabase(sel.id, config.id); },
+    }, el("span", { class: "mi" }, "open_in_new"), "Open"),
+  );
+  wrap.append(head);
+  if (scope.error) {
+    wrap.append(el("div", { class: "placeholder inline-db-error" },
+      scope.error,
+      el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); scope.error = ""; loadInlineTable(key).then(() => rerenderMain()); } }, "Retry"),
+    ));
+  } else if (!scope.data) {
+    wrap.append(el("div", { class: "placeholder inline-db-loading" }, "Loading inline database…"));
+  } else {
+    const data = scope.data;
+    const viewTabs = renderDbViewTabs(key, data);
+    const topTabs = viewTabs && viewTabs.classList.contains("top");
+    const content = topTabs
+      ? el("div", { class: "view-content db-with-views top" },
+          el("div", { class: "db-top-tabs" }, viewTabs),
+          el("div", { class: "db-main-col" }, renderEditableTable(key, data)),
+        )
+      : el("div", { class: `view-content db-with-views${viewTabs ? " has-left-tabs" : ""}` },
+          viewTabs,
+          el("div", { class: "db-main-col" }, renderEditableTable(key, data)),
+        );
+    wrap.append(content);
+  }
+  return wrap;
+}
+
 function renderBlockRow(block, index, blocks) {
   const uid = block.__uid;
   const type = block.type;
@@ -12076,6 +12611,9 @@ function renderBlockRow(block, index, blocks) {
   }
   if (type === "table") {
     return el("div", selectableAttrs(), controls(), renderTableBlock(block, uid, blocks));
+  }
+  if (type === "inlinedb") {
+    return el("div", selectableAttrs(), controls(), renderInlineDatabaseBlock(block, uid, blocks));
   }
   if (type === "pagelink") {
     // Page link block: a non-editable reference card (click opens the page).
@@ -15271,8 +15809,9 @@ function renderMainContent(opts = {}) {
     if (!d) return el("main", { class: "main" }, el("div", { class: "placeholder" }, "Loading…"));
     const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
     const dbData = { ...d, favorite: !!sidEl?.favorite, cover: d.cover ?? sidEl?.cover ?? null, cover_pos: d.cover_pos ?? sidEl?.cover_pos ?? null };
-    const dbMain = renderEditableTable(sel.id, d);
-    const viewTabs = renderDbViewTabs(sel.id, d);
+    const viewKey = sel.inlineKey || sel.id;
+    const dbMain = renderEditableTable(viewKey, d);
+    const viewTabs = renderDbViewTabs(viewKey, d);
     const topTabs = viewTabs && viewTabs.classList.contains("top");
     const content = topTabs
       ? el("div", { class: "view-content db-with-views top" },

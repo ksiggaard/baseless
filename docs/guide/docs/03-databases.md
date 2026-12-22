@@ -199,6 +199,24 @@ it can still be moved and resized.
   row.
 - The database's `+ New page` button adds a row directly below the table.
 
+## Inline databases
+
+Pages can embed a database directly: type `/inline-database` on an empty line
+and choose whether to **use an existing database** or **create a new one** as
+a child of the page.
+
+- An inline database supports the same **Table**, **List** and **Board**
+  layouts and editing as a full database.
+- Its **views belong to that page only** — creating, renaming or changing an
+  inline view does not add it to the actual database. The rows and columns are
+  still the database's real data, so edits show up everywhere.
+- Use the **Open** button above an inline database to open the database in its
+  full view.
+- In the sidebar, an inline database appears under its page like a subpage,
+  with its page-local views listed beneath it like a database's views.
+  Clicking the database or one of those view links opens the database and
+  view outside the page.
+
 ## Views: table, list and board
 
 A database can have several **views** — different ways of looking at the
