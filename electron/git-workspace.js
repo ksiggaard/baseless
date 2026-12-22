@@ -1,0 +1,563 @@
+// Git-based workspace hosting and sync (opt-in per workspace).
+//
+// The workspace folder is an ordinary Git working tree. Per-machine Git
+// settings live in `.baseless/git.json` (never committed): remote URL,
+// branch (default main), auth mode (https/ssh) and an optional SSH key path.
+// HTTPS delegates credentials to the system Git credential helper; SSH uses
+// the system OpenSSH client with an optional RSA/ed25519/ECDSA key file.
+//
+// Node-only module (Electron main process + tests); no Electron imports.
+
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+
+export const DEFAULT_BRANCH = "main";
+const CONFIG_REL = ".baseless/git.json";
+const IGNORE_LINES = ["local/", ".baseless/", "*.sqlite*", ".DS_Store", "Thumbs.db"];
+const ATTRIBUTE_LINES = [
+  "* text=auto eol=lf",
+  "*.png binary",
+  "*.jpg binary",
+  "*.jpeg binary",
+  "*.gif binary",
+  "*.webp binary",
+  "*.ico binary",
+  "*.pdf binary",
+];
+
+export function gitConfigPath(root) {
+  return join(root, CONFIG_REL);
+}
+
+function sanitizeConfig(raw) {
+  const o = raw && typeof raw === "object" ? raw : {};
+  return {
+    remoteUrl: typeof o.remoteUrl === "string" ? o.remoteUrl.trim() : "",
+    branch: typeof o.branch === "string" && o.branch.trim() ? o.branch.trim() : DEFAULT_BRANCH,
+    auth: o.auth === "ssh" || o.auth === "https" ? o.auth : "",
+    sshKeyPath: typeof o.sshKeyPath === "string" ? o.sshKeyPath.trim() : "",
+    autoPull: o.autoPull === true,
+  };
+}
+
+export function readGitConfig(root) {
+  try {
+    return sanitizeConfig(JSON.parse(readFileSync(gitConfigPath(root), "utf8")));
+  } catch {
+    return sanitizeConfig({});
+  }
+}
+
+export function writeGitConfig(root, patch = {}) {
+  const next = sanitizeConfig({ ...readGitConfig(root), ...patch });
+  mkdirSync(join(root, ".baseless"), { recursive: true });
+  writeFileSync(gitConfigPath(root), JSON.stringify(next, null, 2) + "\n");
+  return next;
+}
+
+/** Infer auth transport from a remote URL. */
+export function authModeForUrl(url) {
+  const s = String(url || "").trim();
+  if (/^https?:\/\//i.test(s)) return "https";
+  if (/^ssh:\/\//i.test(s) || /^[^@\s]+@[^:\s]+:.+/.test(s)) return "ssh";
+  return null;
+}
+
+export function expandKeyPath(keyPath, home = homedir()) {
+  const s = String(keyPath || "").trim();
+  if (!s) return "";
+  if (s === "~") return home;
+  if (s.startsWith("~/") || s.startsWith("~\\")) return join(home, s.slice(2));
+  return s;
+}
+
+/** POSIX single-quote escaping for values embedded in GIT_SSH_COMMAND. */
+export function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+/** OpenSSH command string for an explicit private key file. Works for RSA,
+ *  ed25519 and ECDSA OpenSSH keys. BatchMode avoids hanging a GUI app on a
+ *  passphrase prompt; passphrase-protected keys should be in ssh-agent. */
+export function sshCommandForKey(keyPath, home = homedir()) {
+  const p = expandKeyPath(keyPath, home);
+  if (!p) return "";
+  return `ssh -i ${shellQuote(p)} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new`;
+}
+
+/** Environment for spawnSync(git). Never exposes key contents; only its path. */
+export function gitEnv({ auth = "", sshKeyPath = "", env = process.env } = {}) {
+  const out = { ...env, GIT_TERMINAL_PROMPT: "0" };
+  if (auth === "ssh" && sshKeyPath) {
+    out.GIT_SSH_COMMAND = sshCommandForKey(sshKeyPath);
+  }
+  return out;
+}
+
+function gitBin() {
+  return process.env.BASELESS_GIT || "git";
+}
+
+function cleanGitError(text) {
+  return String(text || "").trim().split(/\r?\n/).filter(Boolean).slice(0, 8).join("\n");
+}
+
+function runGitIn(cwd, args, config = {}, { allowFail = false, buffer = false, encoding = "utf8" } = {}) {
+  const cfg = sanitizeConfig(config);
+  const auth = cfg.auth || authModeForUrl(cfg.remoteUrl) || "https";
+  const env = gitEnv({ auth, sshKeyPath: cfg.sshKeyPath });
+  const res = spawnSync(gitBin(), args, {
+    cwd,
+    env,
+    encoding: buffer ? "buffer" : encoding,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (res.error) {
+    if (allowFail) return { ok: false, status: -1, stdout: buffer ? Buffer.alloc(0) : "", stderr: String(res.error.message || res.error), error: String(res.error.message || res.error) };
+    throw new Error(`git unavailable: ${res.error.message || res.error}`);
+  }
+  const ok = res.status === 0;
+  const stdout = res.stdout ?? (buffer ? Buffer.alloc(0) : "");
+  const stderr = res.stderr ?? "";
+  const errText = ok ? "" : cleanGitError(buffer ? stderr.toString("utf8") : stderr || stdout || `git ${args[0]} failed (${res.status})`);
+  if (!ok && !allowFail) throw new Error(errText || `git ${args[0]} failed`);
+  return { ok, status: res.status, stdout, stderr, error: errText };
+}
+
+function runGit(root, args, opts = {}) {
+  return runGitIn(root, args, readGitConfig(root), opts);
+}
+
+export function gitAvailable() {
+  const r = spawnSync(gitBin(), ["--version"], { encoding: "utf8" });
+  return !r.error && r.status === 0;
+}
+
+export function isGitRepo(root) {
+  return !!root && existsSync(join(root, ".git"));
+}
+
+function remoteUrlOf(root) {
+  const r = runGit(root, ["remote", "get-url", "origin"], { allowFail: true });
+  return r.ok ? String(r.stdout).trim() : "";
+}
+
+/** Git user.name for this repo, falling back to the global git config. */
+export function gitConfigUserName(root) {
+  if (root && isGitRepo(root)) {
+    const r = runGit(root, ["config", "user.name"], { allowFail: true });
+    if (r.ok && String(r.stdout).trim()) return String(r.stdout).trim();
+  }
+  const g = spawnSync(gitBin(), ["config", "--global", "user.name"], { encoding: "utf8" });
+  return !g.error && g.status === 0 ? String(g.stdout || "").trim() : "";
+}
+
+function currentBranch(root) {
+  const r = runGit(root, ["symbolic-ref", "--short", "HEAD"], { allowFail: true });
+  return r.ok ? String(r.stdout).trim() : "";
+}
+
+function setRemote(root, remoteUrl) {
+  const url = String(remoteUrl || "").trim();
+  if (!url) return;
+  const has = runGit(root, ["remote", "get-url", "origin"], { allowFail: true }).ok;
+  if (has) runGit(root, ["remote", "set-url", "origin", url]);
+  else runGit(root, ["remote", "add", "origin", url]);
+}
+
+function ensureMetaFiles(root) {
+  const appendLines = (file, lines) => {
+    const p = join(root, file);
+    let text = existsSync(p) ? readFileSync(p, "utf8") : "";
+    const present = new Set(text.split(/\r?\n/).map((l) => l.trim()));
+    const add = lines.filter((l) => !present.has(l));
+    if (!text) text = add.join("\n") + "\n";
+    else if (add.length) text = text.replace(/\s*$/, "\n") + add.join("\n") + "\n";
+    if (text) writeFileSync(p, text);
+  };
+  appendLines(".gitignore", IGNORE_LINES);
+  appendLines(".gitattributes", ATTRIBUTE_LINES);
+}
+
+function ensureIdentity(root) {
+  const name = runGit(root, ["config", "user.name"], { allowFail: true });
+  if (!name.ok || !String(name.stdout).trim()) runGit(root, ["config", "user.name", "Baseless"]);
+  const email = runGit(root, ["config", "user.email"], { allowFail: true });
+  if (!email.ok || !String(email.stdout).trim()) runGit(root, ["config", "user.email", "baseless@localhost"]);
+}
+
+export function commitPending(root, message = "Sync from Baseless") {
+  ensureMetaFiles(root);
+  runGit(root, ["add", "-A"]);
+  const diff = runGit(root, ["diff", "--cached", "--quiet"], { allowFail: true });
+  if (diff.ok) return { committed: false, status: gitStatus(root) };
+  ensureIdentity(root);
+  runGit(root, ["commit", "-m", message]);
+  return { committed: true, status: gitStatus(root) };
+}
+
+export function gitStatus(root) {
+  const config = readGitConfig(root);
+  if (!isGitRepo(root)) {
+    return {
+      repo: false,
+      branch: config.branch || null,
+      remoteUrl: config.remoteUrl || "",
+      auth: config.auth || authModeForUrl(config.remoteUrl) || "",
+      sshKeyPath: config.sshKeyPath || "",
+      autoPull: config.autoPull === true,
+      dirty: false,
+      ahead: 0,
+      behind: 0,
+      conflicts: [],
+      clean: true,
+      userName: gitConfigUserName(root),
+    };
+  }
+  const branch = currentBranch(root) || config.branch || DEFAULT_BRANCH;
+  const remote = remoteUrlOf(root) || config.remoteUrl || "";
+  const auth = config.auth || authModeForUrl(remote) || "";
+  const st = runGit(root, ["status", "--porcelain=v1", "-b"], { allowFail: true });
+  const lines = String(st.stdout || "").split(/\r?\n/).filter(Boolean);
+  const head = lines.find((l) => l.startsWith("## ")) || "";
+  let ahead = 0, behind = 0;
+  const m = /\[(?:[^\]]*?\bahead (\d+))?(?:[^\]]*?\bbehind (\d+))?[^\]]*\]/.exec(head);
+  if (m) {
+    ahead = Number(m[1] || 0) || 0;
+    behind = Number(m[2] || 0) || 0;
+  }
+  const changed = lines.filter((l) => !l.startsWith("## "));
+  const conflictPaths = String(runGit(root, ["diff", "--name-only", "--diff-filter=U"], { allowFail: true }).stdout || "")
+    .split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return {
+    repo: true,
+    branch,
+    remoteUrl: remote,
+    auth,
+    sshKeyPath: config.sshKeyPath || "",
+    autoPull: config.autoPull === true,
+    dirty: changed.length > 0,
+    changedCount: changed.length,
+    ahead,
+    behind,
+    conflicts: conflictPaths,
+    clean: changed.length === 0 && conflictPaths.length === 0,
+    userName: gitConfigUserName(root),
+  };
+}
+
+export function configureGitWorkspace(root, patch = {}) {
+  const cur = readGitConfig(root);
+  const next = sanitizeConfig({ ...cur, ...patch });
+  if (!next.auth && next.remoteUrl) next.auth = authModeForUrl(next.remoteUrl) || "";
+  writeGitConfig(root, next);
+  if (isGitRepo(root) && next.remoteUrl) setRemote(root, next.remoteUrl);
+  return gitStatus(root);
+}
+
+export function initGitWorkspace(root, opts = {}) {
+  if (!existsSync(root)) throw new Error("workspace folder not found");
+  const branch = String(opts.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  if (!isGitRepo(root)) runGitIn(root, ["init", "-b", branch], readGitConfig(root));
+  ensureMetaFiles(root);
+  ensureIdentity(root);
+  const remoteUrl = String(opts.remoteUrl || "").trim();
+  const auth = opts.auth || authModeForUrl(remoteUrl) || "";
+  writeGitConfig(root, { remoteUrl, branch, auth, sshKeyPath: opts.sshKeyPath || "", autoPull: opts.autoPull === true });
+  if (remoteUrl) setRemote(root, remoteUrl);
+  commitPending(root, "Initial Baseless workspace");
+  return { ok: true, status: gitStatus(root) };
+}
+
+export function cloneGitWorkspace({ dest, remoteUrl, branch = DEFAULT_BRANCH, auth = "", sshKeyPath = "" } = {}) {
+  if (!dest) throw new Error("destination folder is required");
+  const url = String(remoteUrl || "").trim();
+  if (!url) throw new Error("remote URL is required");
+  if (existsSync(dest) && readdirSync(dest).length > 0) throw new Error("destination folder is not empty");
+  if (!existsSync(dirname(resolve(dest)))) throw new Error("destination parent folder does not exist");
+  const br = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const cfg = { remoteUrl: url, branch: br, auth: auth || authModeForUrl(url) || "", sshKeyPath };
+  runGitIn(dirname(resolve(dest)), ["clone", "--branch", br, "--single-branch", "--", url, dest], cfg);
+  ensureMetaFiles(dest);
+  writeGitConfig(dest, cfg);
+  return { ok: true, status: gitStatus(dest) };
+}
+
+export function testGitConnection(root) {
+  const status = gitStatus(root);
+  if (!status.repo) throw new Error("workspace is not a Git repository");
+  if (!status.remoteUrl) throw new Error("no Git remote URL is configured");
+  runGit(root, ["ls-remote", "--heads", "origin"], { allowFail: false });
+  return { ok: true, remoteUrl: status.remoteUrl };
+}
+
+export function fetchRemote(root) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  runGit(root, ["fetch", "--prune", "origin"]);
+}
+
+function conflictResult(root, res) {
+  const conflicts = conflictPaths(root);
+  if (conflicts.length) {
+    return { ok: false, conflicted: true, error: "Merge stopped with conflicts — resolve them before continuing", conflicts: listConflicts(root), status: gitStatus(root) };
+  }
+  return { ok: false, error: res.error || "Git merge failed", status: gitStatus(root) };
+}
+
+export function pullWorkspace(root) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  commitPending(root, "Auto-commit before pull");
+  fetchRemote(root);
+  const branch = currentBranch(root) || readGitConfig(root).branch || DEFAULT_BRANCH;
+  const remoteRef = `refs/remotes/origin/${branch}`;
+  const exists = runGit(root, ["rev-parse", "--verify", "--quiet", remoteRef], { allowFail: true }).ok;
+  if (!exists) throw new Error(`remote branch '${branch}' not found`);
+  const res = runGit(root, ["merge", "--no-edit", `origin/${branch}`], { allowFail: true });
+  if (!res.ok) return conflictResult(root, res);
+  return { ok: true, status: gitStatus(root) };
+}
+
+export function pushWorkspace(root) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  commitPending(root, "Sync from Baseless");
+  const res = runGit(root, ["push", "-u", "origin", "HEAD"], { allowFail: true });
+  if (!res.ok) {
+    const err = res.error || "git push failed";
+    if (/rejected|non-fast-forward|fetch first/i.test(err)) throw new Error("Remote has newer changes — Pull before pushing.\n" + err);
+    if (/authentication|permission denied|could not read Username|publickey/i.test(err)) throw new Error("Git authentication failed. Check your remote URL, credentials or SSH key.\n" + err);
+    throw new Error(err);
+  }
+  return { ok: true, status: gitStatus(root) };
+}
+
+export function syncWorkspace(root) {
+  const pulled = pullWorkspace(root);
+  if (!pulled.ok) return pulled;
+  const pushed = pushWorkspace(root);
+  return pushed;
+}
+
+export function listBranches(root) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const current = currentBranch(root);
+  const local = String(runGit(root, ["branch", "--format=%(refname:short)"], { allowFail: true }).stdout || "")
+    .split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const remote = String(runGit(root, ["branch", "-r", "--format=%(refname:short)"], { allowFail: true }).stdout || "")
+    .split(/\r?\n/).map((s) => s.trim())
+    .filter((b) => b && !b.endsWith("/HEAD"))
+    .map((b) => b.replace(/^[^/]+\//, ""));
+  return { current, local, remote: [...new Set(remote.filter((b) => !local.includes(b)))] };
+}
+
+export function createBranch(root, name) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const branch = String(name || "").trim();
+  if (!branch) throw new Error("branch name is required");
+  const valid = runGit(root, ["check-ref-format", "--branch", branch], { allowFail: true });
+  if (!valid.ok) throw new Error(`invalid branch name '${branch}'`);
+  commitPending(root, "Auto-commit before creating branch");
+  runGit(root, ["checkout", "-b", branch]);
+  return { ok: true, status: gitStatus(root), branches: listBranches(root) };
+}
+
+export function checkoutBranch(root, name) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const branch = String(name || "").trim();
+  if (!branch) throw new Error("branch name is required");
+  commitPending(root, "Auto-commit before switching branch");
+  const local = runGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { allowFail: true }).ok;
+  if (local) {
+    runGit(root, ["checkout", branch]);
+  } else {
+    const remote = runGit(root, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${branch}`], { allowFail: true }).ok;
+    if (!remote) throw new Error(`branch '${branch}' not found`);
+    runGit(root, ["checkout", "-b", branch, "--track", `origin/${branch}`]);
+  }
+  return { ok: true, status: gitStatus(root), branches: listBranches(root) };
+}
+
+export function mergeBranch(root, name) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const branch = String(name || "").trim();
+  if (!branch) throw new Error("branch name is required");
+  commitPending(root, "Auto-commit before merge");
+  const local = runGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { allowFail: true }).ok;
+  let ref = branch;
+  if (!local) {
+    const remote = runGit(root, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${branch}`], { allowFail: true }).ok;
+    if (!remote) throw new Error(`branch '${branch}' not found`);
+    ref = `origin/${branch}`;
+  }
+  const res = runGit(root, ["merge", "--no-ff", "--no-edit", ref], { allowFail: true });
+  if (!res.ok) return conflictResult(root, res);
+  return { ok: true, status: gitStatus(root) };
+}
+
+export function conflictPaths(root) {
+  if (!isGitRepo(root)) return [];
+  const out = String(runGit(root, ["diff", "--name-only", "--diff-filter=U", "-z"], { allowFail: true }).stdout || "");
+  return out.split("\0").filter(Boolean);
+}
+
+function stageBuffer(root, stage, path) {
+  const res = runGit(root, ["show", `:${stage}:${path}`], { allowFail: true, buffer: true });
+  return res.ok ? res.stdout : null;
+}
+
+function isBinaryBuffer(buf) {
+  if (!buf) return false;
+  const n = Math.min(buf.length, 8192);
+  for (let i = 0; i < n; i++) if (buf[i] === 0) return true;
+  return false;
+}
+
+function classifyPath(path) {
+  if (path === "workspace.json") return "workspace";
+  if (path.startsWith("docs/") && path.endsWith(".md")) return "page";
+  if (path.startsWith("log/") && path.endsWith(".ndjson")) return "log";
+  if (path.startsWith("assets/") || path.startsWith("attachments/")) return "binary";
+  return "other";
+}
+
+export function listConflicts(root) {
+  return conflictPaths(root).map((path) => {
+    const base = stageBuffer(root, 1, path);
+    const local = stageBuffer(root, 2, path);
+    const remote = stageBuffer(root, 3, path);
+    const kind = classifyPath(path);
+    const binary = isBinaryBuffer(local) || isBinaryBuffer(remote) || kind === "binary";
+    const text = (b) => (b && !binary ? b.toString("utf8") : null);
+    return {
+      path,
+      kind,
+      hasLocal: !!local,
+      hasRemote: !!remote,
+      hasBase: !!base,
+      binary,
+      local: text(local),
+      remote: text(remote),
+    };
+  });
+}
+
+function conflictCopyPath(root, path) {
+  const dir = dirname(path);
+  const ext = extname(path);
+  const stem = basename(path, ext);
+  let i = 0;
+  let candidate;
+  do {
+    i += 1;
+    candidate = join(dir, `${stem}-conflict-${Date.now()}${i > 1 ? `-${i}` : ""}${ext}`);
+  } while (existsSync(join(root, candidate)));
+  return candidate;
+}
+
+function withConflictDocMeta(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!m) return { text, id: null };
+  const newId = `DOC-CONFLICT-${randomBytes(4).toString("hex").toUpperCase()}`;
+  const lines = m[1].split(/\r?\n/);
+  let foundId = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^id:\s*/.test(lines[i])) {
+      lines[i] = `id: ${newId}`;
+      foundId = true;
+    } else if (/^title:\s*/.test(lines[i])) {
+      const raw = lines[i].replace(/^title:\s*/, "").trim().replace(/^["']|["']$/g, "");
+      lines[i] = `title: ${JSON.stringify(raw + " (conflict copy)")}`;
+    }
+  }
+  if (!foundId) lines.unshift(`id: ${newId}`);
+  return { text: text.replace(m[0], `---\n${lines.join("\n")}\n---`), id: newId };
+}
+
+function withConflictSegmentId(text) {
+  const nl = text.indexOf("\n");
+  const headerLine = nl >= 0 ? text.slice(0, nl) : text;
+  const rest = nl >= 0 ? text.slice(nl) : "";
+  try {
+    const h = JSON.parse(headerLine);
+    if (h && typeof h === "object") {
+      h.segment_id = `conflict-${randomBytes(6).toString("hex")}`;
+      return JSON.stringify(h) + rest;
+    }
+  } catch { /* leave header as-is */ }
+  return text;
+}
+
+function writeStagedFile(root, absPath, buf) {
+  if (buf == null) {
+    if (existsSync(absPath)) unlinkSync(absPath);
+  } else {
+    mkdirSync(dirname(absPath), { recursive: true });
+    writeFileSync(absPath, buf);
+  }
+}
+
+export function resolveConflict(root, { path, resolution, content = "" } = {}) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const rel = String(path || "").replace(/\\/g, "/");
+  const all = conflictPaths(root);
+  if (!all.includes(rel)) throw new Error(`file is not in conflict: ${rel}`);
+  const abs = resolve(root, rel);
+  const rootAbs = resolve(root);
+  if (abs !== rootAbs && !abs.startsWith(rootAbs + "/") && !abs.startsWith(rootAbs + "\\")) throw new Error("path outside workspace");
+  const local = stageBuffer(root, 2, rel);
+  const remote = stageBuffer(root, 3, rel);
+  const kind = classifyPath(rel);
+  const toAdd = [rel];
+  if (resolution === "local" || resolution === "remote") {
+    writeStagedFile(root, abs, resolution === "local" ? local : remote);
+  } else if (resolution === "both") {
+    if (kind === "workspace") throw new Error("use local, remote or manual edit for workspace.json");
+    if (local != null && remote != null) {
+      writeStagedFile(root, abs, local);
+      if (kind === "page") {
+        const { text: remoteText, id: newId } = withConflictDocMeta(remote.toString("utf8"));
+        const copy = newId ? `docs/${newId}.md` : conflictCopyPath(root, rel);
+        mkdirSync(dirname(join(root, copy)), { recursive: true });
+        writeFileSync(join(root, copy), remoteText);
+        toAdd.push(copy.replace(/\\/g, "/"));
+      } else if (kind === "log") {
+        const copy = conflictCopyPath(root, rel);
+        mkdirSync(dirname(join(root, copy)), { recursive: true });
+        writeFileSync(join(root, copy), withConflictSegmentId(remote.toString("utf8")));
+        toAdd.push(copy.replace(/\\/g, "/"));
+      } else {
+        const copy = conflictCopyPath(root, rel);
+        mkdirSync(dirname(join(root, copy)), { recursive: true });
+        writeFileSync(join(root, copy), remote);
+        toAdd.push(copy.replace(/\\/g, "/"));
+      }
+    } else {
+      writeStagedFile(root, abs, local ?? remote);
+    }
+  } else if (resolution === "manual") {
+    writeFileSync(abs, String(content ?? ""));
+  } else {
+    throw new Error(`unknown conflict resolution '${resolution}'`);
+  }
+  runGit(root, ["add", "-A", "--", ...toAdd]);
+  const remaining = conflictPaths(root);
+  let merged = false;
+  if (remaining.length === 0 && existsSync(join(root, ".git", "MERGE_HEAD"))) {
+    ensureIdentity(root);
+    runGit(root, ["commit", "--no-edit"]);
+    merged = true;
+  }
+  return { ok: true, remaining: remaining.length, merged, conflicts: remaining.length ? listConflicts(root) : [], status: gitStatus(root) };
+}
+
+export function abortMerge(root) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const res = runGit(root, ["merge", "--abort"], { allowFail: true });
+  if (!res.ok) runGit(root, ["reset", "--merge"], { allowFail: true });
+  return { ok: true, status: gitStatus(root) };
+}

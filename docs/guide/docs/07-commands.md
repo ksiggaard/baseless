@@ -39,6 +39,10 @@ local/                disposable SQLite search/index cache
 - A workspace last opened by a newer Baseless version is refused by older
   apps, so keep a copy before upgrading the app if you might need to go
   back.
+- Optional Git hosting stores per-machine settings (`remoteUrl`, `branch`,
+  `auth`, `sshKeyPath`) in `.baseless/git.json`; `.gitignore` excludes
+  `local/` and `.baseless/`. The shell manages Git sync, branches and merge
+  conflict resolution (ADR-0026); local-only workspaces are unaffected.
 
 ## Backing up and database migrations
 
@@ -82,6 +86,7 @@ rejected with `locked`.
 | `workspace_info` | workspace root, pretty name, readonly, version, last client |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
 | `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
+| `set_author` | set the author name written to pages' `created_by` / `last_edited_by` (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
