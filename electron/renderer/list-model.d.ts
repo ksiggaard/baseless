@@ -1,8 +1,8 @@
 export type ListItem =
   | { kind: "column"; key: string; hidden?: boolean }
-  | { kind: "spacer"; width: number }
-  | { kind: "flex" }
-  | { kind: "separator" };
+  | { kind: "spacer"; width: number; hidden?: boolean }
+  | { kind: "flex"; hidden?: boolean }
+  | { kind: "separator"; hidden?: boolean };
 export declare const LIST_ITEM_KINDS: string[];
 export declare function titleKeyOf(defs: any[] | null | undefined): string;
 export declare function defaultListItems(defs: any[] | null | undefined): ListItem[];

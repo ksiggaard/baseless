@@ -46,3 +46,9 @@ export function boardPropertiesValue(order, enabled) {
   const set = enabled instanceof Set ? enabled : new Set(Array.isArray(enabled) ? enabled : []);
   return (Array.isArray(order) ? order : []).filter((key) => set.has(key));
 }
+
+/** Large screens open board cards in a modal (small screens navigate). */
+export function boardCardUsesModal(viewportWidth) {
+  const w = Number(viewportWidth);
+  return Number.isFinite(w) && w >= 900;
+}

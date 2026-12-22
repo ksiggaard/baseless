@@ -201,7 +201,28 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                     ast["filter"] = filter.clone();
                 }
                 if let Some(cols) = v.get("visible_columns").and_then(|c| c.as_array()).filter(|c| !c.is_empty()) {
-                    ast["select"] = Value::Array(cols.clone());
+                    // The projection must also carry columns needed by the
+                    // active layout's card/list config even when hidden in
+                    // the table grid (e.g. a board card property).
+                    let mut projection = cols.clone();
+                    let mut add_key = |key: &str| {
+                        if !key.is_empty() && !projection.iter().any(|x| x.as_str() == Some(key)) {
+                            projection.push(json!(key));
+                        }
+                    };
+                    if let Some(items) = v.get("list_items").and_then(|x| x.as_array()) {
+                        for it in items {
+                            if it.get("kind").and_then(|k| k.as_str()) == Some("column") {
+                                if let Some(key) = it.get("key").and_then(|k| k.as_str()) { add_key(key); }
+                            }
+                        }
+                    }
+                    if let Some(props) = v.pointer("/board/properties").and_then(|x| x.as_array()) {
+                        for key in props {
+                            if let Some(key) = key.as_str() { add_key(key); }
+                        }
+                    }
+                    ast["select"] = Value::Array(projection);
                 }
                 if let Some(sort) = v.get("sort").filter(|s| s.is_array()) {
                     ast["sort"] = sort.clone();

@@ -33,11 +33,11 @@ export function normalizeListItems(listItems, defs) {
     } else if (kind === "spacer") {
       const w = Number(it.width);
       if (!(Number.isFinite(w) && w > 0)) continue;
-      out.push({ kind: "spacer", width: w });
+      out.push(it.hidden === true ? { kind: "spacer", width: w, hidden: true } : { kind: "spacer", width: w });
     } else if (kind === "flex") {
-      out.push({ kind: "flex" });
+      out.push(it.hidden === true ? { kind: "flex", hidden: true } : { kind: "flex" });
     } else if (kind === "separator") {
-      out.push({ kind: "separator" });
+      out.push(it.hidden === true ? { kind: "separator", hidden: true } : { kind: "separator" });
     }
   }
   return out;
@@ -49,7 +49,8 @@ export function listDisplayItems(items, defs) {
   const tk = titleKeyOf(defs);
   const normalized = normalizeListItems(Array.isArray(items) ? items : defaultListItems(defs), defs);
   return normalized.filter((it) => {
-    if (it.kind === "column") return !it.hidden && it.key !== tk;
+    if (it.hidden) return false;
+    if (it.kind === "column") return it.key !== tk;
     return true;
   });
 }

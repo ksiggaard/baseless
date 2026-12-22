@@ -197,3 +197,20 @@ fn views_table_migration_adds_table_id_and_backfills() {
     let tid: Option<String> = conn.query_row("SELECT table_id FROM views WHERE id = 'VIEW-OLD'", [], |r| r.get(0)).unwrap();
     assert_eq!(tid.as_deref(), Some("TBL-X"));
 }
+
+#[test]
+fn board_properties_are_projected_even_when_hidden_in_table_columns() {
+    let root = tmp_root();
+    write_seed(&root);
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let v = ok(&mut conn, &root, "upsert_view", json!({
+        "tableId": "TBL-1", "name": "Board", "layout": "board",
+        "visible_columns": ["title", "age"],
+        "board": {"by": "age", "properties": ["city"]}
+    }));
+    let vid = v["id"].as_str().unwrap();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": "TBL-1", "viewId": vid}));
+    assert_eq!(t["rows"][0]["Name"], "Ann", "{t}");
+    assert_eq!(t["rows"][0]["City"], "Aarhus", "board card property is included despite table visibility: {t}");
+}
