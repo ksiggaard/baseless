@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 export const AI_PROVIDERS = Object.freeze([
   { id: "anthropic", label: "Anthropic", defaultModel: "claude-sonnet-4-5", needsKey: true, needsBaseUrl: false, cli: false },
   { id: "openai", label: "OpenAI", defaultModel: "gpt-4.1-mini", needsKey: true, needsBaseUrl: false, cli: false },
+  { id: "deepseek", label: "DeepSeek", defaultModel: "deepseek-chat", needsKey: true, needsBaseUrl: false, cli: false },
   { id: "openai-compatible", label: "OpenAI-compatible", defaultModel: "", needsKey: false, needsBaseUrl: true, cli: false },
   { id: "claude-cli", label: "Claude CLI", defaultModel: "", needsKey: false, needsBaseUrl: false, cli: true },
 ]);

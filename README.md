@@ -34,10 +34,11 @@ no cloud service required.
   diffs, preview any earlier page read-only as it looked in the app, and
   restore an older version. Local-only workspaces stay local.
 - **Optional AI assistant** — off by default. Enable it in Settings with your
-  own API key or an installed Claude CLI, and it can work across the whole
-  workspace while asking for confirmation before any destructive action.
-  Chats stay on your computer; workspace instructions, memory and skills can
-  be shared through Git, while personal memory stays local.
+  own API key (Anthropic, OpenAI, DeepSeek or an OpenAI-compatible endpoint)
+  or an installed Claude CLI, and it can work across the whole workspace
+  while asking for confirmation before any destructive action. Chats stay on
+  your computer; workspace instructions, memory and skills can be shared
+  through Git, while personal memory stays local.
 
 ## Your data stays yours
 

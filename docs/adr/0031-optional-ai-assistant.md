@@ -25,7 +25,8 @@ metadata and the core protocol bridge.
   `electron/ai-prefs.js` and `<userData>/baseless/ai-prefs.json`. Preferences
   are `{enabled, provider, model, baseUrl, apiKey}`. Enabling validates the
   selected provider. Supported providers: Anthropic Messages API, OpenAI Chat
-  Completions, an OpenAI-compatible base URL, and Claude CLI
+  Completions, DeepSeek (OpenAI-compatible at `https://api.deepseek.com`,
+  default model `deepseek-chat`), an OpenAI-compatible base URL, and Claude CLI
   (`claude -p --output-format json --tools "" ...`).
 - **API key handling:** the API key never reaches the renderer. Main encrypts
   it with Electron `safeStorage` when available (falling back to a local
