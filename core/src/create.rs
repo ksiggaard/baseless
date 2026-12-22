@@ -262,6 +262,11 @@ pub fn sidebar(sync_root: &Path, conn: &Connection) -> Result<Value, String> {
             let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let cover_pos = props.get("cover_pos").cloned().unwrap_or(Value::Null);
             let inline_databases = inline_databases_for_page(sync_root, &r.get::<_, String>(2)?);
+            // Template pages belong to their database's template manager, not
+            // the sidebar tree.
+            if props.get("template_for").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) {
+                return Ok(Value::Null);
+            }
             // ADR-0010: row pages (frontmatter `row: ROW-…`, parent = table)
             // are reached from the table row, not the sidebar tree.
             if props.get("row").and_then(|v| v.as_str()).map(|row| {
@@ -411,6 +416,10 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
             let fm = props.as_object().cloned().unwrap_or_default();
             // ADR-0010: row pages belong to their row; not Library candidates.
             if page_row_link(conn, &fm).is_some() {
+                continue;
+            }
+            // Database templates are managed from their database.
+            if fm.get("template_for").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) {
                 continue;
             }
             let parent = fm.get("parent").and_then(|v| v.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty());
@@ -3456,7 +3465,299 @@ pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -
     Ok(json!({"id": column_id, "deleted": true}))
 }
 
-pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: Option<&Value>) -> Result<Value, String> {
+// ---------------------------------------------------------------------------
+// Database page templates (frontmatter-marked hidden pages under a table)
+// ---------------------------------------------------------------------------
+
+/// True when a page's frontmatter is a template for `table_id`.
+fn is_template_for(props: &Value, table_id: &str) -> bool {
+    props.get("template_for").and_then(|v| v.as_str()) == Some(table_id)
+}
+
+/// List the templates of a database as `{id, name, title, default, properties}`.
+/// The template page's title is its display name; `template_title` overrides
+/// the title given to new rows (absent = use the template name), and
+/// `template_props` holds preset column values.
+pub fn list_templates(conn: &Connection, table_id: &str) -> Result<Vec<Value>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, title, properties_json FROM doc_ref WHERE active = 1")
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<(String, Option<String>, Option<String>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    let mut out: Vec<Value> = Vec::new();
+    for (id, title, props_json) in rows {
+        let props: Value = props_json.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
+        if !is_template_for(&props, table_id) { continue; }
+        let page_title = title.unwrap_or_default();
+        let name = props.get("template_name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()).unwrap_or_else(|| page_title.clone());
+        let preset_title = props.get("template_title").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| name.clone());
+        let properties = props.get("template_props").filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}));
+        let default = props.get("template_default").and_then(|v| v.as_bool()).unwrap_or(false);
+        out.push(json!({
+            "id": id, "name": name, "title": preset_title, "default": default, "properties": properties
+        }));
+    }
+    out.sort_by(|a, b| {
+        let ad = a.get("default").and_then(|v| v.as_bool()).unwrap_or(false);
+        let bd = b.get("default").and_then(|v| v.as_bool()).unwrap_or(false);
+        bd.cmp(&ad).then_with(|| {
+            let an = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            let bn = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            an.cmp(&bn)
+        })
+    });
+    Ok(out)
+}
+
+/// Clear `template_default` on every template of `table_id` except `keep`.
+fn clear_other_template_defaults(sync_root: &Path, conn: &mut Connection, table_id: &str, keep: &str) -> Result<(), String> {
+    let list = list_templates(conn, table_id)?;
+    let mut changed = false;
+    for t in list {
+        let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        if id.is_empty() || id == keep { continue; }
+        if t.get("default").and_then(|v| v.as_bool()) != Some(true) { continue; }
+        let current = read_page(sync_root, id)?;
+        let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        save_page(sync_root, id, &title, &body, Some(&json!({"template_default": Value::Null})), None)?;
+        changed = true;
+    }
+    if changed {
+        crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn create_template(sync_root: &Path, conn: &mut Connection, table_id: &str, name: &str, title: Option<&str>, properties: Option<&Value>, default: bool) -> Result<Value, String> {
+    if !database_exists(conn, table_id) {
+        return Err(format!("database {table_id} not found"));
+    }
+    ensure_table_unlocked(conn, table_id)?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("template name is required".into());
+    }
+    let mut custom = serde_json::Map::new();
+    custom.insert("template_for".into(), json!(table_id));
+    if let Some(t) = title {
+        custom.insert("template_title".into(), json!(t));
+    }
+    if let Some(props) = properties {
+        let obj = props.as_object().ok_or("template properties must be an object")?;
+        if !obj.is_empty() {
+            custom.insert("template_props".into(), Value::Object(obj.clone()));
+        }
+    }
+    if default {
+        custom.insert("template_default".into(), json!(true));
+    }
+    let created = create_page_inner(sync_root, name, &Value::Object(custom), Some(table_id), false)?;
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    if default {
+        clear_other_template_defaults(sync_root, conn, table_id, &created.id)?;
+    }
+    let list = list_templates(conn, table_id)?;
+    let meta = list.into_iter().find(|t| t.get("id").and_then(|v| v.as_str()) == Some(created.id.as_str()))
+        .ok_or_else(|| "template was not indexed".to_string())?;
+    Ok(meta)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn update_template(
+    sync_root: &Path,
+    conn: &mut Connection,
+    id: &str,
+    name: Option<&str>,
+    title: Option<Option<&str>>,
+    properties: Option<Option<&Value>>,
+    default: Option<bool>,
+) -> Result<Value, String> {
+    let current = read_page(sync_root, id)?;
+    let props = current.get("properties").cloned().unwrap_or(Value::Null);
+    let table_id = props.get("template_for").and_then(|v| v.as_str()).ok_or_else(|| format!("template {id} not found"))?.to_string();
+    if !database_exists(conn, &table_id) {
+        return Err(format!("database {table_id} not found"));
+    }
+    ensure_table_unlocked(conn, &table_id)?;
+    ensure_page_unlocked(sync_root, id)?;
+    let cur_title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let final_title = match name {
+        Some(n) => {
+            let n = n.trim();
+            if n.is_empty() { return Err("template name is required".into()); }
+            n.to_string()
+        }
+        None => cur_title.clone(),
+    };
+    let mut ov = serde_json::Map::new();
+    match title {
+        Some(Some(t)) => { ov.insert("template_title".into(), json!(t)); }
+        Some(None) => { ov.insert("template_title".into(), Value::Null); }
+        None => {}
+    }
+    if let Some(p) = properties {
+        match p {
+            Some(v) => {
+                let obj = v.as_object().ok_or("template properties must be an object")?;
+                if obj.is_empty() { ov.insert("template_props".into(), Value::Null); }
+                else { ov.insert("template_props".into(), Value::Object(obj.clone())); }
+            }
+            None => { ov.insert("template_props".into(), Value::Null); }
+        }
+    }
+    if let Some(d) = default {
+        if d { ov.insert("template_default".into(), json!(true)); }
+        else { ov.insert("template_default".into(), Value::Null); }
+    }
+    if !ov.is_empty() {
+        save_page(sync_root, id, &final_title, &body, Some(&Value::Object(ov)), None)?;
+    } else if final_title != cur_title {
+        save_page(sync_root, id, &final_title, &body, None, None)?;
+    }
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    if default == Some(true) {
+        clear_other_template_defaults(sync_root, conn, &table_id, id)?;
+    }
+    let list = list_templates(conn, &table_id)?;
+    list.into_iter().find(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
+        .ok_or_else(|| format!("template {id} not found"))
+}
+
+pub fn delete_template(sync_root: &Path, conn: &mut Connection, id: &str) -> Result<Value, String> {
+    let current = read_page(sync_root, id)?;
+    let table_id = current.get("properties").and_then(|p| p.get("template_for")).and_then(|v| v.as_str()).ok_or_else(|| format!("template {id} not found"))?.to_string();
+    ensure_table_unlocked(conn, &table_id)?;
+    delete_element(sync_root, conn, "page", id)?;
+    Ok(json!({"id": id, "deleted": true}))
+}
+
+fn now_unix_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn template_value_text(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => if *b { "true".into() } else { "false".into() },
+        Value::Number(n) => n.to_string(),
+        Value::Array(a) => a.iter().map(template_value_text).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "),
+        other => other.to_string(),
+    }
+}
+
+/// Resolve `@prop.<key or label>`, `@page.title` and `@date.*` template
+/// references. `@@` escapes a literal `@`. Unknown `@prop.*` tokens stay
+/// untouched so typos remain visible.
+fn resolve_template_text(text: &str, fields: &serde_json::Map<String, Value>, columns: &[(String, String)], title: &str, now_secs: i64) -> String {
+    if !text.contains('@') { return text.to_string(); }
+    let mut out = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] != '@' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if i + 1 < chars.len() && chars[i + 1] == '@' {
+            out.push('@');
+            i += 2;
+            continue;
+        }
+        let rest: String = chars[i..].iter().collect();
+        if rest.starts_with("@page.title") {
+            out.push_str(title);
+            i += "@page.title".chars().count();
+            continue;
+        }
+        if rest.starts_with("@prop.") {
+            let after = &rest["@prop.".len()..];
+            // Prefer the longest matching column key or label (supports spaces).
+            let mut candidates: Vec<(String, String)> = Vec::new();
+            for (key, label) in columns {
+                if !key.is_empty() { candidates.push((key.clone(), key.clone())); }
+                if !label.is_empty() { candidates.push((label.clone(), key.clone())); }
+            }
+            candidates.sort_by(|a, b| b.0.chars().count().cmp(&a.0.chars().count()));
+            let matched = candidates.into_iter().find(|(needle, _)| {
+                let n = needle.to_lowercase();
+                after.to_lowercase().starts_with(&n)
+            });
+            if let Some((needle, key)) = matched {
+                let val = fields.get(&key).map(template_value_text).unwrap_or_default();
+                out.push_str(&val);
+                i += "@prop.".chars().count() + needle.chars().count();
+                continue;
+            }
+            // Unknown token: copy the identifier verbatim.
+            let ident_len = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-').count().max(1);
+            out.push_str(&chars[i..i + "@prop.".chars().count() + ident_len].iter().collect::<String>());
+            i += "@prop.".chars().count() + ident_len;
+            continue;
+        }
+        if rest.starts_with("@date.") {
+            let after = &rest["@date.".len()..];
+            let word_len = after.chars().take_while(|c| c.is_ascii_alphabetic() || *c == '_').count();
+            let word: String = after.chars().take(word_len).collect();
+            let word_l = word.to_lowercase();
+            let (base, base_len, part_inline) = match word_l.as_str() {
+                "today" => ("today", word_len, None),
+                "yesterday" => ("yesterday", word_len, None),
+                "tomorrow" => ("tomorrow", word_len, None),
+                "now" => ("now", word_len, None),
+                "day" | "month" | "year" | "hour" | "minute" | "second" | "timezone" => ("now", 0, Some(word_l.clone())),
+                _ => ("", 0, None),
+            };
+            if !base.is_empty() {
+                let mut consumed = "@date.".chars().count() + base_len;
+                let mut part = part_inline.clone();
+                if part.is_none() {
+                    let tail: String = after.chars().skip(base_len).collect();
+                    if let Some(rest2) = tail.strip_prefix('.') {
+                        let plen = rest2.chars().take_while(|c| c.is_ascii_alphabetic() || *c == '_').count();
+                        let p: String = rest2.chars().take(plen).collect::<String>().to_lowercase();
+                        if ["day", "month", "year", "hour", "minute", "second", "timezone"].contains(&p.as_str()) {
+                            part = Some(p);
+                            consumed += 1 + plen;
+                        }
+                    }
+                }
+                let days = match base { "tomorrow" => 1, "yesterday" => -1, _ => 0 };
+                let secs = now_secs + days * 86400;
+                let (y, mo, da, h, mi, se) = crate::db::civil_from_unix_pub(secs);
+                let val = match part.as_deref() {
+                    None => if base == "now" {
+                        format!("{y:04}-{mo:02}-{da:02} {h:02}:{mi:02}:{se:02}")
+                    } else {
+                        format!("{y:04}-{mo:02}-{da:02}")
+                    },
+                    Some("year") => format!("{y:04}"),
+                    Some("month") => format!("{mo:02}"),
+                    Some("day") => format!("{da:02}"),
+                    Some("hour") => format!("{h:02}"),
+                    Some("minute") => format!("{mi:02}"),
+                    Some("second") => format!("{se:02}"),
+                    Some("timezone") => "UTC".to_string(),
+                    _ => String::new(),
+                };
+                out.push_str(&val);
+                i += consumed;
+                continue;
+            }
+        }
+        out.push('@');
+        i += 1;
+    }
+    out
+}
+
+pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: Option<&Value>, template_id: Option<&str>) -> Result<Value, String> {
     if !table_exists_id(conn, table_id) {
         return Err(format!("table {table_id} not found"));
     }
@@ -3465,15 +3766,71 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     let id = format!("ROW-{}", rand_hex(6));
     // ADR-0010: every row references a page (hidden from the sidebar tree).
     let page_id = create_row_page(sync_root, table_id, &id)?;
-    let mut f = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let columns: Vec<(String, String)> = conn
+        .prepare("SELECT key, COALESCE(label, key) FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
+        .map_err(|e| e.to_string())?
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    let templates = list_templates(conn, table_id).unwrap_or_default();
+    let chosen_id: Option<String> = match template_id {
+        None => templates.iter().find(|t| t.get("default").and_then(|v| v.as_bool()) == Some(true)).and_then(|t| t.get("id").and_then(|v| v.as_str()).map(|s| s.to_string())),
+        Some("") => None,
+        Some(tid) => Some(tid.to_string()),
+    };
+    let template = match &chosen_id {
+        Some(tid) if !tid.is_empty() => match templates.iter().find(|t| t.get("id").and_then(|v| v.as_str()) == Some(tid.as_str())) {
+            Some(t) => Some(t.clone()),
+            None => return Err(format!("template {tid} not found for table {table_id}")),
+        },
+        _ => None,
+    };
+    let caller_fields = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    // Template preset properties are the base; caller-supplied fields win.
+    let mut f: serde_json::Map<String, Value> = serde_json::Map::new();
+    if let Some(t) = &template {
+        if let Some(tp) = t.get("properties").and_then(|v| v.as_object()) {
+            for (k, v) in tp { f.insert(k.clone(), v.clone()); }
+        }
+    }
+    for (k, v) in caller_fields { f.insert(k, v); }
     f.insert("table_id".into(), json!(table_id));
     f.insert("page".into(), json!(page_id));
-    // Row titles are required: default the title column to "Untitled" (the
-    // page title) when the caller did not provide a non-empty one.
-    if let Some(tkey) = title_column_key(conn, table_id) {
-        let provided = f.get(&tkey).and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
+    let title_key = title_column_key(conn, table_id);
+    let caller_title = title_key.as_ref().and_then(|tk| f.get(tk).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(|s| s.to_string()));
+    let template_title = template.as_ref().and_then(|t| t.get("title").and_then(|v| v.as_str()).map(|s| s.to_string()));
+    // Row titles are required: caller title > template title > "Untitled".
+    let mut final_title = caller_title.clone().or(template_title).unwrap_or_else(|| "Untitled".to_string());
+    if final_title.trim().is_empty() { final_title = "Untitled".into(); }
+    if let Some(t) = &template {
+        let now_secs = now_unix_secs();
+        if let Some(tkey) = &title_key { f.insert(tkey.clone(), json!(final_title)); }
+        // Resolve tokens in the title first, then in property values, then body.
+        let resolved_title = resolve_template_text(&final_title, &f, &columns, &final_title, now_secs);
+        final_title = if resolved_title.trim().is_empty() { "Untitled".into() } else { resolved_title };
+        if let Some(tkey) = &title_key { f.insert(tkey.clone(), json!(final_title)); }
+        let keys: Vec<String> = f.keys().cloned().collect();
+        for k in keys {
+            let resolved = match f.get(&k) {
+                Some(Value::String(v)) => Some(Value::String(resolve_template_text(v, &f, &columns, &final_title, now_secs))),
+                Some(Value::Array(a)) => Some(Value::Array(a.iter().map(|x| match x {
+                    Value::String(v) => Value::String(resolve_template_text(v, &f, &columns, &final_title, now_secs)),
+                    other => other.clone(),
+                }).collect())),
+                _ => None,
+            };
+            if let Some(rv) = resolved { f.insert(k, rv); }
+        }
+        if let Some(tkey) = &title_key { f.insert(tkey.clone(), json!(final_title)); }
+        let _ = (template.as_ref(), t);
+    } else if let Some(tkey) = &title_key {
+        // Preserve the existing behavior: a non-empty title is used; else default.
+        let provided = f.get(tkey).and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
         if !provided {
-            f.insert(tkey, json!("Untitled"));
+            f.insert(tkey.clone(), json!(final_title));
+        } else if let Some(t) = caller_title {
+            final_title = t;
         }
     }
     // Date columns with a default (static or dynamic relative to today) fill
@@ -3483,14 +3840,26 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
             f.insert(key, json!(dv));
         }
     }
-    let title_at_creation: Option<String> = title_column_key(conn, table_id)
-        .and_then(|tkey| f.get(&tkey).and_then(|v| v.as_str()).map(|s| s.to_string()))
-        .filter(|t| !t.trim().is_empty());
-    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f))])?;
+    let title_at_creation: Option<String> = final_title.clone().into();
+    let title_at_creation = if title_at_creation.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) { title_at_creation } else { None };
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f.clone()))])?;
     // The row page's title mirrors the title column (including a title given
     // at creation time).
-    if let Some(t) = title_at_creation {
-        let _ = write_row_page_title(sync_root, conn, &page_id, &t);
+    if let Some(t) = title_at_creation.as_deref() {
+        let _ = write_row_page_title(sync_root, conn, &page_id, t);
+    }
+    // Apply the template page's content (resolved dynamic references). This
+    // runs after the row op so @prop/@page.title see the final values.
+    if let Some(t) = &template {
+        if let Some(tid) = t.get("id").and_then(|v| v.as_str()) {
+            if let Ok(tp) = read_page(sync_root, tid) {
+                let body = tp.get("body").and_then(|v| v.as_str()).unwrap_or("");
+                let now_secs = now_unix_secs();
+                let resolved_body = resolve_template_text(body, &f, &columns, &final_title, now_secs);
+                let title_for_page = final_title.clone();
+                let _ = save_page_inner(sync_root, &page_id, &title_for_page, &resolved_body, None, None, true);
+            }
+        }
     }
     // Index the new row page so it is immediately searchable/openable.
     let _ = crate::db::scan_docs(conn, sync_root);

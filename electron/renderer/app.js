@@ -24,6 +24,7 @@ import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibra
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone, boardCardUsesModal } from "./board-model.js";
+import { tableTemplates, defaultTemplate, newRowArgs, templateSummary } from "./template-model.js";
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
@@ -4918,6 +4919,287 @@ function startBoardDragAutoScroll(scroll) {
   state.raf = requestAnimationFrame(tick);
 }
 
+/** Fetch a fresh raw table payload (for template dialogs even when the
+ *  database is not the current selection). */
+async function fetchTableForTemplates(tableId) {
+  const real = isInlineKey(tableId) ? realTableId(tableId) : tableId;
+  const r = await api.request("table", { tableId: real, raw: true, limit: 1 });
+  if (!r.ok || !r.result) { showToast(r.error || "Could not load database"); return null; }
+  return r.result;
+}
+
+async function refreshTableIfOpen(tableId) {
+  const sel = state.selection;
+  const real = isInlineKey(tableId) ? realTableId(tableId) : tableId;
+  if (sel.kind !== "database") return;
+  if (sel.inlineKey === tableId || (!isInlineKey(tableId) && sel.id === real)) await reloadTable(tableId);
+}
+
+/** Create a row, optionally from a template (undefined = default template,
+ *  "" = blank). Reloads the open database afterwards. */
+async function addRowFromTemplate(tableId, fields, templateId = undefined) {
+  const res = await dbRequest("add_row", newRowArgs(tableId, fields, templateId));
+  if (res) await reloadTable(tableId);
+  return res;
+}
+
+function templatePresetControl(def, value) {
+  const ptype = propTypeForColumn(def);
+  if (ptype === "checkbox") {
+    const inp = el("input", { type: "checkbox", checked: value === true });
+    return { el: inp, read: () => (inp.checked ? true : undefined) };
+  }
+  if (ptype === "select") {
+    const opts = (def.config && Array.isArray(def.config.options) ? def.config.options : []).map((o) => String(o.name));
+    if (value != null && value !== "" && !opts.includes(String(value))) opts.push(String(value));
+    const sel = el("select", { class: "form-input template-prop-input" },
+      el("option", { value: "" }, "No preset"),
+      ...opts.map((o) => el("option", { value: o, selected: String(value ?? "") === o }, o)),
+    );
+    return { el: sel, read: () => (sel.value ? sel.value : undefined) };
+  }
+  if (["multi_select", "person", "files", "relation"].includes(ptype)) {
+    const shown = Array.isArray(value) ? value.join("; ") : (value == null ? "" : String(value));
+    const inp = el("input", { class: "form-input template-prop-input", type: "text", placeholder: "Option A; Option B", value: shown });
+    return { el: inp, read: () => {
+      const vals = inp.value.split(/[;,]/).map((x) => x.trim()).filter(Boolean);
+      return vals.length ? vals : undefined;
+    } };
+  }
+  if (ptype === "number") {
+    const inp = el("input", { class: "form-input template-prop-input", type: "number", step: "any", value: value == null || value === "" ? "" : String(value) });
+    return { el: inp, read: () => {
+      const raw = inp.value.trim();
+      if (!raw) return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : undefined;
+    } };
+  }
+  const shown = value == null ? "" : String(value);
+  const placeholder = ["date", "created_time", "last_edited_time"].includes(ptype) ? "e.g. @date.today or 2026-12-31" : "Preset value (supports @prop.…, @date.…)";
+  const inp = el("input", { class: "form-input template-prop-input", type: "text", placeholder, value: shown });
+  return { el: inp, read: () => { const v = inp.value.trim(); return v ? v : undefined; } };
+}
+
+/** Create/edit a template's metadata: name, new-row title, default flag and
+ *  preset property values. Content is edited on the template page itself. */
+function openTemplateForm(tableId, data, tpl = null, opts = {}) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const ro = currentReadonly() || !!data?.locked;
+  const nameInput = el("input", { class: "form-input", type: "text", placeholder: "e.g. Bug report", value: tpl?.name || "" });
+  const titleInput = el("input", { class: "form-input", type: "text", placeholder: "Same as template name", value: tpl?.title || "" });
+  const defaultBox = el("input", { type: "checkbox", checked: !!(tpl && tpl.default) });
+  const defs = (data?.column_defs || []).filter((d) => d && !isTitleColumnDef(d));
+  const controls = defs.map((def) => {
+    const ctrl = templatePresetControl(def, tpl?.properties ? tpl.properties[def.key] : undefined);
+    return { def, ...ctrl };
+  });
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+  const saveBtn = el("button", { class: "small-btn primary", type: "button" }, "Save");
+  saveBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (ro) return;
+    const name = nameInput.value.trim();
+    if (!name) { errorEl.textContent = "Enter a template name."; nameInput.focus(); return; }
+    const title = titleInput.value.trim();
+    const properties = {};
+    for (const c of controls) {
+      const v = c.read();
+      if (v !== undefined) properties[c.def.key] = v;
+    }
+    saveBtn.disabled = true;
+    errorEl.textContent = "";
+    let res;
+    if (tpl) {
+      res = await dbRequest("update_template", { id: tpl.id, name, title: title ? title : null, properties, default: defaultBox.checked });
+    } else {
+      res = await dbRequest("create_template", { tableId, name, ...(title ? { title } : {}), properties, default: defaultBox.checked });
+    }
+    saveBtn.disabled = false;
+    if (!res) return;
+    close();
+    await refreshTableIfOpen(tableId);
+    if (opts.onDone) await opts.onDone(tpl ? tpl.id : res.id, res);
+  });
+  const propRows = controls.length
+    ? controls.map((c) => el("label", { class: "template-prop-row" },
+        el("span", { class: "template-prop-label" }, el("span", { class: "prop-type-icon mi" }, columnIcon(c.def)), c.def.label || c.def.key),
+        c.el,
+      ))
+    : [el("div", { class: "form-hint" }, "No properties to preset yet.")];
+  const dialog = el("div", { class: "confirm-dialog templates-dialog template-form-dialog" },
+    el("h3", {}, tpl ? "Template settings" : "New template"),
+    el("div", { class: "form-hint" }, "Templates add content and preset properties to new rows. Open the template page to edit its content (including inline databases)."),
+    el("label", { class: "form-label" }, "Template name", nameInput),
+    el("label", { class: "form-label" }, "New row title", titleInput,
+      el("span", { class: "form-hint" }, "Leave empty to use the template name. Supports @prop.…, @date.… and @page.title."),
+    ),
+    el("label", { class: "form-check-row" }, defaultBox, el("span", {}, "Default template for new rows")),
+    el("div", { class: "form-label" }, "Preset properties"),
+    el("div", { class: "template-prop-list" }, ...propRows),
+    errorEl,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      saveBtn,
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
+  requestAnimationFrame(() => nameInput.focus());
+}
+
+/** Manage a database's page templates: create/edit/delete, set default and
+ *  open a template's content page. */
+function openTemplatesDialog(tableId, data) {
+  document.querySelectorAll(".templates-manager-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay templates-manager-overlay" });
+  const close = () => overlay.remove();
+  const ro = currentReadonly() || !!data?.locked;
+  const fresh = async () => {
+    await refreshTableIfOpen(tableId);
+    return (await fetchTableForTemplates(tableId)) || data;
+  };
+  const templates = tableTemplates(data);
+  const list = el("div", { class: "templates-list" });
+  if (!templates.length) {
+    list.append(el("div", { class: "form-hint templates-empty" }, "No templates yet. Create one to preset a new row's title, properties and content (including inline databases)."));
+  }
+  for (const tpl of templates) {
+    const openContent = async () => {
+      close();
+      closePageMenu();
+      await openElement("page", tpl.id);
+    };
+    const editSettings = () => {
+      openTemplateForm(tableId, data, tpl, {
+        onDone: async () => {
+          close();
+          openTemplatesDialog(tableId, await fresh());
+        },
+      });
+    };
+    const remove = async () => {
+      const ok = await confirmDialog({
+        title: `Delete template “${tpl.name}”?`,
+        message: "New rows will no longer use this template. Existing rows are unchanged.",
+        confirmLabel: "Delete template",
+      });
+      if (!ok) return;
+      const res = await dbRequest("delete_template", { id: tpl.id });
+      if (!res) return;
+      close();
+      openTemplatesDialog(tableId, await fresh());
+    };
+    list.append(el("div", { class: "template-row" },
+      el("div", { class: "template-row-info" },
+        el("div", { class: "template-row-name" }, tpl.name, tpl.default ? el("span", { class: "template-default-badge" }, "Default") : null),
+        el("div", { class: "template-row-meta" }, `New row title: ${tpl.title || "Untitled"}`, " · ", templateSummary(tpl, data?.column_defs || [])),
+      ),
+      el("div", { class: "template-row-actions" },
+        el("button", { class: "small-btn", type: "button", onclick: openContent }, "Edit content"),
+        ro ? null : el("button", { class: "small-btn", type: "button", onclick: editSettings }, "Settings"),
+        ro ? null : el("button", { class: "small-btn danger-btn", type: "button", onclick: remove }, "Delete"),
+      ),
+    ));
+  }
+  const newBtn = ro ? null : el("button", { class: "small-btn primary", type: "button", onclick: () => {
+    openTemplateForm(tableId, data, null, {
+      onDone: async (id) => {
+        close();
+        await openElement("page", id);
+      },
+    });
+  } }, "+ New template");
+  overlay.append(el("div", { class: "confirm-dialog templates-dialog" },
+    el("h3", {}, `Templates${data?.name ? ` — ${data.name}` : ""}`),
+    el("div", { class: "form-hint" }, "The default template is used by the primary New page button and all quick-add actions. Pick a template from the New page dropdown to use another one, or Blank to skip templates."),
+    list,
+    el("div", { class: "form-actions" },
+      newBtn,
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Close"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
+}
+
+/** Async helper used by the database ⋯ menu. */
+async function openTemplatesForTable(tableId, data = null) {
+  const d = data || await fetchTableForTemplates(tableId);
+  if (d) openTemplatesDialog(tableId, d);
+}
+
+/** Dropdown of templates for the split New page button. */
+function openAddRowMenu(anchor, tableId, data, fields) {
+  document.querySelectorAll(".add-row-menu").forEach((n) => n.remove());
+  const menu = el("div", { class: "add-row-menu" });
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("mousedown", onDoc, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onDoc = (e) => { if (!menu.isConnected) { close(); return; } if (menu.contains(e.target) || anchor.contains(e.target)) return; close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  const choose = async (templateId) => {
+    close();
+    await addRowFromTemplate(tableId, fields, templateId);
+  };
+  const templates = tableTemplates(data);
+  const item = (label, hint, fn) => el("button", {
+    class: "add-row-menu-item", type: "button",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); fn(); },
+  },
+    el("span", { class: "add-row-menu-label" }, label),
+    hint ? el("span", { class: "add-row-menu-hint" }, hint) : null,
+  );
+  for (const tpl of templates) {
+    menu.append(item(tpl.name + (tpl.default ? " (default)" : ""), `New row title: ${tpl.title || "Untitled"}`, () => choose(tpl.id)));
+  }
+  if (templates.length) menu.append(el("div", { class: "menu-sep" }));
+  menu.append(item("Blank page", templates.length ? "Skip the default template" : "No template", () => choose("")));
+  menu.append(el("div", { class: "menu-sep" }));
+  menu.append(item("+ New template…", "Create a template with preset content and properties", () => {
+    close();
+    openTemplateForm(tableId, data, null, {
+      onDone: async (id) => { await openElement("page", id); },
+    });
+  }));
+  menu.append(item("Manage templates…", "", () => { close(); openTemplatesDialog(tableId, data); }));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.round(r.left)}px`;
+  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+  });
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+}
+
+/** Split "+ New page" button: primary action uses the default template;
+ *  the dropdown chooses a specific template, a blank page, or manages them. */
+function renderAddRowSplit(tableId, data, fields) {
+  const def = defaultTemplate(data);
+  const primary = el("button", {
+    class: "small-btn add-row-btn", type: "button",
+    title: def ? `New page from template “${def.name}”` : "New page",
+    onmousedown: async (e) => { e.preventDefault(); await addRowFromTemplate(tableId, fields, undefined); },
+  }, "+ New page");
+  const caret = el("button", {
+    class: "small-btn add-row-caret", type: "button", title: "New page options and templates", "aria-label": "Choose a template",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddRowMenu(e.currentTarget, tableId, data, fields); },
+  }, "▾");
+  return el("div", { class: "add-row-split" }, primary, caret);
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
@@ -5351,12 +5633,7 @@ function renderEditableTable(tableId, data) {
   } else {
     wraps.push(buildView(displayRows));
   }
-  const addRow = el("button", { class: "small-btn add-row-btn", onmousedown: async (e) => {
-    e.preventDefault();
-    const fields = rowDefaultsFields(tableId, data, {});
-    const res = await dbRequest("add_row", { tableId, fields });
-    if (res) await reloadTable(tableId);
-  } }, "+ New page");
+  const addRow = renderAddRowSplit(tableId, data, rowDefaultsFields(tableId, data, {}));
   const sortBar = sortSpec && !sorts
     ? el("div", { class: "db-sort-bar" },
         el("span", { class: "db-sort-info" }, "Sorted by ", el("strong", {}, sortSpec.key), sortSpec.dir === "desc" ? " ↓" : " ↑"),
@@ -7982,10 +8259,10 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta"];
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
 
 // System properties that are so internal they aren't shown in the panel at all.
-const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta"];
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
 
 function lockedPropertyEntries(d) {
   const p = d.properties || {};
@@ -8456,6 +8733,11 @@ function renderPageMenu() {
     menu.append(
       layoutItem,
       rowLimitItem,
+      item("Templates…", () => {
+        const d = onCurrent ? sel.data : null;
+        closePageMenu();
+        openTemplatesForTable(id, d);
+      }, false, false, null, PAGE_ICONS.rows),
       lockItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
@@ -15782,6 +16064,31 @@ function renderPageEditor(d, sel) {
     }, "+ New block"),
   );
   const ro = currentReadonly();
+  const templateFor = d.properties && typeof d.properties.template_for === "string" ? d.properties.template_for : "";
+  let templateBanner = null;
+  if (templateFor) {
+    const dbName = state.elements.find((e) => e.kind === "database" && e.id === templateFor)?.title || "database";
+    templateBanner = el("div", { class: "template-banner" },
+      el("span", { class: "mi template-banner-icon" }, "dashboard_customize"),
+      el("div", { class: "template-banner-text" },
+        el("strong", {}, `Template for ${dbName}`),
+        el("span", {}, " — edits here are copied into each new row. Dynamic references: @prop.Status, @page.title, @date.today, @date.yesterday, @date.tomorrow, @date.now, @date.now.hour, @date.now.timezone."),
+      ),
+      el("div", { class: "template-banner-actions" },
+        el("button", { class: "small-btn", type: "button", onmousedown: async (e) => {
+          e.preventDefault();
+          const fresh = await fetchTableForTemplates(templateFor);
+          if (!fresh) return;
+          const tpl = tableTemplates(fresh).find((t) => t.id === sel.id);
+          if (!tpl) { showToast("Template metadata not found"); return; }
+          openTemplateForm(templateFor, fresh, tpl, {
+            onDone: async () => { await loadPage(sel.id); rerenderMain(); },
+          });
+        } }, "Settings…"),
+        el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); openElement("database", templateFor); } }, "Open database"),
+      ),
+    );
+  }
   const titleNode = el("div", { class: "view-title-row" },
     el("input", {
       class: "page-title view-title",
@@ -15819,7 +16126,7 @@ function renderPageEditor(d, sel) {
     fullWidth,
     hasCover: !!d.properties?.cover,
     titleNode,
-    content: editor,
+    content: templateBanner ? el("div", { class: "template-page-content" }, templateBanner, editor) : editor,
   });
   const view = viewOptionsOf(d, "page");
   // Dynamic width: a manual max-width (Layout → Max width…) or the default
