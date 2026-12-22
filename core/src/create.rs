@@ -183,9 +183,55 @@ pub fn create_database(sync_root: &Path, title: &str, parent_id: Option<&str>) -
     Ok(Created { id, path: format!("log/{filename}") })
 }
 
+/// Inline database blocks embedded in a page, summarized for the sidebar tree
+/// (the source database plus its page-local views).
+fn inline_databases_for_page(sync_root: &Path, rel: &str) -> Value {
+    let Ok(text) = fs::read_to_string(sync_root.join("docs").join(rel)) else {
+        return Value::Array(Vec::new());
+    };
+    let (valid, _fm, body) = db::parse_frontmatter_pub(&text);
+    if !valid {
+        return Value::Array(Vec::new());
+    }
+    let mut out: Vec<Value> = Vec::new();
+    for block in crate::blocks::markdown_to_blocks(&body) {
+        if block.ty != crate::blocks::BlockType::InlineDatabase {
+            continue;
+        }
+        let Ok(cfg) = serde_json::from_str::<Value>(&block.text) else { continue };
+        let id = cfg.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let table_id = cfg.get("table_id").and_then(|v| v.as_str()).unwrap_or("");
+        if id.is_empty() || table_id.is_empty() {
+            continue;
+        }
+        let views: Vec<Value> = cfg
+            .get("views")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| {
+                        let vid = v.get("id").and_then(|x| x.as_str())?;
+                        let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("View");
+                        let layout = v.get("layout").and_then(|x| x.as_str()).unwrap_or("table");
+                        let icon = v.get("icon").cloned().unwrap_or(Value::Null);
+                        Some(json!({"id": vid, "name": name, "layout": layout, "icon": icon}))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(json!({
+            "id": id,
+            "table_id": table_id,
+            "active_view_id": cfg.get("active_view_id").cloned().unwrap_or(Value::Null),
+            "views": views,
+        }));
+    }
+    Value::Array(out)
+}
+
 /// Root-level sidebar elements: pages (from doc_ref, active only) and
 /// databases (live table entities), each with a kind, id, title and path.
-pub fn sidebar(conn: &Connection) -> Result<Value, String> {
+pub fn sidebar(sync_root: &Path, conn: &Connection) -> Result<Value, String> {
     let mut elements: Vec<Value> = Vec::new();
     fn icon_fields(props: &Value) -> (Value, Value) {
         let obj = props.as_object();
@@ -215,6 +261,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
             let view = page_view(props.as_object().unwrap_or(&serde_json::Map::new()));
             let cover = props.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
             let cover_pos = props.get("cover_pos").cloned().unwrap_or(Value::Null);
+            let inline_databases = inline_databases_for_page(sync_root, &r.get::<_, String>(2)?);
             // ADR-0010: row pages (frontmatter `row: ROW-…`, parent = table)
             // are reached from the table row, not the sidebar tree.
             if props.get("row").and_then(|v| v.as_str()).map(|row| {
@@ -240,6 +287,7 @@ pub fn sidebar(conn: &Connection) -> Result<Value, String> {
                 "locked": locked,
                 "section": section,
                 "view": view,
+                "inline_databases": inline_databases,
             }))
         })
         .map_err(|e| e.to_string())?

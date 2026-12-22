@@ -23,6 +23,9 @@ pub enum BlockType {
     Link,
     /// Table block: fenced ```table with a JSON body (see docs/superpowers/specs/2026-12-19-table-block-design.md).
     Table,
+    /// Inline database block: fenced ```inline-database with JSON config
+    /// (source table id + page-local views).
+    InlineDatabase,
     /// Verbatim chunk we don't understand (e.g. ```db-view ...```).
     Raw,
 }
@@ -45,6 +48,7 @@ impl BlockType {
             BlockType::PageLink => "pagelink",
             BlockType::Link => "link",
             BlockType::Table => "table",
+            BlockType::InlineDatabase => "inlinedb",
             BlockType::Raw => "raw",
         }
     }
@@ -65,6 +69,7 @@ impl BlockType {
             "pagelink" => BlockType::PageLink,
             "link" => BlockType::Link,
             "table" => BlockType::Table,
+            "inlinedb" | "inline_database" | "inline-database" => BlockType::InlineDatabase,
             "raw" => BlockType::Raw,
             _ => return None,
         })
@@ -258,6 +263,11 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             // is a directive-like custom block we keep verbatim.
             if info == "table" {
                 blocks.push(Block::new(BlockType::Table, &body.join("\n")));
+                i = if j < lines.len() { j + 1 } else { lines.len() };
+                continue;
+            }
+            if info == "inline-database" {
+                blocks.push(Block::new(BlockType::InlineDatabase, &body.join("\n")));
                 i = if j < lines.len() { j + 1 } else { lines.len() };
                 continue;
             }
@@ -532,6 +542,7 @@ fn render_single(b: &Block) -> String {
         BlockType::PageLink => b.text.clone(),
         BlockType::Link => b.text.clone(),
         BlockType::Table => format!("```table\n{}\n```", b.text),
+        BlockType::InlineDatabase => format!("```inline-database\n{}\n```", b.text),
         BlockType::Raw => b.text.clone(),
         BlockType::Bullet | BlockType::Numbered | BlockType::Todo => unreachable!(),
     }

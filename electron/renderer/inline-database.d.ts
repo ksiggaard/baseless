@@ -1,0 +1,13 @@
+export declare function newInlineId(): string;
+export declare function newInlineViewId(): string;
+export declare function normalizeInlineConfig(raw: any): any | null;
+export declare function newInlineConfig(tableId: string, opts?: { id?: string }): any;
+export declare function parseInlineConfig(text: string): any | null;
+export declare function serializeInlineConfig(config: any): string;
+export declare function upsertInlineView(config: any, payload?: Record<string, any>): { config: any; view: any };
+export declare function deleteInlineView(config: any, id: string): { config: any; deleted: string };
+export declare function setInlineActiveView(config: any, viewId: string | null): { config: any; active_view_id: string | null };
+export declare function reorderInlineViews(config: any, ids: string[]): { config: any; ids: string[] };
+export declare function updateInlineViewOptions(config: any, patch?: Record<string, any>): any | null;
+export declare function inlineViewOptions(config: any): Record<string, any>;
+export declare function buildInlineTableData(raw: any, config: any): any;
