@@ -202,6 +202,7 @@ const state = {
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
+  revision: null,        // active Revision history mode: { kind, id, path, commits, selected, diff, ... }
   sidebarWidth: (() => {
     const saved = Number(localStorage.getItem("baseless.sidebarWidth"));
     return Number.isFinite(saved) && saved >= 180 && saved <= 640 ? saved : 250;
@@ -448,6 +449,7 @@ async function reopenSelection() {
 }
 
 async function loadPage(id) {
+  if (state.revision && (state.revision.kind !== "page" || state.revision.id !== id)) state.revision = null;
   const r = await api.request("page", { id });
   state.pendingBody = undefined;
   state.selection = { kind: "page", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
@@ -461,6 +463,7 @@ async function loadPage(id) {
 }
 
 async function loadTable(id) {
+  if (state.revision && (state.revision.kind !== "database" || state.revision.id !== id)) state.revision = null;
   // Metadata first: which view is active, the database row limit and the
   // views list. The row payload itself is fetched through `table` with the
   // active view's filter/sort/group applied by the core (paged when the
@@ -14209,9 +14212,22 @@ function renderViewTopbar(sel, opts) {
     title: `${isPage ? "Page" : "Database"} options`,
     onmousedown: (e) => openElementMenu(e, kind, id),
   }, "⋯");
+  const isGit = !!(state.gitStatus && state.gitStatus.repo);
+  const revisionActive = !!(state.revision && state.revision.kind === kind && state.revision.id === id);
+  const historyBtn = isGit ? el("button", {
+    class: `small-btn page-history-btn${revisionActive ? " active" : ""}`,
+    title: revisionActive ? `Back to ${isPage ? "page" : "database"}` : "View revision history",
+    "aria-pressed": revisionActive ? "true" : "false",
+    onclick: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (revisionActive) exitRevisionMode();
+      else openRevisionMode(kind, id);
+    },
+  }, el("span", { class: "mi page-history-icon", "aria-hidden": "true" }, "history"), el("span", {}, revisionActive ? "Exit history" : "History")) : null;
   return el("div", { class: "view-topbar" },
     el("div", { class: "view-topbar-left" }, renderBreadcrumbs(sel, opts.title)),
     el("div", { class: "view-topbar-right" },
+      historyBtn,
       favoriteStarButton(kind, id, favorite),
       moreBtn,
     ),
@@ -14662,8 +14678,218 @@ function renderMain(opts = {}) {
   return renderMainContent(opts);
 }
 
+function pageRepoPath(sel) {
+  const rel = String(sel?.data?.path || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!rel) return null;
+  return rel.startsWith("docs/") ? rel : `docs/${rel}`;
+}
+
+function exitRevisionMode() {
+  state.revision = null;
+  render();
+}
+
+/** Enter Revision mode for the current page or database (Git workspaces only). */
+async function openRevisionMode(kind, id) {
+  if (!state.gitStatus || !state.gitStatus.repo) {
+    showToast("Revision history is available in Git-hosted workspaces");
+    return;
+  }
+  const sel = state.selection;
+  if (!sel || sel.kind !== kind || sel.id !== id || !sel.data) return;
+  const rev = {
+    kind, id,
+    path: kind === "page" ? pageRepoPath(sel) : null,
+    loading: true, error: "", commits: [], selected: "", diff: "", diffLoading: false, diffError: "",
+    restoring: false, diffSeq: 0,
+  };
+  state.revision = rev;
+  render();
+  await loadRevisionCommits(rev);
+}
+
+async function loadRevisionCommits(rev) {
+  try {
+    let r = null;
+    if (rev.kind === "page") {
+      if (!rev.path) r = { ok: false, error: "This page has no saved file yet" };
+      else r = await api.gitFileHistory?.(rev.path);
+    } else {
+      r = await api.gitDatabaseHistory?.(rev.id);
+    }
+    if (state.revision !== rev) return;
+    if (!r || !r.ok) {
+      rev.loading = false;
+      rev.error = (r && r.error) || "Could not load revision history";
+      render();
+      return;
+    }
+    rev.commits = Array.isArray(r.commits) ? r.commits : [];
+    rev.loading = false;
+    if (rev.commits.length) {
+      rev.selected = rev.commits[0].hash;
+      render();
+      await loadRevisionDiff(rev, rev.selected);
+    } else {
+      render();
+    }
+  } catch (e) {
+    if (state.revision !== rev) return;
+    rev.loading = false;
+    rev.error = String((e && e.message) || e);
+    render();
+  }
+}
+
+async function loadRevisionDiff(rev, hash) {
+  if (state.revision !== rev) return;
+  const seq = ++rev.diffSeq;
+  rev.selected = hash;
+  rev.diff = "";
+  rev.diffError = "";
+  rev.diffLoading = true;
+  render();
+  try {
+    let r = null;
+    if (rev.kind === "page") r = await api.gitFileDiff?.(rev.path, hash);
+    else r = await api.gitDatabaseDiff?.(rev.id, hash);
+    if (state.revision !== rev || rev.diffSeq !== seq || rev.selected !== hash) return;
+    if (!r || !r.ok) {
+      rev.diffLoading = false;
+      rev.diffError = (r && r.error) || "Could not load changes for this commit";
+      render();
+      return;
+    }
+    rev.diff = String(r.diff || "");
+    rev.diffLoading = false;
+    render();
+  } catch (e) {
+    if (state.revision !== rev || rev.diffSeq !== seq) return;
+    rev.diffLoading = false;
+    rev.diffError = String((e && e.message) || e);
+    render();
+  }
+}
+
+function formatRevisionDate(iso) {
+  const d = new Date(String(iso || ""));
+  if (!Number.isFinite(d.getTime())) return String(iso || "");
+  return d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderRevisionDiff(text) {
+  const lines = String(text || "").replace(/\n$/, "").split("\n");
+  return el("pre", { class: "revision-diff", tabindex: "0" }, ...lines.map((line) => {
+    let cls = "ctx";
+    if (line.startsWith("diff --git ") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) cls = "meta";
+    else if (line.startsWith("@@")) cls = "hunk";
+    else if (line.startsWith("+")) cls = "add";
+    else if (line.startsWith("-")) cls = "del";
+    return el("span", { class: `revision-diff-line ${cls}` }, line || " ");
+  }));
+}
+
+async function restoreRevision(rev, commit) {
+  if (rev.restoring) return;
+  if (rev.kind !== "page" || !rev.path) return;
+  if (currentReadonly()) { showToast("This page is read-only"); return; }
+  const ok = await confirmDialog({
+    title: "Restore this version?",
+    message: `Replace the current page with the version from ${formatRevisionDate(commit.date)} by ${commit.author || commit.email || "Unknown author"}? Uncommitted changes to this page will be replaced. You can Sync afterwards to save the restored version in Git.`,
+  });
+  if (!ok) return;
+  rev.restoring = true;
+  render();
+  const r = await withGitBusy("restore", "Restoring page version", () => api.gitRestoreFile?.(rev.path, commit.hash));
+  if (r === null) { rev.restoring = false; render(); return; }
+  rev.restoring = false;
+  if (!r || !r.ok) {
+    showToast(`Could not restore version: ${(r && r.error) || "unknown error"}`);
+    render();
+    return;
+  }
+  state.revision = null;
+  showToast("Version restored — review the page, then Sync to save it in Git");
+  await reload();
+}
+
+function renderRevisionView(sel) {
+  const rev = state.revision;
+  const isPage = rev.kind === "page";
+  const title = isPage ? (sel.data?.title || "Untitled") : (sel.data?.name || "Untitled database");
+  const header = el("div", { class: "revision-head" },
+    el("div", {},
+      el("h1", { class: "revision-title" }, isPage ? "Revision history" : "Database history"),
+      el("p", { class: "revision-sub" }, `${title} · commits from this workspace's Git history`),
+    ),
+    el("button", { class: "small-btn", type: "button", onclick: exitRevisionMode }, `Back to ${isPage ? "page" : "database"}`),
+  );
+  let body;
+  if (rev.loading) {
+    body = el("div", { class: "revision-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }), "Loading history…");
+  } else if (rev.error) {
+    body = el("div", { class: "revision-state error" },
+      el("span", {}, rev.error),
+      el("button", { class: "small-btn", type: "button", onclick: () => { rev.loading = true; rev.error = ""; render(); loadRevisionCommits(rev); } }, "Try again"),
+    );
+  } else if (!rev.commits.length) {
+    body = el("div", { class: "revision-state" }, isPage
+      ? "No commits have changed this page yet. Save and Sync it first, then come back to see its history."
+      : "No commits have changed this database yet.");
+  } else {
+    const selected = rev.commits.find((c) => c.hash === rev.selected) || null;
+    const listEl = el("div", { class: "revision-list", role: "listbox", "aria-label": "Revision history" },
+      ...rev.commits.map((c) => {
+        const active = c.hash === rev.selected;
+        return el("button", {
+          class: `revision-item${active ? " active" : ""}`, type: "button", role: "option", "aria-selected": active ? "true" : "false",
+          onclick: () => { if (!active) loadRevisionDiff(rev, c.hash); },
+        },
+          el("div", { class: "revision-item-top" },
+            el("span", { class: "revision-subject" }, c.subject || "(no message)"),
+            el("span", { class: "revision-hash" }, String(c.hash || "").slice(0, 7)),
+          ),
+          el("div", { class: "revision-meta" }, `${c.author || c.email || "Unknown author"} · ${formatRevisionDate(c.date)}`),
+        );
+      }),
+    );
+    const detail = el("div", { class: "revision-detail" });
+    if (selected) {
+      const restoreBtn = isPage ? el("button", {
+        class: "welcome-btn primary revision-restore-btn", type: "button",
+        disabled: rev.restoring || currentReadonly() ? "" : null,
+        title: currentReadonly() ? "This page is read-only" : "Replace the current page with this version",
+        onclick: () => restoreRevision(rev, selected),
+      }, rev.restoring ? "Restoring…" : "Restore this version") : null;
+      detail.append(
+        el("div", { class: "revision-detail-head" },
+          el("div", {},
+            el("div", { class: "revision-detail-subject" }, selected.subject || "(no message)"),
+            el("div", { class: "revision-detail-meta" }, `${selected.author || selected.email || "Unknown author"} · ${formatRevisionDate(selected.date)} · ${String(selected.hash || "").slice(0, 10)}`),
+          ),
+          restoreBtn,
+        ),
+        !isPage ? el("div", { class: "form-hint revision-readonly-note" }, "Database history is read-only: Baseless keeps database changes as a continuing history rather than saved snapshots, so a whole database cannot be restored from an old commit. Open a row's page to restore its notes.") : null,
+        rev.diffLoading ? el("div", { class: "revision-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }), "Loading changes…")
+        : rev.diffError ? el("div", { class: "revision-state error" }, rev.diffError)
+        : rev.diff.trim() ? renderRevisionDiff(rev.diff)
+        : el("div", { class: "revision-state" }, "No textual changes to show for this commit."),
+      );
+    } else {
+      detail.append(el("div", { class: "revision-state" }, "Select a commit to see its changes."));
+    }
+    body = el("div", { class: "revision-layout" }, listEl, detail);
+  }
+  return el("main", { class: "main revision-main" }, el("div", { class: "revision-wrap" }, header, body));
+}
+
 function renderMainContent(opts = {}) {
   const sel = state.selection;
+
+  if ((sel.kind === "page" || sel.kind === "database") && sel.data && !sel.error
+    && state.revision && state.revision.kind === sel.kind && state.revision.id === sel.id) {
+    return renderRevisionView(sel);
+  }
 
   if (sel.kind === "page") {
     if (sel.error) return el("main", { class: "main" }, el("div", { class: "error" }, sel.error));

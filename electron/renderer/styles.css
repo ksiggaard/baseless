@@ -2206,3 +2206,35 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 @keyframes git-spin { to { transform: rotate(360deg); } }
 .workspace-reload-btn.is-busy .workspace-reload-glyph { animation: git-spin 0.9s linear infinite; display: inline-block; }
 .workspace-reload-btn.is-busy .sidebar-git-logo { opacity: .55; }
+
+/* Revision history mode (Git workspaces). */
+.page-history-btn { display: inline-flex; align-items: center; gap: 5px; }
+.page-history-icon { font-size: 16px; line-height: 1; }
+.page-history-btn.active { background: var(--selected); border-color: var(--accent); color: var(--text); }
+.revision-wrap { max-width: 1200px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 14px; }
+.revision-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.revision-title { margin: 0; font-size: 20px; }
+.revision-sub { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.revision-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.revision-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 220px); overflow: auto; padding-right: 2px; }
+.revision-item { text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; font: inherit; }
+.revision-item:hover { background: var(--selected); }
+.revision-item.active { border-color: var(--accent); background: var(--selected); }
+.revision-item-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.revision-subject { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.revision-hash { font: 11px var(--font-mono); color: var(--muted); flex: none; }
+.revision-meta { font-size: 11px; color: var(--muted); }
+.revision-detail { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.revision-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.revision-detail-subject { font-weight: 600; }
+.revision-detail-meta { font-size: 11px; color: var(--muted); }
+.revision-state { display: flex; align-items: center; gap: 8px; padding: 14px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+.revision-state.error { color: #ff9b9b; }
+.revision-diff { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow: auto; max-height: calc(100vh - 300px); font: 12px/1.45 var(--font-mono); white-space: pre; }
+.revision-diff-line { display: block; min-width: max-content; }
+.revision-diff-line.add { color: #8fd694; background: rgba(80,170,100,0.12); }
+.revision-diff-line.del { color: #ff9b9b; background: rgba(214,69,69,0.12); }
+.revision-diff-line.hunk { color: var(--accent); }
+.revision-diff-line.meta { color: var(--muted); }
+.revision-readonly-note { margin: 0; }
+@media (max-width: 760px) { .revision-layout { grid-template-columns: 1fr; } .revision-list { max-height: 220px; } .revision-diff { max-height: 50vh; } }
