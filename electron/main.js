@@ -25,13 +25,8 @@ import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-
 import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
 import { backupWorkspace } from "./workspace-backup.js";
 import { editContextMenuTemplate } from "./edit-context-menu.js";
-import {
-  gitStatus, configureGitWorkspace, initGitWorkspace, cloneGitWorkspace,
-  testGitConnection, pullWorkspace, pushWorkspace, syncWorkspace,
-  listBranches, createBranch, checkoutBranch, mergeBranch,
-  listConflicts, resolveConflict, abortMerge, isGitRepo,
-  listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
-} from "./git-workspace.js";
+import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js";
+import { runGitJobAsync } from "./git-worker-client.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -612,22 +607,27 @@ app.whenReady().then(async () => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };
     try { return fn(); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   };
-  ipcMain.handle("git:status", () => gitGuard(() => ({ ok: true, status: gitStatus(currentRoot) })));
-  ipcMain.handle("git:configure", (_e, patch) => gitGuard(() => ({ ok: true, status: configureGitWorkspace(currentRoot, patch || {}) })));
-  ipcMain.handle("git:test", () => gitGuard(() => testGitConnection(currentRoot)));
-  ipcMain.handle("git:init", async (_e, opts = {}) => {
+  const gitWorkerUrl = new URL("./git-worker.js", import.meta.url);
+  const runGitWorker = (op, args = {}) => {
+    if (!currentRoot) return Promise.resolve({ ok: false, error: "no workspace open" });
+    return runGitJobAsync(gitWorkerUrl, { op, root: currentRoot, args: args || {} });
+  };
+  const gitWorkerHandler = (op, argsFromPayload) => async (_e, payload) => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };
     try {
-      initGitWorkspace(currentRoot, opts || {});
-      let pushError = null;
-      if (opts && opts.remoteUrl) {
-        try {
-          const pushed = pushWorkspace(currentRoot);
-          if (!pushed.ok) pushError = pushed.error || "push failed";
-        } catch (e) { pushError = String((e && e.message) || e); }
-      }
-      return { ok: true, pushError, status: gitStatus(currentRoot) };
-    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+      const args = argsFromPayload ? argsFromPayload(payload) : (payload && typeof payload === "object" ? payload : {});
+      return await runGitWorker(op, args || {});
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  };
+  ipcMain.handle("git:status", () => gitGuard(() => ({ ok: true, status: gitStatus(currentRoot) })));
+  ipcMain.handle("git:configure", (_e, patch) => gitGuard(() => ({ ok: true, status: configureGitWorkspace(currentRoot, patch || {}) })));
+  ipcMain.handle("git:test", gitWorkerHandler("test"));
+  ipcMain.handle("git:init", async (_e, opts = {}) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { return await runGitWorker("init", opts || {}); }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
   ipcMain.handle("git:pick-folder", async () => {
     const res = await dialog.showOpenDialog(win, { title: "Choose a folder for the Git workspace", properties: ["openDirectory", "createDirectory"] });
@@ -641,34 +641,31 @@ app.whenReady().then(async () => {
     try {
       const dest = opts && typeof opts.dest === "string" ? opts.dest : "";
       if (!dest) return { ok: false, error: "Choose a destination folder first" };
-      cloneGitWorkspace({ ...opts, dest });
+      const res = await runGitWorker("clone", { ...opts, dest });
+      if (!res || res.ok === false) return res || { ok: false, error: "Clone failed" };
       await openRoot(dest);
       return { ok: true, info: workspaceInfo(), status: gitStatus(dest) };
     } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
-  ipcMain.handle("git:pull", () => gitGuard(() => pullWorkspace(currentRoot)));
-  ipcMain.handle("git:push", () => gitGuard(() => pushWorkspace(currentRoot)));
-  ipcMain.handle("git:sync", () => gitGuard(() => syncWorkspace(currentRoot)));
-  ipcMain.handle("git:branches", () => gitGuard(() => ({ ok: true, branches: listBranches(currentRoot) })));
-  ipcMain.handle("git:create-branch", (_e, name) => gitGuard(() => createBranch(currentRoot, name)));
-  ipcMain.handle("git:checkout-branch", (_e, name) => gitGuard(() => checkoutBranch(currentRoot, name)));
-  ipcMain.handle("git:merge-branch", (_e, name) => gitGuard(() => mergeBranch(currentRoot, name)));
-  ipcMain.handle("git:conflicts", () => gitGuard(() => ({ ok: true, conflicts: listConflicts(currentRoot) })));
-  ipcMain.handle("git:resolve-conflict", (_e, opts) => gitGuard(() => resolveConflict(currentRoot, opts || {})));
-  ipcMain.handle("git:abort-merge", () => gitGuard(() => abortMerge(currentRoot)));
-  ipcMain.handle("git:file-history", (_e, path) => gitGuard(() => ({ ok: true, commits: listFileHistory(currentRoot, path) })));
-  ipcMain.handle("git:file-diff", (_e, opts = {}) => gitGuard(() => ({ ok: true, diff: fileCommitDiff(currentRoot, opts.path, opts.hash) })));
-  ipcMain.handle("git:file-at-commit", (_e, opts = {}) => gitGuard(() => ({
-    ok: true,
-    content: fileAtCommit(currentRoot, opts.path, opts.hash),
-    previous: previousFileAtCommit(currentRoot, opts.path, opts.hash),
-  })));
-  ipcMain.handle("git:restore-file", (_e, opts = {}) => gitGuard(() => restoreFileVersion(currentRoot, opts.path, opts.hash)));
-  ipcMain.handle("git:database-history", (_e, tableId) => gitGuard(() => ({ ok: true, commits: listDatabaseHistory(currentRoot, tableId) })));
-  ipcMain.handle("git:database-diff", (_e, opts = {}) => gitGuard(() => ({ ok: true, diff: databaseCommitDiff(currentRoot, opts.tableId, opts.hash) })));
-  ipcMain.handle("git:row-history", (_e, opts = {}) => gitGuard(() => ({ ok: true, commits: listRowHistory(currentRoot, opts || {}) })));
-  ipcMain.handle("git:row-at-commit", (_e, opts = {}) => gitGuard(() => ({ ok: true, ...rowAtCommit(currentRoot, opts.tableId, opts.rowId, opts.hash) })));
-  ipcMain.handle("git:row-diff", (_e, opts = {}) => gitGuard(() => ({ ok: true, diff: rowCommitDiff(currentRoot, opts.tableId, opts.rowId, opts.hash) })));
+  ipcMain.handle("git:pull", gitWorkerHandler("pull"));
+  ipcMain.handle("git:push", gitWorkerHandler("push"));
+  ipcMain.handle("git:sync", gitWorkerHandler("sync"));
+  ipcMain.handle("git:branches", gitWorkerHandler("branches"));
+  ipcMain.handle("git:create-branch", gitWorkerHandler("create-branch", (name) => ({ name })));
+  ipcMain.handle("git:checkout-branch", gitWorkerHandler("checkout-branch", (name) => ({ name })));
+  ipcMain.handle("git:merge-branch", gitWorkerHandler("merge-branch", (name) => ({ name })));
+  ipcMain.handle("git:conflicts", gitWorkerHandler("conflicts"));
+  ipcMain.handle("git:resolve-conflict", gitWorkerHandler("resolve-conflict"));
+  ipcMain.handle("git:abort-merge", gitWorkerHandler("abort-merge"));
+  ipcMain.handle("git:file-history", gitWorkerHandler("file-history", (path) => ({ path })));
+  ipcMain.handle("git:file-diff", gitWorkerHandler("file-diff"));
+  ipcMain.handle("git:file-at-commit", gitWorkerHandler("file-at-commit"));
+  ipcMain.handle("git:restore-file", gitWorkerHandler("restore-file"));
+  ipcMain.handle("git:database-history", gitWorkerHandler("database-history", (tableId) => ({ tableId })));
+  ipcMain.handle("git:database-diff", gitWorkerHandler("database-diff"));
+  ipcMain.handle("git:row-history", gitWorkerHandler("row-history"));
+  ipcMain.handle("git:row-at-commit", gitWorkerHandler("row-at-commit"));
+  ipcMain.handle("git:row-diff", gitWorkerHandler("row-diff"));
   ipcMain.handle("workspace:dry-run", async () => {
     if (!core || !currentRoot) return { ok: false, error: "no workspace open" };
     try {

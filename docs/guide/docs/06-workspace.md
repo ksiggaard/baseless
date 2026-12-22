@@ -185,7 +185,9 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   reload menu and in the Git card: `Ctrl/Cmd + Shift + S` sync,
   `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While a remote
   Git action runs, the Git card shows a spinner and disables its action
-  buttons, a toast names the action, and the sidebar reload glyph spins.
+  buttons, a toast names the action, and the sidebar reload glyph spins. Git
+  work runs in the background so the rest of the app stays responsive, even
+  during a slow network sync.
 - **Dirty / needs sync indicator** — when a Git workspace has uncommitted
   changes, commits waiting to push or pull, or unresolved conflicts, the
   sidebar reload button shows a small count badge and an explanatory tooltip.
