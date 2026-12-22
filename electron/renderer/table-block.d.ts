@@ -1,7 +1,11 @@
-export interface TableColumn { key: string; width?: number; }
+export interface TableColumn { key: string; width?: number; type?: "select" | "multi_select" | "date" | "number" | "url"; options?: string[]; decimals?: number; sort?: "asc" | "desc"; }
 export interface TableRow { id: string; height?: number; }
 export interface TableMerge { row: number; col: number; rowspan: number; colspan: number; }
-export interface TableModel { columns: TableColumn[]; rows: TableRow[]; headerRow: boolean; headerCol: boolean; cells: Record<string, string>; merges: TableMerge[]; full_width: boolean; }
+export interface TableModel { columns: TableColumn[]; rows: TableRow[]; headerRow: boolean; headerCol: boolean; cells: Record<string, string>; merges: TableMerge[]; full_width: boolean; customOrder?: string[]; }
+export declare const TABLE_COLUMN_TYPES: readonly string[];
+export declare function parseColumnOptions(text: string): string[];
+export declare function setColumnType(model: TableModel, colIndex: number, type: string, config?: { options?: string[]; decimals?: number }): TableModel;
+export declare function setColumnSort(model: TableModel, colIndex: number, dir: "asc" | "desc" | null): TableModel;
 export declare function createTable(rows?: number, cols?: number): TableModel;
 export declare function parseTable(text: string): TableModel;
 export declare function serializeTable(model: TableModel): string;

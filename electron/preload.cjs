@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("baseless", {
   dryRunMigrations: () => ipcRenderer.invoke("workspace:dry-run"),
   backupWorkspace: () => ipcRenderer.invoke("workspace:backup"),
   gitStatus: () => ipcRenderer.invoke("git:status"),
+  gitAutoCheck: () => ipcRenderer.invoke("git:auto-check"),
   gitConfigure: (patch) => ipcRenderer.invoke("git:configure", patch || {}),
   gitTest: () => ipcRenderer.invoke("git:test"),
   gitInit: (opts) => ipcRenderer.invoke("git:init", opts || {}),

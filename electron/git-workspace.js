@@ -32,6 +32,15 @@ export function gitConfigPath(root) {
   return join(root, CONFIG_REL);
 }
 
+function normalizeAutoCheckMinutes(v) {
+  if (v === 0 || v === "0" || v === false) return 0;
+  if (v === undefined || v === null || v === "") return 5;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 5;
+  if (n <= 0) return 0;
+  return Math.max(1, Math.min(60, Math.round(n)));
+}
+
 function sanitizeConfig(raw) {
   const o = raw && typeof raw === "object" ? raw : {};
   return {
@@ -40,6 +49,7 @@ function sanitizeConfig(raw) {
     auth: o.auth === "ssh" || o.auth === "https" ? o.auth : "",
     sshKeyPath: typeof o.sshKeyPath === "string" ? o.sshKeyPath.trim() : "",
     autoPull: o.autoPull === true,
+    autoCheckMinutes: normalizeAutoCheckMinutes(o.autoCheckMinutes),
   };
 }
 
@@ -262,6 +272,7 @@ export function gitStatus(root) {
       auth: config.auth || authModeForUrl(config.remoteUrl) || "",
       sshKeyPath: config.sshKeyPath || "",
       autoPull: config.autoPull === true,
+      autoCheckMinutes: config.autoCheckMinutes,
       dirty: false,
       ahead: 0,
       behind: 0,
@@ -292,6 +303,7 @@ export function gitStatus(root) {
     auth,
     sshKeyPath: config.sshKeyPath || "",
     autoPull: config.autoPull === true,
+    autoCheckMinutes: config.autoCheckMinutes,
     dirty: changed.length > 0,
     changedCount: changed.length,
     ahead,
@@ -319,20 +331,20 @@ export function initGitWorkspace(root, opts = {}) {
   ensureIdentity(root);
   const remoteUrl = String(opts.remoteUrl || "").trim();
   const auth = opts.auth || authModeForUrl(remoteUrl) || "";
-  writeGitConfig(root, { remoteUrl, branch, auth, sshKeyPath: opts.sshKeyPath || "", autoPull: opts.autoPull === true });
+  writeGitConfig(root, { remoteUrl, branch, auth, sshKeyPath: opts.sshKeyPath || "", autoPull: opts.autoPull === true, autoCheckMinutes: opts.autoCheckMinutes });
   if (remoteUrl) setRemote(root, remoteUrl);
   commitPending(root, "Initial Baseless workspace");
   return { ok: true, status: gitStatus(root) };
 }
 
-export function cloneGitWorkspace({ dest, remoteUrl, branch = DEFAULT_BRANCH, auth = "", sshKeyPath = "" } = {}) {
+export function cloneGitWorkspace({ dest, remoteUrl, branch = DEFAULT_BRANCH, auth = "", sshKeyPath = "", autoCheckMinutes } = {}) {
   if (!dest) throw new Error("destination folder is required");
   const url = String(remoteUrl || "").trim();
   if (!url) throw new Error("remote URL is required");
   if (existsSync(dest) && readdirSync(dest).length > 0) throw new Error("destination folder is not empty");
   if (!existsSync(dirname(resolve(dest)))) throw new Error("destination parent folder does not exist");
   const br = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
-  const cfg = { remoteUrl: url, branch: br, auth: auth || authModeForUrl(url) || "", sshKeyPath };
+  const cfg = { remoteUrl: url, branch: br, auth: auth || authModeForUrl(url) || "", sshKeyPath, autoCheckMinutes };
   runGitIn(dirname(resolve(dest)), ["clone", "--branch", br, "--single-branch", "--", url, dest], cfg);
   ensureMetaFiles(dest);
   writeGitConfig(dest, cfg);
@@ -351,6 +363,20 @@ export function fetchRemote(root) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
   if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
   runGit(root, ["fetch", "--prune", "origin"]);
+}
+
+/** Background online check: fetch the remote (no merge/push) and return the
+ *  updated ahead/behind status. Never throws so a periodic check can fail
+ *  quietly while offline. */
+export function checkRemoteUpdate(root) {
+  if (!isGitRepo(root)) return { ok: false, error: "workspace is not a Git repository" };
+  if (!remoteUrlOf(root)) return { ok: false, error: "no Git remote URL is configured" };
+  try {
+    runGit(root, ["fetch", "--prune", "--quiet", "origin"]);
+    return { ok: true, status: gitStatus(root) };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e), status: gitStatus(root) };
+  }
 }
 
 function conflictResult(root, res) {

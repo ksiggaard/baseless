@@ -351,6 +351,16 @@ async function runUpdateCheck() {
   return updateInFlight;
 }
 
+const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000;
+let updateCheckTimer = null;
+function scheduleUpdateCheck() {
+  if (updateCheckTimer) clearTimeout(updateCheckTimer);
+  updateCheckTimer = setTimeout(async () => {
+    await runUpdateCheck().catch(() => {});
+    scheduleUpdateCheck();
+  }, UPDATE_CHECK_INTERVAL_MS);
+}
+
 function updateAssetInfo(info) {
   const name = platformAssetName(process.platform, info.latest, process.arch);
   if (!name) return null;
@@ -553,8 +563,10 @@ app.whenReady().then(async () => {
     } catch { /* best effort */ }
   }
   // Startup update check: silent, non-blocking; result is pushed to the
-  // renderer (Settings → About) when newer — it never steals focus.
+  // renderer (Settings → About) when newer — it never steals focus. Repeat
+  // every two hours while the app stays open.
   runUpdateCheck().catch(() => {});
+  scheduleUpdateCheck();
 
   startEmbedHost();
   ipcMain.handle("links:embed-origin", () => embedOrigin);
@@ -806,6 +818,7 @@ app.whenReady().then(async () => {
     }
   };
   ipcMain.handle("git:status", () => gitGuard(() => ({ ok: true, status: gitStatus(currentRoot) })));
+  ipcMain.handle("git:auto-check", gitWorkerHandler("auto-check"));
   ipcMain.handle("git:configure", (_e, patch) => gitGuard(() => ({ ok: true, status: configureGitWorkspace(currentRoot, patch || {}) })));
   ipcMain.handle("git:test", gitWorkerHandler("test"));
   ipcMain.handle("git:init", async (_e, opts = {}) => {

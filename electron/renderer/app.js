@@ -31,7 +31,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
+import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInlineView, deleteInlineView, setInlineActiveView, reorderInlineViews, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "./inline-database.js";
 import { inferNewRowFields } from "./row-defaults.js";
@@ -499,6 +499,39 @@ async function refresh() {
   }
 }
 
+let gitAutoCheckTimer = null;
+let gitAutoCheckedRoot = null;
+
+function refreshWorkspaceReloadButton() {
+  const old = document.querySelector(".workspace-reload-btn");
+  if (old) old.replaceWith(renderWorkspaceReloadButton());
+}
+
+async function runGitAutoCheck() {
+  if (!api.gitAutoCheck || state.gitBusy) return;
+  if (!(state.gitStatus && state.gitStatus.repo)) return;
+  let r = null;
+  try { r = await api.gitAutoCheck?.(); } catch { r = null; }
+  if (r && r.ok && r.status) {
+    state.gitStatus = r.status;
+    refreshWorkspaceReloadButton();
+  }
+}
+
+function scheduleGitAutoCheck(immediate = false) {
+  if (gitAutoCheckTimer) { clearTimeout(gitAutoCheckTimer); gitAutoCheckTimer = null; }
+  const st = state.gitStatus;
+  const mins = st && st.repo ? Number(st.autoCheckMinutes ?? 5) : 0;
+  if (!Number.isFinite(mins) || mins <= 0) return;
+  const minutes = Math.max(1, Math.min(60, Math.round(mins)));
+  const delay = immediate ? 0 : minutes * 60_000;
+  gitAutoCheckTimer = setTimeout(async () => {
+    gitAutoCheckTimer = null;
+    await runGitAutoCheck();
+    scheduleGitAutoCheck(false);
+  }, delay);
+}
+
 async function refreshGitStatus() {
   try {
     const r = await api.gitStatus?.();
@@ -506,6 +539,9 @@ async function refreshGitStatus() {
   } catch {
     state.gitStatus = null;
   }
+  const rootChanged = gitAutoCheckedRoot !== state.root;
+  gitAutoCheckedRoot = state.root;
+  scheduleGitAutoCheck(rootChanged);
   return state.gitStatus;
 }
 
@@ -1583,6 +1619,66 @@ function selectBlockForKeyboard(uid) {
   }
 }
 
+function textOffsetIn(root, node, offset) {
+  try {
+    const pre = document.createRange();
+    pre.selectNodeContents(root);
+    pre.setEnd(node, offset);
+    return pre.toString().length;
+  } catch { return null; }
+}
+
+function pointAtTextOffset(root, offset) {
+  let remaining = Math.max(0, offset);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let last = null;
+  let node;
+  while ((node = walker.nextNode())) {
+    const len = node.nodeValue ? node.nodeValue.length : 0;
+    if (remaining <= len) return { node, offset: remaining };
+    remaining -= len;
+    last = node;
+  }
+  return last ? { node: last, offset: last.nodeValue.length } : { node: root, offset: root.childNodes.length };
+}
+
+/** Viewport rect for a collapsed caret range. Chromium can report an empty
+ *  zero rect for collapsed ranges in contenteditable blocks; temporarily
+ *  measure a zero-width marker at the caret and restore the selection. */
+function caretClientRect(editable, range) {
+  const direct = range.getBoundingClientRect?.();
+  if (direct && (direct.top || direct.bottom || direct.height || direct.width)) return direct;
+  for (const r of range.getClientRects?.() || []) {
+    if (r && (r.top || r.bottom || r.height || r.width)) return r;
+  }
+  if (!editable || !range) return direct || null;
+  const offset = textOffsetIn(editable, range.endContainer, range.endOffset);
+  if (offset == null) return direct || null;
+  const marker = document.createElement("span");
+  marker.textContent = "\u200b";
+  marker.style.cssText = "display:inline;line-height:inherit;";
+  const clone = range.cloneRange();
+  try {
+    clone.insertNode(marker);
+    const rect = marker.getBoundingClientRect();
+    marker.remove();
+    editable.normalize();
+    const sel = window.getSelection();
+    if (sel) {
+      const pt = pointAtTextOffset(editable, offset);
+      const restored = document.createRange();
+      restored.setStart(pt.node, pt.offset);
+      restored.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(restored);
+    }
+    return rect;
+  } catch {
+    marker.remove();
+    return direct || null;
+  }
+}
+
 /** Move keyboard focus/caret to the page title (caret at the end). */
 function focusTitleEnd() {
   const t = document.querySelector(".page-title");
@@ -1629,11 +1725,11 @@ function extendSelectionAcrossBlocks(e, blocks, index, editable) {
   const focusRange = document.createRange();
   try { focusRange.setStart(sel.focusNode, sel.focusOffset); } catch { return false; }
   focusRange.collapse(true);
-  let caret = focusRange.getClientRects()[0] || focusRange.getBoundingClientRect();
+  const caret = caretClientRect(editable, focusRange);
   const box = editable.getBoundingClientRect();
   const lineHeight = parseFloat(getComputedStyle(editable).lineHeight) || 24;
-  const caretTop = caret.top || box.top;
-  const caretBottom = caret.bottom || caretTop + lineHeight;
+  const caretTop = caret && (caret.top || caret.bottom) ? caret.top : box.top;
+  const caretBottom = caret && (caret.top || caret.bottom) ? caret.bottom : caretTop + lineHeight;
   const onFirstLine = caretTop - box.top < lineHeight / 2;
   const onLastLine = box.bottom - caretBottom < lineHeight / 2;
   if (dir === "up" && !onFirstLine) return false;
@@ -7234,11 +7330,7 @@ function openReloadMenu(anchor) {
   }, 0);
 }
 
-function renderSidebarContent() {
-  const searchBtn = el("button", {
-    class: "sidebar-icon-btn", title: `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, "aria-label": "Search",
-    onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
-  }, el("span", { class: "mi" }, "search"));
+function renderWorkspaceReloadButton() {
   const isGit = !!(state.gitStatus && state.gitStatus.repo);
   const sync = gitSyncIndicator(state.gitStatus);
   const reloadBase = isGit
@@ -7246,7 +7338,7 @@ function renderSidebarContent() {
     : "Reload workspace options";
   const reloadTitle = sync ? `${reloadBase} · ${sync.title}` : reloadBase;
   const busy = !!state.gitBusy;
-  const reloadBtn = el("button", {
+  return el("button", {
     class: `sidebar-icon-btn workspace-reload-btn${isGit ? " is-git" : ""}${busy ? " is-busy" : ""}${sync ? ` needs-sync ${sync.tone}` : ""}`,
     title: busy ? `${state.gitBusyLabel}…` : reloadTitle,
     "aria-label": busy ? `${state.gitBusyLabel}…` : reloadTitle,
@@ -7260,6 +7352,14 @@ function renderSidebarContent() {
     isGit ? el("span", { class: "sidebar-git-logo", title: "Git workspace", html: gitLogoSvg() }) : null,
     sync ? el("span", { class: `workspace-sync-badge ${sync.tone}`, title: sync.title, "aria-hidden": "true" }, sync.badge) : null,
   );
+}
+
+function renderSidebarContent() {
+  const searchBtn = el("button", {
+    class: "sidebar-icon-btn", title: `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, "aria-label": "Search",
+    onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
+  }, el("span", { class: "mi" }, "search"));
+  const reloadBtn = renderWorkspaceReloadButton();
   return [
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
     el("div", { class: "sidebar-library-row" },
@@ -12062,8 +12162,99 @@ const TBL_ICON = {
   down: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v9M4.5 8.5 8 12l3.5-3.5"/></svg>',
   duplicate: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>',
   clear: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>',
+  sort: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v10M2.5 5.5 5 3l2.5 2.5M11 13V3M8.5 10.5 11 13l2.5-2.5"/></svg>',
   trash: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/></svg>',
 };
+
+const TBL_COLUMN_TYPE_LABELS = { text: "Text", select: "Select", multi_select: "Multi-select", date: "Date", number: "Number", url: "URL" };
+
+function openTableColumnTypeConfig({ title, label, placeholder, value, inputType = "text", min, max, onSave }) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const input = el("input", { class: "form-input", type: inputType, placeholder: placeholder || "", value: value ?? "", min: min ?? null, max: max ?? null });
+  const submit = () => { const v = input.value; close(); onSave(v); };
+  const dialog = el("div", { class: "confirm-dialog" },
+    el("h3", { class: "confirm-title" }, title),
+    el("label", { class: "form-label" }, label, input),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: submit }, "Save"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Enter") { e.preventDefault(); submit(); }
+  });
+  document.body.append(overlay);
+  input.focus();
+  try { input.select(); } catch { /* ignore */ }
+}
+
+function openTableTypeMenu(anchorEl, block, uid, colIndex, model) {
+  closeTableCtxMenu();
+  const current = parseTable(block.text).columns[colIndex] || model.columns[colIndex] || { key: "" };
+  const currentType = current.type || "text";
+  const menu = el("div", { class: "page-menu table-line-menu table-type-menu" });
+  const title = el("div", { class: "columns-menu-head" }, "Column type");
+  const list = el("div", { class: "table-line-list" });
+  for (const type of TABLE_COLUMN_TYPES) {
+    const label = TBL_COLUMN_TYPE_LABELS[type] || type;
+    const row = el("button", {
+      class: "table-line-item", type: "button",
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (type === "select" || type === "multi_select") {
+          closeTableCtxMenu();
+          openTableColumnTypeConfig({
+            title: `${label} options`,
+            label: "Options (semicolon-separated)",
+            placeholder: "Open; Done",
+            value: (current.options || []).join("; "),
+            onSave: (v) => {
+              const m = parseTable(block.text);
+              tableCommit(block, setColumnType(m, colIndex, type, { options: parseColumnOptions(v) }));
+              tableRerender(block);
+            },
+          });
+          return;
+        }
+        if (type === "number") {
+          closeTableCtxMenu();
+          openTableColumnTypeConfig({
+            title: "Number decimals",
+            label: "Decimals allowed",
+            inputType: "number",
+            min: "0", max: "10",
+            value: String(current.decimals ?? 2),
+            onSave: (v) => {
+              const d = Number(v);
+              const m = parseTable(block.text);
+              tableCommit(block, setColumnType(m, colIndex, "number", { decimals: Number.isFinite(d) ? d : 2 }));
+              tableRerender(block);
+            },
+          });
+          return;
+        }
+        closeTableCtxMenu();
+        const m = parseTable(block.text);
+        tableCommit(block, setColumnType(m, colIndex, type));
+        tableRerender(block);
+      },
+    },
+      el("span", { class: "table-line-label" }, label),
+      type === currentType ? el("span", { class: "table-line-switch on" }, el("span", { class: "table-line-knob" })) : null,
+    );
+    list.append(row);
+  }
+  menu.append(title, list);
+  document.body.append(menu);
+  tableCtxMenuEl = menu;
+  const r = anchorEl.getBoundingClientRect();
+  menu.style.left = `${Math.round(Math.min(window.innerWidth - menu.offsetWidth - 8, Math.max(8, r.left)))}px`;
+  menu.style.top = `${Math.round(Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 4))}px`;
+}
 
 /**
  * Column / row line menu (the handle at the top-left of a column or left of a
@@ -12080,9 +12271,20 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
   const search = el("input", { class: "table-line-search", type: "text", placeholder: "Search actions…" });
   const list = el("div", { class: "table-line-list" });
   const headerOn = isCol ? model.headerCol : model.headerRow;
+  const colModel = isCol ? model.columns[index] : null;
   const actions = [
     { id: "header", label: isCol ? "Header column" : "Header row", icon: TBL_ICON.header, toggle: headerOn,
       run: () => tableCommit(block, isCol ? toggleHeaderCol(model) : toggleHeaderRow(model)) },
+    ...(isCol ? [
+      { id: "type", label: `Column type: ${TBL_COLUMN_TYPE_LABELS[colModel?.type || "text"] || "Text"}`, icon: TBL_ICON.header,
+        run: () => openTableTypeMenu(anchorEl, block, uid, index, parseTable(block.text)), noRerender: true },
+      { id: "sort-custom", label: "Sort: Custom order", icon: TBL_ICON.sort, toggle: !colModel?.sort,
+        run: () => tableCommit(block, setColumnSort(parseTable(block.text), index, null)) },
+      { id: "sort-asc", label: "Sort: Ascending", icon: TBL_ICON.sort, toggle: colModel?.sort === "asc",
+        run: () => tableCommit(block, setColumnSort(parseTable(block.text), index, "asc")) },
+      { id: "sort-desc", label: "Sort: Descending", icon: TBL_ICON.sort, toggle: colModel?.sort === "desc",
+        run: () => tableCommit(block, setColumnSort(parseTable(block.text), index, "desc")) },
+    ] : []),
     { id: "insert-before", label: isCol ? "Insert left" : "Insert above", icon: isCol ? TBL_ICON.left : TBL_ICON.up,
       run: () => tableCommit(block, isCol ? insertCol(model, index) : insertRow(model, index)) },
     { id: "insert-after", label: isCol ? "Insert right" : "Insert below", icon: isCol ? TBL_ICON.right : TBL_ICON.down,
@@ -12099,7 +12301,7 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
     list.replaceChildren();
     for (const a of actions) {
       if (q && !a.label.toLowerCase().includes(q)) continue;
-      const row = el("button", { class: `table-line-item${a.danger ? " danger" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTableCtxMenu(); a.run(); tableRerender(block); } },
+      const row = el("button", { class: `table-line-item${a.danger ? " danger" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTableCtxMenu(); a.run(); if (!a.noRerender) tableRerender(block); } },
         el("span", { class: "table-line-icon", html: a.icon }),
         el("span", { class: "table-line-label" }, a.label),
       );
@@ -12158,7 +12360,7 @@ function tableCellAtPoint(x, y) {
 /** Focus a table cell editable and put the caret at its start/end. */
 function focusTableCell(cellEl, where = "end") {
   if (!cellEl) return;
-  const editable = cellEl.matches?.(".table-cell-editable") ? cellEl : cellEl.querySelector(".table-cell-editable");
+  const editable = cellEl.matches?.(".table-cell-editable") ? cellEl : cellEl.querySelector(".table-cell-editable, .table-cell-control, input, select, textarea, button");
   if (!editable) return;
   setActiveBlock(cellEl.dataset.blockUid);
   try {
@@ -12338,137 +12540,205 @@ function renderTableBlock(block, uid, blocks) {
       if (r + rowSpan - 1 === model.rows.length - 1) td.classList.add("td-last-row");
 
       const text = cellText(model, row.id, col.key);
-      const editable = el("div", {
-        class: "table-cell table-cell-editable",
-        contenteditable: ro ? "false" : "true",
-        "data-block-uid": String(uid),
-        "data-r": String(r), "data-c": String(c),
-        oninput: (e) => {
-          const md = domToMarkdown(e.target);
-          const next = setCellText(model, row.id, col.key, md);
-          block.text = serializeTable(next);
-          // Keep the model reference used by later edits in this closure current.
-          Object.assign(model, next);
-          // Inline formatting refresh: same as text blocks, when the rendered
-          // HTML differs (e.g. closing **), re-render the cell, caret at end.
-          if (e.target.isConnected) {
-            const html = renderInlineHtml(md);
-            if (html !== e.target.innerHTML) {
-              e.target.innerHTML = html;
-              const rng = document.createRange();
-              rng.selectNodeContents(e.target);
-              rng.collapse(false);
+      const colType = header ? "text" : (col.type || "text");
+      const commitCell = (value) => {
+        const next = setCellText(model, row.id, col.key, value);
+        block.text = serializeTable(next);
+        Object.assign(model, next);
+        blocksCommit();
+      };
+      const typedCell = (control, extraClass = "") => el("div", {
+        class: `table-cell table-cell-typed${extraClass ? " " + extraClass : ""}`,
+        "data-block-uid": String(uid), "data-r": String(r), "data-c": String(c),
+        onfocusin: () => setActiveBlock(uid),
+      }, control);
+      let editable;
+      if (colType === "text") {
+        editable = el("div", {
+          class: "table-cell table-cell-editable",
+          contenteditable: ro ? "false" : "true",
+          "data-block-uid": String(uid),
+          "data-r": String(r), "data-c": String(c),
+          oninput: (e) => {
+            const md = domToMarkdown(e.target);
+            const next = setCellText(model, row.id, col.key, md);
+            block.text = serializeTable(next);
+            // Keep the model reference used by later edits in this closure current.
+            Object.assign(model, next);
+            // Inline formatting refresh: same as text blocks, when the rendered
+            // HTML differs (e.g. closing **), re-render the cell, caret at end.
+            if (e.target.isConnected) {
+              const html = renderInlineHtml(md);
+              if (html !== e.target.innerHTML) {
+                e.target.innerHTML = html;
+                const rng = document.createRange();
+                rng.selectNodeContents(e.target);
+                rng.collapse(false);
+                const s2 = window.getSelection();
+                s2.removeAllRanges();
+                s2.addRange(rng);
+              }
+            }
+            blocksCommit();
+          },
+          onkeydown: (e) => {
+            // The cell owns its keys: don't let Enter/Tab/arrows bubble to the
+            // block-level keydown handler (which would split the block).
+            e.stopPropagation();
+            if (e.key === "Tab") {
+              e.preventDefault();
+              if (e.shiftKey) { if (!tableMoveCell(uid, r, c, 0, -1)) focusTitleEnd(); }
+              else if (!tableMoveCell(uid, r, c, 0, 1)) {
+                // At the last cell: add a row and move into it.
+                const next = insertRow(parseTable(block.text), model.rows.length);
+                tableCommit(block, next);
+                tableRerender(block);
+                requestAnimationFrame(() => {
+                  const firstNew = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${model.rows.length}"][data-c="0"]`);
+                  if (firstNew) focusTableCell(firstNew, "start");
+                });
+              }
+              return;
+            }
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              const next = tableMoveCell(uid, r, c, 1, 0);
+              if (!next) {
+                const m2 = insertRow(parseTable(block.text), model.rows.length);
+                tableCommit(block, m2);
+                tableRerender(block);
+                requestAnimationFrame(() => {
+                  const firstNew = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${model.rows.length}"][data-c="${c}"]`);
+                  if (firstNew) focusTableCell(firstNew, "start");
+                });
+              }
+              return;
+            }
+            if (e.key === "Escape") { e.preventDefault(); e.target.blur(); return; }
+            // Arrow keys: follow the direction through the grid — Down/Up move
+            // to the cell below/above in the same column (and to the next/prev
+            // page block at the table's vertical edges); Left/Right stay in the
+            // row. Within multi-line cell text arrows move the caret normally.
+            if ((e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
               const s2 = window.getSelection();
-              s2.removeAllRanges();
-              s2.addRange(rng);
+              if (!s2 || !s2.rangeCount || !s2.isCollapsed) return;
+              const range = s2.getRangeAt(0);
+              const pre = document.createRange(); pre.selectNodeContents(e.target); pre.setEnd(range.startContainer, range.startOffset);
+              const post = document.createRange(); post.selectNodeContents(e.target); post.setStart(range.endContainer, range.endOffset);
+              const atTextStart = pre.toString() === "", atTextEnd = post.toString() === "";
+              const dir = e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
+              let atBoundary = false;
+              if (dir === "left") atBoundary = atTextStart;
+              else if (dir === "right") atBoundary = atTextEnd;
+              else {
+                // First / last visual line of the cell's text.
+                const caret = caretClientRect(e.target, range);
+                const box = e.target.getBoundingClientRect();
+                const lh = parseFloat(getComputedStyle(e.target).lineHeight) || 20;
+                const caretTop = caret && (caret.top || caret.bottom) ? caret.top : box.top;
+                const caretBottom = caret && (caret.top || caret.bottom) ? caret.bottom : caretTop + lh;
+                const onFirstLine = caretTop - box.top < lh / 2;
+                const onLastLine = box.bottom - caretBottom < lh / 2;
+                atBoundary = dir === "up" ? onFirstLine : onLastLine;
+              }
+              if (!atBoundary) return;
+              e.preventDefault();
+              const target = moveCell(parseTable(block.text), r, c, dir);
+              if (target && typeof target === "object") {
+                const cellEl = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${target.r}"][data-c="${target.c}"]`);
+                if (cellEl) focusTableCell(cellEl, dir === "down" || dir === "right" ? "start" : "end");
+                return;
+              }
+              if (target === "next-block" || target === "prev-block") {
+                const all = editorBlocks();
+                const idx = all.indexOf(block);
+                if (idx < 0) return;
+                const res = moveBlock(all, idx, target === "next-block" ? "down" : "up");
+                applyBlockNav(all, res);
+                return;
+              }
+              // Horizontal edge: put the caret at the text edge in THIS cell
+              // (the native default would be prevented otherwise).
+              if (dir === "left") focusTableCell(editable, "start");
+              else focusTableCell(editable, "end");
             }
-          }
-          blocksCommit();
-        },
-        onkeydown: (e) => {
-          // The cell owns its keys: don't let Enter/Tab/arrows bubble to the
-          // block-level keydown handler (which would split the block).
-          e.stopPropagation();
-          if (e.key === "Tab") {
-            e.preventDefault();
-            if (e.shiftKey) { if (!tableMoveCell(uid, r, c, 0, -1)) focusTitleEnd(); }
-            else if (!tableMoveCell(uid, r, c, 0, 1)) {
-              // At the last cell: add a row and move into it.
-              const next = insertRow(parseTable(block.text), model.rows.length);
-              tableCommit(block, next);
-              tableRerender(block);
-              requestAnimationFrame(() => {
-                const firstNew = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${model.rows.length}"][data-c="0"]`);
-                if (firstNew) focusTableCell(firstNew, "start");
-              });
-            }
-            return;
-          }
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            const next = tableMoveCell(uid, r, c, 1, 0);
-            if (!next) {
-              const m2 = insertRow(parseTable(block.text), model.rows.length);
-              tableCommit(block, m2);
-              tableRerender(block);
-              requestAnimationFrame(() => {
-                const firstNew = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${model.rows.length}"][data-c="${c}"]`);
-                if (firstNew) focusTableCell(firstNew, "start");
-              });
-            }
-            return;
-          }
-          if (e.key === "Escape") { e.preventDefault(); e.target.blur(); return; }
-          // Arrow keys: follow the direction through the grid — Down/Up move
-          // to the cell below/above in the same column (and to the next/prev
-          // page block at the table's vertical edges); Left/Right stay in the
-          // row. Within multi-line cell text arrows move the caret normally.
-          if ((e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-            const s2 = window.getSelection();
-            if (!s2 || !s2.rangeCount || !s2.isCollapsed) return;
-            const range = s2.getRangeAt(0);
-            const pre = document.createRange(); pre.selectNodeContents(e.target); pre.setEnd(range.startContainer, range.startOffset);
-            const post = document.createRange(); post.selectNodeContents(e.target); post.setStart(range.endContainer, range.endOffset);
-            const atTextStart = pre.toString() === "", atTextEnd = post.toString() === "";
-            const dir = e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
-            let atBoundary = false;
-            if (dir === "left") atBoundary = atTextStart;
-            else if (dir === "right") atBoundary = atTextEnd;
-            else {
-              // First / last visual line of the cell's text.
-              let caret = range.getClientRects()[0];
-              if (!caret || (caret.top === 0 && caret.bottom === 0)) caret = range.getBoundingClientRect();
-              const box = e.target.getBoundingClientRect();
-              const lh = parseFloat(getComputedStyle(e.target).lineHeight) || 20;
-              const caretTop = caret.top || box.top;
-              const caretBottom = caret.bottom || caretTop + lh;
-              const onFirstLine = caretTop - box.top < lh / 2;
-              const onLastLine = box.bottom - caretBottom < lh / 2;
-              atBoundary = dir === "up" ? onFirstLine : onLastLine;
-            }
-            if (!atBoundary) return;
-            e.preventDefault();
-            const target = moveCell(parseTable(block.text), r, c, dir);
-            if (target && typeof target === "object") {
-              const cellEl = document.querySelector(`.table-cell[data-block-uid="${uid}"][data-r="${target.r}"][data-c="${target.c}"]`);
-              if (cellEl) focusTableCell(cellEl, dir === "down" || dir === "right" ? "start" : "end");
+          },
+          onmousedown: (e) => {
+            const ref = e.target.closest?.("[data-page-ref]");
+            if (ref) {
+              const targetId = ref.getAttribute("data-page-ref");
+              if (state.elements.some((x) => x.id === targetId)) { e.preventDefault(); e.stopPropagation(); openElement("page", targetId); }
               return;
             }
-            if (target === "next-block" || target === "prev-block") {
-              const all = editorBlocks();
-              const idx = all.indexOf(block);
-              if (idx < 0) return;
-              const res = moveBlock(all, idx, target === "next-block" ? "down" : "up");
-              applyBlockNav(all, res);
-              return;
+            if (state.selectedBlocks.size) clearBlockSelection();
+          },
+          onclick: (e) => {
+            const ref = e.target.closest?.("[data-page-ref]");
+            if (ref) return;
+          },
+        });
+        editable.innerHTML = renderInlineHtml(text);
+      } else if (colType === "select") {
+        const opts = Array.isArray(col.options) ? col.options : [];
+        const sel = el("select", { class: "table-cell-control table-cell-select", "aria-label": "Cell value", disabled: ro ? "disabled" : null, onchange: (e) => commitCell(e.target.value) });
+        sel.append(el("option", { value: "" }, "—"));
+        for (const o of opts) sel.append(el("option", { value: o }, o));
+        if (text && !opts.includes(text)) sel.append(el("option", { value: text }, text));
+        sel.value = text || "";
+        editable = typedCell(sel);
+      } else if (colType === "multi_select") {
+        const opts = Array.isArray(col.options) ? col.options : [];
+        const selected = new Set(String(text || "").split(",").map((s) => s.trim()).filter(Boolean));
+        const wrap = el("div", { class: "table-cell-multi" });
+        if (!opts.length) wrap.append(el("span", { class: "table-cell-empty" }, "No options"));
+        for (const o of opts) {
+          const cb = el("input", { type: "checkbox" });
+          cb.checked = selected.has(o);
+          cb.disabled = !!ro;
+          cb.addEventListener("change", () => {
+            if (cb.checked) selected.add(o); else selected.delete(o);
+            commitCell(opts.filter((x) => selected.has(x)).join(", "));
+          });
+          wrap.append(el("label", { class: "table-cell-check" }, cb, el("span", {}, o)));
+        }
+        editable = typedCell(wrap, "table-cell-multi-cell");
+      } else if (colType === "date") {
+        const val = /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : "";
+        const inp = el("input", { class: "table-cell-control table-cell-date", type: "date", value: val, disabled: ro ? "disabled" : null, onchange: (e) => commitCell(e.target.value) });
+        editable = typedCell(inp);
+      } else if (colType === "number") {
+        const decimals = Number.isFinite(Number(col.decimals)) ? Math.max(0, Math.min(10, Math.round(Number(col.decimals)))) : 2;
+        const step = decimals > 0 ? (1 / (10 ** decimals)).toFixed(decimals) : "1";
+        const inp = el("input", {
+          class: "table-cell-control table-cell-number", type: "number", step, value: text, disabled: ro ? "disabled" : null,
+          oninput: (e) => commitCell(e.target.value),
+          onblur: (e) => {
+            const raw = e.target.value.trim();
+            if (raw === "") { if (text) commitCell(""); return; }
+            const n = Number(raw);
+            if (Number.isFinite(n)) {
+              const fixed = n.toFixed(decimals);
+              if (fixed !== e.target.value) { e.target.value = fixed; commitCell(fixed); }
             }
-            // Horizontal edge: put the caret at the text edge in THIS cell
-            // (the native default would be prevented otherwise).
-            if (dir === "left") focusTableCell(editable, "start");
-            else focusTableCell(editable, "end");
-          }
-        },
-        onmousedown: (e) => {
-          const ref = e.target.closest?.("[data-page-ref]");
-          if (ref) {
-            const targetId = ref.getAttribute("data-page-ref");
-            if (state.elements.some((x) => x.id === targetId)) { e.preventDefault(); e.stopPropagation(); openElement("page", targetId); }
-            return;
-          }
-          if (state.selectedBlocks.size) clearBlockSelection();
-        },
-        onclick: (e) => {
-          const ref = e.target.closest?.("[data-page-ref]");
-          if (ref) return;
-        },
-      });
-      if (ro) editable.innerHTML = renderInlineHtml(text);
-      else editable.innerHTML = renderInlineHtml(text);
+          },
+        });
+        editable = typedCell(inp);
+      } else if (colType === "url") {
+        const invalid = (v) => !!v.trim() && !/^https?:\/\//i.test(v.trim());
+        const inp = el("input", {
+          class: "table-cell-control table-cell-url", type: "url", placeholder: "https://…", spellcheck: "false",
+          value: text, disabled: ro ? "disabled" : null,
+          oninput: (e) => { e.target.classList.toggle("invalid", invalid(e.target.value)); commitCell(e.target.value); },
+        });
+        if (invalid(text)) inp.classList.add("invalid");
+        editable = typedCell(inp);
+      }
       td.append(editable);
 
       // Selection drag across cells: mousedown starts a potential drag.
       td.addEventListener("mousedown", (e) => {
         if (ro || e.button !== 0 || e.detail > 1) return;
+        if (e.target.closest?.(".table-cell-control, .table-cell-multi, input, select, textarea, button")) return;
         tableDrag = { uid, r, c, moved: false };
         const onMove = (ev) => {
           if (!tableDrag || tableDrag.uid !== uid) return;
@@ -12503,6 +12773,7 @@ function renderTableBlock(block, uid, blocks) {
       });
       td.addEventListener("contextmenu", (e) => {
         if (ro) return;
+        if (e.target.closest?.(".table-cell-control, .table-cell-multi, input, select, textarea")) return;
         e.preventDefault();
         e.stopPropagation();
         if (!tableSel || tableSel.uid !== uid || !inTableSel(tableSel, r, c)) {
@@ -13299,13 +13570,11 @@ function onBlockKeydown(e, block, index, blocks) {
     const sel = window.getSelection();
     if (sel.rangeCount) {
       const range = sel.getRangeAt(0);
-      let caret = range.getClientRects()[0];
-      if (!caret || (caret.top === 0 && caret.bottom === 0)) caret = range.getBoundingClientRect();
+      const caret = caretClientRect(editable, range);
       const box = editable.getBoundingClientRect();
       const lineHeight = parseFloat(getComputedStyle(editable).lineHeight) || 24;
-      // Collapsed ranges can report a zero-height rect: treat by line index using the caret's top.
-      const caretTop = caret.top || box.top;
-      const caretBottom = caret.bottom || caretTop + lineHeight;
+      const caretTop = caret && (caret.top || caret.bottom) ? caret.top : box.top;
+      const caretBottom = caret && (caret.top || caret.bottom) ? caret.bottom : caretTop + lineHeight;
       const onFirstLine = caretTop - box.top < lineHeight / 2;
       const onLastLine = box.bottom - caretBottom < lineHeight / 2;
       if (e.key === "ArrowUp" && onFirstLine) {
@@ -16191,6 +16460,23 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     el("option", { value: "ssh" }, "SSH (key file or ssh-agent)"),
   );
   authSel.value = status?.auth === "ssh" ? "ssh" : status?.auth === "https" ? "https" : "";
+  const autoCheckManual = el("input", { type: "checkbox", checked: status?.autoCheckMinutes === 0 });
+  const autoCheckInput = el("input", {
+    class: "form-input", type: "number", min: "1", max: "60", step: "1",
+    value: String(status && Number(status.autoCheckMinutes) > 0 ? status.autoCheckMinutes : 5),
+    disabled: status?.autoCheckMinutes === 0 ? "disabled" : null,
+  });
+  const autoCheckRow = el("label", { class: "form-label" }, "Online check",
+    el("div", { class: "git-field-row" },
+      autoCheckInput,
+      el("label", { class: "settings-check" }, autoCheckManual, el("span", {}, "Manual only")),
+    ),
+    el("span", { class: "form-hint" }, "Check the remote branch in the background every 1–60 minutes (default 5). Manual only disables the periodic check; Sync and Pull still check."),
+  );
+  autoCheckManual.addEventListener("change", () => {
+    autoCheckInput.disabled = autoCheckManual.checked;
+    if (!autoCheckManual.checked && !autoCheckInput.value) autoCheckInput.value = "5";
+  });
   const keyInput = el("input", { class: "form-input", type: "text", value: status?.sshKeyPath || "", placeholder: "~/.ssh/id_rsa (optional)" });
   const keyRow = el("label", { class: "form-label" }, "SSH private key (optional)",
     el("div", { class: "git-field-row" },
@@ -16211,6 +16497,7 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
       branch: branchInput.value.trim() || "main",
       auth: authSel.value || "",
       sshKeyPath: keyInput.value.trim(),
+      autoCheckMinutes: autoCheckManual.checked ? 0 : (Number(autoCheckInput.value) || 5),
     };
     if (!opts.remoteUrl) { error.textContent = "Remote URL is required."; remoteInput.focus(); return; }
     const kind = mode === "clone" ? "clone" : mode === "enable" ? "init" : "configure";
@@ -16250,6 +16537,7 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     el("label", { class: "form-label" }, "Authentication", authSel),
     el("div", { class: "form-hint" }, "Private repositories need credentials: over HTTPS configure a Git credential helper (for GitHub CLI run `gh auth setup-git`); over SSH register your key with the hosting account or choose a key file below."),
     keyRow,
+    mode === "clone" ? null : autoCheckRow,
     error,
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
@@ -16691,6 +16979,7 @@ async function drawGitHostingCard(host) {
       el("div", {}, el("span", { class: "git-status-label" }, "Branch"), el("span", { class: "git-status-value" }, st.branch || "—")),
       el("div", {}, el("span", { class: "git-status-label" }, "Auth"), el("span", { class: "git-status-value" }, st.auth === "ssh" ? `SSH${st.sshKeyPath ? ` · ${st.sshKeyPath}` : ""}` : st.auth === "https" ? "HTTPS (system Git credentials)" : "Auto")),
       el("div", {}, el("span", { class: "git-status-label" }, "Sync"), el("span", { class: `git-status-value${conflictCount ? " danger" : ""}` }, syncBits.join(" · "))),
+      el("div", {}, el("span", { class: "git-status-label" }, "Online check"), el("span", { class: "git-status-value" }, st.autoCheckMinutes === 0 ? "Manual only" : `Every ${st.autoCheckMinutes || 5} min`)),
     ),
     conflictCount ? el("div", { class: "git-conflict-banner" },
       `Merge paused with ${conflictCount} conflicted file${conflictCount === 1 ? "" : "s"}. Resolve them to finish merging.`,
