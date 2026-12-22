@@ -69,6 +69,20 @@ export function partitionSidebar(elements, sections, query = "") {
   };
 }
 
+/** First element shown in the sidebar list: favourites first, then custom
+ *  section items, then root Pages entries. Returns null for an empty
+ *  workspace. Used when entering a non-empty workspace to open its first
+ *  page instead of the welcome screen. */
+export function firstWorkspaceElement(elements, sections = []) {
+  const all = Array.isArray(elements) ? elements : [];
+  if (all.length === 0) return null;
+  const part = partitionSidebar(all, sections, "");
+  if (part.favorites.length) return part.favorites[0];
+  for (const sec of part.sections) if (sec.items.length) return sec.items[0];
+  if (part.pages.length) return part.pages[0];
+  return all[0];
+}
+
 /** Sidebar display modes: full tree, compact icon rail (VS Code-style), hidden. */
 export const SIDEBAR_MODES = Object.freeze(["expanded", "compact", "hidden"]);
 
