@@ -87,3 +87,22 @@ APPIMAGE})` + `app.exit(0)`); the About panel shows **Restart & update**
 when `canApply`. macOS/Windows are unchanged (Show in folder; run the
 downloaded file). Pure helpers `appImageTarget`, `installAppImageUpdate`,
 `relaunchPlan` are tested in `test/appimage-update.test.ts`.
+
+## Update (0.2.50): in-place macOS update via zip
+
+macOS users previously had to mount the downloaded `.dmg`, drag Baseless.app
+to Applications and clear Gatekeeper quarantine on every release. The update
+check now downloads `Baseless-<version>.zip` on macOS (the dmg stays as a
+manual-install asset). `electron/macos-update.js` holds pure helpers:
+`macAppBundlePath` derives the enclosing `.app` from `process.execPath`,
+`macRelaunchPlan` supplies the `app.relaunch` plan, and `installMacUpdate`
+extracts the verified zip with `/usr/bin/ditto -x -k`, locates the `.app`,
+strips `com.apple.quarantine` with `xattr -dr`, stages the bundle next to the
+installed app (`Baseless.app.new`), swaps it into place with a rename and
+rollback, and cleans up the temporary extraction directory. `updates:download`
+applies it immediately like Linux AppImage updates, and `updates:apply`
+relaunches into the replaced bundle. If the installed app directory is not
+writable (e.g. running from a mounted dmg), the download still succeeds with
+`applied: false`/`applyError` and the zip remains as a manual fallback.
+Helpers are tested in `test/macos-update.test.ts`; no signing credentials are
+required because the app remains ad-hoc unsigned.
