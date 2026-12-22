@@ -1077,6 +1077,7 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 }
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
+const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "link", "table", "inlinedb", "pagelink"]);
 
 /** Table and inline database blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
@@ -12690,7 +12691,11 @@ function renderBlockRow(block, index, blocks) {
   const selectableAttrs = () => ({
     ...rowAttrs(),
     tabindex: "-1",
-    onkeydown: (e) => onBlockKeydown(e, block, index, blocks),
+    onkeydown: (e) => {
+      const t = e.target;
+      if (t instanceof Element && t !== e.currentTarget && t.closest?.("input, textarea, select, button, a, [contenteditable='true'], .db-table-editor, .table-block")) return;
+      onBlockKeydown(e, block, index, blocks);
+    },
     onfocus: () => setActiveBlock(uid),
   });
   if (type === "divider") {
@@ -13025,6 +13030,7 @@ function onBlockKeydown(e, block, index, blocks) {
     deleteSelectedBlocks();
     return;
   }
+  if (NON_EDITABLE_BLOCKS.has(block.type)) return;
   // Ctrl/Cmd+A: first press selects the current block's text, a second press
   // (right after) selects all blocks.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
