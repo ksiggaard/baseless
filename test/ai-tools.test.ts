@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall, toolSpecsForProvider } from "../electron/ai-tools.js";
+
+test("AI tools cover reading, navigation, pages, databases and AI workspace, with valid schemas", () => {
+  const names = AI_TOOLS.map((t: any) => t.name);
+  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "create_page", "update_page", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
+    assert.ok(names.includes(required), `missing AI tool ${required}`);
+  }
+  assert.equal(new Set(names).size, names.length, "tool names are unique");
+  for (const t of AI_TOOLS) {
+    assert.equal(typeof t.description, "string");
+    assert.ok(t.description.length > 10, `${t.name} has a description`);
+    assert.equal(t.inputSchema.type, "object");
+    assert.equal(typeof t.inputSchema.properties, "object");
+  }
+  assert.equal(aiTool("read_page")?.name, "read_page");
+  assert.equal(aiTool("nope"), null);
+  const specs = toolSpecsForProvider();
+  assert.equal(specs.length, AI_TOOLS.length);
+  assert.equal("destructive" in specs[0]!, false);
+});
+
+test("destructive AI actions require confirmation; reads and additive actions do not", () => {
+  for (const [name, args] of [
+    ["delete_element", { kind: "page", id: "P1" }],
+    ["delete_row", { rowId: "R1" }],
+    ["delete_column", { columnId: "C1" }],
+    ["delete_view", { id: "V1" }],
+    ["delete_column_option", { columnId: "C1", name: "Done" }],
+    ["delete_section", { id: "SEC-1" }],
+    ["delete_skill", { slug: "research" }],
+    ["update_page", { id: "P1", mode: "replace", markdown: "new" }],
+    ["save_skill", { name: "Research", content: "new" }],
+    ["update_workspace_memory", { mode: "replace", content: "new" }],
+    ["update_client_memory", { mode: "replace", content: "new" }],
+  ] as const) {
+    assert.equal(toolRequiresConfirmation(name, args), true, `${name} should ask for confirmation`);
+  }
+  for (const [name, args] of [
+    ["read_page", { id: "P1" }],
+    ["create_page", { title: "New" }],
+    ["update_page", { id: "P1", mode: "append", markdown: "more" }],
+    ["add_row", { tableId: "T1", fields: { title: "Row" } }],
+    ["set_cell", { rowId: "R1", key: "done", value: true }],
+    ["update_workspace_memory", { mode: "append", content: "Note" }],
+    ["update_client_memory", { mode: "append", content: "Note" }],
+  ] as const) {
+    assert.equal(toolRequiresConfirmation(name, args), false, `${name} should not ask for confirmation`);
+  }
+});
+
+test("describeToolCall gives a short human summary for confirmations and activity", () => {
+  assert.match(describeToolCall("delete_row", { rowId: "ROW-123" }), /Delete row.*ROW-123/);
+  assert.match(describeToolCall("update_page", { id: "DOC-1", mode: "replace" }), /Replace page content.*DOC-1/);
+  assert.match(describeToolCall("update_page", { id: "DOC-1", mode: "append" }), /Append to page.*DOC-1/);
+  assert.match(describeToolCall("create_page", { title: "Project notes" }), /Create page.*Project notes/);
+  assert.ok(describeToolCall("list_workspace", {}).length > 3);
+});

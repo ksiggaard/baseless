@@ -25,9 +25,9 @@ test("updateIndicator is only shown when a newer update is available or download
   assert.match(downloaded.title, /installed/);
 });
 
-test("settings tabs include Themes/Application and keep About first in bundled docs", () => {
-  assert.deepEqual(settingsTabs(false).map((t: any[]) => t[0]), ["regional", "themes", "application", "maintenance", "about"]);
-  assert.deepEqual(settingsTabs(true).map((t: any[]) => t[0]), ["about", "application", "themes"]);
+test("settings tabs include Themes/Application/AI and keep About first in bundled docs", () => {
+  assert.deepEqual(settingsTabs(false).map((t: any[]) => t[0]), ["regional", "themes", "application", "ai", "maintenance", "about"]);
+  assert.deepEqual(settingsTabs(true).map((t: any[]) => t[0]), ["about", "application", "ai", "themes"]);
 });
 
 test("display name prefers the meta name and falls back to the folder basename", () => {

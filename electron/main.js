@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
@@ -27,6 +27,11 @@ import { backupWorkspace } from "./workspace-backup.js";
 import { editContextMenuTemplate } from "./edit-context-menu.js";
 import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js";
 import { runGitJobAsync } from "./git-worker-client.js";
+import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPrefs, writeAiPrefs } from "./ai-prefs.js";
+import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
+import { callProvider, claudeCliAvailable } from "./ai-providers.js";
+import { buildSystemPrompt } from "./ai-prompt.js";
+import { AI_TOOLS } from "./ai-tools.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -107,6 +112,67 @@ function persistUiPrefs(patch) {
 function toggleAppMenuBar() {
   if (process.platform === "darwin") return;
   persistUiPrefs(toggleAppMenuPrefs(getUiPrefs()));
+}
+
+// ---- Optional AI assistant (off by default, key kept in main process) ----
+let aiPrefsCache = null;
+let claudeCliCache = null;
+function aiPrefsFile() {
+  return join(dataDir(), "ai-prefs.json");
+}
+function aiClientMemoryFile() {
+  return join(dataDir(), "ai-client-memory.md");
+}
+function protectSecret(text) {
+  const value = String(text || "");
+  if (!value) return "";
+  try {
+    if (safeStorage && typeof safeStorage.isEncryptionAvailable === "function" && safeStorage.isEncryptionAvailable()) {
+      return "enc:" + safeStorage.encryptString(value).toString("base64");
+    }
+  } catch { /* fall back to local encoding */ }
+  return "plain:" + Buffer.from(value, "utf8").toString("base64");
+}
+function unprotectSecret(stored) {
+  const s = String(stored || "");
+  if (!s) return "";
+  try {
+    if (s.startsWith("enc:")) {
+      if (!safeStorage || !safeStorage.isEncryptionAvailable?.()) return "";
+      return safeStorage.decryptString(Buffer.from(s.slice(4), "base64"));
+    }
+    if (s.startsWith("plain:")) return Buffer.from(s.slice(6), "base64").toString("utf8");
+  } catch { return ""; }
+  return s;
+}
+function getAiPrefs() {
+  if (!aiPrefsCache) aiPrefsCache = readAiPrefs(aiPrefsFile(), { unprotect: unprotectSecret });
+  return aiPrefsCache;
+}
+function aiHasClaudeCli() {
+  if (claudeCliCache == null) claudeCliCache = claudeCliAvailable();
+  return claudeCliCache;
+}
+function aiPrefsInfo() {
+  return {
+    ...publicAiPrefs(getAiPrefs()),
+    claudeCliAvailable: aiHasClaudeCli(),
+    providers: AI_PROVIDERS.map((p) => ({ ...p })),
+  };
+}
+function persistAiPrefs(patch) {
+  const next = mergeAiPrefs(getAiPrefs(), patch || {});
+  if (next.enabled) {
+    const check = validateAiConfig(next, { claudeCliAvailable: aiHasClaudeCli() });
+    if (!check.ok) return { ok: false, error: check.error || "AI configuration is incomplete." };
+  }
+  aiPrefsCache = writeAiPrefs(aiPrefsFile(), next, { protect: protectSecret });
+  return { ok: true, prefs: aiPrefsInfo() };
+}
+function aiWorkspacePayload() {
+  if (!currentRoot) throw new Error("no workspace open");
+  const meta = readWorkspaceMeta(currentRoot);
+  return { ...readWorkspaceAi(currentRoot), clientMemory: readClientMemory(aiClientMemoryFile()), readonly: meta.readonly };
 }
 
 let zoomFactor = null;
@@ -496,6 +562,89 @@ app.whenReady().then(async () => {
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }
+  });
+  ipcMain.handle("ai:prefs", () => ({ ok: true, prefs: aiPrefsInfo() }));
+  ipcMain.handle("ai:set-prefs", (_e, patch) => {
+    try { return persistAiPrefs(patch || {}); }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("ai:test", async (_e, overrides = {}) => {
+    try {
+      const merged = mergeAiPrefs(getAiPrefs(), overrides || {});
+      const check = validateAiConfig({ ...merged, enabled: true }, { claudeCliAvailable: aiHasClaudeCli() });
+      if (!check.ok) return { ok: false, error: check.error || "AI configuration is incomplete." };
+      const res = await callProvider({ ...merged, enabled: true }, {
+        systemPrompt: "You are a connection test. Reply with a short OK.",
+        messages: [{ role: "user", content: "Reply with OK." }],
+        tools: [],
+      }, { claudeCliAvailable: aiHasClaudeCli() });
+      return { ok: true, reply: (res && res.content) || "(empty reply)" };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("ai:chat", async (_e, payload = {}) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    const prefs = getAiPrefs();
+    if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
+    const check = validateAiConfig(prefs, { claudeCliAvailable: aiHasClaudeCli() });
+    if (!check.ok) return { ok: false, error: check.error || "AI configuration is incomplete." };
+    try {
+      const wsAi = readWorkspaceAi(currentRoot);
+      const meta = readWorkspaceMeta(currentRoot);
+      const systemPrompt = buildSystemPrompt({
+        workspaceName: meta.name,
+        platform: process.platform,
+        context: payload.context || {},
+        instructions: wsAi.instructions,
+        memory: wsAi.memory,
+        skills: wsAi.skills,
+        clientMemory: readClientMemory(aiClientMemoryFile()),
+        tools: AI_TOOLS,
+        includeToolSchemas: prefs.provider === "claude-cli",
+      });
+      const result = await callProvider(prefs, {
+        systemPrompt,
+        messages: Array.isArray(payload.messages) ? payload.messages : [],
+        tools: AI_TOOLS,
+        cwd: currentRoot,
+      }, { claudeCliAvailable: aiHasClaudeCli() });
+      return { ok: true, content: result.content || "", toolCalls: result.toolCalls || [] };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("ai:workspace-read", () => {
+    try { return { ok: true, ...aiWorkspacePayload() }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("ai:workspace-save", (_e, kind, payload = {}) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      if (kind === "instructions") writeWorkspaceInstructions(currentRoot, payload.content ?? "");
+      else if (kind === "memory") writeWorkspaceMemory(currentRoot, payload.content ?? "");
+      else if (kind === "skill") saveWorkspaceSkill(currentRoot, payload || {});
+      else if (kind === "clientMemory") writeClientMemory(aiClientMemoryFile(), payload.content ?? "");
+      else return { ok: false, error: "unknown AI workspace file" };
+      return { ok: true, workspace: aiWorkspacePayload() };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("ai:workspace-delete-skill", (_e, slug) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { deleteWorkspaceSkill(currentRoot, slug); return { ok: true, workspace: aiWorkspacePayload() }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("ai:chats", () => {
+    if (!currentRoot) return { ok: true, chats: [] };
+    try { return { ok: true, chats: readAiChats(currentRoot) }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("ai:chats-save", (_e, chats) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { writeAiChats(currentRoot, Array.isArray(chats) ? chats : []); return { ok: true }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
   ipcMain.handle("updates:status", () => {
     const r = updateResult;

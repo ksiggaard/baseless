@@ -1,0 +1,355 @@
+// Tool catalogue shared by the renderer (execution + confirmations) and the
+// main-process providers. Pure data/functions so node:test can exercise it.
+
+function schema(properties = {}, required = []) {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+const str = (description) => ({ type: "string", description });
+const bool = (description) => ({ type: "boolean", description });
+const num = (description) => ({ type: "number", description });
+const obj = (description) => ({ type: "object", description, additionalProperties: true });
+const arr = (description, items = {}) => ({ type: "array", description, items });
+
+export const AI_TOOLS = [
+  {
+    name: "list_workspace",
+    description: "Inspect the workspace overview: workspace info, sidebar elements, library items and databases. Use this when you need a fresh map of everything in the workspace.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "read_page",
+    description: "Read a page (including row pages) by id: title, properties, markdown body, row link and row properties when applicable.",
+    inputSchema: schema({ id: str("Page id, for example DOC-ABC123") }, ["id"]),
+  },
+  {
+    name: "read_database",
+    description: "Read a database by id: columns (with ids/keys/types/configs), views and rows. Use raw:false to inspect through a saved view.",
+    inputSchema: schema({
+      tableId: str("Database id, for example TBL-ABC123"),
+      viewId: str("Optional saved view id"),
+      limit: num("Maximum rows to return (1-200, default 100)"),
+    }, ["tableId"]),
+  },
+  {
+    name: "search_workspace",
+    description: "Full-text search across pages, database rows and their contents.",
+    inputSchema: schema({ query: str("Search text"), limit: num("Maximum results (default 20)") }, ["query"]),
+  },
+  {
+    name: "query_sql",
+    description: "Run a read-only SELECT query over the local index (tables: doc_ref, tables, rows, columns, views, etc.).",
+    inputSchema: schema({ sql: str("Read-only SQL query (SELECT/WITH/EXPLAIN)") }, ["sql"]),
+  },
+  {
+    name: "open_item",
+    description: "Navigate the app UI to a page, database, Library, Settings or Workspace view.",
+    inputSchema: schema({
+      kind: { type: "string", enum: ["page", "database", "library", "settings", "workspace"], description: "Where to navigate" },
+      id: str("Page or database id (required for page/database)"),
+      tab: str("Optional Settings tab id, e.g. ai, application, themes"),
+    }, ["kind"]),
+  },
+  {
+    name: "create_page",
+    description: "Create a new page with markdown content and optional parent/section. Safe: does not overwrite anything.",
+    inputSchema: schema({
+      title: str("Page title"),
+      markdown: str("Initial page body as markdown"),
+      parentId: str("Optional parent page id"),
+      section: str("Optional sidebar section id"),
+    }, ["title"]),
+  },
+  {
+    name: "update_page",
+    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). properties patches page properties (null removes a property).",
+    inputSchema: schema({
+      id: str("Page id"),
+      title: str("Optional new title"),
+      mode: { type: "string", enum: ["append", "replace"], description: "append (default) or replace (destructive, asks for confirmation)" },
+      markdown: str("Markdown to append or use as the new body"),
+      properties: obj("Optional page properties patch; null removes a property"),
+    }, ["id"]),
+  },
+  {
+    name: "create_database",
+    description: "Create a new database with a required title column. Add columns with add_column and rows with add_row.",
+    inputSchema: schema({ title: str("Database name"), parentId: str("Optional parent page id") }, ["title"]),
+  },
+  {
+    name: "add_column",
+    description: "Add a column to a database. field_type is scalar|set|edge_ref|ordered_list. config carries property settings, for example {prop_type:'select', options:[{name:'Todo',color:'blue'}]}, {prop_type:'number', number:{decimals:0}}, {prop_type:'formula', formula:{expr:'prop(\"price\") * 2'}} or {prop_type:'relation', relation:{target_table:'TBL-...', cardinality:'many'}}.",
+    inputSchema: schema({
+      tableId: str("Database id"),
+      key: str("Stable column key (lowercase snake_case)"),
+      label: str("Display label"),
+      field_type: str("scalar, set, edge_ref or ordered_list (default scalar)"),
+      config: obj("Optional property config (prop_type, options, relation, rollup, formula, date, number...)"),
+      prop_type: str("Optional property type hint"),
+      create_reverse_column: bool("Create a paired reverse relation column"),
+      reverse_label: str("Label for the reverse column"),
+      reverse_key: str("Key for the reverse column"),
+      reverse_cardinality: str("one or many"),
+    }, ["tableId", "key"]),
+  },
+  {
+    name: "update_column",
+    description: "Update a column's label, type or config. Pass the complete new config object when changing config.",
+    inputSchema: schema({ columnId: str("Column id"), label: str("New label"), field_type: str("New field type"), config: obj("New config object") }, ["columnId"]),
+  },
+  {
+    name: "add_column_option",
+    description: "Append an option to a select/multi-select column.",
+    inputSchema: schema({ columnId: str("Column id"), name: str("Option name"), color: str("Optional color name") }, ["columnId", "name"]),
+  },
+  {
+    name: "rename_column_option",
+    description: "Rename an option in a select/multi-select column and update every row that uses it.",
+    inputSchema: schema({ columnId: str("Column id"), from: str("Existing option name"), to: str("New option name") }, ["columnId", "from", "to"]),
+  },
+  {
+    name: "delete_column_option",
+    description: "Delete a select/multi-select option and remove it from every row (destructive, asks for confirmation).",
+    inputSchema: schema({ columnId: str("Column id"), name: str("Option name") }, ["columnId", "name"]),
+  },
+  {
+    name: "set_column_option_color",
+    description: "Change the color of a select/multi-select option.",
+    inputSchema: schema({ columnId: str("Column id"), name: str("Option name"), color: str("Color name") }, ["columnId", "name", "color"]),
+  },
+  {
+    name: "add_row",
+    description: "Add a row to a database. fields maps column keys to values (e.g. {title:'New task', status:'Todo'}); relation/set values are arrays of ids or names.",
+    inputSchema: schema({ tableId: str("Database id"), fields: obj("Initial cell values keyed by column key") }, ["tableId"]),
+  },
+  {
+    name: "set_cell",
+    description: "Set one cell in a database row. key is the column key. Set values are arrays; relations use ids; null clears.",
+    inputSchema: schema({ rowId: str("Row id"), key: str("Column key"), value: { description: "New value (string, number, boolean, array or null)" } }, ["rowId", "key", "value"]),
+  },
+  {
+    name: "delete_row",
+    description: "Delete a database row (destructive, asks for confirmation).",
+    inputSchema: schema({ rowId: str("Row id") }, ["rowId"]),
+  },
+  {
+    name: "delete_column",
+    description: "Delete a column and all its values (destructive, asks for confirmation).",
+    inputSchema: schema({ columnId: str("Column id") }, ["columnId"]),
+  },
+  {
+    name: "upsert_view",
+    description: "Create or update a saved database view (table/list/board) with optional filter, visible_columns, hidden_columns, sort, group_by, layout, board and list_items.",
+    inputSchema: schema({
+      id: str("Existing view id (omit to create)"),
+      tableId: str("Database id"),
+      name: str("View name"),
+      filter: obj("Filter group {combinator:'and'|'or', children:[...]}"),
+      visible_columns: arr("Visible column keys in display order", { type: "string" }),
+      hidden_columns: arr("Hidden column keys", { type: "string" }),
+      sort: arr("Sort entries {field, direction:'asc'|'desc'}", { type: "object" }),
+      group_by: obj("Grouping {field, date?, number?}"),
+      layout: str("table, list or board"),
+      board: obj("Board config {by, card_size, properties, show_cover, colored_cards}"),
+      list_items: arr("List layout items", { type: "object" }),
+      icon: str("Optional icon"),
+    }, ["tableId"]),
+  },
+  {
+    name: "set_view",
+    description: "Set the active saved view for a database. Pass viewId:null for All rows.",
+    inputSchema: schema({ tableId: str("Database id"), viewId: { type: ["string", "null"], description: "Saved view id or null" } }, ["tableId"]),
+  },
+  {
+    name: "delete_view",
+    description: "Delete a saved database view (destructive, asks for confirmation).",
+    inputSchema: schema({ id: str("View id") }, ["id"]),
+  },
+  {
+    name: "set_view_options",
+    description: "Change view options (density, font, toc, max_width, row_limit, layout, view_tabs_position, show_view_counts, hide_all_rows).",
+    inputSchema: schema({
+      kind: { type: "string", enum: ["page", "database"] },
+      id: str("Page or database id"),
+      density: str("compact, normal or comfy"),
+      font: str("sans, serif or mono"),
+      toc: bool("Show table of contents on pages"),
+      max_width: num("Max content width in px, or null to clear"),
+      row_limit: num("Database row limit, or null for unlimited"),
+      layout: str("Database layout: table, list or board"),
+      view_tabs_position: str("left or top"),
+      show_view_counts: bool("Show counts next to view tabs"),
+      hide_all_rows: bool("Hide the All rows tab when views exist"),
+    }, ["kind", "id"]),
+  },
+  {
+    name: "rename_element",
+    description: "Rename a page or database.",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id"), title: str("New title") }, ["kind", "id", "title"]),
+  },
+  {
+    name: "move_element",
+    description: "Move a page or database to a parent page (or root when parent_id is omitted/null) and sibling index.",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id"), parent_id: { type: ["string", "null"], description: "New parent page id or null" }, index: num("Sibling position") }, ["kind", "id"]),
+  },
+  {
+    name: "duplicate_element",
+    description: "Duplicate a page or database with its descendants.",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id") }, ["kind", "id"]),
+  },
+  {
+    name: "set_favorite",
+    description: "Add or remove a page/database from Favorites.",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id"), favorite: bool("True to favorite") }, ["kind", "id", "favorite"]),
+  },
+  {
+    name: "set_locked",
+    description: "Lock or unlock a page or database (locks block edits).",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id"), locked: bool("True to lock") }, ["kind", "id", "locked"]),
+  },
+  {
+    name: "delete_element",
+    description: "Delete a page or database (destructive, asks for confirmation). mode cascade deletes children; orphan keeps children in the Library.",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id"), mode: { type: "string", enum: ["cascade", "orphan"] } }, ["kind", "id"]),
+  },
+  {
+    name: "add_section",
+    description: "Add a custom sidebar section.",
+    inputSchema: schema({ name: str("Section name") }, ["name"]),
+  },
+  {
+    name: "rename_section",
+    description: "Rename a custom sidebar section.",
+    inputSchema: schema({ id: str("Section id"), name: str("New name") }, ["id", "name"]),
+  },
+  {
+    name: "delete_section",
+    description: "Delete a custom sidebar section; its items move back to Pages (destructive, asks for confirmation).",
+    inputSchema: schema({ id: str("Section id") }, ["id"]),
+  },
+  {
+    name: "set_element_section",
+    description: "Move a page or database into a custom sidebar section (or Pages when section is null).",
+    inputSchema: schema({ kind: { type: "string", enum: ["page", "database"] }, id: str("Element id"), section: { type: ["string", "null"], description: "Section id or null" } }, ["kind", "id"]),
+  },
+  {
+    name: "update_workspace",
+    description: "Update the workspace name or regional formatting.",
+    inputSchema: schema({ name: str("Optional new workspace name"), regional: obj("Optional regional settings patch") }),
+  },
+  {
+    name: "update_workspace_memory",
+    description: "Update the shared workspace AI memory file (ai/memory.md, synced with Git). Use append to add a durable fact or replace to rewrite it.",
+    inputSchema: schema({ mode: { type: "string", enum: ["append", "replace"], description: "append (default) or replace" }, content: str("Memory text") }, ["content"]),
+  },
+  {
+    name: "update_client_memory",
+    description: "Update the private memory about the user (stored on this computer only, never synced to Git). Use for preferences and personal context.",
+    inputSchema: schema({ mode: { type: "string", enum: ["append", "replace"], description: "append (default) or replace" }, content: str("Memory text") }, ["content"]),
+  },
+  {
+    name: "save_skill",
+    description: "Create or update a workspace AI skill (ai/skills/<slug>.md, synced with Git). Pass previousSlug when renaming.",
+    inputSchema: schema({ name: str("Skill name"), content: str("Instructions for the skill"), previousSlug: str("Optional previous slug when renaming") }, ["name", "content"]),
+  },
+  {
+    name: "delete_skill",
+    description: "Delete a workspace AI skill (destructive, asks for confirmation).",
+    inputSchema: schema({ slug: str("Skill slug") }, ["slug"]),
+  },
+  {
+    name: "clean_orphaned_assets",
+    description: "Remove unreferenced image assets older than a grace period (destructive, asks for confirmation).",
+    inputSchema: schema({ grace_secs: num("Grace period in seconds (default 0)") }),
+  },
+];
+
+const DESTRUCTIVE_NAMES = new Set([
+  "delete_element",
+  "delete_row",
+  "delete_column",
+  "delete_view",
+  "delete_column_option",
+  "delete_section",
+  "delete_skill",
+  "clean_orphaned_assets",
+]);
+
+export function aiTool(name) {
+  return AI_TOOLS.find((t) => t.name === name) || null;
+}
+
+/** True when an AI tool call can delete or overwrite user data. */
+export function toolRequiresConfirmation(name, args = {}) {
+  if (DESTRUCTIVE_NAMES.has(name)) return true;
+  if (name === "update_page" && args && args.mode === "replace") return true;
+  if (name === "save_skill") return true;
+  if ((name === "update_workspace_memory" || name === "update_client_memory") && args && args.mode === "replace") return true;
+  return false;
+}
+
+export function toolSpecsForProvider(tools = AI_TOOLS) {
+  return (Array.isArray(tools) ? tools : []).map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: t.inputSchema,
+  }));
+}
+
+const TOOL_LABELS = {
+  list_workspace: "Inspect workspace",
+  read_page: "Read page",
+  read_database: "Read database",
+  search_workspace: "Search workspace",
+  query_sql: "Query workspace",
+  open_item: "Open view",
+  create_page: "Create page",
+  update_page: "Update page",
+  create_database: "Create database",
+  add_column: "Add column",
+  update_column: "Update column",
+  add_column_option: "Add option",
+  rename_column_option: "Rename option",
+  delete_column_option: "Delete option",
+  set_column_option_color: "Set option color",
+  add_row: "Add row",
+  set_cell: "Set cell",
+  delete_row: "Delete row",
+  delete_column: "Delete column",
+  upsert_view: "Save view",
+  set_view: "Set active view",
+  delete_view: "Delete view",
+  set_view_options: "Update view options",
+  rename_element: "Rename",
+  move_element: "Move",
+  duplicate_element: "Duplicate",
+  set_favorite: "Favorite",
+  set_locked: "Lock/unlock",
+  delete_element: "Delete page or database",
+  add_section: "Add sidebar section",
+  rename_section: "Rename sidebar section",
+  delete_section: "Delete sidebar section",
+  set_element_section: "Move to sidebar section",
+  update_workspace: "Update workspace",
+  update_workspace_memory: "Update workspace memory",
+  update_client_memory: "Update personal memory",
+  save_skill: "Save skill",
+  delete_skill: "Delete skill",
+  clean_orphaned_assets: "Clean unused assets",
+};
+
+function shortDetail(value, max = 60) {
+  const s = String(value ?? "").replace(/\s+/g, " ").trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** Human-friendly one-line summary for confirmation cards and activity rows. */
+export function describeToolCall(name, args = {}) {
+  const a = args && typeof args === "object" ? args : {};
+  if (name === "update_page") {
+    const label = a.mode === "replace" ? "Replace page content" : "Append to page";
+    return `${label} “${shortDetail(a.id || a.title)}”`;
+  }
+  const label = TOOL_LABELS[name] || name || "Tool";
+  const detail = a.title || a.name || a.query || a.id || a.tableId || a.rowId || a.columnId || a.slug || a.kind || "";
+  return detail ? `${label} “${shortDetail(detail)}”` : label;
+}

@@ -42,6 +42,9 @@ finished Baseless workspace looks like.
 - **Keep it yours** — every workspace is just a folder, easy to back up,
   move or share. You can lock a page or a database, or make a workspace
   read-only.
+- **Optional AI assistant** — off by default. When enabled in Settings → AI,
+  it can see the current context and help across the whole workspace, with
+  confirmation before any destructive action. Chats stay on this computer.
 
 ## Start here
 
@@ -76,6 +79,10 @@ finished Baseless workspace looks like.
 ### Power-user reference: files, backups and automation
 
 [[DOC-GUIDE-COMMANDS]]
+
+### Use the optional AI assistant
+
+[[DOC-GUIDE-AI]]
 
 ## A quick look at the demo
 
