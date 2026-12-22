@@ -2092,3 +2092,6 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .migration-item-desc { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
 .migration-error { font-size: 12px; color: #ff8a8a; }
 .migration-error:empty { display: none; }
+.migration-success { font-size: 12px; color: var(--accent); line-height: 1.45; word-break: break-word; }
+.migration-success:empty { display: none; }
+.migration-actions { flex-wrap: wrap; }

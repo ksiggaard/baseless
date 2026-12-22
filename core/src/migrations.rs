@@ -11,6 +11,7 @@
 //! `db::open` without risk to workspace data.
 
 use serde_json::{json, Value};
+use std::fs;
 use std::path::Path;
 
 pub struct Migration {
@@ -90,4 +91,55 @@ pub fn apply(sync_root: &Path, migrations: &[Migration]) -> Result<Vec<u32>, Str
         applied.push(m.version);
     }
     Ok(applied)
+}
+
+/// Copy the workspace (excluding the disposable `local/` index) to a temp
+/// directory and run all pending migrations there. Returns the versions that
+/// would be applied; the original workspace is never modified.
+pub fn dry_run(sync_root: &Path, migrations: &[Migration]) -> Result<Vec<u32>, String> {
+    validate(migrations)?;
+    let pending: Vec<u32> = pending(sync_root, migrations).iter().map(|m| m.version).collect();
+    if pending.is_empty() {
+        return Ok(pending);
+    }
+    let temp = std::env::temp_dir().join(format!("baseless-migration-dry-run-{}", crate::node::random_hex(8)));
+    let result = (|| {
+        fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+        copy_workspace(sync_root, &temp)?;
+        apply(&temp, migrations)
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+
+fn copy_workspace(src: &Path, dst: &Path) -> Result<(), String> {
+    fn copy_dir(src: &Path, dst: &Path, top: bool) -> Result<(), String> {
+        fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name();
+            if top && name == "local" {
+                continue;
+            }
+            let from = entry.path();
+            let to = dst.join(&name);
+            let md = fs::symlink_metadata(&from).map_err(|e| e.to_string())?;
+            if md.is_dir() {
+                copy_dir(&from, &to, false)?;
+            } else if md.file_type().is_symlink() {
+                let target = fs::read_link(&from).map_err(|e| e.to_string())?;
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&target, &to).map_err(|e| e.to_string())?;
+                #[cfg(not(unix))]
+                {
+                    if from.is_dir() { copy_dir(&from, &to, false)?; }
+                    else { fs::copy(&from, &to).map_err(|e| e.to_string())?; }
+                }
+            } else {
+                fs::copy(&from, &to).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+    copy_dir(src, dst, true)
 }
