@@ -160,6 +160,12 @@ export function gitShortcutAction(e) {
   return null;
 }
 
+/** Standard Settings shortcut: Ctrl/Cmd + comma. */
+export function isSettingsShortcut(e) {
+  if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+  return String(e.key || "") === ",";
+}
+
 /** Human-readable shortcut for a Git action (for menus and button hints). */
 export function gitShortcutLabel(action) {
   const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "P" : "";

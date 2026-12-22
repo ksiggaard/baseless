@@ -78,3 +78,11 @@ export interface GitSyncIndicator {
   behind: number;
 }
 export declare function gitSyncIndicator(gitStatus: any): GitSyncIndicator | null;
+
+export declare function isSettingsShortcut(e: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+} | null | undefined): boolean;
