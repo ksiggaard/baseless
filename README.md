@@ -143,6 +143,19 @@ npm run typecheck
 - `docs/*.md` — human-editable notes with YAML frontmatter (`id` required, `title`, `tags`, `updated_at`)
 - `local/index.sqlite` — disposable SQLite index (never synced; rebuilt from files)
 
+Workspaces can optionally be hosted in Git from **Workspace → Git hosting**:
+HTTPS or SSH remotes (with an optional referenced RSA/ed25519/ECDSA key file),
+branches defaulting to `main`, pull/push/sync, branch merging and an app-aware
+conflict resolver. Git settings live locally in `.baseless/git.json`; local-only
+workspaces are unchanged. See [ADR-0026](docs/adr/0026-git-workspace-hosting-and-sync.md).
+
+> **Git hosting cautions:** a Git repository might not be private — it can be
+> public or visible to an organisation or collaborators. Check its visibility
+> and access permissions before syncing sensitive notes. Large images and
+> attachments are a poor fit for Git repositories because every version is
+> kept in history and the repository size grows quickly; keep large binaries out
+> of Git or use external storage/backups.
+
 Releases that change the workspace format ship versioned migrations bundled
 in the latest build (`core/src/migrations.rs`) and tracked by
 `workspace.json` `schema_version`; skipped releases apply every newer

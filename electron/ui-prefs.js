@@ -5,14 +5,16 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const DEFAULT_UI_PREFS = Object.freeze({ hideAppMenu: false });
+export const DEFAULT_UI_PREFS = Object.freeze({ hideAppMenu: false, author: "" });
 /** Menu accelerator that toggles the application menu bar (Linux/Windows). */
 export const APP_MENU_TOGGLE_ACCELERATOR = "CmdOrCtrl+Shift+M";
 
 /** Keep only known, strictly typed preference fields (defaults otherwise). */
 export function normalizeUiPrefs(raw) {
+  const o = raw && typeof raw === "object" ? raw : {};
   return {
-    hideAppMenu: !!(raw && typeof raw === "object" && raw.hideAppMenu === true),
+    hideAppMenu: o.hideAppMenu === true,
+    author: typeof o.author === "string" ? o.author.trim() : "",
   };
 }
 
@@ -40,7 +42,7 @@ export function writeUiPrefs(file, patch) {
 export function toggleAppMenuPrefs(prefs, platform = process.platform) {
   const current = normalizeUiPrefs(prefs);
   if (platform === "darwin") return current;
-  return { hideAppMenu: !current.hideAppMenu };
+  return { ...current, hideAppMenu: !current.hideAppMenu };
 }
 
 /** Apply the preference to one BrowserWindow. The native app menu stays
