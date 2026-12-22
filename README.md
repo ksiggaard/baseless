@@ -42,12 +42,19 @@ built) and a Windows **NSIS** installer (x64), plus `SHA256SUMS.txt`.
   No installation needed; you can move the file anywhere.
 - **macOS**: the build is **not signed/notarized**. On first launch, right-click
   the app → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Baseless.app`).
+  In-app updates replace `/Applications/Baseless.app` and clear the quarantine
+  attribute automatically; if automatic replacement is not possible (e.g. the
+  app is running from a read-only disk image), unzip the downloaded build and
+  move it to Applications, then use Right-click → **Open** once.
 - **Windows**: run `Baseless.Setup.X.Y.Z.exe` (unsigned; SmartScreen may warn).
 
 The app checks GitHub Releases once at startup (silently) and from **Settings
 → About → Check for updates**. When a newer release exists it offers to
-download the build for your platform, verifies its SHA-256 against the
-release's `SHA256SUMS.txt`, and reveals it — or opens the release page.
+download the build for your platform and verifies its SHA-256 against the
+release's `SHA256SUMS.txt`. On Linux AppImage and macOS `.app` builds the
+verified update is installed in place and **Restart & update** relaunches into
+it; on Windows the verified installer is saved and shown in its folder. The
+release page is always one click away.
 
 Releases can also be built locally: `cargo build --release --manifest-path
 core/Cargo.toml && npm run dist:linux`.

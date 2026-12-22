@@ -169,12 +169,16 @@ in the separate **Workspace** view.
 
 **Updates** (Settings → About): "Check for updates" asks the GitHub release
 feed for a newer version (also checked quietly at startup). On a Linux
-**AppImage** the downloaded build is verified against `SHA256SUMS.txt`,
-replaces the running AppImage in place and **Restart & update** relaunches
-into the new version (the next launch runs it even without restarting). On
-macOS/Windows the verified download is saved to `Downloads/baseless-update/`
-and **Show in folder** reveals it — run the downloaded installer/dmg to
-update.
+**AppImage** and on **macOS** the downloaded build is verified against
+`SHA256SUMS.txt` and installed in place: the running AppImage is replaced, or
+the macOS `.zip` is extracted, its `com.apple.quarantine` attribute is
+cleared and the installed `.app` bundle is replaced; **Restart & update**
+relaunches into the new version (the downloaded file stays in
+`Downloads/baseless-update/` as a fallback, and **Show in folder** reveals
+it). On Windows, or if Baseless cannot replace the running app (for example
+it was launched from a read-only macOS disk image or a directory you cannot
+write to), the verified download is saved to `Downloads/baseless-update/` —
+**Show in folder** reveals it; install it manually to update.
 
 - **Database health** (top of Maintenance) shows a score gauge and badge —
   **Optimized** (green, ≥ 80), **Needs a tune-up** (amber, ≥ 50) or **Messy**
