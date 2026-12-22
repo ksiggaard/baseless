@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { boardCardUsesModal } from "../electron/renderer/board-model.js";
+import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-model.js";
+
+const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+
+test("board cards open in a modal on large screens and outside-click/fullscreen are wired", () => {
+  assert.equal(boardCardUsesModal(1200), true);
+  assert.equal(boardCardUsesModal(800), false);
+  assert.match(app, /function openBoardCard\(/);
+  assert.match(app, /function renderCardModal\(/);
+  assert.match(app, /function closeCardModal\(/);
+  assert.match(app, /if \(!boardCardUsesModal\(window\.innerWidth\)\)/);
+  assert.match(app, /openBoardCard\(row\.page\)/);
+  assert.match(app, /class: "card-modal-overlay"/);
+  assert.match(app, /if \(e\.target === overlay\) closeCardModal\(\)/);
+  assert.match(app, /card-modal-fullscreen/);
+  assert.match(app, /fullscreen_exit/);
+  assert.match(css, /\.card-modal-overlay\.fullscreen \.card-modal-panel\s*\{[^}]*width:\s*100vw[^}]*height:\s*100vh/);
+});
+
+test("board options use a divider drag list without checkboxes or move buttons", () => {
+  const dlg = /function openBoardOptionsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(dlg, "found openBoardOptionsDialog");
+  assert.doesNotMatch(dlg, /title: "Move up"|title: "Move down"/, "no up/down reorder buttons");
+  assert.doesNotMatch(dlg, /check to show|uncheck to hide/, "no checkbox wording");
+  assert.match(dlg, /above the line/);
+  assert.match(dlg, /drag_indicator/);
+  assert.match(dlg, /dividerRowEl\(/);
+  assert.match(dlg, /propsHost|colsHost/);
+});
+
+test("list layout uses divider drag visibility and supports hidden spacers/separators", () => {
+  const dlg = /function openListLayoutPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(dlg, "found openListLayoutPopover");
+  assert.doesNotMatch(dlg, /list-layout-eye/);
+  assert.match(dlg, /list-layout-divider/);
+  assert.match(dlg, /\+ Spacer/);
+  assert.match(dlg, /\+ Flexible spacer/);
+  assert.match(dlg, /\+ Separator/);
+  const defs = [{ key: "title" }, { key: "a" }];
+  const items = [{ kind: "spacer", width: 12, hidden: true }, { kind: "separator", hidden: true }, { kind: "column", key: "a" }];
+  assert.deepEqual(normalizeListItems(items, defs), [
+    { kind: "spacer", width: 12, hidden: true },
+    { kind: "separator", hidden: true },
+    { kind: "column", key: "a", hidden: false },
+  ]);
+  assert.deepEqual(listDisplayItems(items, defs), [{ kind: "column", key: "a", hidden: false }]);
+});
+
+test("board card has a click handler separate from drag and title button", () => {
+  const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
+  assert.ok(card, "found board card renderer");
+  assert.match(card, /onclick:/);
+  assert.match(card, /openBoardCard\(row\.page\)/);
+  assert.match(card, /ondragstart:/);
+});

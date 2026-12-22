@@ -275,9 +275,10 @@ on the sides that still have more columns; click an arrow to scroll that way.
 ### List view
 
 A compact list layout that shows each row as a tidy line with selected
-properties. You can choose which properties appear, add spacers/separators
-and choose **List options** from the view menu. Good for reading and scanning
-a database without a wide grid.
+properties. Open **List layout…** from the view menu to arrange properties,
+spacers, flexible spacers and separators with drag handles. Everything above
+the divider line is visible and everything below is hidden; drag items across
+the line (or drag the line) to show or hide them.
 
 ### Board view
 
@@ -287,11 +288,18 @@ example Status: Planned, Active, Done).
 - Open **Board options** (or choose Board in the new-view dialog) to pick
   the Select column, card size (Small, Medium, Large), which properties show
   on cards and whether cards use the option's colour as a tint.
+- Click a card to open its row page. On a wide window it opens in a modal
+  over the board; use the fullscreen button in the modal toolbar to expand it
+  and click outside the modal (or the close button) to dismiss it. On narrow
+  windows it opens as a normal tab.
 - Drag cards up and down within a column to reorder them, or drag a card to
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll
   the board.
-- Hide or reorder columns from the board/group controls.
+- **Board options…** manages card properties and columns with drag handles:
+  everything above each divider line is shown, everything below is hidden.
+  Drag rows across the line (or drag the line) to show or hide them; there
+  are no checkboxes or arrow buttons.
 - The **Projects** database has a **Board** view you can click to see
   this in action.
 

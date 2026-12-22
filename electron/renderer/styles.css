@@ -2515,3 +2515,24 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .super-db-option { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); padding: 7px 9px; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
 .super-db-option:hover { background: var(--selected); border-color: var(--line); }
 .super-db-option .mi { font-size: 16px; color: var(--muted); }
+
+/* Board card page modal on large screens */
+.card-modal-overlay { position: fixed; inset: 0; z-index: 225; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
+.card-modal-panel { width: min(1060px, 86vw); height: min(88vh, 920px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.52); }
+.card-modal-toolbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--line); background: var(--panel-alt); }
+.card-modal-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; color: var(--muted); }
+.card-modal-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+.card-modal-btn:hover { color: var(--text); background: var(--chip); }
+.card-modal-body { flex: 1; min-height: 0; display: flex; }
+.card-modal-body > main.main { flex: 1; min-width: 0; min-height: 0; height: auto; }
+.card-modal-overlay.fullscreen { padding: 0; }
+.card-modal-overlay.fullscreen .card-modal-panel { width: 100vw; height: 100vh; max-height: none; border-radius: 0; border: 0; }
+.board-options-row { padding: 5px 6px; }
+.board-options-row.hidden, .list-layout-row.hidden { opacity: .55; }
+.board-options-row.dragging, .list-layout-row.dragging { opacity: .45; }
+.board-options-row.drag-over-top, .list-layout-row.drag-over-top { box-shadow: inset 0 2px 0 var(--accent); }
+.board-options-row.drag-over-bottom, .list-layout-row.drag-over-bottom { box-shadow: inset 0 -2px 0 var(--accent); }
+.list-layout-row { padding: 3px 4px; border-radius: 5px; border: 1px solid transparent; }
+.list-layout-row.visible { background: transparent; }
+.list-layout-row.hidden { background: rgba(255,255,255,0.015); }
+.board-options-divider, .list-layout-divider { margin: 6px 0; }
