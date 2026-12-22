@@ -32,6 +32,7 @@ import { createHistory } from "./page-history.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInlineView, deleteInlineView, setInlineActiveView, reorderInlineViews, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "./inline-database.js";
+import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
@@ -782,6 +783,19 @@ function effectiveGroupBy(tableId, data) {
   if (st.tempGroupBy) return st.tempGroupBy;
   const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
   return active ? normalizeGroupBy(active.group_by) : null;
+}
+
+/** Values for a newly added row so it matches the active filter and group. */
+function rowDefaultsFields(tableId, data, fields = {}, group = null) {
+  const st = tableViewState(tableId);
+  const views = data?.views || [];
+  return inferNewRowFields({
+    filter: effectiveFilter(st, views),
+    groupBy: effectiveGroupBy(tableId, data || {}),
+    group,
+    defs: data?.column_defs || [],
+    fields,
+  });
 }
 
 /** Rows as displayed for a table: active filter + view's visible columns. */
@@ -1931,7 +1945,9 @@ function openSidebarMenu(kind, id, anchor, point) {
  */
 async function addInsideElement(e) {
   if (e.kind === "database") {
-    const r = await api.request("add_row", { tableId: e.id });
+    const data = currentTableData(e.id);
+    const fields = data ? rowDefaultsFields(e.id, data, {}) : {};
+    const r = await api.request("add_row", { tableId: e.id, fields });
     if (!r.ok) { console.warn(r.error); return; }
     if (state.selection.kind === "database" && state.selection.id === e.id) {
       await loadTable(e.id);
@@ -4149,7 +4165,22 @@ async function addRowNear(tableId, rowId, above) {
   const order = (data?.rows || []).map((r) => r.id);
   const idx = order.indexOf(rowId);
   const target = idx < 0 ? (above ? 0 : order.length) : (above ? idx : idx + 1);
-  const res = await dbRequest("add_row", { tableId });
+  // In a grouped view, an inserted row inherits the neighbouring row's group value.
+  let groupFields = {};
+  const groupBy = data ? effectiveGroupBy(tableId, data) : null;
+  if (groupBy && data) {
+    const def = (data.column_defs || []).find((d) => d.key === groupBy.field);
+    const row = (data.rows || []).find((r) => r.id === rowId);
+    const ptype = def ? propTypeForColumn(def) : "";
+    if (def && row && !["formula", "rollup", "created_time", "last_edited_time", "relation", "place", "files"].includes(ptype)) {
+      const value = row[def.label || def.key] !== undefined ? row[def.label || def.key] : row[def.key];
+      if (value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0)) {
+        groupFields = { [groupBy.field]: Array.isArray(value) ? value.slice() : value };
+      }
+    }
+  }
+  const fields = rowDefaultsFields(tableId, data, groupFields);
+  const res = await dbRequest("add_row", { tableId, fields });
   if (!res) return;
   if (target < order.length) {
     await dbRequest("move_row", { rowId: res.id, index: target });
@@ -4876,7 +4907,7 @@ function renderEditableTable(tableId, data) {
     const colorMap = optionColorMap(opts);
     return { names, colorMap };
   };
-  const buildBoard = (boardRows) => {
+  const buildBoard = (boardRows, outerGroup = null) => {
     if (!boardBaseDef) {
       return el("div", { class: "db-board-empty placeholder" },
         el("div", {}, "Board view — choose the Select property to base the columns on."),
@@ -4995,7 +5026,7 @@ function renderEditableTable(tableId, data) {
         class: "db-board-col-add mi", type: "button", title: "New card", "aria-label": "New card",
         onmousedown: async (e) => {
           e.preventDefault(); e.stopPropagation();
-          const fields = name === "" ? {} : { [boardBaseDef.key]: name };
+          const fields = rowDefaultsFields(tableId, data, name === "" ? {} : { [boardBaseDef.key]: name }, outerGroup);
           const res = await dbRequest("add_row", { tableId, fields });
           if (res) await reloadTable(tableId);
         },
@@ -5057,9 +5088,9 @@ function renderEditableTable(tableId, data) {
     });
     return el("div", { class: `db-board db-board-${boardCardSize}`, "data-board-by": boardBaseDef.key }, ...cols);
   };
-  const buildView = (viewRows) => {
+  const buildView = (viewRows, group = null) => {
     if (layout === "list") return el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows));
-    if (layout === "board") return el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows));
+    if (layout === "board") return el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group));
     return el("div", { class: "tablewrap" }, buildGrid(viewRows));
   };
 
@@ -5088,19 +5119,30 @@ function renderEditableTable(tableId, data) {
           await saveGroupDisplay(tableId, data, next);
         },
       }, "visibility_off");
+      const addGroupBtn = ro || data.locked ? null : el("button", {
+        class: "db-group-add mi", title: "New page in this group", "aria-label": "New page in this group",
+        onmousedown: async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const fields = rowDefaultsFields(tableId, data, {}, g);
+          const res = await dbRequest("add_row", { tableId, fields });
+          if (res) await reloadTable(tableId);
+        },
+      }, "add");
       const heading = el("div", { class: "db-group-head" },
         el("span", { class: "db-group-label" }, g.label),
         el("span", { class: "db-group-count" }, countText),
-        hideBtn,
+        el("span", { class: "db-group-actions" }, addGroupBtn, hideBtn),
       );
-      wraps.push(el("section", { class: "db-group", "data-group-label": g.label, "data-group-key": groupKeyString(g) }, heading, buildView(g.rows)));
+      wraps.push(el("section", { class: "db-group", "data-group-label": g.label, "data-group-key": groupKeyString(g) }, heading, buildView(g.rows, g)));
     }
   } else {
     wraps.push(buildView(displayRows));
   }
   const addRow = el("button", { class: "small-btn add-row-btn", onmousedown: async (e) => {
     e.preventDefault();
-    const res = await dbRequest("add_row", { tableId });
+    const fields = rowDefaultsFields(tableId, data, {});
+    const res = await dbRequest("add_row", { tableId, fields });
     if (res) await reloadTable(tableId);
   } }, "+ New page");
   const sortBar = sortSpec && !sorts
@@ -17640,8 +17682,10 @@ async function executeSuperAction(it) {
     case "db-add-row": {
       const sel = state.selection;
       if (sel.kind !== "database" || !sel.id) return;
-      const row = await dbRequest("add_row", { tableId: sel.id });
-      if (row) await reloadTable(sel.id);
+      const key = sel.inlineKey || sel.id;
+      const data = currentTableData(key) || sel.data;
+      const row = await dbRequest("add_row", { tableId: key, fields: rowDefaultsFields(key, data, {}) });
+      if (row) await reloadTable(key);
       return;
     }
     case "page-add-to-db": await addCurrentPageToDatabase(); return;
