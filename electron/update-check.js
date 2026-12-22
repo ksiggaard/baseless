@@ -96,7 +96,7 @@ export function pickUpdate({ current, releases } = {}) {
 export function platformAssetName(platform, version, arch = "x64") {
   if (!version) return null;
   if (platform === "linux") return arch === "x64" ? `Baseless-${version}.AppImage` : null;
-  if (platform === "darwin") return arch === "x64" || arch === "arm64" ? `Baseless-${version}.zip` : null;
+  if (platform === "darwin") return arch === "arm64" ? `Baseless-${version}.zip` : null;
   if (platform === "win32") return arch === "x64" ? `Baseless.Setup.${version}.exe` : null;
   return null;
 }

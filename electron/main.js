@@ -334,7 +334,7 @@ async function runUpdateCheck() {
       const r = await checkGithubRelease({ current: appVersion });
       updateResult = r;
       if (r && r.ok && r.newer && win && !win.isDestroyed()) {
-        const name = platformAssetName(process.platform, r.latest);
+        const name = platformAssetName(process.platform, r.latest, process.arch);
         const asset = (r.assets || []).find((a) => a && a.name === name) || null;
         for (const w of BrowserWindow.getAllWindows()) {
           if (w && !w.isDestroyed()) w.webContents.send("updates:available", {

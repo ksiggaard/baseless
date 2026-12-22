@@ -47,8 +47,9 @@ npm run typecheck
 ## Releases
 
 Builds are published from tags of the form `release-X.Y.Z` (semver). Each
-release carries a Linux **AppImage** (x64), a macOS **dmg/zip** (x64/arm64 as
-built) and a Windows **NSIS** installer (x64), plus `SHA256SUMS.txt`.
+release carries a Linux **AppImage** (x64), a macOS **dmg/zip** (arm64 only,
+for Apple silicon) and a Windows **NSIS** installer (x64), plus
+`SHA256SUMS.txt`.
 
 ### Why the macOS and Windows builds are unsigned
 
