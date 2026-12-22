@@ -42,6 +42,10 @@ export declare function gitEnv(opts?: { auth?: string; sshKeyPath?: string; env?
 export declare function gitAvailable(): boolean;
 export declare function isGitRepo(root: string): boolean;
 export declare function gitConfigUserName(root: string): string;
+export declare function friendlyGitError(
+  text: string,
+  opts?: { auth?: string; remoteUrl?: string; sshKeyPath?: string },
+): string;
 export declare function gitStatus(root: string): GitStatus;
 export declare function configureGitWorkspace(root: string, patch?: Partial<GitConfig>): GitStatus;
 export declare function initGitWorkspace(root: string, opts?: { remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoPull?: boolean }): { ok: true; status: GitStatus };

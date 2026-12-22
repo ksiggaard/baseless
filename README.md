@@ -149,6 +149,11 @@ branches defaulting to `main`, pull/push/sync, branch merging and an app-aware
 conflict resolver. Git settings live locally in `.baseless/git.json`; local-only
 workspaces are unchanged. See [ADR-0026](docs/adr/0026-git-workspace-hosting-and-sync.md).
 
+> **Private repositories:** GitHub reports "Repository not found" when Git has
+> no credentials for a private repository. For HTTPS, configure a credential
+> helper first (with GitHub CLI: `gh auth setup-git`); alternatively use an SSH
+> remote with a key registered on the hosting account.
+
 > **Git hosting cautions:** a Git repository might not be private — it can be
 > public or visible to an organisation or collaborators. Check its visibility
 > and access permissions before syncing sensitive notes. Large images and
