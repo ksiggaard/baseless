@@ -82,11 +82,19 @@ npm run typecheck
   Add an ADR for every durable decision; never delete one, supersede it.
 - `AGENTS.md` — short agent-facing pointer to the same rules.
 
-## Workspace format
+## Workspace format & migrations
 
 - `log/*.ndjson` — immutable, checksummed op segments (each file: a header line + op lines)
 - `docs/*.md` — human-editable notes with YAML frontmatter (`id` required, `title`, `tags`, `updated_at`)
 - `local/index.sqlite` — disposable SQLite index (never synced; rebuilt from files)
+
+Releases that change the workspace format ship versioned migrations bundled
+in the latest build (`core/src/migrations.rs`) and tracked by
+`workspace.json` `schema_version`; skipped releases apply every newer
+migration in order. When migrations are pending, Baseless shows a blocking
+warning about possible data loss and asks you to back up the workspace before
+migrating. Releases without format changes show no migration warning. See
+[ADR-0025](docs/adr/0025-workspace-database-migrations.md).
 
 The core exposes an NDJSON request/response protocol over stdio:
 

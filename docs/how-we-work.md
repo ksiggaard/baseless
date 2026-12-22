@@ -88,7 +88,29 @@ workspace menu).
   when shipping a changed guide so installed copies refresh.
 - See ADR-0009.
 
-## 7. Repo conventions
+## 7. Database migrations (workspace format changes)
+
+Any release that modifies the on-disk **workspace** structure or semantics
+(`workspace.json` fields needing a rewrite, `log/` ops, `docs/*.md`
+frontmatter/body shapes, asset paths) must add a `Migration` to
+`core/src/migrations.rs` in the same release:
+
+- append a new strictly increasing `version` (never edit/remove an old one),
+  set `app_version` to the release, write a user-facing `title`/`description`,
+  set `data_loss_risk`, and implement a retry-safe `run(&Path)`.
+- every build bundles all migrations, so skipped upgrades apply every newer
+  migration in order; `workspace.json` `schema_version` is stamped after each
+  successful migration.
+- add tests in `core/tests/migrations.rs`; update the bundled guide and
+  `docs/guide/workspace.json` `schema_version` (guarded by a test).
+- releases with no workspace format change add no migration and show no
+  migration warning (the UI only warns when pending migrations exist).
+- the disposable `local/index.sqlite` index and its automatic schema updates
+  in `db::open` are not workspace migrations.
+- see ADR-0025 for the warning/confirmation flow and protocol commands
+  (`workspace_migrations`, `workspace_migrate`).
+
+## 8. Repo conventions
 
 - **Core** (`core/`): Rust, `rusqlite` (bundled), `yaml-rust2`. Modules:
   `reducer` (in-memory reference), `db` (SQLite materializer + schema),
@@ -118,10 +140,11 @@ workspace menu).
 - **Bundled guide**: `docs/guide/` (read-only workspace) is copied to
   `<userData>/guide` by `electron/guide-sync.js`; update it with code changes.
 
-## 8. Commit checklist
+## 9. Commit checklist
 
 - [ ] Failing test existed and was seen failing before the fix/feature.
 - [ ] Full Rust + TS suites green; typecheck clean.
 - [ ] ADR added/updated if a decision was made.
+- [ ] Workspace format change has a bundled migration + guide `schema_version` (ADR-0025).
 - [ ] No build artifacts or local-only files staged (`git status`).
 - [ ] Commit message: `type(scope): what` and, in the body, why + any ruling.

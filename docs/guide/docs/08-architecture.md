@@ -19,6 +19,7 @@ core/             Rust core: the load-bearing asset
   src/compact.rs  explicit log compaction
   src/snapshot.rs read-only mobile snapshot export
   src/workspace.rs workspace.json meta + read-only flag
+  src/migrations.rs versioned workspace database migrations
   src/protocol.rs NDJSON dispatch + read-only/overlay gates
 src/core/         TypeScript conformance oracle (reducer) — not production
 test/             node:test tests (renderer helpers + reducer oracle)

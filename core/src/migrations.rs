@@ -1,0 +1,93 @@
+//! Versioned workspace database migrations (ADR-0025).
+//!
+//! Every release that changes the on-disk workspace format (`workspace.json`,
+//! `log/*.ndjson`, `docs/*.md`, assets/attachments) adds a `Migration` here.
+//! Migrations are bundled in the latest build and applied in ascending
+//! `version` order, so users who skip releases still receive every migration
+//! newer than their workspace's `workspace.json` `schema_version`.
+//!
+//! The local SQLite index (`local/index.sqlite`) is disposable and is not
+//! covered by this list; its schema is rebuilt/upgraded automatically in
+//! `db::open` without risk to workspace data.
+
+use serde_json::{json, Value};
+use std::path::Path;
+
+pub struct Migration {
+    /// Monotonic schema version after this migration succeeds (1, 2, ...).
+    pub version: u32,
+    /// App release that introduced this migration (for the warning UI).
+    pub app_version: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    /// True when the transformation can remove or rewrite user data.
+    pub data_loss_risk: bool,
+    /// Transform the workspace files. Must be safe on partial retries where
+    /// practical; `schema_version` is only advanced after `run` returns Ok.
+    pub run: fn(&Path) -> Result<(), String>,
+}
+
+/// All migrations shipped with this build, ordered by `version`.
+/// Add new migrations at the end. Never remove or edit an existing migration.
+pub fn builtin_migrations() -> &'static [Migration] {
+    &[]
+}
+
+/// Latest schema version known to this build.
+pub fn latest_version(migrations: &[Migration]) -> u32 {
+    migrations.iter().map(|m| m.version).max().unwrap_or(0)
+}
+
+/// Validate ordering/uniqueness/labels of a migration list.
+pub fn validate(migrations: &[Migration]) -> Result<(), String> {
+    let mut prev = 0u32;
+    for m in migrations {
+        if m.version == 0 {
+            return Err("migration version must be >= 1".into());
+        }
+        if m.version <= prev {
+            return Err(format!(
+                "migration versions must be strictly increasing and unique (got {} after {})",
+                m.version, prev
+            ));
+        }
+        if m.app_version.trim().is_empty() || m.title.trim().is_empty() || m.description.trim().is_empty() {
+            return Err(format!("migration {} needs app_version, title and description", m.version));
+        }
+        prev = m.version;
+    }
+    Ok(())
+}
+
+/// Migrations newer than the workspace's recorded `schema_version`, in order.
+pub fn pending<'a>(sync_root: &Path, migrations: &'a [Migration]) -> Vec<&'a Migration> {
+    let current = crate::workspace::schema_version(sync_root);
+    let mut out: Vec<&Migration> = migrations.iter().filter(|m| m.version > current).collect();
+    out.sort_by_key(|m| m.version);
+    out
+}
+
+/// JSON description for `workspace_migrations`.
+pub fn describe(m: &Migration) -> Value {
+    json!({
+        "version": m.version,
+        "app_version": m.app_version,
+        "title": m.title,
+        "description": m.description,
+        "data_loss_risk": m.data_loss_risk,
+    })
+}
+
+/// Apply every pending migration in ascending order, advancing and persisting
+/// `schema_version` after each successful migration. Returns the applied
+/// versions. On failure stops immediately and leaves the last good version.
+pub fn apply(sync_root: &Path, migrations: &[Migration]) -> Result<Vec<u32>, String> {
+    validate(migrations)?;
+    let mut applied = Vec::new();
+    for m in pending(sync_root, migrations) {
+        (m.run)(sync_root).map_err(|e| format!("migration {} \"{}\" failed: {e}", m.version, m.title))?;
+        crate::workspace::set_schema_version(sync_root, m.version)?;
+        applied.push(m.version);
+    }
+    Ok(applied)
+}

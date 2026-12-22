@@ -9,7 +9,7 @@ icon: "material:folder_open"
 A workspace is just a folder. Inside it:
 
 ```text
-workspace.json        pretty name, readonly flag, version
+workspace.json        pretty name, readonly flag, version, schema_version
 docs/*.md             pages (markdown + YAML frontmatter)
 log/*.ndjson          checksummed operation segments (databases)
 assets/               content-addressed files (images, covers)
@@ -21,7 +21,7 @@ local/                disposable SQLite index (never synced)
 ## `workspace.json`
 
 ```json
-{ "name": "Acme Research", "readonly": false, "version": "0.1.0", "last_client": "0.1.1" }
+{ "name": "Acme Research", "readonly": false, "version": "0.1.0", "schema_version": 0, "last_client": "0.1.1" }
 ```
 
 - `name` — the pretty name shown in the sidebar footer and the workspace
@@ -37,6 +37,23 @@ local/                disposable SQLite index (never synced)
 - `last_client` — the app version that last opened the workspace. A newer
   `last_client` than the running app marks the workspace **broken** for this
   client (a simple check: it can't be opened by an older version).
+- `schema_version` — highest workspace database migration version already
+  applied (missing = `0`). New builds bundle every migration, so skipping
+  app releases still applies all newer migrations in order.
+
+## Database migrations
+
+When a release changes the workspace database format, the latest build
+carries the migration(s). On opening a workspace that is behind, Baseless
+shows a blocking warning before loading it: it lists each pending migration
+and warns that a migration can potentially cause **data loss**, so back up
+the workspace folder first. Choose **Back up & migrate** to apply them or
+**Quit Baseless** to stop without touching the workspace. If the release has
+no pending migrations, no warning is shown. A failed migration stops at the
+last successful version and can be retried; a workspace stamped newer than
+the running app needs a newer Baseless release. The local `local/` SQLite
+index is disposable and its automatic schema updates are not user
+migrations.
 
 ## Workspace menu & the Workspace view
 
