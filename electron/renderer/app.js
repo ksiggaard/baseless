@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning } from "./workspace-ui.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum } from "../update-check.js";
 import { rankResults } from "./fuzzy.js";
@@ -148,6 +148,8 @@ function adoptMeta(info) {
     version: info.version || null,
     appVersion: info.appVersion || "",
     lastClient: info.lastClient || null,
+    schemaVersion: info.schemaVersion || 0,
+    migrations: info.migrations || null,
     guideRoot: info.guideRoot || "",
     icon: info.icon || null,
     iconColor: info.icon_color || info.iconColor || null,
@@ -177,7 +179,7 @@ function readStoredJson(key, fallback) {
 
 const state = {
   root: "",
-  meta: { name: "", readonly: false, version: null, appVersion: "", lastClient: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
+  meta: { name: "", readonly: false, version: null, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   library: { elements: [], filter: "all", query: "" }, // flat Library view: all pages + databases
   selection: { kind: "welcome" },
@@ -6502,9 +6504,77 @@ async function runWorkspaceMenu(id) {
   }
 }
 
-/** Adopt a workspace switch: refresh meta, re-ingest, reset tabs/selection. */
+/** Blocking, front-and-center warning before workspace database migrations.
+ *  Shown only when the core reports pending migrations (or a workspace newer
+ *  than this build); no pending migrations means no warning. */
+function ensureWorkspaceMigrations(info) {
+  const warning = migrationWarning(info && info.migrations);
+  if (!warning) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay migration-overlay" });
+    const dialog = el("div", { class: "confirm-dialog migration-dialog", role: "dialog", "aria-modal": "true" });
+    const wsName = displayWorkspaceName(state.meta, state.root);
+    const count = warning.pending.length;
+    const readonlyBlocked = !warning.newer && workspaceReadonly();
+    const title = warning.newer ? "Workspace needs a newer version of Baseless" : "Database migration required";
+    const intro = warning.newer
+      ? `“${wsName}” uses database format ${warning.schemaVersion}, but this build only supports up to ${warning.latest}. Open it with a newer version of Baseless.`
+      : `“${wsName}” was last used by an older version of Baseless. ${count === 1 ? "1 database migration" : `${count} database migrations`} must be applied before this workspace can be opened with Baseless ${state.meta.appVersion || ""}.${readonlyBlocked ? " This workspace is marked read-only, so migrations cannot be applied here." : ""}`;
+    const warningBox = warning.newer ? null : el("div", { class: "migration-warning" },
+      el("strong", {}, "Possible data loss. "),
+      "Migrations modify workspace database files and could change or remove data. Back up this workspace folder before continuing.",
+      el("div", { class: "migration-path" }, state.root || "—"),
+    );
+    const list = count
+      ? el("div", { class: "migration-list" }, ...warning.pending.map((m) =>
+          el("div", { class: "migration-item" },
+            el("div", { class: "migration-item-title" }, m.title),
+            el("div", { class: "migration-item-meta" },
+              `Database version ${m.version}${m.appVersion ? ` · introduced in ${m.appVersion}` : ""}${m.dataLossRisk ? " · may affect data" : ""}`),
+            m.description ? el("div", { class: "migration-item-desc" }, m.description) : null,
+          )))
+      : null;
+    const errorEl = el("div", { class: "migration-error" });
+    const actions = el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", onclick: () => { api.quitApp?.(); } }, "Quit Baseless"),
+    );
+    if (!warning.newer && !readonlyBlocked) {
+      const migrateBtn = el("button", { class: "small-btn primary migration-confirm", onclick: async () => {
+        errorEl.textContent = "";
+        migrateBtn.disabled = true;
+        migrateBtn.textContent = "Migrating…";
+        let r = null;
+        try { r = await api.migrateWorkspace?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        if (!r || !r.ok) {
+          errorEl.textContent = `Migration failed: ${(r && r.error) || "unknown error"}. Your workspace stays at the last successful version — restore your backup before retrying if needed.`;
+          migrateBtn.disabled = false;
+          migrateBtn.textContent = "Back up & migrate";
+          return;
+        }
+        overlay.remove();
+        state.meta.migrations = r.migrations || { schema_version: warning.latest, latest: warning.latest, newer: false, pending: [] };
+        showToast("Workspace migration complete");
+        resolve(true);
+      } }, "Back up & migrate");
+      actions.append(migrateBtn);
+    }
+    dialog.append(
+      el("div", { class: "confirm-title" }, title),
+      el("div", { class: "confirm-msg" }, intro),
+      warningBox,
+      list,
+      errorEl,
+      actions,
+    );
+    overlay.append(dialog);
+    document.body.append(overlay);
+  });
+}
+
+/** Adopt a workspace switch: refresh meta, gate migrations, re-ingest, reset tabs/selection. */
 async function applyWorkspaceInfo(info) {
   adoptMeta(info);
+  if (!(await ensureWorkspaceMigrations(info))) return;
   await api.request("ingest");
   await refresh();
   state.tabs = [];
@@ -16236,6 +16306,7 @@ function openFuzzyFinder(opts = {}) {
   };
   const info = await api.workspaceInfo();
   adoptMeta(info);
+  if (!(await ensureWorkspaceMigrations(info))) return;
   await api.request("ingest");
   await refresh();
   // Deep link (new window): #open=<kind>:<id>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs } from "../electron/renderer/workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning } from "../electron/renderer/workspace-ui.js";
 
 test("workspace menu lists Workspace, Settings, Documentation in order", () => {
   const items = workspaceMenuItems();
@@ -43,6 +43,25 @@ test("guideVersionMatches compares bundled guide version with app version", () =
   assert.equal(guideVersionMatches("0.1.0", "0.1.0"), true);
   assert.equal(guideVersionMatches("0.1.0", "0.2.0"), false);
   assert.equal(guideVersionMatches(null, "0.1.0"), false);
+});
+
+test("migrationWarning only returns a warning when migrations are pending or schema is newer", () => {
+  assert.equal(migrationWarning(null), null);
+  assert.equal(migrationWarning({ schema_version: 0, latest: 0, pending: [] }), null);
+  const w = migrationWarning({
+    schema_version: 0, latest: 3,
+    pending: [
+      { version: 1, app_version: "0.2.51", title: "One", description: "desc", data_loss_risk: true },
+      { version: 3, app_version: "0.2.53", title: "Three", description: "d3", data_loss_risk: false },
+    ],
+  })!;
+  assert.equal(w.newer, false);
+  assert.equal(w.pending.length, 2);
+  assert.deepEqual(w.pending[0], { version: 1, appVersion: "0.2.51", title: "One", description: "desc", dataLossRisk: true });
+  assert.equal(w.pending[1]!.dataLossRisk, false);
+  const newer = migrationWarning({ schema_version: 5, latest: 3, newer: true, pending: [] })!;
+  assert.equal(newer.newer, true);
+  assert.equal(newer.pending.length, 0);
 });
 
 import { favoriteElements, favoritesSectionVisible } from "../electron/renderer/workspace-ui.js";

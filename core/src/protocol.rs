@@ -24,7 +24,7 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
-            | "sidebar" | "library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info" | "database_health"
+            | "sidebar" | "library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info" | "workspace_migrations" | "database_health"
     )
 }
 
@@ -689,13 +689,34 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let m = crate::workspace::touch_client(sync_root, app_version)?;
             Ok(json!({"name": m.name, "readonly": m.readonly, "version": m.version, "last_client": m.last_client}))
         }
+        "workspace_migrations" => {
+            let current = crate::workspace::schema_version(sync_root);
+            let all = crate::migrations::builtin_migrations();
+            let latest = crate::migrations::latest_version(all);
+            let pending: Vec<Value> = crate::migrations::pending(sync_root, all)
+                .into_iter()
+                .map(crate::migrations::describe)
+                .collect();
+            Ok(json!({"schema_version": current, "latest": latest, "newer": current > latest, "pending": pending}))
+        }
+        "workspace_migrate" => {
+            let fresh = args.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
+            if fresh {
+                let latest = crate::migrations::latest_version(crate::migrations::builtin_migrations());
+                crate::workspace::set_schema_version(sync_root, latest)?;
+                Ok(json!({"applied": [], "schemaVersion": latest}))
+            } else {
+                let applied = crate::migrations::apply(sync_root, crate::migrations::builtin_migrations())?;
+                Ok(json!({"applied": applied, "schemaVersion": crate::workspace::schema_version(sync_root)}))
+            }
+        }
         "workspace_stats" => {
             crate::workspace::stats(conn, sync_root).map_err(|e| e.to_string())
         }
         "workspace_info" => {
             let m = crate::workspace::meta(sync_root);
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
-                "last_client": m.last_client, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
+                "last_client": m.last_client, "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
                 "sections": crate::workspace::sections(sync_root), "regional": crate::workspace::regional(sync_root)}))
         }
         "set_workspace_readonly" => {
