@@ -1,0 +1,4 @@
+# Link the Windows core with a static C runtime so a fresh Windows 11 install
+# can launch Baseless without the Microsoft Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -12,20 +12,33 @@ export class CoreClient {
     this.nextId = 1;
     this.pending = new Map();
     this.buf = "";
+    this.failed = null;
   }
 
   start() {
     const args = ["--root", this.root];
     if (this.index) args.push("--index", this.index);
-    this.proc = spawn(this.bin, args, { stdio: ["pipe", "pipe", "pipe"] });
-    this.proc.stdout.setEncoding("utf8");
-    this.proc.stdout.on("data", (chunk) => this._onData(chunk));
-    this.proc.stderr.on("data", (d) => process.stderr.write(`[core] ${d}`));
-    this.proc.on("exit", (code) => {
-      for (const { reject } of this.pending.values()) reject(new Error(`core exited (${code})`));
-      this.pending.clear();
-    });
+    let child;
+    try {
+      child = spawn(this.bin, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    } catch (e) {
+      this._failAll(new Error(`core failed to start: ${(e && e.message) || e}`));
+      return this;
+    }
+    this.proc = child;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => this._onData(chunk));
+    child.stderr.on("data", (d) => process.stderr.write(`[core] ${d}`));
+    child.on("error", (err) => this._failAll(new Error(`core failed to start: ${(err && err.message) || err}`)));
+    child.stdin.on("error", (err) => this._failAll(new Error(`core input failed: ${(err && err.message) || err}`)));
+    child.on("exit", (code) => this._failAll(new Error(`core exited (${code})`)));
     return this;
+  }
+
+  _failAll(err) {
+    if (!this.failed) this.failed = err;
+    for (const { reject } of this.pending.values()) reject(err || this.failed);
+    this.pending.clear();
   }
 
   _onData(chunk) {
@@ -50,16 +63,22 @@ export class CoreClient {
   }
 
   request(cmd, args = {}) {
-    if (!this.proc) throw new Error("core not started");
+    if (this.failed) return Promise.reject(this.failed);
+    if (!this.proc) return Promise.reject(new Error("core not started"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.proc.stdin.write(JSON.stringify({ id, cmd, args }) + "\n");
+      try {
+        this.proc.stdin.write(JSON.stringify({ id, cmd, args }) + "\n");
+      } catch (e) {
+        this.pending.delete(id);
+        reject(e);
+      }
     });
   }
 
   stop() {
-    this.proc?.kill();
+    try { this.proc?.kill(); } catch { /* ignore */ }
   }
 }
 

@@ -544,7 +544,13 @@ app.whenReady().then(async () => {
     defaultRoot,
     check: simpleCheck,
   });
-  await openRoot(startRoot, { remember: false });
+  try {
+    await openRoot(startRoot, { remember: false });
+  } catch (e) {
+    try {
+      dialog.showErrorBox("Baseless could not start", String((e && e.message) || e));
+    } catch { /* best effort */ }
+  }
   // Startup update check: silent, non-blocking; result is pushed to the
   // renderer (Settings → About) when newer — it never steals focus.
   runUpdateCheck().catch(() => {});
