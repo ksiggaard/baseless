@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AI_PROVIDERS,
+  AI_PANEL_POSITIONS,
   DEFAULT_AI_PREFS,
   aiProvider,
   normalizeAiPrefs,
@@ -20,6 +21,7 @@ test("AI is off by default with a known provider and no key exposed", () => {
   const def = normalizeAiPrefs(DEFAULT_AI_PREFS);
   assert.equal(def.enabled, false);
   assert.equal(def.provider, "anthropic");
+  assert.equal(def.panelPosition, "auto");
   assert.equal(def.apiKey, "");
   assert.equal(aiProvider("anthropic")?.needsKey, true);
   assert.equal(aiProvider("deepseek")?.needsKey, true);
@@ -27,6 +29,8 @@ test("AI is off by default with a known provider and no key exposed", () => {
   assert.deepEqual(AI_PROVIDERS.map((p: any) => p.id), ["anthropic", "openai", "deepseek", "openai-compatible", "claude-cli"]);
   const pub = publicAiPrefs({ ...def, apiKey: "sk-secret" });
   assert.equal(pub.hasApiKey, true);
+  assert.equal(pub.panelPosition, "auto");
+  assert.deepEqual([...AI_PANEL_POSITIONS], ["auto", "right", "bottom"]);
   assert.equal("apiKey" in pub, false);
   assert.doesNotMatch(JSON.stringify(pub), /sk-secret/);
   assert.equal(effectiveAiModel({ provider: "anthropic" }), "claude-sonnet-4-5");
@@ -45,6 +49,10 @@ test("mergeAiPrefs keeps fields, supports clearing and keeps provider valid", ()
   assert.equal(mergeAiPrefs(kept, { clearApiKey: true }).apiKey, "");
   assert.equal(mergeAiPrefs(kept, { apiKey: "key2" }).apiKey, "key2");
   assert.equal(mergeAiPrefs(kept, { provider: "bogus" }).provider, "openai");
+  assert.equal(mergeAiPrefs(kept, { panelPosition: "bottom" }).panelPosition, "bottom");
+  assert.equal(mergeAiPrefs(kept, { panelPosition: "right" }).panelPosition, "right");
+  assert.equal(mergeAiPrefs(kept, { panelPosition: "bogus" }).panelPosition, "auto");
+  assert.equal(normalizeAiPrefs({ panelPosition: "left" }).panelPosition, "auto");
 });
 
 test("validateAiConfig requires an API key or base URL depending on provider", () => {

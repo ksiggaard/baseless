@@ -7,6 +7,12 @@ export function isNarrowAiViewport(width) {
   return Number(width || 0) <= AI_SHEET_BREAKPOINT;
 }
 
+/** Resolve the assistant placement: right side or bottom sheet. */
+export function resolveAiPanelPlacement(setting, width) {
+  if (setting === "right" || setting === "bottom") return setting;
+  return isNarrowAiViewport(width) ? "bottom" : "right";
+}
+
 function sheetLimits(viewportHeight) {
   const vh = Math.max(1, Number(viewportHeight) || 0);
   const max = vh * AI_SHEET_MAX_FRACTION;

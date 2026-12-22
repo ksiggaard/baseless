@@ -39,7 +39,7 @@ import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js"
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
-import { AI_SHEET_DEFAULT_FRACTION, isNarrowAiViewport, clampAiSheetHeight, aiSheetHeightToFraction } from "./ai-sheet.js";
+import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 
@@ -236,7 +236,7 @@ const state = {
   themePresets: normalizeSavedThemes(readStoredJson("baseless.themePresets", [])), // named saved themes
   settingsTab: "regional", // active tab in the Settings view: regional | themes | application | ai | maintenance | about
   ai: {
-    prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [] },
+    prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
     chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null,
     sheetHeight: AI_SHEET_DEFAULT_FRACTION,
@@ -18099,8 +18099,18 @@ function syncAiPanel(contentBody, oldPanel, oldWasOpen) {
   aiPanelEl = null;
 }
 
+function aiPanelPlacement() {
+  const setting = state.ai.prefs.panelPosition || "auto";
+  return resolveAiPanelPlacement(setting, window.innerWidth);
+}
+
+function refreshAiPlacement() {
+  const appEl = document.querySelector("#app");
+  if (appEl) appEl.dataset.aiPlacement = aiPanelPlacement();
+}
+
 function startAiSheetDrag(panel, handle, down) {
-  if (!panel || !handle || !isNarrowAiViewport(window.innerWidth)) return;
+  if (!panel || !handle || aiPanelPlacement() !== "bottom") return;
   if (down.pointerType === "mouse" && down.button !== 0) return;
   down.preventDefault();
   const startY = down.clientY;
@@ -18230,7 +18240,7 @@ function renderAiPanel() {
   dragHandle.addEventListener("pointerdown", (e) => startAiSheetDrag(panel, dragHandle, e));
   dragHandle.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    if (!isNarrowAiViewport(window.innerWidth)) return;
+    if (aiPanelPlacement() !== "bottom") return;
     e.preventDefault();
     const delta = e.key === "ArrowUp" ? 40 : -40;
     const next = clampAiSheetHeight(panel.getBoundingClientRect().height + delta, window.innerHeight);
@@ -18549,6 +18559,12 @@ function renderAiSettingsCard() {
     ...providers.map((p) => el("option", { value: p.id }, p.label + (p.cli ? (prefs.claudeCliAvailable ? " (detected)" : " (not found)") : ""))),
   );
   providerSel.value = prefs.provider;
+  const panelSel = el("select", { class: "form-input settings-select" },
+    el("option", { value: "auto" }, "Adapt to window width"),
+    el("option", { value: "right" }, "Always on the right"),
+    el("option", { value: "bottom" }, "Always bottom sheet"),
+  );
+  panelSel.value = prefs.panelPosition || "auto";
   const modelInput = el("input", { class: "form-input", type: "text", value: prefs.model || "", placeholder: "Default model" });
   const baseUrlInput = el("input", { class: "form-input", type: "text", value: prefs.baseUrl || "", placeholder: "https://api.example.com/v1" });
   const keyInput = el("input", {
@@ -18585,7 +18601,7 @@ function renderAiSettingsCard() {
   syncFields();
   const statusEl = el("div", { class: "form-hint ai-test-status" });
   const formPatch = () => {
-    const patch = { enabled: enableBox.checked, provider: providerSel.value, model: modelInput.value.trim(), baseUrl: baseUrlInput.value.trim() };
+    const patch = { enabled: enableBox.checked, provider: providerSel.value, model: modelInput.value.trim(), baseUrl: baseUrlInput.value.trim(), panelPosition: panelSel.value };
     const key = keyInput.value.trim();
     if (key) patch.apiKey = key;
     if (clearKey && clearKey.checked) patch.clearApiKey = true;
@@ -18630,6 +18646,7 @@ function renderAiSettingsCard() {
         ),
         el("span", { class: "form-hint" }, "Use Claude CLI if Claude Code is installed and signed in, or choose an API provider."),
       ),
+      el("label", { class: "form-label" }, "Assistant panel", panelSel, el("span", { class: "form-hint" }, "Choose where the assistant lives: adaptive, always on the right, or always a bottom sheet.")),
       el("label", { class: "form-label" }, "Model", modelInput, el("span", { class: "form-hint" }, "Leave blank to use the provider's default model.")),
       baseRow,
       keyRow,
@@ -18934,6 +18951,7 @@ function render() {
   closeDbRowMenu();
   const app = document.querySelector("#app");
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
+  app.dataset.aiPlacement = aiPanelPlacement();
   const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
   if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
   const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
@@ -19056,6 +19074,7 @@ document.addEventListener("scroll", () => { if (slash) renderSlashMenu(); }, tru
 window.addEventListener("resize", () => {
   if (slash) renderSlashMenu();
   if (state.sidebarMode === "compact" && compactRecentLimit(window.innerHeight) !== lastCompactRecentLimit) render();
+  refreshAiPlacement();
 });
 document.addEventListener("mousedown", (e) => {
   if (state.sidebarOverlayOpen && !e.target.closest?.(".sidebar-hover-panel") && !e.target.closest?.(".compact-overlay-btn")) closeSidebarOverlay();

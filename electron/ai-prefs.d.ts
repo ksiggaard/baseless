@@ -12,6 +12,7 @@ export interface AiPrefs {
   model: string;
   baseUrl: string;
   apiKey: string;
+  panelPosition: "auto" | "right" | "bottom";
 }
 export interface PublicAiPrefs {
   enabled: boolean;
@@ -23,8 +24,10 @@ export interface PublicAiPrefs {
   needsKey: boolean;
   needsBaseUrl: boolean;
   isCli: boolean;
+  panelPosition: "auto" | "right" | "bottom";
 }
 export declare const AI_PROVIDERS: readonly AiProviderInfo[];
+export declare const AI_PANEL_POSITIONS: readonly string[];
 export declare const DEFAULT_AI_PREFS: Readonly<AiPrefs>;
 export declare function aiProvider(id: string): AiProviderInfo | null;
 export declare function normalizeAiPrefs(raw: unknown): AiPrefs;
