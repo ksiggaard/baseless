@@ -140,6 +140,15 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     assert!(pcols.iter().any(|c| c["key"] == "due"), "demo date column present: {pcols:?}");
     let pviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-PROJECTS"}}));
     assert!(pviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Board" && v["layout"] == "board"), "demo board view present: {pviews}");
+    // Viewing a saved view is read-only and works in the read-only guide:
+    // explicit viewId selects it for this call; explicit null returns All rows.
+    let board = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS","viewId":"VIEW-DEMO-PROJECTS-BOARD"}}));
+    assert_eq!(board["ok"], true, "{board}");
+    assert_eq!(board["result"]["layout"], "board", "{board}");
+    assert_eq!(board["result"]["board"]["by"], "status", "{board}");
+    let all_rows = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-PROJECTS","viewId":null}}));
+    assert_eq!(all_rows["ok"], true, "{all_rows}");
+    assert_eq!(all_rows["result"]["layout"], "table", "{all_rows}");
     let tasks = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-TASKS"}}));
     let trow = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T1").expect("demo task row");
     assert_eq!(trow["Project"], json!(["Website redesign"]), "demo relation resolves the target title: {trow}");
