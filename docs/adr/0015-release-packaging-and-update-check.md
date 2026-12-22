@@ -106,3 +106,18 @@ writable (e.g. running from a mounted dmg), the download still succeeds with
 `applied: false`/`applyError` and the zip remains as a manual fallback.
 Helpers are tested in `test/macos-update.test.ts`; no signing credentials are
 required because the app remains ad-hoc unsigned.
+
+## Update (Windows): in-app installer update
+
+Windows previously saved the verified NSIS installer to
+`Downloads/baseless-update/` and required the user to run it manually.
+`electron/windows-update.js` adds `installWindowsUpdate`: after the verified
+download, `updates:download` marks the update `canApply: true` on Windows, and
+`updates:apply` launches the installer detached with `/S --updated
+--force-run` and exits the running app. The assisted per-user NSIS installer
+reads its previous install location from the registry, replaces the files
+silently, and reopens Baseless when done; `--updated` preserves user data and
+lets the running app close cleanly, and `--force-run` performs the relaunch.
+The downloaded installer stays in `Downloads/baseless-update/` as a manual
+fallback (for example if a per-machine installation triggers UAC and the
+user cancels it). Helpers are tested in `test/windows-update.test.ts`.

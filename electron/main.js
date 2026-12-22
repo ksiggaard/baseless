@@ -23,6 +23,7 @@ import { listSystemFonts } from "./system-fonts.js";
 import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
 import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
 import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
+import { installWindowsUpdate } from "./windows-update.js";
 import { backupWorkspace } from "./workspace-backup.js";
 import { editContextMenuTemplate } from "./edit-context-menu.js";
 import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js";
@@ -705,6 +706,9 @@ app.whenReady().then(async () => {
         ? { ...res, applied: true, canApply: true }
         : { ...res, applied: false, canApply: true, applyError: applied.error || "could not replace the AppImage" };
     }
+    // Windows NSIS installer: the verified installer is ready for the
+    // one-click Restart & update flow (run silently on apply).
+    if (process.platform === "win32") return { ...res, applied: false, canApply: true };
     // macOS .app bundle: extract the zip, strip quarantine and swap the
     // bundle in place; the downloaded zip stays as a manual fallback.
     const macTarget = process.platform === "darwin" ? macAppBundlePath(process.execPath) : null;
@@ -728,6 +732,16 @@ app.whenReady().then(async () => {
         if (!res.ok) return { ok: false, error: res.error || "could not replace the AppImage" };
       }
       app.relaunch(plan);
+      setImmediate(() => app.exit(0));
+      return { ok: true };
+    }
+    if (process.platform === "win32") {
+      const installerPath = lastUpdateDownload && lastUpdateDownload.path;
+      if (!installerPath || !isInsideDir(updateDownloadDir(), installerPath) || !existsSync(installerPath)) {
+        return { ok: false, error: "downloaded installer not found — download the update again" };
+      }
+      const launched = installWindowsUpdate({ installerPath });
+      if (!launched.ok) return { ok: false, error: launched.error || "could not launch the installer" };
       setImmediate(() => app.exit(0));
       return { ok: true };
     }

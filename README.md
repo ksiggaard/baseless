@@ -65,8 +65,8 @@ Download the latest build for your platform from the
   time, right-click the app and choose **Open** if macOS asks for
   confirmation. Later updates install themselves from inside the app.
 - **Windows** — run the installer. If Windows shows a SmartScreen warning,
-  click **More info** and then **Run anyway**. Later updates download from
-  inside the app.
+  click **More info** and then **Run anyway**. Later updates download and
+  install from inside the app.
 
 Baseless checks for updates automatically and can install them for you on
 Linux and macOS (and download the installer on Windows).
