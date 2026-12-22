@@ -1,59 +1,83 @@
 ---
 id: DOC-GUIDE-WELCOME
-title: Documentation
+title: Welcome to Baseless
 created_at: "2026-12-19T12:00:00Z"
-updated_at: "2026-12-19T12:00:00Z"
+updated_at: "2026-12-22T10:00:00Z"
 created_by: baseless
 last_edited_by: baseless
 icon: "material:menu_book"
 icon_color: blue
 order: 0
-summary: How Baseless works — from basics to internals.
-tags: [guide, overview]
+summary: Start here — what Baseless is, how to use this guide, and where to go next.
+tags: [guide, welcome]
 ---
 # Welcome to Baseless
 
-Baseless is a local-first, file-driven **notes + database** app. Everything
-you write lives as plain files in one folder you choose, and an optional
-SQLite index makes it fast to query and search.
+Baseless is a calm, private home for your notes and lists. Use it for a
+personal notebook, a project plan, a reading list, a simple CRM, meeting
+notes, or anything else you want to organise. Everything is stored in one
+folder you choose on your own computer — there is no account and no cloud
+service required.
 
-This workspace is a **read-only** bundled guide that always matches the app
-version you are running. Open it any time from the workspace menu in the
-bottom-left corner (**Documentation**).
+This **Documentation** workspace is bundled with the app. It is always
+read-only, so you can click around, try things and learn without changing
+anything. It also contains two working demo databases so you can see what a
+finished Baseless workspace looks like.
 
-## What you can do
+## What you can do with Baseless
 
-- **Pages** — markdown notes with a block editor, images, links, covers,
-  icons, properties and nested pages.
-- **Databases** — tables with typed columns (text, numbers, sets of tags,
-  relations, rollups, ordered lists). Edit rows and cells inline.
-- **Relations & rollups** — a relation column points at rows or pages of
-  another table or page; a rollup column aggregates values over a relation.
-- **Search** — `Ctrl/Cmd + P` fuzzy-finds pages and databases, including
-  their body text and row values.
-- **Workspaces** — every workspace has a small `workspace.json` meta file
-  (pretty name, read-only flag, version). You can lock a single page or
-  database, or make the whole workspace read-only.
+- **Write pages** — notes with headings, lists, checkboxes, tables, images,
+  links and nested pages.
+- **Build databases** — tables of projects, tasks, books, clients or
+  anything else, with typed columns such as dates, numbers, tags and places.
+- **See your work in different ways** — table, list and board views with
+  filters, sorting and grouping.
+- **Connect things** — link tasks to projects, then total up or count values
+  automatically with rollups and formulas.
+- **Find anything fast** — press `Ctrl/Cmd + P` to search pages, database
+  rows and their contents.
+- **Keep it yours** — every workspace is just a folder, easy to back up,
+  move or share. You can lock a page or a database, or make a workspace
+  read-only.
 
-## Try the demo database
+## Start here
 
-This workspace also contains a **demo database** (look for **Demo: Projects**
-and **Demo: Tasks** in the sidebar) built with every column type: text,
-number, tag sets, a relation and a rollup. It is read-only like the rest of
-this workspace, so you can explore it without changing anything.
-
-## Where to go next
+### New to Baseless? Start with the basics
 
 [[DOC-GUIDE-GETTING-STARTED]]
 
+### Learn to write and organise notes
+
 [[DOC-GUIDE-PAGES]]
+
+### Build your first database
 
 [[DOC-GUIDE-DATABASES]]
 
+### Connect databases and calculate things automatically
+
+[[DOC-GUIDE-RELATIONS]]
+
+### Move around and find things quickly
+
 [[DOC-GUIDE-SEARCH]]
+
+### Set up workspaces, appearance, backups and updates
 
 [[DOC-GUIDE-WORKSPACE]]
 
-[[DOC-GUIDE-COMMANDS]]
+### See a well-set-up example workspace
 
 [[DOC-GUIDE-ARCHITECTURE]]
+
+### Power-user reference: files, backups and automation
+
+[[DOC-GUIDE-COMMANDS]]
+
+## A quick look at the demo
+
+Look in the sidebar for **Demo: Projects** and **Demo: Tasks**. They show
+coloured status labels, tags, dates, a project-to-task relation, a rollup
+that totals task points, a formula, a board view and a filtered list view.
+The **Demo workspace tour** page explains how the demo is put together and
+how you can build something similar for yourself.

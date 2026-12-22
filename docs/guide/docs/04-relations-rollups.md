@@ -1,92 +1,124 @@
 ---
 id: DOC-GUIDE-RELATIONS
-title: Relations & rollups
+title: Relations, rollups & formulas
 order: 4
 icon: "material:hub"
 ---
-# Relations & rollups
+# Relations, rollups & formulas
 
-> In the demo databases: **Demo: Tasks** has a `Project` relation column
-> pointing at rows of **Demo: Projects**; **Demo: Projects** has a
-> `Total points` rollup that sums the `Points` of the tasks pointing at it.
+Once you have more than one database, you often want them to talk to each
+other. A **relation** links a row to rows in another database, a **rollup**
+summarises values across that link, and a **formula** calculates a value
+inside a row. All three are optional — start with plain pages and databases
+and add these when they save you time.
 
-## Refs and edges
+The bundled **Demo: Projects** and **Demo: Tasks** databases show all three.
 
-Every page and row is registered in the `refs` table
-(`entity_id, overlay, kind, table_id, title, active, deleted`). A relation
-(`edge_ref`) column stores its member ids as a set of elements **and**
-mirrors them into the `edges` table with a deterministic id
-`EDGE-{row_id}-{field_key}-{target}`. Removals tombstone both the set member
-and the edge; later re-adds win.
+## Relations: linking rows
 
-## Picking references
+A relation column holds links to rows (or pages) in another database — for
+example, each Task belongs to a Project.
 
-Relation cells (table and row page) show their targets as chips that are
-**links**: clicking a chip opens the referenced page directly (a row target
-opens its row page). Editing the relation is separate: the small pencil
-button next to the chips (or clicking the empty cell / "Empty" placeholder)
-opens the relation picker — there is no "+" button. The picker shows the
-**current selection on top** as linked titles with an × to remove each, and
-below a search box that filters both the current selection and the other
-candidates. Candidates are listed by title only (no kind label). Picking a
-candidate adds it: a `one` relation replaces the selection and closes the
-picker, a `many` relation keeps the picker open for more picks.
+To create one:
 
-## Paired relations (reverse column)
+1. Click **+ Add column** in the database and choose **Relation**.
+2. Pick the **related database**, such as *Projects*.
+3. Choose whether a row can link to **one** item or **many**.
+4. Keep **Show on the linked item** ticked if you also want a reverse column
+   on the other database (for example, *Tasks* on Projects). You can give
+   that column its own name and choose whether it is limited to one item.
 
-A relation column can be **paired** with a reverse column on the target
-database (`config.relation.paired_column` names the partner on each side).
-Both sides are ordinary `edge_ref` columns with their own members and edges,
-kept in sync on every write: setting a cell emits the matching
-`add_element`/`remove_element` ops on the partner rows in the same segment,
-with one HLC per link change. Editing from either side updates the other.
-A `one` relation rejects more than one target and replaces the previous
-target on both sides. Self-relations (a column paired with another column on
-the same database) work the same way. Rollups work on either side because
-each side has its own edges (`relation = <column key>`). Deleting a row or
-page leaves dangling members (resolved as missing), and deleting a database
-leaves pair pointers that are treated as unpaired.
+In a relation cell:
 
-## Rollups
+- Linked items show as clickable chips. Click a chip to open that page or
+  row page.
+- Click the pencil/edit button next to the chips (or click an empty cell) to
+  open the picker. The current links appear at the top with an `×` to remove
+  each one; below is a search box and a list of candidates.
+- Picking a candidate adds it; a one-item relation replaces the previous
+  choice, while a many-item relation lets you pick several.
+- When a relation is paired with a reverse column, editing either side
+  updates both sides automatically.
+- A relation can also link rows in the same database (for example, a task
+  that blocks another task).
 
-A rollup is a **computed, read-only column** whose definition lives in
-`columns.config_json`:
+Relation options (column menu → **Relation options…**) let you choose which
+properties appear beneath candidate titles and optionally filter which rows
+can be picked.
 
-```json
-{ "prop_type": "rollup",
-  "rollup": { "relation": "project", "direction": "forward",
-              "target_field": "budget", "aggregate": "list", "display": "lines" } }
-```
+## Rollups: summarising linked rows
 
-- `relation` is the key of the relation column to follow;
-- `direction` is `forward` (the relation column lives on this table: the
-  rollup reads the linked rows' property — e.g. a Task's Project budget) or
-  `inbound` (a relation column on another table points at this row: the
-  rollup aggregates those rows' property — e.g. a Project's total points,
-  the original behaviour). When omitted it is inferred: forward when this
-  table's relation column is unambiguous, otherwise inbound;
-- `aggregate` is `list` (the default), `count`, `sum`, `min`, `max` or `avg`;
-- `target_field` is the property on the other table to read (`count`
-  ignores it);
-- `display` (for `list`) is `inline` (comma-joined) or `lines` (one value
-  per line).
+A rollup is a read-only column that calculates a value from rows linked
+through a relation. For example, *Total points* on Projects sums the
+**Points** of all related Tasks.
 
-In the UI, pick these in the rollup dialog (Add property → Rollup,
-Change type → Rollup, or — on an existing Rollup column — the column menu's
-**Configure rollup…**): the
-*Relation property* dropdown lists this table's relations and relations on
-other tables that point here; the *Property to get* dropdown lists the
-related table's columns. Rollup cells and row page properties are
-read-only.
+To add a rollup:
 
-The computed value is stored only in the read-model table
-`row_field_rollup` and is never written to the operation log. Values are
-recomputed on `ingest` whenever a row or column operation is applied; a
-fresh replay therefore produces the same rollups. An empty list shows
-nothing, a sum of no rows is `0`, and an average of no rows is empty.
+1. Click **+ Add column** and choose **Rollup**.
+2. Pick the **relation** to follow — either a relation column in this
+   database, or a relation in another database that points at this one.
+3. Pick the **property to get** from the related rows.
+4. Choose an aggregate:
+   - **List** — show the values (inline or on multiple lines);
+   - **Count** — how many related rows;
+   - **Sum**, **Min**, **Max** or **Avg** — numeric summaries.
+5. Give it a name and save. You can change the setup later from the column
+   menu's **Configure rollup…**.
 
-## Reading rollups
+Rollups update automatically when linked rows or values change. They are
+calculated for display and cannot be edited directly. A sum with no matching
+rows shows `0`; an average with no rows is empty; deleted or missing linked
+rows are ignored.
 
-`table`/`view` results include rollup columns with their computed value.
-Deleted or dangling relation targets are ignored by the aggregate. `list`
-results are sorted numerically for deterministic output.
+## Formulas: calculated columns
+
+A formula column computes a value for each row from that row's properties
+(and optionally related rows). It is read-only, like a rollup, and updates
+automatically when inputs change.
+
+Add a **Formula** column and enter an expression. Examples:
+
+- `Price * Quantity` — multiply two number columns.
+- `if(Done, 0, Points)` — a task's remaining points (used in the demo).
+- `upper(Status) + " project"` — combine text and a status.
+- `join(Tags, ", ")` — display a multi-select as a comma-separated list.
+- `round((Revenue - Cost) / Revenue * 100, 1)` — a margin percentage.
+
+You can use property names directly (for example `Done` or `Points`) or
+`prop("Property name")`. Useful building blocks include:
+
+- **Math**: `+ - * / % ^`, `round`, `floor`, `ceil`, `abs`, `min`, `max`,
+  `sum`, `mean`
+- **Logic**: `if(condition, then, else)`, `and`, `or`, `not`, `==`, `!=`,
+  `>`, `<`
+- **Text**: `upper`, `lower`, `trim`, `contains`, `replace`, `substring`,
+  `join`, `format`
+- **Lists**: `length`, `first`, `last`, `map`, `filter`, `sort`, `unique`
+- **Dates**: `today()`, `now()`, `parseDate`, `formatDate`, `dateAdd`,
+  `dateBetween`
+
+The formula editor shows a preview and explains syntax errors. Formulas can
+be used in filters and sorts just like normal columns.
+
+## A recipe: Projects and Tasks
+
+The demo workspace uses this simple structure, and you can copy it:
+
+1. Create a **Projects** database with a Name, **Status** (Select: Planned,
+   Active, Done), **Tags** (Multi-select), **Due** (Date) and maybe an icon.
+2. Create a **Tasks** database with a Name, **Done** (Checkbox), **Points**
+   (Number), **Project** (Relation → Projects, many-to-one with a reverse
+   *Tasks* column), **Tags** (Multi-select) and **Due** (Date).
+3. On Projects, add a **Total points** rollup over the Tasks relation,
+   summing **Points**.
+4. On Tasks, add a **Remaining** formula: `if(Done, 0, Points)`.
+5. Save a **Board** view on Projects grouped by Status, and an **Open tasks**
+   view on Tasks filtered to `Done is not checked`.
+6. Add a page or two with meeting notes and link to projects with `[[`.
+
+That is enough to run a small project system without a spreadsheet. Open the
+**Demo workspace tour** to see this structure in the bundled workspace.
+
+[[DOC-GUIDE-ARCHITECTURE]]
+
+[[DOC-GUIDE-WORKSPACE]]

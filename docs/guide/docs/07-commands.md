@@ -1,22 +1,78 @@
 ---
 id: DOC-GUIDE-COMMANDS
-title: Commands & protocol
+title: "Advanced reference: files & automation"
 order: 7
 icon: "material:terminal"
 ---
-# Commands & protocol
+# Advanced reference: files & automation
 
-The Electron shell spawns `baseless-core` and talks to it with one JSON
-request per line on stdin and one JSON response per line on stdout:
+You do **not** need this page to use Baseless. Everything in the app can be
+done with the mouse and keyboard. This reference is for curious users who
+want to know where their data lives, how to back up or move a workspace by
+hand, or how to automate Baseless from scripts.
 
-```json
-{"id":1,"cmd":"ingest"}
-{"id":1,"ok":true,"result":{"applied":3}}
+## What is stored in a workspace folder
+
+A workspace is an ordinary folder. These are the things inside it:
+
+```text
+workspace.json        name, icon, read-only flag, regional settings, schema version
+docs/*.md             pages (markdown with a small YAML header)
+log/*.ndjson          databases: append-only, checksummed change segments
+assets/               content-addressed images and covers
+attachments/          uploaded files
+local/                disposable SQLite search/index cache
+.baseless/            per-install node identity and segment heads
 ```
 
-Workspace meta commands and read commands keep working in a read-only
-workspace; every other command is rejected with `workspace is read-only`.
-Commands that target a locked page/database are rejected with `locked`.
+- **Pages** are human-readable markdown files. Each has a stable `id` in its
+  YAML frontmatter; renaming the page title does not rename the file.
+- **Databases** are stored as operation segments in `log/`; the app reads
+  those segments and builds the disposable SQLite index in `local/`.
+- `local/` is a cache. You can delete it and reopen the workspace; Baseless
+  rebuilds it from `docs/` and `log/`. Do not copy `local/` into backups if
+  you want smaller backups.
+- Because all real data is in `workspace.json`, `docs/`, `log/`, `assets/`
+  and `attachments/`, copying the workspace folder is a complete backup.
+  Restore by copying that folder back and opening it in Baseless.
+- A workspace last opened by a newer Baseless version is refused by older
+  apps, so keep a copy before upgrading the app if you might need to go
+  back.
+
+## Backing up and database migrations
+
+Always back up before upgrading a workspace that needs a new database
+format. Copy the folder somewhere safe, or use the **Back up workspace**
+button in the migration warning dialog. That button creates a sibling folder
+named `<workspace>-backup-YYYYMMDD-HHMMSS` and skips the disposable
+`local/` cache.
+
+Releases that change the workspace format include versioned migrations in
+the latest build. Migrations are applied in order and `workspace.json`
+`schema_version` records the last completed step, so a failed migration can
+be retried and skipped app releases are handled automatically. Releases
+without a workspace format change show no migration warning.
+
+From a terminal you can inspect or migrate a workspace with the bundled CLI
+script (requires Node.js):
+
+```bash
+# Dry run (default): runs migrations on a temporary copy, original untouched
+npm run migrate:workspace -- --root /path/to/workspace
+
+# Back up first, then apply pending migrations in place
+npm run migrate:workspace -- --root /path/to/workspace --apply
+
+# Apply without the automatic backup
+npm run migrate:workspace -- --root /path/to/workspace --apply --no-backup
+```
+
+The same operations are available through the app's core process. It speaks
+one JSON request per line on standard input and returns one JSON response per
+line. Workspace metadata commands and read commands keep working in a
+read-only workspace; every other mutating command is rejected with
+`workspace is read-only`. Commands that target a locked page or database are
+rejected with `locked`.
 
 ## Workspace
 
