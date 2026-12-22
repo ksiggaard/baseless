@@ -70,9 +70,10 @@ page, guide pages and demo databases clearly separated.
 - Choose the sidebar mode that fits your screen: full sidebar, compact icon
   rail or hidden (`Ctrl/Cmd + Shift + B`).
 - In the compact icon rail a separator sits between the tools and the most
-  recently opened pages and databases. Each recent item shows its shortcut
-  number; `Ctrl/Cmd + Shift + 1–5` jumps straight to the matching recent page
-  or database.
+  recently opened pages and databases. The first item has no shortcut; the
+  second through fifth items show shortcut numbers 1–4, and
+  `Ctrl/Cmd + Shift + 1–4` jumps straight to them. With two recent pages,
+  `Ctrl/Cmd + Shift + 1` toggles between them.
 - Use the **reload workspace** button if files were changed outside the app.
 
 ## Locking and read-only mode
