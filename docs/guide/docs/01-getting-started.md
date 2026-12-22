@@ -104,7 +104,7 @@ the same finder.
 - **Databases** — learn every column type, views, filters and boards.
 - **Relations, rollups & formulas** — connect databases and save time with
   automatic calculations.
-- **Demo workspace tour** — see a complete, well-organised example and copy
+- **Workspace tour** — see a complete, well-organised example and copy
   its ideas into your own workspace.
 
 [[DOC-GUIDE-PAGES]]

@@ -12,9 +12,10 @@ that knows about dates, tags, people, places and links to other databases.
 Use databases for projects, tasks, books, clients, recipes, inventory or
 anything else you want to sort, filter and update.
 
-The bundled guide's **Demos** section includes read-only **Demo: Clients**,
-**Demo: People**, **Demo: Projects** and **Demo: Tasks** databases so you can
-see everything on this page in action.
+The bundled guide's **Demos** section includes read-only **Clients**,
+**People**, **Projects** and **Tasks** databases so you can
+see everything on this page in action. Every demo row has a working row page:
+hover a row and click **OPEN**, or click a relation chip, to open it.
 
 ## Rows are pages
 
@@ -230,7 +231,7 @@ example Status: Planned, Active, Done).
 - Drag cards up and down within a column to reorder them, or drag a card to
   another column to change its Select value.
 - Hide or reorder columns from the board/group controls.
-- The **Demo: Projects** database has a **Board** view you can click to see
+- The **Projects** database has a **Board** view you can click to see
   this in action.
 
 ### Sorting, grouping and filtering

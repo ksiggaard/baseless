@@ -99,8 +99,8 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let welcome_page = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id":"DOC-GUIDE-WELCOME"}}));
     assert_eq!(welcome_page["result"]["properties"]["section"], "SEC-WELCOME");
 
-    // All pages present with unique ids and a connected parent chain.
-    let q = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1 ORDER BY id"}}));
+    // The 9 visible guide pages (row pages are counted separately below).
+    let q = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1 AND COALESCE(json_extract(properties_json, '$.row'), '') = '' ORDER BY id"}}));
     let rows = q["result"]["rows"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
     assert_eq!(rows.len(), 9, "guide pages indexed: {ids:?}");
@@ -135,10 +135,10 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let tables = call(&mut conn, &root, json!({"id":1,"cmd":"tables","args":{}}));
     let names: Vec<&str> = tables["result"]["tables"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
     assert!(
-        names.contains(&"Demo: Clients")
-            && names.contains(&"Demo: People")
-            && names.contains(&"Demo: Projects")
-            && names.contains(&"Demo: Tasks"),
+        names.contains(&"Clients")
+            && names.contains(&"People")
+            && names.contains(&"Projects")
+            && names.contains(&"Tasks"),
         "demo databases present: {names:?}"
     );
     let sidebar = call(&mut conn, &root, json!({"id":1,"cmd":"sidebar","args":{}}));
@@ -150,6 +150,9 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let demo_page = side.iter().find(|e| e["id"] == "DOC-GUIDE-ARCHITECTURE").expect("demo tour page");
     assert_eq!(demo_page["section"], "SEC-DEMOS", "demo tour page in Demos section: {demo_page}");
 
+    let row_pages = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id FROM doc_ref WHERE active = 1 AND json_extract(properties_json, '$.row') IS NOT NULL ORDER BY id"}}));
+    assert_eq!(row_pages["result"]["rows"].as_array().unwrap().len(), 19, "every demo row has a row page: {row_pages}");
+
     let clients = call(&mut conn, &root, json!({"id":1,"cmd":"table","args":{"tableId":"TBL-DEMO-CLIENTS"}}));
     let ccols = clients["result"]["column_defs"].as_array().unwrap();
     assert!(ccols.iter().any(|c| c["key"] == "location" && c["config"]["prop_type"] == "place"), "demo place column: {ccols:?}");
@@ -157,6 +160,12 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     assert_eq!(c1["Project value"], 27000, "client project value rollup (18000 + 9000): {c1}");
     assert_eq!(c1["Projects"], 2, "client project count rollup: {c1}");
     assert!(c1["Location"].as_str().unwrap_or("").contains("Copenhagen"), "client location value: {c1}");
+    let c1_page = c1["page"].as_str().expect("demo client row has a clickable page");
+    assert_eq!(c1_page, "DOC-DEMO-CLIENT-01");
+    let cp = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id": c1_page}}));
+    assert_eq!(cp["ok"], true, "{cp}");
+    assert_eq!(cp["result"]["row"]["table_id"], "TBL-DEMO-CLIENTS");
+    assert_eq!(cp["result"]["row"]["row_id"], "ROW-DEMO-C1");
     let cviews = call(&mut conn, &root, json!({"id":1,"cmd":"views","args":{"tableId":"TBL-DEMO-CLIENTS"}}));
     assert!(cviews["result"]["views"].as_array().unwrap().iter().any(|v| v["name"] == "Industries" && v["layout"] == "board"), "client board view present: {cviews}");
 
@@ -191,6 +200,11 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     assert_eq!(trow["Project"], json!(["Website redesign"]), "demo relation resolves the target title: {trow}");
     assert_eq!(trow["Assignee"], json!(["Maya Chen"]), "demo person relation resolves: {trow}");
     assert_eq!(trow["Tags"], json!(["design"]), "demo set column: {trow}");
+    let trow_page = trow["page"].as_str().expect("demo task row has a clickable page");
+    assert_eq!(trow_page, "DOC-DEMO-TASK-01");
+    let tp = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id": trow_page}}));
+    assert_eq!(tp["ok"], true, "{tp}");
+    assert_eq!(tp["result"]["row"]["row_id"], "ROW-DEMO-T1");
     assert_eq!(trow["Remaining"], 0, "demo formula column computes a done task: {trow}");
     let t2 = tasks["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "ROW-DEMO-T2").expect("demo task row 2");
     assert_eq!(t2["Remaining"], 5, "demo formula column computes an open task: {t2}");
