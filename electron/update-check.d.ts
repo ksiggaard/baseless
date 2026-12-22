@@ -37,3 +37,7 @@ export declare function checkGithubRelease(opts?: {
   timeoutMs?: number;
   apiBase?: string;
 }): Promise<CheckResult>;
+export declare function updatePercent(loaded: number, total: number | null | undefined): number | null;
+export declare function formatUpdateProgress(
+  progress: { loaded?: number; total?: number; percent?: number | null } | null | undefined,
+): string;

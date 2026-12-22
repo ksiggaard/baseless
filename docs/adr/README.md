@@ -57,3 +57,4 @@ status line.
 | [0024](0024-persisted-zoom-shortcuts.md) | In-app zoom shortcuts (50–300%) persisted per install | accepted |
 | [0025](0025-workspace-database-migrations.md) | Versioned workspace database migrations with a blocking data-loss warning | accepted |
 | [0026](0026-git-workspace-hosting-and-sync.md) | Opt-in Git workspace hosting, HTTPS/SSH auth (incl. RSA key path), branches and conflict resolution | accepted |
+| [0027](0027-in-app-three-way-merge-editor.md) | In-app three-way merge editor for text conflicts and paused-merge safety | accepted |
