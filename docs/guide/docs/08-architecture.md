@@ -1,6 +1,6 @@
 ---
 id: DOC-GUIDE-ARCHITECTURE
-title: Demo workspace tour
+title: Workspace tour
 order: 8
 icon: "material:explore"
 section: SEC-DEMOS
@@ -21,20 +21,26 @@ Look at the sidebar sections:
 - **Demos** — this tour page plus four working databases showing a realistic
   client → project → task workflow:
 
-  - **Demo: Clients** — client companies with industry, website, location,
+  - **Clients** — client companies with industry, website, location,
     contract value, a primary contact and rollups for their projects.
-  - **Demo: People** — designers, developers, project managers and client
+  - **People** — designers, developers, project managers and client
     contacts, with roles, rates, locations and a count of assigned tasks.
-  - **Demo: Projects** — client projects with a client relation, a lead
+  - **Projects** — client projects with a client relation, a lead
     relation, status, tags, due dates, budgets, a points rollup and saved
     **Board** and **Active projects** views.
-  - **Demo: Tasks** — tasks connected to projects and people, with points
+  - **Tasks** — tasks connected to projects and people, with points
     shown as a bar, due dates, done checkboxes, a remaining-points formula
     and an **Open tasks** view.
 
-## Tour: Demo: Clients
+Every demo row has its own page with short notes. Hover a row and click
+**OPEN**, or click any relation chip, to enter that page; its properties
+mirror the database row and the body shows the notes. This works everywhere
+in the read-only demo so you can see how row pages and relations fit
+together.
 
-Open **Demo: Clients** from the Demos section.
+## Tour: Clients
+
+Open **Clients** from the Demos section.
 
 - **Industry** is a Select column with coloured options: Technology, Design,
   Retail and Finance.
@@ -44,7 +50,7 @@ Open **Demo: Clients** from the Demos section.
   Aarhus or Malmö.
 - **Contract value** is a Number column formatted with thousands separators
   and a `$` prefix.
-- **Primary contact** is a Relation to **Demo: People**.
+- **Primary contact** is a Relation to **People**.
 - **Project value** and **Projects** are Rollup columns that follow the
   projects linked to the client: they sum project budgets and count projects.
   Northwind Retail has two projects worth 27,000 in total.
@@ -52,9 +58,9 @@ Open **Demo: Clients** from the Demos section.
 Click the **Industries** view tab to see clients as a coloured board grouped
 by Industry.
 
-## Tour: Demo: People
+## Tour: People
 
-Open **Demo: People**.
+Open **People**.
 
 - **Role** is a Select column with options for Designer, Developer, Project
   manager and Client contact.
@@ -68,12 +74,12 @@ Open **Demo: People**.
 Click the **Team** view tab to see the list layout: a compact row per person
 with a separator, role, task count and location.
 
-## Tour: Demo: Projects
+## Tour: Projects
 
-Open **Demo: Projects**.
+Open **Projects**.
 
-- **Client** is a one-item Relation to **Demo: Clients**.
-- **Lead** is a one-item Relation to **Demo: People**.
+- **Client** is a one-item Relation to **Clients**.
+- **Lead** is a one-item Relation to **People**.
 - **Status** is a Select column with coloured options: Active, Planned and
   Done.
 - **Tags** is a Multi-select column with coloured pills such as *design*,
@@ -88,13 +94,13 @@ Click the **Board** tab to see projects grouped into columns by Status with
 coloured cards and card details. Click **Active projects** to see a saved
 filtered and sorted table showing only active work, highest budget first.
 
-## Tour: Demo: Tasks
+## Tour: Tasks
 
-Open **Demo: Tasks**.
+Open **Tasks**.
 
-- **Project** is a Relation to **Demo: Projects** — click a project chip to
+- **Project** is a Relation to **Projects** — click a project chip to
   jump to that project's row page.
-- **Assignee** is a Relation to **Demo: People**.
+- **Assignee** is a Relation to **People**.
 - **Done** is a Checkbox column.
 - **Points** is a Number column styled as a bar so effort is easy to compare.
 - **Due** is a Date column.
