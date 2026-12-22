@@ -1882,8 +1882,8 @@ table.db-grid td.cell-actions { padding: 0 !important; width: 34px; }
 
 /* Title column: shows the row page's icon next to the title. */
 table.db-grid .cell-title-inner { display: flex; align-items: center; gap: 6px; min-width: 0; }
-table.db-grid .cell-title-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 1px; width: auto; height: 18px; color: var(--muted); }
-table.db-grid .cell-title-icon .cell-page-icon { font-size: 16px; width: 16px; height: 16px; }
+table.db-grid .cell-title-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); position: relative; }
+table.db-grid .cell-title-icon .cell-page-icon { font-size: 18px; width: 18px; height: 18px; }
 table.db-grid .cell-title-icon .cell-page-icon.el-icon-img { object-fit: cover; border-radius: 3px; }
 table.db-grid .cell-title-inner .cell-input { flex: 1; min-width: 0; }
 /* In-cell row controls: the page icon swaps to a drag handle on row hover
@@ -1893,10 +1893,11 @@ table.db-grid .cell-title-inner .cell-input { flex: 1; min-width: 0; }
 .db-table-editor tbody tr.row-selected .cell-row-check,
 .cell-row-check.checked, .cell-row-check:focus-visible { opacity: 1; pointer-events: auto; }
 .cell-title-icon { position: relative; }
-.cell-page-glyph { display: inline-flex; align-items: center; justify-content: center; }
-.cell-row-handle { position: static; flex: none; width: 15px; height: 18px; font-size: 15px; line-height: 1; background: transparent; border: 0; color: var(--muted); cursor: grab; border-radius: 4px; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .45; pointer-events: auto; transition: opacity .1s, color .1s; }
-.db-table-editor tbody tr[data-row-id]:hover .cell-row-handle, .cell-row-handle:focus-visible { opacity: 1; }
-.cell-row-handle:hover { color: var(--text); background: var(--chip); }
+.cell-page-glyph { display: inline-flex; align-items: center; justify-content: center; transition: opacity .1s; }
+.cell-row-handle { position: absolute; inset: 0; width: 24px; height: 24px; font-size: 20px; line-height: 1; background: transparent; border: 0; color: var(--text); cursor: grab; border-radius: 6px; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .1s, color .1s, background .1s; }
+.db-table-editor tbody tr[data-row-id]:hover .cell-title-icon .cell-page-glyph { opacity: 0; }
+.db-table-editor tbody tr[data-row-id]:hover .cell-row-handle, .cell-row-handle:focus-visible { opacity: 1; pointer-events: auto; background: var(--chip); }
+.cell-row-handle:hover { color: var(--text); background: var(--selected); }
 .cell-row-handle:active { cursor: grabbing; }
 
 /* Title cell: icon swaps to the drag handle on hover (row menu has Open page). */
