@@ -564,7 +564,7 @@ body.dragging-sidebar-item, body.dragging-sidebar-item * { cursor: grabbing !imp
 .image-crop-hint { color: var(--muted); font-size: 12px; margin-right: 8px; }
 .block-drop-line { position: fixed; z-index: 96; height: 2px; background: var(--accent); border-radius: 2px; pointer-events: none; box-shadow: 0 0 8px rgba(111,140,255,0.6); }
 /* ---- Image annotate editor ---- */
-.annotate-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(8,10,14,0.72); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+.annotate-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(8,10,14,0.78); display: flex; align-items: center; justify-content: center; }
 .annotate-panel { display: flex; flex-direction: column; gap: 10px; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); }
 .annotate-bar { display: flex; align-items: flex-end; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); flex-wrap: wrap; }
 .annotate-group { display: flex; flex-direction: column; gap: 4px; }
@@ -700,7 +700,7 @@ h1.view-title { border-bottom: 0; }
 .new-page-menu .sidebar-menu-item.active { background: var(--selected); }
 
 /* ---- Fuzzy finder (Ctrl/Cmd+P) ---- */
-.fuzzy-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(8,10,14,0.55); display: flex; justify-content: center; align-items: flex-start; padding-top: 8vh; backdrop-filter: blur(2px); }
+.fuzzy-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(8,10,14,0.62); display: flex; justify-content: center; align-items: flex-start; padding-top: 8vh; }
 .fuzzy-panel { width: min(1000px, calc(100vw - 48px)); height: min(70vh, 640px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); overflow: hidden; }
 .fuzzy-input-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .fuzzy-input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; font-size: 15px; padding: 8px 12px; outline: none; }
@@ -762,7 +762,7 @@ h1.view-title { border-bottom: 0; }
 .pagelink-block-title { color: var(--accent); font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; transition: color .12s; }
 
 /* Confirmation dialog */
-.confirm-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(8,10,14,0.6); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(2px); }
+.confirm-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(8,10,14,0.66); display: flex; align-items: center; justify-content: center; }
 .confirm-dialog { width: min(420px, calc(100vw - 40px)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 10px; }
 .confirm-title { font-size: 15px; font-weight: 650; color: var(--text); }
 .confirm-msg { font-size: 13px; color: var(--muted); line-height: 1.5; }
@@ -2482,7 +2482,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .ai-skill-name { flex: 1; min-width: 0; font-size: 12.5px; }
 
 /* ---- Super tool menu (Ctrl/Cmd+Shift+P) ---- */
-.super-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(8,10,14,0.55); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; backdrop-filter: blur(2px); }
+.super-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(8,10,14,0.62); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; }
 .super-panel { width: min(620px, calc(100vw - 40px)); max-height: min(65vh, 560px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); overflow: hidden; }
 .super-input { margin: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; outline: none; flex: none; }
 .super-input:focus { border-color: var(--accent); }
