@@ -14,7 +14,9 @@ export const AI_PROVIDERS = Object.freeze([
 ]);
 
 const PROVIDER_IDS = new Set(AI_PROVIDERS.map((p) => p.id));
-export const DEFAULT_AI_PREFS = Object.freeze({ enabled: false, provider: "anthropic", model: "", baseUrl: "", apiKey: "" });
+export const AI_PANEL_POSITIONS = Object.freeze(["auto", "right", "bottom"]);
+const PANEL_POSITION_IDS = new Set(AI_PANEL_POSITIONS);
+export const DEFAULT_AI_PREFS = Object.freeze({ enabled: false, provider: "anthropic", model: "", baseUrl: "", apiKey: "", panelPosition: "auto" });
 
 export function aiProvider(id) {
   return AI_PROVIDERS.find((p) => p.id === id) || null;
@@ -28,6 +30,7 @@ export function normalizeAiPrefs(raw) {
     model: typeof o.model === "string" ? o.model.trim() : "",
     baseUrl: typeof o.baseUrl === "string" ? o.baseUrl.trim().replace(/\/+$/, "") : "",
     apiKey: typeof o.apiKey === "string" ? o.apiKey.trim() : "",
+    panelPosition: PANEL_POSITION_IDS.has(o.panelPosition) ? o.panelPosition : "auto",
   };
 }
 
@@ -44,6 +47,7 @@ export function mergeAiPrefs(current, patch) {
   if ("provider" in p && PROVIDER_IDS.has(p.provider)) next.provider = p.provider;
   if ("model" in p) next.model = typeof p.model === "string" ? p.model.trim() : "";
   if ("baseUrl" in p) next.baseUrl = typeof p.baseUrl === "string" ? p.baseUrl.trim() : "";
+  if ("panelPosition" in p && PANEL_POSITION_IDS.has(p.panelPosition)) next.panelPosition = p.panelPosition;
   if (p.clearApiKey === true) next.apiKey = "";
   else if ("apiKey" in p && typeof p.apiKey === "string") next.apiKey = p.apiKey.trim();
   return normalizeAiPrefs(next);
@@ -77,6 +81,7 @@ export function publicAiPrefs(prefs) {
     needsKey: !!def?.needsKey,
     needsBaseUrl: !!def?.needsBaseUrl,
     isCli: !!def?.cli,
+    panelPosition: p.panelPosition,
   };
 }
 
