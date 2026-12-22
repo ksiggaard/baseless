@@ -3861,9 +3861,10 @@ function renderEditableCell(row, def, tableId) {
   });
   if (isTitle) {
     // The title column shows the row page's icon (emoji/material/image, or the
-    // default page glyph) next to the editable title, with a visible drag
-    // handle (reorder; click for the row menu). A selection checkbox appears on
-    // hover; Ctrl/Cmd-clicking the name opens the row page directly.
+    // default page glyph) next to the editable title. On row hover the icon
+    // swaps to a larger drag handle (reorder; click for the row menu) and a
+    // selection checkbox slides in; Ctrl/Cmd-clicking the name opens the row
+    // page directly.
     input.title = row.page ? "Ctrl/Cmd-click to open row page" : "";
     input.addEventListener("mousedown", (e) => {
       if ((e.ctrlKey || e.metaKey) && row.page) {
