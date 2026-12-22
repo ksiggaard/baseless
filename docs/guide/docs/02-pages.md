@@ -92,6 +92,13 @@ highlight palette in **Settings → Themes**.
 Press `/` on an empty line to insert any block type, or type continuously and
 use `Ctrl/Cmd + B / I / U` for quick formatting.
 
+## Keyboard shortcuts overview
+
+Open the **Super tool menu** (`Ctrl/Cmd + Shift + P`) and choose **Keyboard
+shortcuts** (or **View all…** in the Keyboard shortcuts card on the welcome
+screen) to open a searchable overlay of every shortcut. Type to filter by key
+or action; press `Esc` or click outside to close it.
+
 ## Editing and deleting blocks with the keyboard
 
 Press `Enter` to add a block below. Arrow keys move between blocks; when the

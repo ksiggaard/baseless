@@ -19,13 +19,13 @@ test("deleting the first or only block leaves a usable focus target", () => {
   ];
   const first = deleteBlockAt(blocks, 0);
   assert.equal(first.blocks.length, 1);
-  assert.equal(first.blocks[0].text, "after");
+  assert.equal(first.blocks[0]!.text, "after");
   assert.deepEqual(first.focus, { index: 0, caret: "start" });
 
   const only = deleteBlockAt([{ type: "table", text: "{}" }], 0);
   assert.equal(only.blocks.length, 1);
-  assert.equal(only.blocks[0].type, "paragraph");
-  assert.equal(only.blocks[0].text, "");
+  assert.equal(only.blocks[0]!.type, "paragraph");
+  assert.equal(only.blocks[0]!.text, "");
   assert.deepEqual(only.focus, { index: 0, caret: "start" });
 });
 

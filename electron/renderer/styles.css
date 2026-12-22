@@ -2536,3 +2536,20 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .list-layout-row.visible { background: transparent; }
 .list-layout-row.hidden { background: rgba(255,255,255,0.015); }
 .board-options-divider, .list-layout-divider { margin: 6px 0; }
+
+/* Keyboard shortcuts reference overlay */
+.shortcuts-overlay { position: fixed; inset: 0; z-index: 300; display: flex; align-items: flex-start; justify-content: center; padding: 9vh 20px 20px; background: rgba(8,10,14,0.62); }
+.shortcuts-panel { width: min(720px, 94vw); max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.55); }
+.shortcuts-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.shortcuts-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 14px; }
+.shortcuts-close { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.shortcuts-close:hover { color: var(--text); background: var(--chip); }
+.shortcuts-list { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 12px; }
+.shortcuts-group { margin: 8px 0 12px; }
+.shortcuts-group-title { margin: 0 0 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.shortcuts-row { display: flex; align-items: baseline; gap: 12px; padding: 5px 4px; border-radius: 5px; }
+.shortcuts-row:hover { background: var(--chip); }
+.shortcuts-keys { flex: 0 0 190px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text); background: var(--panel-alt); border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; white-space: nowrap; }
+.shortcuts-label { min-width: 0; font-size: 13px; color: var(--text); }
+.shortcuts-empty { padding: 22px; text-align: center; color: var(--muted); font-size: 13px; }
+.shortcuts-foot { flex: none; padding: 7px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }

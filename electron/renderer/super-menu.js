@@ -32,6 +32,7 @@ export function superMenuItems({ selection = null, gitStatus = null, aiEnabled =
     items.push(item("ai-enable", "Enable AI assistant…", "AI", ["ai", "assistant", "settings", "provider"], "Choose a provider and API key in Settings"));
   }
 
+  items.push(item("keyboard-shortcuts", "Keyboard shortcuts", "Help", ["shortcuts", "keys", "keyboard", "reference", "help"], "Searchable overview of every keyboard shortcut"));
   items.push(item("theme-change", "Change color theme…", "Appearance", ["theme", "color", "scheme", "dark", "light"], "Pick a color scheme"));
   items.push(item("zoom-in", "Zoom in", "View", ["zoom", "bigger", "magnify"], "", formatShortcut("=", platform)));
   items.push(item("zoom-out", "Zoom out", "View", ["zoom", "smaller", "shrink"], "", formatShortcut("-", platform)));

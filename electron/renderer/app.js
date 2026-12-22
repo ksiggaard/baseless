@@ -43,6 +43,7 @@ import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "..
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
+import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -18311,6 +18312,61 @@ async function addCurrentPageToDatabase() {
   showToast(`Added to ${picked.name || "database"}`);
 }
 
+let shortcutsOverlay = null;
+
+function closeKeyboardShortcuts() {
+  shortcutsOverlay?.remove();
+  shortcutsOverlay = null;
+}
+
+/** Searchable keyboard-shortcut reference overlay (from the Super tool menu). */
+function openKeyboardShortcuts() {
+  closeKeyboardShortcuts();
+  closeSuperMenu();
+  const overlay = el("div", { class: "shortcuts-overlay" });
+  const panel = el("div", { class: "shortcuts-panel", role: "dialog", "aria-label": "Keyboard shortcuts" });
+  const input = el("input", { class: "shortcuts-input", type: "text", placeholder: "Search keyboard shortcuts…", spellcheck: "false", autocomplete: "off" });
+  const listEl = el("div", { class: "shortcuts-list" });
+  const draw = () => {
+    const groups = filterKeyboardShortcuts(keyboardShortcutGroups({ platform: APP_PLATFORM, aiEnabled: state.ai.prefs.enabled }), input.value);
+    if (!groups.length) {
+      listEl.replaceChildren(el("div", { class: "shortcuts-empty" }, "No matching shortcuts"));
+      return;
+    }
+    listEl.replaceChildren(...groups.map((g) =>
+      el("section", { class: "shortcuts-group" },
+        el("h4", { class: "shortcuts-group-title" }, g.name),
+        ...g.items.map((it) =>
+          el("div", { class: "shortcuts-row" },
+            el("kbd", { class: "shortcuts-keys" }, it.keys),
+            el("span", { class: "shortcuts-label" }, it.label),
+          ),
+        ),
+      ),
+    ));
+  };
+  const foot = el("div", { class: "shortcuts-foot" }, "Type to filter · Esc to close");
+  panel.append(
+    el("div", { class: "shortcuts-head" },
+      el("span", { class: "mi" }, "keyboard"),
+      input,
+      el("button", { class: "shortcuts-close mi", type: "button", title: "Close", "aria-label": "Close keyboard shortcuts", onclick: closeKeyboardShortcuts }, "close"),
+    ),
+    listEl,
+    foot,
+  );
+  overlay.append(panel);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeKeyboardShortcuts(); });
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeKeyboardShortcuts(); }
+  });
+  document.body.append(overlay);
+  shortcutsOverlay = overlay;
+  draw();
+  requestAnimationFrame(() => input.focus());
+}
+
 async function executeSuperAction(it) {
   const id = it && it.id ? it.id : "";
   if (id.startsWith("theme:")) {
@@ -18359,6 +18415,7 @@ async function executeSuperAction(it) {
       state.settingsTab = "ai";
       render();
       return;
+    case "keyboard-shortcuts": openKeyboardShortcuts(); return;
     case "theme-change": openSuperMenu("theme"); return;
     case "zoom-in": await api.zoom?.("in"); return;
     case "zoom-out": await api.zoom?.("out"); return;
@@ -19515,7 +19572,10 @@ function renderWelcomeView() {
         ),
         el("div", { class: "welcome-cols" },
           el("section", { class: "welcome-card" },
-            el("h2", { class: "welcome-h2" }, "Keyboard shortcuts"),
+            el("div", { class: "welcome-section-head" },
+              el("h2", { class: "welcome-h2" }, "Keyboard shortcuts"),
+              el("button", { class: "welcome-btn", type: "button", onclick: openKeyboardShortcuts }, "View all…"),
+            ),
             el("div", { class: "welcome-keys" },
               ...shortcuts.map(([k, v]) => el("div", { class: "welcome-key-row" },
                 el("kbd", { class: "welcome-kbd" }, k),
@@ -19756,6 +19816,10 @@ document.addEventListener("mousedown", (e) => {
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
 });
 document.addEventListener("keydown", (e) => {
+  if (shortcutsOverlay) {
+    if (e.key === "Escape") { e.preventDefault(); closeKeyboardShortcuts(); }
+    return;
+  }
   if (superMenu) {
     if (e.key === "Escape") { e.preventDefault(); closeSuperMenu(); }
     return;
