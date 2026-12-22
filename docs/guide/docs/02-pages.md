@@ -92,6 +92,16 @@ highlight palette in **Settings → Themes**.
 Press `/` on an empty line to insert any block type, or type continuously and
 use `Ctrl/Cmd + B / I / U` for quick formatting.
 
+## Editing and deleting blocks with the keyboard
+
+Press `Enter` to add a block below. Arrow keys move between blocks; when the
+caret reaches a table, image, link, inline database or divider, that block is
+selected as a whole. Select a block this way (or click an image/table border or
+press `Esc` inside a table) and press `Backspace` or `Delete` to remove it.
+`Backspace` on an empty block — including an empty list item or the first
+block — deletes it directly; `Delete` at the end of a text block merges the
+next text block into it. `Esc` clears a keyboard block selection.
+
 ## Covers and icons
 
 You can make important pages easy to recognise:
