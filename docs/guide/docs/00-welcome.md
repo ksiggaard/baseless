@@ -78,10 +78,10 @@ finished Baseless workspace looks like.
 ## A quick look at the demo
 
 The sidebar is organised into **Welcome**, **Documentation** and **Demos**.
-Open the **Demos** section to find **Demo: Clients**, **Demo: People**,
-**Demo: Projects** and **Demo: Tasks**. Together they show a realistic
+Open the **Demos** section to find **Clients**, **People**,
+**Projects** and **Tasks**. Together they show a realistic
 client → project → task workflow with relations between all four databases,
 coloured select options, locations on a map, currency and progress number
 formats, rollups, a formula and saved board/list/filtered views. The
-**Demo workspace tour** page explains how it all fits together and how you
+**Workspace tour** page explains how it all fits together and how you
 can build something similar for yourself.
