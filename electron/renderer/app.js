@@ -14918,7 +14918,7 @@ function openGitManualConflictDialog(conflict, onResolved) {
   };
   overlay.append(el("div", { class: "confirm-dialog git-conflict-dialog wide" },
     el("h3", {}, `Edit ${conflict.path}`),
-    el("p", { class: "form-hint" }, "Edit the resolved file content. Invalid frontmatter or IDs may be ignored by the app."),
+    el("p", { class: "form-hint" }, "Edit the resolved text below. Pages need their header section, and database change files must stay intact."),
     area,
     error,
     el("div", { class: "form-actions" },
@@ -15045,9 +15045,9 @@ function openGitMergeEditorDialog(conflict, onResolved) {
   }
   area.addEventListener("input", updateSaveState);
   const hint = conflict.kind === "workspace"
-    ? "Changes that do not conflict were merged automatically. The result must stay valid JSON."
+    ? "Changes that do not conflict were merged automatically. Keep the workspace settings valid."
     : conflict.kind === "page"
-      ? "Changes that do not conflict were merged automatically. Frontmatter must stay valid YAML with a single id and no duplicate fields."
+      ? "Changes that do not conflict were merged automatically. Keep the page header valid with one id and no duplicate fields."
       : "Changes that do not conflict were merged automatically. Review the result and edit it directly if needed.";
   overlay.append(el("div", { class: "confirm-dialog git-conflict-dialog git-merge-dialog" },
     el("h3", {}, `Merge editor — ${conflict.path}`),
@@ -15372,7 +15372,7 @@ function renderWorkspaceView() {
     docs ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.") : null,
     editRow,
     roToggle ? el("label", { class: "settings-check" }, roToggle, el("span", {}, "Read-only (blocks all edits in this workspace)")) : null,
-    el("p", { class: "welcome-p" }, "Your pages are markdown files and your databases are log segments stored in this folder."),
+    el("p", { class: "welcome-p" }, "Your pages and databases are saved in this folder, so copying the folder copies everything."),
     el("div", { class: "welcome-path" }, state.root || "—"),
     el("div", { class: "welcome-actions" },
       el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…"),
@@ -15514,7 +15514,7 @@ function renderSettingsView() {
       const before = Number(res.before_bytes) || 0;
       const pct = before > 0 ? Math.round((saved / before) * 1000) / 10 : 0;
       title = saved > 0 ? "Database optimized — index compacted" : "Database optimized — index already compact";
-      subtitle = `Ran PRAGMA optimize, ANALYZE and VACUUM on the local SQLite index in ${res.elapsed_ms ?? 0} ms.`;
+      subtitle = `Tidied the local search cache in ${res.elapsed_ms ?? 0} ms.`;
       tiles = [
         statTile("Size before", fmtBytes(before), null),
         statTile("Size after", fmtBytes(res.after_bytes), null),
@@ -15644,7 +15644,7 @@ function renderSettingsView() {
         optimizeBtn,
         rebuildBtn,
       ),
-      el("div", { class: "form-hint" }, "Optimize database runs SQLite ANALYZE, PRAGMA optimize and VACUUM (compacts the index and updates query-planner statistics). Rebuild search index re-reads every page and database into the search cache; it also happens automatically on ingest."),
+      el("div", { class: "form-hint" }, "Optimize database tidies the local search cache so searching stays fast. Rebuild search index rereads your pages and databases if search ever seems out of date; it also happens automatically when you reload the workspace."),
       maintenanceStatus,
     ),
     el("section", { class: "welcome-card" },
@@ -15657,7 +15657,7 @@ function renderSettingsView() {
   const aboutPanel = [
     el("section", { class: "welcome-card" },
       el("h2", { class: "welcome-h2" }, "About"),
-      el("p", { class: "welcome-p" }, `Baseless ${meta.appVersion || ""} — local-first notes and databases in a folder you control: markdown pages, structured database logs and a disposable local search index.`),
+      el("p", { class: "welcome-p" }, `Baseless ${meta.appVersion || ""} — a private, local-first home for your notes and databases. Everything is saved in a folder you choose.`),
       renderUpdateBlock(),
       el("div", { class: "welcome-actions" },
         el("button", { class: "small-btn credits-entry-btn", onclick: () => { state.selection = creditsSelection(); render(); } }, CREDITS_ENTRY.label)),
@@ -16283,7 +16283,7 @@ function renderWelcomeView() {
   ];
   const steps = [
     { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
-    { n: 2, title: "Create a page", text: "Pages are markdown files — write with blocks, add images, draw annotations.", action: el("button", { class: "welcome-btn", onclick: () => createElement("page") }, "+ New page") },
+    { n: 2, title: "Create a page", text: "Write notes with blocks, images, links and annotations.", action: el("button", { class: "welcome-btn", onclick: () => createElement("page") }, "+ New page") },
     { n: 3, title: "Create a database", text: "Databases are tables of rows you can edit inline and query with SQL.", action: el("button", { class: "welcome-btn", onclick: () => createElement("database") }, "+ New database") },
   ];
   return el("main", { class: "main" },
@@ -16293,7 +16293,7 @@ function renderWelcomeView() {
           el("div", { class: "welcome-logo" }, brandSvg()),
           el("div", {},
             el("h1", { class: "welcome-title" }, "Welcome to Baseless"),
-            el("p", { class: "welcome-sub" }, "Local-first notes and databases, stored in a folder you control — pages as markdown, databases as structured change logs."),
+            el("p", { class: "welcome-sub" }, "A calm, private home for your notes and databases — everything saved in a folder you choose, with no account or cloud required."),
           ),
         ),
         el("div", { class: "welcome-workspace" },

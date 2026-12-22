@@ -18,23 +18,21 @@ A workspace is an ordinary folder. These are the things inside it:
 
 ```text
 workspace.json        name, icon, read-only flag, regional settings, schema version
-docs/*.md             pages (markdown with a stable YAML header: id, title, created_at, created_by + props)
-log/*.ndjson          databases: append-only, checksummed change segments
-assets/               content-addressed images and covers
+docs/*.md             pages (markdown files with a small settings header)
+log/*.ndjson          databases: saved change files
+assets/               images and covers
 attachments/          uploaded files
-local/                disposable SQLite search/index cache
-.baseless/            per-install node identity, segment heads, git.json and page-meta.json
+local/                temporary search cache (safe to delete; rebuilt automatically)
+.baseless/            private settings for this computer (not shared)
 ```
 
-- **Pages** are human-readable markdown files. Each has a stable `id` in its
-  YAML frontmatter; renaming the page title does not rename the file. Stable
-  creation fields (`created_at`, `created_by`) stay in frontmatter, while
-  changing `updated_at` / `last_edited_by` metadata lives per installation in
-  `.baseless/page-meta.json` so concurrent Git edits do not conflict over
-  timestamps (the UI still shows them; older frontmatter values are read as a
-  fallback and migration 1 moves them out).
-- **Databases** are stored as operation segments in `log/`; the app reads
-  those segments and builds the disposable SQLite index in `local/`.
+- **Pages** are readable markdown files. Each has a stable page id in its
+  header, so renaming a page does not rename the file. Creation details
+  travel with the page, while changing last-edited details stay on this
+  computer so Git sync does not create needless conflicts; older pages are
+  tidied up automatically when first opened.
+- **Databases** are saved as change files in `log/`; Baseless reads them and
+  builds a temporary search cache in `local/`.
 - `local/` is a cache. You can delete it and reopen the workspace; Baseless
   rebuilds it from `docs/` and `log/`. Do not copy `local/` into backups if
   you want smaller backups.
@@ -91,7 +89,7 @@ rejected with `locked`.
 | `workspace_info` | workspace root, pretty name, readonly, version, last client |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
 | `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
-| `set_author` | set the author name written to pages' `created_by` and shown in local `last_edited_by` metadata (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
+| `set_author` | set the author name shown as creator of new pages and last editor on this computer (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
@@ -105,8 +103,8 @@ rejected with `locked`.
 | `set_element_section` | set/clear a page's or database's sidebar section (hidden `section` property) |
 | `ping` | liveness check |
 | `ingest` | apply new `log/` segments + re-index `docs/*.md` + rebuild the search index (`search_docs`) |
-| `optimize_database` | maintain the local SQLite index: `PRAGMA optimize`, `ANALYZE`, `VACUUM`; records `last_optimize_at` in the local index (`local_meta`); returns `before_bytes`, `after_bytes`, `saved_bytes`, `pages_before`, `pages_after`, `page_size`, `analyzed_tables`, `elapsed_ms`, `last_optimized_at`; allowed in a read-only workspace |
-| `database_health` | read-only health of the local SQLite index: `score` (0–100), `level` (`good` ≥ 80, `ok` ≥ 50, `messy`), `issues` strings, `last_optimized_at`, `days_since_optimize`, `size_bytes`, `page_count`, `free_pages`, `free_bytes`, `free_ratio`, `wal_bytes` |
+| `optimize_database` | tidy the local search cache (compaction + statistics); records `last_optimize_at` locally; returns `before_bytes`, `after_bytes`, `saved_bytes`, `pages_before`, `pages_after`, `page_size`, `analyzed_tables`, `elapsed_ms`, `last_optimized_at`; allowed in a read-only workspace |
+| `database_health` | read-only health of the local search cache: `score` (0–100), `level` (`good` ≥ 80, `ok` ≥ 50, `messy`), `issues` strings, `last_optimized_at`, `days_since_optimize`, `size_bytes`, `page_count`, `free_pages`, `free_bytes`, `free_ratio`, `wal_bytes` |
 | `rebuild_search_index` | rebuild the search cache (`search_docs`: every page body + row-page property values + database names/columns/row values); returns `{indexed, pages, databases, text_chars, elapsed_ms}`; runs automatically on `ingest` and after mutations |
 
 ## Pages & elements
@@ -191,5 +189,5 @@ optional `number` (`mode: "distinct"` default, or `"range"` with a positive
 
 Entities: `table`, `column`, `row`, `edge`, `attachment`, `view`. Field
 types: `scalar`, `set`, `edge_ref`, `ordered_list`. Page properties live in
-frontmatter; database entities live in `log/*.ndjson` operations
+page header; database entities live in `log/*.ndjson` operations
 (`upsert`, `unset`, `add_element`, `remove_element`, `del`).
