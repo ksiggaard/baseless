@@ -3,6 +3,7 @@ id: DOC-GUIDE-DATABASES
 title: Databases
 order: 3
 icon: "material:table_chart"
+section: SEC-DOCS
 ---
 # Databases
 
@@ -11,8 +12,9 @@ that knows about dates, tags, people, places and links to other databases.
 Use databases for projects, tasks, books, clients, recipes, inventory or
 anything else you want to sort, filter and update.
 
-The bundled guide includes a read-only **Demo: Projects** and **Demo: Tasks**
-database so you can see everything on this page in action.
+The bundled guide's **Demos** section includes read-only **Demo: Clients**,
+**Demo: People**, **Demo: Projects** and **Demo: Tasks** databases so you can
+see everything on this page in action.
 
 ## Rows are pages
 

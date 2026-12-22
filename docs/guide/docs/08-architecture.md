@@ -3,6 +3,7 @@ id: DOC-GUIDE-ARCHITECTURE
 title: Demo workspace tour
 order: 8
 icon: "material:explore"
+section: SEC-DEMOS
 ---
 # Demo workspace tour
 
@@ -11,108 +12,149 @@ workspace you can explore safely. It is read-only, so you cannot break
 anything while clicking around. Use it as a source of ideas for your own
 workspace.
 
-## What is in this workspace?
+## How this workspace is organised
 
-- **The guide pages** you are reading now — a set of nicely formatted pages
-  with icons, headings, linked page cards, code blocks, tables and a table
-  of contents.
-- **Demo: Projects** — a database of projects with coloured status options,
-  tagged categories, due dates and a rollup that totals the points of its
-  tasks.
-- **Demo: Tasks** — a database of tasks connected to projects by a relation,
-  with a done checkbox, points shown as a bar, a due date and a formula that
-  calculates remaining points.
-- **Saved views** on the demo databases — a **Board** view on Projects
-  grouped by Status, and an **Open tasks** view on Tasks filtered to tasks
-  that are not done.
+Look at the sidebar sections:
 
-Click the demo databases in the sidebar to explore them.
+- **Welcome** — this guide's start page.
+- **Documentation** — the pages that teach you how to use Baseless.
+- **Demos** — this tour page plus four working databases showing a realistic
+  client → project → task workflow:
+
+  - **Demo: Clients** — client companies with industry, website, location,
+    contract value, a primary contact and rollups for their projects.
+  - **Demo: People** — designers, developers, project managers and client
+    contacts, with roles, rates, locations and a count of assigned tasks.
+  - **Demo: Projects** — client projects with a client relation, a lead
+    relation, status, tags, due dates, budgets, a points rollup and saved
+    **Board** and **Active projects** views.
+  - **Demo: Tasks** — tasks connected to projects and people, with points
+    shown as a bar, due dates, done checkboxes, a remaining-points formula
+    and an **Open tasks** view.
+
+## Tour: Demo: Clients
+
+Open **Demo: Clients** from the Demos section.
+
+- **Industry** is a Select column with coloured options: Technology, Design,
+  Retail and Finance.
+- **Website** is a URL column; click a value to open it.
+- **Location** is a Place column storing a label and coordinates. Click a
+  location cell to open the map picker and see the pin around Copenhagen,
+  Aarhus or Malmö.
+- **Contract value** is a Number column formatted with thousands separators
+  and a `$` prefix.
+- **Primary contact** is a Relation to **Demo: People**.
+- **Project value** and **Projects** are Rollup columns that follow the
+  projects linked to the client: they sum project budgets and count projects.
+  Northwind Retail has two projects worth 27,000 in total.
+
+Click the **Industries** view tab to see clients as a coloured board grouped
+by Industry.
+
+## Tour: Demo: People
+
+Open **Demo: People**.
+
+- **Role** is a Select column with options for Designer, Developer, Project
+  manager and Client contact.
+- **Email** is validated as an email address.
+- **Location** is another Place column.
+- **Hourly rate** is a Number column with a `$` prefix and `/h` suffix.
+- **Assigned tasks** is a Rollup that counts the tasks linked to each person
+  through the Task Assignee relation. Maya has two tasks, Jonas has three and
+  Sofia has two.
+
+Click the **Team** view tab to see the list layout: a compact row per person
+with a separator, role, task count and location.
 
 ## Tour: Demo: Projects
 
-Open **Demo: Projects** from the sidebar. Notice the typed columns:
+Open **Demo: Projects**.
 
-- **Title** — the required name column.
-- **Status** — a Select column with the options *Active*, *Planned* and
-  *Done*, each with its own colour.
-- **Tags** — a Multi-select column with coloured pills for labels such as
-  *design*, *web* and *sync*.
-- **Due** — a Date column.
-- **Total points** — a Rollup column that sums the **Points** of every task
-  related to the project. Website redesign shows 8 points (3 + 5), Mobile
-  sync shows 21 points (8 + 13) and Client portal shows 5 points.
+- **Client** is a one-item Relation to **Demo: Clients**.
+- **Lead** is a one-item Relation to **Demo: People**.
+- **Status** is a Select column with coloured options: Active, Planned and
+  Done.
+- **Tags** is a Multi-select column with coloured pills such as *design*,
+  *web*, *sync* and *mobile*.
+- **Due** is a Date column.
+- **Budget** is a Number column with currency formatting.
+- **Total points** is a Rollup that sums the **Points** of the related tasks.
+  Website redesign shows 8 points (3 + 5), Mobile sync shows 21 (8 + 13),
+  Client portal shows 5, and Brand refresh shows 6 (2 + 4).
 
-Click the **Board** tab at the top of the database. Projects are grouped
-into columns by their Status value, and cards show the project's tags and
-total points. The card background is tinted by the status option colour.
-Look at the column menu and view controls to see how you could change the
-board, filter it or create another view.
+Click the **Board** tab to see projects grouped into columns by Status with
+coloured cards and card details. Click **Active projects** to see a saved
+filtered and sorted table showing only active work, highest budget first.
 
 ## Tour: Demo: Tasks
 
-Open **Demo: Tasks** from the sidebar.
+Open **Demo: Tasks**.
 
+- **Project** is a Relation to **Demo: Projects** — click a project chip to
+  jump to that project's row page.
+- **Assignee** is a Relation to **Demo: People**.
 - **Done** is a Checkbox column.
-- **Points** is a Number column styled as a bar so you can compare effort at
-  a glance.
-- **Project** is a Relation column linking each task to a project. Click a
-  project chip to jump to that project's row page.
-- **Tags** is another Multi-select column.
+- **Points** is a Number column styled as a bar so effort is easy to compare.
 - **Due** is a Date column.
+- **Tags** is a Multi-select column.
 - **Remaining** is a Formula column using `if(Done, 0, Points)`: it shows
-  the task's points while the task is open and 0 once it is ticked off.
+  the task's points until the task is ticked off, then 0.
 
-Open the **OPEN** row button on a task to see its row page. The row page is
-a normal page with the database columns as properties under the title, so
-you can write longer notes about a task while keeping its structured values
-in the database.
-
-Click the **Open tasks** view tab to see a saved filter that hides completed
-tasks. Because the view is saved, you can return to it with one click.
+Click the **Open tasks** view tab to see a saved view filtered to tasks that
+are not done, sorted by due date. Open the **OPEN** row button on a task to
+see its row page with the same properties and space for longer notes.
 
 ## Why this is a good workspace layout
 
 A well set-up Baseless workspace makes everyday work easy to find and keeps
 related information connected:
 
-1. **Start with pages that explain the workspace.** A short Home or Start
-   Here page with links to the important pages is more welcoming than a
-   folder full of untitled notes.
-2. **Use a database for anything repetitive.** Projects and Tasks show how a
-   few typed columns — Select, Date, Number, Checkbox — make a big
-   difference over plain text.
-3. **Connect related databases instead of duplicating information.** The
-   Task → Project relation means you record the project once, and the
-   project's total updates automatically.
+1. **Start with a few clear sidebar sections.** Welcome, Documentation and
+   Demos separate guidance from working data, and the same pattern works for
+   *Notes*, *Planning* or *Archive* in your own workspace.
+2. **Use separate databases for each kind of thing.** Clients, People,
+   Projects and Tasks each have their own typed columns instead of mixing
+   everything into one giant table.
+3. **Connect databases instead of duplicating information.** A project knows
+   its client and lead; a task knows its project and assignee; a client knows
+   its primary contact. Change a link once and the related views update.
 4. **Use rollups and formulas for the numbers you would otherwise add by
-   hand.** Total points and Remaining points are always current.
-5. **Save views for different situations.** The full table is good for
-   editing, the Board is good for planning, and Open tasks is good for
-   focusing on what is left.
-6. **Use icons, colours and sections to make the sidebar scannable**, and
-   keep a backup of the workspace folder.
+   hand.** Project value, Projects, Assigned tasks, Total points and Remaining
+   are always current.
+5. **Save views for different situations.** Boards are good for planning and
+   scanning by status; filtered tables like Active projects and Open tasks are
+   good for focusing; the Team list is good for quick reading.
+6. **Use place columns for geography, number formats for money and progress,
+   and select/multi-select colours for quick visual scanning.**
 
 ## Build your own version
 
 Try creating a new workspace from **Workspace → New workspace…**, then:
 
-1. Create a **Home** page and a few pages you need, such as meeting notes
-   or a reading list. Add icons and link them with `[[`.
-2. Create a **Projects** database with Name, Status (Select), Tags
-   (Multi-select) and Due (Date) columns. Add a few example rows.
-3. Create a **Tasks** database with Name, Done (Checkbox), Points (Number),
-   Project (Relation → Projects) and Due (Date). Add rows and link each task
-   to a project.
-4. On Projects, add a **Total points** rollup over tasks summing Points. On
-   Tasks, add a **Remaining** formula with `if(Done, 0, Points)`.
-5. Create a **Board** view on Projects grouped by Status and an **Open
-   tasks** view on Tasks filtered to `Done` is unchecked.
-6. Add custom sidebar sections for *Notes* and *Planning*, and star (`Favourite`)
-   the pages you open most.
+1. Create custom sidebar sections such as *Notes* and *Demos* from
+   **Customize sidebar**.
+2. Create a **Clients** database with Name, Industry (Select), Website (URL),
+   Location (Place), Contract value (Number) and a Primary contact relation
+   to People.
+3. Create a **People** database with Name, Role (Select), Email, Location,
+   Hourly rate (Number) and an Assigned tasks rollup.
+4. Create a **Projects** database with Name, Client (Relation), Lead
+   (Relation), Status (Select), Tags (Multi-select), Due (Date), Budget
+   (Number) and a Total points rollup over tasks.
+5. Create a **Tasks** database with Name, Project (Relation), Assignee
+   (Relation), Done (Checkbox), Points (Number, bar style), Tags, Due (Date)
+   and a Remaining formula `if(Done, 0, Points)`.
+6. Add a **Board** view on Projects grouped by Status, an **Active projects**
+   filtered view, and an **Open tasks** view on Tasks filtered to unchecked
+   Done.
+7. Add a **Home** or welcome page with `[[` links to your most important
+   pages, star your daily pages and keep regular folder backups.
 
-With that setup you have a friendly home page, a place for notes, a project
-tracker with visual statuses and a clear list of what is still open — all
-stored in one folder you own.
+With that setup you have a friendly home page, a place for notes, a client
+list, a team directory and a connected project tracker — all stored in one
+folder you own.
 
 [[DOC-GUIDE-GETTING-STARTED]]
 
