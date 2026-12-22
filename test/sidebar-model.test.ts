@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeSections, filterSidebarElements, partitionSidebar, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit } from "../electron/renderer/sidebar-model.js";
+import { normalizeSections, filterSidebarElements, partitionSidebar, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, firstWorkspaceElement } from "../electron/renderer/sidebar-model.js";
 
 const E = (id: string, section: string | null = null, extra: any = {}) => ({ kind: "page", id, title: id.toUpperCase(), parent_id: null, favorite: false, section, ...extra });
 
@@ -111,4 +111,24 @@ test("moveSection reorders sections by from→to index and ignores out-of-range"
   assert.deepEqual(moveSection(secs, 1, 1).map((s: any) => s.id), ["a", "b", "c"]);
   assert.deepEqual(moveSection(secs, 5, 0).map((s: any) => s.id), ["a", "b", "c"]);
   assert.deepEqual(moveSection(secs, 0, -1).map((s: any) => s.id), ["a", "b", "c"]);
+});
+
+test("firstWorkspaceElement picks the first visible sidebar list item (or null when empty)", () => {
+  const els = [
+    { kind: "page", id: "P1", title: "Alpha" },
+    { kind: "database", id: "D1", title: "Beta" },
+    { kind: "page", id: "P2", title: "Fav", favorite: true },
+    { kind: "page", id: "P3", title: "Child", parent_id: "P1" },
+  ];
+  assert.equal(firstWorkspaceElement(els, [])?.id, "P2", "favorites are rendered first");
+  const sections = [{ id: "S1", name: "Projects" }];
+  const els2 = [
+    { kind: "page", id: "C1", title: "Child", parent_id: "P1" },
+    { kind: "page", id: "P1", title: "Alpha" },
+    { kind: "database", id: "D1", title: "Beta" },
+    { kind: "page", id: "P4", title: "In section", section: "S1" },
+  ];
+  assert.equal(firstWorkspaceElement(els2, sections)?.id, "P4", "custom sections render before Pages");
+  assert.equal(firstWorkspaceElement([{ kind: "page", id: "P1", title: "Alpha" }, { kind: "database", id: "D1", title: "Beta" }], [])?.id, "P1");
+  assert.equal(firstWorkspaceElement([], []), null);
 });

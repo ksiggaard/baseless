@@ -11,6 +11,8 @@ icon: "material:folder_open"
 A workspace is one folder on your computer holding one collection of pages
 and databases. You can keep separate workspaces for work, home, a side
 project or different clients, and switch between them whenever you like.
+Opening a non-empty workspace takes you straight to its first page in the
+sidebar list; an empty workspace shows the welcome screen with setup tips.
 
 Inside the folder Baseless keeps:
 
