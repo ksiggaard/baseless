@@ -15,6 +15,7 @@ import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
+import { scrollAffordanceState } from "./scroll-affordance.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, firstWorkspaceElement } from "./sidebar-model.js";
@@ -4714,6 +4715,50 @@ async function setRelationValue(tableId, rowId, key, ids, cardinality) {
  * and row ids are in `rows[i].id`. `renderTable` stays read-only for the SQL
  * console and fuzzy previews.
  */
+/** Wrap a horizontally scrollable table area with subtle edge fades and
+ *  arrow buttons that only appear on sides where more content is hidden. */
+function dbScrollArea(scroll) {
+  const holder = el("div", { class: "db-scroll-area" }, scroll);
+  const step = () => Math.max(180, Math.round(scroll.clientWidth * 0.72));
+  const arrow = (side) => el("button", {
+    class: `db-scroll-btn ${side} mi`,
+    type: "button",
+    title: side === "left" ? "Scroll left" : "Scroll right",
+    "aria-label": side === "left" ? "Scroll table left" : "Scroll table right",
+    tabIndex: -1,
+    onclick: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scroll.scrollBy({ left: side === "left" ? -step() : step(), behavior: "smooth" });
+    },
+  }, side === "left" ? "chevron_left" : "chevron_right");
+  const left = arrow("left");
+  const right = arrow("right");
+  holder.append(left, right);
+  const update = () => {
+    const state = scrollAffordanceState(scroll);
+    holder.classList.toggle("can-scroll-left", state.left);
+    holder.classList.toggle("can-scroll-right", state.right);
+    for (const [btn, on] of [[left, state.left], [right, state.right]]) {
+      btn.tabIndex = on ? 0 : -1;
+      btn.setAttribute("aria-hidden", on ? "false" : "true");
+    }
+  };
+  holder.__updateScrollAffordance = update;
+  scroll.addEventListener("scroll", update, { passive: true });
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(update);
+    ro.observe(scroll);
+    if (scroll.firstElementChild) ro.observe(scroll.firstElementChild);
+  }
+  requestAnimationFrame(update);
+  return holder;
+}
+
+function refreshDbScrollAffordances(root = document) {
+  root.querySelectorAll?.(".db-scroll-area").forEach((area) => area.__updateScrollAffordance?.());
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
@@ -5090,9 +5135,9 @@ function renderEditableTable(tableId, data) {
     return el("div", { class: `db-board db-board-${boardCardSize}`, "data-board-by": boardBaseDef.key }, ...cols);
   };
   const buildView = (viewRows, group = null) => {
-    if (layout === "list") return el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows));
-    if (layout === "board") return el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group));
-    return el("div", { class: "tablewrap" }, buildGrid(viewRows));
+    if (layout === "list") return dbScrollArea(el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows)));
+    if (layout === "board") return dbScrollArea(el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group)));
+    return dbScrollArea(el("div", { class: "tablewrap" }, buildGrid(viewRows)));
   };
 
   const wraps = [];
@@ -6888,6 +6933,7 @@ function fitTableToFrame(table) {
     if (actions) { actions.style.width = `${ACTIONS_W}px`; actions.style.minWidth = `${ACTIONS_W}px`; }
     table.style.width = `${baseTotal + (actions ? ACTIONS_W : 0)}px`;
   }
+  table.closest(".db-scroll-area")?.__updateScrollAffordance?.();
 }
 
 /** Re-fit the open database table after the window or its frame resizes
@@ -19336,6 +19382,7 @@ function rerenderMain() {
   const restoreH = () => {
     const wraps = [...fresh.querySelectorAll(".db-table-editor .tablewrap")];
     wraps.forEach((w, i) => { if (hscroll[i] && w.scrollLeft !== hscroll[i]) w.scrollLeft = hscroll[i]; });
+    refreshDbScrollAffordances(fresh);
   };
   restoreH();
   requestAnimationFrame(restoreH);

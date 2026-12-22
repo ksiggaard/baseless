@@ -1821,6 +1821,22 @@ th.th-sortable.sorted { color: var(--text); }
 /* Database table: resizable columns (colgroup + fixed layout) and drag reorder. */
 table.db-grid { table-layout: fixed; }
 .db-table-editor .tablewrap { overflow-x: auto; }
+/* Subtle horizontal-scroll affordances on database tables: fades and
+   clickable arrows only appear on sides that still hide content. */
+.db-scroll-area { position: relative; min-width: 0; --db-scroll-fade: var(--bg); }
+.inline-db-block .db-scroll-area { --db-scroll-fade: var(--panel-alt); }
+.db-scroll-area::before, .db-scroll-area::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40px; pointer-events: none; opacity: 0; z-index: 5; transition: opacity .18s ease; }
+.db-scroll-area::before { left: 0; background: linear-gradient(to right, var(--db-scroll-fade) 0%, color-mix(in srgb, var(--db-scroll-fade) 78%, transparent) 48%, transparent 100%); }
+.db-scroll-area::after { right: 0; background: linear-gradient(to left, var(--db-scroll-fade) 0%, color-mix(in srgb, var(--db-scroll-fade) 78%, transparent) 48%, transparent 100%); }
+.db-scroll-area.can-scroll-left::before, .db-scroll-area.can-scroll-right::after { opacity: 1; }
+.db-scroll-btn { position: absolute; top: 50%; transform: translateY(-50%); z-index: 6; width: 26px; height: 26px; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--text); box-shadow: 0 2px 10px rgba(0,0,0,0.32); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .16s ease, background .12s ease, border-color .12s ease; }
+.db-scroll-btn.left { left: 4px; }
+.db-scroll-btn.right { right: 4px; }
+.db-scroll-btn .mi { font-size: 20px; line-height: 1; }
+.db-scroll-area.can-scroll-left .db-scroll-btn.left,
+.db-scroll-area.can-scroll-right .db-scroll-btn.right { opacity: .82; pointer-events: auto; }
+.db-scroll-btn:hover, .db-scroll-btn:focus-visible { opacity: 1; pointer-events: auto; background: var(--chip); border-color: var(--line-strong); color: var(--text); outline: none; }
+.db-scroll-btn:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 2px 10px rgba(0,0,0,0.32); }
 /* When the table is wider than the wrapper (fixed widths), make the trailing
    columns own a shared frame border. */
 table.db-grid col.col-open-col { width: 30px; }

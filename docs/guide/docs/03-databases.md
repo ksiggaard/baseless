@@ -263,6 +263,8 @@ everywhere.
 
 The classic grid. Sort by one or more columns, resize and reorder columns,
 hide columns and show row counts. Good for editing lots of data at once.
+When the table is wider than its frame, subtle fades and arrow buttons appear
+on the sides that still have more columns; click an arrow to scroll that way.
 
 ### List view
 
