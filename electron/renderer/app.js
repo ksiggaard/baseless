@@ -6602,19 +6602,18 @@ function openFilterPopover(anchor, tableId, data) {
   const active = st.activeViewId ? views.find((v) => v.id === st.activeViewId) : null;
   const ro = currentReadonly();
   const locked = !!data.locked || ro;
-  const editingView = !!(active && !st.tempFilter && !st.dirty);
+  const editingView = !!active;
   let draft = normalizeFilter(structuredClone(effectiveFilter(st, views)));
   if (filterIsEmpty(draft) && draft.children.length === 0) draft = emptyGroup();
-  const draftSorts = structuredClone((active && !st.tempFilter ? active.sort : null) || st.tempSort || []);
-  let draftGroupBy = normalizeGroupBy((active && !st.tempFilter ? active.group_by : null) || st.tempGroupBy || null);
-  const editable = !!(active && !st.tempFilter && !st.dirty);
+  const draftSorts = structuredClone(st.tempSort || (active && active.sort) || []);
+  let draftGroupBy = normalizeGroupBy(st.tempGroupBy || (active && active.group_by) || null);
 
   const pop = el("div", { class: "prop-popover filter-popover" });
   const body = el("div", { class: "filter-pop-body" });
   const settingsBody = el("div", { class: "filter-settings-body" });
   const nameRow = el("div", { class: "filter-pop-name" },
-    el("input", { class: "filter-name-input", type: "text", placeholder: "View name", value: active && !st.tempFilter ? active.name : (st.tempFilter ? "" : "") }),
-    el("span", { class: "filter-name-hint" }, locked ? "Locked — temporary filters only" : (active && !st.tempFilter ? "Saving updates this view" : "Apply saves a new view")),
+    el("input", { class: "filter-name-input", type: "text", placeholder: "View name", value: active ? active.name : "" }),
+    el("span", { class: "filter-name-hint" }, locked ? "Locked — temporary filters only" : (editingView ? "Saving updates this view" : "Apply saves a new view")),
   );
   const nameInput = nameRow.querySelector("input");
   const err = el("div", { class: "filter-pop-error" });
@@ -6798,7 +6797,7 @@ function openFilterPopover(anchor, tableId, data) {
     ),
   );
 
-  pop.append(el("div", { class: "filter-pop-title" }, active && !st.tempFilter ? `Edit view: ${active.name}` : "View settings"), ...(locked && !editingView ? [] : [nameRow]), el("div", { class: "filter-sec-title" }, "Filter"), body, settingsBody, err, footer);
+  pop.append(el("div", { class: "filter-pop-title" }, active ? `Edit view: ${active.name}` : "View settings"), ...(locked && !editingView ? [] : [nameRow]), el("div", { class: "filter-sec-title" }, "Filter"), body, settingsBody, err, footer);
   redraw();
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();

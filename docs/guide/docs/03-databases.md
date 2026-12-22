@@ -250,6 +250,12 @@ The dialog lets you choose:
   range;
 - **filters** — show only rows matching conditions.
 
+You can apply a filter temporarily with **Apply temporarily** to preview it
+without changing anything; on **All rows** that is session-only unless you
+save it as a new view. If you apply a temporary filter while an existing saved
+view is selected, open the view settings again and choose **Save view** to add
+those changes to that view.
+
 The same rows appear in every view; changing a cell in one view changes it
 everywhere.
 
