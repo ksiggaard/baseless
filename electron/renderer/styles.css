@@ -1397,6 +1397,9 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .prop-menu-head { font-size: 11px; color: var(--muted); padding: 4px 8px 6px; display: flex; gap: 6px; align-items: center; }
 .prop-menu-item { display: flex; align-items: center; gap: 8px; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; cursor: pointer; text-align: left; }
 .prop-menu-item:hover { background: var(--selected); }
+.prop-menu-item.danger { color: #ff9b9b; }
+.prop-menu-item.danger:hover { background: #3a2226; }
+.board-card-menu { width: 190px; }
 .prop-menu-icon { width: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
 .prop-menu-label { flex: 1; }
 .prop-menu-check { color: var(--text); }

@@ -4110,6 +4110,60 @@ function closeDbRowMenu() {
   dbRowMenu = null;
 }
 
+/** Right-click menu on a board card: open the card page or delete the row
+ *  (and its row page). Closes on outside click, Escape, scroll, resize. */
+function openBoardCardMenu(ev, row, tableId, locked = false) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  closeDbRowMenu();
+  const item = (label, icon, fn, extra = "") => el("button", {
+    class: `prop-menu-item${extra ? " " + extra : ""}`,
+    onmousedown: async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      closeDbRowMenu();
+      fn();
+    },
+  }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
+  const menu = el("div", { class: "page-menu prop-menu row-menu board-card-menu" },
+    row.page ? item("Open page", "open_in_new", () => openBoardCard(row.page)) : null,
+    row.page ? item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })) : null,
+    (!locked && row.page) ? el("div", { class: "menu-sep" }) : null,
+    !locked ? item("Delete card", "delete", async () => {
+      const res = await dbRequest("delete_row", { rowId: row.id });
+      if (res) await reloadTable(tableId);
+    }, "danger") : null,
+  );
+  menu.style.left = `${Math.round(ev.clientX)}px`;
+  menu.style.top = `${Math.round(ev.clientY)}px`;
+  document.body.append(menu);
+  requestAnimationFrame(() => {
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - mr.height - 8)}px`;
+  });
+  dbRowMenu = menu;
+  const onDown = (e) => {
+    if (!menu.isConnected) { closeDbRowMenu(); return; }
+    if (e.target.closest?.(".row-menu")) return;
+    closeDbRowMenu();
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeDbRowMenu(); } };
+  const onScroll = () => closeDbRowMenu();
+  const onResize = () => closeDbRowMenu();
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+  }, 0);
+  dbRowMenuCleanup = () => {
+    document.removeEventListener("mousedown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
+  };
+}
+
 /** Row menu (opened from the in-cell drag handle): open page, insert above/
  *  below, select, delete. Closes on outside click, Escape, scroll, after an
  *  action. */
@@ -5489,6 +5543,7 @@ function renderEditableTable(tableId, data) {
           if (e.target.closest?.("button, a, input, select, textarea")) return;
           openBoardCard(row.page);
         },
+        oncontextmenu: (e) => openBoardCardMenu(e, row, tableId, ro2),
       },
         cover ? (() => {
           const isGrad = coverKind(cover) === "gradient";
