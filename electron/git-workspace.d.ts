@@ -27,6 +27,7 @@ export interface GitConflict {
   hasRemote: boolean;
   hasBase: boolean;
   binary: boolean;
+  base: string | null;
   local: string | null;
   remote: string | null;
 }

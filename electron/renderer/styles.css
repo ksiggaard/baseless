@@ -2150,6 +2150,21 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .git-conflict-previews pre { margin: 0; padding: 7px; max-height: 180px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: 11px var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 .git-conflict-editor { min-height: 280px; font: 12px var(--font-mono); resize: vertical; }
 .git-manual-overlay { z-index: 260; }
+.git-merge-dialog { width: min(960px, calc(100vw - 40px)); max-height: 90vh; overflow-y: auto; }
+.git-merge-hunks { display: flex; flex-direction: column; gap: 10px; }
+.git-merge-hunk { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
+.git-merge-hunk.resolved { border-color: rgba(111,140,255,0.45); }
+.git-merge-hunk-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.git-merge-hunk-status { font-size: 11px; color: var(--muted); }
+.git-merge-hunk.resolved .git-merge-hunk-status { color: var(--accent); }
+.git-merge-sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.git-merge-sides pre { margin: 0; padding: 7px; max-height: 180px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: 11px var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.git-merge-hunk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.git-merge-hunk-actions .small-btn.active { background: var(--selected); color: var(--text); border-color: var(--accent); }
+.git-merge-result-label { margin-top: 10px; }
+.git-merge-result { min-height: 180px; }
+.git-merge-status { margin-top: 4px; }
+@media (max-width: 640px) { .git-merge-sides { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .git-status-grid { grid-template-columns: 1fr; } .git-conflict-previews { grid-template-columns: 1fr; } }
 
 /* Sidebar reload/git dropdown and tiny Git workspace logo. */

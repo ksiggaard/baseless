@@ -7,6 +7,7 @@ import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMe
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum } from "../update-check.js";
+import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep } from "./selection.js";
@@ -14919,6 +14920,117 @@ function openGitManualConflictDialog(conflict, onResolved) {
   area.focus();
 }
 
+/** Three-way merge editor for a conflicted text file: auto-merges
+ *  non-conflicting lines and lets the user resolve each conflict section
+ *  independently, with an editable result and no saved conflict markers. */
+function openGitMergeEditorDialog(conflict, onResolved) {
+  const overlay = el("div", { class: "confirm-overlay git-manual-overlay" });
+  const close = () => overlay.remove();
+  const chunks = threeWayMerge({
+    base: conflict.base ?? "",
+    local: conflict.local ?? "",
+    remote: conflict.remote ?? "",
+  });
+  const sections = conflictChunks(chunks);
+  const choices = new Map();
+  const hunkList = el("div", { class: "git-merge-hunks" });
+  const statusEl = el("div", { class: "form-hint git-merge-status" });
+  const error = el("div", { class: "form-warning", role: "alert" });
+  const area = el("textarea", {
+    class: "form-input git-conflict-editor git-merge-result", rows: "14", spellcheck: "false",
+  });
+  const renderResult = () => {
+    area.value = resolveMergeChunks(chunks, Object.fromEntries(choices));
+    updateSaveState();
+  };
+  const updateSaveState = () => {
+    const markers = hasConflictMarkers(area.value);
+    if (markers) {
+      const unresolved = sections.filter((c) => !choices.has(c.id)).length;
+      statusEl.textContent = unresolved
+        ? `${unresolved} conflict section${unresolved === 1 ? "" : "s"} still need a choice — select a side below, or edit the markers out of the result.`
+        : "The result still contains conflict markers — edit them before saving.";
+    } else {
+      statusEl.textContent = "Ready to save — choose another side below to rebuild the result, or edit it directly.";
+    }
+    saveBtn.disabled = markers;
+  };
+  const drawSections = () => {
+    hunkList.replaceChildren(...sections.map((c, idx) => {
+      const chosen = choices.get(c.id);
+      const side = (name, text) => el("div", {},
+        el("div", { class: "git-conflict-side" }, name),
+        el("pre", {}, text === "" ? "(empty)" : text),
+      );
+      const btn = (choice, label) => el("button", {
+        class: `small-btn${chosen === choice ? " active" : ""}`,
+        type: "button",
+        onclick: () => {
+          choices.set(c.id, choice);
+          renderResult();
+          drawSections();
+        },
+      }, label);
+      return el("div", { class: `git-merge-hunk${chosen ? " resolved" : ""}` },
+        el("div", { class: "git-merge-hunk-head" },
+          el("strong", {}, `Conflict section ${idx + 1} of ${sections.length}`),
+          el("span", { class: "git-merge-hunk-status" }, chosen === "local" ? "Using local" : chosen === "remote" ? "Using remote" : chosen === "both" ? "Using both" : "Not resolved"),
+        ),
+        el("div", { class: "git-merge-sides" },
+          side("Base", c.base),
+          side("Local", c.local),
+          side("Remote", c.remote),
+        ),
+        el("div", { class: "git-merge-hunk-actions" },
+          btn("local", "Use local"),
+          btn("remote", "Use remote"),
+          btn("both", "Use both"),
+        ),
+      );
+    }));
+    if (!sections.length) {
+      hunkList.append(el("div", { class: "form-hint" }, "No overlapping line changes needed a choice — the result was merged automatically. Review it below and save."));
+    }
+  };
+  const saveBtn = el("button", { class: "small-btn primary", type: "button", onclick: () => save() }, "Save resolution");
+  async function save() {
+    error.textContent = "";
+    if (hasConflictMarkers(area.value)) {
+      error.textContent = "Resolve every conflict section before saving.";
+      return;
+    }
+    let r = null;
+    try { r = await api.gitResolveConflict?.({ path: conflict.path, resolution: "manual", content: area.value }); }
+    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { error.textContent = (r && r.error) || "Could not save resolution"; return; }
+    close();
+    await onResolved(r);
+  }
+  area.addEventListener("input", updateSaveState);
+  const hint = conflict.kind === "workspace"
+    ? "Changes that do not conflict were merged automatically. The result must stay valid JSON."
+    : conflict.kind === "page"
+      ? "Changes that do not conflict were merged automatically. Frontmatter must stay valid YAML with a single id and no duplicate fields."
+      : "Changes that do not conflict were merged automatically. Review the result and edit it directly if needed.";
+  overlay.append(el("div", { class: "confirm-dialog git-conflict-dialog git-merge-dialog" },
+    el("h3", {}, `Merge editor — ${conflict.path}`),
+    el("p", { class: "form-hint" }, `${hint} Conflicts are never saved with markers; choose a side for each section or edit the result directly.`),
+    hunkList,
+    el("label", { class: "form-label git-merge-result-label" }, "Merged result", area),
+    statusEl,
+    error,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      saveBtn,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  drawSections();
+  renderResult();
+  area.focus();
+}
+
 /** Conflict resolver modal for a paused Git merge (pull/sync/merge branch). */
 async function openGitConflictResolver() {
   let conflicts = [];
@@ -14938,6 +15050,18 @@ async function openGitConflictResolver() {
   const statusEl = el("div", { class: "form-hint" });
   const draw = (items) => {
     conflicts = items;
+    const afterResolved = async (r) => {
+      if (r.remaining === 0 && r.merged) {
+        closeAll();
+        showToast("Merge completed — workspace reloaded");
+        await reload();
+        render();
+        return;
+      }
+      const next = r.conflicts || [];
+      if (next.length) { draw(next); statusEl.textContent = `${next.length} conflict(s) remaining.`; }
+      else { closeAll(); await reload(); render(); }
+    };
     list.replaceChildren(...items.map((c) => {
       const preview = !c.binary && (c.local || c.remote) ? el("details", { class: "git-conflict-preview" },
         el("summary", {}, "Preview local / remote"),
@@ -14951,39 +15075,22 @@ async function openGitConflictResolver() {
         try { r = await api.gitResolveConflict?.({ path: c.path, resolution, content }); }
         catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
         if (!r || !r.ok) { showToast((r && r.error) || "Could not resolve conflict"); return; }
-        if (r.remaining === 0 && r.merged) {
-          closeAll();
-          showToast("Merge completed — workspace reloaded");
-          await reload();
-          render();
-          return;
-        }
-        const next = r.conflicts || [];
-        if (next.length) { draw(next); statusEl.textContent = `${next.length} conflict(s) remaining.`; }
-        else { closeAll(); await reload(); render(); }
+        await afterResolved(r);
       };
+      const mergeable = canUseMergeEditor(c);
       return el("div", { class: "git-conflict-row" },
         el("div", { class: "git-conflict-head" },
           el("strong", {}, c.path),
           el("span", { class: "git-conflict-kind" }, c.kind === "page" ? "Page" : c.kind === "log" ? "Database log" : c.kind === "workspace" ? "Workspace settings" : c.kind === "binary" ? "Binary file" : "File"),
         ),
         preview,
+        c.kind === "log" ? el("div", { class: "form-hint" }, "Database changes are immutable log segments. Keep both applies both change sets; Use local or Use remote keeps only that segment version.") : null,
         el("div", { class: "git-conflict-actions" },
           el("button", { class: "small-btn", onclick: () => resolve("local") }, "Use local"),
           el("button", { class: "small-btn", onclick: () => resolve("remote") }, "Use remote"),
           c.kind !== "workspace" ? el("button", { class: "small-btn", onclick: () => resolve("both") }, "Keep both") : null,
-          el("button", { class: "small-btn", onclick: () => openGitManualConflictDialog(c, async (r) => {
-            if (r.remaining === 0 && r.merged) {
-              closeAll();
-              showToast("Merge completed — workspace reloaded");
-              await reload();
-              render();
-            } else {
-              const next = r.conflicts || [];
-              if (next.length) { draw(next); statusEl.textContent = `${next.length} conflict(s) remaining.`; }
-              else { closeAll(); await reload(); render(); }
-            }
-          }) }, "Edit manually…"),
+          mergeable ? el("button", { class: "small-btn primary", onclick: () => openGitMergeEditorDialog(c, afterResolved) }, "Merge editor…") : null,
+          !mergeable && !c.binary ? el("button", { class: "small-btn", onclick: () => openGitManualConflictDialog(c, afterResolved) }, "Edit manually…") : null,
         ),
       );
     }));
@@ -15001,7 +15108,7 @@ async function openGitConflictResolver() {
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeAll(); });
   overlay.append(el("div", { class: "confirm-dialog git-conflict-dialog" },
     el("h3", {}, "Resolve merge conflicts"),
-    el("p", { class: "form-hint" }, "The merge is paused. Choose a version for each conflicted file, or edit it manually. The workspace will reload after the merge commit is created."),
+    el("p", { class: "form-hint" }, "The merge is paused. Choose a version for each conflicted file, or open the merge editor to combine changes section by section. The workspace will reload after the merge commit is created."),
     statusEl,
     list,
     el("div", { class: "form-actions" },
