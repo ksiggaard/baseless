@@ -26,3 +26,18 @@ export declare function addRecent(list: any[], entry: any): { root: string; name
 export declare function listRecents(recents: any[], check: (root: string) => { exists: boolean; broken: boolean; reason?: string | null }): RecentWorkspace[];
 export declare function favoriteElements<T extends { id?: string; favorite?: unknown }>(elements: T[] | null | undefined): T[];
 export declare function favoritesSectionVisible(elements: Array<{ id?: string; favorite?: unknown }> | null | undefined): boolean;
+
+export interface MigrationInfo {
+  version: number;
+  appVersion: string;
+  title: string;
+  description: string;
+  dataLossRisk: boolean;
+}
+export interface MigrationWarning {
+  newer: boolean;
+  pending: MigrationInfo[];
+  schemaVersion: number;
+  latest: number;
+}
+export declare function migrationWarning(status: any): MigrationWarning | null;

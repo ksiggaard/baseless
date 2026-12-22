@@ -68,6 +68,7 @@ function startEmbedHost() {
 let win;
 let core;
 let currentRoot = null;
+let currentMigrations = null;
 
 function dataDir() {
   return join(app.getPath("userData"), "baseless");
@@ -174,6 +175,7 @@ function readWorkspaceMeta(root) {
       name: typeof v.name === "string" && v.name.trim() ? v.name : basename(root),
       readonly: v.readonly === true,
       version: v.version || null,
+      schema_version: Number.isInteger(v.schema_version) ? v.schema_version : 0,
       last_client: typeof v.last_client === "string" ? v.last_client : null,
       icon: typeof v.icon === "string" && v.icon ? v.icon : null,
       icon_color: typeof v.icon_color === "string" && v.icon_color ? v.icon_color : null,
@@ -182,16 +184,28 @@ function readWorkspaceMeta(root) {
       regional: v.regional && typeof v.regional === "object" ? v.regional : null,
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, last_client: null, icon: null, icon_color: null, icon_image: null, sections: [] };
+    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, icon: null, icon_color: null, icon_image: null, sections: [] };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, lastClient: meta.last_client, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, appVersion, guideRoot: guideDestDir() };
 }
 
-function openRoot(root) {
+/** Ask the core for this workspace's migration status (cached for workspaceInfo). */
+async function refreshMigrationStatus() {
+  if (!core || !currentRoot) { currentMigrations = null; return null; }
+  try {
+    currentMigrations = await core.request("workspace_migrations", {});
+  } catch {
+    currentMigrations = null;
+  }
+  return currentMigrations;
+}
+
+async function openRoot(root, { fresh = false } = {}) {
+  const brandNew = fresh || (!existsSync(join(root, "workspace.json")) && !existsSync(join(root, "docs")) && !existsSync(join(root, "log")));
   mkdirSync(root, { recursive: true });
   // One index per workspace: the index is derived from that workspace's own
   // files, so sharing one across workspaces leaks stale rows between them.
@@ -200,11 +214,21 @@ function openRoot(root) {
   core?.stop();
   core = new CoreClient({ root, index, bin: resolveCoreBin(appDir, app.isPackaged) }).start();
   currentRoot = root;
+  currentMigrations = null;
+  if (brandNew) {
+    // A brand-new workspace already matches the latest format; stamp it so
+    // the migration warning does not fire on an empty workspace.
+    try { await core.request("workspace_migrate", { fresh: true }); } catch { /* best effort */ }
+  }
+  await refreshMigrationStatus();
   // Record the client version in workspace.json (unless the workspace is
   // read-only: the guide copy must stay untouched) and remember it as recent.
+  // Do not stamp last_client while migrations await confirmation: cancelling
+  // must leave the workspace openable by the older app version.
   try {
     const meta = readWorkspaceMeta(root);
-    if (!meta.readonly) core.request("workspace_touch_client", { appVersion }).catch(() => {});
+    const pending = Array.isArray(currentMigrations?.pending) ? currentMigrations.pending.length : 0;
+    if (!meta.readonly && pending === 0) await core.request("workspace_touch_client", { appVersion }).catch(() => {});
     touchRecent(recentsFile(), { root, name: meta.name, icon: meta.icon, iconColor: meta.icon_color, iconImage: meta.icon_image });
   } catch { /* best effort */ }
 }
@@ -409,10 +433,10 @@ function debounce(fn, ms) {
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   ensureGuide();
   const defaultRoot = process.env.BASELESS_ROOT || join(dataDir(), "workspace");
-  openRoot(defaultRoot);
+  await openRoot(defaultRoot);
   // Startup update check: silent, non-blocking; result is pushed to the
   // renderer (Settings → About) when newer — it never steals focus.
   runUpdateCheck().catch(() => {});
@@ -515,9 +539,23 @@ app.whenReady().then(() => {
     return { ok: true };
   });
   ipcMain.handle("workspace:open", async (_e, root) => {
-    openRoot(root);
+    await openRoot(root);
     return workspaceInfo();
   });
+  ipcMain.handle("workspace:migrations", async () => refreshMigrationStatus());
+  ipcMain.handle("workspace:migrate", async () => {
+    if (!core || !currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      const result = await core.request("workspace_migrate", {});
+      const meta = readWorkspaceMeta(currentRoot);
+      if (!meta.readonly) await core.request("workspace_touch_client", { appVersion }).catch(() => {});
+      await refreshMigrationStatus();
+      return { ok: true, result, migrations: currentMigrations };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("app:quit", () => { app.quit(); return { ok: true }; });
   ipcMain.handle("workspace:recents", () => {
     // Resolve with the simple check: missing folders dropped, broken flagged.
     return resolvedRecents(recentsFile(), simpleCheck);
@@ -703,7 +741,7 @@ app.whenReady().then(() => {
       defaultPath: currentRoot,
     });
     if (res.canceled || !res.filePaths[0]) return null;
-    openRoot(res.filePaths[0]);
+    await openRoot(res.filePaths[0]);
     return workspaceInfo();
   });
   ipcMain.handle("workspace:create", async (_e, opts = {}) => {
@@ -721,11 +759,13 @@ app.whenReady().then(() => {
     }
     mkdirSync(join(root, "docs"), { recursive: true });
     mkdirSync(join(root, "log"), { recursive: true });
+    let created = false;
     if (!existsSync(join(root, "workspace.json"))) {
       const name = (typeof opts.name === "string" && opts.name.trim()) || basename(root);
       writeFileSync(join(root, "workspace.json"), JSON.stringify({ name, readonly: false }, null, 2) + "\n");
+      created = true;
     }
-    openRoot(root);
+    await openRoot(root, { fresh: created });
     return workspaceInfo();
   });
   ipcMain.handle("workspace:documentation", async () => {
@@ -733,7 +773,7 @@ app.whenReady().then(() => {
     const dest = guideDestDir();
     mkdirSync(join(dest, "docs"), { recursive: true });
     mkdirSync(join(dest, "log"), { recursive: true });
-    openRoot(dest);
+    await openRoot(dest);
     return workspaceInfo();
   });
   ipcMain.handle("workspace:sync-guide", async () => ensureGuide());

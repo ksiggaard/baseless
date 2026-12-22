@@ -2078,3 +2078,17 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .formula-styled.fst-s { text-decoration: line-through; }
 .formula-styled.fst-u.fst-s { text-decoration: underline line-through; }
 .formula-styled.fst-c { font-family: var(--font-mono); background: rgba(255,255,255,0.08); border-radius: 3px; padding: 0 3px; }
+
+/* Blocking database migration warning (front and center, above all dialogs). */
+.migration-overlay { z-index: 300; }
+.migration-dialog { width: min(540px, calc(100vw - 40px)); max-height: 88vh; overflow-y: auto; }
+.migration-warning { border: 1px solid rgba(214,69,69,0.55); background: rgba(214,69,69,0.12); color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.5; }
+.migration-warning strong { color: #ff8a8a; }
+.migration-path { margin-top: 6px; font: 11px var(--font-mono); color: var(--muted); word-break: break-all; }
+.migration-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.migration-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
+.migration-item-title { font-size: 13px; font-weight: 650; color: var(--text); }
+.migration-item-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.migration-item-desc { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+.migration-error { font-size: 12px; color: #ff8a8a; }
+.migration-error:empty { display: none; }

@@ -17,6 +17,8 @@ pub struct WorkspaceMeta {
     pub version: Option<String>,
     /// App version that last opened this workspace (written on open).
     pub last_client: Option<String>,
+    /// Highest workspace database migration version applied (0 when absent).
+    pub schema_version: u32,
     /// Workspace icon (emoji or `material:<name>`), optional color, optional image.
     pub icon: Option<String>,
     pub icon_color: Option<String>,
@@ -36,7 +38,7 @@ fn basename(root: &Path) -> String {
 /// Read `<root>/workspace.json` (never fails: missing/invalid falls back to
 /// the folder basename and `readonly: false`).
 pub fn meta(sync_root: &Path) -> WorkspaceMeta {
-    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, icon: None, icon_color: None, icon_image: None, exists: false };
+    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, schema_version: 0, icon: None, icon_color: None, icon_image: None, exists: false };
     let Ok(text) = fs::read_to_string(sync_root.join("workspace.json")) else {
         return fallback;
     };
@@ -47,10 +49,11 @@ pub fn meta(sync_root: &Path) -> WorkspaceMeta {
     let readonly = v.get("readonly").and_then(|x| x.as_bool()).unwrap_or(false);
     let version = v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string());
     let last_client = v.get("last_client").and_then(|x| x.as_str()).map(|s| s.to_string());
+    let schema_version = v.get("schema_version").and_then(|x| x.as_u64()).map(|n| n.min(u32::MAX as u64) as u32).unwrap_or(0);
     let icon = v.get("icon").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
     let icon_color = v.get("icon_color").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
     let icon_image = v.get("icon_image").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
-    WorkspaceMeta { name, readonly, version, last_client, icon, icon_color, icon_image, exists: true }
+    WorkspaceMeta { name, readonly, version, last_client, schema_version, icon, icon_color, icon_image, exists: true }
 }
 
 /// Compare two dotted numeric versions (`0.1.1` vs `0.2.0`); `None` if either
@@ -146,6 +149,19 @@ pub fn is_readonly(sync_root: &Path) -> bool {
     meta(sync_root).readonly
 }
 
+/// Highest applied workspace migration version (`schema_version`), 0 if absent.
+pub fn schema_version(sync_root: &Path) -> u32 {
+    meta(sync_root).schema_version
+}
+
+/// Persist `<root>/workspace.json` `schema_version`, preserving all fields.
+pub fn set_schema_version(sync_root: &Path, version: u32) -> Result<WorkspaceMeta, String> {
+    let mut v = read_doc(sync_root);
+    v["schema_version"] = Value::from(version);
+    write_doc(sync_root, &v)?;
+    Ok(meta(sync_root))
+}
+
 /// Create `workspace.json` when it does not exist yet (never overwrites an
 /// existing meta file). Returns the effective meta afterwards.
 pub fn ensure_meta(sync_root: &Path, name: Option<&str>) -> Result<WorkspaceMeta, String> {
@@ -154,7 +170,8 @@ pub fn ensure_meta(sync_root: &Path, name: Option<&str>) -> Result<WorkspaceMeta
     }
     fs::create_dir_all(sync_root).map_err(|e| e.to_string())?;
     let name = name.filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).unwrap_or_else(|| basename(sync_root));
-    let doc = serde_json::json!({ "name": name, "readonly": false });
+    let latest = crate::migrations::latest_version(crate::migrations::builtin_migrations());
+    let doc = serde_json::json!({ "name": name, "readonly": false, "schema_version": latest });
     fs::write(sync_root.join("workspace.json"), format!("{}\n", serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
     Ok(meta(sync_root))
 }
