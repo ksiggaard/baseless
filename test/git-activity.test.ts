@@ -3,15 +3,16 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { gitShortcutAction, isSettingsShortcut } from "../electron/renderer/workspace-ui.js";
 
-test("git shortcuts map Ctrl/Cmd+Shift+P/L/S to push/pull/sync", () => {
+test("git shortcuts map Ctrl/Cmd+Shift+U/L/S to push/pull/sync", () => {
   const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: true, shiftKey: true, altKey: false, ...mods });
-  assert.equal(gitShortcutAction(ev("P")), "push");
-  assert.equal(gitShortcutAction(ev("p")), "push");
+  assert.equal(gitShortcutAction(ev("U")), "push");
+  assert.equal(gitShortcutAction(ev("u")), "push");
+  assert.equal(gitShortcutAction(ev("P")), null, "Shift+P is reserved for the Super tool menu");
   assert.equal(gitShortcutAction(ev("L")), "pull");
   assert.equal(gitShortcutAction(ev("S")), "sync");
-  assert.equal(gitShortcutAction(ev("p", { ctrlKey: false, metaKey: true })), "push");
-  assert.equal(gitShortcutAction(ev("p", { shiftKey: false })), null);
-  assert.equal(gitShortcutAction(ev("p", { altKey: true })), null);
+  assert.equal(gitShortcutAction(ev("u", { ctrlKey: false, metaKey: true })), "push");
+  assert.equal(gitShortcutAction(ev("u", { shiftKey: false })), null);
+  assert.equal(gitShortcutAction(ev("u", { altKey: true })), null);
   assert.equal(gitShortcutAction(ev("x")), null);
   assert.equal(gitShortcutAction(null), null);
 });
@@ -26,7 +27,7 @@ test("Git actions show a busy spinner, disable buttons and expose shortcuts", ()
   assert.match(css, /\.git-spinner\b/);
   assert.match(css, /@keyframes git-spin/);
   assert.match(css, /\.workspace-reload-btn\.is-busy/);
-  assert.match(guide, /Ctrl\/Cmd \+ Shift \+ P/);
+  assert.match(guide, /Ctrl\/Cmd \+ Shift \+ U/);
   assert.match(guide, /spinner/i);
   assert.match(guide, /dirty|uncommitted changes/i);
   assert.match(guide, /shortcuts are shown|Shortcuts: Sync|reload menu/i);

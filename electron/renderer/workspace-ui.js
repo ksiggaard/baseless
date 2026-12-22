@@ -174,12 +174,12 @@ export function adaptShortcutText(text, platform = process.platform) {
   return text.replace(/Ctrl\s*\/\s*Cmd/g, shortcutModifier(platform));
 }
 
-/** Keyboard shortcut -> Git action: primary+Shift+P push, +L pull, +S sync.
- *  Returns null for other keys/modifiers so typing/shortcuts are unaffected. */
+/** Keyboard shortcut -> Git action: primary+Shift+U push, +L pull, +S sync.
+ *  Shift+P is the Super tool menu. Returns null for other keys/modifiers. */
 export function gitShortcutAction(e) {
   if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || !e.shiftKey) return null;
   const k = String(e.key || "").toLowerCase();
-  if (k === "p") return "push";
+  if (k === "u") return "push";
   if (k === "l") return "pull";
   if (k === "s") return "sync";
   return null;
@@ -193,7 +193,7 @@ export function isSettingsShortcut(e) {
 
 /** Human-readable platform shortcut for a Git action (for menus and button hints). */
 export function gitShortcutLabel(action, platform = process.platform) {
-  const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "P" : "";
+  const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "U" : "";
   return key ? formatShortcut(`Shift+${key}`, platform) : "";
 }
 

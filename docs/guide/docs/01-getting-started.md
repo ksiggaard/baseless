@@ -94,11 +94,22 @@ the same finder.
 | `Ctrl/Cmd + Shift + B` | Cycle sidebar: full → compact rail → hidden (`Ctrl/Cmd + \` also works where available) |
 | `Ctrl + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
 | `Ctrl/Cmd + ,` | Open Settings |
-| `Ctrl/Cmd + Shift + P` / `L` / `S` | Git push / pull / sync (Git workspaces) |
+| `Ctrl/Cmd + Shift + P` | Open the Super tool menu (theme, AI, zoom, Git, workspace actions) |
+| `Ctrl/Cmd + Shift + U` / `L` / `S` | Git push / pull / sync (Git workspaces) |
 | `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset zoom |
 | `/` | Insert a block on an empty line |
 | `Ctrl/Cmd + B` / `I` / `U` | Bold / italic / underline |
 | `Escape` | Close menus, pickers and dialogs |
+
+## Super tool menu
+
+Press `Ctrl/Cmd + Shift + P` anywhere to open the **Super tool menu**: a
+searchable list of actions based on what you are looking at. From it you can
+change the color theme, open AI actions, zoom in, out or reset zoom, reload
+the workspace, run Git sync/pull/push actions, switch workspace, open
+Settings or Documentation, add a row to the open database, or add the current
+page to a database. Type to filter the list, use the arrow keys to choose an
+action and press `Enter` to run it; `Escape` closes the menu.
 
 ## What to learn next
 

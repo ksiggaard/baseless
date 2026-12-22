@@ -22,11 +22,11 @@ test("shortcut labels use Ctrl on Linux/Windows and Cmd on macOS", () => {
   assert.equal(formatShortcutSpaced("Shift + B", "win32"), "Ctrl + Shift + B");
   assert.equal(gitShortcutLabel("sync", "darwin"), "Cmd+Shift+S");
   assert.equal(gitShortcutLabel("pull", "linux"), "Ctrl+Shift+L");
-  assert.equal(gitShortcutLabel("push", "win32"), "Ctrl+Shift+P");
+  assert.equal(gitShortcutLabel("push", "win32"), "Ctrl+Shift+U");
   const menu = reloadMenuItems({ repo: true, branch: "main", conflicts: [] }, "darwin");
   assert.equal(menu.find((i: any) => i.id === "sync")?.shortcut, "Cmd+Shift+S");
   assert.equal(menu.find((i: any) => i.id === "pull")?.shortcut, "Cmd+Shift+L");
-  assert.equal(menu.find((i: any) => i.id === "push")?.shortcut, "Cmd+Shift+P");
+  assert.equal(menu.find((i: any) => i.id === "push")?.shortcut, "Cmd+Shift+U");
 });
 
 test("guide text replaces the neutral Ctrl/Cmd token with the current OS modifier", () => {

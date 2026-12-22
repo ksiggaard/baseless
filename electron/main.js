@@ -12,7 +12,7 @@ import { once } from "node:events";
 import { Readable } from "node:stream";
 import { syncGuide } from "./guide-sync.js";
 import { workspaceIndexPath } from "./workspace-index.js";
-import { touchRecent, resolvedRecents, removeRecent, readRecents } from "./recents.js";
+import { touchRecent, resolvedRecents, removeRecent, readRecents, writeActiveWorkspace, startupWorkspaceRoot } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { createHash } from "node:crypto";
 import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, updatePercent } from "./update-check.js";
@@ -218,6 +218,9 @@ function ensureGuide() {
 function recentsFile() {
   return join(app.getPath("userData"), "baseless", "recent-workspaces.json");
 }
+function activeWorkspaceFile() {
+  return join(app.getPath("userData"), "baseless", "active-workspace.json");
+}
 
 /** Check a workspace root directly with a throwaway core-independent read. */
 function simpleCheck(root) {
@@ -280,7 +283,7 @@ async function refreshMigrationStatus() {
   return currentMigrations;
 }
 
-async function openRoot(root, { fresh = false } = {}) {
+async function openRoot(root, { fresh = false, remember = true } = {}) {
   const brandNew = fresh || (!existsSync(join(root, "workspace.json")) && !existsSync(join(root, "docs")) && !existsSync(join(root, "log")));
   mkdirSync(root, { recursive: true });
   // One index per workspace: the index is derived from that workspace's own
@@ -309,6 +312,7 @@ async function openRoot(root, { fresh = false } = {}) {
     // make every open dirty the working tree and conflict across devices.
     if (!meta.readonly && pending === 0 && !isGitRepo(root)) await core.request("workspace_touch_client", { appVersion }).catch(() => {});
     touchRecent(recentsFile(), { root, name: meta.name, icon: meta.icon, iconColor: meta.icon_color, iconImage: meta.icon_image });
+    if (remember) writeActiveWorkspace(activeWorkspaceFile(), root);
   } catch { /* best effort */ }
 }
 
@@ -533,8 +537,14 @@ function debounce(fn, ms) {
 
 app.whenReady().then(async () => {
   ensureGuide();
-  const defaultRoot = process.env.BASELESS_ROOT || join(dataDir(), "workspace");
-  await openRoot(defaultRoot);
+  const defaultRoot = join(dataDir(), "workspace");
+  const startRoot = startupWorkspaceRoot({
+    envRoot: process.env.BASELESS_ROOT || "",
+    activeFile: activeWorkspaceFile(),
+    defaultRoot,
+    check: simpleCheck,
+  });
+  await openRoot(startRoot, { remember: false });
   // Startup update check: silent, non-blocking; result is pushed to the
   // renderer (Settings → About) when newer — it never steals focus.
   runUpdateCheck().catch(() => {});
@@ -556,6 +566,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("workspace:info", () => workspaceInfo());
   ipcMain.handle("fonts:list", () => listSystemFonts());
   ipcMain.handle("ui:prefs", () => uiPrefsInfo());
+  ipcMain.handle("zoom:action", (_e, action) => {
+    if (action !== "in" && action !== "out" && action !== "reset") return { ok: false, error: "unknown zoom action" };
+    zoomBy(action);
+    return { ok: true, factor: getZoomFactor() };
+  });
   ipcMain.handle("ui:set-prefs", (_e, patch) => {
     try {
       return { ok: true, prefs: persistUiPrefs(patch) };
@@ -1042,7 +1057,7 @@ app.whenReady().then(async () => {
     const dest = guideDestDir();
     mkdirSync(join(dest, "docs"), { recursive: true });
     mkdirSync(join(dest, "log"), { recursive: true });
-    await openRoot(dest);
+    await openRoot(dest, { remember: false });
     return workspaceInfo();
   });
   ipcMain.handle("workspace:sync-guide", async () => ensureGuide());
