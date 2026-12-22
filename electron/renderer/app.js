@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
@@ -37,6 +37,9 @@ import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoin
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
 
 const api = window.baseless;
+// Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
+const APP_PLATFORM = api.platform || (typeof navigator !== "undefined" && /mac/i.test(`${navigator.platform || ""} ${navigator.userAgent || ""}`) ? "darwin" : "linux");
+const PRIMARY_MOD = shortcutModifier(APP_PLATFORM);
 
 // Page undo/redo history: per page id, snapshots of {title, blocks} (runtime
 // __uid fields stripped). Recorded on every page save; typing coalesces.
@@ -452,6 +455,10 @@ async function reopenSelection() {
 async function loadPage(id) {
   if (state.revision && (state.revision.kind !== "page" || state.revision.id !== id)) state.revision = null;
   const r = await api.request("page", { id });
+  if (r.ok && r.result && isBundledDocs()) {
+    r.result.blocks = (r.result.blocks || []).map((b) =>
+      b && typeof b.text === "string" ? { ...b, text: adaptShortcutText(b.text, APP_PLATFORM) } : b);
+  }
   state.pendingBody = undefined;
   state.selection = { kind: "page", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
   if (r.ok && r.result) {
@@ -3569,7 +3576,7 @@ function renderEditableCell(row, def, tableId) {
         || defaultTypeIcon("page", "cell-page-icon");
       return cell({ class: "cell-title" }, el("div", {
         class: "cell-title-inner",
-        title: row.page ? "Ctrl/Cmd-click to open row page" : null,
+        title: row.page ? `${PRIMARY_MOD}-click to open row page` : null,
         onmousedown: (e) => {
           if ((e.ctrlKey || e.metaKey) && row.page) {
             e.preventDefault(); e.stopPropagation();
@@ -3865,7 +3872,7 @@ function renderEditableCell(row, def, tableId) {
     // swaps to a larger drag handle (reorder; click for the row menu) and a
     // selection checkbox slides in; Ctrl/Cmd-clicking the name opens the row
     // page directly.
-    input.title = row.page ? "Ctrl/Cmd-click to open row page" : "";
+    input.title = row.page ? `${PRIMARY_MOD}-click to open row page` : "";
     input.addEventListener("mousedown", (e) => {
       if ((e.ctrlKey || e.metaKey) && row.page) {
         e.preventDefault(); e.stopPropagation();
@@ -6288,12 +6295,12 @@ function renderCompactSidebar() {
     "aria-label": title,
     onclick,
   }, glyph);
-  const brandBtn = iconBtn(brandSvg(), "Expand sidebar (Ctrl/Cmd+Shift+B)", () => setSidebarMode("expanded"), { className: "compact-brand" });
-  const searchBtn = iconBtn(el("span", { class: "mi" }, "search"), "Search pages and databases (Ctrl/Cmd+P)", () => openFuzzyFinder());
+  const brandBtn = iconBtn(brandSvg(), `Expand sidebar (${formatShortcut("Shift+B", APP_PLATFORM)})`, () => setSidebarMode("expanded"), { className: "compact-brand" });
+  const searchBtn = iconBtn(el("span", { class: "mi" }, "search"), `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, () => openFuzzyFinder());
   const newBtn = ro ? null : el("button", {
     class: "compact-btn",
     type: "button",
-    title: "New page or database (Ctrl/Cmd+N)",
+    title: `New page or database (${formatShortcut("N", APP_PLATFORM)})`,
     "aria-label": "New page or database",
     onmousedown: (e) => { e.preventDefault(); openNewPageMenu(e.currentTarget, {}); },
     onclick: (e) => { if (e.detail === 0) openNewPageMenu(e.currentTarget, {}); },
@@ -6396,7 +6403,7 @@ function openReloadMenu(anchor) {
   const icons = { reload: "refresh", sync: "sync", pull: "download", push: "upload", resolve: "warning", hosting: "settings", "enable-git": "add_link", "clone-git": "download" };
   const sync = gitSyncIndicator(state.gitStatus);
   if (sync) menu.append(el("div", { class: `workspace-reload-status ${sync.tone}` }, sync.title));
-  for (const item of reloadMenuItems(state.gitStatus)) {
+  for (const item of reloadMenuItems(state.gitStatus, APP_PLATFORM)) {
     menu.append(el("button", {
       class: "page-menu-item workspace-reload-item",
       type: "button",
@@ -6430,7 +6437,7 @@ function openReloadMenu(anchor) {
 
 function renderSidebarContent() {
   const searchBtn = el("button", {
-    class: "sidebar-icon-btn", title: "Search pages and databases (Ctrl+P)", "aria-label": "Search",
+    class: "sidebar-icon-btn", title: `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, "aria-label": "Search",
     onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
   }, el("span", { class: "mi" }, "search"));
   const isGit = !!(state.gitStatus && state.gitStatus.repo);
@@ -7329,8 +7336,8 @@ function renderPageMenu() {
     const redoIcon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 13.5 7 10 10.5"/><path d="M13.5 7H6.7a3.7 3.7 0 0 0 0 7.4h2.8"/></svg>';
     menu.append(
       el("div", { class: "page-menu-icons" },
-        iconBtn("Undo (Ctrl+Z)", !(hist && hist.canUndo()), undoIcon, () => undoPage(id)),
-        iconBtn("Redo (Ctrl+Shift+Z)", !(hist && hist.canRedo()), redoIcon, () => redoPage(id)),
+        iconBtn(`Undo (${formatShortcut("Z", APP_PLATFORM)})`, !(hist && hist.canUndo()), undoIcon, () => undoPage(id)),
+        iconBtn(`Redo (${formatShortcut("Shift+Z", APP_PLATFORM)})`, !(hist && hist.canRedo()), redoIcon, () => redoPage(id)),
       ),
       el("div", { class: "menu-sep" }),
       layoutItem,
@@ -10219,8 +10226,8 @@ function openImageAnnotator(block, uid) {
   state.textMonoBtn = el("button", { class: "annotate-tool annotate-text-style", title: "Monospace", onmousedown: (ev) => { ev.preventDefault(); const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null; if (selT) { record(() => { selT.mono = !selT.mono; }); renderAnnotateLayers(); } else state.textMono = !state.textMono; syncTextUI(); } }, "M");
   textOpts.append(state.textBoldBtn, state.textItalicBtn, state.textMonoBtn);
 
-  const undoBtn = el("button", { class: "annotate-tool", title: "Undo (Ctrl+Z)", onmousedown: (ev) => { ev.preventDefault(); if (!undoBtn.disabled) undo(); } }, glyphEl("undo"));
-  const redoBtn = el("button", { class: "annotate-tool", title: "Redo (Ctrl+Shift+Z)", onmousedown: (ev) => { ev.preventDefault(); if (!redoBtn.disabled) redo(); } }, glyphEl("redo"));
+  const undoBtn = el("button", { class: "annotate-tool", title: `Undo (${formatShortcut("Z", APP_PLATFORM)})`, onmousedown: (ev) => { ev.preventDefault(); if (!undoBtn.disabled) undo(); } }, glyphEl("undo"));
+  const redoBtn = el("button", { class: "annotate-tool", title: `Redo (${formatShortcut("Shift+Z", APP_PLATFORM)})`, onmousedown: (ev) => { ev.preventDefault(); if (!redoBtn.disabled) redo(); } }, glyphEl("redo"));
   const clearBtn = el("button", { class: "annotate-tool", title: "Reset / clear all annotations", onmousedown: (ev) => { ev.preventDefault(); if (clearBtn.disabled) return; record(() => { state.layers = []; state.redo = []; state.selectedId = null; }); renderAnnotateLayers(); } }, glyphEl("clear"));
   const cancelBtn = el("button", { class: "annotate-btn", onmousedown: (ev) => { ev.preventDefault(); state.requestClose?.(); } }, "Cancel");
   const applyBtn = el("button", { class: "annotate-btn primary", onmousedown: (ev) => { ev.preventDefault(); applyAnnotator(); } }, "Apply");
@@ -14045,7 +14052,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
   const dropZone = el("div", { class: "cover-dropzone", tabindex: "0" },
     el("div", { class: "cover-dropzone-icon mi" }, "image"),
     el("div", { class: "cover-dropzone-title" }, "Click to upload, drop an image here, or paste"),
-    el("div", { class: "cover-dropzone-hint" }, "PNG, JPG, GIF, WebP, SVG · Ctrl+V pastes from the clipboard"),
+    el("div", { class: "cover-dropzone-hint" }, `PNG, JPG, GIF, WebP, SVG · ${formatShortcut("V", APP_PLATFORM)} pastes from the clipboard`),
   );
   const chooseFile = async () => {
     if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
@@ -14621,11 +14628,12 @@ function renderTopStrip() {
   const canBack = state.historyIndex > 0;
   const canForward = state.historyIndex < state.history.length - 1;
   const sidebarGlyph = { expanded: "◧", compact: "▥", hidden: "☰" }[state.sidebarMode] || "◧";
+  const sidebarShortcut = formatShortcut("Shift+B", APP_PLATFORM);
   const sidebarTitle = {
-    expanded: "Sidebar: expanded — switch to compact (Ctrl/Cmd+Shift+B)",
-    compact: "Sidebar: compact — hide (Ctrl/Cmd+Shift+B)",
-    hidden: "Sidebar: hidden — expand (Ctrl/Cmd+Shift+B)",
-  }[state.sidebarMode] || "Toggle sidebar (Ctrl/Cmd+Shift+B)";
+    expanded: `Sidebar: expanded — switch to compact (${sidebarShortcut})`,
+    compact: `Sidebar: compact — hide (${sidebarShortcut})`,
+    hidden: `Sidebar: hidden — expand (${sidebarShortcut})`,
+  }[state.sidebarMode] || `Toggle sidebar (${sidebarShortcut})`;
   return el(
     "div",
     { class: "topstrip" },
@@ -15782,13 +15790,13 @@ async function drawGitHostingCard(host) {
       ),
     ) : null,
     el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Sync with Git (${gitShortcutLabel("sync")})`, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Pull from Git (${gitShortcutLabel("pull")})`, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Push to Git (${gitShortcutLabel("push")})`, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
+      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Sync with Git (${gitShortcutLabel("sync", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Pull from Git (${gitShortcutLabel("pull", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Push to Git (${gitShortcutLabel("push", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("test")) }, "Test connection"),
     ),
     el("div", { class: "form-hint git-shortcuts-hint" },
-      `Shortcuts: Sync ${gitShortcutLabel("sync")} · Pull ${gitShortcutLabel("pull")} · Push ${gitShortcutLabel("push")}`),
+      `Shortcuts: Sync ${gitShortcutLabel("sync", APP_PLATFORM)} · Pull ${gitShortcutLabel("pull", APP_PLATFORM)} · Push ${gitShortcutLabel("push", APP_PLATFORM)}`),
     el("div", { class: "welcome-actions" },
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: async () => {
         const br = await api.gitBranches?.();
@@ -16431,7 +16439,7 @@ function renderApplicationSettingsCard() {
     el("p", { class: "welcome-p" }, "The native menu bar at the top of the window holds New page, Go to page, Close tab, Quit and View commands."),
     el("label", { class: "settings-check" }, hideBox, el("span", {}, "Hide the application menu bar")),
     el("div", { class: "form-hint" }, canHide
-      ? "Hides the menu bar on Linux and Windows. Press Ctrl+Shift+M to show or hide it; keyboard shortcuts (Ctrl+N, Ctrl+P, Ctrl+W) and the in-app controls still work."
+      ? `Hides the menu bar on Linux and Windows. Press ${formatShortcut("Shift+M", APP_PLATFORM)} to show or hide it; keyboard shortcuts (${formatShortcut("N", APP_PLATFORM)}, ${formatShortcut("P", APP_PLATFORM)}, ${formatShortcut("W", APP_PLATFORM)}) and the in-app controls still work.`
       : "The application menu lives in the macOS system menu bar and cannot be hidden."),
   );
   const authorInput = el("input", {
@@ -16815,14 +16823,14 @@ function renderWelcomeView() {
     );
   };
   const shortcuts = [
-    ["Ctrl / Cmd + N", "New page (or database)"],
-    ["Ctrl / Cmd + P", "Search pages & databases"],
-    ["Ctrl / Cmd + W", "Close tab"],
-    ["Ctrl / Cmd + Shift + B", "Cycle sidebar: expanded → compact → hidden"],
+    [formatShortcutSpaced("N", APP_PLATFORM), "New page (or database)"],
+    [formatShortcutSpaced("P", APP_PLATFORM), "Search pages & databases"],
+    [formatShortcutSpaced("W", APP_PLATFORM), "Close tab"],
+    [formatShortcutSpaced("Shift + B", APP_PLATFORM), "Cycle sidebar: expanded → compact → hidden"],
     ["/", "Insert a block (text, heading, image, link…)"],
-    ["Ctrl / Cmd + B", "Bold selected text"],
-    ["Ctrl / Cmd + Shift + P / L / S", "Git push / pull / sync (Git workspaces)"],
-    ["Ctrl / Cmd + ,", "Open Settings"],
+    [formatShortcutSpaced("B", APP_PLATFORM), "Bold selected text"],
+    [formatShortcutSpaced("Shift + P / L / S", APP_PLATFORM), "Git push / pull / sync (Git workspaces)"],
+    [formatShortcutSpaced(",", APP_PLATFORM), "Open Settings"],
   ];
   const steps = [
     { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
@@ -16887,7 +16895,7 @@ function renderWelcomeView() {
           el("section", { class: "welcome-card" },
             el("h2", { class: "welcome-h2" }, "More"),
             el("p", { class: "welcome-p" }, "Pick an item in the sidebar, or use ",
-              el("kbd", { class: "welcome-kbd" }, "Ctrl / Cmd + P"), " to jump to any page or database."),
+              el("kbd", { class: "welcome-kbd" }, formatShortcutSpaced("P", APP_PLATFORM)), " to jump to any page or database."),
             el("div", { class: "welcome-actions" },
               el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "workspace" }; render(); } }, "Workspace"),
               el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "settings" }; render(); } }, "Settings"),
@@ -17650,7 +17658,7 @@ function openFuzzyFinder(opts = {}) {
     el("div", { class: "fuzzy-foot" },
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), " move"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), opts.openInNewTab ? " open in new tab" : " open"),
-      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "⌘/Ctrl+Enter"), " open in new tab"),
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, formatShortcut("Enter", APP_PLATFORM)), " open in new tab"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Shift+Enter"), " new tab"),
     ),
   );
