@@ -4,6 +4,7 @@ import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator } from "./workspace-ui.js";
+import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum } from "../update-check.js";
 import { rankResults } from "./fuzzy.js";
@@ -450,9 +451,7 @@ async function loadTable(id) {
   // database has a row limit), so large tables never ship every row.
   const st = tableViewState(id);
   const prevPage = state.tablePage[id];
-  const params = { tableId: id };
-  // The core resolves the database's active view (explicit choice, or the
-  // first tab by default) and applies it — no need to pin a viewId here.
+  const params = { tableId: id, ...tableLoadParams(st) };
   if (st.tempFilter) params.filter = st.tempFilter;
   if (st.tempSort) params.sort = st.tempSort;
   if (st.tempGroupBy) params.group_by = st.tempGroupBy;
@@ -465,7 +464,8 @@ async function loadTable(id) {
   const r = await api.request("table", params);
   state.selection = { kind: "database", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
   if (r.ok && r.result) {
-    const activeViewId = r.result.active_view_id ?? null;
+    const sessionView = !!(st && st.sessionView);
+    const activeViewId = sessionView ? (st.activeViewId ?? null) : (r.result.active_view_id ?? null);
     const rowLimit = r.result.row_limit ?? null;
     // Keep the sidebar's view list in sync with the database's saved views.
     const elEntry = state.elements.find((e) => e.kind === "database" && e.id === id);
@@ -480,6 +480,7 @@ async function loadTable(id) {
       tempGroupBy: st && st.tempGroupBy ? st.tempGroupBy : null,
       tempGroupDisplay: st && st.tempGroupDisplay ? st.tempGroupDisplay : null,
       tempColumnLayout: st && st.tempColumnLayout ? st.tempColumnLayout : null,
+      sessionView,
     };
     // Page size: the database row limit (or null = all rows). Never carry a
     // larger page from a previous table session than the limit allows unless
@@ -510,7 +511,7 @@ async function loadMoreRows(tableId) {
   const loaded = data.loaded || 0;
   const pageSize = page.limit || data.row_limit || 50;
   const st = tableViewState(tableId);
-  const params = { tableId };
+  const params = { tableId, ...tableLoadParams(st) };
   if (st.tempFilter) params.filter = st.tempFilter;
   if (st.tempSort) params.sort = st.tempSort;
   if (st.tempGroupBy) params.group_by = st.tempGroupBy;
@@ -536,7 +537,7 @@ async function loadMoreRows(tableId) {
 
 /** Current view/filter/edit state of a database table (created lazily). */
 function tableViewState(tableId) {
-  if (!state.tableView[tableId]) state.tableView[tableId] = { activeViewId: null, draft: null, dirty: false, tempFilter: null, tempSort: null, tempGroupBy: null, tempGroupDisplay: null };
+  if (!state.tableView[tableId]) state.tableView[tableId] = { activeViewId: null, draft: null, dirty: false, tempFilter: null, tempSort: null, tempGroupBy: null, tempGroupDisplay: null, sessionView: false };
   return state.tableView[tableId];
 }
 
@@ -708,12 +709,21 @@ async function saveGroupDisplay(tableId, data, display) {
   rerenderMain();
 }
 
-/** Persist the active view selection on the table (set_view), then reload. */
+/** Select a view. In a writable, unlocked database this persists the choice
+ *  via set_view; in a read-only workspace or locked database it switches the
+ *  view for this session only (views remain accessible without edits). */
 async function selectTableView(tableId, viewId) {
-  const res = await dbRequest("set_view", { tableId, viewId: viewId || null });
-  if (!res) return;
+  const data = currentTableData(tableId);
+  const mode = viewSelectionMode({ readonly: currentReadonly(), locked: !!(data && data.locked) });
+  let selected = viewId || null;
+  if (mode === "persist") {
+    const res = await dbRequest("set_view", { tableId, viewId: selected });
+    if (!res) return;
+    selected = res.active_view_id ?? null;
+  }
   const st = tableViewState(tableId);
-  st.activeViewId = res.active_view_id ?? null;
+  st.activeViewId = selected;
+  st.sessionView = mode === "session";
   st.tempFilter = null;
   st.tempSort = null;
   st.tempGroupBy = null;

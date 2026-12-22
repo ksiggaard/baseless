@@ -150,6 +150,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let views = list_views(conn, Some(table_id))?;
             let active_view_id = crate::create::active_view_id(conn, table_id);
             let raw = args.get("raw").and_then(|v| v.as_bool()).unwrap_or(false);
+            let has_view_arg = args.as_object().map(|o| o.contains_key("viewId")).unwrap_or(false);
             let requested_view = args.get("viewId").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
             let mut selected_view: Option<Value> = None;
             if !raw {
@@ -170,8 +171,13 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             return Err(format!("view {vid} not found"));
                         }
                     }
-                } else if let Some(aid) = active_view_id.as_deref() {
-                    selected_view = views.iter().find(|v| v["id"] == aid).cloned();
+                } else if !has_view_arg {
+                    // No viewId argument: apply the persisted active view.
+                    // An explicit `viewId: null`/"" asks for All rows for this
+                    // call (used by read-only/locked session view switching).
+                    if let Some(aid) = active_view_id.as_deref() {
+                        selected_view = views.iter().find(|v| v["id"] == aid).cloned();
+                    }
                 }
             }
             // No explicit projection: execute_ast projects the row id first

@@ -164,6 +164,11 @@ fn active_view_id_persists_across_replay() {
     // raw still all rows
     let raw = ok(&mut fresh, &root, "table", json!({"tableId":"TBL-1","raw":true}));
     assert_eq!(names(&raw), vec!["Ann", "Bob", "Cid"]);
+    // Explicit viewId: null selects All rows for one call without clearing the
+    // persisted active view (used by read-only/locked view switching).
+    let all = ok(&mut conn, &root, "table", json!({"tableId":"TBL-1","viewId":null}));
+    assert_eq!(names(&all), vec!["Ann", "Bob", "Cid"], "explicit null viewId shows All rows");
+    assert_eq!(all["active_view_id"], "VIEW-MINOR", "persisted active view is unchanged");
     // clear with null
     let r = ok(&mut conn, &root, "set_view", json!({"tableId":"TBL-1","viewId":null}));
     assert_eq!(r["active_view_id"], Value::Null);
