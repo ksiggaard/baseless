@@ -18,7 +18,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent } from "./block-nav.js";
+import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
@@ -10953,8 +10953,13 @@ function onCodeKeydown(e, block, uid, blocks, input) {
     return;
   }
   if (e.key === "ArrowDown" && start === value.length && end === value.length) {
-    const j = nextNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); }
+    const idx = blocks.indexOf(block);
+    const j = nextNonDividerIndex(blocks, idx);
+    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); return; }
+    if (arrowDownCreatesBlock(blocks, idx)) {
+      e.preventDefault();
+      insertBlockBelow(block, blocks);
+    }
     return;
   }
   if (e.key === "ArrowLeft" && start === 0 && end === 0) {
@@ -14027,7 +14032,11 @@ function onBlockKeydown(e, block, index, blocks) {
   const keyboardSelected = state.selectedBlocks.has(String(block.__uid)) && !(editable?.closest?.('[contenteditable="true"], .code-input'));
   if (keyboardSelected && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
     e.preventDefault();
-    applyBlockNav(blocks, moveBlock(blocks, index, e.key === "ArrowUp" ? "up" : "down"));
+    const r = moveBlock(blocks, index, e.key === "ArrowUp" ? "up" : "down");
+    if (r) { applyBlockNav(blocks, r); return; }
+    if (e.key === "ArrowDown" && arrowDownCreatesBlock(blocks, index)) {
+      insertBlockBelow(block, blocks);
+    }
     return;
   }
   if (keyboardSelected && e.key === "Escape") {
@@ -14206,6 +14215,11 @@ function onBlockKeydown(e, block, index, blocks) {
       if (e.key === "ArrowDown" && onLastLine) {
         const r = moveBlock(blocks, index, "down");
         if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
+        if (arrowDownCreatesBlock(blocks, index)) {
+          e.preventDefault();
+          insertBlockBelow(block, blocks);
+          return;
+        }
       }
     }
   }
