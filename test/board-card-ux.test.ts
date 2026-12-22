@@ -7,7 +7,7 @@ import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
-test("board cards open in a modal on large screens and outside-click/fullscreen are wired", () => {
+test("board cards open in a modal on large screens with outside-click and open-as-page wired", () => {
   assert.equal(boardCardUsesModal(1200), true);
   assert.equal(boardCardUsesModal(800), false);
   assert.match(app, /function openBoardCard\(/);
@@ -17,9 +17,11 @@ test("board cards open in a modal on large screens and outside-click/fullscreen 
   assert.match(app, /openBoardCard\(row\.page\)/);
   assert.match(app, /class: "card-modal-overlay"/);
   assert.match(app, /if \(e\.target === overlay\) closeCardModal\(\)/);
-  assert.match(app, /card-modal-fullscreen/);
-  assert.match(app, /fullscreen_exit/);
-  assert.match(css, /\.card-modal-overlay\.fullscreen \.card-modal-panel\s*\{[^}]*width:\s*100vw[^}]*height:\s*100vh/);
+  assert.match(app, /function openCardAsPage\(/);
+  assert.match(app, /card-modal-open-page/);
+  assert.match(app, /openCardAsPage\(\)/);
+  assert.doesNotMatch(app, /state\.cardModal\.fullscreen/);
+  assert.match(css, /body:has\(\.card-modal-overlay\) \.cover-picker/);
   const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(renderModal, "found renderCardModal");
   assert.doesNotMatch(renderModal, /card-modal-title/, "toolbar has no duplicate title; title lives in the page content");
@@ -35,6 +37,7 @@ test("modal page keeps favorite, page menu, cover and icon actions reachable abo
   assert.match(toolbar, /openElementMenu\(e, "page"/);
   const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(renderModal, /renderCardModalToolbar\(/);
+  assert.match(toolbar, /openCardAsPage/);
   const rerender = /function rerenderMain\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(rerender, /renderCardModalToolbar/);
   assert.match(app, /Change icon…/);
