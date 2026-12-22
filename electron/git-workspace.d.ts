@@ -64,3 +64,16 @@ export declare function conflictPaths(root: string): string[];
 export declare function listConflicts(root: string): GitConflict[];
 export declare function resolveConflict(root: string, opts: { path: string; resolution: "local" | "remote" | "both" | "manual"; content?: string }): { ok: true; remaining: number; merged: boolean; conflicts: GitConflict[]; status: GitStatus };
 export declare function abortMerge(root: string): { ok: true; status: GitStatus };
+
+export interface GitCommitInfo {
+  hash: string;
+  author: string;
+  email: string;
+  date: string;
+  subject: string;
+}
+export declare function listFileHistory(root: string, path: string, opts?: { limit?: number }): GitCommitInfo[];
+export declare function fileCommitDiff(root: string, path: string, hash: string): string;
+export declare function restoreFileVersion(root: string, path: string, hash: string): { ok: true; path: string; commit: string };
+export declare function listDatabaseHistory(root: string, tableId: string, opts?: { limit?: number }): GitCommitInfo[];
+export declare function databaseCommitDiff(root: string, tableId: string, hash: string): string;

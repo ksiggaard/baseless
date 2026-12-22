@@ -187,6 +187,16 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   buttons, a toast names the action, and the sidebar reload glyph spins.
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
+- **Revision history** — in a Git workspace a **History** button appears in
+  the top bar of every page and database. Page history lists the commits
+  that changed the page, with author, date, message and a colour-coded diff
+  of the selected commit. **Restore this version** replaces the current page
+  with that commit's version (the page stays changed until you review it and
+  Sync). Database history shows commits that changed that database's change
+  files and their diffs. It is read-only: database changes are kept as a
+  continuing history rather than saved snapshots, so a whole database cannot
+  be restored from an old commit. Open a row's page to restore its notes
+  instead.
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database change) or

@@ -676,3 +676,154 @@ export function abortMerge(root) {
   if (!res.ok) runGit(root, ["reset", "--merge"], { allowFail: true });
   return { ok: true, status: gitStatus(root) };
 }
+
+// ---- Revision history (pages and databases) --------------------------------
+
+function resolveRepoFile(root, relPath) {
+  const raw = String(relPath || "").replace(/\\/g, "/").trim();
+  if (!raw || raw.startsWith("/") || /^[A-Za-z]:/.test(raw)) throw new Error("invalid file path");
+  const abs = resolve(root, raw);
+  const rootAbs = resolve(root);
+  if (abs === rootAbs || (!abs.startsWith(rootAbs + "/") && !abs.startsWith(rootAbs + "\\"))) {
+    throw new Error("path outside workspace");
+  }
+  return { rel: relative(rootAbs, abs).replace(/\\/g, "/"), abs };
+}
+
+function resolveCommit(root, hash) {
+  const h = String(hash || "").trim();
+  if (!/^[0-9a-f]{4,64}$/i.test(h)) throw new Error("invalid commit");
+  const r = runGit(root, ["rev-parse", "--verify", `${h}^{commit}`], { allowFail: true });
+  const full = String(r.stdout || "").trim();
+  if (!r.ok || !/^[0-9a-f]{40}$/i.test(full)) throw new Error(`commit '${h}' not found`);
+  return full;
+}
+
+function parseCommitLog(stdout) {
+  return String(stdout || "")
+    .split("\x1e")
+    .map((rec) => rec.trim())
+    .filter(Boolean)
+    .map((rec) => {
+      const [hash = "", author = "", email = "", date = "", subject = ""] = rec.split("\x1f");
+      return { hash: hash.trim(), author, email, date, subject };
+    })
+    .filter((c) => /^[0-9a-f]{40}$/i.test(c.hash));
+}
+
+const LOG_FORMAT = "%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1e";
+
+/** Commits that changed a workspace file (e.g. docs/DOC-xxx.md), newest first. */
+export function listFileHistory(root, relPath, { limit = 50 } = {}) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const { rel } = resolveRepoFile(root, relPath);
+  const n = Math.max(1, Math.min(200, Number(limit) || 50));
+  const res = runGit(root, ["log", "-n", String(n), `--format=${LOG_FORMAT}`, "--", rel], { allowFail: true });
+  return res.ok ? parseCommitLog(res.stdout) : [];
+}
+
+/** Unified patch of one commit limited to a workspace file. */
+export function fileCommitDiff(root, relPath, hash) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const { rel } = resolveRepoFile(root, relPath);
+  const commit = resolveCommit(root, hash);
+  const res = runGit(root, ["show", "--format=", "--no-color", "--unified=3", commit, "--", rel], { allowFail: false });
+  return String(res.stdout || "");
+}
+
+/** Restore a page file from a commit into the working tree (no commit made). */
+export function restoreFileVersion(root, relPath, hash) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const { rel, abs } = resolveRepoFile(root, relPath);
+  if (!rel.startsWith("docs/")) throw new Error("only page files can be restored");
+  const paused = pausedMergeResult(root);
+  if (paused) throw new Error(paused.error);
+  const commit = resolveCommit(root, hash);
+  const res = runGit(root, ["show", `${commit}:${rel}`], { allowFail: true, buffer: true });
+  if (!res.ok) throw new Error(`file was not present in commit ${commit.slice(0, 7)}`);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, res.stdout);
+  return { ok: true, path: rel, commit };
+}
+
+/** Map every current/historical row/column/table id in `log/` to its table.
+ *  Segments are append-only, so creation ops remain available even after a
+ *  row is deleted, letting revision history attribute cell edits to a table. */
+function logTableEntityMap(root) {
+  const map = new Map();
+  const dir = join(root, "log");
+  let names = [];
+  try { names = readdirSync(dir).filter((n) => n.endsWith(".ndjson")); } catch { return map; }
+  for (const name of names) {
+    let text = "";
+    try { text = readFileSync(join(dir, name), "utf8"); } catch { continue; }
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let op;
+      try { op = JSON.parse(line); } catch { continue; }
+      if (!op || typeof op !== "object") continue;
+      const eid = typeof op.entity_id === "string" ? op.entity_id : "";
+      const etype = typeof op.entity_type === "string" ? op.entity_type : "";
+      const fields = op.fields && typeof op.fields === "object" && !Array.isArray(op.fields) ? op.fields : null;
+      if (etype === "table" && eid) map.set(eid, eid);
+      else if (eid && fields && typeof fields.table_id === "string" && fields.table_id) map.set(eid, fields.table_id);
+    }
+  }
+  return map;
+}
+
+function splitPatchFiles(patch) {
+  return String(patch || "").split(/\n(?=diff --git )/).filter((chunk) => chunk.trim());
+}
+
+function patchMatchesTable(chunk, tableId, entityMap) {
+  for (const line of chunk.split(/\r?\n/)) {
+    if (!(line.startsWith("+") || line.startsWith("-"))) continue;
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    const raw = line.slice(1).trim();
+    if (!raw.startsWith("{")) continue;
+    let op;
+    try { op = JSON.parse(raw); } catch { continue; }
+    if (!op || typeof op !== "object") continue;
+    if (op.entity_id === tableId) return true;
+    const fields = op.fields && typeof op.fields === "object" && !Array.isArray(op.fields) ? op.fields : null;
+    if (fields && fields.table_id === tableId) return true;
+    if (typeof op.entity_id === "string" && entityMap.get(op.entity_id) === tableId) return true;
+  }
+  return false;
+}
+
+function filterPatchForTable(patch, tableId, entityMap) {
+  const chunks = splitPatchFiles(patch).filter((chunk) => patchMatchesTable(chunk, tableId, entityMap));
+  return chunks.length ? chunks.join("\n").replace(/\s*$/, "\n") : "";
+}
+
+/** Commits whose database change files touched this table, newest first. */
+export function listDatabaseHistory(root, tableId, { limit = 40 } = {}) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const id = String(tableId || "").trim();
+  if (!id) throw new Error("database id is required");
+  const entityMap = logTableEntityMap(root);
+  const n = Math.max(1, Math.min(100, Number(limit) || 40));
+  const res = runGit(root, ["log", "-n", String(n), `--format=${LOG_FORMAT}`, "--", "log"], { allowFail: true });
+  if (!res.ok) return [];
+  const commits = parseCommitLog(res.stdout);
+  const matches = [];
+  for (const commit of commits) {
+    const patch = runGit(root, ["show", "--format=", "--no-color", "--unified=0", commit.hash, "--", "log"], { allowFail: true });
+    if (!patch.ok) continue;
+    if (filterPatchForTable(patch.stdout, id, entityMap)) matches.push(commit);
+  }
+  return matches;
+}
+
+/** Unified patch of one commit limited to change files touching this table. */
+export function databaseCommitDiff(root, tableId, hash) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const id = String(tableId || "").trim();
+  if (!id) throw new Error("database id is required");
+  const commit = resolveCommit(root, hash);
+  const entityMap = logTableEntityMap(root);
+  const patch = runGit(root, ["show", "--format=", "--no-color", "--unified=3", commit, "--", "log"], { allowFail: false });
+  return filterPatchForTable(patch.stdout, id, entityMap);
+}

@@ -60,3 +60,4 @@ status line.
 | [0027](0027-in-app-three-way-merge-editor.md) | In-app three-way merge editor for text conflicts and paused-merge safety | accepted |
 | [0028](0028-local-volatile-page-timestamps.md) | Keep volatile page updated_at/last_edited_by in local metadata; migrate old frontmatter | accepted |
 | [0029](0029-webp-image-compression.md) | Compress new images to WebP, cap at 4K (3840 px), quality slider in Settings | accepted |
+| [0030](0030-git-revision-mode.md) | Git revision mode: page history/diff/restore; read-only database history/diff | accepted |
