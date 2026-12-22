@@ -46,7 +46,8 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   }
   assert.match(app, /import \{[^}]*toolRequiresConfirmation[^}]*\} from "\.\.\/ai-tools\.js"/);
   assert.match(app, /import \{[^}]*buildAiContext[^}]*\} from "\.\/ai-context\.js"/);
-  assert.match(app, /el\("div", \{ class: "main-row" \}, renderMain\(\), renderAiPanel\(\)\)/);
+  assert.match(app, /el\("div", \{ class: "content-body" \},/);
+  assert.match(app, /el\("div", \{ class: "content-main" \},/);
   assert.match(app, /active === "ai" \? \[renderAiSettingsCard\(\)\]/);
   assert.match(app, /renderLibraryAiWorkspace\(\)/);
   assert.match(app, /toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation/);
@@ -58,6 +59,22 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     assert.ok(app.includes(phrase), `UI should mention ${phrase}`);
   }
   assert.match(app, /title: `AI assistant/, "top bar has an AI toggle button");
+});
+
+test("AI panel fills the height below the tabs and pushes the page topbar left", () => {
+  const content = /el\(\s*"div",\s*\{ class: "content" \},[\s\S]{0,1400}\n  \);/.exec(app)?.[0] ?? "";
+  assert.ok(content, "found content layout");
+  assert.match(content, /renderTopStrip\(\),[\s\S]{0,160}class: "content-body"/, "content body starts below the tab strip");
+  assert.match(content, /class: "content-main"[\s\S]{0,500}renderViewTopbarRow\(\),[\s\S]{0,300}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/, "view topbar is inside the left column, so favorite/menu shift left");
+  assert.match(content, /renderViewTopbarRow\(\),[\s\S]{0,900}renderAiPanel\(\)/, "AI panel is a sibling of the left column");
+  const body = /\.content-body\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(body, /display:\s*flex/);
+  assert.match(body, /flex:\s*1/);
+  assert.match(body, /min-height:\s*0/);
+  const main = /\.content-main\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(main, /display:\s*flex/);
+  assert.match(main, /flex-direction:\s*column/);
+  assert.match(main, /min-width:\s*0/);
 });
 
 test("AI panel lives beside the main content and follows the theme, with confirmation styles", () => {

@@ -163,6 +163,8 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .git-progress-track { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .git-progress-fill { width: 34%; height: 100%; border-radius: 999px; background: var(--accent); animation: git-progress-slide 1.1s ease-in-out infinite; }
 @keyframes git-progress-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(300%); } }
+.content-body { flex: 1; min-height: 0; display: flex; }
+.content-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .main-row { flex: 1; min-height: 0; display: flex; }
 .props-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; z-index: 12; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 14px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: -10px 0 30px rgba(0,0,0,0.35); }
 .props-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
@@ -2348,7 +2350,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .ai-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ai-send-btn { border: 1px solid var(--accent); border-radius: 7px; background: var(--accent); color: contrast-color(var(--accent)); padding: 6px 14px; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; flex: none; }
 .ai-send-btn:disabled { opacity: .55; cursor: default; }
-@media (max-width: 900px) { .ai-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 28; width: min(380px, 92vw); max-width: 92vw; box-shadow: -12px 0 34px rgba(0,0,0,0.35); } .main-row { position: relative; } }
+@media (max-width: 900px) { .content-body { position: relative; } .ai-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 28; width: min(380px, 92vw); max-width: 92vw; box-shadow: -12px 0 34px rgba(0,0,0,0.35); } }
 
 /* Settings → AI */
 .settings-ai-card .form-label { display: flex; flex-direction: column; gap: 4px; }
