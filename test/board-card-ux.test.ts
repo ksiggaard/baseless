@@ -91,14 +91,21 @@ test("board card opens from any left click, not a special title button, and righ
   assert.doesNotMatch(css, /db-board-card-title-btn/);
 });
 
-test("right-clicking a board card opens a card context menu with Delete card", () => {
+test("right-clicking a board card opens a card context menu with Delete card and Move card to column submenu", () => {
   const fn = /function openBoardCardMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(fn, "found openBoardCardMenu");
   assert.match(fn, /"Open page"|"Open card"/);
   assert.match(fn, /"Delete card"/);
+  assert.match(fn, /"Move card to column"/);
+  assert.match(fn, /board-card-submenu/);
+  assert.match(fn, /dbRequest\("set_cell", \{ rowId: row\.id, key: move\.key/);
   assert.match(fn, /dbRequest\("delete_row"/);
   assert.match(fn, /reloadTable\(tableId\)/);
   assert.match(fn, /board-card-menu/);
+  const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
+  assert.match(card, /visibleNames/, "card passes board column names to the menu");
+  assert.match(card, /boardBaseDef\.key/, "card passes the board base column key");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   assert.match(guide, /right-click.*card|Delete card/i);
+  assert.match(guide, /Move card to column/);
 });
