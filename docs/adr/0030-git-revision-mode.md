@@ -27,6 +27,9 @@ unrelated data.
   - `fileCommitDiff(root, path, hash)` returns the unified `git show` patch
     for that commit restricted to the file; the renderer colours additions,
     deletions, hunk headers and metadata.
+  - `fileAtCommit(root, path, hash)` returns the full text of the file at that
+    commit. In revision mode the detail pane offers **Document** (the whole
+    page at that revision) and **Changes** (the diff) tabs.
   - `restoreFileVersion(root, path, hash)` validates the path is inside the
     workspace and under `docs/`, validates/resolves the commit hash, refuses
     while a merge is paused, writes `git show <commit>:<path>` into the
@@ -45,9 +48,9 @@ unrelated data.
     a commit because segments are an append-only CRDT history; the UI clearly
     states this and points row-note restoration to the row page's history.
 - **IPC:** main exposes `git:file-history`, `git:file-diff`,
-  `git:restore-file`, `git:database-history`, `git:database-diff`; preload
-  exposes matching `api.git*` calls. Paths and commit hashes are validated
-  before spawning `git` with argument arrays.
+  `git:file-at-commit`, `git:restore-file`, `git:database-history`,
+  `git:database-diff`; preload exposes matching `api.git*` calls. Paths and
+  commit hashes are validated before spawning `git` with argument arrays.
 - **No core protocol or on-disk format changes:** revision history is a
   read/restore shell feature over the Git working tree.
 
@@ -61,9 +64,9 @@ unrelated data.
   commits) and may be slower on very large histories; restoring very old
   pre-migration pages may bring legacy headers until next save.
 - Invariants/tests: `test/git-workspace.test.ts` covers page history authors,
-  diffs, working-tree restore with no commit, invalid paths/commits, and
-  database commit filtering/diff scoping; `test/git-revision-ui.test.ts`
-  guards UI/IPC/guide wiring.
+  diffs, full-file snapshots at commits, working-tree restore with no commit,
+  invalid paths/commits, and database commit filtering/diff scoping;
+  `test/git-revision-ui.test.ts` guards UI/IPC/guide wiring.
 
 ## Alternatives considered
 

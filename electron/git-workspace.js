@@ -731,6 +731,20 @@ export function fileCommitDiff(root, relPath, hash) {
   return String(res.stdout || "");
 }
 
+function commitFileBuffer(root, rel, commit) {
+  const res = runGit(root, ["show", `${commit}:${rel}`], { allowFail: true, buffer: true });
+  if (!res.ok) throw new Error(`file was not present in commit ${commit.slice(0, 7)}`);
+  return res.stdout;
+}
+
+/** Full text of a workspace file as it existed in a commit. */
+export function fileAtCommit(root, relPath, hash) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const { rel } = resolveRepoFile(root, relPath);
+  const commit = resolveCommit(root, hash);
+  return commitFileBuffer(root, rel, commit).toString("utf8");
+}
+
 /** Restore a page file from a commit into the working tree (no commit made). */
 export function restoreFileVersion(root, relPath, hash) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
@@ -739,10 +753,9 @@ export function restoreFileVersion(root, relPath, hash) {
   const paused = pausedMergeResult(root);
   if (paused) throw new Error(paused.error);
   const commit = resolveCommit(root, hash);
-  const res = runGit(root, ["show", `${commit}:${rel}`], { allowFail: true, buffer: true });
-  if (!res.ok) throw new Error(`file was not present in commit ${commit.slice(0, 7)}`);
+  const buf = commitFileBuffer(root, rel, commit);
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, res.stdout);
+  writeFileSync(abs, buf);
   return { ok: true, path: rel, commit };
 }
 

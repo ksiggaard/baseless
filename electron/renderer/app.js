@@ -14701,6 +14701,7 @@ async function openRevisionMode(kind, id) {
     kind, id,
     path: kind === "page" ? pageRepoPath(sel) : null,
     loading: true, error: "", commits: [], selected: "", diff: "", diffLoading: false, diffError: "",
+    content: "", contentError: "", viewTab: kind === "page" ? "document" : "diff",
     restoring: false, diffSeq: 0,
   };
   state.revision = rev;
@@ -14747,20 +14748,23 @@ async function loadRevisionDiff(rev, hash) {
   rev.selected = hash;
   rev.diff = "";
   rev.diffError = "";
+  rev.content = "";
+  rev.contentError = "";
   rev.diffLoading = true;
   render();
   try {
-    let r = null;
-    if (rev.kind === "page") r = await api.gitFileDiff?.(rev.path, hash);
-    else r = await api.gitDatabaseDiff?.(rev.id, hash);
+    const diffReq = rev.kind === "page"
+      ? api.gitFileDiff?.(rev.path, hash)
+      : api.gitDatabaseDiff?.(rev.id, hash);
+    const contentReq = rev.kind === "page"
+      ? api.gitFileAtCommit?.(rev.path, hash)
+      : Promise.resolve(null);
+    const [r, c] = await Promise.all([diffReq, contentReq]);
     if (state.revision !== rev || rev.diffSeq !== seq || rev.selected !== hash) return;
-    if (!r || !r.ok) {
-      rev.diffLoading = false;
-      rev.diffError = (r && r.error) || "Could not load changes for this commit";
-      render();
-      return;
-    }
-    rev.diff = String(r.diff || "");
+    rev.diffError = r && !r.ok ? ((r && r.error) || "Could not load changes for this commit") : "";
+    rev.diff = r && r.ok ? String(r.diff || "") : "";
+    rev.contentError = c && !c.ok ? ((c && c.error) || "Could not load this revision") : "";
+    rev.content = c && c.ok ? String(c.content || "") : "";
     rev.diffLoading = false;
     render();
   } catch (e) {
@@ -14861,6 +14865,27 @@ function renderRevisionView(sel) {
         title: currentReadonly() ? "This page is read-only" : "Replace the current page with this version",
         onclick: () => restoreRevision(rev, selected),
       }, rev.restoring ? "Restoring…" : "Restore this version") : null;
+      const tabs = isPage ? el("div", { class: "revision-tabs", role: "tablist", "aria-label": "Revision view" },
+        ...["document", "diff"].map((tab) => el("button", {
+          class: `revision-tab${rev.viewTab === tab ? " active" : ""}`, type: "button", role: "tab",
+          "aria-selected": rev.viewTab === tab ? "true" : "false",
+          onclick: () => { if (rev.viewTab !== tab) { rev.viewTab = tab; render(); } },
+        }, tab === "document" ? "Document" : "Changes")),
+      ) : null;
+      let viewBody;
+      if (rev.diffLoading) {
+        viewBody = el("div", { class: "revision-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }),
+          isPage && rev.viewTab === "document" ? "Loading document…" : "Loading changes…");
+      } else if (isPage && rev.viewTab === "document") {
+        viewBody = rev.contentError
+          ? el("div", { class: "revision-state error" }, rev.contentError)
+          : el("pre", { class: "revision-document", tabindex: "0" }, rev.content || "(empty document)");
+      } else {
+        viewBody = rev.diffError
+          ? el("div", { class: "revision-state error" }, rev.diffError)
+          : rev.diff.trim() ? renderRevisionDiff(rev.diff)
+          : el("div", { class: "revision-state" }, "No textual changes to show for this commit.");
+      }
       detail.append(
         el("div", { class: "revision-detail-head" },
           el("div", {},
@@ -14870,10 +14895,8 @@ function renderRevisionView(sel) {
           restoreBtn,
         ),
         !isPage ? el("div", { class: "form-hint revision-readonly-note" }, "Database history is read-only: Baseless keeps database changes as a continuing history rather than saved snapshots, so a whole database cannot be restored from an old commit. Open a row's page to restore its notes.") : null,
-        rev.diffLoading ? el("div", { class: "revision-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }), "Loading changes…")
-        : rev.diffError ? el("div", { class: "revision-state error" }, rev.diffError)
-        : rev.diff.trim() ? renderRevisionDiff(rev.diff)
-        : el("div", { class: "revision-state" }, "No textual changes to show for this commit."),
+        tabs,
+        viewBody,
       );
     } else {
       detail.append(el("div", { class: "revision-state" }, "Select a commit to see its changes."));

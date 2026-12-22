@@ -2237,4 +2237,9 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .revision-diff-line.hunk { color: var(--accent); }
 .revision-diff-line.meta { color: var(--muted); }
 .revision-readonly-note { margin: 0; }
+.revision-tabs { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.revision-tab { border: 1px solid transparent; background: transparent; color: var(--muted); padding: 5px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 12px; }
+.revision-tab:hover { background: var(--selected); color: var(--text); }
+.revision-tab.active { background: var(--selected); color: var(--text); border-color: var(--accent); }
+.revision-document { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; overflow: auto; max-height: calc(100vh - 360px); min-height: 220px; font: 13px/1.65 var(--font-sans, inherit); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 @media (max-width: 760px) { .revision-layout { grid-template-columns: 1fr; } .revision-list { max-height: 220px; } .revision-diff { max-height: 50vh; } }

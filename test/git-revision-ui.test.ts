@@ -13,27 +13,29 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   for (const fn of ["renderRevisionView", "openRevisionMode", "exitRevisionMode", "loadRevisionCommits", "loadRevisionDiff", "restoreRevision"]) {
     assert.ok(app.includes(fn), `app.js should include ${fn}`);
   }
-  for (const call of ["api.gitFileHistory", "api.gitFileDiff", "api.gitRestoreFile", "api.gitDatabaseHistory", "api.gitDatabaseDiff"]) {
+  for (const call of ["api.gitFileHistory", "api.gitFileDiff", "api.gitFileAtCommit", "api.gitRestoreFile", "api.gitDatabaseHistory", "api.gitDatabaseDiff"]) {
     assert.ok(app.includes(call), `app.js should call ${call}`);
   }
-  for (const cls of ["page-history-btn", "revision-layout", "revision-list", "revision-diff", "revision-restore-btn"]) {
+  for (const cls of ["page-history-btn", "revision-layout", "revision-list", "revision-diff", "revision-document", "revision-tabs", "revision-restore-btn"]) {
     assert.ok(app.includes(cls), `app.js should render .${cls}`);
   }
   assert.match(app, /Restore this version/);
   assert.match(app, /History/);
   assert.match(preload, /gitFileHistory:/);
   assert.match(preload, /gitFileDiff:/);
+  assert.match(preload, /gitFileAtCommit:/);
   assert.match(preload, /gitRestoreFile:/);
   assert.match(preload, /gitDatabaseHistory:/);
   assert.match(preload, /gitDatabaseDiff:/);
-  for (const channel of ["git:file-history", "git:file-diff", "git:restore-file", "git:database-history", "git:database-diff"]) {
+  for (const channel of ["git:file-history", "git:file-diff", "git:file-at-commit", "git:restore-file", "git:database-history", "git:database-diff"]) {
     assert.ok(main.includes(channel), `main.js should handle ${channel}`);
   }
-  for (const cls of [".page-history-btn", ".revision-layout", ".revision-diff-line.add", ".revision-diff-line.del", ".revision-item.active"]) {
+  for (const cls of [".page-history-btn", ".revision-layout", ".revision-diff-line.add", ".revision-diff-line.del", ".revision-item.active", ".revision-document", ".revision-tab.active"]) {
     assert.ok(css.includes(cls), `styles.css should style ${cls}`);
   }
   assert.match(guide, /Revision history/);
   assert.match(guide, /Restore this version/);
   assert.match(guide, /Database history/);
+  assert.match(guide, /Document/);
   assert.match(readme, /restore an older version|revision history/i);
 });
