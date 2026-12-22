@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("baseless", {
+  platform: process.platform,
   request: (cmd, args) => ipcRenderer.invoke("core:request", cmd, args),
   workspaceInfo: () => ipcRenderer.invoke("workspace:info"),
   systemFonts: () => ipcRenderer.invoke("fonts:list"),
@@ -30,6 +31,15 @@ contextBridge.exposeInMainWorld("baseless", {
   gitConflicts: () => ipcRenderer.invoke("git:conflicts"),
   gitResolveConflict: (opts) => ipcRenderer.invoke("git:resolve-conflict", opts || {}),
   gitAbortMerge: () => ipcRenderer.invoke("git:abort-merge"),
+  gitFileHistory: (path) => ipcRenderer.invoke("git:file-history", path),
+  gitFileDiff: (path, hash) => ipcRenderer.invoke("git:file-diff", { path, hash }),
+  gitFileAtCommit: (path, hash) => ipcRenderer.invoke("git:file-at-commit", { path, hash }),
+  gitRestoreFile: (path, hash) => ipcRenderer.invoke("git:restore-file", { path, hash }),
+  gitDatabaseHistory: (tableId) => ipcRenderer.invoke("git:database-history", tableId),
+  gitDatabaseDiff: (tableId, hash) => ipcRenderer.invoke("git:database-diff", { tableId, hash }),
+  gitRowHistory: (path, tableId, rowId) => ipcRenderer.invoke("git:row-history", { path, tableId, rowId }),
+  gitRowAtCommit: (tableId, rowId, hash) => ipcRenderer.invoke("git:row-at-commit", { tableId, rowId, hash }),
+  gitRowDiff: (tableId, rowId, hash) => ipcRenderer.invoke("git:row-diff", { tableId, rowId, hash }),
   quitApp: () => ipcRenderer.invoke("app:quit"),
   chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
   createWorkspace: (opts) => ipcRenderer.invoke("workspace:create", opts || {}),

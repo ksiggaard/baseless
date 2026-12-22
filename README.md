@@ -24,12 +24,15 @@ no cloud service required.
   contents from one place.
 - **Make it yours** — lock pages or databases, keep workspaces read-only,
   switch themes, choose your fonts and tune the layout.
+- **Keep pictures light** — new images are resized to 4K and saved in the
+  compact WebP format, with image quality adjustable in Settings.
 - **Keep it portable** — every workspace is just a folder. Copying that folder
   is a complete backup, and you can move it to another computer whenever you
   like.
 - **Sync when you want to** — optional Git hosting lets you pull, push, sync,
-  use branches and resolve conflicts in the app. Local-only workspaces stay
-  local.
+  use branches, resolve conflicts in the app, review revision history and
+  diffs, preview any earlier page read-only as it looked in the app, and
+  restore an older version. Local-only workspaces stay local.
 
 ## Your data stays yours
 

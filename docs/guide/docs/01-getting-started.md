@@ -65,8 +65,9 @@ invoices or ideas.
    due date or **Number** for a score.
 3. Click **+ New row**, type a title and fill in the cells.
 4. Click a cell to edit it. Press `Enter` to save and move on.
-5. Hover a row's title cell and click **OPEN** to open its row page: a
-   normal page that shows the same values as properties.
+5. Hover a row's title cell so its page icon turns into a drag handle, click
+   it and choose **Open page** — or hold `Ctrl/Cmd` and click the row name — to
+   open its row page: a normal page that shows the same values as properties.
 6. Use the **+** in the header to add more columns, and drag column edges to
    resize them.
 
@@ -91,7 +92,8 @@ the same finder.
 | `Ctrl/Cmd + P` | Open the fuzzy finder |
 | `Ctrl/Cmd + W` | Close the current tab |
 | `Ctrl/Cmd + Shift + B` | Cycle sidebar: full → compact rail → hidden (`Ctrl/Cmd + \` also works where available) |
-| `Ctrl/Cmd + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
+| `Ctrl + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
+| `Ctrl/Cmd + ,` | Open Settings |
 | `Ctrl/Cmd + Shift + P` / `L` / `S` | Git push / pull / sync (Git workspaces) |
 | `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset zoom |
 | `/` | Insert a block on an empty line |

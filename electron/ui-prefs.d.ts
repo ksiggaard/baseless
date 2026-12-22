@@ -1,6 +1,7 @@
 export interface UiPrefs {
   hideAppMenu: boolean;
   author: string;
+  imageQuality: number;
 }
 
 export declare const DEFAULT_UI_PREFS: Readonly<UiPrefs>;

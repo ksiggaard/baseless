@@ -3,10 +3,12 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
+import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
+import { revisionDocumentModel } from "./revision-doc.js";
 import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
@@ -35,6 +37,9 @@ import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoin
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
 
 const api = window.baseless;
+// Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
+const APP_PLATFORM = api.platform || (typeof navigator !== "undefined" && /mac/i.test(`${navigator.platform || ""} ${navigator.userAgent || ""}`) ? "darwin" : "linux");
+const PRIMARY_MOD = shortcutModifier(APP_PLATFORM);
 
 // Page undo/redo history: per page id, snapshots of {title, blocks} (runtime
 // __uid fields stripped). Recorded on every page save; typing coalesces.
@@ -201,6 +206,7 @@ const state = {
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
+  revision: null,        // active Revision history mode: { kind, id, path, commits, selected, diff, ... }
   sidebarWidth: (() => {
     const saved = Number(localStorage.getItem("baseless.sidebarWidth"));
     return Number.isFinite(saved) && saved >= 180 && saved <= 640 ? saved : 250;
@@ -214,7 +220,7 @@ const state = {
   gitStatus: null, // latest Git hosting status for the current workspace
   gitBusy: "", // active slow Git operation id (sync/pull/push/merge/…) or empty
   gitBusyLabel: "",
-  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", imageQuality: 80, canHideAppMenu: true }, // per-install UI preferences (from main process)
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
@@ -447,7 +453,12 @@ async function reopenSelection() {
 }
 
 async function loadPage(id) {
+  if (state.revision && (state.revision.kind !== "page" || state.revision.id !== id)) state.revision = null;
   const r = await api.request("page", { id });
+  if (r.ok && r.result && isBundledDocs()) {
+    r.result.blocks = (r.result.blocks || []).map((b) =>
+      b && typeof b.text === "string" ? { ...b, text: adaptShortcutText(b.text, APP_PLATFORM) } : b);
+  }
   state.pendingBody = undefined;
   state.selection = { kind: "page", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
   if (r.ok && r.result) {
@@ -460,6 +471,7 @@ async function loadPage(id) {
 }
 
 async function loadTable(id) {
+  if (state.revision && (state.revision.kind !== "database" || state.revision.id !== id)) state.revision = null;
   // Metadata first: which view is active, the database row limit and the
   // views list. The row payload itself is fetched through `table` with the
   // active view's filter/sort/group applied by the core (paged when the
@@ -3562,7 +3574,16 @@ function renderEditableCell(row, def, tableId) {
     if (isTitle) {
       const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
         || defaultTypeIcon("page", "cell-page-icon");
-      return cell({ class: "cell-title" }, el("div", { class: "cell-title-inner" }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val)), rowOpenButton(row)));
+      return cell({ class: "cell-title" }, el("div", {
+        class: "cell-title-inner",
+        title: row.page ? `${PRIMARY_MOD}-click to open row page` : null,
+        onmousedown: (e) => {
+          if ((e.ctrlKey || e.metaKey) && row.page) {
+            e.preventDefault(); e.stopPropagation();
+            openElement("page", row.page, { newTab: true });
+          }
+        },
+      }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val))));
     }
     return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
   }
@@ -3848,8 +3869,16 @@ function renderEditableCell(row, def, tableId) {
   if (isTitle) {
     // The title column shows the row page's icon (emoji/material/image, or the
     // default page glyph) next to the editable title. On row hover the icon
-    // swaps to a drag handle (reorder; click for the row menu) and a selection
-    // checkbox appears — no floating controls outside the table.
+    // swaps to a larger drag handle (reorder; click for the row menu) and a
+    // selection checkbox slides in; Ctrl/Cmd-clicking the name opens the row
+    // page directly.
+    input.title = row.page ? `${PRIMARY_MOD}-click to open row page` : "";
+    input.addEventListener("mousedown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && row.page) {
+        e.preventDefault(); e.stopPropagation();
+        openElement("page", row.page, { newTab: true });
+      }
+    });
     const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
       || defaultTypeIcon("page", "cell-page-icon");
     return cell({ class: "cell-edit cell-title" }, el("div", { class: "cell-title-inner" },
@@ -3858,7 +3887,7 @@ function renderEditableCell(row, def, tableId) {
         el("span", { class: "cell-page-glyph" }, iconNode),
         el("button", {
           class: "cell-row-handle mi",
-          title: "Drag to reorder · click for actions",
+          title: "Drag to reorder · click for row actions",
           onmousedown: (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -3868,7 +3897,6 @@ function renderEditableCell(row, def, tableId) {
         }, "drag_indicator"),
       ),
       input,
-      rowOpenButton(row),
     ));
   }
   return cell({ class: "cell-edit" }, input);
@@ -3886,16 +3914,6 @@ function rowSelectCheck(row, tableId) {
       toggleRowSelection(tableId, row.id);
     },
   }, on ? "✓" : "");
-}
-
-/** Hover "OPEN" button in the title cell: opens the row's page in a new tab. */
-function rowOpenButton(row) {
-  if (!row || !row.page) return null;
-  return el("button", {
-    class: "title-open-btn",
-    title: "Open page in a new tab",
-    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", row.page, { newTab: true }); },
-  }, el("span", { class: "mi" }, "open_in_new"), el("span", {}, "OPEN"));
 }
 
 /** Multi-select option popover for a database table cell: checkboxes over the
@@ -6277,12 +6295,12 @@ function renderCompactSidebar() {
     "aria-label": title,
     onclick,
   }, glyph);
-  const brandBtn = iconBtn(brandSvg(), "Expand sidebar (Ctrl/Cmd+Shift+B)", () => setSidebarMode("expanded"), { className: "compact-brand" });
-  const searchBtn = iconBtn(el("span", { class: "mi" }, "search"), "Search pages and databases (Ctrl/Cmd+P)", () => openFuzzyFinder());
+  const brandBtn = iconBtn(brandSvg(), `Expand sidebar (${formatShortcut("Shift+B", APP_PLATFORM)})`, () => setSidebarMode("expanded"), { className: "compact-brand" });
+  const searchBtn = iconBtn(el("span", { class: "mi" }, "search"), `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, () => openFuzzyFinder());
   const newBtn = ro ? null : el("button", {
     class: "compact-btn",
     type: "button",
-    title: "New page or database (Ctrl/Cmd+N)",
+    title: `New page or database (${formatShortcut("N", APP_PLATFORM)})`,
     "aria-label": "New page or database",
     onmousedown: (e) => { e.preventDefault(); openNewPageMenu(e.currentTarget, {}); },
     onclick: (e) => { if (e.detail === 0) openNewPageMenu(e.currentTarget, {}); },
@@ -6354,6 +6372,7 @@ function gitLogoSvg() {
 }
 
 let reloadMenuEl = null;
+let gitProgressDockEl = null;
 function closeReloadMenu() {
   reloadMenuEl?.remove();
   reloadMenuEl = null;
@@ -6382,7 +6401,9 @@ function openReloadMenu(anchor) {
   const onDoc = (e) => { if (!menu.isConnected) { close(); return; } if (e.target.closest?.(".workspace-reload-menu, .workspace-reload-btn")) return; close(); };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
   const icons = { reload: "refresh", sync: "sync", pull: "download", push: "upload", resolve: "warning", hosting: "settings", "enable-git": "add_link", "clone-git": "download" };
-  for (const item of reloadMenuItems(state.gitStatus)) {
+  const sync = gitSyncIndicator(state.gitStatus);
+  if (sync) menu.append(el("div", { class: `workspace-reload-status ${sync.tone}` }, sync.title));
+  for (const item of reloadMenuItems(state.gitStatus, APP_PLATFORM)) {
     menu.append(el("button", {
       class: "page-menu-item workspace-reload-item",
       type: "button",
@@ -6395,12 +6416,16 @@ function openReloadMenu(anchor) {
         if (item.id === "enable-git") { openGitSetupDialog({ mode: "enable" }); return; }
         if (item.id === "clone-git") { openGitSetupDialog({ mode: "clone" }); return; }
       },
-    }, el("span", { class: "page-menu-icon mi" }, icons[item.id] || "chevron_right"), el("span", {}, item.label)));
+    },
+      el("span", { class: "page-menu-icon mi" }, icons[item.id] || "chevron_right"),
+      el("span", { class: "page-menu-label" }, item.label),
+      item.shortcut ? el("span", { class: "page-menu-shortcut" }, item.shortcut) : null,
+    ));
   }
   document.body.append(menu);
   reloadMenuEl = menu;
   const r = anchor.getBoundingClientRect();
-  const width = 230;
+  const width = 285;
   menu.style.width = `${width}px`;
   menu.style.left = `${Math.round(Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)))}px`;
   menu.style.top = `${Math.round(r.bottom + 6)}px`;
@@ -6412,16 +6437,18 @@ function openReloadMenu(anchor) {
 
 function renderSidebarContent() {
   const searchBtn = el("button", {
-    class: "sidebar-icon-btn", title: "Search pages and databases (Ctrl+P)", "aria-label": "Search",
+    class: "sidebar-icon-btn", title: `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, "aria-label": "Search",
     onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
   }, el("span", { class: "mi" }, "search"));
   const isGit = !!(state.gitStatus && state.gitStatus.repo);
-  const reloadTitle = isGit
+  const sync = gitSyncIndicator(state.gitStatus);
+  const reloadBase = isGit
     ? `Reload or Git actions${state.gitStatus.branch ? ` · branch ${state.gitStatus.branch}` : ""}`
     : "Reload workspace options";
+  const reloadTitle = sync ? `${reloadBase} · ${sync.title}` : reloadBase;
   const busy = !!state.gitBusy;
   const reloadBtn = el("button", {
-    class: `sidebar-icon-btn workspace-reload-btn${isGit ? " is-git" : ""}${busy ? " is-busy" : ""}`,
+    class: `sidebar-icon-btn workspace-reload-btn${isGit ? " is-git" : ""}${busy ? " is-busy" : ""}${sync ? ` needs-sync ${sync.tone}` : ""}`,
     title: busy ? `${state.gitBusyLabel}…` : reloadTitle,
     "aria-label": busy ? `${state.gitBusyLabel}…` : reloadTitle,
     "data-default-title": reloadTitle,
@@ -6432,6 +6459,7 @@ function renderSidebarContent() {
   },
     el("span", { class: "workspace-reload-glyph" }, "↻"),
     isGit ? el("span", { class: "sidebar-git-logo", title: "Git workspace", html: gitLogoSvg() }) : null,
+    sync ? el("span", { class: `workspace-sync-badge ${sync.tone}`, title: sync.title, "aria-hidden": "true" }, sync.badge) : null,
   );
   return [
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
@@ -7098,7 +7126,8 @@ const PAGE_ICONS = {
   densityComfy: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M3 2.5h10M3 8h10M3 13.5h10"/></svg>',
   font: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13 6.5 3.5 10.5 13M4 9.8h5"/><path d="M11 10.5c0-1.2 1-1.9 2.4-1.9.4 0 .8 0 1.1.2v2.9c0 .8-.6 1.3-1.5 1.3-1 0-1.7-.6-1.7-1.3 0-.9.9-1.3 2-1.3h1.2" stroke-width="1.1"/></svg>',
   rows: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="M2.5 6.5h11M2.5 9.8h11"/></svg>',
-  check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  history: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M2.5 3v3h3"/><path d="M8 5.2v3l2 1.2"/></svg>',
 };
 
 function renderPageMenu() {
@@ -7134,6 +7163,11 @@ function renderPageMenu() {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
   }, isLocked, false, null, isLocked ? PAGE_ICONS.unlock : PAGE_ICONS.lock);
+  const revisionActive = !!(state.revision && state.revision.kind === kind && state.revision.id === id);
+  const historyItem = state.gitStatus && state.gitStatus.repo && onCurrent ? item(revisionActive ? "Exit revision history" : "Revision history", () => {
+    closePageMenu();
+    if (revisionActive) exitRevisionMode(); else openRevisionMode(kind, id);
+  }, false, false, null, PAGE_ICONS.history) : null;
   // View / layout options (density, font, TOC — and full width for pages) live
   // in a "Layout" submenu.
   const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
@@ -7302,13 +7336,14 @@ function renderPageMenu() {
     const redoIcon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 13.5 7 10 10.5"/><path d="M13.5 7H6.7a3.7 3.7 0 0 0 0 7.4h2.8"/></svg>';
     menu.append(
       el("div", { class: "page-menu-icons" },
-        iconBtn("Undo (Ctrl+Z)", !(hist && hist.canUndo()), undoIcon, () => undoPage(id)),
-        iconBtn("Redo (Ctrl+Shift+Z)", !(hist && hist.canRedo()), redoIcon, () => redoPage(id)),
+        iconBtn(`Undo (${formatShortcut("Z", APP_PLATFORM)})`, !(hist && hist.canUndo()), undoIcon, () => undoPage(id)),
+        iconBtn(`Redo (${formatShortcut("Shift+Z", APP_PLATFORM)})`, !(hist && hist.canRedo()), redoIcon, () => redoPage(id)),
       ),
       el("div", { class: "menu-sep" }),
       layoutItem,
       lockItem,
-      el("div", { class: "menu-sep" }),
+      ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
+      ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
@@ -7339,7 +7374,8 @@ function renderPageMenu() {
       layoutItem,
       rowLimitItem,
       lockItem,
-      el("div", { class: "menu-sep" }),
+      ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
+      ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
@@ -7705,7 +7741,13 @@ function closeIconPicker() {
 }
 
 async function applyIcon(kind, id, payload) {
-  const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...payload } : { kind, id, ...payload });
+  let req = { ...(payload || {}) };
+  if (req.image_base64) {
+    const processed = await compressImageForStorage(req.filename || "icon.png", req.image_base64, req.mime || "");
+    req = { ...req, image_base64: processed.base64, filename: processed.name || "icon.webp" };
+  }
+  delete req.mime;
+  const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...req } : { kind, id, ...req });
   if (!r.ok) { state.queryError = r.error; console.error(r.error); return; }
   if (payload.icon) rememberIcon(payload.icon);
   closeIconPicker();
@@ -7748,7 +7790,7 @@ function fileToBase64(file) {
 async function uploadIconFile(kind, id, file) {
   if (!file) return;
   const b64 = await fileToBase64(file);
-  await applyIcon(kind, id, { image_base64: b64, filename: file.name || "icon.png" });
+  await applyIcon(kind, id, { image_base64: b64, filename: file.name || "icon.png", mime: file.type || "" });
 }
 
 const RECENT_ICONS_KEY = "baseless.recentIcons";
@@ -10184,8 +10226,8 @@ function openImageAnnotator(block, uid) {
   state.textMonoBtn = el("button", { class: "annotate-tool annotate-text-style", title: "Monospace", onmousedown: (ev) => { ev.preventDefault(); const selT = selectedLayer()?.kind === "text" ? selectedLayer() : null; if (selT) { record(() => { selT.mono = !selT.mono; }); renderAnnotateLayers(); } else state.textMono = !state.textMono; syncTextUI(); } }, "M");
   textOpts.append(state.textBoldBtn, state.textItalicBtn, state.textMonoBtn);
 
-  const undoBtn = el("button", { class: "annotate-tool", title: "Undo (Ctrl+Z)", onmousedown: (ev) => { ev.preventDefault(); if (!undoBtn.disabled) undo(); } }, glyphEl("undo"));
-  const redoBtn = el("button", { class: "annotate-tool", title: "Redo (Ctrl+Shift+Z)", onmousedown: (ev) => { ev.preventDefault(); if (!redoBtn.disabled) redo(); } }, glyphEl("redo"));
+  const undoBtn = el("button", { class: "annotate-tool", title: `Undo (${formatShortcut("Z", APP_PLATFORM)})`, onmousedown: (ev) => { ev.preventDefault(); if (!undoBtn.disabled) undo(); } }, glyphEl("undo"));
+  const redoBtn = el("button", { class: "annotate-tool", title: `Redo (${formatShortcut("Shift+Z", APP_PLATFORM)})`, onmousedown: (ev) => { ev.preventDefault(); if (!redoBtn.disabled) redo(); } }, glyphEl("redo"));
   const clearBtn = el("button", { class: "annotate-tool", title: "Reset / clear all annotations", onmousedown: (ev) => { ev.preventDefault(); if (clearBtn.disabled) return; record(() => { state.layers = []; state.redo = []; state.selectedId = null; }); renderAnnotateLayers(); } }, glyphEl("clear"));
   const cancelBtn = el("button", { class: "annotate-btn", onmousedown: (ev) => { ev.preventDefault(); state.requestClose?.(); } }, "Cancel");
   const applyBtn = el("button", { class: "annotate-btn primary", onmousedown: (ev) => { ev.preventDefault(); applyAnnotator(); } }, "Apply");
@@ -10680,7 +10722,8 @@ async function applyAnnotator() {
   drawLayers(ctx, state.layers, outW, outH);
   const dataUrl = canvas.toDataURL("image/png");
   const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  const res = await api.request("store_asset", { filename: "annotated.png", data_base64: base64 });
+  const processed = await compressImageForStorage("annotated.png", base64, "image/png");
+  const res = await api.request("store_asset", { filename: processed.name || "annotated.webp", data_base64: processed.base64 });
   if (!res.ok) { showToast(`Couldn't save annotated image: ${res.error}`); state.applying = false; return; }
   block.__prevAnnotatePath = info.path;
   block.text = formatImageLine({ alt: info.alt, path: res.result.path, width: info.width, crop: null });
@@ -10821,6 +10864,16 @@ function imageSizeFromBase64(base64) {
   });
 }
 
+/** Compress/resize an image for workspace storage using the current setting. */
+async function compressImageForStorage(name, base64, mime = "") {
+  return compressImageBase64({
+    name: name || "image.png",
+    base64,
+    mime: mime || "",
+    quality: normalizeImageQuality(state.uiPrefs?.imageQuality ?? DEFAULT_IMAGE_QUALITY),
+  });
+}
+
 /**
  * Insert an image block, storing the asset. `placement` is either:
  *   - a uid (number|string): insert after that block
@@ -10829,12 +10882,13 @@ function imageSizeFromBase64(base64) {
  * Captures the page identity before awaiting so a selection change while a
  * picker or asset store is in flight cannot land the image in another page.
  */
-async function insertImageFromBase64({ name, base64 }, placement = null) {
+async function insertImageFromBase64({ name, base64, mime = "" }, placement = null) {
   const pageId = state.selection.kind === "page" ? state.selection.id : null;
   if (!pageId) return;
-  const size = await imageSizeFromBase64(base64);
+  const processed = await compressImageForStorage(name || "image.png", base64, mime);
+  const size = processed.width && processed.height ? { width: processed.width, height: processed.height } : await imageSizeFromBase64(processed.base64);
   if (!size) { showToast("Couldn't read that image"); return; }
-  const r = await api.request("store_asset", { filename: name || "image.png", data_base64: base64 });
+  const r = await api.request("store_asset", { filename: processed.name || "image.png", data_base64: processed.base64 });
   if (!r.ok) { showToast(`Couldn't store image: ${r.error}`); return; }
   if (state.selection.kind !== "page" || state.selection.id !== pageId) return; // page changed mid-insert
   const blocks = editorBlocks();
@@ -10861,7 +10915,7 @@ async function insertImageFromFile(file, placement = null) {
   }
   try {
     const base64 = await fileToBase64NoPrefix(file);
-    await insertImageFromBase64({ name: file.name || "image.png", base64 }, placement);
+    await insertImageFromBase64({ name: file.name || "image.png", base64, mime: file.type || "" }, placement);
   } catch (err) {
     showToast(`Couldn't insert image: ${err?.message || err}`);
   }
@@ -10908,7 +10962,8 @@ async function fetchLinkMeta(url) {
     if (!r || !r.ok) return { ok: false, url, meta: empty };
     let image = "";
     if (r.imageBase64) {
-      const st = await api.request("store_asset", { filename: r.imageName || "link-preview.png", data_base64: r.imageBase64 });
+      const processed = await compressImageForStorage(r.imageName || "link-preview.png", r.imageBase64, "");
+      const st = await api.request("store_asset", { filename: processed.name || "link-preview.webp", data_base64: processed.base64 });
       if (st.ok) image = st.result.path;
     }
     const vid = youtubeId(r.url || url) || "";
@@ -10924,7 +10979,8 @@ async function insertImageFromUrlBlock(block, url) {
   showToast("Downloading image…");
   const r = await api.downloadImage(url);
   if (!r || !r.ok) { showToast(`Couldn't download image: ${r?.error || "unknown error"}`); return; }
-  const st = await api.request("store_asset", { filename: r.name || "image.png", data_base64: r.base64 });
+  const processed = await compressImageForStorage(r.name || "image.png", r.base64, r.contentType || "");
+  const st = await api.request("store_asset", { filename: processed.name || "image.webp", data_base64: processed.base64 });
   if (!st.ok) { showToast(`Couldn't store image: ${st.error}`); return; }
   const blocks = editorBlocks();
   const at = blocks.indexOf(block);
@@ -13948,14 +14004,15 @@ function parseCoverInput(text) {
   if (!t) return null;
   if (t.startsWith(COVER_GRADIENT_PREFIX)) return { kind: "gradient", value: t };
   const m = /^data:image\/([a-z0-9.+-]+);base64,(.+)$/i.exec(t);
-  if (m) return { kind: "data", name: `cover.${m[1] === "jpeg" ? "jpg" : m[1]}`, base64: m[2] };
+  if (m) return { kind: "data", name: `cover.${m[1] === "jpeg" ? "jpg" : m[1]}`, base64: m[2], mime: `image/${m[1].toLowerCase()}` };
   if (/^https?:\/\//i.test(t)) return { kind: "url", url: t };
   return null;
 }
 
 /** Store a base64 image as an asset and set it as the cover. */
-async function setCoverFromBase64(kind, id, name, base64) {
-  const res = await api.request("store_asset", { filename: name || "cover.png", data_base64: base64 });
+async function setCoverFromBase64(kind, id, name, base64, mime = "") {
+  const processed = await compressImageForStorage(name || "cover.png", base64, mime);
+  const res = await api.request("store_asset", { filename: processed.name || "cover.webp", data_base64: processed.base64 });
   if (!res.ok) { showToast(`Couldn't store cover: ${res.error}`); return false; }
   await setViewCover(kind, id, res.result.path);
   return true;
@@ -13967,7 +14024,7 @@ async function setCoverFromUrl(kind, id, url) {
   showToast("Downloading image…");
   const r = await api.downloadImage(url);
   if (!r || !r.ok) { showToast(`Couldn't download image: ${r?.error || "unknown error"}`); return false; }
-  return setCoverFromBase64(kind, id, r.name || "cover.png", r.base64);
+  return setCoverFromBase64(kind, id, r.name || "cover.png", r.base64, r.contentType || "");
 }
 
 /** Handle a dropped or pasted File/image for the cover popover. */
@@ -13975,7 +14032,7 @@ async function handleCoverFile(kind, id, file) {
   if (!file || !String(file.type || "").startsWith("image/")) { showToast("Only image files are supported"); return; }
   try {
     const b64 = await fileToBase64NoPrefix(file);
-    await setCoverFromBase64(kind, id, file.name || "cover.png", b64);
+    await setCoverFromBase64(kind, id, file.name || "cover.png", b64, file.type || "");
   } catch (err) {
     showToast(`Couldn't read image: ${err?.message || err}`);
   }
@@ -13995,7 +14052,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
   const dropZone = el("div", { class: "cover-dropzone", tabindex: "0" },
     el("div", { class: "cover-dropzone-icon mi" }, "image"),
     el("div", { class: "cover-dropzone-title" }, "Click to upload, drop an image here, or paste"),
-    el("div", { class: "cover-dropzone-hint" }, "PNG, JPG, GIF, WebP, SVG · Ctrl+V pastes from the clipboard"),
+    el("div", { class: "cover-dropzone-hint" }, `PNG, JPG, GIF, WebP, SVG · ${formatShortcut("V", APP_PLATFORM)} pastes from the clipboard`),
   );
   const chooseFile = async () => {
     if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
@@ -14016,7 +14073,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
     const text = e.dataTransfer?.getData?.("text/uri-list") || e.dataTransfer?.getData?.("text/plain") || "";
     if (files[0]) { close(); await handleCoverFile(kind, id, files[0]); return; }
     const parsed = parseCoverInput(text);
-    if (parsed?.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64); return; }
+    if (parsed?.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64, parsed.mime || ""); return; }
     if (parsed?.kind === "url") { close(); await setCoverFromUrl(kind, id, parsed.url); return; }
   });
 
@@ -14026,7 +14083,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
   const urlApply = el("button", { class: "small-btn primary", onclick: async () => {
     const parsed = parseCoverInput(urlInput.value);
     if (!parsed) return;
-    if (parsed.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64); return; }
+    if (parsed.kind === "data") { close(); await setCoverFromBase64(kind, id, parsed.name, parsed.base64, parsed.mime || ""); return; }
     if (parsed.kind === "gradient") { close(); await setViewCover(kind, id, parsed.value, 50); return; }
     close();
     await setCoverFromUrl(kind, id, parsed.url);
@@ -14087,7 +14144,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
       const parsed = parseCoverInput(txt);
       if (parsed) {
         e.preventDefault(); e.stopPropagation(); close();
-        if (parsed.kind === "data") await setCoverFromBase64(kind, id, parsed.name, parsed.base64);
+        if (parsed.kind === "data") await setCoverFromBase64(kind, id, parsed.name, parsed.base64, parsed.mime || "");
         else if (parsed.kind === "url") await setCoverFromUrl(kind, id, parsed.url);
         else await setViewCover(kind, id, parsed.value, 50);
       }
@@ -14571,11 +14628,12 @@ function renderTopStrip() {
   const canBack = state.historyIndex > 0;
   const canForward = state.historyIndex < state.history.length - 1;
   const sidebarGlyph = { expanded: "◧", compact: "▥", hidden: "☰" }[state.sidebarMode] || "◧";
+  const sidebarShortcut = formatShortcut("Shift+B", APP_PLATFORM);
   const sidebarTitle = {
-    expanded: "Sidebar: expanded — switch to compact (Ctrl/Cmd+Shift+B)",
-    compact: "Sidebar: compact — hide (Ctrl/Cmd+Shift+B)",
-    hidden: "Sidebar: hidden — expand (Ctrl/Cmd+Shift+B)",
-  }[state.sidebarMode] || "Toggle sidebar (Ctrl/Cmd+Shift+B)";
+    expanded: `Sidebar: expanded — switch to compact (${sidebarShortcut})`,
+    compact: `Sidebar: compact — hide (${sidebarShortcut})`,
+    hidden: `Sidebar: hidden — expand (${sidebarShortcut})`,
+  }[state.sidebarMode] || `Toggle sidebar (${sidebarShortcut})`;
   return el(
     "div",
     { class: "topstrip" },
@@ -14640,8 +14698,419 @@ function renderMain(opts = {}) {
   return renderMainContent(opts);
 }
 
+function pageRepoPath(sel) {
+  const rel = String(sel?.data?.path || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!rel) return null;
+  return rel.startsWith("docs/") ? rel : `docs/${rel}`;
+}
+
+function exitRevisionMode() {
+  state.revision = null;
+  render();
+}
+
+/** Enter Revision mode for the current page or database (Git workspaces only). */
+async function openRevisionMode(kind, id) {
+  if (!state.gitStatus || !state.gitStatus.repo) {
+    showToast("Revision history is available in Git-hosted workspaces");
+    return;
+  }
+  const sel = state.selection;
+  if (!sel || sel.kind !== kind || sel.id !== id || !sel.data) return;
+  const row = kind === "page" && sel.data?.row ? sel.data.row : null;
+  const rev = {
+    kind, id,
+    path: kind === "page" ? pageRepoPath(sel) : null,
+    tableId: row ? row.table_id : null,
+    rowId: row ? row.row_id : null,
+    loading: true, error: "", commits: [], selected: "", diff: "", diffLoading: false, diffError: "",
+    content: "", contentError: "", previous: null, rowFields: null, rowPreviousFields: null, rowDeleted: false, rowDiff: "",
+    viewTab: "diff", restoring: false, diffSeq: 0,
+  };
+  state.revision = rev;
+  render();
+  await loadRevisionCommits(rev);
+}
+
+async function loadRevisionCommits(rev) {
+  try {
+    let r = null;
+    if (rev.kind === "page") {
+      if (!rev.path) r = { ok: false, error: "This page has no saved file yet" };
+      else if (rev.tableId && rev.rowId) r = await api.gitRowHistory?.(rev.path, rev.tableId, rev.rowId);
+      else r = await api.gitFileHistory?.(rev.path);
+    } else {
+      r = await api.gitDatabaseHistory?.(rev.id);
+    }
+    if (state.revision !== rev) return;
+    if (!r || !r.ok) {
+      rev.loading = false;
+      rev.error = (r && r.error) || "Could not load revision history";
+      render();
+      return;
+    }
+    rev.commits = Array.isArray(r.commits) ? r.commits : [];
+    rev.loading = false;
+    if (rev.commits.length) {
+      rev.selected = rev.commits[0].hash;
+      render();
+      await loadRevisionDiff(rev, rev.selected);
+    } else {
+      render();
+    }
+  } catch (e) {
+    if (state.revision !== rev) return;
+    rev.loading = false;
+    rev.error = String((e && e.message) || e);
+    render();
+  }
+}
+
+async function loadRevisionDiff(rev, hash) {
+  if (state.revision !== rev) return;
+  const seq = ++rev.diffSeq;
+  rev.selected = hash;
+  rev.diff = "";
+  rev.diffError = "";
+  rev.content = "";
+  rev.contentError = "";
+  rev.rowFields = null;
+  rev.rowPreviousFields = null;
+  rev.rowDeleted = false;
+  rev.rowDiff = "";
+  rev.diffLoading = true;
+  render();
+  try {
+    const isRowPage = rev.kind === "page" && !!(rev.tableId && rev.rowId);
+    const diffReq = rev.kind === "page"
+      ? api.gitFileDiff?.(rev.path, hash)
+      : api.gitDatabaseDiff?.(rev.id, hash);
+    const contentReq = rev.kind === "page"
+      ? api.gitFileAtCommit?.(rev.path, hash)
+      : Promise.resolve(null);
+    const rowReq = isRowPage ? api.gitRowAtCommit?.(rev.tableId, rev.rowId, hash) : Promise.resolve(null);
+    const rowDiffReq = isRowPage ? api.gitRowDiff?.(rev.tableId, rev.rowId, hash) : Promise.resolve(null);
+    const [r, c, row, rowDiff] = await Promise.all([diffReq, contentReq, rowReq, rowDiffReq]);
+    if (state.revision !== rev || rev.diffSeq !== seq || rev.selected !== hash) return;
+    rev.diffError = r && !r.ok ? ((r && r.error) || "Could not load changes for this commit") : "";
+    rev.diff = r && r.ok ? String(r.diff || "") : "";
+    rev.contentError = c && !c.ok ? ((c && c.error) || "Could not load this revision") : "";
+    rev.content = c && c.ok ? String(c.content || "") : "";
+    rev.previous = c && c.ok && c.previous != null ? String(c.previous) : null;
+    rev.rowFields = row && row.ok ? (row.fields || {}) : null;
+    rev.rowPreviousFields = row && row.ok && row.previous ? (row.previous.fields || {}) : null;
+    rev.rowDeleted = !!(row && row.ok && row.deleted);
+    rev.rowDiff = rowDiff && rowDiff.ok ? String(rowDiff.diff || "") : "";
+    rev.diffLoading = false;
+    render();
+  } catch (e) {
+    if (state.revision !== rev || rev.diffSeq !== seq) return;
+    rev.diffLoading = false;
+    rev.diffError = String((e && e.message) || e);
+    render();
+  }
+}
+
+function formatRevisionDate(iso) {
+  const d = new Date(String(iso || ""));
+  if (!Number.isFinite(d.getTime())) return String(iso || "");
+  return d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderRevisionDiff(text) {
+  const lines = String(text || "").replace(/\n$/, "").split("\n");
+  return el("pre", { class: "revision-diff", tabindex: "0" }, ...lines.map((line) => {
+    let cls = "ctx";
+    if (line.startsWith("diff --git ") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) cls = "meta";
+    else if (line.startsWith("@@")) cls = "hunk";
+    else if (line.startsWith("+")) cls = "add";
+    else if (line.startsWith("-")) cls = "del";
+    return el("span", { class: `revision-diff-line ${cls}` }, line || " ");
+  }));
+}
+
+async function restoreRevision(rev, commit) {
+  if (rev.restoring) return;
+  if (rev.kind !== "page" || !rev.path) return;
+  if (currentReadonly()) { showToast("This page is read-only"); return; }
+  const isRowPage = !!(rev.tableId && rev.rowId);
+  const ok = await confirmDialog({
+    title: "Restore this version?",
+    message: `Replace the current page with the version from ${formatRevisionDate(commit.date)} by ${commit.author || commit.email || "Unknown author"}? Uncommitted changes to this page will be replaced.${isRowPage ? " This restores the page note and header only; database property values are not changed." : ""} You can Sync afterwards to save the restored version in Git.`,
+  });
+  if (!ok) return;
+  rev.restoring = true;
+  render();
+  const r = await withGitBusy("restore", "Restoring page version", () => api.gitRestoreFile?.(rev.path, commit.hash));
+  if (r === null) { rev.restoring = false; render(); return; }
+  rev.restoring = false;
+  if (!r || !r.ok) {
+    showToast(`Could not restore version: ${(r && r.error) || "unknown error"}`);
+    render();
+    return;
+  }
+  state.revision = null;
+  showToast("Version restored — review the page, then Sync to save it in Git");
+  await reload();
+}
+
+function revisionInline(tag, attrs, text) {
+  const node = el(tag, attrs || {});
+  node.innerHTML = renderInlineHtml(text || "");
+  return node;
+}
+
+function formatRevisionPropertyValue(entry, value) {
+  if (value == null || value === "") return "—";
+  if (typeof value === "boolean") return value ? "✓" : "—";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  if (entry && ["date", "created_time", "last_edited_time"].includes(entry.type)) {
+    return formatDateRegional(String(value), state.meta.regional);
+  }
+  return String(value);
+}
+
+function sameRevisionValue(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+function revisionRowPropertyChanges(sel, rev) {
+  const defs = rowPropertyEntries(sel.data?.row_properties || []);
+  const before = rev.rowPreviousFields || {};
+  const after = rev.rowFields || {};
+  const changes = [];
+  for (const entry of defs) {
+    if (entry.show === "hidden") continue;
+    const prev = Object.prototype.hasOwnProperty.call(before, entry.name) ? before[entry.name] : null;
+    const curr = Object.prototype.hasOwnProperty.call(after, entry.name) ? after[entry.name] : null;
+    if (!sameRevisionValue(prev, curr)) {
+      changes.push({
+        label: entry.label || entry.name,
+        before: formatRevisionPropertyValue(entry, prev),
+        after: formatRevisionPropertyValue(entry, curr),
+      });
+    }
+  }
+  return changes;
+}
+
+function renderRevisionRowProperties(sel, rev) {
+  if (!sel.data?.row || rev.rowFields == null) return null;
+  const defs = rowPropertyEntries(sel.data.row_properties || []).filter((entry) => entry.show !== "hidden");
+  if (!defs.length) return null;
+  const before = rev.rowPreviousFields;
+  const props = el("div", { class: "revision-doc-properties" });
+  for (const entry of defs) {
+    const hasValue = Object.prototype.hasOwnProperty.call(rev.rowFields, entry.name);
+    const value = hasValue ? rev.rowFields[entry.name] : null;
+    const prev = before && Object.prototype.hasOwnProperty.call(before, entry.name) ? before[entry.name] : null;
+    const changed = before != null && !sameRevisionValue(prev, value);
+    props.append(el("div", { class: `revision-doc-prop${changed ? " revision-block-changed" : ""}` },
+      el("span", { class: "revision-doc-prop-label" }, entry.label || entry.name),
+      el("span", { class: "revision-doc-prop-value" }, formatRevisionPropertyValue(entry, value)),
+    ));
+  }
+  return props;
+}
+
+/** Read-only rendered page, as it looks in the app, for a selected revision.
+ *  Blocks added/changed in this commit are softly highlighted. */
+function renderRevisionDocument(sel, rev) {
+  const model = revisionDocumentModel(rev.content || "", rev.previous ?? null);
+  const pageTitle = model.meta.title || (sel.data && sel.data.title) || "Untitled";
+  const page = el("article", { class: "revision-doc-page" });
+  page.append(el("h1", { class: `revision-doc-title${model.titleChanged ? " revision-block-changed" : ""}` }, pageTitle));
+  const rowProps = renderRevisionRowProperties(sel, rev);
+  if (rowProps) page.append(rowProps);
+  if (rev.rowDeleted) page.append(el("p", { class: "revision-doc-empty" }, "This row was deleted in this revision."));
+  const blocks = model.blocks || [];
+  if (!blocks.length) {
+    page.append(el("p", { class: "revision-doc-empty" }, "This page was empty in this revision."));
+    return el("div", { class: "revision-document", tabindex: "0" }, page);
+  }
+  blocks.forEach((b, i) => {
+    const cls = `revision-bk revision-bk-${b.type}${b.changed ? " revision-block-changed" : ""}`;
+    const depth = b.depth || 0;
+    if (/^h[1-4]$/.test(b.type)) {
+      page.append(revisionInline(b.type, { class: cls }, b.text));
+    } else if (b.type === "paragraph") {
+      page.append(revisionInline("p", { class: cls }, b.text));
+    } else if (b.type === "quote") {
+      page.append(el("blockquote", { class: cls }, revisionInline("p", {}, b.text)));
+    } else if (b.type === "divider") {
+      page.append(el("hr", { class: cls }));
+    } else if (b.type === "bullet" || b.type === "numbered" || b.type === "todo") {
+      let marker = "•";
+      if (b.type === "todo") marker = b.checked ? "☑" : "☐";
+      else if (b.type === "numbered") {
+        let n = 1;
+        for (let j = i - 1; j >= 0 && blocks[j].type === "numbered"; j--) {
+          const d = blocks[j].depth || 0;
+          if (d < depth) break;
+          if (d === depth) n++;
+        }
+        marker = `${n}.`;
+      }
+      page.append(el("div", { class: cls, style: depth ? `--revision-indent:${depth * 22}px` : "" },
+        el("span", { class: "revision-list-marker" }, marker),
+        revisionInline("span", { class: "revision-list-text" }, b.text),
+      ));
+    } else if (b.type === "code") {
+      const pre = el("pre", { class: `${cls} revision-doc-code` });
+      const code = el("code");
+      try { code.innerHTML = highlightCode(b.text || "", b.lang || ""); } catch { code.textContent = b.text || ""; }
+      pre.append(code);
+      page.append(pre);
+    } else if (b.type === "image") {
+      const info = parseImageLine(b.text || "");
+      if (info) page.append(el("figure", { class: `${cls} revision-doc-image` }, el("img", { src: assetFileUrl(info.path), alt: info.alt || "" })));
+    } else if (b.type === "pagelink") {
+      const m = /^\[\[([^\]]+)\]\]$/.exec((b.text || "").trim());
+      const target = m ? state.elements.find((e) => e.id === m[1]) : null;
+      page.append(el("div", { class: `${cls} revision-doc-pagelink` },
+        target ? (renderIconEl(target.icon, target.icon_image, { className: "pagelink-block-icon", color: target.icon_color }) || defaultTypeIcon(target.kind || "page", "pagelink-block-icon")) : null,
+        el("span", {}, target?.title || m?.[1] || "Missing page"),
+      ));
+    } else if (b.type === "link") {
+      const info = parseLinkLine(b.text || "");
+      if (info) page.append(el("div", { class: `${cls} revision-doc-link` },
+        el("a", { href: info.url, onclick: (e) => { e.preventDefault(); api.openExternal?.(info.url); } }, info.meta?.title || info.url)));
+    } else if (b.type === "table") {
+      page.append(el("pre", { class: `${cls} revision-doc-table` }, b.text || ""));
+    } else {
+      page.append(revisionInline("p", { class: cls }, b.text || ""));
+    }
+  });
+  return el("div", { class: "revision-document", tabindex: "0" }, page);
+}
+
+function renderRevisionView(sel) {
+  const rev = state.revision;
+  const isPage = rev.kind === "page";
+  const title = isPage ? (sel.data?.title || "Untitled") : (sel.data?.name || "Untitled database");
+  const header = el("div", { class: "revision-head" },
+    el("div", {},
+      el("h1", { class: "revision-title" }, isPage ? "Revision history" : "Database history"),
+      el("p", { class: "revision-sub" }, `${title} · commits from this workspace's Git history`),
+    ),
+    el("button", { class: "small-btn", type: "button", onclick: exitRevisionMode }, `Back to ${isPage ? "page" : "database"}`),
+  );
+  let body;
+  if (rev.loading) {
+    body = el("div", { class: "revision-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }), "Loading history…");
+  } else if (rev.error) {
+    body = el("div", { class: "revision-state error" },
+      el("span", {}, rev.error),
+      el("button", { class: "small-btn", type: "button", onclick: () => { rev.loading = true; rev.error = ""; render(); loadRevisionCommits(rev); } }, "Try again"),
+    );
+  } else if (!rev.commits.length) {
+    body = el("div", { class: "revision-state" }, isPage
+      ? "No commits have changed this page yet. Save and Sync it first, then come back to see its history."
+      : "No commits have changed this database yet.");
+  } else {
+    const selected = rev.commits.find((c) => c.hash === rev.selected) || null;
+    const listEl = el("div", { class: "revision-list", role: "listbox", "aria-label": "Revision history" },
+      ...rev.commits.map((c) => {
+        const active = c.hash === rev.selected;
+        return el("button", {
+          class: `revision-item${active ? " active" : ""}`, type: "button", role: "option", "aria-selected": active ? "true" : "false",
+          onclick: () => { if (!active) loadRevisionDiff(rev, c.hash); },
+        },
+          el("div", { class: "revision-item-top" },
+            el("span", { class: "revision-subject" }, c.subject || "(no message)"),
+            el("span", { class: "revision-hash" }, String(c.hash || "").slice(0, 7)),
+          ),
+          el("div", { class: "revision-meta" }, `${c.author || c.email || "Unknown author"} · ${formatRevisionDate(c.date)}`),
+        );
+      }),
+    );
+    const detail = el("div", { class: "revision-detail" });
+    if (selected) {
+      const isRowPage = isPage && !!(rev.tableId && rev.rowId);
+      const canRestore = isPage && (!isRowPage || selected.pageChanged !== false);
+      const restoreBtn = canRestore ? el("button", {
+        class: "welcome-btn primary revision-restore-btn", type: "button",
+        disabled: rev.restoring || currentReadonly() ? "" : null,
+        title: currentReadonly() ? "This page is read-only"
+          : isRowPage ? "Restore this page note/header version (database property values are not changed)"
+          : "Replace the current page with this version",
+        onclick: () => restoreRevision(rev, selected),
+      }, rev.restoring ? "Restoring…" : "Restore this version") : null;
+      const tabs = isPage ? el("div", { class: "revision-tabs", role: "tablist", "aria-label": "Revision view" },
+        ...["document", "diff"].map((tab) => el("button", {
+          class: `revision-tab${rev.viewTab === tab ? " active" : ""}`, type: "button", role: "tab",
+          "aria-selected": rev.viewTab === tab ? "true" : "false",
+          onclick: () => { if (rev.viewTab !== tab) { rev.viewTab = tab; render(); } },
+        }, tab === "document" ? "Document" : "Changes")),
+      ) : null;
+      let viewBody;
+      if (rev.diffLoading) {
+        viewBody = el("div", { class: "revision-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }),
+          isPage && rev.viewTab === "document" ? "Loading document…" : "Loading changes…");
+      } else if (isPage && rev.viewTab === "document") {
+        viewBody = rev.contentError
+          ? el("div", { class: "revision-state error" }, rev.contentError)
+          : renderRevisionDocument(sel, rev);
+      } else if (isRowPage) {
+        const wrap = el("div", { class: "revision-diff-view" });
+        if (rev.diffError) wrap.append(el("div", { class: "revision-state error" }, rev.diffError));
+        const rowChanges = rev.rowFields != null ? revisionRowPropertyChanges(sel, rev) : [];
+        if (rowChanges.length) {
+          wrap.append(el("div", { class: "revision-row-changes" },
+            el("div", { class: "revision-row-changes-title" }, "Row properties"),
+            ...rowChanges.map((ch) => el("div", { class: "revision-row-change" },
+              el("span", { class: "revision-row-change-label" }, ch.label),
+              el("span", { class: "revision-row-change-before" }, ch.before),
+              el("span", { class: "revision-row-change-arrow" }, "→"),
+              el("span", { class: "revision-row-change-after" }, ch.after),
+            )),
+          ));
+        }
+        if (rev.diff.trim()) {
+          wrap.append(el("div", { class: "revision-row-changes-title" }, "Page changes"), renderRevisionDiff(rev.diff));
+        }
+        if (rev.rowDiff.trim()) {
+          wrap.append(el("details", { class: "revision-raw-details" },
+            el("summary", {}, "Database change details"),
+            renderRevisionDiff(rev.rowDiff),
+          ));
+        }
+        if (!wrap.childNodes.length) wrap.append(el("div", { class: "revision-state" }, "No changes to show for this commit."));
+        viewBody = wrap;
+      } else {
+        viewBody = rev.diffError
+          ? el("div", { class: "revision-state error" }, rev.diffError)
+          : rev.diff.trim() ? renderRevisionDiff(rev.diff)
+          : el("div", { class: "revision-state" }, "No textual changes to show for this commit.");
+      }
+      detail.append(
+        el("div", { class: "revision-detail-head" },
+          el("div", {},
+            el("div", { class: "revision-detail-subject" }, selected.subject || "(no message)"),
+            el("div", { class: "revision-detail-meta" }, `${selected.author || selected.email || "Unknown author"} · ${formatRevisionDate(selected.date)} · ${String(selected.hash || "").slice(0, 10)}`),
+          ),
+          restoreBtn,
+        ),
+        !isPage ? el("div", { class: "form-hint revision-readonly-note" }, "Database history is read-only: Baseless keeps database changes as a continuing history rather than saved snapshots, so a whole database cannot be restored from an old commit. Open a row's page to restore its notes.") : null,
+        tabs,
+        viewBody,
+      );
+    } else {
+      detail.append(el("div", { class: "revision-state" }, "Select a commit to see its changes."));
+    }
+    body = el("div", { class: "revision-layout" }, listEl, detail);
+  }
+  return el("main", { class: "main revision-main" }, el("div", { class: "revision-wrap" }, header, body));
+}
+
 function renderMainContent(opts = {}) {
   const sel = state.selection;
+
+  if ((sel.kind === "page" || sel.kind === "database") && sel.data && !sel.error
+    && state.revision && state.revision.kind === sel.kind && state.revision.id === sel.id) {
+    return renderRevisionView(sel);
+  }
 
   if (sel.kind === "page") {
     if (sel.error) return el("main", { class: "main" }, el("div", { class: "error" }, sel.error));
@@ -15158,9 +15627,43 @@ const GIT_BUSY_LABELS = {
   clone: "Cloning repository", configure: "Saving Git settings",
 };
 
-/** Reflect a slow Git operation in the sidebar button and Git hosting card. */
+/** Keep the compact bottom progress bar's visibility and label in sync. */
+function syncGitProgressDock(dock) {
+  if (!dock) return;
+  const busy = !!state.gitBusy;
+  dock.classList.toggle("visible", busy);
+  dock.setAttribute("aria-hidden", busy ? "false" : "true");
+  const label = dock.querySelector(".git-progress-label");
+  if (label && busy) label.textContent = `${state.gitBusyLabel}…`;
+}
+
+/** Persistent Git progress dock, mounted inside .content (never over the sidebar). */
+function renderGitProgressDock() {
+  if (!gitProgressDockEl) {
+    gitProgressDockEl = el("div", {
+      class: "git-progress-dock",
+      role: "status",
+      "aria-live": "polite",
+      "aria-hidden": "true",
+    },
+      el("div", { class: "git-progress-head" },
+        el("span", { class: "git-spinner", "aria-hidden": "true" }),
+        el("span", { class: "git-progress-label" }),
+      ),
+      el("div", { class: "git-progress-track", role: "progressbar", "aria-label": "Git progress" },
+        el("div", { class: "git-progress-fill" }),
+      ),
+    );
+  }
+  syncGitProgressDock(gitProgressDockEl);
+  return gitProgressDockEl;
+}
+
+/** Reflect a slow Git operation in the sidebar button, Git card and progress dock. */
 function updateGitBusyDom() {
   const busy = !!state.gitBusy;
+  document.body.classList.toggle("git-busy", busy);
+  syncGitProgressDock(document.querySelector(".git-progress-dock"));
   const reloadBtn = document.querySelector(".workspace-reload-btn");
   if (reloadBtn) {
     reloadBtn.classList.toggle("is-busy", busy);
@@ -15287,11 +15790,13 @@ async function drawGitHostingCard(host) {
       ),
     ) : null,
     el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
+      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Sync with Git (${gitShortcutLabel("sync", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Pull from Git (${gitShortcutLabel("pull", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Push to Git (${gitShortcutLabel("push", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("test")) }, "Test connection"),
     ),
+    el("div", { class: "form-hint git-shortcuts-hint" },
+      `Shortcuts: Sync ${gitShortcutLabel("sync", APP_PLATFORM)} · Pull ${gitShortcutLabel("pull", APP_PLATFORM)} · Push ${gitShortcutLabel("push", APP_PLATFORM)}`),
     el("div", { class: "welcome-actions" },
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: async () => {
         const br = await api.gitBranches?.();
@@ -15926,7 +16431,7 @@ function renderApplicationSettingsCard() {
       showToast(`Menu setting failed: ${(r && r.error) || "unavailable"}`);
       return;
     }
-    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", canHideAppMenu: r.prefs?.canHideAppMenu !== false };
+    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality), canHideAppMenu: r.prefs?.canHideAppMenu !== false };
     render();
   });
   const menuCard = el("section", { class: "welcome-card settings-application-card" },
@@ -15934,7 +16439,7 @@ function renderApplicationSettingsCard() {
     el("p", { class: "welcome-p" }, "The native menu bar at the top of the window holds New page, Go to page, Close tab, Quit and View commands."),
     el("label", { class: "settings-check" }, hideBox, el("span", {}, "Hide the application menu bar")),
     el("div", { class: "form-hint" }, canHide
-      ? "Hides the menu bar on Linux and Windows. Press Ctrl+Shift+M to show or hide it; keyboard shortcuts (Ctrl+N, Ctrl+P, Ctrl+W) and the in-app controls still work."
+      ? `Hides the menu bar on Linux and Windows. Press ${formatShortcut("Shift+M", APP_PLATFORM)} to show or hide it; keyboard shortcuts (${formatShortcut("N", APP_PLATFORM)}, ${formatShortcut("P", APP_PLATFORM)}, ${formatShortcut("W", APP_PLATFORM)}) and the in-app controls still work.`
       : "The application menu lives in the macOS system menu bar and cannot be hidden."),
   );
   const authorInput = el("input", {
@@ -15952,6 +16457,7 @@ function renderApplicationSettingsCard() {
       author: r.prefs?.author || "",
       defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
       hideAppMenu: r.prefs?.hideAppMenu === true,
+      imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality),
       canHideAppMenu: r.prefs?.canHideAppMenu !== false,
     };
     showToast(author ? `Author set to ${author}` : `Using system author (${state.uiPrefs.defaultAuthor || "system"})`);
@@ -15973,7 +16479,51 @@ function renderApplicationSettingsCard() {
     ) : null,
   );
   authorInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveAuthor(); } });
-  return [menuCard, authorCard];
+  const imageQuality = normalizeImageQuality(prefs.imageQuality);
+  const imageQualityValue = el("span", { class: "theme-contrast-value" }, `${imageQuality}%`);
+  const imageQualityInput = el("input", {
+    class: "theme-contrast-slider image-quality-slider",
+    type: "range", min: String(MIN_IMAGE_QUALITY), max: String(MAX_IMAGE_QUALITY), step: "5",
+    value: String(imageQuality),
+    "aria-label": "Image quality",
+    title: "Higher keeps more detail; lower makes smaller files",
+  });
+  imageQualityInput.addEventListener("input", () => {
+    state.uiPrefs = { ...state.uiPrefs, imageQuality: normalizeImageQuality(imageQualityInput.value) };
+    imageQualityValue.textContent = `${state.uiPrefs.imageQuality}%`;
+  });
+  imageQualityInput.addEventListener("change", async () => {
+    const q = normalizeImageQuality(imageQualityInput.value);
+    let r = null;
+    try { r = await api.setUiPrefs?.({ imageQuality: q }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { showToast(`Image quality setting failed: ${(r && r.error) || "unavailable"}`); return; }
+    state.uiPrefs = {
+      ...state.uiPrefs,
+      hideAppMenu: r.prefs?.hideAppMenu === true,
+      author: r.prefs?.author || "",
+      defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
+      imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? q),
+      canHideAppMenu: r.prefs?.canHideAppMenu !== false,
+    };
+    showToast(`New images will use ${state.uiPrefs.imageQuality}% quality`);
+  });
+  const imageCard = el("section", { class: "welcome-card settings-images-card" },
+    el("h2", { class: "welcome-h2" }, "Images"),
+    el("p", { class: "welcome-p" }, `New images are resized to fit within 4K (${MAX_IMAGE_EDGE} px on the longest side) and saved as WebP files to keep workspaces small and syncing fast. Existing images are left unchanged.`),
+    el("div", { class: "settings-regional-row" },
+      el("span", { class: "settings-regional-label" }, "Image quality",
+        el("span", { class: "settings-regional-hint" }, "Higher keeps more detail; lower makes smaller files"),
+      ),
+      el("span", { class: "theme-contrast-control" },
+        el("span", { class: "theme-contrast-end" }, "Smaller"),
+        imageQualityInput,
+        el("span", { class: "theme-contrast-end" }, "Best"),
+        imageQualityValue,
+      ),
+    ),
+    el("div", { class: "form-hint" }, "SVG and animated GIF images keep their original format."),
+  );
+  return [menuCard, imageCard, authorCard];
 }
 
 /** Build the progress bar used in the update banner and About block. */
@@ -16273,13 +16823,14 @@ function renderWelcomeView() {
     );
   };
   const shortcuts = [
-    ["Ctrl / Cmd + N", "New page (or database)"],
-    ["Ctrl / Cmd + P", "Search pages & databases"],
-    ["Ctrl / Cmd + W", "Close tab"],
-    ["Ctrl / Cmd + Shift + B", "Cycle sidebar: expanded → compact → hidden"],
+    [formatShortcutSpaced("N", APP_PLATFORM), "New page (or database)"],
+    [formatShortcutSpaced("P", APP_PLATFORM), "Search pages & databases"],
+    [formatShortcutSpaced("W", APP_PLATFORM), "Close tab"],
+    [formatShortcutSpaced("Shift + B", APP_PLATFORM), "Cycle sidebar: expanded → compact → hidden"],
     ["/", "Insert a block (text, heading, image, link…)"],
-    ["Ctrl / Cmd + B", "Bold selected text"],
-    ["Ctrl / Cmd + Shift + P / L / S", "Git push / pull / sync (Git workspaces)"],
+    [formatShortcutSpaced("B", APP_PLATFORM), "Bold selected text"],
+    [formatShortcutSpaced("Shift + P / L / S", APP_PLATFORM), "Git push / pull / sync (Git workspaces)"],
+    [formatShortcutSpaced(",", APP_PLATFORM), "Open Settings"],
   ];
   const steps = [
     { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
@@ -16344,7 +16895,7 @@ function renderWelcomeView() {
           el("section", { class: "welcome-card" },
             el("h2", { class: "welcome-h2" }, "More"),
             el("p", { class: "welcome-p" }, "Pick an item in the sidebar, or use ",
-              el("kbd", { class: "welcome-kbd" }, "Ctrl / Cmd + P"), " to jump to any page or database."),
+              el("kbd", { class: "welcome-kbd" }, formatShortcutSpaced("P", APP_PLATFORM)), " to jump to any page or database."),
             el("div", { class: "welcome-actions" },
               el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "workspace" }; render(); } }, "Workspace"),
               el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "settings" }; render(); } }, "Settings"),
@@ -16372,6 +16923,7 @@ function render() {
       renderViewTopbarRow(),
       panel,
       el("div", { class: "main-row" }, renderMain()),
+      renderGitProgressDock(),
     ),
   );
   // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
@@ -16490,6 +17042,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  // Ctrl/Cmd+, opens Settings.
+  if (isSettingsShortcut(e)) {
+    e.preventDefault();
+    state.selection = { kind: "settings" };
+    render();
+    return;
+  }
   // Git shortcuts: Ctrl/Cmd+Shift+P push, +L pull, +S sync.
   const gitAction = gitShortcutAction(e);
   if (gitAction) {
@@ -17099,7 +17658,7 @@ function openFuzzyFinder(opts = {}) {
     el("div", { class: "fuzzy-foot" },
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), " move"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), opts.openInNewTab ? " open in new tab" : " open"),
-      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "⌘/Ctrl+Enter"), " open in new tab"),
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, formatShortcut("Enter", APP_PLATFORM)), " open in new tab"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Shift+Enter"), " new tab"),
     ),
   );
@@ -17168,6 +17727,7 @@ function openFuzzyFinder(opts = {}) {
       hideAppMenu: prefs.hideAppMenu === true,
       author: prefs.author || "",
       defaultAuthor: prefs.defaultAuthor || "",
+      imageQuality: normalizeImageQuality(prefs.imageQuality),
       canHideAppMenu: prefs.canHideAppMenu !== false,
     };
     if (state.selection?.kind === "settings") render();
@@ -17178,6 +17738,7 @@ function openFuzzyFinder(opts = {}) {
     hideAppMenu: uiPrefs.hideAppMenu === true,
     author: uiPrefs.author || "",
     defaultAuthor: uiPrefs.defaultAuthor || "",
+    imageQuality: normalizeImageQuality(uiPrefs.imageQuality),
     canHideAppMenu: uiPrefs.canHideAppMenu !== false,
   };
   const info = await api.workspaceInfo();
