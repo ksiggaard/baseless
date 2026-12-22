@@ -71,8 +71,11 @@ Open **People**.
   through the Task Assignee relation. Maya has two tasks, Jonas has three and
   Sofia has two.
 
-Click the **Team** view tab to see the list layout: a compact row per person
-with a separator, role, task count and location.
+The database has 16 people across four roles so you can see grouping in
+action. Click the **Team** view tab to see the list layout grouped by
+**Role**: four sections cover Designers, Developers, Project managers and
+Client contacts, with a compact row per person showing their role, task
+count and location.
 
 ## Tour: Projects
 
