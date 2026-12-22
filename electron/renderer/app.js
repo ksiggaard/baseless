@@ -7060,11 +7060,11 @@ function lockIcon() {
 /** Right-side, hidden-by-default panel listing the locked page properties. */
 /** Show/hide the right-side properties panel without re-rendering the main view. */
 function togglePropsPanel() {
-  const content = document.querySelector(".content");
-  if (!content) { render(); return; }
-  content.querySelector(":scope > .props-panel")?.remove();
+  const main = document.querySelector(".content-main");
+  if (!main) { render(); return; }
+  main.querySelector(":scope > .props-panel")?.remove();
   const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
-  if (panel) content.insertBefore(panel, content.querySelector(".main-row"));
+  if (panel) main.insertBefore(panel, main.querySelector(".main-row"));
 }
 
 function renderPropsPanel(sel) {
@@ -18055,9 +18055,14 @@ function render() {
       "div",
       { class: "content" },
       renderTopStrip(),
-      renderViewTopbarRow(),
-      panel,
-      el("div", { class: "main-row" }, renderMain(), renderAiPanel()),
+      el("div", { class: "content-body" },
+        el("div", { class: "content-main" },
+          renderViewTopbarRow(),
+          panel,
+          el("div", { class: "main-row" }, renderMain()),
+        ),
+        renderAiPanel(),
+      ),
       renderGitProgressDock(),
     ),
   );
