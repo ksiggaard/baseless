@@ -19924,7 +19924,7 @@ async function openBoardCard(pageId) {
   let r = null;
   try { r = await api.request("page", { id: pageId }); } catch { r = null; }
   if (!r || !r.ok || !r.result) { showToast((r && r.error) || "Could not open card page"); return; }
-  state.cardModal = { pageId, fullscreen: !!state.cardModal?.fullscreen, previous: { selection: prevSelection, scroll: prevScroll } };
+  state.cardModal = { pageId, previous: { selection: prevSelection, scroll: prevScroll } };
   state.selection = { kind: "page", id: pageId, data: r.result, error: "" };
   state.revision = null;
   renderCardModal();
@@ -19955,6 +19955,21 @@ async function closeCardModal(reload = true) {
   }
 }
 
+/** Leave the board modal and open the same page in the normal full page view. */
+async function openCardAsPage() {
+  const modal = state.cardModal;
+  if (!modal) return;
+  if (bodySaveTimer) {
+    clearTimeout(bodySaveTimer);
+    bodySaveTimer = null;
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.data) await savePage(sel.id, sel.data.title || "", sel.data.blocks || []);
+  }
+  document.querySelector(".card-modal-overlay")?.remove();
+  state.cardModal = null;
+  await openElement("page", modal.pageId);
+}
+
 function renderCardModalToolbar() {
   const sel = state.selection;
   const modal = state.cardModal;
@@ -19966,12 +19981,12 @@ function renderCardModalToolbar() {
     title: "Page options",
     onmousedown: (e) => openElementMenu(e, "page", sel.id),
   }, "⋯");
-  const fsBtn = el("button", {
-    class: "card-modal-btn card-modal-fullscreen mi", type: "button",
-    title: modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
-    "aria-label": modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
-    onclick: () => { if (!state.cardModal) return; state.cardModal.fullscreen = !state.cardModal.fullscreen; renderCardModal(); },
-  }, modal.fullscreen ? "fullscreen_exit" : "fullscreen");
+  const openPageBtn = el("button", {
+    class: "card-modal-btn card-modal-open-page mi", type: "button",
+    title: "Open as full page",
+    "aria-label": "Open as full page",
+    onclick: () => { openCardAsPage(); },
+  }, "open_in_full");
   const closeBtn = el("button", {
     class: "card-modal-btn card-modal-close mi", type: "button", title: "Close", "aria-label": "Close card",
     onclick: () => closeCardModal(),
@@ -19979,7 +19994,7 @@ function renderCardModalToolbar() {
   return el("div", { class: "card-modal-toolbar" },
     favBtn,
     moreBtn,
-    fsBtn,
+    openPageBtn,
     closeBtn,
   );
 }
@@ -19993,7 +20008,6 @@ function renderCardModal() {
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeCardModal(); });
     document.body.append(overlay);
   }
-  overlay.classList.toggle("fullscreen", !!modal.fullscreen);
   const toolbar = renderCardModalToolbar();
   const body = el("div", { class: "card-modal-body" }, renderMainContent());
   overlay.replaceChildren(el("div", { class: "card-modal-panel" }, toolbar, body));

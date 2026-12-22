@@ -2524,13 +2524,13 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .card-modal-btn:hover { color: var(--text); background: var(--chip); }
 .card-modal-body { flex: 1; min-height: 0; display: flex; }
 .card-modal-body > main.main { flex: 1; min-width: 0; min-height: 0; height: auto; }
-.card-modal-overlay.fullscreen { padding: 0; }
-.card-modal-overlay.fullscreen .card-modal-panel { width: 100vw; height: 100vh; max-height: none; border-radius: 0; border: 0; }
 .card-modal-toolbar .fav-toggle, .card-modal-toolbar .page-more-btn { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .card-modal-body .view-icon-row .icon-btn, .card-modal-body .view-icon-row .view-cover-add-inline { opacity: 1; }
 /* Menus/popovers opened from a card modal must sit above its overlay. */
 body:has(.card-modal-overlay) .page-menu,
 body:has(.card-modal-overlay) .icon-picker,
+body:has(.card-modal-overlay) .cover-picker,
+body:has(.card-modal-overlay) .gradient-picker,
 body:has(.card-modal-overlay) .prop-popover,
 body:has(.card-modal-overlay) .prop-menu,
 body:has(.card-modal-overlay) .block-menu,
