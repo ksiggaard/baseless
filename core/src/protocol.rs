@@ -605,9 +605,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let table_id = args.get("tableId").and_then(|v| v.as_str());
             let name = args.get("name").and_then(|v| v.as_str());
             let filter = args.get("filter").filter(|v| !v.is_null());
-            let visible_columns = args.get("visible_columns").filter(|v| !v.is_null());
-            let sort = args.get("sort").filter(|v| !v.is_null());
-            let group_by = args.get("group_by").filter(|v| !v.is_null());
+            // visible_columns/sort/group_by accept absent (keep), null (clear)
+            // and values (set); preserve null so upsert_view can clear them.
+            let visible_columns = args.get("visible_columns");
+            let sort = args.get("sort");
+            let group_by = args.get("group_by");
             let hidden_groups = args.get("hidden_groups");
             let hide_ungrouped = args.get("hide_ungrouped").and_then(|v| v.as_bool());
             let group_order = args.get("group_order");
