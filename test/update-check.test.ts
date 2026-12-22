@@ -72,9 +72,9 @@ test("pickUpdate selects the newest valid release-* tag and reports whether it i
 test("platformAssetName names the platform artifact per OS and refuses unsupported architectures", () => {
   assert.equal(platformAssetName("linux", "0.2.0"), "Baseless-0.2.0.AppImage");
   assert.equal(platformAssetName("linux", "0.2.0", "x64"), "Baseless-0.2.0.AppImage");
-  assert.equal(platformAssetName("darwin", "0.2.0"), "Baseless-0.2.0.zip");
+  assert.equal(platformAssetName("darwin", "0.2.0"), null, "Intel macOS is not published");
   assert.equal(platformAssetName("darwin", "0.2.0", "arm64"), "Baseless-0.2.0.zip");
-  assert.equal(platformAssetName("darwin", "0.2.0", "x64"), "Baseless-0.2.0.zip");
+  assert.equal(platformAssetName("darwin", "0.2.0", "x64"), null, "no Intel macOS build is published");
   // GitHub Releases sanitises spaces in asset names to dots (electron-builder's
   // "Baseless Setup" artifactName becomes Baseless.Setup.<v>.exe on the release).
   assert.equal(platformAssetName("win32", "0.2.0"), "Baseless.Setup.0.2.0.exe");

@@ -21,3 +21,14 @@ test("release workflow uses Node 24 action majors (no Node 20 deprecation annota
     assert.doesNotMatch(ref, /^(actions\/checkout@v[1-4]|actions\/setup-node@v[1-4]|actions\/upload-artifact@v[1-5]|actions\/download-artifact@v[1-6]|softprops\/action-gh-release@v[12])\b/, `Node 20 action major still present: ${ref}`);
   }
 });
+
+test("release workflow builds macOS arm64 only", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.deepEqual(pkg.build.mac.target, [
+    { target: "dmg", arch: ["arm64"] },
+    { target: "zip", arch: ["arm64"] },
+  ], "macOS packaging is limited to Apple silicon (arm64)");
+  assert.match(workflow, /- os: macos-15-arm64\n\s+platform: mac\n\s+arch: arm64/, "macOS job uses an arm64 runner");
+  assert.match(workflow, /npx electron-builder --\$\{\{ matrix\.platform \}\} --\$\{\{ matrix\.arch \}\} --publish never/, "electron-builder builds the matrix architecture");
+  assert.doesNotMatch(workflow, /macos-15-intel|macos-13/, "no Intel macOS runner");
+});

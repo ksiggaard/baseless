@@ -291,8 +291,9 @@ download is complete and genuine before using it.
   installer stays in `Downloads/baseless-update/` as a manual fallback (for
   example if Windows asks for permission to install and you cancel it).
 
-The macOS and Windows builds are unsigned because this project does not
-have a paid developer licence or code-signing certificate. If macOS blocks
+macOS builds are for Apple silicon (arm64) only; Intel Macs are no longer
+supported. The macOS and Windows builds are unsigned because this project does
+not have a paid developer licence or code-signing certificate. If macOS blocks
 the first manual launch, right-click `Baseless.app` → **Open** (or open
 Terminal and run `xattr -dr com.apple.quarantine /Applications/Baseless.app`).
 On Windows, SmartScreen may warn on the first manual install; click
