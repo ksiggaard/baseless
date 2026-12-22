@@ -1,6 +1,6 @@
 {
   "name": "baseless",
-  "version": "0.2.67",
+  "version": "0.2.68",
   "private": true,
   "description": "A local-first, file-driven relational + document database with an editor-friendly UI.",
   "author": "Kasper Siggaard",

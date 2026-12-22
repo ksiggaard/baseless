@@ -28,7 +28,7 @@ test("release workflow builds macOS arm64 only", () => {
     { target: "dmg", arch: ["arm64"] },
     { target: "zip", arch: ["arm64"] },
   ], "macOS packaging is limited to Apple silicon (arm64)");
-  assert.match(workflow, /- os: macos-15-arm64\n\s+platform: mac\n\s+arch: arm64/, "macOS job uses an arm64 runner");
+  assert.match(workflow, /- os: macos-15\n\s+platform: mac\n\s+arch: arm64/, "macOS job uses a supported arm64 runner");
   assert.match(workflow, /npx electron-builder --\$\{\{ matrix\.platform \}\} --\$\{\{ matrix\.arch \}\} --publish never/, "electron-builder builds the matrix architecture");
   assert.doesNotMatch(workflow, /macos-15-intel|macos-13/, "no Intel macOS runner");
 });
