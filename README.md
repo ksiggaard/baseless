@@ -1,11 +1,14 @@
 # Baseless
 
-A local-first, file-driven relational + document database with an editor-friendly UI.
+A local-first home for your notes and databases, with an editor-friendly UI
+for writing pages and structuring data with tables, boards, relations,
+rollups and formulas.
 
-Pages are markdown files under `docs/`; databases are checksummed NDJSON
-change-log segments under `log/`. SQLite (`local/index.sqlite`) is only a
-disposable local search/index cache rebuilt from those files — everything
-real lives in a folder you control.
+Everything is saved in a folder you choose. Pages are readable markdown
+files and databases are kept as compact change files beside them, so copying
+the folder backs up your whole workspace. A local search index makes
+everything fast and can be rebuilt from your files at any time; nothing is
+locked in a cloud service.
 
 Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
 libraries and external services it borrows and their licences.
