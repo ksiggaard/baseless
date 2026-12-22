@@ -7064,8 +7064,11 @@ function renderCompactSidebar() {
     const entry = state.elements.find((e) => e.kind === r.kind && e.id === r.id);
     const active = state.selection.kind === r.kind && state.selection.id === r.id;
     const iconEl = renderIconEl(entry?.icon, entry?.icon_image, { className: "sidebar-icon compact-el-icon", color: entry?.icon_color });
-    const shortcut = formatShortcut(`Shift+${i + 1}`, APP_PLATFORM);
-    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"} — ${shortcut}`;
+    // The first recent item is the current/most-recent one and needs no
+    // shortcut; item two is 1 so repeating Ctrl/Cmd+Shift+1 toggles the two
+    // latest pages.
+    const shortcut = i > 0 ? formatShortcut(`Shift+${i}`, APP_PLATFORM) : "";
+    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"}${shortcut ? ` — ${shortcut}` : ""}`;
     return el("button", {
       class: `compact-btn compact-recent-btn${active ? " active" : ""}`,
       type: "button",
@@ -7073,7 +7076,7 @@ function renderCompactSidebar() {
       "aria-label": title,
       onclick: async () => { await openElement(r.kind, r.id); },
     }, iconEl || defaultTypeIcon(r.kind, "compact-el-icon"),
-    el("span", { class: "compact-shortcut-badge", "aria-hidden": "true" }, String(i + 1)));
+    i > 0 ? el("span", { class: "compact-shortcut-badge", "aria-hidden": "true" }, String(i)) : null);
   });
   const overlayBtn = el("button", {
     class: "compact-overlay-btn",
@@ -19144,7 +19147,7 @@ document.addEventListener("keydown", (e) => {
   if (recentIdx && state.sidebarMode === "compact") {
     const ae = document.activeElement;
     if (!(ae?.matches?.("input, textarea") || ae?.isContentEditable)) {
-      const entry = compactRecentEntries()[recentIdx - 1];
+      const entry = compactRecentEntries()[recentIdx];
       if (entry) {
         e.preventDefault();
         openElement(entry.kind, entry.id);
