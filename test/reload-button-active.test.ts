@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+
+test("the sidebar reload button shows an active/expanded state while its dropdown is open", () => {
+  assert.match(css, /\.workspace-reload-btn\.active\b|\.workspace-reload-btn\[aria-expanded="true"\]/, "CSS has an active/expanded style for the reload button");
+  assert.match(app, /aria-expanded/, "the button exposes aria-expanded");
+  assert.match(app, /classList\.add\("active"\)/, "opening the menu adds the active class");
+  assert.match(app, /classList\.remove\("active"\)/, "closing the menu removes the active class");
+});
+
+test("git documentation warns that repositories may not be private and large files bloat Git history", () => {
+  const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  for (const text of [guide, readme]) {
+    assert.match(text, /not necessarily private|might not be private|may be public|public or shared/i);
+    assert.match(text, /large (files|images|attachments|binaries)|big files/i);
+    assert.match(text, /history|repository size/i);
+  }
+});

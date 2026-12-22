@@ -6358,11 +6358,21 @@ function closeReloadMenu() {
 
 function openReloadMenu(anchor) {
   const existing = document.querySelector(".workspace-reload-menu");
-  if (existing) { existing.remove(); if (reloadMenuEl === existing) reloadMenuEl = null; return; }
+  if (existing) {
+    existing.remove();
+    if (reloadMenuEl === existing) reloadMenuEl = null;
+    const prev = document.querySelector(".workspace-reload-btn.active");
+    if (prev) { prev.classList.remove("active"); prev.setAttribute("aria-expanded", "false"); }
+    return;
+  }
   const menu = el("div", { class: "page-menu workspace-reload-menu" });
+  anchor.classList.add("active");
+  anchor.setAttribute("aria-expanded", "true");
   const close = () => {
     menu.remove();
     if (reloadMenuEl === menu) reloadMenuEl = null;
+    anchor.classList.remove("active");
+    anchor.setAttribute("aria-expanded", "false");
     document.removeEventListener("mousedown", onDoc, true);
     document.removeEventListener("keydown", onKey, true);
   };
@@ -6411,6 +6421,7 @@ function renderSidebarContent() {
     title: reloadTitle,
     "aria-label": reloadTitle,
     "aria-haspopup": "menu",
+    "aria-expanded": "false",
     onclick: (e) => { e.preventDefault(); e.stopPropagation(); openReloadMenu(e.currentTarget); },
   },
     el("span", { class: "workspace-reload-glyph" }, "↻"),
@@ -15041,6 +15052,7 @@ async function drawGitHostingCard(host) {
         el("button", { class: "welcome-btn primary", type: "button", onclick: () => openGitSetupDialog({ mode: "enable" }) }, "Enable Git hosting…"),
         el("button", { class: "welcome-btn", type: "button", onclick: () => openGitSetupDialog({ mode: "clone" }) }, "Clone from Git…"),
       ),
+      el("div", { class: "form-hint git-privacy-hint" }, "A Git repository is not necessarily private — check who can access it before syncing. Large images and attachments are a poor fit for Git because history grows quickly."),
     );
     host.replaceChildren(card);
     return;
@@ -15106,6 +15118,7 @@ async function drawGitHostingCard(host) {
       } }, "Merge branch…"),
       el("button", { class: "welcome-btn", type: "button", onclick: () => openGitSetupDialog({ mode: "settings", status: st }) }, "Remote & auth…"),
     ),
+    el("div", { class: "form-hint git-privacy-hint" }, "Reminder: this Git repository might not be private and large files bloat history. Check repository visibility and avoid syncing large binaries."),
   );
   host.replaceChildren(card);
 }
