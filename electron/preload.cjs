@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld("baseless", {
   gitAbortMerge: () => ipcRenderer.invoke("git:abort-merge"),
   gitFileHistory: (path) => ipcRenderer.invoke("git:file-history", path),
   gitFileDiff: (path, hash) => ipcRenderer.invoke("git:file-diff", { path, hash }),
+  gitFileAtCommit: (path, hash) => ipcRenderer.invoke("git:file-at-commit", { path, hash }),
   gitRestoreFile: (path, hash) => ipcRenderer.invoke("git:restore-file", { path, hash }),
   gitDatabaseHistory: (tableId) => ipcRenderer.invoke("git:database-history", tableId),
   gitDatabaseDiff: (tableId, hash) => ipcRenderer.invoke("git:database-diff", { tableId, hash }),
