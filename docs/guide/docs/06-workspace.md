@@ -183,11 +183,12 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   and pushes; **Pull** and **Push** are available separately. The default
   branch is **main**. Shortcuts are shown next to the Git actions in the
   reload menu and in the Git card: `Ctrl/Cmd + Shift + S` sync,
-  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While a remote
-  Git action runs, the Git card shows a spinner and disables its action
-  buttons, a toast names the action, and the sidebar reload glyph spins. Git
-  work runs in the background so the rest of the app stays responsive, even
-  during a slow network sync.
+  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While any Git
+  action runs, a small progress bar slides up at the bottom of the content
+  area (never covering the sidebar), the Git card shows a spinner and
+  disables its action buttons, and the sidebar reload glyph spins. When the
+  action finishes, the bar slides away again. Git work runs in the background
+  so the rest of the app stays responsive, even during a slow network sync.
 - **Dirty / needs sync indicator** — when a Git workspace has uncommitted
   changes, commits waiting to push or pull, or unresolved conflicts, the
   sidebar reload button shows a small count badge and an explanatory tooltip.
