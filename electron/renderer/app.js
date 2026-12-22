@@ -4817,7 +4817,7 @@ function openCellMultiSelectPopover(anchor, current, options, colorMap, handlers
         return el("button", { class: `prop-pop-item${on ? " on" : ""}`, onmousedown: (e) => {
           e.preventDefault(); e.stopPropagation();
           handlers.onToggle(on ? current.filter((x) => x !== o) : [...current, o]);
-        } }, el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : ""), propertyPill(o, colorMap[o]), el("span", { class: "prop-pop-label" }, o));
+        } }, el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : ""), propertyPill(o, colorMap[o]));
       }),
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); handlers.onCreate(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
@@ -14964,6 +14964,7 @@ function openPlacePicker(initialValue, onPick) {
 
 function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
   const { name, type, value } = entry;
+  const colorMap = optionColorMap(entry.config && Array.isArray(entry.config.options) ? entry.config.options : []);
   const commit = async (next) => {
     if (ro) return;
     await savePageProperties(pageId, { [name]: next });
@@ -14983,12 +14984,12 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     return el("button", {
       class: "prop-select", disabled: ro ? "" : null,
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openSelect(e.currentTarget, false, false); },
-    }, shown ? propertyPill(shown) : el("span", { class: "prop-placeholder" }, "Empty"));
+    }, shown ? propertyPill(shown, colorMap[shown]) : el("span", { class: "prop-placeholder" }, "Empty"));
   }
   if (type === "multi_select") {
     const vals = Array.isArray(value) ? value : (value ? [String(value)] : []);
     return el("div", { class: "prop-multi", onmousedown: (e) => { if (ro) return; if (e.target.closest?.(".prop-pill-x")) return; e.preventDefault(); e.stopPropagation(); openSelect(e.currentTarget, false, true); } },
-      ...vals.map((v) => propertyPill(v)),
+      ...vals.map((v) => propertyPill(v, colorMap[v])),
       vals.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
     );
   }
@@ -15221,7 +15222,7 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
           e.preventDefault(); e.stopPropagation();
           if (multi) await commitValue(on ? current.filter((x) => x !== o) : [...current, o]);
           else await commitValue(o);
-        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : propertyPill(o, colorMap[o]), el("span", { class: "prop-pop-label" }, o));
+        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : null, propertyPill(o, colorMap[o]));
       }),
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); const v = input.value.trim(); await ensureOption(v); if (multi) await commitValue([...current, v]); else await commitValue(v); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,

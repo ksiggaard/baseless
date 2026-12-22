@@ -105,7 +105,9 @@ are available even when no row currently uses them.
 In a multi-select cell, the selected options show as coloured pills. Click
 the pills or an empty cell to open the checkbox option picker; you can search
 or create a new option there too. In a select cell, click the value to choose
-an existing option or type a new one.
+an existing option or type a new one. Option pickers show each option name once
+in its configured pill colour, and the selected value above (on a row page or
+card) uses that same option colour.
 
 ### Numbers
 
