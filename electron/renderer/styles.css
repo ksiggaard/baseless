@@ -655,7 +655,7 @@ body.repositioning-cover, body.repositioning-cover * { cursor: ns-resize !import
 .view-cover-slot .view-cover-empty { display: flex; justify-content: flex-end; gap: 6px; min-height: 0; margin: 0 28px 6px; }
 .view-cover-slot:empty { display: none; }
 .view-cover-add { background: transparent; border: 1px dashed var(--line); color: var(--muted); font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; cursor: pointer; opacity: 0; transition: opacity .12s; }
-.view-chrome:hover .view-cover-add, .view-cover-empty:hover .view-cover-add, .view-cover-add:focus { opacity: 1; }
+.view-cover-empty:hover .view-cover-add, .view-cover-add:focus-visible { opacity: 1; }
 .view-cover-add:hover { color: var(--text); border-color: var(--line-strong); }
 .view-icon-row { margin: 6px 0 4px; position: relative; display: flex; }
 .view-icon-row.over-cover { margin-top: -30px; padding-left: 2px; }

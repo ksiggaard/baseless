@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { breadcrumbChain } from "../electron/renderer/view-chrome.js";
+
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 const els = [
   { kind: "page", id: "A", title: "Root", parent_id: null },
@@ -59,4 +62,18 @@ test("isDatabaseChildPage: only pages under a database (or nested under one) are
   assert.equal(isDatabaseChildPage(tree, "page", "orphan"), false, "missing parent");
   assert.equal(isDatabaseChildPage(tree, "page", "nope"), false);
   assert.equal(isDatabaseChildPage([], "page", "x"), false);
+});
+
+
+test("inline add cover stays hidden until its own row is hovered or focused", () => {
+  assert.doesNotMatch(css, /\.view-chrome:hover\s+\.view-cover-add/, "hovering anywhere in a database/page must not reveal Add cover");
+  assert.match(css, /\.view-icon-row:hover\s+\.view-cover-add-inline/);
+  assert.match(css, /\.view-cover-add-inline:focus-visible/);
+  const coverShowRules = [...css.matchAll(/([^{}]*\.view-cover-add[^{}]*)\{([^}]*)\}/g)]
+    .filter((m) => /opacity:\s*1/.test(m[2] || ""))
+    .map((m) => m[1] || "");
+  assert.ok(coverShowRules.length > 0, "found hover/focus reveal rules");
+  for (const sel of coverShowRules) {
+    assert.doesNotMatch(sel, /\.view-chrome:hover/, "view-wide hover must not reveal Add cover");
+  }
 });
