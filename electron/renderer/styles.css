@@ -1883,9 +1883,8 @@ table.db-grid th.col-open { width: 28px; padding: 0 !important; }
 table.db-grid col.col-open-col { width: 28px; }
 table.db-grid col.col-actions-col { width: 60px; }
 .row-open-btn { color: var(--muted); font-size: 16px; width: 24px; height: 24px; }
-.db-table-editor thead th.th-actions, .db-table-editor thead th.th-actions:hover { border-bottom: 1px solid var(--line); padding: 0 4px !important; overflow: visible; white-space: nowrap; position: sticky; right: 0; z-index: 4; background: var(--bg); box-shadow: -10px 0 8px -6px rgba(0,0,0,0.45); }
-table.db-grid tbody td.cell-actions { position: sticky; right: 0; z-index: 3; background: var(--bg); }
-table.db-grid tbody tr:hover td.cell-actions { background: color-mix(in srgb, var(--bg) 94%, var(--text) 6%); }
+.db-table-editor thead th.th-actions, .db-table-editor thead th.th-actions:hover { border-bottom: 1px solid var(--line); padding: 0 4px !important; overflow: visible; white-space: nowrap; }
+table.db-grid tbody td.cell-actions { position: static; background: transparent; }
 .th-actions .th-add-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 6px; color: var(--muted); font-size: 18px; vertical-align: middle; }
 .th-actions .th-add-btn .mi { font-size: 19px; line-height: 1; }
 .th-actions .th-add-btn:hover { background: var(--chip); color: var(--text); }
