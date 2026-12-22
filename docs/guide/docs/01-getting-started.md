@@ -95,6 +95,8 @@ the same finder.
 | `Ctrl + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
 | `Ctrl/Cmd + ,` | Open Settings |
 | `Ctrl/Cmd + Shift + P` | Open the Super tool menu (theme, AI, zoom, Git, workspace actions) |
+| `Ctrl/Cmd + Shift + A` | Open the assistant chat (when enabled) |
+| `Ctrl/Cmd + Shift + N` | Start a new assistant chat (when enabled) |
 | `Ctrl/Cmd + Shift + U` / `L` / `S` | Git push / pull / sync (Git workspaces) |
 | `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset zoom |
 | `/` | Insert a block on an empty line |

@@ -90,3 +90,19 @@ export declare function isSettingsShortcut(e: {
   shiftKey?: boolean;
   altKey?: boolean;
 } | null | undefined): boolean;
+
+export declare function isAiChatShortcut(e: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+} | null | undefined): boolean;
+
+export declare function isNewAiChatShortcut(e: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+} | null | undefined): boolean;

@@ -191,6 +191,18 @@ export function isSettingsShortcut(e) {
   return String(e.key || "") === ",";
 }
 
+/** Assistant chat shortcut: Ctrl/Cmd + Shift + A. */
+export function isAiChatShortcut(e) {
+  if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || !e.shiftKey) return false;
+  return String(e.key || "").toLowerCase() === "a";
+}
+
+/** New assistant chat shortcut: Ctrl/Cmd + Shift + N. */
+export function isNewAiChatShortcut(e) {
+  if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || !e.shiftKey) return false;
+  return String(e.key || "").toLowerCase() === "n";
+}
+
 /** Human-readable platform shortcut for a Git action (for menus and button hints). */
 export function gitShortcutLabel(action, platform = process.platform) {
   const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "U" : "";

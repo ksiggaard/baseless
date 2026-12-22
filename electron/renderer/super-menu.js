@@ -23,8 +23,8 @@ export function superMenuItems({ selection = null, gitStatus = null, aiEnabled =
   }
 
   if (aiEnabled) {
-    items.push(item("ai-open", aiConfigured ? "Open AI assistant" : "Open AI assistant (needs setup)", "AI", ["chat", "ask", "assistant"], "Show the AI chat panel"));
-    items.push(item("ai-new-chat", "New AI chat", "AI", ["chat", "clear", "new"], "Start a fresh conversation"));
+    items.push(item("ai-open", aiConfigured ? "Open assistant" : "Open assistant (needs setup)", "AI", ["chat", "ask", "assistant"], "Show the assistant chat panel", formatShortcut("Shift+A", platform)));
+    items.push(item("ai-new-chat", "New assistant chat", "AI", ["chat", "clear", "new"], "Start a fresh conversation", formatShortcut("Shift+N", platform)));
     if (isElement) {
       items.push(item("ai-summarize", `Ask AI to summarise this ${kind}`, "AI", ["ai", "summary", "explain", "context"], "Send a summary request about the current view"));
     }

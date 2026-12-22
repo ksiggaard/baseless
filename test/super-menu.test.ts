@@ -24,6 +24,8 @@ test("super menu offers context-aware actions for database and page views", () =
   assert.match(db.find((x: any) => x.id === "db-add-row")!.label, /Tasks/);
   assert.equal(db.find((x: any) => x.id === "zoom-in")!.shortcut, "Ctrl+=");
   assert.equal(db.find((x: any) => x.id === "git-push")!.shortcut, "Ctrl+Shift+U");
+  assert.equal(db.find((x: any) => x.id === "ai-open")!.shortcut, "Ctrl+Shift+A");
+  assert.equal(db.find((x: any) => x.id === "ai-new-chat")!.shortcut, "Ctrl+Shift+N");
 
   const page = superMenuItems({
     selection: { kind: "page", id: "DOC-1", data: { title: "Home" } },
@@ -37,6 +39,8 @@ test("super menu offers context-aware actions for database and page views", () =
   assert.ok(pageIds.includes("page-open-new-tab"));
   assert.match(page.find((x: any) => x.id === "page-add-to-db")!.label, /Home/);
   assert.equal(page.find((x: any) => x.id === "zoom-in")!.shortcut, "Cmd+=");
+  assert.equal(page.find((x: any) => x.id === "ai-open")!.shortcut, "Cmd+Shift+A");
+  assert.equal(page.find((x: any) => x.id === "ai-new-chat")!.shortcut, "Cmd+Shift+N");
   assert.ok(!pageIds.includes("git-sync"), "no git actions without a repo");
   assert.ok(!pageIds.includes("db-add-row"));
 });
