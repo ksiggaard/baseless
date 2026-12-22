@@ -3,6 +3,7 @@ id: DOC-GUIDE-WORKSPACE
 title: Workspaces, settings & updates
 order: 6
 icon: "material:folder_open"
+section: SEC-DOCS
 ---
 # Workspaces, settings & updates
 
@@ -56,7 +57,9 @@ opened by a newer version of Baseless is flagged as needing a newer app.
 
 Create custom sections from **Customize sidebar** and drag pages or
 databases into them. You can reorder sections, rename them or delete them;
-deleting a section moves its items back to **Pages**.
+deleting a section moves its items back to **Pages**. This bundled guide uses
+the sections **Welcome**, **Documentation** and **Demos** to keep its start
+page, guide pages and demo databases clearly separated.
 
 - Drag pages in the tree to nest or reorder them.
 - Use **Favourites** for the handful of pages you open every day.
