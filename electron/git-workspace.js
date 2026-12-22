@@ -219,7 +219,30 @@ function ensureIdentity(root) {
   if (!email.ok || !String(email.stdout).trim()) runGit(root, ["config", "user.email", "baseless@localhost"]);
 }
 
+function mergeInProgress(root) {
+  return isGitRepo(root) && existsSync(join(root, ".git", "MERGE_HEAD"));
+}
+
+/** When a merge is paused, refuse further Git operations rather than staging
+ *  the working-tree conflict markers into an auto-commit. */
+function pausedMergeResult(root) {
+  const conflicts = conflictPaths(root);
+  const inMerge = mergeInProgress(root);
+  if (!conflicts.length && !inMerge) return null;
+  return {
+    ok: false,
+    conflicted: conflicts.length > 0,
+    error: conflicts.length
+      ? "Merge is paused with unresolved conflicts — resolve them before continuing"
+      : "A merge is already in progress — finish or abort it before continuing",
+    conflicts: conflicts.length ? listConflicts(root) : [],
+    status: gitStatus(root),
+  };
+}
+
 export function commitPending(root, message = "Sync from Baseless") {
+  const paused = pausedMergeResult(root);
+  if (paused) throw new Error(paused.error);
   ensureMetaFiles(root);
   runGit(root, ["add", "-A"]);
   const diff = runGit(root, ["diff", "--cached", "--quiet"], { allowFail: true });
@@ -341,6 +364,8 @@ function conflictResult(root, res) {
 export function pullWorkspace(root) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
   if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   commitPending(root, "Auto-commit before pull");
   fetchRemote(root);
   const branch = currentBranch(root) || readGitConfig(root).branch || DEFAULT_BRANCH;
@@ -355,6 +380,8 @@ export function pullWorkspace(root) {
 export function pushWorkspace(root) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
   if (!remoteUrlOf(root)) throw new Error("no Git remote URL is configured");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   commitPending(root, "Sync from Baseless");
   const res = runGit(root, ["push", "-u", "origin", "HEAD"], { allowFail: true });
   if (!res.ok) {
@@ -387,6 +414,8 @@ export function listBranches(root) {
 
 export function createBranch(root, name) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   const branch = String(name || "").trim();
   if (!branch) throw new Error("branch name is required");
   const valid = runGit(root, ["check-ref-format", "--branch", branch], { allowFail: true });
@@ -398,6 +427,8 @@ export function createBranch(root, name) {
 
 export function checkoutBranch(root, name) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   const branch = String(name || "").trim();
   if (!branch) throw new Error("branch name is required");
   commitPending(root, "Auto-commit before switching branch");
@@ -414,6 +445,8 @@ export function checkoutBranch(root, name) {
 
 export function mergeBranch(root, name) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
   const branch = String(name || "").trim();
   if (!branch) throw new Error("branch name is required");
   commitPending(root, "Auto-commit before merge");
@@ -570,7 +603,11 @@ export function resolveConflict(root, { path, resolution, content = "" } = {}) {
       writeStagedFile(root, abs, local ?? remote);
     }
   } else if (resolution === "manual") {
-    writeFileSync(abs, String(content ?? ""));
+    const text = String(content ?? "");
+    if (/^<<<<<<< /m.test(text) && /^>>>>>>> /m.test(text)) {
+      throw new Error("File still contains Git conflict markers — resolve them before saving.");
+    }
+    writeFileSync(abs, text);
   } else {
     throw new Error(`unknown conflict resolution '${resolution}'`);
   }

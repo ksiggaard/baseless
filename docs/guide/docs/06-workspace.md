@@ -182,7 +182,20 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database segment) or
   **Edit manually…**; **Abort merge** restores the pre-merge state. After
-  all conflicts are resolved, the workspace reloads automatically.
+  all conflicts are resolved, the workspace reloads automatically. While a
+  merge is paused, other Git actions (Pull, Push, Sync and branch changes)
+  are blocked and reopen the resolver — Baseless never auto-commits a file
+  that still contains conflict markers. Manual edits containing
+  `<<<<<<<` / `>>>>>>>` markers are rejected too.
+- **Database conflicts:** databases are stored as immutable per-node log
+  segments (`log/*.ndjson`), so concurrent edits made on different machines
+  normally arrive as different files, merge without a Git conflict, and replay
+  deterministically (newest write per field by HLC/node, set additions win
+  over removals, soft deletes). If the same log file does conflict, **Use
+  local** or **Use remote** keeps that side, **Keep both** keeps the local
+  segment and writes a copy with a fresh segment ID so both change sets
+  replay, and **Edit manually…** lets you repair the JSON header/body (the
+  segment checksum must remain valid or ingest quarantines that file).
 - Local-only workspaces have no Git dependency and no `.git` folder. Git
   settings are per-machine and never committed.
 - The **reload** button in the sidebar header becomes a small dropdown. For a
