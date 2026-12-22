@@ -62,11 +62,12 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
 });
 
 test("AI panel fills the height below the tabs and pushes the page topbar left", () => {
-  const content = /el\(\s*"div",\s*\{ class: "content" \},[\s\S]{0,1400}\n  \);/.exec(app)?.[0] ?? "";
+  const content = /const contentBody = el\("div", \{ class: "content-body" \},[\s\S]{0,500}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/.exec(app)?.[0] ?? "";
   assert.ok(content, "found content layout");
-  assert.match(content, /renderTopStrip\(\),[\s\S]{0,160}class: "content-body"/, "content body starts below the tab strip");
+  assert.match(app, /const contentBody = el\("div", \{ class: "content-body" \},/);
+  assert.match(app, /renderTopStrip\(\),[\s\S]{0,160}contentBody,[\s\S]{0,160}renderGitProgressDock\(\)/, "content body starts below the tab strip");
   assert.match(content, /class: "content-main"[\s\S]{0,500}renderViewTopbarRow\(\),[\s\S]{0,300}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/, "view topbar is inside the left column, so favorite/menu shift left");
-  assert.match(content, /renderViewTopbarRow\(\),[\s\S]{0,900}renderAiPanel\(\)/, "AI panel is a sibling of the left column");
+  assert.match(app, /syncAiPanel\(contentBody, oldPanel, oldOpen\)/, "AI panel is a sibling of the left column");
   const body = /\.content-body\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(body, /display:\s*flex/);
   assert.match(body, /flex:\s*1/);
@@ -75,6 +76,22 @@ test("AI panel fills the height below the tabs and pushes the page topbar left",
   assert.match(main, /display:\s*flex/);
   assert.match(main, /flex-direction:\s*column/);
   assert.match(main, /min-width:\s*0/);
+  assert.match(app, /const host = document\.querySelector\("\.content-main"\)/, "main rerenders locate the left column");
+  assert.match(app, /host\?\.querySelector\(":scope > \.view-frame"\)/, "main rerenders refresh the topbar inside the left column");
+});
+
+test("AI panel slides in from the right and back out", () => {
+  assert.match(app, /let aiPanelEl = null;/);
+  assert.match(app, /function syncAiPanel\(/);
+  assert.match(app, /AI_PANEL_TRANSITION_MS/);
+  assert.match(app, /classList\.add\("open"\)/);
+  assert.match(app, /classList\.add\("closing"\)/);
+  const panel = /\.ai-panel\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(panel, /--ai-panel-width:/);
+  assert.match(panel, /margin-right:\s*calc\(-1 \* var\(--ai-panel-width\)\)/, "closed panel sits off the right edge");
+  assert.match(panel, /transition:[^;]*margin-right/, "panel slides via margin transition");
+  assert.match(css, /\.ai-panel\.open\s*\{[^}]*margin-right:\s*0/, "open panel sits in the layout");
+  assert.match(css, /\.ai-panel\.closing\s*\{[^}]*pointer-events:\s*none/);
 });
 
 test("AI panel lives beside the main content and follows the theme, with confirmation styles", () => {
