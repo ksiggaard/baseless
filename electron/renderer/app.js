@@ -17269,6 +17269,47 @@ function requestAiConfirmation(toolCall) {
   });
 }
 
+const AI_PANEL_TRANSITION_MS = 260;
+let aiPanelEl = null;
+let aiPanelCloseTimer = null;
+
+/** Keep the AI panel element across renders so open/close can slide it in and
+ *  out from the right edge instead of snapping. */
+function syncAiPanel(contentBody, oldPanel, oldWasOpen) {
+  if (aiPanelCloseTimer) { clearTimeout(aiPanelCloseTimer); aiPanelCloseTimer = null; }
+  const open = !!(state.ai.prefs.enabled && state.ai.open);
+  if (open) {
+    const next = renderAiPanel();
+    if (!next) { aiPanelEl = null; return; }
+    aiPanelEl = next;
+    contentBody.append(next);
+    if (oldWasOpen) {
+      next.classList.add("open");
+    } else {
+      void next.offsetWidth;
+      next.classList.add("open");
+    }
+    return;
+  }
+  if (oldPanel && oldWasOpen) {
+    aiPanelEl = oldPanel;
+    oldPanel.classList.remove("closing");
+    oldPanel.classList.add("open");
+    contentBody.append(oldPanel);
+    void oldPanel.offsetWidth;
+    oldPanel.classList.remove("open");
+    oldPanel.classList.add("closing");
+    const closing = oldPanel;
+    aiPanelCloseTimer = setTimeout(() => {
+      closing.remove();
+      if (aiPanelEl === closing) aiPanelEl = null;
+      aiPanelCloseTimer = null;
+    }, AI_PANEL_TRANSITION_MS);
+    return;
+  }
+  aiPanelEl = null;
+}
+
 function renderAiPanel() {
   if (!state.ai.prefs.enabled || !state.ai.open) return null;
   const p = state.ai.prefs;
@@ -18049,23 +18090,26 @@ function render() {
   const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
   if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
   const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
+  const oldPanel = aiPanelEl;
+  const oldOpen = !!(oldPanel && oldPanel.classList.contains("open") && !oldPanel.classList.contains("closing"));
+  const contentBody = el("div", { class: "content-body" },
+    el("div", { class: "content-main" },
+      renderViewTopbarRow(),
+      panel,
+      el("div", { class: "main-row" }, renderMain()),
+    ),
+  );
   app.replaceChildren(
     ...(sidebar ? [sidebar] : []),
     el(
       "div",
       { class: "content" },
       renderTopStrip(),
-      el("div", { class: "content-body" },
-        el("div", { class: "content-main" },
-          renderViewTopbarRow(),
-          panel,
-          el("div", { class: "main-row" }, renderMain()),
-        ),
-        renderAiPanel(),
-      ),
+      contentBody,
       renderGitProgressDock(),
     ),
   );
+  syncAiPanel(contentBody, oldPanel, oldOpen);
   // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
   requestAnimationFrame(() => {
     const active = document.querySelector(".sidebar-row.active");
@@ -18539,12 +18583,13 @@ function rerenderMain() {
   };
   restoreH();
   requestAnimationFrame(restoreH);
-  // The view top bar + cover banner live in the app frame; refresh them too.
-  const frame = document.querySelector(".content > .view-frame");
+  // The view top bar + cover banner live in the left column; refresh them too.
+  const host = document.querySelector(".content-main");
+  const frame = host?.querySelector(":scope > .view-frame");
   const nextFrame = renderViewTopbarRow();
   if (frame && nextFrame) frame.replaceWith(nextFrame);
   else if (frame && !nextFrame) frame.remove();
-  else if (!frame && nextFrame) document.querySelector(".topstrip")?.after(nextFrame);
+  else if (!frame && nextFrame && host) host.prepend(nextFrame);
 }
 
 // ---- Fuzzy finder (Ctrl/Cmd+P): search + preview ---------------------------
