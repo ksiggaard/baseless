@@ -22,8 +22,9 @@ docs/*.md             pages (markdown files with a small settings header)
 log/*.ndjson          databases: saved change files
 assets/               images and covers
 attachments/          uploaded files
+ai/                   optional workspace AI instructions, memory and skills (can be synced)
 local/                temporary search cache (safe to delete; rebuilt automatically)
-.baseless/            private settings for this computer (not shared)
+.baseless/            private settings and AI chats for this computer (not shared)
 ```
 
 - **Pages** are readable markdown files. Each has a stable page id in its

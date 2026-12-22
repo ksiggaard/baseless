@@ -22,6 +22,7 @@ Inside the folder Baseless keeps:
 - `docs/` — your pages, each saved as a readable file;
 - `log/` — your databases;
 - `assets/` and `attachments/` — images and uploaded files;
+- `ai/` — optional workspace AI instructions, memory and skills (see **AI assistant**);
 - `local/` — a temporary search cache that can always be rebuilt.
 
 Because everything lives in one folder, copying the folder is a complete

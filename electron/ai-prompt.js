@@ -1,0 +1,68 @@
+// Builds the system prompt for both API providers and the Claude CLI path.
+// Pure so tests can verify exactly what context and memory the assistant gets.
+
+function clip(text, max) {
+  const s = typeof text === "string" ? text : String(text ?? "");
+  if (s.length <= max) return s;
+  const suffix = "\n… [truncated]";
+  return s.slice(0, Math.max(0, max - suffix.length)) + suffix;
+}
+
+function section(title, body) {
+  const text = typeof body === "string" ? body.trim() : "";
+  return text ? `## ${title}\n\n${text}` : "";
+}
+
+function skillsSection(skills) {
+  const list = Array.isArray(skills) ? skills.filter((s) => s && (s.name || s.content)) : [];
+  if (!list.length) return "";
+  return "## Workspace skills\n\n" + list.map((s) =>
+    `### ${s.name || s.slug || "Skill"}\n\n${clip(String(s.content || ""), 5000).trim()}`,
+  ).join("\n\n");
+}
+
+function toolsSection(tools, includeSchemas) {
+  const list = Array.isArray(tools) ? tools.filter((t) => t && t.name) : [];
+  if (!list.length) return "";
+  if (includeSchemas) {
+    return "## Tool schemas\n\nRespond with tool calls using these JSON schemas:\n\n" +
+      JSON.stringify(list.map((t) => ({ name: t.name, description: t.description || "", input_schema: t.inputSchema || { type: "object", properties: {} } })), null, 2);
+  }
+  return "## Available tools\n\n" + list.map((t) => `- ${t.name}: ${clip(String(t.description || ""), 500)}`).join("\n");
+}
+
+export function buildSystemPrompt({
+  workspaceName = "",
+  platform = "",
+  context = null,
+  instructions = "",
+  memory = "",
+  skills = [],
+  clientMemory = "",
+  tools = [],
+  includeToolSchemas = false,
+} = {}) {
+  const parts = [];
+  parts.push([
+    "You are the Baseless AI assistant — a helpful assistant embedded in a local-first notes and databases app.",
+    "You always receive the current app context below (the open workspace, current view, current page/database and sidebar). Use the read tools when you need more detail, and use write tools to operate across the whole workspace.",
+    "You can chain several tool calls to complete an entire workflow before giving your final answer.",
+    "Never claim that an action happened unless a tool result confirms it. If a tool fails, report the error plainly.",
+    "Never run destructive actions without user confirmation: destructive tools (deleting things, replacing page content, cleaning assets, etc.) pause for confirmation in the app. If the user denies a confirmation, stop that action and explain; do not try to bypass the confirmation.",
+    "The workspace may be read-only or items may be locked; respect those restrictions and report them to the user.",
+    "Be concise, practical and honest. Use the user's language. Do not expose API keys or secrets, and never write secrets into workspace memory or skills.",
+  ].join(" "));
+  if (workspaceName || platform) {
+    parts.push(section("Session", `Workspace: ${workspaceName || "(unnamed)"}\nPlatform: ${platform || "unknown"}`));
+  }
+  parts.push(section("Current app context", "```json\n" + clip(JSON.stringify(context ?? {}, null, 2), 60000) + "\n```"));
+  if (String(instructions || "").trim()) parts.push(section("Workspace instructions (highest priority for this workspace)", clip(String(instructions), 16000)));
+  if (String(memory || "").trim()) parts.push(section("Workspace memory (shared through Git)", clip(String(memory), 16000)));
+  const sk = skillsSection(skills);
+  if (sk) parts.push(sk);
+  if (String(clientMemory || "").trim()) parts.push(section("Personal memory about the user (this computer only)", clip(String(clientMemory), 16000)));
+  const toolsText = toolsSection(tools, includeToolSchemas);
+  if (toolsText) parts.push(toolsText);
+  parts.push("When you are ready to finish, reply to the user without calling a tool. Otherwise call only the tools you need.");
+  return parts.filter(Boolean).join("\n\n");
+}

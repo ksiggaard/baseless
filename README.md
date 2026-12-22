@@ -33,13 +33,20 @@ no cloud service required.
   use branches, resolve conflicts in the app, review revision history and
   diffs, preview any earlier page read-only as it looked in the app, and
   restore an older version. Local-only workspaces stay local.
+- **Optional AI assistant** — off by default. Enable it in Settings with your
+  own API key or an installed Claude CLI, and it can work across the whole
+  workspace while asking for confirmation before any destructive action.
+  Chats stay on your computer; workspace instructions, memory and skills can
+  be shared through Git, while personal memory stays local.
 
 ## Your data stays yours
 
 Baseless is local-first by design. Your pages and databases are saved as
 plain files in a folder you control, with no account and nothing locked in a
 cloud service. A temporary search cache makes everything fast and can be
-rebuilt from your files at any time.
+rebuilt from your files at any time. The AI assistant is optional and off by
+default; when enabled, only the provider you choose receives the context it
+needs, and chats never go into Git.
 
 ## Download and install
 

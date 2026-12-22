@@ -35,6 +35,8 @@ import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-bl
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
+import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
+import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -226,7 +228,12 @@ const state = {
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
   fontSource: null, // "fc-list" when installed fonts were loaded
   themePresets: normalizeSavedThemes(readStoredJson("baseless.themePresets", [])), // named saved themes
-  settingsTab: "regional", // active tab in the Settings view: regional | themes | application | maintenance | about
+  settingsTab: "regional", // active tab in the Settings view: regional | themes | application | ai | maintenance | about
+  ai: {
+    prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [] },
+    workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
+    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null,
+  },
 };
 
 function tabKey(t) { return `${t.kind}:${t.id}`; }
@@ -431,6 +438,37 @@ async function refreshGitStatus() {
   return state.gitStatus;
 }
 
+async function refreshAiPrefs() {
+  try {
+    const r = await api.aiPrefs?.();
+    if (r && r.ok && r.prefs) state.ai.prefs = { ...state.ai.prefs, ...r.prefs };
+  } catch { /* AI is optional */ }
+  if (!state.ai.prefs.enabled) state.ai.open = false;
+}
+
+async function refreshAiWorkspace() {
+  try {
+    const r = await api.aiWorkspaceRead?.();
+    if (r && r.ok) {
+      state.ai.workspace = {
+        instructions: r.instructions || "",
+        memory: r.memory || "",
+        skills: Array.isArray(r.skills) ? r.skills : [],
+        clientMemory: r.clientMemory || "",
+        readonly: !!r.readonly,
+      };
+    }
+  } catch { /* AI workspace files are optional */ }
+}
+
+async function refreshAiChats() {
+  try {
+    const r = await api.aiChats?.();
+    if (r && r.ok) state.ai.chats = Array.isArray(r.chats) ? r.chats : [];
+  } catch { state.ai.chats = []; }
+  if (state.ai.activeChatId && !state.ai.chats.some((c) => c.id === state.ai.activeChatId)) state.ai.activeChatId = null;
+}
+
 async function reload() {
   const r = await api.request("ingest");
   if (!r.ok) {
@@ -440,6 +478,7 @@ async function reload() {
   }
   await refresh();
   await refreshGitStatus();
+  await refreshAiWorkspace();
   await reopenSelection();
   render();
 }
@@ -6782,6 +6821,11 @@ async function applyWorkspaceInfo(info) {
   await api.request("ingest");
   await refresh();
   await refreshGitStatus();
+  await Promise.all([refreshAiPrefs(), refreshAiWorkspace(), refreshAiChats()]);
+  state.ai.open = false;
+  state.ai.busy = false;
+  state.ai.error = "";
+  state.ai.pendingConfirm = null;
   state.tabs = [];
   state.activeTab = -1;
   state.selection = { kind: "welcome" };
@@ -14691,6 +14735,7 @@ function renderTopStrip() {
         onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openFuzzyFinder({ openInNewTab: true }); },
       }, "+"),
     ),
+    renderAiToggleButton(),
   );
 }
 
@@ -16173,6 +16218,7 @@ function renderSettingsView() {
     active === "regional" ? [renderRegionalSettingsCard()]
     : active === "themes" ? renderThemeSettingsPanel()
     : active === "application" ? renderApplicationSettingsCard()
+    : active === "ai" ? [renderAiSettingsCard()]
     : active === "maintenance" ? maintenancePanel
     : aboutPanel;
 
@@ -16727,6 +16773,753 @@ async function refreshWorkspaceMeta() {
   if (info && info.root) adoptMeta(info);
 }
 
+// ---------------------------------------------------------------------------
+// Optional AI assistant: chat panel, settings, Library workspace files and
+// renderer-side tool execution (with confirmation for destructive actions).
+// ---------------------------------------------------------------------------
+
+const AI_PROVIDER_FALLBACK = [
+  { id: "anthropic", label: "Anthropic", defaultModel: "claude-sonnet-4-5", needsKey: true, needsBaseUrl: false, cli: false },
+  { id: "openai", label: "OpenAI", defaultModel: "gpt-4.1-mini", needsKey: true, needsBaseUrl: false, cli: false },
+  { id: "openai-compatible", label: "OpenAI-compatible", defaultModel: "", needsKey: false, needsBaseUrl: true, cli: false },
+  { id: "claude-cli", label: "Claude CLI", defaultModel: "", needsKey: false, needsBaseUrl: false, cli: true },
+];
+
+function aiConfigured() {
+  const p = state.ai.prefs;
+  if (!p.enabled) return false;
+  if (p.needsKey && !p.hasApiKey) return false;
+  if (p.needsBaseUrl && !p.baseUrl) return false;
+  if (p.isCli && !p.claudeCliAvailable) return false;
+  return true;
+}
+
+function aiContextSnapshot() {
+  return buildAiContext({
+    workspaceName: displayWorkspaceName(state.meta, state.root),
+    platform: APP_PLATFORM,
+    meta: state.meta,
+    elements: state.elements,
+    tabs: state.tabs,
+    activeTab: state.activeTab,
+    selection: state.selection,
+    gitStatus: state.gitStatus,
+    settingsTab: state.settingsTab,
+    library: state.library,
+    revision: state.revision,
+  });
+}
+
+function activeAiChat() {
+  const id = state.ai.activeChatId;
+  return id ? (state.ai.chats.find((c) => c.id === id) || null) : null;
+}
+
+function newAiChatId() {
+  return `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function ensureActiveAiChat() {
+  let chat = activeAiChat();
+  if (!chat) {
+    const now = new Date().toISOString();
+    chat = { id: newAiChatId(), title: "New chat", createdAt: now, updatedAt: now, messages: [] };
+    state.ai.chats.unshift(chat);
+    state.ai.activeChatId = chat.id;
+  }
+  return chat;
+}
+
+function persistAiChats() {
+  try {
+    const res = api.aiChatsSave?.(state.ai.chats);
+    if (res && typeof res.catch === "function") res.catch(() => {});
+  } catch { /* storage failure is non-fatal for the UI */ }
+}
+
+function toggleAiPanel(next = !state.ai.open) {
+  if (next && !state.ai.prefs.enabled) {
+    state.selection = { kind: "settings" };
+    state.settingsTab = "ai";
+    render();
+    return;
+  }
+  if (!next && state.ai.pendingConfirm) {
+    const pending = state.ai.pendingConfirm;
+    state.ai.pendingConfirm = null;
+    pending.resolve(false);
+  }
+  state.ai.open = !!next;
+  render();
+}
+
+function renderAiToggleButton() {
+  if (!state.ai.prefs.enabled) return null;
+  return el("button", {
+    class: `ai-toggle-btn${state.ai.open ? " active" : ""}`,
+    type: "button",
+    title: `AI assistant${state.ai.open ? " — click to close" : " — open chat"}`,
+    "aria-label": "AI assistant",
+    "aria-pressed": state.ai.open ? "true" : "false",
+    onclick: () => toggleAiPanel(),
+  }, el("span", { class: "mi" }, "auto_awesome"), el("span", { class: "ai-toggle-label" }, "AI"));
+}
+
+function renderAiMessage(msg) {
+  if (!msg || typeof msg !== "object") return null;
+  if (msg.role === "user") {
+    return el("div", { class: "ai-msg user" },
+      el("div", { class: "ai-msg-label" }, "You"),
+      el("div", { class: "ai-msg-body" }, String(msg.content || "")),
+    );
+  }
+  if (msg.role === "assistant") {
+    const content = String(msg.content || "").trim();
+    if (!content) return null;
+    return el("div", { class: "ai-msg assistant" },
+      el("div", { class: "ai-msg-label" }, el("span", { class: "mi" }, "auto_awesome"), "AI"),
+      el("div", { class: "ai-msg-body" }, content),
+    );
+  }
+  if (msg.role === "tool") {
+    const denied = msg.denied === true;
+    const failed = msg.ok === false && !denied;
+    const icon = denied ? "block" : failed ? "error" : "check_circle";
+    const status = denied ? "Denied" : failed ? "Failed" : "Done";
+    return el("div", {
+      class: `ai-tool-row ${failed ? "error" : denied ? "denied" : "ok"}`,
+      title: clipAiText(String(msg.content || ""), 800),
+    },
+      el("span", { class: "mi" }, icon),
+      el("span", { class: "ai-tool-name" }, describeToolCall(msg.name, msg.arguments || {})),
+      el("span", { class: "ai-tool-status" }, status),
+    );
+  }
+  return null;
+}
+
+function renderAiConfirmCard() {
+  const pending = state.ai.pendingConfirm;
+  if (!pending) return null;
+  const tc = pending.toolCall || {};
+  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": "Confirm destructive AI action" },
+    el("div", { class: "ai-confirm-title" }, "Confirm action"),
+    el("div", { class: "ai-confirm-desc" }, describeToolCall(tc.name, tc.arguments || {})),
+    el("pre", { class: "ai-confirm-args" }, clipAiText(JSON.stringify(tc.arguments || {}, null, 2), 1000)),
+    el("div", { class: "ai-confirm-note" }, "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
+    el("div", { class: "ai-confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: () => resolveAiConfirmation(false) }, "Deny"),
+      el("button", { class: "small-btn confirm-danger", type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
+    ),
+  );
+}
+
+function resolveAiConfirmation(allow) {
+  const pending = state.ai.pendingConfirm;
+  if (!pending) return;
+  state.ai.pendingConfirm = null;
+  pending.resolve(!!allow);
+  render();
+}
+
+function requestAiConfirmation(toolCall) {
+  return new Promise((resolve) => {
+    state.ai.pendingConfirm = { toolCall, resolve };
+    render();
+  });
+}
+
+function renderAiPanel() {
+  if (!state.ai.prefs.enabled || !state.ai.open) return null;
+  const p = state.ai.prefs;
+  const chat = activeAiChat();
+  const messages = chat && Array.isArray(chat.messages) ? chat.messages : [];
+  const missing = [];
+  if (p.needsKey && !p.hasApiKey) missing.push("an API key");
+  if (p.needsBaseUrl && !p.baseUrl) missing.push("a base URL");
+  if (p.isCli && !p.claudeCliAvailable) missing.push("Claude CLI on PATH");
+
+  const header = el("div", { class: "ai-panel-head" },
+    el("div", { class: "ai-panel-title" }, el("span", { class: "mi" }, "auto_awesome"), "AI assistant"),
+    el("div", { class: "ai-panel-actions" },
+      el("button", { class: "ai-icon-btn", type: "button", title: "New chat", "aria-label": "New chat", onclick: () => { state.ai.activeChatId = null; state.ai.error = ""; render(); } }, "+"),
+      el("button", { class: "ai-icon-btn", type: "button", title: "Close AI assistant", "aria-label": "Close AI assistant", onclick: () => toggleAiPanel(false) }, "×"),
+    ),
+  );
+  const chatSelect = el("select", { class: "form-input ai-chat-select", "aria-label": "Chat history", title: "Chat history — stored on this computer only" },
+    el("option", { value: "" }, "New chat"),
+    ...state.ai.chats.slice().sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).map((c) => el("option", { value: c.id }, c.title || "New chat")),
+  );
+  chatSelect.value = state.ai.activeChatId || "";
+  chatSelect.addEventListener("change", () => { state.ai.activeChatId = chatSelect.value || null; state.ai.error = ""; render(); });
+  const deleteChatBtn = chat ? el("button", {
+    class: "small-btn ai-delete-chat", type: "button", title: "Delete this chat from this computer",
+    onclick: async () => {
+      const ok = await confirmDialog({ title: "Delete this chat?", message: "Chats are stored only on this computer and are never synced to Git. This deletes the conversation.", confirmLabel: "Delete chat" });
+      if (!ok) return;
+      state.ai.chats = state.ai.chats.filter((c) => c.id !== chat.id);
+      if (state.ai.activeChatId === chat.id) state.ai.activeChatId = null;
+      persistAiChats();
+      render();
+    },
+  }, "Delete") : null;
+
+  const msgHost = el("div", { class: "ai-messages", role: "log", "aria-live": "polite" });
+  if (!messages.length && !state.ai.busy) {
+    msgHost.append(el("div", { class: "ai-empty" },
+      el("div", { class: "ai-empty-icon mi" }, "auto_awesome"),
+      el("p", {}, "Ask me to find, create or update anything in this workspace. I always see what you're looking at, and I'll ask before anything destructive."),
+      el("p", { class: "form-hint" }, "Chats stay on this computer and are never synced to Git."),
+    ));
+  }
+  for (const msg of messages) {
+    const node = renderAiMessage(msg);
+    if (node) msgHost.append(node);
+  }
+  if (state.ai.pendingConfirm) msgHost.append(renderAiConfirmCard());
+  if (state.ai.busy) {
+    msgHost.append(el("div", { class: "ai-thinking" },
+      el("span", { class: "git-spinner", "aria-hidden": "true" }),
+      el("span", {}, state.ai.pendingConfirm ? "Waiting for your confirmation…" : "Thinking…"),
+    ));
+  }
+  if (state.ai.error) msgHost.append(el("div", { class: "ai-error", role: "alert" }, state.ai.error));
+
+  const input = el("textarea", {
+    class: "ai-input", rows: "2",
+    placeholder: missing.length ? `Configure AI in Settings → AI (${missing.join(", ")})` : "Ask the assistant… (Enter to send, Shift+Enter for a new line)",
+    disabled: state.ai.busy ? "" : null,
+  });
+  input.value = state.ai.draft || "";
+  input.addEventListener("input", () => { state.ai.draft = input.value; });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendAiMessage(input.value); }
+  });
+  const sendBtn = el("button", { class: "ai-send-btn primary", type: "button", disabled: state.ai.busy ? "" : null, onclick: () => sendAiMessage(input.value) }, "Send");
+  const composer = el("div", { class: "ai-composer" },
+    missing.length ? el("div", { class: "ai-config-warning" },
+      `AI needs ${missing.join(" and ")}.`,
+      el("button", { class: "small-btn", type: "button", onclick: () => { state.selection = { kind: "settings" }; state.settingsTab = "ai"; state.ai.open = false; render(); } }, "Open AI settings"),
+    ) : null,
+    input,
+    el("div", { class: "ai-composer-actions" },
+      el("span", { class: "form-hint" }, "Enter sends · Shift+Enter new line"),
+      sendBtn,
+    ),
+  );
+  return el("aside", { class: "ai-panel", "aria-label": "AI assistant" },
+    header,
+    el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
+    el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
+    msgHost,
+    composer,
+  );
+}
+
+function aiProviderMessages(chat) {
+  return (chat.messages || []).map((m) => {
+    if (m.role === "assistant") {
+      return {
+        role: "assistant",
+        content: m.content || "",
+        toolCalls: (m.toolCalls || []).map((tc) => ({ id: tc.id, name: tc.name, arguments: tc.arguments || {} })),
+      };
+    }
+    if (m.role === "tool") {
+      return { role: "tool", toolCallId: m.toolCallId || "", name: m.name || "", content: m.content || "", isError: m.ok === false || m.denied === true };
+    }
+    return { role: "user", content: m.content || "" };
+  });
+}
+
+async function sendAiMessage(raw) {
+  const text = String(raw ?? state.ai.draft ?? "").trim();
+  if (!text || state.ai.busy) return;
+  if (!state.ai.prefs.enabled) {
+    state.selection = { kind: "settings" };
+    state.settingsTab = "ai";
+    render();
+    return;
+  }
+  const chat = ensureActiveAiChat();
+  const now = new Date().toISOString();
+  if (!chat.title || chat.title === "New chat") {
+    chat.title = text.length > 60 ? `${text.slice(0, 59)}…` : text;
+  }
+  chat.messages.push({ role: "user", content: text });
+  chat.updatedAt = now;
+  state.ai.draft = "";
+  state.ai.error = "";
+  state.ai.busy = true;
+  persistAiChats();
+  render();
+  try {
+    await runAiAgent(chat);
+  } catch (e) {
+    state.ai.error = String((e && e.message) || e);
+  } finally {
+    if (state.ai.pendingConfirm) {
+      const pending = state.ai.pendingConfirm;
+      state.ai.pendingConfirm = null;
+      pending.resolve(false);
+    }
+    state.ai.busy = false;
+    chat.updatedAt = new Date().toISOString();
+    persistAiChats();
+    render();
+  }
+}
+
+async function runAiAgent(chat) {
+  const maxSteps = 12;
+  for (let step = 0; step < maxSteps; step++) {
+    let r = null;
+    try {
+      r = await api.aiChat?.({ messages: aiProviderMessages(chat), context: aiContextSnapshot() });
+    } catch (e) {
+      r = { ok: false, error: String((e && e.message) || e) };
+    }
+    if (!r || !r.ok) {
+      state.ai.error = (r && r.error) || "AI request failed";
+      return;
+    }
+    const content = typeof r.content === "string" ? r.content.trim() : "";
+    const toolCalls = (Array.isArray(r.toolCalls) ? r.toolCalls : [])
+      .map((tc, i) => ({
+        id: String(tc && tc.id ? tc.id : `call_${step}_${i}`),
+        name: String(tc && tc.name ? tc.name : ""),
+        arguments: tc && tc.arguments && typeof tc.arguments === "object" && !Array.isArray(tc.arguments) ? tc.arguments : {},
+      }))
+      .filter((tc) => tc.name);
+    if (content || toolCalls.length) {
+      chat.messages.push({ role: "assistant", content, ...(toolCalls.length ? { toolCalls } : {}) });
+      chat.updatedAt = new Date().toISOString();
+      persistAiChats();
+      render();
+    }
+    if (!toolCalls.length) return;
+    for (const tc of toolCalls) {
+      let allowed = true;
+      if (toolRequiresConfirmation(tc.name, tc.arguments)) allowed = await requestAiConfirmation(tc);
+      if (!allowed) {
+        chat.messages.push({
+          role: "tool", toolCallId: tc.id, name: tc.name, arguments: tc.arguments,
+          content: JSON.stringify({ ok: false, denied: true, error: "The user denied this action." }),
+          ok: false, denied: true,
+        });
+        chat.updatedAt = new Date().toISOString();
+        persistAiChats();
+        render();
+        continue;
+      }
+      let result;
+      try {
+        result = await executeAiTool(tc.name, tc.arguments);
+      } catch (e) {
+        result = { ok: false, error: String((e && e.message) || e) };
+      }
+      chat.messages.push({
+        role: "tool", toolCallId: tc.id, name: tc.name, arguments: tc.arguments,
+        content: clipAiText(JSON.stringify(result ?? { ok: true }), 60000),
+        ok: !(result && result.ok === false), denied: false,
+      });
+      chat.updatedAt = new Date().toISOString();
+      persistAiChats();
+      render();
+    }
+  }
+  state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
+}
+
+async function aiCoreMutate(cmd, args = {}) {
+  const r = await api.request(cmd, args || {});
+  if (!r || !r.ok) return { ok: false, error: (r && r.error) || `${cmd} failed` };
+  await reload();
+  return { ok: true, result: r.result };
+}
+
+async function executeAiTool(name, args = {}) {
+  const a = args && typeof args === "object" ? args : {};
+  switch (name) {
+    case "list_workspace": {
+      const [w, s, l, t] = await Promise.all([
+        api.request("workspace_info", {}),
+        api.request("sidebar", {}),
+        api.request("library", {}),
+        api.request("tables", {}),
+      ]);
+      return {
+        ok: true,
+        workspace: w.ok ? w.result : null,
+        sidebar: s.ok ? s.result.elements : [],
+        library: l.ok ? l.result.elements : [],
+        tables: t.ok ? t.result.tables : [],
+      };
+    }
+    case "read_page": {
+      const r = await api.request("page", { id: a.id });
+      return r.ok ? { ok: true, page: r.result } : { ok: false, error: r.error };
+    }
+    case "read_database": {
+      const limit = Math.min(200, Math.max(1, Number(a.limit) || 100));
+      const params = a.viewId
+        ? { tableId: a.tableId, viewId: a.viewId, limit }
+        : { tableId: a.tableId, raw: true, limit };
+      const r = await api.request("table", params);
+      return r.ok ? { ok: true, database: r.result } : { ok: false, error: r.error };
+    }
+    case "search_workspace": {
+      const r = await api.request("search", { query: String(a.query || ""), limit: Math.min(100, Math.max(1, Number(a.limit) || 20)) });
+      return r.ok ? { ok: true, results: r.result.results || [] } : { ok: false, error: r.error };
+    }
+    case "query_sql": {
+      const sql = String(a.sql || "").trim();
+      if (!/^(select|with|explain)\b/i.test(sql)) return { ok: false, error: "Only read-only SELECT, WITH or EXPLAIN queries are allowed." };
+      const r = await api.request("query", { sql });
+      return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error };
+    }
+    case "open_item": {
+      if (a.kind === "page" || a.kind === "database") {
+        if (!a.id) return { ok: false, error: "id is required for page/database" };
+        await openElement(a.kind, a.id, { newTab: false });
+        return { ok: true, opened: { kind: a.kind, id: a.id } };
+      }
+      if (a.kind === "library") { await openLibrary(); return { ok: true, opened: { kind: "library" } }; }
+      if (a.kind === "settings") {
+        state.selection = { kind: "settings" };
+        if (a.tab) state.settingsTab = String(a.tab);
+        state.revision = null;
+        render();
+        return { ok: true, opened: { kind: "settings", tab: state.settingsTab } };
+      }
+      if (a.kind === "workspace") {
+        state.selection = { kind: "workspace" };
+        state.revision = null;
+        render();
+        return { ok: true, opened: { kind: "workspace" } };
+      }
+      return { ok: false, error: "Unknown view kind." };
+    }
+    case "create_page": {
+      const cr = await api.request("create", { kind: "page", title: String(a.title || "Untitled"), parent_id: a.parentId || null });
+      if (!cr.ok) return { ok: false, error: cr.error };
+      const id = cr.result.id;
+      if (typeof a.markdown === "string" || (a.properties && typeof a.properties === "object")) {
+        const save = await api.request("save_page", {
+          id, title: String(a.title || "Untitled"), body: typeof a.markdown === "string" ? a.markdown : "",
+          ...(a.properties && typeof a.properties === "object" ? { properties: a.properties } : {}),
+        });
+        if (!save.ok) return { ok: false, error: save.error, id };
+      }
+      if (a.section) await api.request("set_element_section", { kind: "page", id, section: String(a.section) });
+      await reload();
+      return { ok: true, id, title: a.title, path: cr.result.path };
+    }
+    case "update_page": {
+      const pr = await api.request("page", { id: a.id });
+      if (!pr.ok) return { ok: false, error: pr.error };
+      const cur = pr.result;
+      const mode = a.mode === "replace" ? "replace" : "append";
+      let body = String(cur.body || "");
+      if (typeof a.markdown === "string") {
+        if (mode === "replace") body = a.markdown;
+        else if (a.markdown.trim()) body = body.trim() ? `${body.replace(/\s+$/, "")}\n\n${a.markdown.replace(/^\s+/, "")}` : a.markdown;
+      }
+      const title = a.title != null ? String(a.title) : String(cur.title || "");
+      const sp = await api.request("save_page", {
+        id: a.id, title, body,
+        ...(a.properties && typeof a.properties === "object" ? { properties: a.properties } : {}),
+      });
+      if (!sp.ok) return { ok: false, error: sp.error };
+      await reload();
+      return { ok: true, id: a.id, title, mode };
+    }
+    case "create_database": {
+      const cr = await api.request("create", { kind: "database", title: String(a.title || "Untitled database"), parent_id: a.parentId || null });
+      if (!cr.ok) return { ok: false, error: cr.error };
+      await reload();
+      return { ok: true, id: cr.result.id, title: a.title, path: cr.result.path };
+    }
+    case "update_workspace": {
+      if (typeof a.name === "string" && a.name.trim()) {
+        const r = await api.request("workspace_set_name", { name: a.name.trim() });
+        if (!r.ok) return { ok: false, error: r.error };
+      }
+      if (a.regional && typeof a.regional === "object") {
+        const r = await api.request("workspace_set_regional", a.regional);
+        if (!r.ok) return { ok: false, error: r.error };
+      }
+      await refreshWorkspaceMeta();
+      await reload();
+      return { ok: true };
+    }
+    case "update_workspace_memory":
+    case "update_client_memory": {
+      await refreshAiWorkspace();
+      const kind = name === "update_client_memory" ? "clientMemory" : "memory";
+      const content = String(a.content ?? "");
+      if (!content.trim()) return { ok: false, error: "content is required" };
+      const current = kind === "clientMemory" ? state.ai.workspace.clientMemory : state.ai.workspace.memory;
+      const next = a.mode === "replace" ? content : (current && current.trim() ? `${current.replace(/\s+$/, "")}\n\n${content}` : content);
+      let r = null;
+      try { r = await api.aiWorkspaceSave?.(kind, { content: next }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not save memory" };
+      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
+      render();
+      return { ok: true, kind };
+    }
+    case "save_skill": {
+      let r = null;
+      try {
+        r = await api.aiWorkspaceSave?.("skill", { name: String(a.name || ""), content: String(a.content || ""), previousSlug: String(a.previousSlug || "") });
+      } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not save skill" };
+      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
+      render();
+      return { ok: true, name: a.name };
+    }
+    case "delete_skill": {
+      let r = null;
+      try { r = await api.aiWorkspaceDeleteSkill?.(String(a.slug || "")); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not delete skill" };
+      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
+      render();
+      return { ok: true };
+    }
+    case "add_column":
+    case "update_column":
+    case "add_column_option":
+    case "rename_column_option":
+    case "delete_column_option":
+    case "set_column_option_color":
+    case "add_row":
+    case "set_cell":
+    case "delete_row":
+    case "delete_column":
+    case "upsert_view":
+    case "set_view":
+    case "delete_view":
+    case "set_view_options":
+    case "rename_element":
+    case "move_element":
+    case "duplicate_element":
+    case "set_favorite":
+    case "set_locked":
+    case "delete_element":
+    case "add_section":
+    case "rename_section":
+    case "delete_section":
+    case "set_element_section":
+    case "clean_orphaned_assets":
+      return aiCoreMutate(name, a);
+    default:
+      return { ok: false, error: `Unknown tool: ${name}` };
+  }
+}
+
+function renderAiSettingsCard() {
+  const prefs = state.ai.prefs;
+  const providers = Array.isArray(prefs.providers) && prefs.providers.length ? prefs.providers : AI_PROVIDER_FALLBACK;
+  const enableBox = el("input", { type: "checkbox", checked: prefs.enabled === true });
+  const providerSel = el("select", { class: "form-input settings-select" },
+    ...providers.map((p) => el("option", { value: p.id }, p.label + (p.cli ? (prefs.claudeCliAvailable ? " (detected)" : " (not found)") : ""))),
+  );
+  providerSel.value = prefs.provider;
+  const modelInput = el("input", { class: "form-input", type: "text", value: prefs.model || "", placeholder: "Default model" });
+  const baseUrlInput = el("input", { class: "form-input", type: "text", value: prefs.baseUrl || "", placeholder: "https://api.example.com/v1" });
+  const keyInput = el("input", {
+    class: "form-input", type: "password", value: "", autocomplete: "off",
+    placeholder: prefs.hasApiKey ? "Saved on this computer — leave blank to keep" : "Paste your API key",
+  });
+  const clearKey = prefs.hasApiKey ? el("input", { type: "checkbox" }) : null;
+  const keyRow = el("label", { class: "form-label ai-key-row" },
+    "API key",
+    el("div", { class: "git-field-row" },
+      keyInput,
+      clearKey ? el("label", { class: "settings-check ai-clear-key" }, clearKey, el("span", {}, "Remove saved key")) : null,
+    ),
+    el("span", { class: "form-hint" }, "Stored only on this computer, never in workspace files or Git."),
+  );
+  const baseRow = el("label", { class: "form-label ai-baseurl-row" },
+    "Base URL", baseUrlInput,
+    el("span", { class: "form-hint" }, "The OpenAI-compatible endpoint, for example a local Ollama server."),
+  );
+  const cliHint = el("div", { class: "form-hint ai-cli-hint" },
+    prefs.claudeCliAvailable
+      ? "Claude CLI was found on this computer. Baseless uses its existing login and disables its built-in tools, so every workspace action still goes through Baseless confirmations."
+      : "Claude CLI was not found on PATH. Install Claude Code and sign in, or choose a provider with an API key.",
+  );
+  const syncFields = () => {
+    const cur = providers.find((p) => p.id === providerSel.value) || providers[0] || {};
+    modelInput.placeholder = cur.defaultModel ? `Default: ${cur.defaultModel}` : "Model (if required by the server)";
+    baseRow.style.display = cur.needsBaseUrl ? "" : "none";
+    keyRow.style.display = cur.cli ? "none" : "";
+    if (clearKey && clearKey.parentElement) clearKey.parentElement.style.display = cur.cli ? "none" : "";
+    cliHint.style.display = cur.cli ? "" : "none";
+  };
+  providerSel.addEventListener("change", syncFields);
+  syncFields();
+  const statusEl = el("div", { class: "form-hint ai-test-status" });
+  const formPatch = () => {
+    const patch = { enabled: enableBox.checked, provider: providerSel.value, model: modelInput.value.trim(), baseUrl: baseUrlInput.value.trim() };
+    const key = keyInput.value.trim();
+    if (key) patch.apiKey = key;
+    if (clearKey && clearKey.checked) patch.clearApiKey = true;
+    return patch;
+  };
+  const saveBtn = el("button", { class: "small-btn primary", type: "button", onclick: async () => {
+    saveBtn.disabled = true;
+    statusEl.textContent = "Saving…";
+    let r = null;
+    try { r = await api.setAiPrefs?.(formPatch()); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    saveBtn.disabled = false;
+    if (!r || !r.ok) {
+      statusEl.textContent = (r && r.error) || "Could not save AI settings";
+      showToast((r && r.error) || "Could not save AI settings");
+      return;
+    }
+    state.ai.prefs = { ...state.ai.prefs, ...(r.prefs || {}) };
+    if (!state.ai.prefs.enabled) state.ai.open = false;
+    showToast(state.ai.prefs.enabled ? "AI assistant enabled" : "AI assistant disabled");
+    render();
+  } }, "Save AI settings");
+  const testBtn = el("button", { class: "small-btn", type: "button", onclick: async () => {
+    testBtn.disabled = true;
+    statusEl.textContent = "Testing connection…";
+    let r = null;
+    try { r = await api.aiTest?.(formPatch()); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    testBtn.disabled = false;
+    statusEl.textContent = r && r.ok ? `Connection OK — ${r.reply || "ready"}` : `Connection failed: ${(r && r.error) || "unknown error"}`;
+  } }, "Test connection");
+  return [
+    el("section", { class: "welcome-card settings-ai-card" },
+      el("h2", { class: "welcome-h2" }, "AI assistant"),
+      el("p", { class: "welcome-p" }, "Optional and off by default. When enabled, the assistant knows what you are looking at and can read and act across the entire workspace. Destructive actions always stop for your confirmation first. Chats stay on this computer and are never synced to Git."),
+      el("label", { class: "settings-check" }, enableBox, el("span", {}, "Enable AI assistant")),
+      el("label", { class: "form-label" }, "Provider",
+        el("div", { class: "git-field-row" },
+          providerSel,
+          el("button", {
+            class: "small-btn", type: "button",
+            onclick: () => { state.selection = { kind: "library" }; state.ai.open = false; render(); },
+          }, "Open Library AI workspace"),
+        ),
+        el("span", { class: "form-hint" }, "Use Claude CLI if Claude Code is installed and signed in, or choose an API provider."),
+      ),
+      el("label", { class: "form-label" }, "Model", modelInput, el("span", { class: "form-hint" }, "Leave blank to use the provider's default model.")),
+      baseRow,
+      keyRow,
+      cliHint,
+      el("div", { class: "welcome-actions" }, saveBtn, testBtn),
+      statusEl,
+      el("div", { class: "form-hint" }, "Workspace instructions, workspace memory and skills live in Library → AI workspace and can be synced with Git. Personal memory about you is stored only on this computer."),
+    ),
+  ];
+}
+
+function renderLibraryAiWorkspace() {
+  const ws = state.ai.workspace || {};
+  const ro = workspaceReadonly() || !!ws.readonly;
+  const skills = Array.isArray(ws.skills) ? ws.skills : [];
+  const saveKind = async (kind, content, label) => {
+    let r = null;
+    try { r = await api.aiWorkspaceSave?.(kind, { content }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { showToast(`Could not save ${label}: ${(r && r.error) || "unknown error"}`); return; }
+    if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
+    showToast(`${label} saved`);
+    render();
+  };
+  const makeArea = (placeholder, value, rows = 5, disabled = false) => {
+    const ta = el("textarea", { class: "form-input ai-workspace-text", rows: String(rows), placeholder, disabled: disabled ? "" : null });
+    ta.value = value || "";
+    return ta;
+  };
+  const block = (title, tag, tagClass, placeholder, value, kind, label, rows = 5, disabled = false) => {
+    const ta = makeArea(placeholder, value, rows, disabled);
+    return el("div", { class: "ai-workspace-block" },
+      el("div", { class: "ai-workspace-block-head" },
+        el("strong", {}, title),
+        el("span", { class: `ai-sync-tag ${tagClass}` }, tag),
+      ),
+      ta,
+      el("div", { class: "ai-workspace-block-actions" },
+        disabled ? el("span", { class: "form-hint" }, "Workspace is read-only") : el("button", { class: "small-btn primary", type: "button", onclick: () => saveKind(kind, ta.value, label) }, `Save ${label}`),
+      ),
+    );
+  };
+
+  const skillCards = skills.map((skill) => {
+    const isDraft = !skill.slug;
+    const nameInput = el("input", { class: "form-input ai-skill-name", type: "text", placeholder: "Skill name", value: skill.name || "", disabled: ro ? "" : null });
+    const contentInput = makeArea("When to use this skill and how to do it…", skill.content || "", 4, ro);
+    const saveSkill = async () => {
+      let r = null;
+      try {
+        r = await api.aiWorkspaceSave?.("skill", { name: nameInput.value, content: contentInput.value, previousSlug: isDraft ? "" : skill.slug });
+      } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) { showToast(`Could not save skill: ${(r && r.error) || "unknown error"}`); return; }
+      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
+      showToast("Skill saved");
+      render();
+    };
+    const removeSkill = async () => {
+      if (isDraft) {
+        state.ai.workspace.skills = skills.filter((s) => s !== skill);
+        render();
+        return;
+      }
+      const ok = await confirmDialog({
+        title: `Delete skill “${skill.name || skill.slug}”?`,
+        message: "This removes the skill file from the workspace ai/skills folder. Sync with Git to share the removal.",
+        confirmLabel: "Delete skill",
+      });
+      if (!ok) return;
+      let r = null;
+      try { r = await api.aiWorkspaceDeleteSkill?.(skill.slug); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) { showToast(`Could not delete skill: ${(r && r.error) || "unknown error"}`); return; }
+      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
+      showToast("Skill deleted");
+      render();
+    };
+    return el("div", { class: `ai-skill-card${isDraft ? " draft" : ""}` },
+      el("div", { class: "ai-skill-head" },
+        nameInput,
+        ro ? null : el("button", { class: "small-btn", type: "button", onclick: removeSkill }, isDraft ? "Remove" : "Delete"),
+      ),
+      contentInput,
+      ro ? null : el("div", { class: "ai-skill-actions" },
+        el("button", { class: "small-btn primary", type: "button", onclick: saveSkill }, "Save skill"),
+      ),
+    );
+  });
+
+  return el("section", { class: "ai-workspace-card library-ai-card" },
+    el("div", { class: "ai-workspace-head" },
+      el("div", {},
+        el("h2", { class: "library-ai-heading" }, "AI workspace"),
+        el("p", { class: "form-hint" }, "Workspace instructions, memory and skills live in the workspace's ai/ folder and sync with Git. Chats stay on this computer and are never synced."),
+      ),
+      el("span", { class: `ai-status-pill${state.ai.prefs.enabled ? " on" : ""}` }, state.ai.prefs.enabled ? "AI enabled" : "AI off in Settings"),
+    ),
+    el("div", { class: "ai-workspace-grid" },
+      block("Workspace instructions", "Syncs with Git", "sync", "Tell the assistant how to work in this workspace…", ws.instructions || "", "instructions", "instructions", 5, ro),
+      block("Workspace memory", "Syncs with Git", "sync", "Facts and context the assistant should remember in this workspace…", ws.memory || "", "memory", "memory", 5, ro),
+      block("Personal memory", "Only on this computer", "local", "Preferences and context about you; never synced to Git…", ws.clientMemory || "", "clientMemory", "personal memory", 4, false),
+    ),
+    el("div", { class: "ai-workspace-skills" },
+      el("div", { class: "ai-workspace-block-head" },
+        el("strong", {}, "Skills"),
+        el("span", { class: "ai-sync-tag sync" }, "Syncs with Git"),
+        ro ? null : el("button", { class: "small-btn", type: "button", onclick: () => {
+          state.ai.workspace.skills = [...(Array.isArray(state.ai.workspace.skills) ? state.ai.workspace.skills : []), { slug: "", name: "", content: "", isNew: true }];
+          render();
+        } }, "+ New skill"),
+      ),
+      skillCards.length ? el("div", { class: "ai-skills-list" }, ...skillCards) : el("div", { class: "form-hint" }, "No skills yet. Add reusable instructions for specific workflows."),
+    ),
+  );
+}
+
 /** Flat Library: every page and database with Source (parent) and orphan filters. */
 function renderLibraryView() {
   const lib = state.library;
@@ -16774,6 +17567,7 @@ function renderLibraryView() {
   return el("main", { class: "main" },
     el("div", { class: "page-container library-page", style: "max-width:none" },
       el("h1", { class: "library-heading" }, "Library"),
+      renderLibraryAiWorkspace(),
       el("div", { class: "library-toolbar" }, chips, queryInput),
       listHost,
     ),
@@ -16922,7 +17716,7 @@ function render() {
       renderTopStrip(),
       renderViewTopbarRow(),
       panel,
-      el("div", { class: "main-row" }, renderMain()),
+      el("div", { class: "main-row" }, renderMain(), renderAiPanel()),
       renderGitProgressDock(),
     ),
   );
@@ -16930,6 +17724,8 @@ function render() {
   requestAnimationFrame(() => {
     const active = document.querySelector(".sidebar-row.active");
     if (active) active.scrollIntoView({ block: "nearest" });
+    const aiMessages = document.querySelector(".ai-messages");
+    if (aiMessages) aiMessages.scrollTop = aiMessages.scrollHeight;
   });
 }
 
@@ -17754,6 +18550,7 @@ function openFuzzyFinder(opts = {}) {
   await api.request("ingest");
   await refresh();
   await refreshGitStatus();
+  await Promise.all([refreshAiPrefs(), refreshAiWorkspace(), refreshAiChats()]);
   // Deep link (new window): #open=<kind>:<id>
   const m = /^#open=([^:]+):(.+)$/.exec(location.hash || "");
   let initial = null;

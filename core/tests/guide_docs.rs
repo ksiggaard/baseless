@@ -99,11 +99,11 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let welcome_page = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id":"DOC-GUIDE-WELCOME"}}));
     assert_eq!(welcome_page["result"]["properties"]["section"], "SEC-WELCOME");
 
-    // The 9 visible guide pages (row pages are counted separately below).
+    // The 10 visible guide pages (row pages are counted separately below).
     let q = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1 AND COALESCE(json_extract(properties_json, '$.row'), '') = '' ORDER BY id"}}));
     let rows = q["result"]["rows"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(rows.len(), 9, "guide pages indexed: {ids:?}");
+    assert_eq!(rows.len(), 10, "guide pages indexed: {ids:?}");
     assert!(ids.contains(&"DOC-GUIDE-WELCOME"), "{ids:?}");
     for id in &ids {
         let p = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id": id}}));
@@ -128,7 +128,8 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
         .filter_map(|b| b["text"].as_str())
         .collect();
     assert!(linked.contains(&"[[DOC-GUIDE-GETTING-STARTED]]"), "welcome links to getting started as a pagelink: {linked:?}");
-    assert!(linked.len() >= 7, "welcome links every guide page as pagelinks: {linked:?}");
+    assert!(linked.contains(&"[[DOC-GUIDE-AI]]"), "welcome links to the AI guide as a pagelink: {linked:?}");
+    assert!(linked.len() >= 8, "welcome links every guide page as pagelinks: {linked:?}");
     assert!(!welcome["result"]["body"].as_str().unwrap().contains("](DOC-GUIDE-"), "no markdown-link syntax to page ids");
 
     // The guide demos features: a demo database with a relation and a rollup.

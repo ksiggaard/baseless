@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
+const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
+const aiPrefsSrc = readFileSync(new URL("../electron/ai-prefs.js", import.meta.url), "utf8");
+
+test("main wires AI prefs, chat, workspace files and local chat storage behind IPC", () => {
+  for (const token of [
+    "./ai-prefs.js", "./ai-workspace.js", "./ai-providers.js", "./ai-prompt.js", "./ai-tools.js",
+    "safeStorage", "protectSecret", "unprotectSecret", "aiPrefsInfo", "persistAiPrefs",
+    "readWorkspaceAi", "writeWorkspaceInstructions", "writeWorkspaceMemory", "saveWorkspaceSkill",
+    "deleteWorkspaceSkill", "readAiChats", "writeAiChats", "readClientMemory", "writeClientMemory",
+    "buildSystemPrompt", "callProvider", "AI_TOOLS",
+  ]) {
+    assert.ok(main.includes(token), `main.js should include ${token}`);
+  }
+  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save"]) {
+    assert.ok(main.includes(`ipcMain.handle("${channel}"`), `missing IPC handler ${channel}`);
+  }
+  assert.match(aiPrefsSrc, /enabled: false/, "AI defaults off");
+  assert.match(main, /if \(!prefs\.enabled\)[\s\S]{0,200}disabled/i, "ai:chat refuses when disabled");
+  assert.match(main, /mergeAiPrefs[\s\S]{0,500}validateAiConfig/);
+});
+
+test("preload exposes only renderer-safe AI calls", () => {
+  for (const api of ["aiPrefs", "setAiPrefs", "aiTest", "aiChat", "aiWorkspaceRead", "aiWorkspaceSave", "aiWorkspaceDeleteSkill", "aiChats", "aiChatsSave"]) {
+    assert.match(preload, new RegExp(`${api}:`), `preload should expose ${api}`);
+  }
+  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save"]) {
+    assert.ok(preload.includes(`"${channel}"`), `preload should invoke ${channel}`);
+  }
+});
+
+test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace editors", () => {
+  for (const token of [
+    "renderAiPanel", "renderAiSettingsCard", "renderLibraryAiWorkspace", "renderAiToggleButton",
+    "sendAiMessage", "runAiAgent", "executeAiTool", "requestAiConfirmation", "resolveAiConfirmation",
+    "persistAiChats", "aiContextSnapshot", "ensureActiveAiChat", "renderAiConfirmCard",
+  ]) {
+    assert.ok(app.includes(token), `app.js should include ${token}`);
+  }
+  assert.match(app, /import \{[^}]*toolRequiresConfirmation[^}]*\} from "\.\.\/ai-tools\.js"/);
+  assert.match(app, /import \{[^}]*buildAiContext[^}]*\} from "\.\/ai-context\.js"/);
+  assert.match(app, /el\("div", \{ class: "main-row" \}, renderMain\(\), renderAiPanel\(\)\)/);
+  assert.match(app, /active === "ai" \? \[renderAiSettingsCard\(\)\]/);
+  assert.match(app, /renderLibraryAiWorkspace\(\)/);
+  assert.match(app, /toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation/);
+  assert.match(app, /state\.ai\.pendingConfirm/);
+  assert.match(app, /api\.aiChatsSave/);
+  assert.match(app, /api\.aiChat\?\.\(/);
+  assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
+  for (const phrase of ["Enable AI assistant", "Provider", "API key", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
+    assert.ok(app.includes(phrase), `UI should mention ${phrase}`);
+  }
+  assert.match(app, /title: `AI assistant/, "top bar has an AI toggle button");
+});
+
+test("AI panel lives beside the main content and follows the theme, with confirmation styles", () => {
+  const panel = /\.ai-panel\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(panel, /display:\s*flex/);
+  assert.match(panel, /flex-direction:\s*column/);
+  assert.doesNotMatch(panel, /position:\s*fixed/, "AI panel is part of the layout, not a fixed overlay");
+  for (const sel of [".ai-messages", ".ai-msg", ".ai-confirm-card", ".ai-workspace-card", ".ai-skill-card", ".ai-toggle-btn", ".ai-composer"]) {
+    assert.ok(css.includes(sel), `styles.css should define ${sel}`);
+  }
+  assert.match(css, /\.ai-confirm-card[\s\S]{0,400}var\(--line\)/);
+});
+
+test("bundled guide explains optional AI, local chats, synced workspace files, client memory and Claude CLI", () => {
+  for (const phrase of ["off by default", "Settings", "Claude CLI", "API key", "Library", "ai/", "Git", "never synced", "confirmation", "Personal memory", "this computer"]) {
+    assert.ok(new RegExp(phrase, "i").test(guide), `guide should mention ${phrase}`);
+  }
+});

@@ -1,0 +1,11 @@
+export declare function buildSystemPrompt(input?: {
+  workspaceName?: string;
+  platform?: string;
+  context?: unknown;
+  instructions?: string;
+  memory?: string;
+  skills?: { name?: string; slug?: string; content?: string }[];
+  clientMemory?: string;
+  tools?: any[];
+  includeToolSchemas?: boolean;
+}): string;

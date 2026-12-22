@@ -137,6 +137,8 @@ commit subjects.
 
 - `log/*.ndjson` — immutable, checksummed op segments (each file: a header line + op lines)
 - `docs/*.md` — human-editable notes with YAML frontmatter (`id` required, `title`, `tags`, `created_at`, `created_by`; changing `updated_at`/`last_edited_by` live locally in `.baseless/page-meta.json` — see ADR-0028)
+- `ai/instructions.md`, `ai/memory.md`, `ai/skills/*.md` — optional workspace AI files (syncable with Git; see ADR-0031)
+- `.baseless/ai/chats.json` — local AI chat transcripts (never committed); per-install AI prefs/keys and client memory live under `<userData>/baseless/`
 - `local/index.sqlite` — disposable SQLite index (never synced; rebuilt from files)
 
 Workspaces can optionally be hosted in Git from **Workspace → Git hosting**:

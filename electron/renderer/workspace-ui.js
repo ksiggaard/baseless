@@ -20,8 +20,8 @@ export function workspaceMenuItems() {
  *  Application and Themes preferences; workspaces show all tabs. */
 export function settingsTabs(bundledDocs) {
   return bundledDocs
-    ? [["about", "About"], ["application", "Application"], ["themes", "Themes"]]
-    : [["regional", "Regional"], ["themes", "Themes"], ["application", "Application"], ["maintenance", "Maintenance"], ["about", "About"]];
+    ? [["about", "About"], ["application", "Application"], ["ai", "AI"], ["themes", "Themes"]]
+    : [["regional", "Regional"], ["themes", "Themes"], ["application", "Application"], ["ai", "AI"], ["maintenance", "Maintenance"], ["about", "About"]];
 }
 
 /** Pretty workspace name: workspace.json name, else the folder basename. */
