@@ -9,6 +9,7 @@ export declare function partitionSidebar(elements: any[], sections: any[], query
   showPages: boolean;
 };
 export declare function moveSection<T>(sections: T[], from: number, to: number): T[];
+export declare function firstWorkspaceElement(elements: any[] | null | undefined, sections?: any[] | null): any | null;
 export type SidebarMode = "expanded" | "compact" | "hidden";
 export declare const SIDEBAR_MODES: readonly SidebarMode[];
 export declare function normalizeSidebarMode(raw: unknown): SidebarMode;

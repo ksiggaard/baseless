@@ -14,7 +14,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection } from "./block-nav.js";
-import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit } from "./sidebar-model.js";
+import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
@@ -6664,6 +6664,15 @@ async function applyWorkspaceInfo(info) {
   state.selection = { kind: "welcome" };
   state.history = [];
   state.historyIndex = -1;
+  // Entering a non-empty workspace opens its first sidebar page/database;
+  // only an empty workspace shows the welcome screen.
+  const first = firstWorkspaceElement(state.elements, state.meta.sections);
+  if (first) {
+    state.tabs.push({ kind: first.kind, id: first.id, title: "" });
+    state.activeTab = 0;
+    pushHistory(first.kind, first.id);
+    await loadElement(first.kind, first.id);
+  }
   showToast(`Workspace: ${displayWorkspaceName(state.meta, state.root)}`);
   render();
 }
@@ -14677,7 +14686,7 @@ function renderWorkspaceView() {
     const name = nameInput.value.trim();
     if (!name) { showToast("Name is required"); return; }
     const info = await api.renameWorkspace?.(name);
-    if (info && info.root) { await applyWorkspaceInfo(info); showToast("Workspace renamed"); state.selection = { kind: "workspace" }; render(); }
+    if (info && info.root) { adoptMeta(info); showToast("Workspace renamed"); render(); }
   };
   const roToggle = docs ? null : el("input", {
     type: "checkbox", checked: !!meta.readonly,
@@ -16439,7 +16448,10 @@ function openFuzzyFinder(opts = {}) {
     const id = decodeURIComponent(m[2]);
     if (state.elements.some((e) => e.kind === kind && e.id === id)) initial = { kind, id };
   }
-  if (!initial && state.elements[0]) initial = { kind: state.elements[0].kind, id: state.elements[0].id };
+  if (!initial) {
+    const first = firstWorkspaceElement(state.elements, state.meta.sections);
+    if (first) initial = { kind: first.kind, id: first.id };
+  }
   if (initial) {
     state.tabs.push({ kind: initial.kind, id: initial.id, title: "" });
     state.activeTab = 0;
