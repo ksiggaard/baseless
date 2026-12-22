@@ -122,9 +122,10 @@ fn delete_column_hides_it_from_table() {
     let t = table(&mut conn, &root, "TBL-1");
     let cols: Vec<&str> = t["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
     assert_eq!(cols, vec!["Title"]);
-    // Other tables unaffected
+    // Other tables keep their columns and heal the required title column too
     let t2 = table(&mut conn, &root, "TBL-2");
-    assert_eq!(t2["columns"].as_array().unwrap().len(), 1);
+    let cols2: Vec<&str> = t2["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert_eq!(cols2, vec!["X", "Name"], "{t2}");
     let bad = call(&mut conn, &root, json!({"id":3,"cmd":"delete_column","args":{"columnId":"COL-404"}}));
     assert_eq!(bad["ok"], false, "{bad}");
 }
@@ -189,8 +190,8 @@ fn set_cell_on_set_and_edge_ref_replaces_members() {
     // make a tags (set) column and a projects (edge_ref) column with a target table row
     call(&mut conn, &root, json!({"id":1,"cmd":"add_column","args":{"tableId":"TBL-1","key":"tags","label":"Tags","field_type":"set"}}));
     call(&mut conn, &root, json!({"id":2,"cmd":"add_column","args":{"tableId":"TBL-1","key":"proj","label":"Proj","field_type":"edge_ref"}}));
-    // target row in TBL-2
-    let ar = call(&mut conn, &root, json!({"id":3,"cmd":"add_row","args":{"tableId":"TBL-2"}}));
+    // target row in TBL-2 (title is the row page title used for relation display)
+    let ar = call(&mut conn, &root, json!({"id":3,"cmd":"add_row","args":{"tableId":"TBL-2","fields":{"title":"Target X"}}}));
     assert_eq!(ar["ok"], true, "{ar}");
     let tgt = ar["result"]["id"].as_str().unwrap().to_string();
     let sc = call(&mut conn, &root, json!({"id":4,"cmd":"set_cell","args":{"rowId": tgt, "key":"x","value":"Target X"}}));

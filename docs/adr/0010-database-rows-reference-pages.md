@@ -87,3 +87,20 @@ that had nothing to do with the table's columns, and rows had no page at all.
   no way to open a row's page from the table.
 - **Store cell values in frontmatter** — rejected: duplicates the op-log's
   source of truth, conflicts on sync.
+
+## Update: title column is locked and page title is canonical
+
+The row page file (`title` frontmatter) is the source of truth for a row's
+title. The database keeps a title column cell as a locked, queryable mirror so
+filters, sorts and formulas can address it in SQL: the title cell and page
+title stay synced on every write (`set_cell`, `save_page`, `rename_element`),
+and a table read reconciles stale/empty cells from the page file.
+
+- The title column (key `title`, or legacy `name`) cannot be deleted, hidden,
+  or changed to another field type. Its label can be renamed freely; identity
+  is by key, not label. The column menu hides delete/change-type for it.
+- If an older client deleted the title column, opening the table (or writing
+  a title) restores the same column id, key, label and sort position from its
+  tombstone and backfills rows from their page titles.
+- On a row page the title appears only as the page title at the top; it is
+  hidden from the property list so the user never sees two title fields.

@@ -1750,6 +1750,13 @@ pub fn rename_element(sync_root: &Path, conn: &mut Connection, kind: &str, id: &
             let current = read_page(sync_root, id)?;
             let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("");
             let saved = save_page(sync_root, id, title, body, None, None)?;
+            // ADR-0010: renaming a row page updates the row's title column too.
+            if let Some(props) = saved.get("properties").and_then(|v| v.as_object()) {
+                let t = saved.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                if !t.is_empty() {
+                    let _ = sync_row_title_from_page(sync_root, conn, props, t);
+                }
+            }
             crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
             Ok(json!({"id": id, "title": saved.get("title").cloned().unwrap_or(Value::Null)}))
         }
@@ -3212,6 +3219,13 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
         return Err(format!("column {column_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
+    if title_column_key(conn, &table_id).as_deref() == Some(key.as_str()) {
+        if let Some(ft) = field_type {
+            if ft != "scalar" {
+                return Err("the title column must stay text".into());
+            }
+        }
+    }
     let new_type = field_type.unwrap_or(&old_type);
     let mut fields = serde_json::Map::new();
     fields.insert("table_id".into(), json!(table_id));
@@ -3403,11 +3417,16 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
 }
 
 pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
-    let Some((_table_id, _key, _label, _ftype, old_config, _)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, _ftype, old_config, _)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     if let Some(tid) = table_of_column(conn, column_id) {
         ensure_table_unlocked(conn, &tid)?;
+    }
+    // The title column belongs to the row page title and is locked: it may be
+    // renamed but never deleted (ADR-0010).
+    if title_column_key(conn, &table_id).as_deref() == Some(key.as_str()) {
+        return Err("the title column cannot be deleted".into());
     }
     let mut ops: Vec<Value> = Vec::new();
     // A paired relation column unlinks its partner in the same segment (the
@@ -3442,6 +3461,7 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
         return Err(format!("table {table_id} not found"));
     }
     ensure_table_unlocked(conn, table_id)?;
+    let _ = ensure_title_column(sync_root, conn, table_id);
     let id = format!("ROW-{}", rand_hex(6));
     // ADR-0010: every row references a page (hidden from the sidebar tree).
     let page_id = create_row_page(sync_root, table_id, &id)?;
@@ -3770,6 +3790,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
         return Err(format!("row {row_id} not found"));
     };
     ensure_table_unlocked(conn, &table_id)?;
+    let _ = ensure_title_column(sync_root, conn, &table_id);
     let Some(ftype) = field_type_of(conn, &table_id, key) else {
         return Err(format!("column '{key}' not found in table {table_id}"));
     };
@@ -3927,14 +3948,13 @@ fn write_row_page_title(sync_root: &Path, conn: &mut Connection, page_id: &str, 
 /// cell was written.
 pub fn sync_row_title_from_page(sync_root: &Path, conn: &mut Connection, props: &serde_json::Map<String, Value>, title: &str) -> Result<Option<String>, String> {
     let Some((table_id, row_id)) = page_row_link(conn, props) else { return Ok(None) };
-    let key: Option<String> = conn
-        .query_row(
-            "SELECT key FROM columns WHERE table_id = ?1 AND key IN ('title','name') AND deleted = 0 AND overlay = '' ORDER BY CASE key WHEN 'title' THEN 0 ELSE 1 END, rowid LIMIT 1",
-            rusqlite::params![table_id],
-            |r| r.get(0),
-        )
-        .ok();
-    let Some(key) = key else { return Ok(None) };
+    let key = match title_column_key(conn, &table_id) {
+        Some(key) => key,
+        None => match ensure_title_column(sync_root, conn, &table_id)? {
+            Some(key) => key,
+            None => return Ok(None),
+        },
+    };
     let cur: Option<String> = row_page_id(conn, &row_id).and_then(|pid| {
         read_page(sync_root, &pid).ok().and_then(|p| p.get("title").and_then(|v| v.as_str()).map(|s| s.to_string()))
     });
@@ -4154,6 +4174,50 @@ pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
         )
         .ok()
     })
+}
+
+/// Make sure a table has its required title column (ADR-0010). If an older
+/// client deleted it, restore the same column id/key/label/order from its
+/// tombstone (or add the default `title` / `Name` column when none exists).
+/// The column is internal bookkeeping for queries; the page file title is the
+/// source of truth and is reconciled with the cell on read.
+pub fn ensure_title_column(sync_root: &Path, conn: &mut Connection, table_id: &str) -> Result<Option<String>, String> {
+    if let Some(key) = title_column_key(conn, table_id) {
+        return Ok(Some(key));
+    }
+    if crate::workspace::is_readonly(sync_root) {
+        return Ok(None);
+    }
+    let locked: i64 = conn
+        .query_row("SELECT locked FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+        .unwrap_or(0);
+    if locked != 0 || !table_exists_id(conn, table_id) {
+        return Ok(None);
+    }
+    let tombstone: Option<(String, String, String, Option<i64>)> = conn
+        .query_row(
+            "SELECT id, key, COALESCE(label, key), sort_order FROM columns
+             WHERE table_id = ?1 AND key IN ('title','name') AND deleted = 1 AND overlay = ''
+             ORDER BY CASE key WHEN 'title' THEN 0 ELSE 1 END, rowid DESC LIMIT 1",
+            rusqlite::params![table_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .ok();
+    let (col_id, key, label, sort_order) = match tombstone {
+        Some((id, key, label, sort_order)) => (id, key, label, sort_order),
+        None => (format!("COL-{}", rand_hex(6)), "title".to_string(), "Name".to_string(), None),
+    };
+    let mut fields = serde_json::Map::new();
+    fields.insert("table_id".into(), json!(table_id));
+    fields.insert("key".into(), json!(key));
+    fields.insert("label".into(), json!(label));
+    fields.insert("field_type".into(), json!("scalar"));
+    if let Some(so) = sort_order {
+        fields.insert("sort_order".into(), json!(so));
+    }
+    let op = local_op_node(sync_root, &col_id, "column", "upsert", Value::Object(fields));
+    write_and_ingest(sync_root, conn, vec![op])?;
+    Ok(Some(key))
 }
 
 /// Duplicate a column: new key `<key>_copy` (uniquified), label `<label> copy`,

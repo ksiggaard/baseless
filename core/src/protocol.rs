@@ -99,19 +99,15 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let Some((name, icon, icon_image, cover, cover_pos, icon_color)) = row else {
                 return Err(format!("table {table_id} not found"));
             };
-            // Heal column-less databases (created before databases got a title
-            // column): add the default required `title` column on read.
-            let col_count: i64 = conn
-                .query_row("SELECT COUNT(*) FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
-                .unwrap_or(0);
-            if col_count == 0 && !crate::workspace::is_readonly(sync_root) {
-                let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
-                if locked == 0 {
-                    let _ = crate::create::add_column(sync_root, conn, table_id, "title", Some("Name"), Some("scalar"), None, &json!({}));
-                }
+            // Heal databases missing their required title column (legacy tables
+            // or a title column deleted by an older client): restore it from its
+            // tombstone/default so the table title and page title stay linked.
+            if !crate::workspace::is_readonly(sync_root) {
+                let _ = crate::create::ensure_title_column(sync_root, conn, table_id);
             }
-            // Backfill rows whose title is null/empty (legacy data): every row
-            // must have a non-empty title (ADR-0010).
+            // Reconcile every row's title cell with its page file title (the
+            // page title is the source of truth). This also backfills legacy
+            // rows whose title is null/empty (ADR-0010).
             let tlocked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
             if tlocked == 0 && !crate::workspace::is_readonly(sync_root) {
                 if let Some(tkey) = crate::create::title_column_key(conn, table_id) {
@@ -130,15 +126,31 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                                 |r| r.get::<_, Option<String>>(0),
                             )
                             .ok()
-                            .flatten();
-                        let empty = cur.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_str().map(|x| x.trim().is_empty())).unwrap_or(true);
-                        if empty {
-                            let title = crate::create::row_page_id(conn, &rid)
-                                .and_then(|pid| crate::create::read_page(sync_root, &pid).ok())
-                                .and_then(|p| p.get("title").and_then(|v| v.as_str()).map(|x| x.to_string()))
-                                .filter(|t| !t.trim().is_empty())
-                                .unwrap_or_else(|| "Untitled".to_string());
-                            let _ = crate::create::set_cell(sync_root, conn, &rid, &tkey, &json!(title));
+                            .flatten()
+                            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                            .and_then(|v| v.as_str().map(|x| x.to_string()))
+                            .filter(|t| !t.trim().is_empty());
+                        let page = crate::create::row_page_id(conn, &rid)
+                            .and_then(|pid| crate::create::read_page(sync_root, &pid).ok().map(|p| (pid, p)));
+                        let page_title: Option<String> = page
+                            .as_ref()
+                            .and_then(|(_pid, p)| p.get("title").and_then(|v| v.as_str()).map(|x| x.to_string()))
+                            .filter(|t| !t.trim().is_empty());
+                        if let Some(ptitle) = page_title {
+                            // Page file title is the source of truth: repair a stale/empty cell.
+                            if cur.as_deref() != Some(ptitle.as_str()) {
+                                let _ = crate::create::set_cell(sync_root, conn, &rid, &tkey, &json!(ptitle));
+                            }
+                        } else if let Some(ctitle) = cur {
+                            // Page exists but its title is empty: repair the page file.
+                            // If the page was deleted, keep the link lazy until a write
+                            // recreates it (existing row-without-page behaviour).
+                            if page.is_some() {
+                                let _ = crate::create::set_cell(sync_root, conn, &rid, &tkey, &json!(ctitle));
+                            }
+                        } else {
+                            // Legacy row with no title anywhere: default both to Untitled.
+                            let _ = crate::create::set_cell(sync_root, conn, &rid, &tkey, &json!("Untitled"));
                         }
                     }
                 }
