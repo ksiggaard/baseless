@@ -197,7 +197,9 @@ fn protocol_reports_pending_migrations_and_gates_migration_on_read_only() {
     assert_eq!(status["ok"], true, "{status}");
     assert_eq!(status["result"]["schema_version"], 0, "{status}");
     assert_eq!(status["result"]["latest"], migrations::latest_version(migrations::builtin_migrations()));
-    assert!(status["result"]["pending"].as_array().unwrap().is_empty(), "no builtin migration means no warning yet");
+    let pending = status["result"]["pending"].as_array().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0]["version"], 1);
     assert_eq!(status["result"]["newer"], false);
 
     // Migrating is a write and must be rejected on a read-only workspace.
@@ -224,4 +226,31 @@ fn bundled_guide_is_stamped_with_the_latest_schema_version() {
     let raw: Value = serde_json::from_str(include_str!("../../docs/guide/workspace.json")).unwrap();
     let guide_version = raw.get("schema_version").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     assert_eq!(guide_version, migrations::latest_version(migrations::builtin_migrations()));
+}
+
+#[test]
+fn builtin_migration_moves_volatile_page_metadata_to_local_meta() {
+    let root = tmp_root("volatile-meta");
+    fs::write(
+        root.join("docs/a.md"),
+        "---\nid: DOC-A\ntitle: Alpha\ncreated_at: \"2026-12-01T10:00:00Z\"\nupdated_at: \"2026-12-02T11:00:00Z\"\ncreated_by: alice\nlast_edited_by: bob\ntags: [x]\n---\n# Alpha\n",
+    ).unwrap();
+    fs::write(
+        root.join("docs/b.md"),
+        "---\nid: DOC-B\ntitle: Beta\ncreated_at: \"2026-12-01T10:00:00Z\"\n---\n# Beta\n",
+    ).unwrap();
+    workspace::set_schema_version(&root, 0).unwrap();
+    let applied = migrations::apply(&root, migrations::builtin_migrations()).unwrap();
+    assert_eq!(applied, vec![1]);
+    let a = fs::read_to_string(root.join("docs/a.md")).unwrap();
+    assert!(!a.contains("updated_at:"), "{a}");
+    assert!(!a.contains("last_edited_by:"), "{a}");
+    assert!(a.contains("created_at:"), "{a}");
+    assert!(a.contains("created_by: alice"), "{a}");
+    assert!(a.contains("# Alpha"), "{a}");
+    let b = fs::read_to_string(root.join("docs/b.md")).unwrap();
+    assert_eq!(b, "---\nid: DOC-B\ntitle: Beta\ncreated_at: \"2026-12-01T10:00:00Z\"\n---\n# Beta\n");
+    let meta = db::read_page_meta(&root);
+    assert_eq!(meta.get("DOC-A").and_then(|v| v["updated_at"].as_str()), Some("2026-12-02T11:00:00Z"));
+    assert_eq!(meta.get("DOC-A").and_then(|v| v["last_edited_by"].as_str()), Some("bob"));
 }

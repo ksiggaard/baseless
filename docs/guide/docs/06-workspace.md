@@ -22,7 +22,7 @@ Inside the folder Baseless keeps:
 - `docs/` — your pages as readable markdown files;
 - `log/` — your databases, stored as structured change files;
 - `assets/` and `attachments/` — images and uploaded files;
-- `local/` — a disposable search/index cache that can always be rebuilt.
+- `local/` — a disposable SQLite search/index cache that can always be rebuilt.
 
 Because everything lives in one folder, copying the folder is a complete
 backup. You can also move the folder to another computer or sync it with
@@ -121,12 +121,14 @@ When nothing is open, the welcome page shows a few theme preview cards
 
 ### Application
 
-- **Author** — set the name recorded in `created_by` and `last_edited_by`
-  on pages you create or edit. This is especially useful when several people
-  sync the same workspace through Git. Leave it blank to use your system
-  username; for a Git workspace you can click **Use Git username** to copy
-  the repository's `user.name`. The setting is stored per installation, not
-  in workspace data.
+- **Author** — set the name recorded in `created_by` on pages you create and
+  shown as `last_edited_by` for edits made on this installation. Leave it
+  blank to use your system username; for a Git workspace you can click **Use
+  Git username** to copy the repository's `user.name`. The setting is stored
+  per installation, not in workspace data. `created_at` and `created_by` live
+  in page frontmatter; the changing `updated_at` and `last_edited_by` stay in
+  local `.baseless/page-meta.json` metadata so concurrent saves on two
+  machines do not conflict over timestamps in Git.
 - **Hide the application menu bar** on Linux and Windows. Press
   `Ctrl/Cmd + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.
@@ -175,7 +177,10 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   ssh-agent. Use **Test connection** to check the remote.
 - **Sync** commits pending workspace changes, pulls/merges the remote branch
   and pushes; **Pull** and **Push** are available separately. The default
-  branch is **main**.
+  branch is **main**. Keyboard shortcuts: `Ctrl/Cmd + Shift + S` sync,
+  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While a remote
+  Git action runs, the Git card shows a spinner and disables its action
+  buttons, a toast names the action, and the sidebar reload glyph spins.
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
