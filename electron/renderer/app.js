@@ -1089,10 +1089,6 @@ function saveTitle(id, title) {
     if (items) items.replaceWith(renderSidebarItems());
     const strip = document.querySelector(".topstrip");
     if (strip) strip.replaceWith(renderTopStrip());
-    if (state.cardModal && state.selection.id === id) {
-      const mt = document.querySelector(".card-modal-title");
-      if (mt) mt.textContent = title || "Untitled";
-    }
   });
 }
 
@@ -19966,7 +19962,6 @@ function renderCardModal() {
     document.body.append(overlay);
   }
   overlay.classList.toggle("fullscreen", !!modal.fullscreen);
-  const title = state.selection.kind === "page" && state.selection.data ? (state.selection.data.title || "Untitled") : "Card";
   const fsBtn = el("button", {
     class: "card-modal-btn card-modal-fullscreen mi", type: "button",
     title: modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
@@ -19978,7 +19973,6 @@ function renderCardModal() {
     onclick: () => closeCardModal(),
   }, "close");
   const toolbar = el("div", { class: "card-modal-toolbar" },
-    el("span", { class: "card-modal-title" }, title),
     fsBtn,
     closeBtn,
   );
@@ -20521,8 +20515,6 @@ function rerenderMain() {
     const freshModal = renderMain();
     oldModalMain.replaceWith(freshModal);
     freshModal.scrollTop = scrollModal;
-    const titleEl = document.querySelector(".card-modal-title");
-    if (titleEl && state.selection.kind === "page" && state.selection.data) titleEl.textContent = state.selection.data.title || "Untitled";
     return;
   }
   const old = document.querySelector("main.main");
