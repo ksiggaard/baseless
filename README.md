@@ -91,10 +91,13 @@ npm run typecheck
 Releases that change the workspace format ship versioned migrations bundled
 in the latest build (`core/src/migrations.rs`) and tracked by
 `workspace.json` `schema_version`; skipped releases apply every newer
-migration in order. When migrations are pending, Baseless shows a blocking
-warning about possible data loss and asks you to back up the workspace before
-migrating. Releases without format changes show no migration warning. See
-[ADR-0025](docs/adr/0025-workspace-database-migrations.md).
+migration in order. When migrations are pending (a stale workspace), Baseless
+shows a blocking warning about possible data loss and asks whether to upgrade
+the workspace; the dialog offers **Back up workspace**, a **Dry run** on a
+temporary copy and **Upgrade workspace**. The same flow is available from
+the CLI: `npm run migrate:workspace -- --root /path/to/workspace` (dry run by
+default, `--apply` backs up first). Releases without format changes show no
+migration warning. See [ADR-0025](docs/adr/0025-workspace-database-migrations.md).
 
 The core exposes an NDJSON request/response protocol over stdio:
 

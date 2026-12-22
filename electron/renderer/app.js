@@ -6506,7 +6506,8 @@ async function runWorkspaceMenu(id) {
 
 /** Blocking, front-and-center warning before workspace database migrations.
  *  Shown only when the core reports pending migrations (or a workspace newer
- *  than this build); no pending migrations means no warning. */
+ *  than this build); no pending migrations means no warning. Offers a backup,
+ *  a sandboxed dry run and the explicit upgrade confirmation. */
 function ensureWorkspaceMigrations(info) {
   const warning = migrationWarning(info && info.migrations);
   if (!warning) return Promise.resolve(true);
@@ -6516,13 +6517,14 @@ function ensureWorkspaceMigrations(info) {
     const wsName = displayWorkspaceName(state.meta, state.root);
     const count = warning.pending.length;
     const readonlyBlocked = !warning.newer && workspaceReadonly();
-    const title = warning.newer ? "Workspace needs a newer version of Baseless" : "Database migration required";
+    const lastClient = state.meta.lastClient;
+    const title = warning.newer ? "Workspace needs a newer version of Baseless" : "Upgrade workspace database?";
     const intro = warning.newer
       ? `“${wsName}” uses database format ${warning.schemaVersion}, but this build only supports up to ${warning.latest}. Open it with a newer version of Baseless.`
-      : `“${wsName}” was last used by an older version of Baseless. ${count === 1 ? "1 database migration" : `${count} database migrations`} must be applied before this workspace can be opened with Baseless ${state.meta.appVersion || ""}.${readonlyBlocked ? " This workspace is marked read-only, so migrations cannot be applied here." : ""}`;
+      : `“${wsName}” is stale — it was last used by ${lastClient ? `Baseless ${lastClient}` : "an older version of Baseless"}${state.meta.appVersion ? ` (this app is ${state.meta.appVersion})` : ""}. ${count === 1 ? "1 database migration" : `${count} database migrations`} must be applied to upgrade the workspace database. Do you want to upgrade this workspace?${readonlyBlocked ? " This workspace is marked read-only, so it cannot be upgraded here." : ""}`;
     const warningBox = warning.newer ? null : el("div", { class: "migration-warning" },
       el("strong", {}, "Possible data loss. "),
-      "Migrations modify workspace database files and could change or remove data. Back up this workspace folder before continuing.",
+      "Migrations modify workspace database files and could change or remove data. We strongly recommend backing up the workspace folder before upgrading.",
       el("div", { class: "migration-path" }, state.root || "—"),
     );
     const list = count
@@ -6534,36 +6536,84 @@ function ensureWorkspaceMigrations(info) {
             m.description ? el("div", { class: "migration-item-desc" }, m.description) : null,
           )))
       : null;
-    const errorEl = el("div", { class: "migration-error" });
-    const actions = el("div", { class: "confirm-actions" },
-      el("button", { class: "small-btn", onclick: () => { api.quitApp?.(); } }, "Quit Baseless"),
-    );
-    if (!warning.newer && !readonlyBlocked) {
-      const migrateBtn = el("button", { class: "small-btn primary migration-confirm", onclick: async () => {
-        errorEl.textContent = "";
-        migrateBtn.disabled = true;
-        migrateBtn.textContent = "Migrating…";
+    const messageEl = el("div", { class: "migration-error" });
+    const setMessage = (kind, text) => {
+      messageEl.className = kind === "error" ? "migration-error" : kind === "success" ? "migration-success" : "migration-error";
+      messageEl.textContent = text;
+    };
+    const quitBtn = el("button", { class: "small-btn", onclick: () => { api.quitApp?.(); } }, "Quit Baseless");
+    const actions = el("div", { class: "confirm-actions migration-actions" }, quitBtn);
+    let backupPath = null;
+    let backupBtn = null, dryBtn = null, migrateBtn = null;
+    const syncBusy = (busy) => {
+      quitBtn.disabled = busy;
+      if (backupBtn) backupBtn.disabled = busy || !!backupPath;
+      if (dryBtn) dryBtn.disabled = busy;
+      if (migrateBtn) migrateBtn.disabled = busy;
+    };
+    if (!warning.newer) {
+      backupBtn = el("button", { class: "small-btn", onclick: async () => {
+        if (backupPath) return;
+        setMessage("", "");
+        syncBusy(true);
         let r = null;
-        try { r = await api.migrateWorkspace?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        try { r = await api.backupWorkspace?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
         if (!r || !r.ok) {
-          errorEl.textContent = `Migration failed: ${(r && r.error) || "unknown error"}. Your workspace stays at the last successful version — restore your backup before retrying if needed.`;
-          migrateBtn.disabled = false;
-          migrateBtn.textContent = "Back up & migrate";
+          setMessage("error", `Backup failed: ${(r && r.error) || "unknown error"}`);
+          syncBusy(false);
           return;
         }
-        overlay.remove();
-        state.meta.migrations = r.migrations || { schema_version: warning.latest, latest: warning.latest, newer: false, pending: [] };
-        showToast("Workspace migration complete");
-        resolve(true);
-      } }, "Back up & migrate");
-      actions.append(migrateBtn);
+        backupPath = r.path;
+        backupBtn.textContent = "Backed up";
+        setMessage("success", `Backup saved to ${r.path}`);
+        showToast("Workspace backed up");
+        syncBusy(false);
+      } }, "Back up workspace");
+      dryBtn = el("button", { class: "small-btn", onclick: async () => {
+        setMessage("", "");
+        syncBusy(true);
+        dryBtn.textContent = "Running dry run…";
+        let r = null;
+        try { r = await api.dryRunMigrations?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        dryBtn.textContent = "Dry run";
+        if (!r || !r.ok) {
+          setMessage("error", `Dry run failed: ${(r && r.error) || "unknown error"}. Your workspace was not changed.`);
+          syncBusy(false);
+          return;
+        }
+        const res = (r && r.result) || {};
+        const would = Array.isArray(res.wouldApply) ? res.wouldApply : (Array.isArray(res.applied) ? res.applied : []);
+        setMessage("success", `Dry run passed: ${would.length ? `migration${would.length === 1 ? "" : "s"} ${would.join(", ")} would apply cleanly.` : "no migrations would run."} Your workspace was not changed.`);
+        syncBusy(false);
+      } }, "Dry run");
+      actions.append(backupBtn, dryBtn);
+      if (!readonlyBlocked) {
+        migrateBtn = el("button", { class: "small-btn primary migration-confirm", onclick: async () => {
+          setMessage("", "");
+          syncBusy(true);
+          migrateBtn.textContent = "Upgrading…";
+          let r = null;
+          try { r = await api.migrateWorkspace?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+          if (!r || !r.ok) {
+            setMessage("error", `Upgrade failed: ${(r && r.error) || "unknown error"}. Your workspace stays at the last successful version — restore your backup before retrying if needed.`);
+            migrateBtn.textContent = "Upgrade workspace";
+            syncBusy(false);
+            return;
+          }
+          overlay.remove();
+          state.meta.migrations = r.migrations || { schema_version: warning.latest, latest: warning.latest, newer: false, pending: [] };
+          showToast(backupPath ? "Workspace upgraded — backup kept" : "Workspace upgraded");
+          resolve(true);
+        } }, "Upgrade workspace");
+        actions.append(migrateBtn);
+      }
     }
     dialog.append(
       el("div", { class: "confirm-title" }, title),
       el("div", { class: "confirm-msg" }, intro),
       warningBox,
       list,
-      errorEl,
+      messageEl,
       actions,
     );
     overlay.append(dialog);

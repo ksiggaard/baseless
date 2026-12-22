@@ -139,6 +139,25 @@ fn failed_migration_keeps_last_successful_version_and_can_be_retried() {
     assert_eq!(fs::read_to_string(root.join("trace.txt")).unwrap(), "one\ntwo\n");
 }
 
+
+#[test]
+fn dry_run_applies_pending_migrations_on_a_copy_only() {
+    let root = tmp_root("dryrun");
+    let would = migrations::dry_run(&root, SKIP_MIGRATIONS).unwrap();
+    assert_eq!(would, vec![1, 3], "runs every pending migration on the copy in order");
+    assert_eq!(workspace::schema_version(&root), 0, "original workspace version untouched");
+    assert!(!root.join("trace.txt").exists(), "migration did not touch original files");
+    assert_eq!(migrations::pending(&root, SKIP_MIGRATIONS).iter().map(|m| m.version).collect::<Vec<_>>(), vec![1, 3]);
+
+    let failed = migrations::dry_run(&root, FAIL_MIGRATIONS).unwrap_err();
+    assert!(failed.contains("broken step"), "dry run surfaces migration failure: {failed}");
+    assert_eq!(workspace::schema_version(&root), 0);
+    assert!(!root.join("trace.txt").exists());
+
+    workspace::set_schema_version(&root, 3).unwrap();
+    assert!(migrations::dry_run(&root, SKIP_MIGRATIONS).unwrap().is_empty());
+}
+
 #[test]
 fn validate_rejects_duplicate_or_out_of_order_migration_versions() {
     static BAD: &[Migration] = &[
@@ -185,6 +204,10 @@ fn protocol_reports_pending_migrations_and_gates_migration_on_read_only() {
     let r = handle_request(&mut conn, &root, &json!({"id":2,"cmd":"workspace_migrate","args":{}}));
     assert_eq!(r["ok"], false, "{r}");
     assert!(r["error"].as_str().unwrap().contains("read-only"), "{r}");
+    // A dry run only touches a temporary copy, so it is allowed on read-only workspaces.
+    let dr = handle_request(&mut conn, &root, &json!({"id":3,"cmd":"workspace_migrate","args":{"dry_run":true}}));
+    assert_eq!(dr["ok"], true, "{dr}");
+    assert_eq!(dr["result"]["dry_run"], true, "{dr}");
 
     // A freshly created workspace can be stamped current without running migrations.
     let fresh = tmp_root("fresh");

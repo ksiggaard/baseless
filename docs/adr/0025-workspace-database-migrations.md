@@ -44,20 +44,30 @@ releases that do not change the format must not show a migration warning.
   `{ schema_version, latest, newer, pending: [{version, app_version, title,
   description, data_loss_risk}] }`. `workspace_migrate` applies all pending
   migrations in order and is rejected in read-only workspaces; `fresh: true`
-  stamps a newly created workspace with `latest` without running migrations.
-  The shell uses `remaining.pending` only; when it is empty no warning is
-  shown. A workspace `schema_version > latest` sets `newer: true` and cannot
-  be opened by this build.
+  stamps a newly created workspace with `latest` without running migrations;
+  `dry_run: true` copies the workspace (excluding disposable `local/`) to a
+  temporary directory, applies the pending migrations there and reports the
+  versions that would apply without touching the original (allowed even in
+  read-only workspaces). The shell uses `pending` only; when it is empty no
+  warning is shown. A workspace `schema_version > latest` sets `newer: true`
+  and cannot be opened by this build.
 - **Shell / UI**: `openRoot` queries `workspace_migrations` before recording
   `last_client` (so cancelling leaves the workspace openable by the old app).
   If migrations are pending, the renderer shows a blocking, non-dismissible
-  full-screen dialog *before* ingesting/loading the workspace: it names the
-  workspace, lists each migration (version, introducing app version, whether
-  it may affect data), warns that "Possible data loss" may occur and says to
-  back up the workspace folder first. Buttons are **Quit Baseless** and **Back
-  up & migrate**; `workspace:migrate` runs the migrations, updates
-  `last_client`, and the renderer reloads the workspace. Migration completion
-  never advances `schema_version` past a failed step.
+  full-screen dialog *before* ingesting/loading the workspace: it identifies
+  the workspace as stale (last used by an older app version), asks whether to
+  upgrade it, lists each migration (version, introducing app version, whether
+  it may affect data), and warns that "Possible data loss" may occur.
+  Buttons are **Quit Baseless**, **Back up workspace** (copies the workspace
+  folder next to itself as `<name>-backup-YYYYMMDD-HHMMSS` via
+  `electron/workspace-backup.js`, skipping `local/`), **Dry run** (runs the
+  sandboxed copy via `workspace:dry-run`) and **Upgrade workspace**
+  (`workspace:migrate` runs the migrations, updates `last_client`, and the
+  renderer reloads the workspace). A read-only workspace shows the warning
+  without the upgrade action. Migration completion never advances
+  `schema_version` past a failed step. `scripts/migrate-workspace.mjs`
+  (`npm run migrate:workspace -- --root <folder>`) offers the same dry-run
+  (default) and `--apply` (auto-backup) flow from the command line.
 - **Bundled guide**: `docs/guide/workspace.json` carries the current
   `schema_version`; a Rust test compares it with
   `latest_version(builtin_migrations())` so a release adding a migration
