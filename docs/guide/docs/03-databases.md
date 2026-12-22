@@ -205,6 +205,46 @@ properties list.
   row.
 - The database's `+ New page` button adds a row directly below the table.
 
+## Page templates
+
+Any database can have **0 or more page templates**. A template stores a new
+row's initial **content** (all block types, including inline databases),
+**title**, and **preset properties**.
+
+- Open **Templates…** from the database `⋯` menu, or choose **Manage
+  templates…** from the `+ New page` dropdown. Click **+ New template**,
+  enter a name, optional new-row title and preset properties, then edit the
+  template's content on its page like any other page. Use **Settings** in the
+  manager to change its metadata later.
+- One template can be marked **Default**. New rows created from the primary
+  `+ New page` button — and from quick-add actions such as board column `+`,
+  group `+` and board card creation — use the default template automatically.
+- The `+ New page` button is a split button: the main action uses the default
+  template (or a blank row when no default exists), and its `▾` dropdown lets
+  you create a row from a specific template or choose **Blank page** to skip
+  every template.
+- Template pages are hidden from the sidebar, Library and search; they are
+  managed from their database. Editing a template page directly changes the
+  content copied into future rows, not existing rows.
+
+### Dynamic references
+
+Inside a template's title, preset properties or content you can use
+references that resolve when a new row is created:
+
+| Reference | Resolved value |
+| --- | --- |
+| `@prop.Status` | the value of a property by column key or label (case-insensitive; labels with spaces work too) |
+| `@page.title` | the new row's resolved title |
+| `@date.today`, `@date.yesterday`, `@date.tomorrow` | date as `YYYY-MM-DD` (UTC) |
+| `@date.now` | date and time as `YYYY-MM-DD HH:MM:SS` (UTC) |
+| `@date.<today\|now…>.year`, `.month`, `.day`, `.hour`, `.minute`, `.second` | that date/time component (e.g. `@date.today.year`) |
+| `@date.now.timezone` | `UTC` |
+
+`@@` writes a literal `@`. Unknown `@prop.…` names are left untouched so
+typos stay visible. New-row values passed by the database context (for
+example the board column being added to) override preset properties.
+
 ## Adding rows in filtered and grouped views
 
 When you add a row with **+ New page** while a filter is active, Baseless fills

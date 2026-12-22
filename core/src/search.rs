@@ -43,6 +43,10 @@ pub fn collect_search_docs(conn: &Connection, sync_root: &Path) -> Vec<SearchDoc
         let title = title.unwrap_or_default();
         let raw = fs::read_to_string(sync_root.join("docs").join(&path)).unwrap_or_default();
         let (_valid, fm, body) = crate::db::parse_frontmatter_pub(&raw);
+        // Database template pages are managed from their database, not search.
+        if fm.get("template_for").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) {
+            continue;
+        }
         let mut extra = String::new();
         if let Some((table_id, row_id)) = page_row_link(conn, &fm) {
             if let Ok(props) = row_properties(conn, &table_id, &row_id) {

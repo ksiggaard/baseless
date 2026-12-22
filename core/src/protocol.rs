@@ -395,6 +395,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 .collect();
             out.insert("all_rows_count".into(), json!(counts.get("__all__").copied().unwrap_or(0)));
             out.insert("views".into(), Value::Array(views_with_counts));
+            out.insert("templates".into(), json!(crate::create::list_templates(conn, table_id)?));
             out.insert("active_view_id".into(), json!(active_view_id));
             out.insert("ancestors".into(), json!(crate::create::ancestor_chain(sync_root, conn, "database", table_id)));
             Ok(Value::Object(out))
@@ -483,7 +484,42 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "add_row" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("add_row requires args.tableId")?;
-            crate::create::add_row(sync_root, conn, table_id, args.get("fields"))
+            let template_id = match args.get("templateId") {
+                None => None,
+                Some(Value::Null) => Some(""),
+                Some(v) => Some(v.as_str().unwrap_or("")),
+            };
+            crate::create::add_row(sync_root, conn, table_id, args.get("fields"), template_id)
+        }
+        "create_template" => {
+            let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("create_template requires args.tableId")?;
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let title = args.get("title").and_then(|v| v.as_str());
+            let properties = args.get("properties").filter(|v| v.is_object());
+            let default = args.get("default").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::create::create_template(sync_root, conn, table_id, name, title, properties, default)
+        }
+        "update_template" => {
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("update_template requires args.id")?;
+            let name = args.get("name").and_then(|v| v.as_str());
+            let title: Option<Option<&str>> = match args.get("title") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(Value::String(s)) => Some(Some(s.as_str())),
+                Some(_) => return Err("update_template title must be a string or null".into()),
+            };
+            let properties: Option<Option<&Value>> = match args.get("properties") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(v @ Value::Object(_)) => Some(Some(v)),
+                Some(_) => return Err("update_template properties must be an object or null".into()),
+            };
+            let default = args.get("default").and_then(|v| v.as_bool());
+            crate::create::update_template(sync_root, conn, id, name, title, properties, default)
+        }
+        "delete_template" => {
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("delete_template requires args.id")?;
+            crate::create::delete_template(sync_root, conn, id)
         }
         "delete_row" => {
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("delete_row requires args.rowId")?;

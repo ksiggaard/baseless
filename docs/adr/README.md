@@ -64,3 +64,4 @@ status line.
 | [0031](0031-optional-ai-assistant.md) | Optional AI assistant: local chats, synced workspace AI files, client memory, provider/Claude CLI and destructive-action confirmations | accepted |
 | [0032](0032-inline-databases.md) | Inline database blocks with page-local views, full-view open button and sidebar view links | accepted |
 | [0033](0033-block-full-width.md) | Block-level full-width flag for table and inline database blocks | accepted |
+| [0034](0034-page-templates-and-dynamic-references.md) | Database page templates and dynamic references (`@prop`, `@date`, `@page.title`) | accepted |
