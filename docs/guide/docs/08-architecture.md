@@ -32,11 +32,11 @@ Look at the sidebar sections:
     shown as a bar, due dates, done checkboxes, a remaining-points formula
     and an **Open tasks** view.
 
-Every demo row has its own page with short notes. Hover a row and click
-**OPEN**, or click any relation chip, to enter that page; its properties
-mirror the database row and the body shows the notes. This works everywhere
-in the read-only demo so you can see how row pages and relations fit
-together.
+Every demo row has its own page with short notes. Hover a row, open its row
+handle menu and choose **Open page**, or click any relation chip, to enter
+that page; its properties mirror the database row and the body shows the
+notes. This works everywhere in the readable demo so you can see how row
+pages and relations fit together.
 
 ## Tour: Clients
 
@@ -112,8 +112,9 @@ Open **Tasks**.
   the task's points until the task is ticked off, then 0.
 
 Click the **Open tasks** view tab to see a saved view filtered to tasks that
-are not done, sorted by due date. Open the **OPEN** row button on a task to
-see its row page with the same properties and space for longer notes.
+are not done, sorted by due date. Use the row handle menu → **Open page** on
+a task to see its row page with the same properties and space for longer
+notes.
 
 ## Why this is a good workspace layout
 
