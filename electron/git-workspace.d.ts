@@ -4,6 +4,7 @@ export interface GitConfig {
   auth: "https" | "ssh" | "";
   sshKeyPath: string;
   autoPull: boolean;
+  autoCheckMinutes: number;
 }
 export interface GitStatus {
   repo: boolean;
@@ -12,6 +13,7 @@ export interface GitStatus {
   auth: string;
   sshKeyPath: string;
   autoPull: boolean;
+  autoCheckMinutes: number;
   dirty: boolean;
   changedCount?: number;
   ahead: number;
@@ -49,8 +51,9 @@ export declare function friendlyGitError(
 ): string;
 export declare function gitStatus(root: string): GitStatus;
 export declare function configureGitWorkspace(root: string, patch?: Partial<GitConfig>): GitStatus;
-export declare function initGitWorkspace(root: string, opts?: { remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoPull?: boolean }): { ok: true; status: GitStatus };
-export declare function cloneGitWorkspace(opts: { dest?: string; remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string }): { ok: true; status: GitStatus };
+export declare function initGitWorkspace(root: string, opts?: { remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoPull?: boolean; autoCheckMinutes?: number }): { ok: true; status: GitStatus };
+export declare function cloneGitWorkspace(opts: { dest?: string; remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoCheckMinutes?: number }): { ok: true; status: GitStatus };
+export declare function checkRemoteUpdate(root: string): { ok: boolean; error?: string; status?: GitStatus };
 export declare function testGitConnection(root: string): { ok: true; remoteUrl: string };
 export declare function commitPending(root: string, message?: string): { committed: boolean; status: GitStatus };
 export declare function pullWorkspace(root: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };

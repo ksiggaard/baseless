@@ -541,3 +541,41 @@ test("row revisions include page edits and row property changes with snapshots",
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("git config stores the auto-check interval (default 5, manual 0, clamped 1-60)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-interval-"));
+  try {
+    seedWorkspace(dir);
+    assert.equal(readGitConfig(dir).autoCheckMinutes, 5);
+    assert.equal(gitStatus(dir).autoCheckMinutes, 5);
+    assert.equal(writeGitConfig(dir, { autoCheckMinutes: 0 }).autoCheckMinutes, 0);
+    assert.equal(writeGitConfig(dir, { autoCheckMinutes: 1 }).autoCheckMinutes, 1);
+    assert.equal(writeGitConfig(dir, { autoCheckMinutes: 999 }).autoCheckMinutes, 60);
+    assert.equal(writeGitConfig(dir, { autoCheckMinutes: -5 }).autoCheckMinutes, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkRemoteUpdate fetches and reports a branch behind the remote", { skip: !hasGit }, async () => {
+  const { checkRemoteUpdate } = await import("../electron/git-workspace.js");
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-autocheck-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    pushWorkspace(root);
+    const other = join(dir, "other");
+    cloneGitWorkspace({ dest: other, remoteUrl: remote });
+    writeFileSync(join(other, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nremote update\n");
+    pushWorkspace(other);
+    assert.equal(gitStatus(root).behind, 0);
+    const res = checkRemoteUpdate(root);
+    assert.equal(res.ok, true);
+    assert.equal(res.status?.behind, 1);
+    assert.equal(gitStatus(root).behind, 1, "fetch updated the tracking ref");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

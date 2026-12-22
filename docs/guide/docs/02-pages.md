@@ -54,9 +54,17 @@ Write normally, then use these blocks:
   cells. Drag across cells to select a range; right-click for insert/delete
   rows and columns, merge/split cells and header toggles. Drag column and row
   edges to resize. Hover a row or column and use the blue grip for a
-  searchable actions menu. Use the table's block handle menu and choose
-  **Full width** to let it span almost the full page width; this is remembered
-  on the block.
+  searchable actions menu.
+  - Each column can have a **column type** (set from its grip handle menu):
+    **Text** (freeform, default), **Select** and **Multi-select** (semicolon-separated
+    options, e.g. `Open; Done`), **Date**, **Number** (choose how many decimals
+    are allowed) or **URL**. When the first row is a header, its cells stay
+    plain text.
+  - Every column can be sorted from the same menu: **Custom order** (default),
+    **Ascending** or **Descending**. Switching back to custom restores the
+    original row order. A header row stays first while sorting.
+  - Use the table's block handle menu and choose **Full width** to let it span
+    almost the full page width; this is remembered on the block.
 - **Images** — paste, drop or insert an image from the `/` menu or cover
   controls. Images are copied into the workspace, so they stay with your
   notes. New pictures are resized to 4K and saved as compact WebP files;

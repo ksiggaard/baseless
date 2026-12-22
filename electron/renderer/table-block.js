@@ -16,6 +16,21 @@ function uid(prefix) {
 
 export const TABLE_MAX_ROWS = 40;
 export const TABLE_MAX_COLS = 20;
+export const TABLE_COLUMN_TYPES = Object.freeze(["text", "select", "multi_select", "date", "number", "url"]);
+const COLUMN_TYPE_IDS = new Set(TABLE_COLUMN_TYPES);
+
+/** Split a semicolon-separated option list into trimmed unique option names. */
+export function parseColumnOptions(text) {
+  const seen = new Set();
+  const out = [];
+  for (const part of String(text ?? "").split(";")) {
+    const opt = part.trim();
+    if (!opt || seen.has(opt)) continue;
+    seen.add(opt);
+    out.push(opt);
+  }
+  return out;
+}
 
 /** Clamp a requested rows/cols pair (grid picker) to sensible bounds. */
 export function clampTableSize(rows, cols) {
@@ -50,6 +65,15 @@ export function parseTable(text) {
     const out = { key: c.key };
     const w = numOrUndef(c.width);
     if (w !== undefined) out.width = Math.max(MIN_COL_WIDTH, w);
+    if (COLUMN_TYPE_IDS.has(c.type) && c.type !== "text") out.type = c.type;
+    if (out.type === "select" || out.type === "multi_select") {
+      out.options = Array.isArray(c.options) ? parseColumnOptions(c.options.filter((x) => typeof x === "string").join(";")) : [];
+    }
+    if (out.type === "number") {
+      const d = Number(c.decimals);
+      out.decimals = Number.isFinite(d) ? Math.max(0, Math.min(10, Math.round(d))) : 2;
+    }
+    if (c.sort === "asc" || c.sort === "desc") out.sort = c.sort;
     return out;
   });
   const rowList = rows.map((r) => {
@@ -75,7 +99,7 @@ export function parseTable(text) {
     }
   }
   void rowIdx; void colIdx;
-  return {
+  const out = {
     columns,
     rows: rowList,
     headerRow: raw.headerRow === true,
@@ -84,17 +108,33 @@ export function parseTable(text) {
     merges,
     full_width: raw.full_width === true,
   };
+  if (Array.isArray(raw.customOrder)) {
+    const known = new Set(rowList.map((r) => r.id));
+    const order = raw.customOrder.filter((id) => typeof id === "string" && known.has(id));
+    if (order.length) out.customOrder = order;
+  }
+  return out;
 }
 
 export function serializeTable(model) {
   const clean = {
-    columns: model.columns.map((c) => (c.width !== undefined ? { key: c.key, width: c.width } : { key: c.key })),
+    columns: model.columns.map((c) => {
+      const out = c.width !== undefined ? { key: c.key, width: c.width } : { key: c.key };
+      if (c.type && COLUMN_TYPE_IDS.has(c.type) && c.type !== "text") {
+        out.type = c.type;
+        if (c.type === "select" || c.type === "multi_select") out.options = Array.isArray(c.options) ? [...c.options] : [];
+        if (c.type === "number") out.decimals = Number.isFinite(Number(c.decimals)) ? Math.max(0, Math.min(10, Math.round(Number(c.decimals)))) : 2;
+      }
+      if (c.sort === "asc" || c.sort === "desc") out.sort = c.sort;
+      return out;
+    }),
     rows: model.rows.map((r) => (r.height !== undefined ? { id: r.id, height: r.height } : { id: r.id })),
     headerRow: !!model.headerRow,
     headerCol: !!model.headerCol,
     cells: { ...model.cells },
     merges: model.merges.map((m) => ({ row: m.row, col: m.col, rowspan: m.rowspan, colspan: m.colspan })),
     ...(model.full_width ? { full_width: true } : {}),
+    ...(Array.isArray(model.customOrder) && model.customOrder.length ? { customOrder: [...model.customOrder] } : {}),
   };
   return JSON.stringify(clean);
 }
@@ -118,6 +158,98 @@ export function setCellText(model, rowId, colKey, text) {
 
 export function toggleHeaderRow(model) { return { ...model, headerRow: !model.headerRow }; }
 export function toggleHeaderCol(model) { return { ...model, headerCol: !model.headerCol }; }
+
+/** Set a column's value type and type-specific options (options / decimals). */
+export function setColumnType(model, colIndex, type, config = {}) {
+  if (colIndex < 0 || colIndex >= model.columns.length) return model;
+  const nextType = COLUMN_TYPE_IDS.has(type) ? type : "text";
+  const columns = model.columns.map((c, i) => {
+    if (i !== colIndex) return c;
+    const out = { ...c };
+    delete out.type;
+    delete out.options;
+    delete out.decimals;
+    if (nextType !== "text") out.type = nextType;
+    if (nextType === "select" || nextType === "multi_select") {
+      const raw = Array.isArray(config.options) ? config.options : (Array.isArray(c.options) ? c.options : []);
+      out.options = parseColumnOptions(raw.map((x) => String(x)).join(";"));
+    }
+    if (nextType === "number") {
+      const d = config.decimals !== undefined ? Number(config.decimals) : (Number.isFinite(Number(c.decimals)) ? Number(c.decimals) : 2);
+      out.decimals = Number.isFinite(d) ? Math.max(0, Math.min(10, Math.round(d))) : 2;
+    }
+    return out;
+  });
+  return { ...model, columns };
+}
+
+function columnCompareValue(text, type) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return null;
+  if (type === "number") {
+    const n = Number(raw.replace(",", "."));
+    return Number.isFinite(n) ? n : null;
+  }
+  return raw;
+}
+
+function compareColumnCells(model, rowA, rowB, column) {
+  const type = column.type || "text";
+  const a = columnCompareValue(cellText(model, rowA.id, column.key), type);
+  const b = columnCompareValue(cellText(model, rowB.id, column.key), type);
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  if (typeof a === "number" && typeof b === "number") return a < b ? -1 : a > b ? 1 : 0;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+}
+
+function baseRowsForSort(model) {
+  if (!Array.isArray(model.customOrder) || !model.customOrder.length) return model.rows.slice();
+  const byId = new Map(model.rows.map((r) => [r.id, r]));
+  const out = [];
+  for (const id of model.customOrder) {
+    const row = byId.get(id);
+    if (row) { out.push(row); byId.delete(id); }
+  }
+  for (const row of model.rows) if (byId.has(row.id)) out.push(row);
+  return out;
+}
+
+/** Sort by a column ("asc"/"desc") or restore the saved custom row order (null).
+ *  Only one column carries an active sort at a time; a header row stays first. */
+export function setColumnSort(model, colIndex, dir) {
+  if (colIndex < 0 || colIndex >= model.columns.length) return model;
+  if (model.merges.length) return model; // sorting merged spans is ambiguous
+  const nextDir = dir === "asc" || dir === "desc" ? dir : null;
+  const current = model.columns[colIndex]?.sort || null;
+  if (current === nextDir) return model;
+  const base = baseRowsForSort(model);
+  const columns = model.columns.map((c, i) => {
+    const out = { ...c };
+    delete out.sort;
+    if (i === colIndex && nextDir) out.sort = nextDir;
+    return out;
+  });
+  let rows = base;
+  if (nextDir) {
+    const column = columns[colIndex];
+    const headerCount = model.headerRow ? 1 : 0;
+    const head = base.slice(0, headerCount);
+    const tail = base.slice(headerCount).map((row, idx) => ({ row, idx }));
+    tail.sort((x, y) => {
+      const cmp = compareColumnCells(model, x.row, y.row, column);
+      if (!cmp) return x.idx - y.idx;
+      return nextDir === "desc" ? -cmp : cmp;
+    });
+    rows = [...head, ...tail.map((x) => x.row)];
+  }
+  const sorted = columns.some((c) => c.sort);
+  const out = { ...model, columns, rows };
+  if (sorted) out.customOrder = base.map((r) => r.id);
+  else delete out.customOrder;
+  return out;
+}
 
 export function setColWidth(model, colIndex, width) {
   if (colIndex < 0 || colIndex >= model.columns.length) return model;
@@ -184,8 +316,11 @@ function colsChanged(merges, at, delta) {
 export function insertRow(model, at) {
   const idx = Math.max(0, Math.min(model.rows.length, at));
   const rows = model.rows.slice();
-  rows.splice(idx, 0, { id: uid("r") });
-  return { ...model, rows, merges: rowsChanged(model.merges, idx, +1) };
+  const newRow = { id: uid("r") };
+  rows.splice(idx, 0, newRow);
+  const out = { ...model, rows, merges: rowsChanged(model.merges, idx, +1) };
+  if (Array.isArray(model.customOrder)) out.customOrder = [...model.customOrder, newRow.id];
+  return out;
 }
 
 export function deleteRow(model, at) {
@@ -197,7 +332,9 @@ export function deleteRow(model, at) {
   for (const [k, v] of Object.entries(model.cells)) {
     if (!k.startsWith(`${removedId}|`)) cells[k] = v;
   }
-  return { ...model, rows, cells, merges: rowsChanged(model.merges, at, -1) };
+  const out = { ...model, rows, cells, merges: rowsChanged(model.merges, at, -1) };
+  if (Array.isArray(model.customOrder)) out.customOrder = model.customOrder.filter((id) => id !== removedId);
+  return out;
 }
 
 export function insertCol(model, at) {
@@ -306,7 +443,14 @@ export function duplicateRow(model, at) {
     const v = model.cells[key(src.id, col.key)];
     if (v) cells[key(copy.id, col.key)] = v;
   }
-  return { ...model, rows, cells, merges: rowsChanged(model.merges, at + 1, +1) };
+  const out = { ...model, rows, cells, merges: rowsChanged(model.merges, at + 1, +1) };
+  if (Array.isArray(model.customOrder)) {
+    const order = model.customOrder.slice();
+    const idx = order.indexOf(src.id);
+    order.splice(idx >= 0 ? idx + 1 : order.length, 0, copy.id);
+    out.customOrder = order;
+  }
+  return out;
 }
 
 /** Clear all cell text in column `at` (structure and merges untouched). */

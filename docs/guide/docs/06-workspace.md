@@ -203,6 +203,11 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   sidebar reload button shows a small count badge and an explanatory tooltip.
   Opening its dropdown shows the same status at the top, with the keyboard
   shortcuts beside Sync, Pull and Push.
+- **Online check** — in a Git workspace Baseless fetches the remote in the
+  background every 5 minutes by default so the sidebar indicator knows when
+  your branch is behind or ahead. Change the **Online check** interval under
+  **Workspace → Git hosting → Remote & auth…** to anywhere from 1–60 minutes,
+  or choose **Manual only** to skip periodic checks.
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
 - **Revision history** — in a Git workspace, **Revision history** is
@@ -276,8 +281,9 @@ local backup or external file storage instead) and check the **assets/** and
 
 ## Updates and first launch warnings
 
-Baseless checks GitHub Releases for a newer version once at startup
-(quietly) and from **Settings → About → Check for updates**. The workspace
+Baseless checks GitHub Releases for a newer version quietly at startup, every
+two hours while the app is open, and from **Settings → About → Check for
+updates**. The workspace
 menu items (Workspace, Settings and Documentation) each have an icon, and
 when an update is ready a tiny dot appears beside the workspace button in
 the sidebar. Click the dot to jump straight to **Settings → About**.
