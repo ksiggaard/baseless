@@ -20,6 +20,11 @@ test("board cards open in a modal on large screens and outside-click/fullscreen 
   assert.match(app, /card-modal-fullscreen/);
   assert.match(app, /fullscreen_exit/);
   assert.match(css, /\.card-modal-overlay\.fullscreen \.card-modal-panel\s*\{[^}]*width:\s*100vw[^}]*height:\s*100vh/);
+  const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(renderModal, "found renderCardModal");
+  assert.doesNotMatch(renderModal, /card-modal-title/, "toolbar has no duplicate title; title lives in the page content");
+  assert.doesNotMatch(app, /querySelector\("\.card-modal-title"\)/, "title updates do not target a toolbar title");
+  assert.doesNotMatch(css, /\.card-modal-title\s*\{/, "no toolbar title styles");
 });
 
 test("board options use a divider drag list without checkboxes or move buttons", () => {

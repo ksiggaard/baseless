@@ -2519,8 +2519,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 /* Board card page modal on large screens */
 .card-modal-overlay { position: fixed; inset: 0; z-index: 225; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
 .card-modal-panel { width: min(1060px, 86vw); height: min(88vh, 920px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.52); }
-.card-modal-toolbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--line); background: var(--panel-alt); }
-.card-modal-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; color: var(--muted); }
+.card-modal-toolbar { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 7px 8px; border-bottom: 1px solid var(--line); background: var(--panel-alt); }
 .card-modal-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
 .card-modal-btn:hover { color: var(--text); background: var(--chip); }
 .card-modal-body { flex: 1; min-height: 0; display: flex; }
