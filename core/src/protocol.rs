@@ -31,7 +31,7 @@ fn is_read_only(cmd: &str) -> bool {
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_check" | "workspace_stats" | "set_workspace_readonly" | "optimize_database" | "rebuild_search_index")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -701,13 +701,23 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "workspace_migrate" => {
             let fresh = args.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
-            if fresh {
-                let latest = crate::migrations::latest_version(crate::migrations::builtin_migrations());
-                crate::workspace::set_schema_version(sync_root, latest)?;
-                Ok(json!({"applied": [], "schemaVersion": latest}))
+            let dry_run = args.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+            if dry_run {
+                // Dry runs work on a temporary copy, so they are safe even in a read-only workspace.
+                let would = crate::migrations::dry_run(sync_root, crate::migrations::builtin_migrations())?;
+                Ok(json!({"dry_run": true, "wouldApply": would, "schemaVersion": crate::workspace::schema_version(sync_root)}))
             } else {
-                let applied = crate::migrations::apply(sync_root, crate::migrations::builtin_migrations())?;
-                Ok(json!({"applied": applied, "schemaVersion": crate::workspace::schema_version(sync_root)}))
+                if crate::workspace::is_readonly(sync_root) {
+                    return Err("workspace is read-only: edits are disabled".into());
+                }
+                if fresh {
+                    let latest = crate::migrations::latest_version(crate::migrations::builtin_migrations());
+                    crate::workspace::set_schema_version(sync_root, latest)?;
+                    Ok(json!({"applied": [], "schemaVersion": latest}))
+                } else {
+                    let applied = crate::migrations::apply(sync_root, crate::migrations::builtin_migrations())?;
+                    Ok(json!({"applied": applied, "schemaVersion": crate::workspace::schema_version(sync_root)}))
+                }
             }
         }
         "workspace_stats" => {

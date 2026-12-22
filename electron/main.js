@@ -23,6 +23,7 @@ import { listSystemFonts } from "./system-fonts.js";
 import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
 import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
 import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
+import { backupWorkspace } from "./workspace-backup.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -551,6 +552,19 @@ app.whenReady().then(async () => {
       if (!meta.readonly) await core.request("workspace_touch_client", { appVersion }).catch(() => {});
       await refreshMigrationStatus();
       return { ok: true, result, migrations: currentMigrations };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("workspace:backup", () => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    return backupWorkspace(currentRoot);
+  });
+  ipcMain.handle("workspace:dry-run", async () => {
+    if (!core || !currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      const result = await core.request("workspace_migrate", { dry_run: true });
+      return { ok: true, result };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }

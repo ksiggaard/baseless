@@ -44,16 +44,24 @@ local/                disposable SQLite index (never synced)
 ## Database migrations
 
 When a release changes the workspace database format, the latest build
-carries the migration(s). On opening a workspace that is behind, Baseless
-shows a blocking warning before loading it: it lists each pending migration
-and warns that a migration can potentially cause **data loss**, so back up
-the workspace folder first. Choose **Back up & migrate** to apply them or
-**Quit Baseless** to stop without touching the workspace. If the release has
-no pending migrations, no warning is shown. A failed migration stops at the
-last successful version and can be retried; a workspace stamped newer than
-the running app needs a newer Baseless release. The local `local/` SQLite
-index is disposable and its automatic schema updates are not user
-migrations.
+carries the migration(s). On opening a stale workspace that is behind,
+Baseless shows a blocking warning before loading it: it tells you the
+workspace was last used by an older app version, asks whether to upgrade it,
+lists each pending migration and warns that a migration can potentially cause
+**data loss**. The dialog offers **Back up workspace** (copies the workspace
+next to itself as `<name>-backup-YYYYMMDD-HHMMSS`, skipping the disposable
+`local/` index), **Dry run** (applies the migrations to a temporary copy and
+leaves the original untouched), **Upgrade workspace** (applies them) and
+**Quit Baseless**. If the release has no pending migrations, no warning is
+shown. A failed migration stops at the last successful version and can be
+retried; a workspace stamped newer than the running app needs a newer
+Baseless release. The local `local/` SQLite index is disposable and its
+automatic schema updates are not user migrations.
+
+From the command line you can also check/migrate a workspace with
+`npm run migrate:workspace -- --root /path/to/workspace` (dry run by default)
+or `-- --root /path/to/workspace --apply` (creates a backup first unless
+`--no-backup`).
 
 ## Workspace menu & the Workspace view
 

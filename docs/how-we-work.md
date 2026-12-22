@@ -101,8 +101,11 @@ frontmatter/body shapes, asset paths) must add a `Migration` to
 - every build bundles all migrations, so skipped upgrades apply every newer
   migration in order; `workspace.json` `schema_version` is stamped after each
   successful migration.
-- add tests in `core/tests/migrations.rs`; update the bundled guide and
-  `docs/guide/workspace.json` `schema_version` (guarded by a test).
+- add tests in `core/tests/migrations.rs` (including that `dry_run` leaves the
+  original workspace untouched); update the bundled guide and
+  `docs/guide/workspace.json` `schema_version` (guarded by a test). The warning
+  dialog offers a sibling backup and a sandboxed dry run; the CLI
+  `scripts/migrate-workspace.mjs` offers the same dry-run/apply flow.
 - releases with no workspace format change add no migration and show no
   migration warning (the UI only warns when pending migrations exist).
 - the disposable `local/index.sqlite` index and its automatic schema updates

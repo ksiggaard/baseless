@@ -29,7 +29,7 @@ Commands that target a locked page/database are rejected with `locked`.
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
 | `workspace_migrations` | read-only migration status: `schema_version` (workspace), `latest` (this build), `newer` (workspace needs a newer app), `pending` (each `{version, app_version, title, description, data_loss_risk}`) |
-| `workspace_migrate` | apply all pending workspace migrations in order and stamp `workspace.json` `schema_version`; `fresh: true` stamps a newly created workspace with the latest version without running migrations |
+| `workspace_migrate` | apply all pending workspace migrations in order and stamp `workspace.json` `schema_version`; `fresh: true` stamps a newly created workspace with the latest version without running migrations; `dry_run: true` applies migrations to a temporary copy (excluding `local/`) and returns `{dry_run: true, wouldApply, schemaVersion}` without touching the original (allowed in read-only workspaces) |
 | `workspace_stats` | pages/databases/rows/assets/log counts + sizes |
 | `add_section` | add a custom sidebar section (`workspace.json` `sections`) |
 | `rename_section` | rename a sidebar section |

@@ -1,6 +1,6 @@
 {
   "name": "baseless",
-  "version": "0.2.51",
+  "version": "0.2.52",
   "private": true,
   "description": "A local-first, file-driven relational + document database with an editor-friendly UI.",
   "author": "Kasper Siggaard",
@@ -12,6 +12,7 @@
     "test": "node --test --import tsx \"test/**/*.test.ts\" && cargo test --manifest-path core/Cargo.toml",
     "test:ts": "node --test --import tsx \"test/**/*.test.ts\"",
     "test:rust": "cargo test --manifest-path core/Cargo.toml",
+    "migrate:workspace": "node scripts/migrate-workspace.mjs",
     "typecheck": "tsc --noEmit",
     "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js",
     "dist": "electron-builder --publish never",
