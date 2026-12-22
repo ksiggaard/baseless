@@ -6,57 +6,110 @@ icon: "material:rocket_launch"
 ---
 # Getting started
 
-## Open the app
+This page gets you from opening Baseless for the first time to writing your
+first page and creating your first database. It takes about ten minutes.
 
-Start Baseless normally. On first launch it opens a default workspace folder;
-you can also point it at any folder with `BASELESS_ROOT=/path/to/folder`.
+## Open the app and choose a workspace
 
-## The window in one glance
+A **workspace** is simply a folder where Baseless keeps one collection of
+pages and databases. On first launch the app opens a default workspace; you
+can switch or create another one at any time from the workspace menu.
 
-- **Sidebar (left)** — your pages and databases as a tree, plus favorites.
-  At the bottom is the **workspace button** with the workspace's pretty name.
-- **Tabs (top)** — every page or database you open becomes a tab.
-- **Main area** — the page editor or database table.
-- **Command menu** — click the workspace button for Settings, Switch
-  workspace, New workspace and this Documentation workspace.
+1. Start Baseless.
+2. Click the workspace button (with the workspace icon and name) at the
+   bottom of the sidebar.
+3. Choose **Workspace** to see the current folder and its settings, or
+   **New workspace…** to create a fresh one in a folder of your choice.
+4. Choose **Documentation** whenever you want to come back to this guide.
 
-Baseless follows the desktop's display scaling (on Wayland sessions it runs
-natively on Wayland; KDE Wayland with NVIDIA stays on X11 for reliability). Set
-`BASELESS_OZONE_PLATFORM=x11` or `=wayland` before launching to override the
-backend. In-app zoom from the View menu is applied on top of the desktop scale.
+Tip: pick a folder you already back up, such as a documents or notes folder.
+Every workspace is self-contained, so copying that folder copies your data.
+
+## The window at a glance
+
+- **Sidebar (left)** — your pages and databases, organised in sections and
+  a page tree. Favourites appear at the top.
+- **Tabs (top)** — every page, database or view you open stays in a tab so
+  you can switch back quickly.
+- **Main area** — where you write pages or work with databases.
+- **Top bar** — breadcrumbs, favourite star, page or database menu (`⋯`) and
+  view controls.
+- **Workspace menu (bottom-left)** — Workspace, Settings and this
+  Documentation workspace.
+- **Sidebar toggle** — switch between the full sidebar, a compact icon rail
+  and a hidden sidebar.
 
 ## Your first page
 
-1. Press `Ctrl/Cmd + N` or click **+ New page**.
-2. Type a title, click into the page and start writing.
-3. Press `/` to insert a block: heading, bullet, todo, quote, code, image,
-   link, page reference, columns.
-4. Pages are saved automatically as markdown files in `docs/`.
+1. Press `Ctrl/Cmd + N` and choose **Page** (or click the new-page button).
+2. Give it a title, then click below the title and start writing.
+3. Press `/` on an empty line to open the insert menu: headings, bullet
+   lists, checkboxes, quotes, code blocks, tables, images, links and more.
+4. Select text to open the formatting bar for bold, italic, underline,
+   highlight colours and text colours.
+5. Everything saves automatically. You can close the tab or quit the app
+   whenever you like.
+
+Try adding a heading, a bullet list and a checkbox to your first page. If
+you get stuck, press `Escape` to close any menu or popup.
 
 ## Your first database
 
-1. `Ctrl/Cmd + N` → **Database** (or the **+ New database** action).
-2. **+ Add column** (header `+`), name it `Title`, add a `Tags` column of
-   type `set` and a `Points` column.
-3. **+ New row**, click a cell and type. Press Enter to save the cell.
-4. For a `set` column type a tag and press Enter; for a `relation` column
-   click `+` and pick a target row or page.
+Databases are ideal for things that repeat: projects, tasks, books, people,
+invoices or ideas.
 
-## Find anything
+1. Press `Ctrl/Cmd + N` and choose **Database**.
+2. Click **+ Add column** in the table header to add columns. Give the first
+   useful column a type — for example **Select** for a status, **Date** for a
+   due date or **Number** for a score.
+3. Click **+ New row**, type a title and fill in the cells.
+4. Click a cell to edit it. Press `Enter` to save and move on.
+5. Hover a row's title cell and click **OPEN** to open its row page: a
+   normal page that shows the same values as properties.
+6. Use the **+** in the header to add more columns, and drag column edges to
+   resize them.
 
-Press `Ctrl/Cmd + P` and type; matching pages and databases appear with a
-snippet and preview. Enter opens, `Ctrl/Cmd + Enter` opens in a new tab.
+Want columns that update themselves or link two databases together? See
+**Relations, rollups & formulas** after you are comfortable with the basics.
 
-## Keys worth knowing
+## Find things in a hurry
 
-| Key | Action |
+Press `Ctrl/Cmd + P` to open the fuzzy finder. Start typing a title, a word
+from a page, or a value from a database row. Use the arrow keys to pick a
+result and press `Enter` to open it, or `Ctrl/Cmd + Enter` to open it in a
+new tab.
+
+The sidebar search icon on Linux/Windows and the keyboard shortcut both open
+the same finder.
+
+## Useful keyboard shortcuts
+
+| Shortcut | What it does |
 | --- | --- |
-| `Ctrl/Cmd + N` | New page or database |
-| `Ctrl/Cmd + P` | Fuzzy finder |
-| `Ctrl/Cmd + W` | Close tab |
-| `Ctrl/Cmd + Shift + B` | Cycle sidebar: expanded → compact icon rail → hidden (`Ctrl/Cmd + \` also works where available) |
-| `Ctrl/Cmd + Shift + M` | Show/hide the application menu bar (Linux/Windows) |
-| `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset (View menu, 50–300%) |
-| `/` | Insert a block |
-| `Ctrl/Cmd + B / I / U` | Bold / italic / underline |
-| `Escape` | Close menus, pickers, dialogs |
+| `Ctrl/Cmd + N` | Create a new page or database |
+| `Ctrl/Cmd + P` | Open the fuzzy finder |
+| `Ctrl/Cmd + W` | Close the current tab |
+| `Ctrl/Cmd + Shift + B` | Cycle sidebar: full → compact rail → hidden (`Ctrl/Cmd + \` also works where available) |
+| `Ctrl/Cmd + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
+| `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset zoom |
+| `/` | Insert a block on an empty line |
+| `Ctrl/Cmd + B` / `I` / `U` | Bold / italic / underline |
+| `Escape` | Close menus, pickers and dialogs |
+
+## What to learn next
+
+- **Pages & writing** — make your notes look good and organise them into a
+  page tree.
+- **Databases** — learn every column type, views, filters and boards.
+- **Relations, rollups & formulas** — connect databases and save time with
+  automatic calculations.
+- **Demo workspace tour** — see a complete, well-organised example and copy
+  its ideas into your own workspace.
+
+[[DOC-GUIDE-PAGES]]
+
+[[DOC-GUIDE-DATABASES]]
+
+[[DOC-GUIDE-RELATIONS]]
+
+[[DOC-GUIDE-ARCHITECTURE]]
