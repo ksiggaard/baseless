@@ -1,186 +1,88 @@
 # Baseless
 
-A local-first, file-driven relational + document database with an editor-friendly UI.
+**A calm, private home for your notes and databases.**
+
+Baseless helps you write, organise and connect your work — from quick notes
+and checklists to projects, clients, tasks and whatever else you can put in
+a table. Everything is saved in a folder you choose. There is no account and
+no cloud service required.
+
+[**Download the latest release**](https://github.com/ksiggaard/baseless/releases/latest)
+
+## What you can do
+
+- **Write freely** — pages with headings, lists, checkboxes, tables, code
+  blocks, images, links and annotations.
+- **Structure your data** — databases with typed columns for dates, numbers,
+  tags, places, files, people and more.
+- **See things your way** — table, list and board views with filters, sorting,
+  grouping and saved views.
+- **Connect and calculate** — link rows between databases, then show totals,
+  counts and calculated values automatically with relations, rollups and
+  formulas.
+- **Find anything fast** — search across pages, database rows and their
+  contents from one place.
+- **Make it yours** — lock pages or databases, keep workspaces read-only,
+  switch themes, choose your fonts and tune the layout.
+- **Keep it portable** — every workspace is just a folder. Copying that folder
+  is a complete backup, and you can move it to another computer whenever you
+  like.
+- **Sync when you want to** — optional Git hosting lets you pull, push, sync,
+  use branches and resolve conflicts in the app. Local-only workspaces stay
+  local.
+
+## Your data stays yours
+
+Baseless is local-first by design. Your pages and databases are saved as
+plain files in a folder you control, with no account and nothing locked in a
+cloud service. A temporary search cache makes everything fast and can be
+rebuilt from your files at any time.
+
+## Download and install
+
+Download the latest build for your platform from the
+[releases page](https://github.com/ksiggaard/baseless/releases/latest):
+
+- **Linux** — download the AppImage, make it executable and run it:
+
+  ```bash
+  chmod +x Baseless-*.AppImage
+  ./Baseless-*.AppImage
+  ```
+
+- **macOS** — open the `.dmg` and drag **Baseless** to Applications. The first
+  time, right-click the app and choose **Open** if macOS asks for
+  confirmation. Later updates install themselves from inside the app.
+- **Windows** — run the installer. If Windows shows a SmartScreen warning,
+  click **More info** and then **Run anyway**. Later updates download from
+  inside the app.
+
+Baseless checks for updates automatically and can install them for you on
+Linux and macOS (and download the installer on Windows).
+
+## Hosting in Git?
+
+Workspaces can optionally be hosted in a Git repository, including private
+ones over HTTPS or SSH. A few friendly cautions:
+
+- A Git repository might not be private — it may be public or visible to
+  people outside your team. Check who can see it before syncing personal or
+  sensitive notes.
+- Git is not a great place for large images, videos or other big files:
+  every version is kept in history, so the repository grows quickly. Keep
+  large files out of the repository to keep syncing fast and small.
+- Local-only workspaces do not need Git at all.
+
+## Learn more
+
+Baseless includes a built-in searchable guide under **Documentation** in the
+workspace menu. It covers notes, databases, views, formulas, settings,
+backups, Git hosting and updates.
 
 Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
-libraries and external services it borrows and their licences.
+libraries and services it uses and their licences.
 
-## Layout
+## For developers
 
-```
-core/      Rust core: reducer, SQLite materializer, NDJSON protocol server (the load-bearing asset)
-electron/  Shell: main process spawns the core, preload bridge, renderer UI
-src/       TS conformance oracle (reducer) — not production code
-samples/   acme workspace: log/ segments + docs/*.md to open in the app
-test/      TS conformance tests
-```
-
-## Run the app (Linux)
-
-```bash
-# 1. build the core (release binary)
-cargo build --release --manifest-path core/Cargo.toml
-
-# 2. open the sample workspace (or point BASELESS_ROOT at any folder)
-BASELESS_ROOT=$(pwd)/samples/acme npm start
-```
-
-`npm start` is a **dev launcher** (`scripts/launch.mjs`): it selects the X11 ozone backend on Linux (the flags must be on the command line, not `app.commandLine`), and stays current while you work:
-
-- **Renderer / preload changes** (`electron/renderer/**`, `electron/preload.cjs`) → the open window reloads.
-- **Core changes** (`core/src/**`, `core/Cargo.toml`) → the release binary rebuilds and the app restarts on the new core.
-
-Pass `--prod` to skip the watchers: `npm start -- --prod`. After editing `electron/main.js` or `core-client.js`, restart the app manually (the main process isn't hot-reloaded).
-
-## Releases
-
-Builds are published from tags of the form `release-X.Y.Z` (semver). Each
-release carries a Linux **AppImage** (x64), a macOS **dmg/zip** (x64/arm64 as
-built) and a Windows **NSIS** installer (x64), plus `SHA256SUMS.txt`.
-
-- **Linux (AppImage)**: `chmod +x Baseless-X.Y.Z.AppImage && ./Baseless-X.Y.Z.AppImage`.
-  No installation needed; you can move the file anywhere.
-- **macOS**: download the `.dmg` or `.zip`, move `Baseless.app` to
-  `/Applications`, and see [Running unsigned builds](#running-unsigned-builds)
-  if Gatekeeper blocks the first launch.
-- **Windows**: run `Baseless.Setup.X.Y.Z.exe` and see
-  [Running unsigned builds](#running-unsigned-builds) if SmartScreen warns.
-
-### Why the macOS and Windows builds are unsigned
-
-The macOS and Windows builds are **not code-signed**:
-
-- **macOS** is ad-hoc signed (`identity: "-"`) and not notarized. Removing the
-  Gatekeeper warning properly requires an Apple Developer Program membership
-  and a Developer ID Application certificate.
-- **Windows** has no Authenticode certificate. Removing the SmartScreen
-  warning requires a code-signing certificate (usually an EV certificate from
-  a commercial certificate authority).
-
-This project has no paid developer licence or signing certificate, so every
-macOS and Windows release ships unsigned. The source is public and every
-release includes `SHA256SUMS.txt`, so you can inspect the code and verify the
-download before running it.
-
-### Running unsigned builds
-
-**macOS (Gatekeeper / “Baseless is damaged” / “cannot be opened”)**
-
-First launch after downloading:
-
-1. Open the downloaded `.dmg` and drag `Baseless.app` to `/Applications` (or
-   unzip `Baseless-<version>.zip` and move `Baseless.app` there).
-2. In Finder, **right-click `Baseless.app` → Open**, then confirm **Open**.
-   This adds the exception and normal double-click launching works afterwards.
-   On newer macOS versions you can also use **System Settings → Privacy &
-   Security → Open Anyway** after the first blocked launch.
-3. Alternatively, clear the download quarantine flag in Terminal:
-
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Baseless.app
-   ```
-
-The in-app updater (0.2.50 and later) extracts the verified zip, clears the
-quarantine attribute and replaces `/Applications/Baseless.app` automatically,
-so you do not need to repeat the Terminal command for in-app updates. If
-automatic replacement is not possible (for example, Baseless is running from a
-read-only disk image or a folder you cannot write to), quit Baseless, unzip
-the downloaded build, replace the app in Applications, and use Right-click →
-**Open** once.
-
-**Windows (SmartScreen: “Windows protected your PC”)**
-
-1. Run `Baseless.Setup.X.Y.Z.exe`.
-2. In the SmartScreen dialog click **More info**, then **Run anyway**. The
-   installer is unsigned, so SmartScreen cannot verify a publisher name.
-3. If Windows refuses to launch a downloaded file, clear the Mark-of-the-Web
-   in PowerShell and run it again:
-
-   ```powershell
-   Unblock-File .\Baseless.Setup.X.Y.Z.exe
-   ```
-
-In-app updates on Windows save the verified installer to
-`Downloads/baseless-update/`; run it manually to update.
-
-The app checks GitHub Releases once at startup (silently) and from **Settings
-→ About → Check for updates**. When a newer release exists it offers to
-download the build for your platform and verifies its SHA-256 against the
-release's `SHA256SUMS.txt`. On Linux AppImage and macOS `.app` builds the
-verified update is installed in place and **Restart & update** relaunches into
-it; on Windows the verified installer is saved and shown in its folder. The
-release page is always one click away.
-
-Releases can also be built locally: `cargo build --release --manifest-path
-core/Cargo.toml && npm run dist:linux`.
-
-**Cutting a release:** bump the version (`package.json`, lockfile,
-`docs/guide/workspace.json`), write the notes to `docs/releases/<version>.md`,
-commit, tag `release-<version>` and push — see `docs/releases/README.md`. If no
-notes file is committed, the workflow falls back to notes grouped from commit
-subjects.
-
-## Tests
-
-```bash
-npm test          # TS reducer oracle + Rust conformance/db/protocol tests
-npm run typecheck
-```
-
-## Contributing / how we work
-
-- **`docs/how-we-work.md`** — the working agreement: TDD is mandatory, how
-  decisions are recorded, verification checklist, repo conventions.
-- **`docs/adr/`** — Architecture Decision Records: the *why* behind formats,
-  protocol semantics, libraries and deferred work. Index in
-  [`docs/adr/README.md`](docs/adr/README.md), template in `docs/adr/TEMPLATE.md`.
-  Add an ADR for every durable decision; never delete one, supersede it.
-- `AGENTS.md` — short agent-facing pointer to the same rules.
-
-## Workspace format & migrations
-
-- `log/*.ndjson` — immutable, checksummed op segments (each file: a header line + op lines)
-- `docs/*.md` — human-editable notes with YAML frontmatter (`id` required, `title`, `tags`, `updated_at`)
-- `local/index.sqlite` — disposable SQLite index (never synced; rebuilt from files)
-
-Workspaces can optionally be hosted in Git from **Workspace → Git hosting**:
-HTTPS or SSH remotes (with an optional referenced RSA/ed25519/ECDSA key file),
-branches defaulting to `main`, pull/push/sync, branch merging and an app-aware
-conflict resolver. Git settings live locally in `.baseless/git.json`; local-only
-workspaces are unchanged. See [ADR-0026](docs/adr/0026-git-workspace-hosting-and-sync.md).
-
-> **Private repositories:** GitHub reports "Repository not found" when Git has
-> no credentials for a private repository. For HTTPS, configure a credential
-> helper first (with GitHub CLI: `gh auth setup-git`); alternatively use an SSH
-> remote with a key registered on the hosting account.
-
-> **Git hosting cautions:** a Git repository might not be private — it can be
-> public or visible to an organisation or collaborators. Check its visibility
-> and access permissions before syncing sensitive notes. Large images and
-> attachments are a poor fit for Git repositories because every version is
-> kept in history and the repository size grows quickly; keep large binaries out
-> of Git or use external storage/backups.
-
-Releases that change the workspace format ship versioned migrations bundled
-in the latest build (`core/src/migrations.rs`) and tracked by
-`workspace.json` `schema_version`; skipped releases apply every newer
-migration in order. When migrations are pending (a stale workspace), Baseless
-shows a blocking warning about possible data loss and asks whether to upgrade
-the workspace; the dialog offers **Back up workspace**, a **Dry run** on a
-temporary copy and **Upgrade workspace**. The same flow is available from
-the CLI: `npm run migrate:workspace -- --root /path/to/workspace` (dry run by
-default, `--apply` backs up first). Releases without format changes show no
-migration warning. See [ADR-0025](docs/adr/0025-workspace-database-migrations.md).
-
-The core exposes an NDJSON request/response protocol over stdio:
-
-```
-{"id":1,"cmd":"ingest"}
-{"id":2,"cmd":"view","args":{"viewId":"VIEW-1"}}
-{"id":3,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1"}}
-```
-
-Commands: `ping`, `ingest`, `query`, `view`, `tables`, `views`, `sidebar`, `page`, `table`, `create`, `save_page`, `set_icon`, `store_asset`, `clean_orphaned_assets`, `move_element`, `rename_element`, `delete_element`, `duplicate_element`, `search`, `set_cover`, `set_favorite`, `add_column`, `update_column`, `delete_column`, `add_row`, `delete_row`, `set_cell`, `compact`, `export_snapshot`.
-
-The sidebar lists root-level **elements** only: pages (`docs/*.md`) and databases (`table` entities). Pages have a title plus arbitrary frontmatter properties, with `created_at`, `updated_at`, `created_by` and `last_edited_by` by default. `create` writes a new page file or a new log segment.
-# baseless
+Looking to build from source, run the tests or understand how Baseless works
+under the hood? See [DEVELOPMENT.md](DEVELOPMENT.md).

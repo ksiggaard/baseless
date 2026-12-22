@@ -281,7 +281,7 @@ test("unresolved merge conflicts block auto-commit and further git operations", 
       path: "docs/DOC-1.md",
       resolution: "manual",
       content: "not a page with frontmatter\n",
-    }), /frontmatter/i);
+    }), /header section/i);
     assert.throws(() => resolveConflict(b, {
       path: "docs/DOC-1.md",
       resolution: "manual",
@@ -342,7 +342,7 @@ test("concurrent database log segments merge cleanly; a real log conflict suppor
       path: "log/0100-seg.ndjson",
       resolution: "manual",
       content: '{"segment_id":"seg-orig","sha256":"wrong"}\n{"entity_type":"row","op":"upsert","entity_id":"R1","fields":{"name":"bad"}}\n',
-    }), /checksum/i);
+    }), /consistency check/i);
     const resolved = resolveConflict(b, { path: "log/0100-seg.ndjson", resolution: "both" });
     assert.equal(resolved.merged, true);
     // Original keeps the local segment; the copy keeps the remote body with a fresh segment_id.
@@ -376,7 +376,7 @@ test("workspace.json manual resolutions must be valid JSON", { skip: !hasGit }, 
     const conflict = pullWorkspace(b);
     assert.equal(conflict.conflicted, true);
     assert.equal(listConflicts(b)[0]!.kind, "workspace");
-    assert.throws(() => resolveConflict(b, { path: "workspace.json", resolution: "manual", content: "{not json" }), /valid JSON/i);
+    assert.throws(() => resolveConflict(b, { path: "workspace.json", resolution: "manual", content: "{not json" }), /workspace settings are not valid/i);
     const mergedText = JSON.stringify({ name: "Merged", readonly: false }, null, 2) + "\n";
     assert.equal(resolveConflict(b, { path: "workspace.json", resolution: "manual", content: mergedText }).merged, true);
     assert.match(readFileSync(join(b, "workspace.json"), "utf8"), /Merged/);

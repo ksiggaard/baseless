@@ -25,13 +25,19 @@ fn create_page_writes_markdown_with_default_properties_and_indexes_it() {
     let r = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"page","title":"My First Page"}}));
     assert_eq!(r["ok"], true, "{r}");
 
-    // File exists under docs/ with frontmatter: id, title, created_at, updated_at, created_by, last_edited_by.
+    // File exists under docs/ with stable frontmatter (id, title, created_at,
+    // created_by); volatile updated_at/last_edited_by are NOT saved into the
+    // file (they live in local install metadata so concurrent edits do not
+    // conflict over them).
     let docs: Vec<_> = fs::read_dir(root.join("docs")).unwrap().map(|e| e.unwrap().path()).collect();
     assert_eq!(docs.len(), 1);
     let text = fs::read_to_string(&docs[0]).unwrap();
     assert!(text.starts_with("---\n"), "{text}");
-    for key in ["id:", "title: My First Page", "created_at:", "updated_at:", "created_by:", "last_edited_by:"] {
+    for key in ["id:", "title: My First Page", "created_at:", "created_by:"] {
         assert!(text.contains(key), "missing {key} in:\n{text}");
+    }
+    for key in ["updated_at:", "last_edited_by:"] {
+        assert!(!text.contains(key), "volatile {key} should stay out of the page file:\n{text}");
     }
 
     // Re-scan: the page is indexed as a doc_ref with the given title.

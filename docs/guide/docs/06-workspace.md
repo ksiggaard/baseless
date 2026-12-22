@@ -19,10 +19,10 @@ Inside the folder Baseless keeps:
 
 - `workspace.json` — the workspace name, icon, read-only flag and a few
   settings;
-- `docs/` — your pages as readable markdown files;
-- `log/` — your databases, stored as structured change files;
+- `docs/` — your pages, each saved as a readable file;
+- `log/` — your databases;
 - `assets/` and `attachments/` — images and uploaded files;
-- `local/` — a disposable search/index cache that can always be rebuilt.
+- `local/` — a temporary search cache that can always be rebuilt.
 
 Because everything lives in one folder, copying the folder is a complete
 backup. You can also move the folder to another computer or sync it with
@@ -121,12 +121,13 @@ When nothing is open, the welcome page shows a few theme preview cards
 
 ### Application
 
-- **Author** — set the name recorded in `created_by` and `last_edited_by`
-  on pages you create or edit. This is especially useful when several people
-  sync the same workspace through Git. Leave it blank to use your system
-  username; for a Git workspace you can click **Use Git username** to copy
-  the repository's `user.name`. The setting is stored per installation, not
-  in workspace data.
+- **Author** — set the name shown as the creator of pages you make and as
+  the last editor for edits made on this computer. Leave it blank to use your
+  computer username; in a Git workspace you can click **Use Git username** to
+  copy your Git name. This is stored for this installation only. Page
+  creation details travel with the page, while changing edit details stay on
+  your computer so editing the same page on two machines does not create
+  needless merge conflicts.
 - **Hide the application menu bar** on Linux and Windows. Press
   `Ctrl/Cmd + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.
@@ -140,10 +141,11 @@ When nothing is open, the welcome page shows a few theme preview cards
 ### Maintenance
 
 - **Database health** shows a score gauge and a checklist for the local
-  search/index cache: optimized, needs a tune-up or messy, the last time it
-  was optimized, index size and suggestions.
-- **Optimize database** compacts the local index and refreshes statistics.
-  It only touches the disposable cache, never your pages or database files.
+  search cache: optimized, needs a tune-up or messy, the last time it was
+  optimized, cache size and suggestions.
+- **Optimize database** tidies the local search cache so searching stays
+  fast. It only touches the temporary cache, never your pages or database
+  files.
 - **Rebuild search index** re-reads every page and database into the search
   cache if search ever seems out of date. It also happens automatically when
   you reload the workspace.
@@ -162,8 +164,7 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
 
 - **Enable Git hosting…** turns the current folder into a Git repository on
   branch **main**, adds ignore files for the disposable `local/` cache and
-  `.baseless/` local metadata, makes an initial commit and connects to a
-  remote URL.
+  private data, makes an initial commit and connects to a remote URL.
 - **Clone from Git…** clones an existing workspace into an empty or new
   folder and opens it.
 - **Remote URL** accepts HTTPS (`https://…`) or SSH
@@ -175,33 +176,34 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   ssh-agent. Use **Test connection** to check the remote.
 - **Sync** commits pending workspace changes, pulls/merges the remote branch
   and pushes; **Pull** and **Push** are available separately. The default
-  branch is **main**.
+  branch is **main**. Keyboard shortcuts: `Ctrl/Cmd + Shift + S` sync,
+  `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While a remote
+  Git action runs, the Git card shows a spinner and disables its action
+  buttons, a toast names the action, and the sidebar reload glyph spins.
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
-  remote**, **Keep both** (a new conflict-copy page or database segment) or
+  remote**, **Keep both** (a new conflict-copy page or database change) or
   open the **Merge editor…** for text files (pages, workspace settings and
-  other text). The merge editor shows each overlapping section with **Base**,
-  **Local** and **Remote** text and lets you pick **Use local**, **Use remote**
-  or **Use both** per section; changes that do not overlap are merged
-  automatically. The merged result is editable before saving, must not
-  contain conflict markers, and pages must keep valid YAML frontmatter with
-  one `id` and no duplicate fields. **Abort merge** restores the pre-merge
-  state, and after all conflicts are resolved the workspace reloads
-  automatically. While a merge is paused, other Git actions (Pull, Push,
-  Sync and branch changes) are blocked and reopen the resolver — Baseless
-  never auto-commits a file that still contains conflict markers. Manual
-  edits containing `<<<<<<<` / `>>>>>>>` markers are rejected too.
-- **Database conflicts:** databases are stored as immutable per-node log
-  segments (`log/*.ndjson`), so concurrent edits made on different machines
-  normally arrive as different files, merge without a Git conflict, and replay
-  deterministically (newest write per field by HLC/node, set additions win
-  over removals, soft deletes). If the same log file does conflict, **Use
-  local** or **Use remote** keeps that side, **Keep both** keeps the local
-  segment and writes a copy with a fresh segment ID so both change sets
-  replay, and **Edit manually…** lets you repair the JSON header/body (the
-  segment checksum must remain valid or ingest quarantines that file).
+  other text). The first conflict list previews only the parts that conflict
+  (Base / Local / Remote) rather than whole files, and the merge editor shows
+  each conflicting section with **Base**, **Local** and **Remote** text and
+  lets you pick **Use local**, **Use remote** or **Use both** per section;
+  changes that do not overlap are merged automatically. The merged result is
+  editable before saving and must not contain conflict markers. Pages must
+  keep a valid page header with one id and no duplicate fields. **Abort
+  merge** restores the pre-merge state, and after all conflicts are resolved
+  the workspace reloads automatically. While a merge is paused, other Git
+  actions (Pull, Push, Sync and branch changes) are blocked and reopen the
+  resolver — Baseless never saves a file that still contains conflict
+  markers. Manual edits containing `<<<<<<<` / `>>>>>>>` markers are rejected
+  too.
+- **Database conflicts:** databases save small change files, so edits made
+  on different machines usually combine automatically without a Git conflict.
+  If the same change file does conflict, **Use local** or **Use remote** keeps
+  that side, **Keep both** keeps both sets of changes, and **Edit manually…**
+  lets you repair the file (Baseless checks the file before accepting it).
 - Local-only workspaces have no Git dependency and no `.git` folder. Git
   settings are per-machine and never committed.
 - The **reload** button in the sidebar header becomes a small dropdown. For a
@@ -242,8 +244,8 @@ the sidebar. Click the dot to jump straight to **Settings → About**.
 When an update is available, a card at the top of Settings also offers the
 update directly without leaving the current settings tab. Baseless downloads
 the build for your platform, shows a progress bar with the downloaded size
-(or an indeterminate bar when the server does not send a content length) and
-verifies its checksum against the release's `SHA256SUMS.txt`.
+(or an indeterminate bar while the size is unknown) and checks that the
+download is complete and genuine before using it.
 
 - On Linux AppImage and macOS, the verified update is installed in place:
   click **Restart & update** to relaunch into the new version. On macOS the

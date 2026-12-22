@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { gitShortcutAction } from "../electron/renderer/workspace-ui.js";
+
+test("git shortcuts map Ctrl/Cmd+Shift+P/L/S to push/pull/sync", () => {
+  const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: true, shiftKey: true, altKey: false, ...mods });
+  assert.equal(gitShortcutAction(ev("P")), "push");
+  assert.equal(gitShortcutAction(ev("p")), "push");
+  assert.equal(gitShortcutAction(ev("L")), "pull");
+  assert.equal(gitShortcutAction(ev("S")), "sync");
+  assert.equal(gitShortcutAction(ev("p", { ctrlKey: false, metaKey: true })), "push");
+  assert.equal(gitShortcutAction(ev("p", { shiftKey: false })), null);
+  assert.equal(gitShortcutAction(ev("p", { altKey: true })), null);
+  assert.equal(gitShortcutAction(ev("x")), null);
+  assert.equal(gitShortcutAction(null), null);
+});
+
+test("Git actions show a busy spinner, disable buttons and expose shortcuts", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
+  for (const token of ["gitShortcutAction", "gitBusy", "git-spinner", "git-activity", "git-action-btn", "withGitBusy"]) {
+    assert.ok(app.includes(token), `app.js should include ${token}`);
+  }
+  assert.match(css, /\.git-spinner\b/);
+  assert.match(css, /@keyframes git-spin/);
+  assert.match(css, /\.workspace-reload-btn\.is-busy/);
+  assert.match(guide, /Ctrl\/Cmd \+ Shift \+ P/);
+  assert.match(guide, /spinner/i);
+});
+
+test("conflict resolver first view previews only conflicting sections", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  assert.match(app, /git-conflict-sections/);
+  assert.match(app, /conflictChunks\(threeWayMerge/);
+  assert.match(css, /\.git-conflict-sections\b/);
+  assert.match(css, /\.git-conflict-section-sides\b/);
+  // The old entire-file side-by-side preview should not be used in the card.
+  assert.doesNotMatch(app, /git-conflict-previews/);
+});

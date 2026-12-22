@@ -362,6 +362,86 @@ pub fn now_utc_for(secs: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
 }
 
+// ---- Local (per-install) volatile page metadata -------------------------
+// `updated_at` and `last_edited_by` change on every save, so keeping them in
+// synced `docs/*.md` frontmatter creates merge conflicts on almost any
+// concurrent edit. They live in `<workspace>/.baseless/page-meta.json`
+// instead (never committed/synced); stable `created_at`/`created_by` stay in
+// frontmatter. Legacy frontmatter fields and file mtime are read fallbacks.
+
+fn page_meta_path(sync_root: &Path) -> std::path::PathBuf {
+    sync_root.join(".baseless").join("page-meta.json")
+}
+
+pub fn read_page_meta(sync_root: &Path) -> serde_json::Map<String, serde_json::Value> {
+    fs::read_to_string(page_meta_path(sync_root))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_page_meta(sync_root: &Path, map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let dir = sync_root.join(".baseless");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("page-meta.json");
+    let tmp = path.with_extension(format!("tmp-{}", crate::node::random_hex(4)));
+    let text = serde_json::to_string_pretty(&serde_json::Value::Object(map.clone())).map_err(|e| e.to_string())?;
+    fs::write(&tmp, format!("{text}\n")).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+pub fn set_page_meta(sync_root: &Path, id: &str, updated_at: &str, last_edited_by: &str) -> Result<(), String> {
+    let mut map = read_page_meta(sync_root);
+    map.insert(id.to_string(), serde_json::json!({
+        "updated_at": updated_at,
+        "last_edited_by": last_edited_by,
+    }));
+    write_page_meta(sync_root, &map)
+}
+
+pub fn merge_page_meta(sync_root: &Path, id: &str, updated_at: Option<&str>, last_edited_by: Option<&str>) -> Result<(), String> {
+    let mut map = read_page_meta(sync_root);
+    let entry = map.entry(id.to_string()).or_insert_with(|| serde_json::json!({}));
+    if let Some(obj) = entry.as_object_mut() {
+        if let Some(u) = updated_at { obj.insert("updated_at".into(), serde_json::Value::String(u.to_string())); }
+        if let Some(e) = last_edited_by { obj.insert("last_edited_by".into(), serde_json::Value::String(e.to_string())); }
+    }
+    write_page_meta(sync_root, &map)
+}
+
+fn file_mtime_iso(path: &Path) -> Option<String> {
+    let secs = fs::metadata(path).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    Some(now_utc_for(secs))
+}
+
+/// Merge derived/local volatile metadata into a page's property map.
+pub fn apply_page_meta(sync_root: &Path, id: &str, path: &Path, meta: &serde_json::Map<String, serde_json::Value>, fm: &mut serde_json::Map<String, serde_json::Value>) {
+    let _ = sync_root;
+    let entry = meta.get(id).and_then(|v| v.as_object());
+    let updated = entry
+        .and_then(|e| e.get("updated_at"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .or_else(|| fm.get("updated_at").and_then(|v| v.as_str()).map(str::to_string))
+        .or_else(|| file_mtime_iso(path));
+    if let Some(u) = updated {
+        fm.insert("updated_at".into(), serde_json::Value::String(u));
+    } else {
+        fm.remove("updated_at");
+    }
+    let edited = entry
+        .and_then(|e| e.get("last_edited_by"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .or_else(|| fm.get("last_edited_by").and_then(|v| v.as_str()).map(str::to_string));
+    if let Some(e) = edited {
+        fm.insert("last_edited_by".into(), serde_json::Value::String(e));
+    } else {
+        fm.remove("last_edited_by");
+    }
+}
+
 pub fn civil_from_unix_pub(secs: i64) -> (i64, i64, i64, i64, i64, i64) { civil_from_unix(secs) }
 fn civil_from_unix(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
     let days = secs.div_euclid(86400);
@@ -1545,14 +1625,16 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
     }
     let mut docs: Vec<Doc> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
+    let local_meta = read_page_meta(sync_root);
     for (rel, path) in &files {
         let Ok(bytes) = fs::read(path) else { continue };
         let text = String::from_utf8_lossy(&bytes).to_string();
-        let (valid, fm, body) = crate::frontmatter::parse(&text);
+        let (valid, mut fm, body) = crate::frontmatter::parse(&text);
         let id = fm.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if id.is_empty() {
             continue;
         }
+        apply_page_meta(sync_root, &id, path, &local_meta, &mut fm);
         let body_links = extract_page_links(&body);
         let mtime = fs::metadata(path)
             .ok()
