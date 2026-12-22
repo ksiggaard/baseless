@@ -8,12 +8,19 @@
 // ArrowUp always lands with the caret at the END of text; ArrowDown at the START.
 
 const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "raw"]);
-const SELECT_TYPES = new Set(["pagelink", "image", "link", "table"]);
+// Every non-text block can be selected with the keyboard so Delete/Backspace
+// removes images, tables, inline databases, links, page links and dividers.
+const SELECT_TYPES = new Set(["pagelink", "image", "link", "table", "inlinedb", "divider"]);
+const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
 
 export function navKind(type) {
   if (TEXT_TYPES.has(type)) return "text";
   if (SELECT_TYPES.has(type)) return "select";
   return "skip";
+}
+
+export function isTextBlockType(type) {
+  return TEXT_TYPES.has(type);
 }
 
 export function moveBlock(blocks, fromIndex, direction) {
@@ -45,4 +52,46 @@ export function moveBlockForSelection(blocks, fromIndex, direction) {
     i += step;
   }
   return null;
+}
+
+/** Plan a block deletion. Returns the new array plus the block/caret to focus.
+ *  Deleting the last remaining block leaves one empty paragraph so the editor
+ *  never becomes unusable. */
+export function deleteBlockAt(blocks, index) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  if (index < 0 || index >= list.length) return { blocks: list.slice(), focus: null };
+  const next = list.slice();
+  next.splice(index, 1);
+  if (next.length === 0) {
+    next.push({ type: "paragraph", text: "" });
+    return { blocks: next, focus: { index: 0, caret: "start" } };
+  }
+  if (index >= next.length) return { blocks: next, focus: { index: next.length - 1, caret: "end" } };
+  return { blocks: next, focus: { index, caret: "start" } };
+}
+
+/** What Backspace should do for a text block. `delete` removes the block
+ *  outright (empty blocks, including empty list items and the first block);
+ *  `outdent` dedents an indented list item; `merge-prev` joins into the
+ *  previous text block. */
+export function backspaceIntent(block, index, blocks, caretAtStart) {
+  if (!block) return "none";
+  if (!TEXT_TYPES.has(block.type)) return "delete";
+  if ((block.text || "") === "") return "delete";
+  if (!caretAtStart) return "none";
+  if (LIST_TYPES.has(block.type) && (block.depth || 0) > 0) return "outdent";
+  if (index > 0 && TEXT_TYPES.has(blocks[index - 1]?.type)) return "merge-prev";
+  return "none";
+}
+
+/** What the Delete key should do for a focused block. Empty and non-text
+ *  blocks are removed directly; at the end of a text block the next text block
+ *  is merged into it. */
+export function deleteIntent(block, index, blocks, caretAtEnd) {
+  if (!block) return "none";
+  if (!TEXT_TYPES.has(block.type)) return "delete";
+  if ((block.text || "") === "") return "delete";
+  if (!caretAtEnd) return "none";
+  if (index + 1 < blocks.length && TEXT_TYPES.has(blocks[index + 1]?.type)) return "merge-next";
+  return "none";
 }

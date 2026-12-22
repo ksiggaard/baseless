@@ -18,7 +18,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock, moveBlockForSelection } from "./block-nav.js";
+import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
@@ -1609,6 +1609,17 @@ function focusBlock(uid, where = "end") {
 }
 
 /** Select a single non-text block (pagelink/image/link) for keyboard nav. */
+/** Delete a text block via keyboard and move focus to the resulting neighbour. */
+function removeBlockWithKeyboard(block, blocks) {
+  const index = blocks.indexOf(block);
+  if (index < 0) return;
+  const { blocks: next, focus } = deleteBlockAt(blocks, index);
+  blocks.splice(0, blocks.length, ...next);
+  blocksCommit();
+  rerenderMain();
+  if (focus) focusBlock(next[focus.index].__uid, focus.caret);
+}
+
 function selectBlockForKeyboard(uid) {
   // Drop any caret/selection left in a previously focused editable.
   window.getSelection()?.removeAllRanges?.();
@@ -10872,6 +10883,8 @@ function renderImageBlock(block, uid, blocks) {
     ev.stopPropagation();
     document.querySelectorAll(".image-wrap.selected").forEach((w) => w.classList.remove("selected"));
     wrap.classList.add("selected");
+    // Selecting the image also selects its block row so Delete/Backspace removes it.
+    selectBlockForKeyboard(uid);
   };
   return wrap;
 }
@@ -13012,7 +13025,21 @@ function renderTableBlock(block, uid, blocks) {
   table.append(tbody);
 
   const inner = el("div", { class: "table-inner" }, table);
-  const wrap = el("div", { class: "table-block" }, inner);
+  const wrap = el("div", {
+    class: "table-block", tabindex: "-1",
+    onmousedown: (e) => {
+      if (e.target.closest?.(".table-td, .table-cell-control, button, input, select, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+      selectBlockForKeyboard(uid);
+    },
+    onkeydown: (e) => {
+      if (e.key === "Escape" && e.target.closest?.(".table-td")) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectBlockForKeyboard(uid);
+      }
+    },
+  }, inner);
   if (!ro) {
     const addCol = el("button", {
       class: "table-add-col",
@@ -13139,7 +13166,20 @@ function renderInlineDatabaseBlock(block, uid, blocks) {
   };
   load();
   const dbEl = state.elements.find((e) => e.kind === "database" && e.id === config.table_id);
-  const wrap = el("div", { class: "inline-db-block", "data-inline-db-id": config.id, "data-table-id": config.table_id });
+  const wrap = el("div", {
+    class: "inline-db-block", "data-inline-db-id": config.id, "data-table-id": config.table_id,
+    tabindex: "-1",
+    onmousedown: (e) => {
+      if (e.target.closest?.("button, a, input, select, textarea, [contenteditable='true'], .db-table-editor, .tablewrap")) return;
+      e.preventDefault();
+      selectBlockForKeyboard(uid);
+    },
+    onkeydown: (e) => {
+      const t = e.target;
+      if (t !== e.currentTarget && t.closest?.("input, textarea, select, button, a, [contenteditable='true'], .db-table-editor")) return;
+      if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); state.selectedBlocks = new Set([String(uid)]); deleteSelectedBlocks(); }
+    },
+  });
   const head = el("div", { class: "inline-db-head" },
     el("span", { class: "inline-db-head-title" },
       renderIconEl(dbEl?.icon, dbEl?.icon_image, { className: "inline-db-icon", color: dbEl?.icon_color }) || defaultTypeIcon("database", "inline-db-icon"),
@@ -13598,7 +13638,20 @@ function onBlockKeydown(e, block, index, blocks) {
     deleteSelectedBlocks();
     return;
   }
-  if (NON_EDITABLE_BLOCKS.has(block.type)) return;
+  if (NON_EDITABLE_BLOCKS.has(block.type)) {
+    // A non-text block focused directly (e.g. after clicking it) is still
+    // deletable from the keyboard.
+    if (e.key === "Backspace" || e.key === "Delete") {
+      const uid = String(block.__uid);
+      const row = document.querySelector(`[data-block-uid="${uid}"]`);
+      if (state.selectedBlocks.size === 0 || state.selectedBlocks.has(uid) || document.activeElement === row || row?.contains(document.activeElement)) {
+        e.preventDefault();
+        state.selectedBlocks = new Set([uid]);
+        deleteSelectedBlocks();
+      }
+    }
+    return;
+  }
   // Ctrl/Cmd+A: first press selects the current block's text, a second press
   // (right after) selects all blocks.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
@@ -13798,9 +13851,21 @@ function onBlockKeydown(e, block, index, blocks) {
     return;
   }
 
-  if (e.key === "Backspace") {
-    // At the start of an indented list item: outdent it first (Notion-like).
-    if (caretAtStart() && LIST_TYPES.has(block.type) && (block.depth || 0) > 0) {
+  // Backspace/Delete: empty blocks (including list items and the first
+  // block) delete directly; non-text blocks delete as a whole; at text edges
+  // merge with the adjacent text block.
+  if (e.key === "Backspace" || e.key === "Delete") {
+    const atStart = e.key === "Backspace" ? caretAtStart() : false;
+    const atEnd = e.key === "Delete" ? caretAtEnd() : false;
+    const intent = e.key === "Backspace"
+      ? backspaceIntent(block, index, blocks, atStart)
+      : deleteIntent(block, index, blocks, atEnd);
+    if (intent === "delete") {
+      e.preventDefault();
+      removeBlockWithKeyboard(block, blocks);
+      return;
+    }
+    if (intent === "outdent") {
       e.preventDefault();
       outdentBlock(block);
       blocksCommit();
@@ -13808,39 +13873,25 @@ function onBlockKeydown(e, block, index, blocks) {
       focusBlock(block.__uid, "start");
       return;
     }
-    if (block.text === "" || (!block.text && caretAtStart())) {
+    if (intent === "merge-prev") {
       e.preventDefault();
-      if (block.type !== "paragraph") {
-        block.type = "paragraph";
-        if (block.depth) delete block.depth;
-        rerenderMain();
-        focusBlock(block.__uid, "start");
-        blocksCommit();
-        return;
-      }
-      if (index > 0) {
-        const prev = blocks[index - 1];
-        if (prev.type !== "divider") {
-          prev.text = (prev.text || "") + (block.text || "");
-          blocks.splice(index, 1);
-          blocksCommit();
-          rerenderMain();
-          focusBlock(prev.__uid, "end");
-        }
-      }
+      const prev = blocks[index - 1];
+      prev.text = (prev.text || "") + (block.text || "");
+      blocks.splice(index, 1);
+      blocksCommit();
+      rerenderMain();
+      focusBlock(prev.__uid, "end");
       return;
     }
-    // At the start of a non-empty paragraph with a previous block: merge.
-    if (index > 0 && caretAtStart() && block.type === "paragraph") {
-      const prev = blocks[index - 1];
-      if (prev.type === "paragraph" || TEXT_TYPES.has(prev.type)) {
-        e.preventDefault();
-        prev.text = (prev.text || "") + (block.text || "");
-        blocks.splice(index, 1);
-        blocksCommit();
-        rerenderMain();
-        focusBlock(prev.__uid, "end");
-      }
+    if (intent === "merge-next") {
+      e.preventDefault();
+      const next = blocks[index + 1];
+      block.text = (block.text || "") + (next.text || "");
+      blocks.splice(index + 1, 1);
+      blocksCommit();
+      rerenderMain();
+      focusBlock(block.__uid, "end");
+      return;
     }
   }
 }

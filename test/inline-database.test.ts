@@ -142,5 +142,5 @@ test("typing inside an inline database keeps keyboard events out of block editin
   assert.ok(selectable, "found selectableAttrs");
   assert.match(selectable, /closest\?\.\("input, textarea/, "interactive descendants handle their own keys");
   assert.match(source, /const NON_EDITABLE_BLOCKS = new Set\(\[[^\]]*"inlinedb"/);
-  assert.match(source, /if \(NON_EDITABLE_BLOCKS\.has\(block\.type\)\) return;/);
+  assert.match(source, /if \(NON_EDITABLE_BLOCKS\.has\(block\.type\)\) \{/);
 });
