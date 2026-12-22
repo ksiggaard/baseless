@@ -2171,6 +2171,19 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
   .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-bottom::after { left: auto; right: -2px; top: 4px; bottom: 4px; width: 2px; height: auto; }
 }
 
+/* Inline databases are embedded in a narrower column, so use horizontal view tabs unless full width. */
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) { flex-direction: column; align-items: stretch; gap: 8px; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-main-col { width: 100%; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left { flex-direction: row; align-items: center; flex-wrap: wrap; width: auto; max-height: none; overflow: visible; padding: 4px 6px; position: static; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab { padding: 5px 9px; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-label { flex: 0 1 auto; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-count { margin-left: -4px; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-add-btn { width: 28px; height: 28px; margin: 0 0 0 2px; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-side-groups { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 0 0 auto; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-side-groups-title { display: none; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-top::before { left: -2px; right: auto; top: 4px; bottom: 4px; width: 2px; height: auto; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-bottom::after { left: auto; right: -2px; top: 4px; bottom: 4px; width: 2px; height: auto; }
+
 /* Git workspace hosting card and conflict resolver. */
 .git-status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 8px 0 10px; }
 .git-status-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

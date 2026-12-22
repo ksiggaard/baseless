@@ -13,3 +13,16 @@ test("narrow main containers turn left view tabs into a horizontal row", () => {
   assert.match(block, /\.db-view-tabs\.left\s*\{[^}]*flex-direction:\s*row/, "left tabs become a horizontal row");
   assert.match(block, /\.db-view-tabs\.left\s*\{[^}]*width:\s*auto/, "horizontal bar stretches to available width");
 });
+
+
+test("inline databases that are not full width always use horizontal view tabs", () => {
+  const base = ".block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top)";
+  const wrapper = new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{[^}]*\\}").exec(css)?.[0] ?? "";
+  assert.ok(wrapper, "missing narrow inline database layout rule");
+  assert.match(wrapper, /flex-direction:\s*column/);
+  const tabs = new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+\\.db-view-tabs\\.left\\s*\\{[^}]*\\}").exec(css)?.[0] ?? "";
+  assert.ok(tabs, "missing narrow inline database tab rule");
+  assert.match(tabs, /flex-direction:\s*row/);
+  assert.match(tabs, /width:\s*auto/);
+  assert.match(tabs, /position:\s*static/);
+});
