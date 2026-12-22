@@ -40,13 +40,68 @@ built) and a Windows **NSIS** installer (x64), plus `SHA256SUMS.txt`.
 
 - **Linux (AppImage)**: `chmod +x Baseless-X.Y.Z.AppImage && ./Baseless-X.Y.Z.AppImage`.
   No installation needed; you can move the file anywhere.
-- **macOS**: the build is **not signed/notarized**. On first launch, right-click
-  the app → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Baseless.app`).
-  In-app updates replace `/Applications/Baseless.app` and clear the quarantine
-  attribute automatically; if automatic replacement is not possible (e.g. the
-  app is running from a read-only disk image), unzip the downloaded build and
-  move it to Applications, then use Right-click → **Open** once.
-- **Windows**: run `Baseless.Setup.X.Y.Z.exe` (unsigned; SmartScreen may warn).
+- **macOS**: download the `.dmg` or `.zip`, move `Baseless.app` to
+  `/Applications`, and see [Running unsigned builds](#running-unsigned-builds)
+  if Gatekeeper blocks the first launch.
+- **Windows**: run `Baseless.Setup.X.Y.Z.exe` and see
+  [Running unsigned builds](#running-unsigned-builds) if SmartScreen warns.
+
+### Why the macOS and Windows builds are unsigned
+
+The macOS and Windows builds are **not code-signed**:
+
+- **macOS** is ad-hoc signed (`identity: "-"`) and not notarized. Removing the
+  Gatekeeper warning properly requires an Apple Developer Program membership
+  and a Developer ID Application certificate.
+- **Windows** has no Authenticode certificate. Removing the SmartScreen
+  warning requires a code-signing certificate (usually an EV certificate from
+  a commercial certificate authority).
+
+This project has no paid developer licence or signing certificate, so every
+macOS and Windows release ships unsigned. The source is public and every
+release includes `SHA256SUMS.txt`, so you can inspect the code and verify the
+download before running it.
+
+### Running unsigned builds
+
+**macOS (Gatekeeper / “Baseless is damaged” / “cannot be opened”)**
+
+First launch after downloading:
+
+1. Open the downloaded `.dmg` and drag `Baseless.app` to `/Applications` (or
+   unzip `Baseless-<version>.zip` and move `Baseless.app` there).
+2. In Finder, **right-click `Baseless.app` → Open**, then confirm **Open**.
+   This adds the exception and normal double-click launching works afterwards.
+   On newer macOS versions you can also use **System Settings → Privacy &
+   Security → Open Anyway** after the first blocked launch.
+3. Alternatively, clear the download quarantine flag in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Baseless.app
+   ```
+
+The in-app updater (0.2.50 and later) extracts the verified zip, clears the
+quarantine attribute and replaces `/Applications/Baseless.app` automatically,
+so you do not need to repeat the Terminal command for in-app updates. If
+automatic replacement is not possible (for example, Baseless is running from a
+read-only disk image or a folder you cannot write to), quit Baseless, unzip
+the downloaded build, replace the app in Applications, and use Right-click →
+**Open** once.
+
+**Windows (SmartScreen: “Windows protected your PC”)**
+
+1. Run `Baseless.Setup.X.Y.Z.exe`.
+2. In the SmartScreen dialog click **More info**, then **Run anyway**. The
+   installer is unsigned, so SmartScreen cannot verify a publisher name.
+3. If Windows refuses to launch a downloaded file, clear the Mark-of-the-Web
+   in PowerShell and run it again:
+
+   ```powershell
+   Unblock-File .\Baseless.Setup.X.Y.Z.exe
+   ```
+
+In-app updates on Windows save the verified installer to
+`Downloads/baseless-update/`; run it manually to update.
 
 The app checks GitHub Releases once at startup (silently) and from **Settings
 → About → Check for updates**. When a newer release exists it offers to
