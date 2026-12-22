@@ -39,6 +39,10 @@ local/                disposable SQLite search/index cache
 - A workspace last opened by a newer Baseless version is refused by older
   apps, so keep a copy before upgrading the app if you might need to go
   back.
+- Optional Git hosting stores per-machine settings (`remoteUrl`, `branch`,
+  `auth`, `sshKeyPath`) in `.baseless/git.json`; `.gitignore` excludes
+  `local/` and `.baseless/`. The shell manages Git sync, branches and merge
+  conflict resolution (ADR-0026); local-only workspaces are unaffected.
 
 ## Backing up and database migrations
 

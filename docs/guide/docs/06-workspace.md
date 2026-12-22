@@ -149,6 +149,37 @@ When nothing is open, the welcome page shows a few theme preview cards
 Shows the Baseless version, an update check and a link to **Credits** (the
 open-source libraries and services that make Baseless possible).
 
+## Git hosting and sync (optional)
+
+A workspace can stay a plain local folder, or it can be hosted in Git. Open
+**Workspace** from the workspace menu to find the **Git hosting** card.
+
+- **Enable Git hosting…** turns the current folder into a Git repository on
+  branch **main**, adds ignore files for the disposable `local/` cache and
+  `.baseless/` local metadata, makes an initial commit and connects to a
+  remote URL.
+- **Clone from Git…** clones an existing workspace into an empty or new
+  folder and opens it.
+- **Remote URL** accepts HTTPS (`https://…`) or SSH
+  (`git@host:user/repo.git` or `ssh://…`) addresses.
+- **HTTPS** uses your system Git credential helper; **SSH** can use ssh-agent
+  or a referenced private key file (RSA, ed25519 or ECDSA OpenSSH keys). Only
+  the key path is stored locally in `.baseless/git.json`, never the key
+  contents or passphrase. Passphrase-protected keys should be loaded in
+  ssh-agent. Use **Test connection** to check the remote.
+- **Sync** commits pending workspace changes, pulls/merges the remote branch
+  and pushes; **Pull** and **Push** are available separately. The default
+  branch is **main**.
+- **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
+  The app uses merge commits and never force-pushes.
+- If a pull or merge has conflicts, the merge pauses and a **Resolve merge
+  conflicts** dialog appears. For each file choose **Use local**, **Use
+  remote**, **Keep both** (a new conflict-copy page or database segment) or
+  **Edit manually…**; **Abort merge** restores the pre-merge state. After
+  all conflicts are resolved, the workspace reloads automatically.
+- Local-only workspaces have no Git dependency and no `.git` folder. Git
+  settings are per-machine and never committed.
+
 ## Updates and first launch warnings
 
 Baseless checks GitHub Releases for a newer version once at startup
