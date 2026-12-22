@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   parseSemver, compareSemver, isNewerSemver, parseReleaseTag, pickUpdate,
   platformAssetName, checksumForAsset, verifyChecksum, shortChecksum,
+  updatePercent, formatUpdateProgress,
 } from "../electron/update-check.js";
 import { isInsideDir } from "../electron/node-paths.js";
 
@@ -129,4 +130,40 @@ test("checksumForAsset parses sha256sum text and verifyChecksum compares hex cas
   assert.equal(verifyChecksum("a".repeat(64), "b".repeat(64)), false);
   assert.equal(verifyChecksum(null, "a".repeat(64)), false);
   assert.equal(verifyChecksum("a".repeat(64), null), false);
+});
+
+test("updatePercent clamps progress and returns null for unknown totals", () => {
+  assert.equal(updatePercent(0, 100), 0);
+  assert.equal(updatePercent(50, 100), 50);
+  assert.equal(updatePercent(50.6, 100), 51);
+  assert.equal(updatePercent(150, 100), 100);
+  assert.equal(updatePercent(-3, 100), 0);
+  assert.equal(updatePercent(5, 0), null);
+  assert.equal(updatePercent(5, null), null);
+  assert.equal(updatePercent(5, Number.NaN), null);
+});
+
+test("formatUpdateProgress shows percent and transferred size when known", () => {
+  assert.equal(formatUpdateProgress(null), "Starting download…");
+  assert.equal(formatUpdateProgress({ loaded: 0, total: 0, percent: null }), "Starting download…");
+  const label = formatUpdateProgress({ loaded: 50 * 1024 * 1024, total: 100 * 1024 * 1024, percent: 50 });
+  assert.match(label, /^50%/);
+  assert.match(label, /50\.0 MB of 100\.0 MB/);
+  const unknownTotal = formatUpdateProgress({ loaded: 2 * 1024 * 1024, total: 0, percent: null });
+  assert.equal(unknownTotal, "2.0 MB downloaded");
+});
+
+test("update download reports progress over IPC and renders a progress bar", () => {
+  const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+  const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
+  assert.match(main, /updates:download-progress/);
+  assert.match(preload, /onUpdateProgress/);
+  assert.match(app, /api\.onUpdateProgress/);
+  assert.match(app, /update-progress-fill/);
+  assert.match(css, /\.update-progress-fill\b/);
+  assert.match(css, /\.update-progress-fill\.indeterminate/);
+  assert.match(guide, /progress bar/i);
 });
