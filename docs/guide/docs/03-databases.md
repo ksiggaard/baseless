@@ -189,7 +189,9 @@ it can still be moved and resized.
 
 A database can have several **views** — different ways of looking at the
 same rows. The tabs at the top of a database show the saved views, starting
-with **All rows** (the default raw table).
+with **All rows** (the default raw table). You can switch between views even
+in a read-only workspace or a locked database; the view choice is then
+temporary for the session rather than saved to the database.
 
 Click **+** next to the view tabs (or the new-view action) to create a view.
 The dialog lets you choose:
