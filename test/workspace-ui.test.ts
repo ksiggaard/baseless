@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems } from "../electron/renderer/workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutLabel, gitSyncIndicator } from "../electron/renderer/workspace-ui.js";
 
 test("workspace menu lists Workspace, Settings, Documentation in order with icons", () => {
   const items = workspaceMenuItems();
@@ -99,4 +99,33 @@ test("reload menu has local reload plus git actions for git workspaces and local
   const conflicted = reloadMenuItems({ repo: true, branch: "main", conflicts: ["docs/DOC-1.md"] });
   assert.deepEqual(conflicted.map((i: any) => i.id), ["reload", "resolve", "sync", "pull", "push", "hosting"]);
   assert.match(conflicted[1]!.label, /Resolve Git conflicts \(1\)/);
+});
+
+test("git shortcut labels are plain and reload menu shows them next to git actions", () => {
+  assert.equal(gitShortcutLabel("sync"), "Ctrl/Cmd+Shift+S");
+  assert.equal(gitShortcutLabel("pull"), "Ctrl/Cmd+Shift+L");
+  assert.equal(gitShortcutLabel("push"), "Ctrl/Cmd+Shift+P");
+  assert.equal(gitShortcutLabel("hosting"), "");
+  const items = reloadMenuItems({ repo: true, branch: "main", conflicts: [] });
+  assert.equal(items.find((i: any) => i.id === "sync")?.shortcut, "Ctrl/Cmd+Shift+S");
+  assert.equal(items.find((i: any) => i.id === "pull")?.shortcut, "Ctrl/Cmd+Shift+L");
+  assert.equal(items.find((i: any) => i.id === "push")?.shortcut, "Ctrl/Cmd+Shift+P");
+  assert.equal(items.find((i: any) => i.id === "hosting")?.shortcut, undefined);
+});
+
+test("git sync indicator highlights dirty branches, unpushed/unpulled commits and conflicts", () => {
+  assert.equal(gitSyncIndicator({ repo: false }), null);
+  assert.equal(gitSyncIndicator({ repo: true, dirty: false, changedCount: 0, ahead: 0, behind: 0, conflicts: [] }), null);
+  const dirty = gitSyncIndicator({ repo: true, dirty: true, changedCount: 3, ahead: 0, behind: 0, conflicts: [] });
+  assert.equal(dirty?.tone, "warn");
+  assert.equal(dirty?.badge, "3");
+  assert.match(dirty?.title ?? "", /3 uncommitted changes/);
+  assert.match(dirty?.title ?? "", /sync with Git/i);
+  const ahead = gitSyncIndicator({ repo: true, dirty: false, changedCount: 0, ahead: 2, behind: 0, conflicts: [] });
+  assert.equal(ahead?.badge, "↑");
+  assert.match(ahead?.title ?? "", /2 to push/);
+  const conflict = gitSyncIndicator({ repo: true, dirty: true, changedCount: 1, ahead: 0, behind: 0, conflicts: ["docs/A.md"] });
+  assert.equal(conflict?.tone, "danger");
+  assert.equal(conflict?.badge, "!");
+  assert.match(conflict?.title ?? "", /1 unresolved conflict/);
 });

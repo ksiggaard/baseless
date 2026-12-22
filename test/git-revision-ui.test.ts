@@ -10,17 +10,20 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
-  for (const fn of ["renderRevisionView", "openRevisionMode", "exitRevisionMode", "loadRevisionCommits", "loadRevisionDiff", "restoreRevision"]) {
+  for (const fn of ["renderRevisionView", "renderRevisionDocument", "openRevisionMode", "exitRevisionMode", "loadRevisionCommits", "loadRevisionDiff", "restoreRevision"]) {
     assert.ok(app.includes(fn), `app.js should include ${fn}`);
   }
   for (const call of ["api.gitFileHistory", "api.gitFileDiff", "api.gitFileAtCommit", "api.gitRestoreFile", "api.gitDatabaseHistory", "api.gitDatabaseDiff"]) {
     assert.ok(app.includes(call), `app.js should call ${call}`);
   }
-  for (const cls of ["page-history-btn", "revision-layout", "revision-list", "revision-diff", "revision-document", "revision-tabs", "revision-restore-btn"]) {
+  for (const cls of ["revision-layout", "revision-list", "revision-diff", "revision-document", "revision-doc-page", "revision-block-changed", "revision-tabs", "revision-restore-btn"]) {
     assert.ok(app.includes(cls), `app.js should render .${cls}`);
   }
   assert.match(app, /Restore this version/);
-  assert.match(app, /History/);
+  assert.match(app, /revisionDocumentModel/);
+  assert.match(app, /Revision history/);
+  assert.match(app, /Exit revision history/);
+  assert.doesNotMatch(app, /page-history-btn/);
   assert.match(preload, /gitFileHistory:/);
   assert.match(preload, /gitFileDiff:/);
   assert.match(preload, /gitFileAtCommit:/);
@@ -30,12 +33,15 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   for (const channel of ["git:file-history", "git:file-diff", "git:file-at-commit", "git:restore-file", "git:database-history", "git:database-diff"]) {
     assert.ok(main.includes(channel), `main.js should handle ${channel}`);
   }
-  for (const cls of [".page-history-btn", ".revision-layout", ".revision-diff-line.add", ".revision-diff-line.del", ".revision-item.active", ".revision-document", ".revision-tab.active"]) {
+  for (const cls of [".revision-layout", ".revision-diff-line.add", ".revision-diff-line.del", ".revision-item.active", ".revision-document", ".revision-doc-page", ".revision-block-changed", ".revision-tab.active"]) {
     assert.ok(css.includes(cls), `styles.css should style ${cls}`);
   }
   assert.match(guide, /Revision history/);
   assert.match(guide, /Restore this version/);
   assert.match(guide, /Database history/);
   assert.match(guide, /Document/);
+  assert.match(guide, /read-only/i);
+  assert.match(guide, /conflict markers/i);
+  assert.match(app, /viewTab: "diff"/);
   assert.match(readme, /restore an older version|revision history/i);
 });

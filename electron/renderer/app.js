@@ -3,11 +3,12 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
+import { revisionDocumentModel } from "./revision-doc.js";
 import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
@@ -6386,6 +6387,8 @@ function openReloadMenu(anchor) {
   const onDoc = (e) => { if (!menu.isConnected) { close(); return; } if (e.target.closest?.(".workspace-reload-menu, .workspace-reload-btn")) return; close(); };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
   const icons = { reload: "refresh", sync: "sync", pull: "download", push: "upload", resolve: "warning", hosting: "settings", "enable-git": "add_link", "clone-git": "download" };
+  const sync = gitSyncIndicator(state.gitStatus);
+  if (sync) menu.append(el("div", { class: `workspace-reload-status ${sync.tone}` }, sync.title));
   for (const item of reloadMenuItems(state.gitStatus)) {
     menu.append(el("button", {
       class: "page-menu-item workspace-reload-item",
@@ -6399,12 +6402,16 @@ function openReloadMenu(anchor) {
         if (item.id === "enable-git") { openGitSetupDialog({ mode: "enable" }); return; }
         if (item.id === "clone-git") { openGitSetupDialog({ mode: "clone" }); return; }
       },
-    }, el("span", { class: "page-menu-icon mi" }, icons[item.id] || "chevron_right"), el("span", {}, item.label)));
+    },
+      el("span", { class: "page-menu-icon mi" }, icons[item.id] || "chevron_right"),
+      el("span", { class: "page-menu-label" }, item.label),
+      item.shortcut ? el("span", { class: "page-menu-shortcut" }, item.shortcut) : null,
+    ));
   }
   document.body.append(menu);
   reloadMenuEl = menu;
   const r = anchor.getBoundingClientRect();
-  const width = 230;
+  const width = 285;
   menu.style.width = `${width}px`;
   menu.style.left = `${Math.round(Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)))}px`;
   menu.style.top = `${Math.round(r.bottom + 6)}px`;
@@ -6420,12 +6427,14 @@ function renderSidebarContent() {
     onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
   }, el("span", { class: "mi" }, "search"));
   const isGit = !!(state.gitStatus && state.gitStatus.repo);
-  const reloadTitle = isGit
+  const sync = gitSyncIndicator(state.gitStatus);
+  const reloadBase = isGit
     ? `Reload or Git actions${state.gitStatus.branch ? ` · branch ${state.gitStatus.branch}` : ""}`
     : "Reload workspace options";
+  const reloadTitle = sync ? `${reloadBase} · ${sync.title}` : reloadBase;
   const busy = !!state.gitBusy;
   const reloadBtn = el("button", {
-    class: `sidebar-icon-btn workspace-reload-btn${isGit ? " is-git" : ""}${busy ? " is-busy" : ""}`,
+    class: `sidebar-icon-btn workspace-reload-btn${isGit ? " is-git" : ""}${busy ? " is-busy" : ""}${sync ? ` needs-sync ${sync.tone}` : ""}`,
     title: busy ? `${state.gitBusyLabel}…` : reloadTitle,
     "aria-label": busy ? `${state.gitBusyLabel}…` : reloadTitle,
     "data-default-title": reloadTitle,
@@ -6436,6 +6445,7 @@ function renderSidebarContent() {
   },
     el("span", { class: "workspace-reload-glyph" }, "↻"),
     isGit ? el("span", { class: "sidebar-git-logo", title: "Git workspace", html: gitLogoSvg() }) : null,
+    sync ? el("span", { class: `workspace-sync-badge ${sync.tone}`, title: sync.title, "aria-hidden": "true" }, sync.badge) : null,
   );
   return [
     el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
@@ -7102,7 +7112,8 @@ const PAGE_ICONS = {
   densityComfy: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M3 2.5h10M3 8h10M3 13.5h10"/></svg>',
   font: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13 6.5 3.5 10.5 13M4 9.8h5"/><path d="M11 10.5c0-1.2 1-1.9 2.4-1.9.4 0 .8 0 1.1.2v2.9c0 .8-.6 1.3-1.5 1.3-1 0-1.7-.6-1.7-1.3 0-.9.9-1.3 2-1.3h1.2" stroke-width="1.1"/></svg>',
   rows: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="M2.5 6.5h11M2.5 9.8h11"/></svg>',
-  check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  history: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M2.5 3v3h3"/><path d="M8 5.2v3l2 1.2"/></svg>',
 };
 
 function renderPageMenu() {
@@ -7138,6 +7149,11 @@ function renderPageMenu() {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
   }, isLocked, false, null, isLocked ? PAGE_ICONS.unlock : PAGE_ICONS.lock);
+  const revisionActive = !!(state.revision && state.revision.kind === kind && state.revision.id === id);
+  const historyItem = state.gitStatus && state.gitStatus.repo && onCurrent ? item(revisionActive ? "Exit revision history" : "Revision history", () => {
+    closePageMenu();
+    if (revisionActive) exitRevisionMode(); else openRevisionMode(kind, id);
+  }, false, false, null, PAGE_ICONS.history) : null;
   // View / layout options (density, font, TOC — and full width for pages) live
   // in a "Layout" submenu.
   const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
@@ -7312,7 +7328,8 @@ function renderPageMenu() {
       el("div", { class: "menu-sep" }),
       layoutItem,
       lockItem,
-      el("div", { class: "menu-sep" }),
+      ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
+      ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
@@ -7343,7 +7360,8 @@ function renderPageMenu() {
       layoutItem,
       rowLimitItem,
       lockItem,
-      el("div", { class: "menu-sep" }),
+      ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
+      ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       cover ? el("div", { class: "menu-sep" }) : "",
@@ -14212,22 +14230,9 @@ function renderViewTopbar(sel, opts) {
     title: `${isPage ? "Page" : "Database"} options`,
     onmousedown: (e) => openElementMenu(e, kind, id),
   }, "⋯");
-  const isGit = !!(state.gitStatus && state.gitStatus.repo);
-  const revisionActive = !!(state.revision && state.revision.kind === kind && state.revision.id === id);
-  const historyBtn = isGit ? el("button", {
-    class: `small-btn page-history-btn${revisionActive ? " active" : ""}`,
-    title: revisionActive ? `Back to ${isPage ? "page" : "database"}` : "View revision history",
-    "aria-pressed": revisionActive ? "true" : "false",
-    onclick: (e) => {
-      e.preventDefault(); e.stopPropagation();
-      if (revisionActive) exitRevisionMode();
-      else openRevisionMode(kind, id);
-    },
-  }, el("span", { class: "mi page-history-icon", "aria-hidden": "true" }, "history"), el("span", {}, revisionActive ? "Exit history" : "History")) : null;
   return el("div", { class: "view-topbar" },
     el("div", { class: "view-topbar-left" }, renderBreadcrumbs(sel, opts.title)),
     el("div", { class: "view-topbar-right" },
-      historyBtn,
       favoriteStarButton(kind, id, favorite),
       moreBtn,
     ),
@@ -14701,7 +14706,7 @@ async function openRevisionMode(kind, id) {
     kind, id,
     path: kind === "page" ? pageRepoPath(sel) : null,
     loading: true, error: "", commits: [], selected: "", diff: "", diffLoading: false, diffError: "",
-    content: "", contentError: "", viewTab: kind === "page" ? "document" : "diff",
+    content: "", contentError: "", previous: null, viewTab: "diff",
     restoring: false, diffSeq: 0,
   };
   state.revision = rev;
@@ -14765,6 +14770,7 @@ async function loadRevisionDiff(rev, hash) {
     rev.diff = r && r.ok ? String(r.diff || "") : "";
     rev.contentError = c && !c.ok ? ((c && c.error) || "Could not load this revision") : "";
     rev.content = c && c.ok ? String(c.content || "") : "";
+    rev.previous = c && c.ok && c.previous != null ? String(c.previous) : null;
     rev.diffLoading = false;
     render();
   } catch (e) {
@@ -14815,6 +14821,80 @@ async function restoreRevision(rev, commit) {
   state.revision = null;
   showToast("Version restored — review the page, then Sync to save it in Git");
   await reload();
+}
+
+function revisionInline(tag, attrs, text) {
+  const node = el(tag, attrs || {});
+  node.innerHTML = renderInlineHtml(text || "");
+  return node;
+}
+
+/** Read-only rendered page, as it looks in the app, for a selected revision.
+ *  Blocks added/changed in this commit are softly highlighted. */
+function renderRevisionDocument(sel, rev) {
+  const model = revisionDocumentModel(rev.content || "", rev.previous ?? null);
+  const pageTitle = model.meta.title || (sel.data && sel.data.title) || "Untitled";
+  const page = el("article", { class: "revision-doc-page" });
+  page.append(el("h1", { class: `revision-doc-title${model.titleChanged ? " revision-block-changed" : ""}` }, pageTitle));
+  const blocks = model.blocks || [];
+  if (!blocks.length) {
+    page.append(el("p", { class: "revision-doc-empty" }, "This page was empty in this revision."));
+    return el("div", { class: "revision-document", tabindex: "0" }, page);
+  }
+  blocks.forEach((b, i) => {
+    const cls = `revision-bk revision-bk-${b.type}${b.changed ? " revision-block-changed" : ""}`;
+    const depth = b.depth || 0;
+    if (/^h[1-4]$/.test(b.type)) {
+      page.append(revisionInline(b.type, { class: cls }, b.text));
+    } else if (b.type === "paragraph") {
+      page.append(revisionInline("p", { class: cls }, b.text));
+    } else if (b.type === "quote") {
+      page.append(el("blockquote", { class: cls }, revisionInline("p", {}, b.text)));
+    } else if (b.type === "divider") {
+      page.append(el("hr", { class: cls }));
+    } else if (b.type === "bullet" || b.type === "numbered" || b.type === "todo") {
+      let marker = "•";
+      if (b.type === "todo") marker = b.checked ? "☑" : "☐";
+      else if (b.type === "numbered") {
+        let n = 1;
+        for (let j = i - 1; j >= 0 && blocks[j].type === "numbered"; j--) {
+          const d = blocks[j].depth || 0;
+          if (d < depth) break;
+          if (d === depth) n++;
+        }
+        marker = `${n}.`;
+      }
+      page.append(el("div", { class: cls, style: depth ? `--revision-indent:${depth * 22}px` : "" },
+        el("span", { class: "revision-list-marker" }, marker),
+        revisionInline("span", { class: "revision-list-text" }, b.text),
+      ));
+    } else if (b.type === "code") {
+      const pre = el("pre", { class: `${cls} revision-doc-code` });
+      const code = el("code");
+      try { code.innerHTML = highlightCode(b.text || "", b.lang || ""); } catch { code.textContent = b.text || ""; }
+      pre.append(code);
+      page.append(pre);
+    } else if (b.type === "image") {
+      const info = parseImageLine(b.text || "");
+      if (info) page.append(el("figure", { class: `${cls} revision-doc-image` }, el("img", { src: assetFileUrl(info.path), alt: info.alt || "" })));
+    } else if (b.type === "pagelink") {
+      const m = /^\[\[([^\]]+)\]\]$/.exec((b.text || "").trim());
+      const target = m ? state.elements.find((e) => e.id === m[1]) : null;
+      page.append(el("div", { class: `${cls} revision-doc-pagelink` },
+        target ? (renderIconEl(target.icon, target.icon_image, { className: "pagelink-block-icon", color: target.icon_color }) || defaultTypeIcon(target.kind || "page", "pagelink-block-icon")) : null,
+        el("span", {}, target?.title || m?.[1] || "Missing page"),
+      ));
+    } else if (b.type === "link") {
+      const info = parseLinkLine(b.text || "");
+      if (info) page.append(el("div", { class: `${cls} revision-doc-link` },
+        el("a", { href: info.url, onclick: (e) => { e.preventDefault(); api.openExternal?.(info.url); } }, info.meta?.title || info.url)));
+    } else if (b.type === "table") {
+      page.append(el("pre", { class: `${cls} revision-doc-table` }, b.text || ""));
+    } else {
+      page.append(revisionInline("p", { class: cls }, b.text || ""));
+    }
+  });
+  return el("div", { class: "revision-document", tabindex: "0" }, page);
 }
 
 function renderRevisionView(sel) {
@@ -14879,7 +14959,7 @@ function renderRevisionView(sel) {
       } else if (isPage && rev.viewTab === "document") {
         viewBody = rev.contentError
           ? el("div", { class: "revision-state error" }, rev.contentError)
-          : el("pre", { class: "revision-document", tabindex: "0" }, rev.content || "(empty document)");
+          : renderRevisionDocument(sel, rev);
       } else {
         viewBody = rev.diffError
           ? el("div", { class: "revision-state error" }, rev.diffError)
@@ -15558,11 +15638,13 @@ async function drawGitHostingCard(host) {
       ),
     ) : null,
     el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
+      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Sync with Git (${gitShortcutLabel("sync")})`, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Pull from Git (${gitShortcutLabel("pull")})`, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Push to Git (${gitShortcutLabel("push")})`, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("test")) }, "Test connection"),
     ),
+    el("div", { class: "form-hint git-shortcuts-hint" },
+      `Shortcuts: Sync ${gitShortcutLabel("sync")} · Pull ${gitShortcutLabel("pull")} · Push ${gitShortcutLabel("push")}`),
     el("div", { class: "welcome-actions" },
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: async () => {
         const br = await api.gitBranches?.();

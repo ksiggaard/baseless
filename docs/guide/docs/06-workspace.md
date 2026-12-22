@@ -181,23 +181,32 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   ssh-agent. Use **Test connection** to check the remote.
 - **Sync** commits pending workspace changes, pulls/merges the remote branch
   and pushes; **Pull** and **Push** are available separately. The default
-  branch is **main**. Keyboard shortcuts: `Ctrl/Cmd + Shift + S` sync,
+  branch is **main**. Shortcuts are shown next to the Git actions in the
+  reload menu and in the Git card: `Ctrl/Cmd + Shift + S` sync,
   `Ctrl/Cmd + Shift + L` pull and `Ctrl/Cmd + Shift + P` push. While a remote
   Git action runs, the Git card shows a spinner and disables its action
   buttons, a toast names the action, and the sidebar reload glyph spins.
+- **Dirty / needs sync indicator** — when a Git workspace has uncommitted
+  changes, commits waiting to push or pull, or unresolved conflicts, the
+  sidebar reload button shows a small count badge and an explanatory tooltip.
+  Opening its dropdown shows the same status at the top, with the keyboard
+  shortcuts beside Sync, Pull and Push.
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
-- **Revision history** — in a Git workspace a **History** button appears in
-  the top bar of every page and database. Page history lists the commits
+- **Revision history** — in a Git workspace, **Revision history** is
+  available from the **⋯** menu in the top-right corner of every page and
+  database. Page history lists the commits
   that changed the page, with author, date and message. For the selected
-  commit, **Document** shows the complete page as it was at that revision and
-  **Changes** shows the colour-coded diff. **Restore this version** replaces
-  the current page with that commit's version (the page stays changed until
-  you review it and Sync). Database history shows commits that changed that
-  database's change files, with a **Changes** diff view. It is read-only:
-  database changes are kept as a continuing history rather than saved
-  snapshots, so a whole database cannot be restored from an old commit. Open
-  a row's page to restore its notes instead.
+  commit, **Changes** is shown first as the colour-coded diff; switch to
+  **Document** to see the complete page rendered read-only as it looks in the
+  app, with blocks changed in that commit softly highlighted and any old
+  conflict markers hidden. **Restore this version** replaces the current page
+  with that commit's version (the page stays changed until you review it and
+  Sync). Database history shows commits that changed that database's change
+  files, with a **Changes** diff view. It is read-only: database changes are
+  kept as a continuing history rather than saved snapshots, so a whole
+  database cannot be restored from an old commit. Open a row's page to
+  restore its notes instead.
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database change) or

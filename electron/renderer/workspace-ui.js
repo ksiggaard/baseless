@@ -160,6 +160,36 @@ export function gitShortcutAction(e) {
   return null;
 }
 
+/** Human-readable shortcut for a Git action (for menus and button hints). */
+export function gitShortcutLabel(action) {
+  const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "P" : "";
+  return key ? `Ctrl/Cmd+Shift+${key}` : "";
+}
+
+/** Badge/title describing whether a Git workspace has local changes or
+ *  commits/conflicts that need syncing. Returns null when everything is clean. */
+export function gitSyncIndicator(gitStatus) {
+  if (!gitStatus || !gitStatus.repo) return null;
+  const conflicts = Array.isArray(gitStatus.conflicts) ? gitStatus.conflicts.length : 0;
+  const dirty = gitStatus.dirty ? Math.max(1, Number(gitStatus.changedCount) || 1) : 0;
+  const ahead = Number(gitStatus.ahead) || 0;
+  const behind = Number(gitStatus.behind) || 0;
+  if (!conflicts && !dirty && !ahead && !behind) return null;
+  const parts = [];
+  if (conflicts) parts.push(`${conflicts} unresolved conflict${conflicts === 1 ? "" : "s"}`);
+  if (dirty) parts.push(`${dirty} uncommitted change${dirty === 1 ? "" : "s"}`);
+  if (ahead) parts.push(`${ahead} to push`);
+  if (behind) parts.push(`${behind} to pull`);
+  let badge = "↓";
+  let tone = "warn";
+  if (conflicts) { badge = "!"; tone = "danger"; }
+  else if (dirty) badge = dirty > 99 ? "99+" : String(dirty);
+  else if (ahead && behind) badge = "↕";
+  else if (ahead) badge = "↑";
+  const title = `${parts.join(" · ")} — ${conflicts ? "resolve conflicts" : "sync with Git"}`;
+  return { tone, badge, title, conflicts, dirty, ahead, behind };
+}
+
 /** Items of the sidebar reload button dropdown: local reload always, plus
  *  Git actions for a Git workspace (sync/pull/push/conflicts/hosting) or
  *  local hosting setup options for a non-Git workspace. */
@@ -169,9 +199,9 @@ export function reloadMenuItems(gitStatus) {
     const conflicts = Array.isArray(gitStatus.conflicts) ? gitStatus.conflicts : [];
     if (conflicts.length) items.push({ id: "resolve", label: `Resolve Git conflicts (${conflicts.length})…`, kind: "git" });
     items.push(
-      { id: "sync", label: "Sync with Git", kind: "git" },
-      { id: "pull", label: "Pull from Git", kind: "git" },
-      { id: "push", label: "Push to Git", kind: "git" },
+      { id: "sync", label: "Sync with Git", kind: "git", shortcut: gitShortcutLabel("sync") },
+      { id: "pull", label: "Pull from Git", kind: "git", shortcut: gitShortcutLabel("pull") },
+      { id: "push", label: "Push to Git", kind: "git", shortcut: gitShortcutLabel("push") },
       { id: "hosting", label: "Git hosting…", kind: "git" },
     );
   } else {

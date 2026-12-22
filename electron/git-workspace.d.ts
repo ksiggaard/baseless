@@ -75,6 +75,7 @@ export interface GitCommitInfo {
 export declare function listFileHistory(root: string, path: string, opts?: { limit?: number }): GitCommitInfo[];
 export declare function fileCommitDiff(root: string, path: string, hash: string): string;
 export declare function fileAtCommit(root: string, path: string, hash: string): string;
+export declare function previousFileAtCommit(root: string, path: string, hash: string): string | null;
 export declare function restoreFileVersion(root: string, path: string, hash: string): { ok: true; path: string; commit: string };
 export declare function listDatabaseHistory(root: string, tableId: string, opts?: { limit?: number }): GitCommitInfo[];
 export declare function databaseCommitDiff(root: string, tableId: string, hash: string): string;

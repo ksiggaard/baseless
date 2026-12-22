@@ -745,6 +745,18 @@ export function fileAtCommit(root, relPath, hash) {
   return commitFileBuffer(root, rel, commit).toString("utf8");
 }
 
+/** Previous (parent commit) text of a workspace file, or null at the root. */
+export function previousFileAtCommit(root, relPath, hash) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const { rel } = resolveRepoFile(root, relPath);
+  const commit = resolveCommit(root, hash);
+  const par = runGit(root, ["rev-parse", "--verify", `${commit}^`], { allowFail: true });
+  const parent = String(par.stdout || "").trim();
+  if (!par.ok || !/^[0-9a-f]{40}$/i.test(parent)) return null;
+  const res = runGit(root, ["show", `${parent}:${rel}`], { allowFail: true, buffer: true });
+  return res.ok ? res.stdout.toString("utf8") : null;
+}
+
 /** Restore a page file from a commit into the working tree (no commit made). */
 export function restoreFileVersion(root, relPath, hash) {
   if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
