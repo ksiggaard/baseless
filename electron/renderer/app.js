@@ -6365,6 +6365,7 @@ function gitLogoSvg() {
 }
 
 let reloadMenuEl = null;
+let gitProgressDockEl = null;
 function closeReloadMenu() {
   reloadMenuEl?.remove();
   reloadMenuEl = null;
@@ -15618,9 +15619,43 @@ const GIT_BUSY_LABELS = {
   clone: "Cloning repository", configure: "Saving Git settings",
 };
 
-/** Reflect a slow Git operation in the sidebar button and Git hosting card. */
+/** Keep the compact bottom progress bar's visibility and label in sync. */
+function syncGitProgressDock(dock) {
+  if (!dock) return;
+  const busy = !!state.gitBusy;
+  dock.classList.toggle("visible", busy);
+  dock.setAttribute("aria-hidden", busy ? "false" : "true");
+  const label = dock.querySelector(".git-progress-label");
+  if (label && busy) label.textContent = `${state.gitBusyLabel}…`;
+}
+
+/** Persistent Git progress dock, mounted inside .content (never over the sidebar). */
+function renderGitProgressDock() {
+  if (!gitProgressDockEl) {
+    gitProgressDockEl = el("div", {
+      class: "git-progress-dock",
+      role: "status",
+      "aria-live": "polite",
+      "aria-hidden": "true",
+    },
+      el("div", { class: "git-progress-head" },
+        el("span", { class: "git-spinner", "aria-hidden": "true" }),
+        el("span", { class: "git-progress-label" }),
+      ),
+      el("div", { class: "git-progress-track", role: "progressbar", "aria-label": "Git progress" },
+        el("div", { class: "git-progress-fill" }),
+      ),
+    );
+  }
+  syncGitProgressDock(gitProgressDockEl);
+  return gitProgressDockEl;
+}
+
+/** Reflect a slow Git operation in the sidebar button, Git card and progress dock. */
 function updateGitBusyDom() {
   const busy = !!state.gitBusy;
+  document.body.classList.toggle("git-busy", busy);
+  syncGitProgressDock(document.querySelector(".git-progress-dock"));
   const reloadBtn = document.querySelector(".workspace-reload-btn");
   if (reloadBtn) {
     reloadBtn.classList.toggle("is-busy", busy);
@@ -16880,6 +16915,7 @@ function render() {
       renderViewTopbarRow(),
       panel,
       el("div", { class: "main-row" }, renderMain()),
+      renderGitProgressDock(),
     ),
   );
   // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
