@@ -2152,9 +2152,15 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .git-conflict-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
 .git-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .git-conflict-preview summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-.git-conflict-previews { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 .git-conflict-side { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 3px; }
-.git-conflict-previews pre { margin: 0; padding: 7px; max-height: 180px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: 11px var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.git-conflict-sections { display: flex; flex-direction: column; gap: 6px; }
+.git-conflict-sections-title { font-size: 11px; color: var(--muted); }
+.git-conflict-section { border-left: 3px solid #d8a657; background: rgba(216,166,87,0.10); border-radius: 6px; padding: 6px 8px; }
+.git-conflict-section-head { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; }
+.git-conflict-section-sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.git-conflict-section-sides pre { margin: 0; padding: 5px 6px; max-height: 110px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; font: 11px var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.git-conflict-section-sides .local pre { border-color: rgba(111,140,255,0.45); }
+.git-conflict-section-sides .remote pre { border-color: rgba(216,166,87,0.55); }
 .git-conflict-editor { min-height: 280px; font: 12px var(--font-mono); resize: vertical; }
 .git-manual-overlay { z-index: 260; }
 .git-merge-dialog { width: min(960px, calc(100vw - 40px)); max-height: 90vh; overflow-y: auto; }
@@ -2172,7 +2178,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .git-merge-result { min-height: 180px; }
 .git-merge-status { margin-top: 4px; }
 @media (max-width: 640px) { .git-merge-sides { grid-template-columns: 1fr; } }
-@media (max-width: 640px) { .git-status-grid { grid-template-columns: 1fr; } .git-conflict-previews { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .git-status-grid { grid-template-columns: 1fr; } .git-conflict-section-sides { grid-template-columns: 1fr; } }
 
 /* Sidebar reload/git dropdown and tiny Git workspace logo. */
 .workspace-reload-btn { position: relative; }
@@ -2192,3 +2198,11 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 }
 .workspace-reload-btn.active .workspace-reload-glyph { color: var(--accent); }
 .git-privacy-hint { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 7px; }
+
+/* Slow Git action feedback: spinner in Git card and rotating sidebar reload glyph. */
+.git-activity { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin: 6px 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; color: var(--text); }
+.git-activity.idle { display: none; }
+.git-spinner { width: 13px; height: 13px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: git-spin 0.8s linear infinite; flex: none; }
+@keyframes git-spin { to { transform: rotate(360deg); } }
+.workspace-reload-btn.is-busy .workspace-reload-glyph { animation: git-spin 0.9s linear infinite; display: inline-block; }
+.workspace-reload-btn.is-busy .sidebar-git-logo { opacity: .55; }

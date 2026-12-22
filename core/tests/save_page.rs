@@ -43,7 +43,8 @@ fn save_page_updates_title_and_body_and_preserves_identity_and_properties() {
     assert!(disk.contains("title: New Title"), "{disk}");
     assert!(disk.contains("created_at: "), "{disk}");
     assert!(disk.contains(&format!("created_by: {created_by}")), "{disk}");
-    assert!(disk.contains("last_edited_by: "), "{disk}");
+    assert!(!disk.contains("updated_at:"), "volatile updated_at must not be rewritten into the file: {disk}");
+    assert!(!disk.contains("last_edited_by:"), "volatile last_edited_by must not be rewritten into the file: {disk}");
     assert!(disk.contains("# Hello"), "{disk}");
     assert!(disk.contains("Some **markdown**."), "{disk}");
 
@@ -64,7 +65,7 @@ fn save_page_updates_title_and_body_and_preserves_identity_and_properties() {
 fn save_page_bumps_updated_at_and_keeps_created_at() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
-    let (id, _) = make_page(&mut conn, &root, "T");
+    let (id, path) = make_page(&mut conn, &root, "T");
     let before = call(&mut conn, &root, json!({"id":3,"cmd":"page","args":{"id": id}}));
     let created = before["result"]["properties"]["created_at"].as_str().unwrap().to_string();
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -72,6 +73,9 @@ fn save_page_bumps_updated_at_and_keeps_created_at() {
     let after = call(&mut conn, &root, json!({"id":5,"cmd":"page","args":{"id": id}}));
     assert_eq!(after["result"]["properties"]["created_at"], created);
     assert_ne!(after["result"]["properties"]["updated_at"], created);
+    let disk = fs::read_to_string(root.join("docs").join(path)).unwrap();
+    assert!(!disk.contains("updated_at:"), "{disk}");
+    assert!(!disk.contains("last_edited_by:"), "{disk}");
 }
 
 #[test]

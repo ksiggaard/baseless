@@ -16,7 +16,7 @@
     }
   ],
   "version": "0.2.63",
-  "schema_version": 0,
+  "schema_version": 1,
   "icon": "material:menu_book",
   "icon_color": "blue"
 }

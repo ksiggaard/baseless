@@ -58,3 +58,4 @@ status line.
 | [0025](0025-workspace-database-migrations.md) | Versioned workspace database migrations with a blocking data-loss warning | accepted |
 | [0026](0026-git-workspace-hosting-and-sync.md) | Opt-in Git workspace hosting, HTTPS/SSH auth (incl. RSA key path), branches and conflict resolution | accepted |
 | [0027](0027-in-app-three-way-merge-editor.md) | In-app three-way merge editor for text conflicts and paused-merge safety | accepted |
+| [0028](0028-local-volatile-page-timestamps.md) | Keep volatile page updated_at/last_edited_by in local metadata; migrate old frontmatter | accepted |

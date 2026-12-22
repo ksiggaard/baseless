@@ -18,16 +18,21 @@ A workspace is an ordinary folder. These are the things inside it:
 
 ```text
 workspace.json        name, icon, read-only flag, regional settings, schema version
-docs/*.md             pages (markdown with a small YAML header)
+docs/*.md             pages (markdown with a stable YAML header: id, title, created_at, created_by + props)
 log/*.ndjson          databases: append-only, checksummed change segments
 assets/               content-addressed images and covers
 attachments/          uploaded files
 local/                disposable SQLite search/index cache
-.baseless/            per-install node identity and segment heads
+.baseless/            per-install node identity, segment heads, git.json and page-meta.json
 ```
 
 - **Pages** are human-readable markdown files. Each has a stable `id` in its
-  YAML frontmatter; renaming the page title does not rename the file.
+  YAML frontmatter; renaming the page title does not rename the file. Stable
+  creation fields (`created_at`, `created_by`) stay in frontmatter, while
+  changing `updated_at` / `last_edited_by` metadata lives per installation in
+  `.baseless/page-meta.json` so concurrent Git edits do not conflict over
+  timestamps (the UI still shows them; older frontmatter values are read as a
+  fallback and migration 1 moves them out).
 - **Databases** are stored as operation segments in `log/`; the app reads
   those segments and builds the disposable SQLite index in `local/`.
 - `local/` is a cache. You can delete it and reopen the workspace; Baseless
@@ -86,7 +91,7 @@ rejected with `locked`.
 | `workspace_info` | workspace root, pretty name, readonly, version, last client |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
 | `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
-| `set_author` | set the author name written to pages' `created_by` / `last_edited_by` (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
+| `set_author` | set the author name written to pages' `created_by` and shown in local `last_edited_by` metadata (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |

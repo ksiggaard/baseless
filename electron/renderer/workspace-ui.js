@@ -149,6 +149,17 @@ export function updateIndicator(update) {
   return { latest, status, title, canUpdate: status === "available" || status === "downloaded" };
 }
 
+/** Keyboard shortcut -> Git action: Ctrl/Cmd+Shift+P push, +L pull, +S sync.
+ *  Returns null for other keys/modifiers so typing/shortcuts are unaffected. */
+export function gitShortcutAction(e) {
+  if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || !e.shiftKey) return null;
+  const k = String(e.key || "").toLowerCase();
+  if (k === "p") return "push";
+  if (k === "l") return "pull";
+  if (k === "s") return "sync";
+  return null;
+}
+
 /** Items of the sidebar reload button dropdown: local reload always, plus
  *  Git actions for a Git workspace (sync/pull/push/conflicts/hosting) or
  *  local hosting setup options for a non-Git workspace. */

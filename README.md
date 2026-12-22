@@ -2,6 +2,11 @@
 
 A local-first, file-driven relational + document database with an editor-friendly UI.
 
+Pages are markdown files under `docs/`; databases are checksummed NDJSON
+change-log segments under `log/`. SQLite (`local/index.sqlite`) is only a
+disposable local search/index cache rebuilt from those files — everything
+real lives in a folder you control.
+
 Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
 libraries and external services it borrows and their licences.
 
