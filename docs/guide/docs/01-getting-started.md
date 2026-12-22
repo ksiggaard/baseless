@@ -92,6 +92,7 @@ the same finder.
 | `Ctrl/Cmd + W` | Close the current tab |
 | `Ctrl/Cmd + Shift + B` | Cycle sidebar: full → compact rail → hidden (`Ctrl/Cmd + \` also works where available) |
 | `Ctrl/Cmd + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
+| `Ctrl/Cmd + Shift + P` / `L` / `S` | Git push / pull / sync (Git workspaces) |
 | `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset zoom |
 | `/` | Insert a block on an empty line |
 | `Ctrl/Cmd + B` / `I` / `U` | Bold / italic / underline |

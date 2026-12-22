@@ -28,10 +28,63 @@ pub struct Migration {
     pub run: fn(&Path) -> Result<(), String>,
 }
 
+fn migrate_strip_volatile_page_meta(sync_root: &Path) -> Result<(), String> {
+    fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() { walk(&p, out); }
+            else if p.extension().and_then(|s| s.to_str()) == Some("md") { out.push(p); }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&sync_root.join("docs"), &mut files);
+    files.sort();
+    for path in files {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let (valid, fm, _body) = crate::frontmatter::parse(&text);
+        if !valid { continue; }
+        let Some(id) = fm.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()) else { continue };
+        let updated = fm.get("updated_at").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let edited = fm.get("last_edited_by").and_then(|v| v.as_str()).map(|s| s.to_string());
+        if updated.is_none() && edited.is_none() { continue; }
+        crate::db::merge_page_meta(sync_root, &id, updated.as_deref(), edited.as_deref())?;
+        let mut out = String::with_capacity(text.len());
+        let mut in_fm = false;
+        let mut first = true;
+        for line in text.split_inclusive('\n') {
+            let content = line.trim_end_matches(['\r', '\n']);
+            if first {
+                first = false;
+                if content == "---" { in_fm = true; out.push_str(line); continue; }
+            }
+            if in_fm {
+                if content == "---" { in_fm = false; out.push_str(line); continue; }
+                if content.starts_with("updated_at:") || content.starts_with("last_edited_by:") { continue; }
+            }
+            out.push_str(line);
+        }
+        if out != text {
+            fs::write(&path, out).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// All migrations shipped with this build, ordered by `version`.
 /// Add new migrations at the end. Never remove or edit an existing migration.
 pub fn builtin_migrations() -> &'static [Migration] {
-    &[]
+    static MIGRATIONS: &[Migration] = &[
+        Migration {
+            version: 1,
+            app_version: "0.2.64",
+            title: "Move volatile timestamps out of page files",
+            description: "Stores updated_at and last_edited_by in local workspace metadata instead of synced page frontmatter, so concurrent edits do not conflict over changing metadata.",
+            data_loss_risk: false,
+            run: migrate_strip_volatile_page_meta,
+        },
+    ];
+    MIGRATIONS
 }
 
 /// Latest schema version known to this build.

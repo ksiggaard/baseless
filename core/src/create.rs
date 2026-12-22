@@ -126,9 +126,7 @@ fn create_page_inner(sync_root: &Path, title: &str, custom: &Value, parent_id: O
     let mut props: serde_json::Map<String, Value> = serde_json::Map::new();
     props.insert("title".into(), Value::String(title.to_string()));
     props.insert("created_at".into(), Value::String(now.clone()));
-    props.insert("updated_at".into(), Value::String(now));
     props.insert("created_by".into(), Value::String(user.clone()));
-    props.insert("last_edited_by".into(), Value::String(user));
     if let Some(pid) = parent_id {
         props.insert("parent".into(), Value::String(pid.to_string()));
     }
@@ -148,6 +146,7 @@ fn create_page_inner(sync_root: &Path, title: &str, custom: &Value, parent_id: O
             .to_string()
     );
     fs::write(docs_dir.join(&rel), content).map_err(|e| e.to_string())?;
+    crate::db::set_page_meta(sync_root, &id, &now, &user)?;
 
     Ok(Created { id, path: rel })
 }
@@ -1277,11 +1276,13 @@ fn table_of_column(conn: &Connection, column_id: &str) -> Option<String> {
 /// markdown, and its path relative to docs/.
 pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
     let docs_dir = sync_root.join("docs");
-    let Some((rel, _path, fm, body)) = find_page_file(&docs_dir, doc_id) else {
+    let Some((rel, path, fm, body)) = find_page_file(&docs_dir, doc_id) else {
         return Err(format!("page {doc_id} not found"));
     };
     let mut props = fm.clone();
     props.remove("id");
+    let local_meta = crate::db::read_page_meta(sync_root);
+    crate::db::apply_page_meta(sync_root, doc_id, &path, &local_meta, &mut props);
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(&body).iter().map(crate::blocks::block_to_json).collect();
     let locked = fm.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
     let view = page_view(&fm);
@@ -1328,20 +1329,20 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
     let user = current_user();
     let mut props = fm.clone();
     props.remove("id");
+    props.remove("updated_at");
+    props.remove("last_edited_by");
     if !title.is_empty() {
         props.insert("title".into(), Value::String(title.to_string()));
     }
-    props.insert("updated_at".into(), Value::String(now.clone()));
     if !props.contains_key("created_at") {
         props.insert("created_at".into(), Value::String(now.clone()));
     }
     if !props.contains_key("created_by") {
         props.insert("created_by".into(), Value::String(user.clone()));
     }
-    props.insert("last_edited_by".into(), Value::String(user));
     if let Some(obj) = overrides.and_then(|v| v.as_object()) {
         for (k, v) in obj {
-            if k == "id" || k == "created_at" || k == "updated_at" { continue; }
+            if k == "id" || k == "created_at" || k == "updated_at" || k == "last_edited_by" { continue; }
             // A null override removes the property (e.g. clearing an icon).
             if v.is_null() {
                 props.remove(k);
@@ -1357,16 +1358,20 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
     // the parser's body offset so a read→save round-trip is byte-stable.
     let content = format!("{}{}", crate::frontmatter::emit(doc_id, &props, DEFAULT_FM_ORDER), body);
     fs::write(&path, content).map_err(|e| e.to_string())?;
+    crate::db::set_page_meta(sync_root, doc_id, &now, &user)?;
 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
     let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
     let view = page_view(&props);
     let section = props.get("section").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+    let mut out_props = props.clone();
+    out_props.insert("updated_at".into(), Value::String(now));
+    out_props.insert("last_edited_by".into(), Value::String(user));
     Ok(json!({
         "id": doc_id,
         "path": rel,
         "title": props.get("title").cloned().unwrap_or(Value::Null),
-        "properties": Value::Object(props),
+        "properties": Value::Object(out_props),
         "body": body,
         "blocks": blocks,
         "locked": locked,
@@ -3859,9 +3864,12 @@ fn write_row_page_title(sync_root: &Path, conn: &mut Connection, page_id: &str, 
         return Ok(false);
     }
     fm.remove("id");
+    fm.remove("updated_at");
+    fm.remove("last_edited_by");
     fm.insert("title".into(), Value::String(title.to_string()));
     let content = format!("{}{}", crate::frontmatter::emit(page_id, &fm, DEFAULT_FM_ORDER), body);
     fs::write(&path, content).map_err(|e| e.to_string())?;
+    let _ = crate::db::set_page_meta(sync_root, page_id, &now_iso(), &current_user());
     let _ = crate::db::scan_docs(conn, sync_root);
     Ok(true)
 }

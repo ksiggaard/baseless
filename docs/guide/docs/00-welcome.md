@@ -18,7 +18,9 @@ Baseless is a calm, private home for your notes and lists. Use it for a
 personal notebook, a project plan, a reading list, a simple CRM, meeting
 notes, or anything else you want to organise. Everything is stored in one
 folder you choose on your own computer — there is no account and no cloud
-service required.
+service required. Your notes are saved as readable files, and your databases
+live right beside them, so the whole workspace is easy to back up, move or
+share.
 
 This **Documentation** workspace is bundled with the app. It is always
 read-only, so you can click around, try things and learn without changing

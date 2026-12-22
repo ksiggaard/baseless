@@ -57,3 +57,11 @@ export interface ReloadMenuItem {
   kind: "local" | "git";
 }
 export declare function reloadMenuItems(gitStatus: any): ReloadMenuItem[];
+
+export declare function gitShortcutAction(e: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+} | null | undefined): "push" | "pull" | "sync" | null;
