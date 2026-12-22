@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { gitShortcutAction } from "../electron/renderer/workspace-ui.js";
+import { gitShortcutAction, isSettingsShortcut } from "../electron/renderer/workspace-ui.js";
 
 test("git shortcuts map Ctrl/Cmd+Shift+P/L/S to push/pull/sync", () => {
   const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: true, shiftKey: true, altKey: false, ...mods });
@@ -41,4 +41,18 @@ test("conflict resolver first view previews only conflicting sections", () => {
   assert.match(css, /\.git-conflict-section-sides\b/);
   // The old entire-file side-by-side preview should not be used in the card.
   assert.doesNotMatch(app, /git-conflict-previews/);
+});
+
+test("Settings shortcut is Ctrl/Cmd+, and is wired in the app and guide", () => {
+  const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: true, shiftKey: false, altKey: false, ...mods });
+  assert.equal(isSettingsShortcut(ev(",")), true);
+  assert.equal(isSettingsShortcut(ev(",", { ctrlKey: false, metaKey: true })), true);
+  assert.equal(isSettingsShortcut(ev(",", { shiftKey: true })), false);
+  assert.equal(isSettingsShortcut(ev(",", { altKey: true })), false);
+  assert.equal(isSettingsShortcut(ev(".")), false);
+  assert.equal(isSettingsShortcut(null), false);
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
+  assert.match(app, /isSettingsShortcut/);
+  assert.match(guide, /Ctrl\/Cmd \+ ,/);
 });

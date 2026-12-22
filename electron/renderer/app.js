@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
@@ -16781,6 +16781,7 @@ function renderWelcomeView() {
     ["/", "Insert a block (text, heading, image, link…)"],
     ["Ctrl / Cmd + B", "Bold selected text"],
     ["Ctrl / Cmd + Shift + P / L / S", "Git push / pull / sync (Git workspaces)"],
+    ["Ctrl / Cmd + ,", "Open Settings"],
   ];
   const steps = [
     { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
@@ -16991,6 +16992,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  // Ctrl/Cmd+, opens Settings.
+  if (isSettingsShortcut(e)) {
+    e.preventDefault();
+    state.selection = { kind: "settings" };
+    render();
+    return;
+  }
   // Git shortcuts: Ctrl/Cmd+Shift+P push, +L pull, +S sync.
   const gitAction = gitShortcutAction(e);
   if (gitAction) {
