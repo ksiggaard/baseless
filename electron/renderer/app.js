@@ -4622,9 +4622,9 @@ function tabDragAttrs(view, tableId, data) {
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
         clearHighlights();
-        const after = e.clientX > r.left + r.width / 2; // for left tabs use Y via CSS? use position-aware midpoint below
-        const leftTabs = !!e.currentTarget.closest(".db-view-tabs.left");
-        const afterPos = leftTabs ? e.clientY > r.top + r.height / 2 : after;
+        const tabsEl = e.currentTarget.closest(".db-view-tabs");
+        const horizontal = !!tabsEl && (tabsEl.classList.contains("top") || getComputedStyle(tabsEl).flexDirection === "row");
+        const afterPos = horizontal ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
         e.currentTarget.classList.add(afterPos ? "drag-over-bottom" : "drag-over-top");
       },
       ondragleave: (e) => { e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"); },
@@ -4635,8 +4635,9 @@ function tabDragAttrs(view, tableId, data) {
         clearHighlights();
         if (!from || from === view.id) return;
         const r = e.currentTarget.getBoundingClientRect();
-        const leftTabs = !!e.currentTarget.closest(".db-view-tabs.left");
-        const after = leftTabs ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+        const tabsEl = e.currentTarget.closest(".db-view-tabs");
+        const horizontal = !!tabsEl && (tabsEl.classList.contains("top") || getComputedStyle(tabsEl).flexDirection === "row");
+        const after = horizontal ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
         const ids = (data.views || []).map((v) => v.id).filter((id) => id !== from);
         const at = ids.indexOf(view.id);
         ids.splice(after ? at + 1 : Math.max(0, at), 0, from);

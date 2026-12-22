@@ -384,7 +384,7 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .small-btn:active { color: var(--text); background: #262c3a; border-color: #3a4152; }
 .small-btn.open, .small-btn.active { border-color: var(--accent); color: var(--text); background: rgba(111,140,255,0.2); }
 
-.main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 22px 28px; position: relative; z-index: 2; }
+.main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 22px 28px; position: relative; z-index: 2; container-type: inline-size; container-name: main; }
 .topbar { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
 .topbar h1 { margin: 0; font-size: 20px; font-weight: 650; }
 .topbar .sub { color: var(--muted); font-size: 12px; }
@@ -2109,3 +2109,20 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .settings-update-banner-text strong { font-size: 13px; color: var(--text); }
 .settings-update-banner-text span { font-size: 12px; color: var(--muted); }
 .settings-update-banner-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* Narrow main area: a vertical (left) view list would squeeze the database,
+   so left view tabs become a horizontal bar above the content automatically.
+   The saved Left/Right preference is kept for wider windows. */
+@container main (max-width: 780px) {
+  .db-with-views:not(.top) { flex-direction: column; align-items: stretch; gap: 8px; }
+  .db-with-views:not(.top) .db-main-col { width: 100%; }
+  .db-with-views:not(.top) .db-view-tabs.left { flex-direction: row; align-items: center; flex-wrap: wrap; width: auto; padding: 4px 6px; position: static; }
+  .db-with-views:not(.top) .db-view-tabs.left .db-view-tab { padding: 5px 9px; }
+  .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-label { flex: 0 1 auto; }
+  .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-count { margin-left: -4px; }
+  .db-with-views:not(.top) .db-view-tabs.left .db-view-add-btn { width: 28px; height: 28px; margin: 0 0 0 2px; }
+  .db-with-views:not(.top) .db-side-groups { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 0 0 auto; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
+  .db-with-views:not(.top) .db-side-groups-title { display: none; }
+  .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-top::before { left: -2px; right: auto; top: 4px; bottom: 4px; width: 2px; height: auto; }
+  .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-bottom::after { left: auto; right: -2px; top: 4px; bottom: 4px; width: 2px; height: auto; }
+}
