@@ -8,6 +8,8 @@ import {
   adaptShortcutText,
   gitShortcutLabel,
   reloadMenuItems,
+  isAiChatShortcut,
+  isNewAiChatShortcut,
 } from "../electron/renderer/workspace-ui.js";
 
 test("shortcut labels use Ctrl on Linux/Windows and Cmd on macOS", () => {
@@ -27,6 +29,23 @@ test("shortcut labels use Ctrl on Linux/Windows and Cmd on macOS", () => {
   assert.equal(menu.find((i: any) => i.id === "sync")?.shortcut, "Cmd+Shift+S");
   assert.equal(menu.find((i: any) => i.id === "pull")?.shortcut, "Cmd+Shift+L");
   assert.equal(menu.find((i: any) => i.id === "push")?.shortcut, "Cmd+Shift+U");
+});
+
+test("assistant shortcuts detect Ctrl/Cmd + Shift + A for chat and + Shift + N for a new chat", () => {
+  const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: true, shiftKey: true, altKey: false, ...mods });
+  assert.equal(isAiChatShortcut(ev("A")), true);
+  assert.equal(isAiChatShortcut(ev("a")), true);
+  assert.equal(isAiChatShortcut(ev("a", { ctrlKey: false, metaKey: true })), true);
+  assert.equal(isAiChatShortcut(ev("a", { shiftKey: false })), false);
+  assert.equal(isAiChatShortcut(ev("a", { altKey: true })), false);
+  assert.equal(isAiChatShortcut(ev("x")), false);
+  assert.equal(isAiChatShortcut(null), false);
+  assert.equal(isNewAiChatShortcut(ev("N")), true);
+  assert.equal(isNewAiChatShortcut(ev("n", { ctrlKey: false, metaKey: true })), true);
+  assert.equal(isNewAiChatShortcut(ev("n", { shiftKey: false })), false);
+  assert.equal(isNewAiChatShortcut(ev("n", { altKey: true })), false);
+  assert.equal(isNewAiChatShortcut(ev("a")), false);
+  assert.equal(isNewAiChatShortcut(null), false);
 });
 
 test("guide text replaces the neutral Ctrl/Cmd token with the current OS modifier", () => {

@@ -52,6 +52,38 @@ test("AI context summarizes database columns, views and a capped row preview", (
   assert.equal(aiContextLabel(ctx), "Database · Tasks");
 });
 
+test("AI context includes highlighted text, selected blocks and selected rows", () => {
+  const manyRows = Array.from({ length: 140 }, (_, i) => ({ id: `R${i}`, title: `Selected row ${i}` }));
+  const ctx = buildAiContext({
+    selection: { kind: "page", id: "P1", data: { title: "Home", blocks: [{ type: "paragraph", text: "First" }] } },
+    userSelection: {
+      text: "highlighted words ".repeat(400),
+      blocks: [
+        { index: 2, type: "heading", text: "Selected heading", depth: 1 },
+        { index: 3, type: "todo", text: "Selected task", checked: true },
+      ],
+      rows: manyRows,
+    },
+  });
+  assert.ok(ctx.selection, "selection summary is present");
+  assert.match(ctx.selection.text, /highlighted words/);
+  assert.ok(ctx.selection.text.length < 5000, "selected text is clipped");
+  assert.deepEqual(ctx.selection.blocks[0], { index: 2, type: "heading", text: "Selected heading", depth: 1 });
+  assert.equal(ctx.selection.blocks[1].checked, true);
+  assert.equal(ctx.selection.rows.length, 100, "selected rows are capped");
+  assert.equal(ctx.selection.rows_truncated, true);
+  assert.equal(ctx.selection.rows[0].title, "Selected row 0");
+  const label = aiContextLabel(ctx);
+  assert.match(label, /^Page · Home/);
+  assert.match(label, /text selected/);
+  assert.match(label, /2 blocks selected/);
+  assert.match(label, /100 rows selected/);
+
+  const plain = buildAiContext({ selection: { kind: "page", id: "P1", data: { title: "Home" } } });
+  assert.equal(plain.selection, null, "no selection summary when nothing is selected");
+  assert.equal(aiContextLabel(plain), "Page · Home");
+});
+
 test("AI context labels non-page views", () => {
   assert.equal(aiContextLabel(buildAiContext({ selection: { kind: "settings" }, settingsTab: "ai" })), "Settings · AI");
   assert.equal(aiContextLabel(buildAiContext({ selection: { kind: "library" } })), "Library");

@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
@@ -17059,22 +17059,8 @@ async function executeSuperAction(it) {
       if (sel.kind === "page" && sel.id) await openElement("page", sel.id, { newTab: true });
       return;
     }
-    case "ai-open": {
-      if (!state.ai.prefs.enabled) { state.selection = { kind: "settings" }; state.settingsTab = "ai"; render(); return; }
-      state.ai.open = true;
-      render();
-      requestAnimationFrame(() => document.querySelector(".ai-input")?.focus());
-      return;
-    }
-    case "ai-new-chat": {
-      if (!state.ai.prefs.enabled) { state.selection = { kind: "settings" }; state.settingsTab = "ai"; render(); return; }
-      state.ai.activeChatId = null;
-      state.ai.error = "";
-      state.ai.open = true;
-      render();
-      requestAnimationFrame(() => document.querySelector(".ai-input")?.focus());
-      return;
-    }
+    case "ai-open": openAiChat(); return;
+    case "ai-new-chat": startNewAiChat(); return;
     case "ai-summarize": {
       if (!aiConfigured()) {
         state.selection = { kind: "settings" };
@@ -17134,6 +17120,82 @@ function aiConfigured() {
   return true;
 }
 
+let aiCapturedText = "";
+
+function selectionTextFromElement(el) {
+  if (!el || !el.matches?.("input, textarea")) return "";
+  try {
+    const start = el.selectionStart, end = el.selectionEnd;
+    if (typeof start === "number" && typeof end === "number" && end > start) {
+      return String(el.value || "").slice(start, end);
+    }
+  } catch { /* some input types do not expose selection offsets */ }
+  return "";
+}
+
+function selectedTextOutsideAi() {
+  const active = document.activeElement;
+  if (active instanceof Element && !active.closest?.(".ai-panel")) {
+    const text = selectionTextFromElement(active);
+    if (text) return text;
+  }
+  const s = window.getSelection?.();
+  if (s && s.rangeCount && !s.isCollapsed) {
+    const n = s.anchorNode;
+    const elem = n && (n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement);
+    if (!elem?.closest?.(".ai-panel")) return s.toString();
+  }
+  return "";
+}
+
+function trackAiTextSelection() {
+  const s = window.getSelection?.();
+  if (!s || !s.rangeCount || s.isCollapsed) return;
+  const n = s.anchorNode;
+  const elem = n && (n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement);
+  if (elem?.closest?.(".ai-panel")) return;
+  const text = s.toString().trim();
+  if (text) aiCapturedText = text;
+}
+document.addEventListener("selectionchange", trackAiTextSelection);
+document.addEventListener("select", (e) => {
+  const t = e.target;
+  if (!(t instanceof Element) || !t.matches?.("input, textarea") || t.closest?.(".ai-panel")) return;
+  const text = selectionTextFromElement(t).trim();
+  if (text) aiCapturedText = text;
+}, true);
+document.addEventListener("mousedown", (e) => {
+  const t = e.target;
+  if (!(t instanceof Element)) return;
+  if (t.closest?.(".ai-panel, .ai-toggle-btn, .super-panel")) return;
+  aiCapturedText = "";
+}, true);
+
+function captureAiSelection() {
+  const sel = state.selection;
+  const out = { text: "", blocks: [], rows: [] };
+  const live = selectedTextOutsideAi().trim();
+  out.text = live || aiCapturedText || "";
+  if (sel && sel.kind === "page" && sel.data && state.selectedBlocks.size) {
+    const blocks = Array.isArray(sel.data.blocks) ? sel.data.blocks : [];
+    blocks.forEach((b, index) => {
+      if (!state.selectedBlocks.has(String(b.__uid))) return;
+      out.blocks.push({
+        index, type: b.type || "paragraph", text: b.text || "",
+        ...(b.checked ? { checked: true } : {}), ...(b.depth ? { depth: b.depth } : {}),
+      });
+    });
+  }
+  if (sel && sel.kind === "database" && sel.data) {
+    const ids = state.rowSelection[sel.id];
+    if (ids && ids.size) {
+      const rows = Array.isArray(sel.data.rows) ? sel.data.rows : [];
+      for (const row of rows) if (row && ids.has(row.id)) out.rows.push(row);
+    }
+  }
+  return out;
+}
+
 function aiContextSnapshot() {
   return buildAiContext({
     workspaceName: displayWorkspaceName(state.meta, state.root),
@@ -17147,6 +17209,7 @@ function aiContextSnapshot() {
     settingsTab: state.settingsTab,
     library: state.library,
     revision: state.revision,
+    userSelection: captureAiSelection(),
   });
 }
 
@@ -17177,6 +17240,36 @@ function persistAiChats() {
   } catch { /* storage failure is non-fatal for the UI */ }
 }
 
+function focusAiComposer() {
+  requestAnimationFrame(() => document.querySelector(".ai-input")?.focus());
+}
+
+function openAiChat() {
+  if (!state.ai.prefs.enabled) {
+    state.selection = { kind: "settings" };
+    state.settingsTab = "ai";
+    render();
+    return;
+  }
+  state.ai.open = true;
+  render();
+  focusAiComposer();
+}
+
+function startNewAiChat() {
+  if (!state.ai.prefs.enabled) {
+    state.selection = { kind: "settings" };
+    state.settingsTab = "ai";
+    render();
+    return;
+  }
+  state.ai.activeChatId = null;
+  state.ai.error = "";
+  state.ai.open = true;
+  render();
+  focusAiComposer();
+}
+
 function toggleAiPanel(next = !state.ai.open) {
   if (next && !state.ai.prefs.enabled) {
     state.selection = { kind: "settings" };
@@ -17198,11 +17291,11 @@ function renderAiToggleButton() {
   return el("button", {
     class: `ai-toggle-btn${state.ai.open ? " active" : ""}`,
     type: "button",
-    title: `AI assistant${state.ai.open ? " — click to close" : " — open chat"}`,
-    "aria-label": "AI assistant",
+    title: `${state.ai.open ? "Close assistant" : "Open assistant"} (${formatShortcut("Shift+A", APP_PLATFORM)})`,
+    "aria-label": "Assistant",
     "aria-pressed": state.ai.open ? "true" : "false",
     onclick: () => toggleAiPanel(),
-  }, el("span", { class: "mi" }, "auto_awesome"), el("span", { class: "ai-toggle-label" }, "AI"));
+  }, el("span", { class: "mi" }, "auto_awesome"));
 }
 
 function renderAiMessage(msg) {
@@ -17217,7 +17310,7 @@ function renderAiMessage(msg) {
     const content = String(msg.content || "").trim();
     if (!content) return null;
     return el("div", { class: "ai-msg assistant" },
-      el("div", { class: "ai-msg-label" }, el("span", { class: "mi" }, "auto_awesome"), "AI"),
+      el("div", { class: "ai-msg-label" }, el("span", { class: "mi" }, "auto_awesome"), "Assistant"),
       el("div", { class: "ai-msg-body" }, content),
     );
   }
@@ -17321,10 +17414,10 @@ function renderAiPanel() {
   if (p.isCli && !p.claudeCliAvailable) missing.push("Claude CLI on PATH");
 
   const header = el("div", { class: "ai-panel-head" },
-    el("div", { class: "ai-panel-title" }, el("span", { class: "mi" }, "auto_awesome"), "AI assistant"),
+    el("div", { class: "ai-panel-title" }, el("span", { class: "mi" }, "auto_awesome"), "Assistant"),
     el("div", { class: "ai-panel-actions" },
-      el("button", { class: "ai-icon-btn", type: "button", title: "New chat", "aria-label": "New chat", onclick: () => { state.ai.activeChatId = null; state.ai.error = ""; render(); } }, "+"),
-      el("button", { class: "ai-icon-btn", type: "button", title: "Close AI assistant", "aria-label": "Close AI assistant", onclick: () => toggleAiPanel(false) }, "×"),
+      el("button", { class: "ai-icon-btn", type: "button", title: `New chat (${formatShortcut("Shift+N", APP_PLATFORM)})`, "aria-label": "New chat", onclick: () => startNewAiChat() }, "+"),
+      el("button", { class: "ai-icon-btn", type: "button", title: "Close assistant", "aria-label": "Close assistant", onclick: () => toggleAiPanel(false) }, "×"),
     ),
   );
   const chatSelect = el("select", { class: "form-input ai-chat-select", "aria-label": "Chat history", title: "Chat history — stored on this computer only" },
@@ -17388,7 +17481,7 @@ function renderAiPanel() {
       sendBtn,
     ),
   );
-  return el("aside", { class: "ai-panel", "aria-label": "AI assistant" },
+  return el("aside", { class: "ai-panel", "aria-label": "Assistant" },
     header,
     el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
@@ -18008,6 +18101,10 @@ function renderWelcomeView() {
     [formatShortcutSpaced("Shift + U / L / S", APP_PLATFORM), "Git push / pull / sync (Git workspaces)"],
     [formatShortcutSpaced(",", APP_PLATFORM), "Open Settings"],
   ];
+  if (state.ai.prefs.enabled) {
+    shortcuts.push([formatShortcutSpaced("Shift + A", APP_PLATFORM), "Open assistant"]);
+    shortcuts.push([formatShortcutSpaced("Shift + N", APP_PLATFORM), "New assistant chat"]);
+  }
   const steps = [
     { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
     { n: 2, title: "Create a page", text: "Write notes with blocks, images, links and annotations.", action: el("button", { class: "welcome-btn", onclick: () => createElement("page") }, "+ New page") },
@@ -18237,6 +18334,17 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  // Assistant shortcuts: Ctrl/Cmd+Shift+A opens chat; Ctrl/Cmd+Shift+N starts a new chat.
+  if (isAiChatShortcut(e)) {
+    e.preventDefault();
+    openAiChat();
+    return;
+  }
+  if (isNewAiChatShortcut(e)) {
+    e.preventDefault();
+    startNewAiChat();
+    return;
+  }
   // Ctrl/Cmd+, opens Settings.
   if (isSettingsShortcut(e)) {
     e.preventDefault();

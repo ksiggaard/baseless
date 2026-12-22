@@ -4,6 +4,9 @@
 const MAX_MARKDOWN_CHARS = 12000;
 const MAX_CONTEXT_ROWS = 30;
 const MAX_SIDEBAR_ITEMS = 400;
+const MAX_SELECTION_TEXT_CHARS = 4000;
+const MAX_SELECTION_BLOCKS = 200;
+const MAX_SELECTION_ROWS = 100;
 
 export function clipText(text, max = MAX_MARKDOWN_CHARS) {
   const s = typeof text === "string" ? text : String(text ?? "");
@@ -73,6 +76,35 @@ function currentContext(selection, library, settingsTab) {
   return { kind: "welcome" };
 }
 
+
+/** Summarize highlighted text, marquee-selected blocks and selected database
+ *  rows into a compact, clipped context payload. */
+function userSelectionContext(userSelection) {
+  const u = userSelection && typeof userSelection === "object" ? userSelection : {};
+  const text = typeof u.text === "string" ? u.text.trim() : "";
+  const rawBlocks = Array.isArray(u.blocks) ? u.blocks : [];
+  const rawRows = Array.isArray(u.rows) ? u.rows : [];
+  const blocks = rawBlocks.slice(0, MAX_SELECTION_BLOCKS)
+    .filter((b) => b && typeof b === "object")
+    .map((b) => {
+      const out = { type: b.type || "paragraph", text: clipText(b.text || "", 2000) };
+      if (Number.isInteger(b.index)) out.index = b.index;
+      if (b.checked) out.checked = true;
+      if (b.depth) out.depth = b.depth;
+      return out;
+    });
+  const rows = rawRows.slice(0, MAX_SELECTION_ROWS)
+    .map((r) => (r && typeof r === "object" && !Array.isArray(r) ? r : { value: r }));
+  if (!text && !blocks.length && !rows.length) return null;
+  return {
+    text: text ? clipText(text, MAX_SELECTION_TEXT_CHARS) : null,
+    blocks,
+    blocks_truncated: rawBlocks.length > MAX_SELECTION_BLOCKS,
+    rows,
+    rows_truncated: rawRows.length > MAX_SELECTION_ROWS,
+  };
+}
+
 export function buildAiContext({
   workspaceName = "",
   platform = "",
@@ -85,6 +117,7 @@ export function buildAiContext({
   settingsTab = "regional",
   library = null,
   revision = null,
+  userSelection = null,
 } = {}) {
   const items = Array.isArray(elements) ? elements : [];
   const sidebar = items.slice(0, MAX_SIDEBAR_ITEMS).map((e) => ({
@@ -119,22 +152,31 @@ export function buildAiContext({
     revision: revision && typeof revision === "object"
       ? { kind: revision.kind, id: revision.id, selected: revision.selected || "", viewTab: revision.viewTab || "diff" }
       : null,
+    selection: userSelectionContext(userSelection),
   };
 }
 
 export function aiContextLabel(ctx) {
   const cur = ctx && ctx.current ? ctx.current : (ctx && ctx.kind ? ctx : null);
   if (!cur) return "Workspace";
-  if (cur.kind === "page") return `Page · ${cur.title || cur.id || "Untitled"}`;
-  if (cur.kind === "database") return `Database · ${cur.title || cur.id || "Untitled"}`;
-  if (cur.kind === "settings") {
+  let base = "Welcome";
+  if (cur.kind === "page") base = `Page · ${cur.title || cur.id || "Untitled"}`;
+  else if (cur.kind === "database") base = `Database · ${cur.title || cur.id || "Untitled"}`;
+  else if (cur.kind === "settings") {
     const tab = String(cur.tab || "regional");
     const label = tab === "ai" ? "AI" : `${tab.charAt(0).toUpperCase()}${tab.slice(1)}`;
-    return `Settings · ${label}`;
-  }
-  if (cur.kind === "library") return "Library";
-  if (cur.kind === "workspace") return "Workspace";
-  if (cur.kind === "credits") return "Credits";
-  if (cur.kind === "query") return "SQL console";
-  return "Welcome";
+    base = `Settings · ${label}`;
+  } else if (cur.kind === "library") base = "Library";
+  else if (cur.kind === "workspace") base = "Workspace";
+  else if (cur.kind === "credits") base = "Credits";
+  else if (cur.kind === "query") base = "SQL console";
+  const selected = ctx && ctx.selection;
+  if (!selected) return base;
+  const parts = [];
+  if (selected.text) parts.push("text selected");
+  const blocks = Array.isArray(selected.blocks) ? selected.blocks.length : 0;
+  if (blocks) parts.push(`${blocks} block${blocks === 1 ? "" : "s"} selected`);
+  const rows = Array.isArray(selected.rows) ? selected.rows.length : 0;
+  if (rows) parts.push(`${rows} row${rows === 1 ? "" : "s"} selected`);
+  return parts.length ? `${base} · ${parts.join(" · ")}` : base;
 }

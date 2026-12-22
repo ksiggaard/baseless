@@ -58,7 +58,13 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
     assert.ok(app.includes(phrase), `UI should mention ${phrase}`);
   }
-  assert.match(app, /title: `AI assistant/, "top bar has an AI toggle button");
+  assert.match(app, /function renderAiToggleButton\(/, "top bar has an assistant toggle button");
+  const toggle = /function renderAiToggleButton\(\)[\s\S]{0,900}\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(toggle, "found assistant toggle button");
+  assert.doesNotMatch(toggle, /"AI"/, "top bar button does not show an AI label");
+  assert.doesNotMatch(toggle, /AI assistant/, "top bar button avoids AI wording");
+  assert.match(toggle, /"aria-label": "Assistant"/);
+  assert.match(toggle, /auto_awesome/);
 });
 
 test("AI panel fills the height below the tabs and pushes the page topbar left", () => {
@@ -103,6 +109,31 @@ test("AI panel lives beside the main content and follows the theme, with confirm
     assert.ok(css.includes(sel), `styles.css should define ${sel}`);
   }
   assert.match(css, /\.ai-confirm-card[\s\S]{0,400}var\(--line\)/);
+});
+
+test("assistant has shortcuts to open chat and start a new chat", () => {
+  assert.match(app, /isAiChatShortcut/);
+  assert.match(app, /isNewAiChatShortcut/);
+  assert.match(app, /function openAiChat\(/);
+  assert.match(app, /function startNewAiChat\(/);
+  assert.match(app, /if \(isAiChatShortcut\(e\)\)[\s\S]{0,160}openAiChat\(\)/);
+  assert.match(app, /if \(isNewAiChatShortcut\(e\)\)[\s\S]{0,160}startNewAiChat\(\)/);
+  assert.match(app, /title: `New chat \(\$\{formatShortcut\("Shift\+N", APP_PLATFORM\)\}\)`/);
+  assert.match(app, /formatShortcut\("Shift\+A", APP_PLATFORM\)/, "assistant toggle mentions its shortcut");
+  const guideShortcuts = /Ctrl\/Cmd \+ Shift \+ A[\s\S]{0,1200}Ctrl\/Cmd \+ Shift \+ N/.test(guide);
+  assert.ok(guideShortcuts, "guide documents both assistant shortcuts");
+});
+
+test("assistant context captures selected text, blocks and database rows", () => {
+  assert.match(app, /function captureAiSelection\(/);
+  assert.match(app, /userSelection: captureAiSelection\(\)/);
+  assert.match(app, /state\.selectedBlocks/);
+  assert.match(app, /state\.rowSelection/);
+  assert.match(app, /window\.getSelection/);
+  assert.match(app, /selectionchange/);
+  assert.match(guide, /selected text/i);
+  assert.match(guide, /selected blocks/i);
+  assert.match(guide, /selected rows/i);
 });
 
 test("bundled guide explains optional AI, local chats, synced workspace files, client memory and Claude CLI", () => {
