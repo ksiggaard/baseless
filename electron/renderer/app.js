@@ -17256,6 +17256,14 @@ function openAiChat() {
   focusAiComposer();
 }
 
+function toggleAiChat() {
+  if (state.ai.prefs.enabled && state.ai.open) {
+    toggleAiPanel(false);
+    return;
+  }
+  openAiChat();
+}
+
 function startNewAiChat() {
   if (!state.ai.prefs.enabled) {
     state.selection = { kind: "settings" };
@@ -17417,7 +17425,7 @@ function renderAiPanel() {
     el("div", { class: "ai-panel-title" }, el("span", { class: "mi" }, "auto_awesome"), "Assistant"),
     el("div", { class: "ai-panel-actions" },
       el("button", { class: "ai-icon-btn", type: "button", title: `New chat (${formatShortcut("Shift+N", APP_PLATFORM)})`, "aria-label": "New chat", onclick: () => startNewAiChat() }, "+"),
-      el("button", { class: "ai-icon-btn", type: "button", title: "Close assistant", "aria-label": "Close assistant", onclick: () => toggleAiPanel(false) }, "×"),
+      el("button", { class: "ai-icon-btn", type: "button", title: `Close assistant (${formatShortcut("Shift+A", APP_PLATFORM)})`, "aria-label": "Close assistant", onclick: () => toggleAiPanel(false) }, "×"),
     ),
   );
   const chatSelect = el("select", { class: "form-input ai-chat-select", "aria-label": "Chat history", title: "Chat history — stored on this computer only" },
@@ -18102,7 +18110,7 @@ function renderWelcomeView() {
     [formatShortcutSpaced(",", APP_PLATFORM), "Open Settings"],
   ];
   if (state.ai.prefs.enabled) {
-    shortcuts.push([formatShortcutSpaced("Shift + A", APP_PLATFORM), "Open assistant"]);
+    shortcuts.push([formatShortcutSpaced("Shift + A", APP_PLATFORM), "Open or close assistant"]);
     shortcuts.push([formatShortcutSpaced("Shift + N", APP_PLATFORM), "New assistant chat"]);
   }
   const steps = [
@@ -18337,7 +18345,7 @@ document.addEventListener("keydown", (e) => {
   // Assistant shortcuts: Ctrl/Cmd+Shift+A opens chat; Ctrl/Cmd+Shift+N starts a new chat.
   if (isAiChatShortcut(e)) {
     e.preventDefault();
-    openAiChat();
+    toggleAiChat();
     return;
   }
   if (isNewAiChatShortcut(e)) {

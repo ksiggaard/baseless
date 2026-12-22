@@ -115,8 +115,9 @@ test("assistant has shortcuts to open chat and start a new chat", () => {
   assert.match(app, /isAiChatShortcut/);
   assert.match(app, /isNewAiChatShortcut/);
   assert.match(app, /function openAiChat\(/);
+  assert.match(app, /function toggleAiChat\(/);
   assert.match(app, /function startNewAiChat\(/);
-  assert.match(app, /if \(isAiChatShortcut\(e\)\)[\s\S]{0,160}openAiChat\(\)/);
+  assert.match(app, /if \(isAiChatShortcut\(e\)\)[\s\S]{0,160}toggleAiChat\(\)/);
   assert.match(app, /if \(isNewAiChatShortcut\(e\)\)[\s\S]{0,160}startNewAiChat\(\)/);
   assert.match(app, /title: `New chat \(\$\{formatShortcut\("Shift\+N", APP_PLATFORM\)\}\)`/);
   assert.match(app, /formatShortcut\("Shift\+A", APP_PLATFORM\)/, "assistant toggle mentions its shortcut");
