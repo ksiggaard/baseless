@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator } from "../electron/renderer/workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems } from "../electron/renderer/workspace-ui.js";
 
 test("workspace menu lists Workspace, Settings, Documentation in order with icons", () => {
   const items = workspaceMenuItems();
@@ -89,4 +89,14 @@ test("favorites section is visible only when at least one element is favorited",
   assert.equal(favoritesSectionVisible([]), false);
   assert.equal(favoritesSectionVisible(null), false);
   assert.equal(favoritesSectionVisible([{ id: "Y", favorite: 1 }]), true, "truthy flag counts");
+});
+
+test("reload menu has local reload plus git actions for git workspaces and local-only actions otherwise", () => {
+  const local = reloadMenuItems({ repo: false });
+  assert.deepEqual(local.map((i: any) => i.id), ["reload", "enable-git", "clone-git"]);
+  const git = reloadMenuItems({ repo: true, branch: "main", conflicts: [] });
+  assert.deepEqual(git.map((i: any) => i.id), ["reload", "sync", "pull", "push", "hosting"]);
+  const conflicted = reloadMenuItems({ repo: true, branch: "main", conflicts: ["docs/DOC-1.md"] });
+  assert.deepEqual(conflicted.map((i: any) => i.id), ["reload", "resolve", "sync", "pull", "push", "hosting"]);
+  assert.match(conflicted[1]!.label, /Resolve Git conflicts \(1\)/);
 });

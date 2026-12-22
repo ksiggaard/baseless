@@ -2151,3 +2151,13 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .git-conflict-editor { min-height: 280px; font: 12px var(--font-mono); resize: vertical; }
 .git-manual-overlay { z-index: 260; }
 @media (max-width: 640px) { .git-status-grid { grid-template-columns: 1fr; } .git-conflict-previews { grid-template-columns: 1fr; } }
+
+/* Sidebar reload/git dropdown and tiny Git workspace logo. */
+.workspace-reload-btn { position: relative; }
+.workspace-reload-glyph { font-size: 15px; line-height: 1; display: inline-flex; }
+.workspace-reload-btn.is-git { color: var(--text); }
+.sidebar-git-logo { position: absolute; right: 1px; bottom: 1px; width: 10px; height: 10px; display: inline-flex; align-items: center; justify-content: center; color: #f05033; background: var(--panel); border-radius: 3px; pointer-events: none; }
+.sidebar-git-logo svg { display: block; width: 9px; height: 9px; }
+.workspace-reload-menu { z-index: 80; padding: 4px; }
+.workspace-reload-menu .page-menu-item { gap: 8px; }
+.workspace-reload-menu .page-menu-icon { width: 16px; color: var(--muted); }
