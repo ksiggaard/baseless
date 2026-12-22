@@ -22,6 +22,7 @@ import { viewMenuItems } from "./app-menu.js";
 import { listSystemFonts } from "./system-fonts.js";
 import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
 import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
+import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
@@ -216,6 +217,7 @@ function openRoot(root) {
 let updateResult = null;
 let updateInFlight = null;
 let lastUpdateDownload = null; // { path, sha256 } of the last verified update download
+let lastUpdateApplied = false; // macOS bundle already replaced by this download
 
 async function runUpdateCheck() {
   if (updateInFlight) return updateInFlight;
@@ -455,25 +457,51 @@ app.whenReady().then(() => {
     const res = await downloadUpdate(r);
     if (!res || !res.ok) return res;
     lastUpdateDownload = res;
+    lastUpdateApplied = false;
     // Linux AppImage: replace the running AppImage in place right away (the
     // next launch runs the new version); the renderer offers "Restart & update".
     const target = appImageTarget();
-    if (!target) return { ...res, applied: false, canApply: false };
-    const applied = installAppImageUpdate({ target, downloaded: res.path });
+    if (target) {
+      const applied = installAppImageUpdate({ target, downloaded: res.path });
+      return applied.ok
+        ? { ...res, applied: true, canApply: true }
+        : { ...res, applied: false, canApply: true, applyError: applied.error || "could not replace the AppImage" };
+    }
+    // macOS .app bundle: extract the zip, strip quarantine and swap the
+    // bundle in place; the downloaded zip stays as a manual fallback.
+    const macTarget = process.platform === "darwin" ? macAppBundlePath(process.execPath) : null;
+    if (!macTarget) return { ...res, applied: false, canApply: false };
+    const applied = installMacUpdate({ targetApp: macTarget, downloaded: res.path });
+    if (applied.ok) lastUpdateApplied = true;
     return applied.ok
       ? { ...res, applied: true, canApply: true }
-      : { ...res, applied: false, canApply: true, applyError: applied.error || "could not replace the AppImage" };
+      : { ...res, applied: false, canApply: true, applyError: applied.error || "could not replace the app bundle" };
   });
   ipcMain.handle("updates:apply", () => {
-    // Restart into the updated AppImage. If the in-place replace did not
-    // happen at download time (e.g. it happened from a different location),
-    // try again now before relaunching.
+    // Restart into the updated build. If the in-place replace did not happen
+    // at download time (or it happened from a different location), try again
+    // now before relaunching.
     const target = appImageTarget();
-    const plan = relaunchPlan();
-    if (!target || !plan) return { ok: false, error: "this build cannot update itself — open the downloaded file instead" };
-    if (lastUpdateDownload && existsSync(lastUpdateDownload.path)) {
-      const res = installAppImageUpdate({ target, downloaded: lastUpdateDownload.path });
-      if (!res.ok) return { ok: false, error: res.error || "could not replace the AppImage" };
+    if (target) {
+      const plan = relaunchPlan();
+      if (!plan) return { ok: false, error: "this build cannot update itself — open the downloaded file instead" };
+      if (lastUpdateDownload && existsSync(lastUpdateDownload.path)) {
+        const res = installAppImageUpdate({ target, downloaded: lastUpdateDownload.path });
+        if (!res.ok) return { ok: false, error: res.error || "could not replace the AppImage" };
+      }
+      app.relaunch(plan);
+      setImmediate(() => app.exit(0));
+      return { ok: true };
+    }
+    const plan = process.platform === "darwin" ? macRelaunchPlan(process.execPath) : null;
+    if (!plan) return { ok: false, error: "this build cannot update itself — open the downloaded file instead" };
+    if (!lastUpdateApplied && lastUpdateDownload && existsSync(lastUpdateDownload.path)) {
+      const targetApp = macAppBundlePath(process.execPath);
+      const res = targetApp
+        ? installMacUpdate({ targetApp, downloaded: lastUpdateDownload.path })
+        : { ok: false, error: "not running from an app bundle" };
+      if (!res.ok) return { ok: false, error: res.error || "could not replace the app bundle" };
+      lastUpdateApplied = true;
     }
     app.relaunch(plan);
     setImmediate(() => app.exit(0));
