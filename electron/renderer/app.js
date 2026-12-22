@@ -17241,7 +17241,7 @@ function persistAiChats() {
 }
 
 function focusAiComposer() {
-  requestAnimationFrame(() => document.querySelector(".ai-input")?.focus());
+  requestAnimationFrame(() => document.querySelector(".ai-input")?.focus({ preventScroll: true }));
 }
 
 function openAiChat() {
