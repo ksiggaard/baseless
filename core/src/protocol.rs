@@ -31,7 +31,7 @@ fn is_read_only(cmd: &str) -> bool {
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "optimize_database" | "rebuild_search_index")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -743,6 +743,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "workspace_set_regional" => {
             let regional = crate::workspace::set_regional(sync_root, args)?;
             Ok(json!({"regional": regional}))
+        }
+        "set_author" => {
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            crate::create::set_author(Some(name));
+            Ok(json!({"author": name.trim()}))
         }
         "workspace_set_name" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("workspace_set_name requires args.name")?;

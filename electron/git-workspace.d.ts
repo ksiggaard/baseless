@@ -18,6 +18,7 @@ export interface GitStatus {
   behind: number;
   conflicts: string[];
   clean: boolean;
+  userName: string;
 }
 export interface GitConflict {
   path: string;
@@ -40,6 +41,7 @@ export declare function sshCommandForKey(keyPath: string, home?: string): string
 export declare function gitEnv(opts?: { auth?: string; sshKeyPath?: string; env?: Record<string, string | undefined> }): Record<string, string | undefined>;
 export declare function gitAvailable(): boolean;
 export declare function isGitRepo(root: string): boolean;
+export declare function gitConfigUserName(root: string): string;
 export declare function gitStatus(root: string): GitStatus;
 export declare function configureGitWorkspace(root: string, patch?: Partial<GitConfig>): GitStatus;
 export declare function initGitWorkspace(root: string, opts?: { remoteUrl?: string; branch?: string; auth?: string; sshKeyPath?: string; autoPull?: boolean }): { ok: true; status: GitStatus };

@@ -89,11 +89,17 @@ function getUiPrefs() {
   if (!uiPrefs) uiPrefs = readUiPrefs(uiPrefsFile());
   return uiPrefs;
 }
+function defaultAuthorName(env = process.env) {
+  const candidates = [env.BASELESS_AUTHOR, env.USER, env.USERNAME];
+  for (const c of candidates) { if (typeof c === "string" && c.trim()) return c.trim(); }
+  return "local";
+}
 function uiPrefsInfo() {
-  return { ...getUiPrefs(), canHideAppMenu: process.platform !== "darwin" };
+  return { ...getUiPrefs(), defaultAuthor: defaultAuthorName(), canHideAppMenu: process.platform !== "darwin" };
 }
 function persistUiPrefs(patch) {
   uiPrefs = writeUiPrefs(uiPrefsFile(), patch);
+  if (core) core.request("set_author", { name: uiPrefs.author || "" }).catch(() => {});
   for (const w of BrowserWindow.getAllWindows()) {
     if (typeof w.isDestroyed === "function" && w.isDestroyed()) continue;
     applyMenuBarVisibility(w, uiPrefs);
@@ -222,6 +228,7 @@ async function openRoot(root, { fresh = false } = {}) {
   core = new CoreClient({ root, index, bin: resolveCoreBin(appDir, app.isPackaged) }).start();
   currentRoot = root;
   currentMigrations = null;
+  await core.request("set_author", { name: getUiPrefs().author || "" }).catch(() => {});
   if (brandNew) {
     // A brand-new workspace already matches the latest format; stamp it so
     // the migration warning does not fire on an empty workspace.

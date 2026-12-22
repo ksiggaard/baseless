@@ -145,6 +145,16 @@ function remoteUrlOf(root) {
   return r.ok ? String(r.stdout).trim() : "";
 }
 
+/** Git user.name for this repo, falling back to the global git config. */
+export function gitConfigUserName(root) {
+  if (root && isGitRepo(root)) {
+    const r = runGit(root, ["config", "user.name"], { allowFail: true });
+    if (r.ok && String(r.stdout).trim()) return String(r.stdout).trim();
+  }
+  const g = spawnSync(gitBin(), ["config", "--global", "user.name"], { encoding: "utf8" });
+  return !g.error && g.status === 0 ? String(g.stdout || "").trim() : "";
+}
+
 function currentBranch(root) {
   const r = runGit(root, ["symbolic-ref", "--short", "HEAD"], { allowFail: true });
   return r.ok ? String(r.stdout).trim() : "";
@@ -204,6 +214,7 @@ export function gitStatus(root) {
       behind: 0,
       conflicts: [],
       clean: true,
+      userName: gitConfigUserName(root),
     };
   }
   const branch = currentBranch(root) || config.branch || DEFAULT_BRANCH;
@@ -234,6 +245,7 @@ export function gitStatus(root) {
     behind,
     conflicts: conflictPaths,
     clean: changed.length === 0 && conflictPaths.length === 0,
+    userName: gitConfigUserName(root),
   };
 }
 

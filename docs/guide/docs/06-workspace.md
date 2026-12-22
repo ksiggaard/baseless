@@ -121,6 +121,12 @@ When nothing is open, the welcome page shows a few theme preview cards
 
 ### Application
 
+- **Author** — set the name recorded in `created_by` and `last_edited_by`
+  on pages you create or edit. This is especially useful when several people
+  sync the same workspace through Git. Leave it blank to use your system
+  username; for a Git workspace you can click **Use Git username** to copy
+  the repository's `user.name`. The setting is stored per installation, not
+  in workspace data.
 - **Hide the application menu bar** on Linux and Windows. Press
   `Ctrl/Cmd + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.

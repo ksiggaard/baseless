@@ -15,28 +15,29 @@ import {
 
 test("ui prefs default to showing the application menu", () => {
   const file = join(mkdtempSync(join(tmpdir(), "ui-prefs-")), "ui-prefs.json");
-  assert.deepEqual(DEFAULT_UI_PREFS, { hideAppMenu: false });
-  assert.deepEqual(readUiPrefs(file), { hideAppMenu: false });
-  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: "yes" }), { hideAppMenu: false });
+  assert.deepEqual(DEFAULT_UI_PREFS, { hideAppMenu: false, author: "" });
+  assert.deepEqual(readUiPrefs(file), { hideAppMenu: false, author: "" });
+  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: "yes" }), { hideAppMenu: false, author: "" });
+  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: false, author: "  Ada Lovelace  " }), { hideAppMenu: false, author: "Ada Lovelace" });
 });
 
 test("ui prefs persist hideAppMenu and tolerate corrupt files", () => {
   const dir = mkdtempSync(join(tmpdir(), "ui-prefs-"));
   const file = join(dir, "ui-prefs.json");
-  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: true }), { hideAppMenu: true });
-  assert.deepEqual(readUiPrefs(file), { hideAppMenu: true });
-  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: false, unknown: 1 }), { hideAppMenu: false });
+  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: true, author: "Ada" }), { hideAppMenu: true, author: "Ada" });
+  assert.deepEqual(readUiPrefs(file), { hideAppMenu: true, author: "Ada" });
+  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: false, unknown: 1 }), { hideAppMenu: false, author: "Ada" });
   const corrupt = join(dir, "corrupt.json");
   writeFileSync(corrupt, "{oops");
-  assert.deepEqual(readUiPrefs(corrupt), { hideAppMenu: false });
+  assert.deepEqual(readUiPrefs(corrupt), { hideAppMenu: false, author: "" });
 });
 
 test("toggleAppMenuPrefs flips hideAppMenu on Linux/Windows and is a no-op on macOS", () => {
   assert.equal(APP_MENU_TOGGLE_ACCELERATOR, "CmdOrCtrl+Shift+M");
-  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false }, "linux"), { hideAppMenu: true });
-  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: true }, "win32"), { hideAppMenu: false });
-  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false }, "darwin"), { hideAppMenu: false });
-  assert.deepEqual(toggleAppMenuPrefs(null, "linux"), { hideAppMenu: true });
+  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false }, "linux"), { hideAppMenu: true, author: "" });
+  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: true }, "win32"), { hideAppMenu: false, author: "" });
+  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false, author: "Ada" }, "darwin"), { hideAppMenu: false, author: "Ada" });
+  assert.deepEqual(toggleAppMenuPrefs(null, "linux"), { hideAppMenu: true, author: "" });
 });
 
 test("applyMenuBarVisibility hides and restores the menu bar on Linux/Windows but is a no-op on macOS", () => {
