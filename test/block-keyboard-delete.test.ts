@@ -48,7 +48,7 @@ test("Backspace at the start of non-empty text merges lists as well as paragraph
 });
 
 test("renderer wires keyboard deletion for text blocks and all non-text block rows", () => {
-  assert.match(app, /import \{ moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent \} from "\.\/block-nav\.js"/);
+  assert.match(app, /from "\.\/block-nav\.js"/);
   assert.match(app, /backspaceIntent\(block, index, blocks, atStart\)/);
   assert.match(app, /e\.key === "Delete"/);
   assert.match(app, /selectBlockForKeyboard\(uid\)/);

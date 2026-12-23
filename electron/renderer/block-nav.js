@@ -87,6 +87,41 @@ export function backspaceIntent(block, index, blocks, caretAtStart) {
 /** What the Delete key should do for a focused block. Empty and non-text
  *  blocks are removed directly; at the end of a text block the next text block
  *  is merged into it. */
+/** When Escape clears a multi-block selection, choose a text block to focus
+ *  so the caret (and arrow-key navigation) returns to the page. The active
+ *  selected text block wins; otherwise the first selected text block, then the
+ *  nearest text block to the selection. */
+export function selectionEscapeFocusUid(blocks, selectedUids, activeUid) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const selected = new Set((Array.isArray(selectedUids) ? selectedUids : []).map(String));
+  const isText = (b) => !!b && TEXT_TYPES.has(b.type);
+  const uidOf = (b) => (b && b.__uid != null ? String(b.__uid) : "");
+  if (activeUid != null && selected.has(String(activeUid))) {
+    const active = list.find((b) => uidOf(b) === String(activeUid));
+    if (isText(active)) return uidOf(active);
+  }
+  const firstSelectedText = list.find((b) => selected.has(uidOf(b)) && isText(b));
+  if (firstSelectedText) return uidOf(firstSelectedText);
+  const firstIdx = list.findIndex((b) => selected.has(uidOf(b)));
+  if (firstIdx >= 0) {
+    for (let i = firstIdx + 1; i < list.length; i++) if (isText(list[i])) return uidOf(list[i]);
+    for (let i = firstIdx - 1; i >= 0; i--) if (isText(list[i])) return uidOf(list[i]);
+  }
+  const any = list.find(isText);
+  return any ? uidOf(any) : null;
+}
+
+/** ArrowDown on the last block creates an empty paragraph below unless that
+ *  block is already empty (Enter is how you add more blocks once there). */
+export function arrowDownCreatesBlock(blocks, index) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  if (index < 0 || index !== list.length - 1) return false;
+  const block = list[index];
+  if (!block) return false;
+  if (TEXT_TYPES.has(block.type)) return String(block.text || "").trim() !== "";
+  return true;
+}
+
 export function deleteIntent(block, index, blocks, caretAtEnd) {
   if (!block) return "none";
   if (!TEXT_TYPES.has(block.type)) return "delete";

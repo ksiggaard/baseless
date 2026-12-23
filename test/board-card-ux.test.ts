@@ -7,7 +7,7 @@ import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
-test("board cards open in a modal on large screens and outside-click/fullscreen are wired", () => {
+test("board cards open in a modal on large screens with outside-click and open-as-page wired", () => {
   assert.equal(boardCardUsesModal(1200), true);
   assert.equal(boardCardUsesModal(800), false);
   assert.match(app, /function openBoardCard\(/);
@@ -17,9 +17,36 @@ test("board cards open in a modal on large screens and outside-click/fullscreen 
   assert.match(app, /openBoardCard\(row\.page\)/);
   assert.match(app, /class: "card-modal-overlay"/);
   assert.match(app, /if \(e\.target === overlay\) closeCardModal\(\)/);
-  assert.match(app, /card-modal-fullscreen/);
-  assert.match(app, /fullscreen_exit/);
-  assert.match(css, /\.card-modal-overlay\.fullscreen \.card-modal-panel\s*\{[^}]*width:\s*100vw[^}]*height:\s*100vh/);
+  assert.match(app, /function openCardAsPage\(/);
+  assert.match(app, /card-modal-open-page/);
+  assert.match(app, /openCardAsPage\(\)/);
+  assert.doesNotMatch(app, /state\.cardModal\.fullscreen/);
+  assert.match(css, /body:has\(\.card-modal-overlay\) \.cover-picker/);
+  const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(renderModal, "found renderCardModal");
+  assert.doesNotMatch(renderModal, /card-modal-title/, "toolbar has no duplicate title; title lives in the page content");
+  assert.doesNotMatch(app, /querySelector\("\.card-modal-title"\)/, "title updates do not target a toolbar title");
+  assert.doesNotMatch(css, /\.card-modal-title\s*\{/, "no toolbar title styles");
+});
+
+test("modal page keeps favorite, page menu, cover and icon actions reachable above the modal", () => {
+  assert.match(app, /function renderCardModalToolbar\(/);
+  const toolbar = /function renderCardModalToolbar\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(toolbar, "found renderCardModalToolbar");
+  assert.match(toolbar, /favoriteStarButton\("page"/);
+  assert.match(toolbar, /openElementMenu\(e, "page"/);
+  const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(renderModal, /renderCardModalToolbar\(/);
+  assert.match(toolbar, /openCardAsPage/);
+  const rerender = /function rerenderMain\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(rerender, /renderCardModalToolbar/);
+  assert.match(app, /Change icon…/);
+  const menu = /function renderPageMenu\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(menu, /Add cover|Change cover/);
+  assert.match(menu, /openIconPicker/);
+  assert.match(css, /\.card-modal-overlay\s*\{[^}]*z-index:\s*100/);
+  assert.match(css, /body:has\(\.card-modal-overlay\)[^{]*\{[^}]*z-index:\s*1[12]0/);
+  assert.match(css, /\.card-modal-body \.view-icon-row \.icon-btn/);
 });
 
 test("board options use a divider drag list without checkboxes or move buttons", () => {
@@ -51,10 +78,34 @@ test("list layout uses divider drag visibility and supports hidden spacers/separ
   assert.deepEqual(listDisplayItems(items, defs), [{ kind: "column", key: "a", hidden: false }]);
 });
 
-test("board card has a click handler separate from drag and title button", () => {
+test("board card opens from any left click, not a special title button, and right-click only opens the menu", () => {
   const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
   assert.ok(card, "found board card renderer");
   assert.match(card, /onclick:/);
   assert.match(card, /openBoardCard\(row\.page\)/);
   assert.match(card, /ondragstart:/);
+  assert.match(card, /oncontextmenu:/);
+  assert.match(card, /openBoardCardMenu\(e, row/);
+  assert.doesNotMatch(card, /db-board-card-title-btn/, "title is not a special button");
+  assert.doesNotMatch(app, /db-board-card-title-btn/);
+  assert.doesNotMatch(css, /db-board-card-title-btn/);
+});
+
+test("right-clicking a board card opens a card context menu with Delete card and Move card to column submenu", () => {
+  const fn = /function openBoardCardMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(fn, "found openBoardCardMenu");
+  assert.match(fn, /"Open page"|"Open card"/);
+  assert.match(fn, /"Delete card"/);
+  assert.match(fn, /"Move card to column"/);
+  assert.match(fn, /board-card-submenu/);
+  assert.match(fn, /dbRequest\("set_cell", \{ rowId: row\.id, key: move\.key/);
+  assert.match(fn, /dbRequest\("delete_row"/);
+  assert.match(fn, /reloadTable\(tableId\)/);
+  assert.match(fn, /board-card-menu/);
+  const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
+  assert.match(card, /visibleNames/, "card passes board column names to the menu");
+  assert.match(card, /boardBaseDef\.key/, "card passes the board base column key");
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  assert.match(guide, /right-click.*card|Delete card/i);
+  assert.match(guide, /Move card to column/);
 });

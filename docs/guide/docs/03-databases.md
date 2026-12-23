@@ -105,7 +105,9 @@ are available even when no row currently uses them.
 In a multi-select cell, the selected options show as coloured pills. Click
 the pills or an empty cell to open the checkbox option picker; you can search
 or create a new option there too. In a select cell, click the value to choose
-an existing option or type a new one.
+an existing option or type a new one. Option pickers show each option name once
+in its configured pill colour, and the selected value above (on a row page or
+card) uses that same option colour.
 
 ### Numbers
 
@@ -332,10 +334,18 @@ example Status: Planned, Active, Done).
 - Open **Board options** (or choose Board in the new-view dialog) to pick
   the Select column, card size (Small, Medium, Large), which properties show
   on cards and whether cards use the option's colour as a tint.
+- Right-click a card for its context menu: **Open page**, **Open in new tab**,
+  **Move card to column** (opens a side submenu listing the board's columns;
+  picking one sets the card's Select value), and **Delete card** (deleted rows
+  and their row pages are removed). Move and delete are hidden when the
+  database is locked or read-only.
 - Click a card to open its row page. On a wide window it opens in a modal
-  over the board; use the fullscreen button in the modal toolbar to expand it
-  and click outside the modal (or the close button) to dismiss it. On narrow
-  windows it opens as a normal tab.
+  over the board; the toolbar keeps the favourite star and page `⋯` menu in
+  the upper right next to **Open as full page** and close. The page keeps its
+  cover and icon controls (also available from the page `⋯` menu), and
+  clicking outside the modal dismisses it. **Open as full page** leaves the
+  modal and opens the row page in the normal full page view (with sidebar and
+  tabs). On narrow windows it opens as a normal tab directly.
 - Drag cards up and down within a column to reorder them, or drag a card to
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll

@@ -101,10 +101,15 @@ or action; press `Esc` or click outside to close it.
 
 ## Editing and deleting blocks with the keyboard
 
-Press `Enter` to add a block below. Arrow keys move between blocks; when the
-caret reaches a table, image, link, inline database or divider, that block is
+Press `Enter` to add a block below. Arrow keys move between blocks; pressing
+`ArrowDown` on the last line of the last block adds a new empty paragraph below
+and moves the caret into it. Pressing `ArrowDown` again in that empty block
+does nothing — press `Enter` when you want another block. When the caret
+reaches a table, image, link, inline database or divider, that block is
 selected as a whole. Select a block this way (or click an image/table border or
 press `Esc` inside a table) and press `Backspace` or `Delete` to remove it.
+Pressing `Esc` to clear a multi-block selection returns the caret to a block so
+you can keep navigating with the keyboard.
 `Backspace` on an empty block — including an empty list item or the first
 block — deletes it directly; `Delete` at the end of a text block merges the
 next text block into it. `Esc` clears a keyboard block selection.

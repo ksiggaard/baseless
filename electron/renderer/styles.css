@@ -1397,6 +1397,12 @@ table.rendered-table, .view-content table th, .view-content table td { }
 .prop-menu-head { font-size: 11px; color: var(--muted); padding: 4px 8px 6px; display: flex; gap: 6px; align-items: center; }
 .prop-menu-item { display: flex; align-items: center; gap: 8px; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; cursor: pointer; text-align: left; }
 .prop-menu-item:hover { background: var(--selected); }
+.prop-menu-item.danger { color: #ff9b9b; }
+.prop-menu-item.danger:hover { background: #3a2226; }
+.board-card-menu { width: 190px; }
+.board-card-submenu { width: 180px; max-height: 320px; overflow: auto; }
+.prop-menu-item.has-submenu .prop-menu-arrow { margin-left: auto; }
+.prop-menu-item.current { color: var(--accent); }
 .prop-menu-icon { width: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
 .prop-menu-label { flex: 1; }
 .prop-menu-check { color: var(--text); }
@@ -2111,8 +2117,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .db-board-card-body { padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; }
 .db-board-card-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .db-board-card-icon { font-size: 15px; color: var(--muted); flex: none; }
-.db-board-card-title-btn, .db-board-card-title-text { background: transparent; border: 0; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.db-board-card-title-btn:hover { text-decoration: underline; }
+.db-board-card-title-text { color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .db-board-card-prop { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); min-width: 0; }
 .db-board-card-prop-label { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .db-board-card-prop .db-list-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -2517,16 +2522,33 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .super-db-option .mi { font-size: 16px; color: var(--muted); }
 
 /* Board card page modal on large screens */
-.card-modal-overlay { position: fixed; inset: 0; z-index: 225; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
+.card-modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
 .card-modal-panel { width: min(1060px, 86vw); height: min(88vh, 920px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.52); }
-.card-modal-toolbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--line); background: var(--panel-alt); }
-.card-modal-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; color: var(--muted); }
+.card-modal-toolbar { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 7px 8px; border-bottom: 1px solid var(--line); background: var(--panel-alt); }
 .card-modal-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
 .card-modal-btn:hover { color: var(--text); background: var(--chip); }
 .card-modal-body { flex: 1; min-height: 0; display: flex; }
 .card-modal-body > main.main { flex: 1; min-width: 0; min-height: 0; height: auto; }
-.card-modal-overlay.fullscreen { padding: 0; }
-.card-modal-overlay.fullscreen .card-modal-panel { width: 100vw; height: 100vh; max-height: none; border-radius: 0; border: 0; }
+.card-modal-toolbar .fav-toggle, .card-modal-toolbar .page-more-btn { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.card-modal-body .view-icon-row .icon-btn, .card-modal-body .view-icon-row .view-cover-add-inline { opacity: 1; }
+/* Menus/popovers opened from a card modal must sit above its overlay. */
+body:has(.card-modal-overlay) .page-menu,
+body:has(.card-modal-overlay) .icon-picker,
+body:has(.card-modal-overlay) .cover-picker,
+body:has(.card-modal-overlay) .gradient-picker,
+body:has(.card-modal-overlay) .prop-popover,
+body:has(.card-modal-overlay) .prop-menu,
+body:has(.card-modal-overlay) .block-menu,
+body:has(.card-modal-overlay) .slash-menu,
+body:has(.card-modal-overlay) .fmt-bar,
+body:has(.card-modal-overlay) .linkpage-picker,
+body:has(.card-modal-overlay) .link-chooser,
+body:has(.card-modal-overlay) .ref-picker,
+body:has(.card-modal-overlay) .drop-indicator,
+body:has(.card-modal-overlay) .col-drop-indicator,
+body:has(.card-modal-overlay) .block-drop-line,
+body:has(.card-modal-overlay) .marquee-rect,
+body:has(.card-modal-overlay) .toast { z-index: 120; }
 .board-options-row { padding: 5px 6px; }
 .board-options-row.hidden, .list-layout-row.hidden { opacity: .55; }
 .board-options-row.dragging, .list-layout-row.dragging { opacity: .45; }
