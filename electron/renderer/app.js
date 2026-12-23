@@ -21142,6 +21142,8 @@ function render() {
   const app = document.querySelector("#app");
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
   app.dataset.aiPlacement = aiPanelPlacement();
+  const drawingFocusActive = !!(state.drawingFocus && state.selection.kind === "page" && state.selection.id === state.drawingFocus.pageId && !modal);
+  app.classList.toggle("drawing-focus-active", drawingFocusActive);
   const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
   if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
   const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;

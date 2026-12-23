@@ -204,9 +204,10 @@ Tools and shortcuts (when the drawing is focused):
   removed too). `Esc` clears the selection / returns to Select.
 - Wheel zooms; **Alt-drag** (or middle-button drag) pans the canvas.
 - The toolbar uses compact icons (hover for the tool name and shortcut).
-- **Open** (the expand icon) opens the drawing in a full app-framed view: the
-  canvas fills the main area while the sidebar, tabs and app frame stay
-  visible. Use **Back to page** to return.
+- **Open** (the expand icon) opens the drawing in full editing mode: the
+  drawing takes over the entire app frame — the sidebar, tab strip and page
+  topbar are hidden and the canvas fills the whole window. Use **Back to page**
+  to restore the normal app frame.
 
 Shapes, arrows and connector lines are drawn with sketchy hand-drawn double
 strokes rather than perfect geometry (arrow/line shafts are wobbly polylines,

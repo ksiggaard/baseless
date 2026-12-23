@@ -53,10 +53,10 @@ inline block (`/inline-drawing`).
   15°), wheel zoom, Alt/middle-drag pan, text editing overlay, link picker and
   SVG export (`exportMode` adds the paper background and strips editor-only
   selection handles/attributes and rotates world bounds). Drawing blocks also
-  have an **Open** action that switches the current page to a full
-  app-framed drawing view (`state.drawingFocus`, sidebar/tabs remain visible,
-  canvas fills the main area) with a **Back to page** button — not a browser
-  fullscreen overlay.
+  have an **Open** action that switches the current page to full editing mode
+  (`state.drawingFocus`): it takes over the entire app frame — the sidebar,
+  tab strip and page topbar are hidden and the canvas fills the whole window —
+  with a compact **Back to page** button (not a browser fullscreen overlay).
 - **Persistence:** every mutation re-serializes the scene into the block and
   uses the existing debounced `blocksCommit()` page save; runtime view/tool/
   selection state is not persisted. Read-only workspaces/pages render a
