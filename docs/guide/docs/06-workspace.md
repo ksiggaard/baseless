@@ -145,6 +145,10 @@ Make Baseless comfortable to look at:
   and code syntax, so color-capable e-ink devices keep useful color cues.
 - **Code color scheme** — choose a separate palette for code blocks.
 - **Contrast** slider — adjust text, borders and accents from 70% to 140%.
+- All themes — including light themes such as GitHub Light, Catppuccin Latte,
+  Solarized Light and Bleink — style tabs, tables, row/column hover highlights,
+  icon tiles and status badges to match the theme, with accessible contrast for
+  status and body text on both page and panel surfaces.
 - **Default highlight color** — the colour applied by the highlight button;
   the arrow opens all ten colours.
 - **Highlight palette** — switch between the default colours and a

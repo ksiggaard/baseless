@@ -474,11 +474,17 @@ export function themeCssVars(raw, fontOptions = FONT_OPTIONS) {
   const palette = HIGHLIGHT_PALETTES[s.highlightPalette] || THEME_HIGHLIGHT_COLORS;
   const hl = (palette.find((h) => h.id === s.highlightColor) || palette[0]).hex;
   const highlightVars = Object.fromEntries(palette.map((h) => [`--hl-${h.id}`, h.hex]));
+  // Semantic status text colours that meet WCAG AA contrast on both the
+  // page background and panel surfaces in dark and light themes.
+  const semantic = baseG.dark
+    ? { danger: "#ff9b9b", success: "#7ee2a8", warning: "#f0c36d" }
+    : { danger: "#b42318", success: "#116329", warning: "#9a6700" };
   return {
     "--bg": g.bg, "--panel": g.panel, "--line": g.line, "--text": g.text, "--muted": g.muted,
     "--accent": g.accent, "--chip": g.chip, "--hover": g.hover, "--selected": g.selected,
     "--topbar": g.topbar, "--panel-alt": g.panelAlt, "--line-strong": g.lineStrong,
     "--input": g.input, "--line-soft": g.lineSoft, "--bg-deep": g.bgDeep,
+    "--danger": semantic.danger, "--success": semantic.success, "--warning": semantic.warning,
     "--code-panel": c.bg, "--code-gutter": c.gutter, "--code-text": c.text,
     "--code-keyword": c.keyword, "--code-string": c.string, "--code-number": c.number,
     "--code-comment": c.comment, "--code-func": c.func, "--code-type": c.type,
