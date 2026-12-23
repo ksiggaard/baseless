@@ -12762,7 +12762,7 @@ const TBL_ICON = {
   trash: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/></svg>',
 };
 
-const TBL_COLUMN_TYPE_LABELS = { text: "Text", select: "Select", multi_select: "Multi-select", date: "Date", number: "Number", url: "URL" };
+const TBL_COLUMN_TYPE_LABELS = { text: "Text", select: "Select", multi_select: "Multi-select", date: "Date", number: "Number", url: "URL", email: "Email" };
 
 function openTableColumnTypeConfig({ title, label, placeholder, value, inputType = "text", min, max, onSave }) {
   const overlay = el("div", { class: "confirm-overlay" });
@@ -12788,26 +12788,46 @@ function openTableColumnTypeConfig({ title, label, placeholder, value, inputType
   try { input.select(); } catch { /* ignore */ }
 }
 
-function openTableTypeMenu(anchorEl, block, uid, colIndex, model) {
-  closeTableCtxMenu();
+function closeTableSubmenu(parent) {
+  parent?.querySelector(":scope > .table-submenu")?.remove();
+}
+
+function openTableSubmenu(parent, anchorEl, items) {
+  closeTableSubmenu(parent);
+  const sub = el("div", { class: "page-menu table-submenu" }, ...items);
+  parent.append(sub);
+  const r = anchorEl.getBoundingClientRect();
+  const mr = parent.getBoundingClientRect();
+  sub.style.left = `${Math.round(mr.right + 2)}px`;
+  sub.style.top = `${Math.round(r.top)}px`;
+  requestAnimationFrame(() => {
+    if (!sub.isConnected) return;
+    const sr = sub.getBoundingClientRect();
+    if (sr.right > window.innerWidth - 8) sub.style.left = `${Math.max(8, mr.left - sr.width - 2)}px`;
+    if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
+  });
+  return sub;
+}
+
+/** Submenu listing the table column types with a check mark on the current
+ *  type. Mirrors the database property "Change type" picker. */
+function tableTypeSubmenu(parent, anchorEl, block, uid, colIndex, model) {
   const current = parseTable(block.text).columns[colIndex] || model.columns[colIndex] || { key: "" };
   const currentType = current.type || "text";
-  const menu = el("div", { class: "page-menu table-line-menu table-type-menu" });
-  const title = el("div", { class: "columns-menu-head" }, "Column type");
-  const list = el("div", { class: "table-line-list" });
-  for (const type of TABLE_COLUMN_TYPES) {
+  const items = TABLE_COLUMN_TYPES.map((type) => {
     const label = TBL_COLUMN_TYPE_LABELS[type] || type;
-    const row = el("button", {
+    return el("button", {
       class: "table-line-item", type: "button",
       onmousedown: (e) => {
         e.preventDefault(); e.stopPropagation();
+        const cur = parseTable(block.text).columns[colIndex] || {};
         if (type === "select" || type === "multi_select") {
           closeTableCtxMenu();
           openTableColumnTypeConfig({
             title: `${label} options`,
             label: "Options (semicolon-separated)",
             placeholder: "Open; Done",
-            value: (current.options || []).join("; "),
+            value: (cur.options || []).join("; "),
             onSave: (v) => {
               const m = parseTable(block.text);
               tableCommit(block, setColumnType(m, colIndex, type, { options: parseColumnOptions(v) }));
@@ -12823,7 +12843,7 @@ function openTableTypeMenu(anchorEl, block, uid, colIndex, model) {
             label: "Decimals allowed",
             inputType: "number",
             min: "0", max: "10",
-            value: String(current.decimals ?? 2),
+            value: String(cur.decimals ?? 2),
             onSave: (v) => {
               const d = Number(v);
               const m = parseTable(block.text);
@@ -12840,16 +12860,36 @@ function openTableTypeMenu(anchorEl, block, uid, colIndex, model) {
       },
     },
       el("span", { class: "table-line-label" }, label),
-      type === currentType ? el("span", { class: "table-line-switch on" }, el("span", { class: "table-line-knob" })) : null,
+      type === currentType ? el("span", { class: "table-line-check" }, "✓") : null,
     );
-    list.append(row);
-  }
-  menu.append(title, list);
-  document.body.append(menu);
-  tableCtxMenuEl = menu;
-  const r = anchorEl.getBoundingClientRect();
-  menu.style.left = `${Math.round(Math.min(window.innerWidth - menu.offsetWidth - 8, Math.max(8, r.left)))}px`;
-  menu.style.top = `${Math.round(Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 4))}px`;
+  });
+  return openTableSubmenu(parent, anchorEl, items);
+}
+
+/** Submenu for the mutually-exclusive column sort direction. */
+function tableSortSubmenu(parent, anchorEl, block, colIndex, model) {
+  const currentSort = parseTable(block.text).columns[colIndex]?.sort || null;
+  const base = parseTable(block.text).columns[colIndex] || model.columns[colIndex] || {};
+  const choices = [
+    ["custom", "Custom order", null],
+    ["asc", "Ascending", "asc"],
+    ["desc", "Descending", "desc"],
+  ];
+  void base;
+  const items = choices.map(([id, label, dir]) => el("button", {
+    class: "table-line-item", type: "button",
+    onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      closeTableCtxMenu();
+      const m = parseTable(block.text);
+      tableCommit(block, setColumnSort(m, colIndex, dir));
+      tableRerender(block);
+    },
+  },
+    el("span", { class: "table-line-label" }, label),
+    currentSort === dir ? el("span", { class: "table-line-check" }, "✓") : null,
+  ));
+  return openTableSubmenu(parent, anchorEl, items);
 }
 
 /**
@@ -12868,18 +12908,13 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
   const list = el("div", { class: "table-line-list" });
   const headerOn = isCol ? model.headerCol : model.headerRow;
   const colModel = isCol ? model.columns[index] : null;
+  const sortLabel = colModel?.sort === "asc" ? "Ascending" : colModel?.sort === "desc" ? "Descending" : "Custom order";
   const actions = [
-    { id: "header", label: isCol ? "Header column" : "Header row", icon: TBL_ICON.header, toggle: headerOn,
-      run: () => tableCommit(block, isCol ? toggleHeaderCol(model) : toggleHeaderRow(model)) },
+    ...(index === 0 ? [{ id: "header", label: isCol ? "Header column" : "Header row", icon: TBL_ICON.header, toggle: headerOn,
+      run: () => tableCommit(block, isCol ? toggleHeaderCol(model) : toggleHeaderRow(model)) }] : []),
     ...(isCol ? [
-      { id: "type", label: `Column type: ${TBL_COLUMN_TYPE_LABELS[colModel?.type || "text"] || "Text"}`, icon: TBL_ICON.header,
-        run: () => openTableTypeMenu(anchorEl, block, uid, index, parseTable(block.text)), noRerender: true },
-      { id: "sort-custom", label: "Sort: Custom order", icon: TBL_ICON.sort, toggle: !colModel?.sort,
-        run: () => tableCommit(block, setColumnSort(parseTable(block.text), index, null)) },
-      { id: "sort-asc", label: "Sort: Ascending", icon: TBL_ICON.sort, toggle: colModel?.sort === "asc",
-        run: () => tableCommit(block, setColumnSort(parseTable(block.text), index, "asc")) },
-      { id: "sort-desc", label: "Sort: Descending", icon: TBL_ICON.sort, toggle: colModel?.sort === "desc",
-        run: () => tableCommit(block, setColumnSort(parseTable(block.text), index, "desc")) },
+      { id: "type", label: `Column type: ${TBL_COLUMN_TYPE_LABELS[colModel?.type || "text"] || "Text"}`, icon: TBL_ICON.header, submenu: "type" },
+      { id: "sort", label: `Sort: ${sortLabel}`, icon: TBL_ICON.sort, submenu: "sort" },
     ] : []),
     { id: "insert-before", label: isCol ? "Insert left" : "Insert above", icon: isCol ? TBL_ICON.left : TBL_ICON.up,
       run: () => tableCommit(block, isCol ? insertCol(model, index) : insertRow(model, index)) },
@@ -12894,15 +12929,33 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
   ];
   const renderList = () => {
     const q = search.value.trim().toLowerCase();
+    closeTableSubmenu(menu);
     list.replaceChildren();
     for (const a of actions) {
       if (q && !a.label.toLowerCase().includes(q)) continue;
-      const row = el("button", { class: `table-line-item${a.danger ? " danger" : ""}`, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTableCtxMenu(); a.run(); if (!a.noRerender) tableRerender(block); } },
+      const row = el("button", { class: `table-line-item${a.danger ? " danger" : ""}`, onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (a.submenu) {
+          if (a.submenu === "type") tableTypeSubmenu(menu, row, block, uid, index, parseTable(block.text));
+          else tableSortSubmenu(menu, row, block, index, parseTable(block.text));
+          return;
+        }
+        closeTableCtxMenu();
+        a.run();
+        if (!a.noRerender) tableRerender(block);
+      } },
         el("span", { class: "table-line-icon", html: a.icon }),
         el("span", { class: "table-line-label" }, a.label),
       );
       row.querySelector(".table-line-icon").innerHTML = a.icon;
-      if (a.toggle !== undefined) {
+      if (a.submenu) {
+        row.addEventListener("mouseenter", () => {
+          if (!menu.isConnected) return;
+          if (a.submenu === "type") tableTypeSubmenu(menu, row, block, uid, index, parseTable(block.text));
+          else tableSortSubmenu(menu, row, block, index, parseTable(block.text));
+        });
+        row.append(el("span", { class: "table-line-arrow" }, "›"));
+      } else if (a.toggle !== undefined) {
         row.append(el("span", { class: `table-line-switch${a.toggle ? " on" : ""}` }, el("span", { class: "table-line-knob" })));
       }
       list.append(row);
@@ -12923,7 +12976,7 @@ function openTableLineMenu(kind, index, anchorEl, block, uid) {
   let top = isCol ? r.bottom + 4 : r.top;
   if (left + mr.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mr.width - 8);
   if (left < 8) left = 8;
-  if (top + mr.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mr.height - 8);
+  if (top + mr.height > window.innerHeight - 8) top = Math.round(Math.max(8, window.innerHeight - mr.height - 8));
   menu.style.left = `${Math.round(left)}px`;
   menu.style.top = `${Math.round(top)}px`;
   search.focus();
@@ -13060,15 +13113,29 @@ function openTableCtxMenu(anchorEl, block, uid, model) {
   const rect = anchorEl.getBoundingClientRect();
   const menu = el("div", { class: "page-menu table-ctx" });
   const item = (label, fn) => el("button", { class: "page-menu-item", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTableCtxMenu(); fn(); } }, label);
+  const submenuItem = (label, openFn) => {
+    const row = el("button", {
+      class: "page-menu-item", type: "button",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openFn(row); },
+    }, el("span", { class: "page-menu-label" }, label), el("span", { class: "table-line-arrow" }, "›"));
+    row.addEventListener("mouseenter", () => { if (menu.isConnected) openFn(row); });
+    return row;
+  };
   const n = sel ? tableSelNorm(sel) : null;
   const r = Number(anchorEl.dataset.r), c = Number(anchorEl.dataset.c);
   const multiple = n && (n.r1 > n.r0 || n.c1 > n.c0);
   const atRow = n ? n.r0 : r, atCol = n ? n.c0 : c;
+  const colModel = model.columns[c] || { key: "" };
+  const typeLabel = TBL_COLUMN_TYPE_LABELS[colModel.type || "text"] || "Text";
+  const sortLabel = colModel.sort === "asc" ? "Ascending" : colModel.sort === "desc" ? "Descending" : "Custom order";
   const items = [
     item("Insert row above", () => { const next = insertRow(model, atRow); tableCommit(block, next); tableRerender(block); }),
     item("Insert row below", () => { const next = insertRow(model, (n ? n.r1 : r) + 1); tableCommit(block, next); tableRerender(block); }),
     item("Insert column left", () => { const next = insertCol(model, atCol); tableCommit(block, next); tableRerender(block); }),
     item("Insert column right", () => { const next = insertCol(model, (n ? n.c1 : c) + 1); tableCommit(block, next); tableRerender(block); }),
+    el("div", { class: "menu-sep" }),
+    submenuItem(`Column type: ${typeLabel}`, (row) => tableTypeSubmenu(menu, row, block, uid, c, parseTable(block.text))),
+    submenuItem(`Sort: ${sortLabel}`, (row) => tableSortSubmenu(menu, row, block, c, parseTable(block.text))),
     el("div", { class: "menu-sep" }),
     item("Delete row", () => { const next = deleteRow(model, r); tableSel = null; tableCommit(block, next); tableRerender(block); }),
     item("Delete column", () => { const next = deleteCol(model, c); tableSel = null; tableCommit(block, next); tableRerender(block); }),
@@ -13078,17 +13145,14 @@ function openTableCtxMenu(anchorEl, block, uid, model) {
     items.push(item("Merge cells", () => { const next = mergeCells(model, n.r0, n.c0, n.r1, n.c1); tableSel = null; tableCommit(block, next); tableRerender(block); }));
   }
   if (isMerged(model, r, c) && !multiple) {
-    // Find the top-left of the merge covering (r,c) and offer split.
-    const cov = cellCoverage(model);
     let top = null;
     for (const m of model.merges) if (r >= m.row && r < m.row + m.rowspan && c >= m.col && c < m.col + m.colspan) top = m;
     if (top) items.push(el("div", { class: "menu-sep" }), item("Split cell", () => { const next = splitCell(model, top.row, top.col); tableCommit(block, next); tableRerender(block); }));
-    void cov;
   }
-  items.push(el("div", { class: "menu-sep" }),
-    item(`${model.headerRow ? "✓ " : ""}Header row`, () => { tableCommit(block, toggleHeaderRow(model)); tableRerender(block); }),
-    item(`${model.headerCol ? "✓ " : ""}Header column`, () => { tableCommit(block, toggleHeaderCol(model)); tableRerender(block); }),
-  );
+  const headerItems = [];
+  if (r === 0) headerItems.push(item(`${model.headerRow ? "✓ " : ""}Header row`, () => { tableCommit(block, toggleHeaderRow(model)); tableRerender(block); }));
+  if (c === 0) headerItems.push(item(`${model.headerCol ? "✓ " : ""}Header column`, () => { tableCommit(block, toggleHeaderCol(model)); tableRerender(block); }));
+  if (headerItems.length) items.push(el("div", { class: "menu-sep" }), ...headerItems);
   menu.append(...items);
   document.body.append(menu);
   tableCtxMenuEl = menu;
@@ -13323,6 +13387,15 @@ function renderTableBlock(block, uid, blocks) {
         const invalid = (v) => !!v.trim() && !/^https?:\/\//i.test(v.trim());
         const inp = el("input", {
           class: "table-cell-control table-cell-url", type: "url", placeholder: "https://…", spellcheck: "false",
+          value: text, disabled: ro ? "disabled" : null,
+          oninput: (e) => { e.target.classList.toggle("invalid", invalid(e.target.value)); commitCell(e.target.value); },
+        });
+        if (invalid(text)) inp.classList.add("invalid");
+        editable = typedCell(inp);
+      } else if (colType === "email") {
+        const invalid = (v) => !!v.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+        const inp = el("input", {
+          class: "table-cell-control table-cell-email", type: "email", placeholder: "name@example.com", spellcheck: "false",
           value: text, disabled: ro ? "disabled" : null,
           oninput: (e) => { e.target.classList.toggle("invalid", invalid(e.target.value)); commitCell(e.target.value); },
         });
