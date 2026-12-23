@@ -8,6 +8,7 @@ pub mod frontmatter;
 pub mod mcp;
 pub mod migrations;
 pub mod node;
+pub mod privacy;
 pub mod protocol;
 pub mod reducer;
 pub mod search;

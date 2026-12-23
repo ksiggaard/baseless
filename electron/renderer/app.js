@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
@@ -424,6 +424,7 @@ function revealInSidebar(kind, id) {
 }
 
 async function loadElement(kind, id) {
+  aiCapturedText = "";
   if (kind === "library") { await loadLibrary(); return; }
   if (kind === "page") await loadPage(id);
   else await loadTable(id);
@@ -467,6 +468,7 @@ function syncActiveTabTitle() {
   const d = state.selection.data;
   if (!d) return;
   t.title = d.title || d.name || t.id;
+  t.private = isElementPrivate(d);
 }
 
 async function closeTab(i) {
@@ -1028,6 +1030,16 @@ async function toggleLocked(kind, id, locked) {
   await reopenSelection();
   render();
   showToast(locked ? "Locked (read-only)" : "Unlocked");
+}
+
+/** Toggle Private (hidden from AI and MCP) on a page or database, then refresh. */
+async function togglePrivate(kind, id, isPrivate) {
+  const r = await api.request("set_private", { kind, id, private: !!isPrivate });
+  if (!r.ok) { showToast(`Privacy setting failed: ${r.error}`); return; }
+  await reload();
+  await reopenSelection();
+  render();
+  showToast(isPrivate ? "Private — hidden from AI and MCP" : "Available to AI and MCP");
 }
 
 async function savePage(id, title, blocks, properties, historyOpts = {}) {
@@ -1929,6 +1941,10 @@ async function deleteElement(kind, id, mode = "cascade") {
 
 async function sidebarAction(action, kind, id, element) {
   closeSidebarMenu();
+  if (action === "private") {
+    await togglePrivate(kind, id, !(element && element.private_local));
+    return;
+  }
   if (action === "delete") {
     const descendants = descendantIds(id);
     const name = element?.title || element?.name || id;
@@ -2015,11 +2031,12 @@ function renderSidebarMenu() {
   const element = state.elements.find((e) => e.kind === kind && e.id === id);
   const renameRef = { current: null };
   const menu = el("div", { class: "sidebar-menu", style: `left:${x}px; top:${y}px` });
-  const item = (label, action, extra) =>
+  const item = (label, action, extra, disabled = false) =>
     el("button", {
-      class: `sidebar-menu-item${extra ? " " + extra : ""}`,
+      class: `sidebar-menu-item${extra ? " " + extra : ""}${disabled ? " disabled" : ""}`,
       onmousedown: (e) => {
         e.preventDefault();
+        if (disabled) return;
         if (action === "rename") {
           const kind = sidebarMenu.kind, id = sidebarMenu.id;
           const title = element?.title || "";
@@ -2034,6 +2051,14 @@ function renderSidebarMenu() {
     item("Delete", "delete", "danger"),
     item("Rename", "rename"),
     el("div", { class: "menu-sep" }),
+    item(
+      isElementPrivate(element) && !element?.private_local
+        ? "Private (inherited from parent)"
+        : element?.private_local ? "Allow AI & MCP access" : "Keep private from AI & MCP",
+      "private",
+      null,
+      isElementPrivate(element) && !element?.private_local,
+    ),
     item("Copy link", "copy-link"),
     item("Duplicate", "duplicate"),
     item(element?.favorite ? "Remove from favorites" : "Add to favorite", "favorite"),
@@ -2474,6 +2499,7 @@ function renderSidebarItems() {
               : null,
           ),
           el("span", { class: "item-label" }, e.title || e.id),
+          isElementPrivate(e) ? el("span", { class: "private-mark mi", title: "Private — hidden from AI and MCP" }, "visibility_off") : null,
         ),
         el(
           "div",
@@ -7779,7 +7805,7 @@ function renderCompactSidebar() {
     // shortcut; item two is 1 so repeating Ctrl/Cmd+Shift+1 toggles the two
     // latest pages.
     const shortcut = i > 0 ? formatShortcut(`Shift+${i}`, APP_PLATFORM) : "";
-    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"}${shortcut ? ` — ${shortcut}` : ""}`;
+    const title = `${r.title || entry?.title || r.id} — ${r.kind === "database" ? "Database" : "Page"}${isElementPrivate(entry) ? " — Private (hidden from AI and MCP)" : ""}${shortcut ? ` — ${shortcut}` : ""}`;
     return el("button", {
       class: `compact-btn compact-recent-btn${active ? " active" : ""}`,
       type: "button",
@@ -8372,7 +8398,7 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
 
 // System properties that are so internal they aren't shown in the panel at all.
 const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
@@ -8589,6 +8615,7 @@ const PAGE_ICONS = {
   layout: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
   lock: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>',
   unlock: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0"/></svg>',
+  private: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4S2.5 8 2.5 8Z"/><circle cx="8" cy="8" r="1.6"/><path d="m3 3 10 10"/></svg>',
   image: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><circle cx="6" cy="6.5" r="1.1" fill="currentColor" stroke="none"/><path d="m2.8 11.5 3.2-3 2.5 2.2 2-1.8 2.7 2.4"/></svg>',
   coverOff: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="m6.5 6.5 3 3m0-3-3 3"/></svg>',
   panel: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M9.5 3v10"/></svg>',
@@ -8641,6 +8668,15 @@ function renderPageMenu() {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
   }, isLocked, false, null, isLocked ? PAGE_ICONS.unlock : PAGE_ICONS.lock);
+  const targetData = onCurrent ? sel.data : elCfg;
+  const localPrivate = targetData ? (targetData.private_local ?? targetData.private ?? (targetData.properties && targetData.properties.private)) === true : false;
+  const effectivePrivate = isElementPrivate(targetData);
+  const privateItem = effectivePrivate && !localPrivate
+    ? item("Private (inherited from parent)", () => {}, true, true, null, PAGE_ICONS.private)
+    : item(localPrivate ? "Allow AI & MCP access" : "Keep private from AI & MCP", () => {
+        closePageMenu();
+        togglePrivate(kind, id, !localPrivate);
+      }, localPrivate, false, null, PAGE_ICONS.private);
   const revisionActive = !!(state.revision && state.revision.kind === kind && state.revision.id === id);
   const historyItem = state.gitStatus && state.gitStatus.repo && onCurrent ? item(revisionActive ? "Exit revision history" : "Revision history", () => {
     closePageMenu();
@@ -8820,6 +8856,7 @@ function renderPageMenu() {
       el("div", { class: "menu-sep" }),
       layoutItem,
       lockItem,
+      privateItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
@@ -8858,6 +8895,7 @@ function renderPageMenu() {
         openTemplatesForTable(id, d);
       }, false, false, null, PAGE_ICONS.rows),
       lockItem,
+      privateItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
@@ -16133,6 +16171,16 @@ function renderBreadcrumbs(sel, currentTitle) {
   return el("nav", { class: "breadcrumbs", "aria-label": "Breadcrumbs" }, ...crumbs);
 }
 
+/** Badge shown next to a private page/database title. */
+function renderPrivateBadge(data) {
+  if (!isElementPrivate(data)) return null;
+  const inherited = data.private_local === false;
+  return el("span", {
+    class: "private-badge",
+    title: inherited ? "Private (inherited from parent) — hidden from AI and MCP" : "Private — hidden from AI and MCP",
+  }, el("span", { class: "mi" }, "visibility_off"), inherited ? "Private · inherited" : "Private");
+}
+
 /**
  * Top bar for page/database views. Lives in the app frame (outside `.main`),
  * full width, its own background, so it reads as chrome describing the page.
@@ -16339,6 +16387,7 @@ function renderPageEditor(d, sel) {
         }
       },
     }),
+    renderPrivateBadge(d),
     ro ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
   );
   const chrome = renderViewChrome(sel, {
@@ -17091,6 +17140,7 @@ function renderMainContent(opts = {}) {
               if (e.key === "Escape") { e.preventDefault(); e.target.value = d.name || ""; e.target.blur(); }
             },
           }),
+      renderPrivateBadge(d),
       dbRo ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
     );
     const chrome = renderViewChrome(sel, {
@@ -17839,6 +17889,7 @@ function renderWorkspaceView() {
     mcpBox ? el("div", { class: "form-hint" }, mcpGlobal
       ? "MCP is enabled globally in Settings → Application. Uncheck this to disallow MCP for this workspace (stored in workspace.json and synced with Git)."
       : "MCP access is off globally in Settings → Application. Workspace access becomes effective only when global MCP access is also enabled.") : null,
+    el("div", { class: "form-hint" }, "Pages and databases marked Private (page/database menu → Keep private from AI & MCP) are hidden from the built-in assistant and MCP. Lock only blocks edits — use Private to keep content away from AI. Private content is still stored in the workspace and syncs with Git."),
     el("p", { class: "welcome-p" }, "Your pages and databases are saved in this folder, so copying the folder copies everything."),
     el("div", { class: "welcome-path" }, state.root || "—"),
     el("div", { class: "welcome-actions" },
@@ -19079,6 +19130,7 @@ function selectedTextOutsideAi() {
 
 function trackAiTextSelection() {
   if (!state.ai.prefs.enabled) return;
+  if (isElementPrivate(state.selection && state.selection.data)) return;
   const s = window.getSelection?.();
   if (!s || !s.rangeCount || s.isCollapsed) return;
   const n = s.anchorNode;
@@ -19090,6 +19142,7 @@ function trackAiTextSelection() {
 document.addEventListener("selectionchange", trackAiTextSelection);
 document.addEventListener("select", (e) => {
   if (!state.ai.prefs.enabled) return;
+  if (isElementPrivate(state.selection && state.selection.data)) return;
   const t = e.target;
   if (!(t instanceof Element) || !t.matches?.("input, textarea") || t.closest?.(".ai-panel")) return;
   const text = selectionTextFromElement(t).trim();
@@ -19128,6 +19181,7 @@ function captureAiSelection() {
 }
 
 function aiContextSnapshot() {
+  if (isElementPrivate(state.selection && state.selection.data)) aiCapturedText = "";
   return buildAiContext({
     workspaceName: displayWorkspaceName(state.meta, state.root),
     platform: APP_PLATFORM,
@@ -19477,6 +19531,7 @@ function renderAiPanel() {
     header,
     el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
+    isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
     msgHost,
     composer,
   );
@@ -19608,8 +19663,13 @@ async function runAiAgent(chat) {
   state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
 }
 
+/** Every request made on behalf of the built-in assistant excludes private items. */
+function aiRequest(cmd, args = {}) {
+  return api.request(cmd, { ...(args && typeof args === "object" ? args : {}), exclude_private: true });
+}
+
 async function aiCoreMutate(cmd, args = {}) {
-  const r = await api.request(cmd, args || {});
+  const r = await aiRequest(cmd, args || {});
   if (!r || !r.ok) return { ok: false, error: (r && r.error) || `${cmd} failed` };
   await reload();
   return { ok: true, result: r.result };
@@ -19620,10 +19680,10 @@ async function executeAiTool(name, args = {}) {
   switch (name) {
     case "list_workspace": {
       const [w, s, l, t] = await Promise.all([
-        api.request("workspace_info", {}),
-        api.request("sidebar", {}),
-        api.request("library", {}),
-        api.request("tables", {}),
+        aiRequest("workspace_info", {}),
+        aiRequest("sidebar", {}),
+        aiRequest("library", {}),
+        aiRequest("tables", {}),
       ]);
       return {
         ok: true,
@@ -19634,7 +19694,7 @@ async function executeAiTool(name, args = {}) {
       };
     }
     case "read_page": {
-      const r = await api.request("page", { id: a.id });
+      const r = await aiRequest("page", { id: a.id });
       return r.ok ? { ok: true, page: r.result } : { ok: false, error: r.error };
     }
     case "read_database": {
@@ -19642,22 +19702,26 @@ async function executeAiTool(name, args = {}) {
       const params = a.viewId
         ? { tableId: a.tableId, viewId: a.viewId, limit }
         : { tableId: a.tableId, raw: true, limit };
-      const r = await api.request("table", params);
+      const r = await aiRequest("table", params);
       return r.ok ? { ok: true, database: r.result } : { ok: false, error: r.error };
     }
     case "search_workspace": {
-      const r = await api.request("search", { query: String(a.query || ""), limit: Math.min(100, Math.max(1, Number(a.limit) || 20)) });
+      const r = await aiRequest("search", { query: String(a.query || ""), limit: Math.min(100, Math.max(1, Number(a.limit) || 20)) });
       return r.ok ? { ok: true, results: r.result.results || [] } : { ok: false, error: r.error };
     }
     case "query_sql": {
       const sql = String(a.sql || "").trim();
       if (!/^(select|with|explain)\b/i.test(sql)) return { ok: false, error: "Only read-only SELECT, WITH or EXPLAIN queries are allowed." };
-      const r = await api.request("query", { sql });
+      const r = await aiRequest("query", { sql });
       return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error };
     }
     case "open_item": {
       if (a.kind === "page" || a.kind === "database") {
         if (!a.id) return { ok: false, error: "id is required for page/database" };
+        const check = a.kind === "page"
+          ? await aiRequest("page", { id: a.id })
+          : await aiRequest("table", { tableId: a.id, raw: true, limit: 1 });
+        if (!check.ok) return { ok: false, error: check.error };
         await openElement(a.kind, a.id, { newTab: false });
         return { ok: true, opened: { kind: a.kind, id: a.id } };
       }
@@ -19678,22 +19742,22 @@ async function executeAiTool(name, args = {}) {
       return { ok: false, error: "Unknown view kind." };
     }
     case "create_page": {
-      const cr = await api.request("create", { kind: "page", title: String(a.title || "Untitled"), parent_id: a.parentId || null });
+      const cr = await aiRequest("create", { kind: "page", title: String(a.title || "Untitled"), parent_id: a.parentId || null });
       if (!cr.ok) return { ok: false, error: cr.error };
       const id = cr.result.id;
       if (typeof a.markdown === "string" || (a.properties && typeof a.properties === "object")) {
-        const save = await api.request("save_page", {
+        const save = await aiRequest("save_page", {
           id, title: String(a.title || "Untitled"), body: typeof a.markdown === "string" ? a.markdown : "",
           ...(a.properties && typeof a.properties === "object" ? { properties: a.properties } : {}),
         });
         if (!save.ok) return { ok: false, error: save.error, id };
       }
-      if (a.section) await api.request("set_element_section", { kind: "page", id, section: String(a.section) });
+      if (a.section) await aiRequest("set_element_section", { kind: "page", id, section: String(a.section) });
       await reload();
       return { ok: true, id, title: a.title, path: cr.result.path };
     }
     case "update_page": {
-      const pr = await api.request("page", { id: a.id });
+      const pr = await aiRequest("page", { id: a.id });
       if (!pr.ok) return { ok: false, error: pr.error };
       const cur = pr.result;
       const mode = a.mode === "replace" ? "replace" : "append";
@@ -19703,7 +19767,7 @@ async function executeAiTool(name, args = {}) {
         else if (a.markdown.trim()) body = body.trim() ? `${body.replace(/\s+$/, "")}\n\n${a.markdown.replace(/^\s+/, "")}` : a.markdown;
       }
       const title = a.title != null ? String(a.title) : String(cur.title || "");
-      const sp = await api.request("save_page", {
+      const sp = await aiRequest("save_page", {
         id: a.id, title, body,
         ...(a.properties && typeof a.properties === "object" ? { properties: a.properties } : {}),
       });
@@ -19712,18 +19776,18 @@ async function executeAiTool(name, args = {}) {
       return { ok: true, id: a.id, title, mode };
     }
     case "create_database": {
-      const cr = await api.request("create", { kind: "database", title: String(a.title || "Untitled database"), parent_id: a.parentId || null });
+      const cr = await aiRequest("create", { kind: "database", title: String(a.title || "Untitled database"), parent_id: a.parentId || null });
       if (!cr.ok) return { ok: false, error: cr.error };
       await reload();
       return { ok: true, id: cr.result.id, title: a.title, path: cr.result.path };
     }
     case "update_workspace": {
       if (typeof a.name === "string" && a.name.trim()) {
-        const r = await api.request("workspace_set_name", { name: a.name.trim() });
+        const r = await aiRequest("workspace_set_name", { name: a.name.trim() });
         if (!r.ok) return { ok: false, error: r.error };
       }
       if (a.regional && typeof a.regional === "object") {
-        const r = await api.request("workspace_set_regional", a.regional);
+        const r = await aiRequest("workspace_set_regional", a.regional);
         if (!r.ok) return { ok: false, error: r.error };
       }
       await refreshWorkspaceMeta();
@@ -20026,6 +20090,7 @@ function renderLibraryView() {
       el("td", { class: "library-name-cell" },
         renderIconEl(e.icon, e.icon_image, { className: "library-icon", color: e.icon_color }) || defaultTypeIcon(e.kind, "library-icon"),
         el("span", { class: "library-row-title" }, e.title || "Untitled"),
+        isElementPrivate(e) ? el("span", { class: "library-tag library-tag-private", title: "Private — hidden from AI and MCP" }, "Private") : null,
         e.unreferenced ? el("span", { class: "library-tag library-tag-unreferenced", title: "Not referenced from any page, database or sidebar root" }, "Unreferenced") : null,
         e.parentless ? el("span", { class: "library-tag", title: "No parent — a root Library element" }, "Parentless") : null,
       ),

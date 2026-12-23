@@ -15,8 +15,14 @@ export function clipText(text, max = MAX_MARKDOWN_CHARS) {
   return s.slice(0, Math.max(0, max - suffix.length)) + suffix;
 }
 
+function isPrivateEl(el) {
+  if (!el) return false;
+  return el.private === true || el.private === 1;
+}
+
 function pageContext(sel) {
   const d = sel.data || {};
+  if (d.private === true || d.private === 1) return { kind: "page", id: sel.id, private: true };
   return {
     kind: "page",
     id: sel.id,
@@ -38,7 +44,8 @@ function pageContext(sel) {
 
 function databaseContext(sel) {
   const d = sel.data || {};
-  const allRows = Array.isArray(d.rows) ? d.rows : [];
+  if (d.private === true || d.private === 1) return { kind: "database", id: sel.id, private: true };
+  const allRows = (Array.isArray(d.rows) ? d.rows : []).filter((r) => !isPrivateEl(r));
   const rows = allRows.slice(0, MAX_CONTEXT_ROWS);
   return {
     kind: "database",
@@ -68,7 +75,7 @@ function currentContext(selection, library, settingsTab) {
   const sel = selection && typeof selection === "object" ? selection : { kind: "welcome" };
   if (sel.kind === "page") return pageContext(sel);
   if (sel.kind === "database") return databaseContext(sel);
-  if (sel.kind === "library") return { kind: "library", count: Array.isArray(library?.elements) ? library.elements.length : null };
+  if (sel.kind === "library") return { kind: "library", count: Array.isArray(library?.elements) ? library.elements.filter((e) => !isPrivateEl(e)).length : null };
   if (sel.kind === "settings") return { kind: "settings", tab: settingsTab || "regional" };
   if (sel.kind === "workspace") return { kind: "workspace" };
   if (sel.kind === "credits") return { kind: "credits" };
@@ -84,6 +91,7 @@ function userSelectionContext(userSelection) {
   const text = typeof u.text === "string" ? u.text.trim() : "";
   const rawBlocks = Array.isArray(u.blocks) ? u.blocks : [];
   const rawRows = Array.isArray(u.rows) ? u.rows : [];
+  const safeRows = rawRows.filter((r) => !isPrivateEl(r));
   const blocks = rawBlocks.slice(0, MAX_SELECTION_BLOCKS)
     .filter((b) => b && typeof b === "object")
     .map((b) => {
@@ -93,7 +101,7 @@ function userSelectionContext(userSelection) {
       if (b.depth) out.depth = b.depth;
       return out;
     });
-  const rows = rawRows.slice(0, MAX_SELECTION_ROWS)
+  const rows = safeRows.slice(0, MAX_SELECTION_ROWS)
     .map((r) => (r && typeof r === "object" && !Array.isArray(r) ? r : { value: r }));
   if (!text && !blocks.length && !rows.length) return null;
   return {
@@ -101,7 +109,7 @@ function userSelectionContext(userSelection) {
     blocks,
     blocks_truncated: rawBlocks.length > MAX_SELECTION_BLOCKS,
     rows,
-    rows_truncated: rawRows.length > MAX_SELECTION_ROWS,
+    rows_truncated: safeRows.length > MAX_SELECTION_ROWS,
   };
 }
 
@@ -119,13 +127,18 @@ export function buildAiContext({
   revision = null,
   userSelection = null,
 } = {}) {
-  const items = Array.isArray(elements) ? elements : [];
+  const allElements = Array.isArray(elements) ? elements : [];
+  const privateIds = new Set(allElements.filter(isPrivateEl).map((e) => e.id));
+  const selObj = selection && typeof selection === "object" ? selection : null;
+  const currentPrivate = !!(selObj && isPrivateEl(selObj.data));
+  if (selObj && currentPrivate) privateIds.add(selObj.id);
+  const items = allElements.filter((e) => !isPrivateEl(e));
   const sidebar = items.slice(0, MAX_SIDEBAR_ITEMS).map((e) => ({
     kind: e.kind, id: e.id, title: e.title || e.name || "",
     parent_id: e.parent_id ?? null, section: e.section ?? null,
     favorite: !!e.favorite, locked: !!e.locked,
   }));
-  const openTabs = (Array.isArray(tabs) ? tabs : []).map((t, i) => ({
+  const openTabs = (Array.isArray(tabs) ? tabs : []).filter((t) => !t.private && !privateIds.has(t.id)).map((t, i) => ({
     kind: t.kind, id: t.id, title: t.title || "", active: i === activeTab,
   }));
   const git = gitStatus && gitStatus.repo
@@ -147,18 +160,20 @@ export function buildAiContext({
     sidebar,
     sidebar_count: items.length,
     openTabs,
-    library: library && Array.isArray(library.elements) ? { count: library.elements.length } : null,
+    library: library && Array.isArray(library.elements) ? { count: library.elements.filter((e) => !isPrivateEl(e)).length } : null,
     git,
     revision: revision && typeof revision === "object"
       ? { kind: revision.kind, id: revision.id, selected: revision.selected || "", viewTab: revision.viewTab || "diff" }
       : null,
-    selection: userSelectionContext(userSelection),
+    selection: currentPrivate ? null : userSelectionContext(userSelection),
+    context_redacted: currentPrivate,
   };
 }
 
 export function aiContextLabel(ctx) {
   const cur = ctx && ctx.current ? ctx.current : (ctx && ctx.kind ? ctx : null);
   if (!cur) return "Workspace";
+  if (cur.private) return `Private ${cur.kind === "database" ? "database" : "page"} · hidden from AI`;
   let base = "Welcome";
   if (cur.kind === "page") base = `Page · ${cur.title || cur.id || "Untitled"}`;
   else if (cur.kind === "database") base = `Database · ${cur.title || cur.id || "Untitled"}`;

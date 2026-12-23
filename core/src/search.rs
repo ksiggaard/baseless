@@ -29,6 +29,7 @@ pub struct SearchDoc {
 /// Build the searchable text for every page and database from the workspace.
 pub fn collect_search_docs(conn: &Connection, sync_root: &Path) -> Vec<SearchDoc> {
     let mut docs: Vec<SearchDoc> = Vec::new();
+    let privacy = crate::privacy::PrivacySet::compute(conn, sync_root);
 
     // Pages: active doc_ref rows; body from disk (frontmatter stripped); row
     // pages also get their database property values (readable snippets).
@@ -117,17 +118,21 @@ pub fn collect_search_docs(conn: &Connection, sync_root: &Path) -> Vec<SearchDoc
                 }
             }
         }
-        if let Ok(mut rs) = conn.prepare("SELECT value_json FROM row_field_scalar WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND deleted = 0 AND overlay = ''") {
-            if let Ok(vals) = rs.query_map(rusqlite::params![id], |r| r.get::<_, Option<String>>(0)) {
-                for v in vals.flatten().flatten() {
-                    text.push('\n');
-                    text.push_str(&v);
+        if let Ok(mut rs) = conn.prepare("SELECT row_id, value_json FROM row_field_scalar WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND deleted = 0 AND overlay = ''") {
+            if let Ok(vals) = rs.query_map(rusqlite::params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) {
+                for (row_id, v) in vals.flatten() {
+                    if privacy.rows.contains(&row_id) { continue; }
+                    if let Some(v) = v {
+                        text.push('\n');
+                        text.push_str(&v);
+                    }
                 }
             }
         }
-        if let Ok(mut ss) = conn.prepare("SELECT value FROM row_field_set WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND tomb_hlc IS NULL AND overlay = ''") {
-            if let Ok(vals) = ss.query_map(rusqlite::params![id], |r| r.get::<_, String>(0)) {
-                for v in vals.flatten() {
+        if let Ok(mut ss) = conn.prepare("SELECT row_id, value FROM row_field_set WHERE row_id IN (SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '') AND tomb_hlc IS NULL AND overlay = ''") {
+            if let Ok(vals) = ss.query_map(rusqlite::params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+                for (row_id, v) in vals.flatten() {
+                    if privacy.rows.contains(&row_id) { continue; }
                     text.push('\n');
                     text.push_str(&v);
                 }
@@ -191,6 +196,10 @@ fn index_is_empty(conn: &Connection) -> bool {
 /// (substring, case-insensitive). Title hits score higher; results sorted by
 /// score then title. Rebuilds the index lazily when it is empty.
 pub fn search_elements(sync_root: &Path, conn: &Connection, query: &str, limit: usize) -> Result<Vec<Value>, String> {
+    search_elements_filtered(sync_root, conn, query, limit, None)
+}
+
+pub fn search_elements_filtered(sync_root: &Path, conn: &Connection, query: &str, limit: usize, exclude: Option<&crate::privacy::PrivacySet>) -> Result<Vec<Value>, String> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Ok(Vec::new());
@@ -211,6 +220,11 @@ pub fn search_elements(sync_root: &Path, conn: &Connection, query: &str, limit: 
         .map_err(|e| e.to_string())?;
 
     for (kind, id, title, body, icon, icon_image, icon_color, path, parent_id, parent_title) in docs {
+        if let Some(set) = exclude {
+            if !crate::privacy::filter_search_hit(&kind, &id, set) {
+                continue;
+            }
+        }
         let title_l = title.to_lowercase();
         let body_l = body.to_lowercase();
         let mut ok = true;

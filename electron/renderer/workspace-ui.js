@@ -40,6 +40,13 @@ export function isElementLocked(el) {
   return v === true || v === 1;
 }
 
+/** True when a page/database is private (hidden from AI and MCP). */
+export function isElementPrivate(el) {
+  if (!el) return false;
+  const v = el.private;
+  return v === true || v === 1;
+}
+
 export function isReadonlyMeta(meta) {
   return !!(meta && meta.readonly === true);
 }
