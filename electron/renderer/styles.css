@@ -2688,6 +2688,8 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-svg [data-element-id] ellipse,
 .drawing-svg [data-element-id] polygon,
 .drawing-svg [data-element-id] text { pointer-events: all; }
+.drawing-svg [data-element-id] text.drawing-shape-text { pointer-events: none; user-select: none; }
+.drawing-shape-text-input { white-space: pre-wrap; transform-origin: top left; }
 .drawing-svg [data-link-kind] { cursor: pointer; }
 .drawing-handle { pointer-events: all; }
 .drawing-handle[data-handle="nw"], .drawing-handle[data-handle="se"] { cursor: nwse-resize; }

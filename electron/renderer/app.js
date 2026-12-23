@@ -32,7 +32,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLink, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLink, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -13864,6 +13864,7 @@ function renderDrawingBlock(block, uid, blocks) {
   let textSize = block.__drawingTextSize || 18;
   let textBold = block.__drawingTextBold === true;
   let drag = null;
+  let lastElementClick = { id: null, time: 0 };
 
   const wrap = el("div", { class: `drawing-block${ro ? " readonly" : ""}`, tabindex: "0" });
   const toolbar = el("div", { class: "drawing-toolbar" });
@@ -13899,7 +13900,10 @@ function renderDrawingBlock(block, uid, blocks) {
         textSize = size;
         const sel = selectedId ? getElement(scene, selectedId) : null;
         if (sel && sel.type === "text") { sel.fontSize = size; fitDrawingText(sel); commit(); updateSvg(); }
-        else updateToolbar();
+        else if (sel && isShapeType(sel.type) && sel.text) {
+          setShapeText(scene, sel.id, sel.text, { fontSize: size, fontWeight: sel.fontWeight === "bold" ? "bold" : "normal" });
+          commit(); updateSvg();
+        } else updateToolbar();
         wrap.focus({ preventScroll: true });
       },
     }, label);
@@ -13910,10 +13914,15 @@ function renderDrawingBlock(block, uid, blocks) {
     class: "drawing-tool-btn drawing-text-btn drawing-bold-btn", type: "button", title: "Bold text",
     onmousedown: (ev) => {
       ev.preventDefault();
-      textBold = !textBold;
       const sel = selectedId ? getElement(scene, selectedId) : null;
-      if (sel && sel.type === "text") { sel.fontWeight = textBold ? "bold" : "normal"; fitDrawingText(sel); commit(); updateSvg(); }
-      else updateToolbar();
+      const selText = sel && (sel.type === "text" || (isShapeType(sel.type) && sel.text));
+      const nextBold = selText ? sel.fontWeight !== "bold" : !textBold;
+      if (selText) {
+        textBold = nextBold;
+        if (sel.type === "text") { sel.fontWeight = nextBold ? "bold" : "normal"; fitDrawingText(sel); }
+        else setShapeText(scene, sel.id, sel.text, { fontSize: sel.fontSize || textSize, fontWeight: nextBold ? "bold" : "normal" });
+        commit(); updateSvg();
+      } else { textBold = nextBold; updateToolbar(); }
       wrap.focus({ preventScroll: true });
     },
   }, "B");
@@ -13947,9 +13956,10 @@ function renderDrawingBlock(block, uid, blocks) {
   function updateToolbar() {
     for (const [id, btn] of toolBtns) btn.classList.toggle("active", id === tool);
     const sel = selectedId ? getElement(scene, selectedId) : null;
-    const activeSize = sel && sel.type === "text" ? sel.fontSize : textSize;
+    const selHasText = !!sel && (sel.type === "text" || (isShapeType(sel.type) && !!sel.text));
+    const activeSize = selHasText ? (sel.fontSize || textSize) : textSize;
     for (const [size, btn] of textSizeBtns) btn.classList.toggle("active", activeSize === size);
-    boldBtn.classList.toggle("active", sel && sel.type === "text" ? sel.fontWeight === "bold" : textBold);
+    boldBtn.classList.toggle("active", selHasText ? sel.fontWeight === "bold" : textBold);
     deleteBtn.disabled = !selectedId;
     exportBtn.disabled = false;
     wrap.classList.toggle("drawing-ro", ro);
@@ -14083,23 +14093,23 @@ function renderDrawingBlock(block, uid, blocks) {
     el.x = minX; el.y = minY; el.w = Math.max(0, maxX - minX); el.h = Math.max(0, maxY - minY);
   }
 
-  function editTextElement(el, isNew = false) {
+  function editTextElement(textEl, isNew = false) {
     const svg = svgHost.querySelector("svg");
-    if (!svg || ro) return;
+    if (!svg || ro || canvas.querySelector(".drawing-text-input")) return;
     const sRect = svg.getBoundingClientRect();
     const cRect = canvas.getBoundingClientRect();
-    const sp = screenPointForWorld(el.x, el.y);
-    const left = sp ? sp.left : sRect.left - cRect.left + ((el.x - view.x) / view.w) * sRect.width;
-    const top = sp ? sp.top : sRect.top - cRect.top + ((el.y - view.y) / view.h) * sRect.height;
+    const sp = screenPointForWorld(textEl.x, textEl.y);
+    const left = sp ? sp.left : sRect.left - cRect.left + ((textEl.x - view.x) / view.w) * sRect.width;
+    const top = sp ? sp.top : sRect.top - cRect.top + ((textEl.y - view.y) / view.h) * sRect.height;
     const screenScale = sp ? sp.scale : sRect.width / view.w;
     const ta = el("textarea", { class: "drawing-text-input", rows: "1", placeholder: "Text…" });
-    ta.value = el.text === "Text" && isNew ? "" : (el.text || "");
-    const width = Math.max(160, Math.min(canvas.clientWidth - 16, Math.max(el.w, 180) * screenScale));
+    ta.value = textEl.text === "Text" && isNew ? "" : (textEl.text || "");
+    const width = Math.max(160, Math.min(canvas.clientWidth - 16, Math.max(textEl.w, 180) * screenScale));
     ta.style.left = `${Math.max(4, Math.min(canvas.clientWidth - 164, left))}px`;
     ta.style.top = `${Math.max(4, top)}px`;
     ta.style.width = `${width}px`;
-    ta.style.fontSize = `${Math.max(12, Math.min(40, (el.fontSize || 18) * screenScale))}px`;
-    ta.style.fontWeight = el.fontWeight === "bold" ? "700" : "400";
+    ta.style.fontSize = `${Math.max(12, Math.min(40, (textEl.fontSize || 18) * screenScale))}px`;
+    ta.style.fontWeight = textEl.fontWeight === "bold" ? "700" : "400";
     let done = false;
     const finish = (save) => {
       if (done) return;
@@ -14107,12 +14117,12 @@ function renderDrawingBlock(block, uid, blocks) {
       const text = ta.value.replace(/\s+$/g, "");
       ta.remove();
       if (!save || !text.trim()) {
-        if (isNew || !String(el.text || "").trim()) deleteDrawingElement(scene, el.id);
-        else { el.text = text; fitDrawingText(el); }
-        if (selectedId === el.id && !getElement(scene, el.id)) selectedId = null;
+        if (isNew || !String(textEl.text || "").trim()) deleteDrawingElement(scene, textEl.id);
+        else { textEl.text = text; fitDrawingText(textEl); }
+        if (selectedId === textEl.id && !getElement(scene, textEl.id)) selectedId = null;
       } else {
-        el.text = text;
-        fitDrawingText(el);
+        textEl.text = text;
+        fitDrawingText(textEl);
       }
       commit();
       updateSvg();
@@ -14128,6 +14138,67 @@ function renderDrawingBlock(block, uid, blocks) {
       const lines = ta.value.split("\n").length;
       ta.rows = Math.max(1, Math.min(6, lines));
     });
+    canvas.append(ta);
+    requestAnimationFrame(() => { ta.focus(); ta.select(); });
+  }
+
+  function editShapeText(shapeEl) {
+    const svg = svgHost.querySelector("svg");
+    if (!svg || ro || !isShapeType(shapeEl.type) || canvas.querySelector(".drawing-text-input")) return;
+    const sp = screenPointForWorld(shapeEl.x, shapeEl.y);
+    const cRect = canvas.getBoundingClientRect();
+    const sRect = svg.getBoundingClientRect();
+    const left = sp ? sp.left : sRect.left - cRect.left + ((shapeEl.x - view.x) / view.w) * sRect.width;
+    const top = sp ? sp.top : sRect.top - cRect.top + ((shapeEl.y - view.y) / view.h) * sRect.height;
+    const screenScale = sp ? sp.scale : sRect.width / view.w;
+    const ta = el("textarea", { class: "drawing-text-input drawing-shape-text-input", rows: "2", placeholder: "Text inside shape…" });
+    ta.value = shapeEl.text || "";
+    ta.style.left = `${Math.max(4, Math.min(canvas.clientWidth - 80, left))}px`;
+    ta.style.top = `${Math.max(4, top)}px`;
+    ta.style.width = `${Math.max(90, Math.min(canvas.clientWidth - 8, shapeEl.w * screenScale))}px`;
+    ta.style.minHeight = `${Math.max(36, Math.min(260, shapeEl.h * screenScale))}px`;
+    ta.style.fontSize = `${Math.max(11, Math.min(40, (shapeEl.fontSize || textSize) * screenScale))}px`;
+    ta.style.fontWeight = shapeEl.fontWeight === "bold" ? "700" : "400";
+    if (shapeEl.rotation) ta.style.transform = `rotate(${shapeEl.rotation}deg)`;
+    const orig = { text: shapeEl.text, fontSize: shapeEl.fontSize, fontWeight: shapeEl.fontWeight, h: shapeEl.h };
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const value = ta.value.replace(/\s+$/g, "");
+      ta.remove();
+      if (save) {
+        if (value.trim()) {
+          setShapeText(scene, shapeEl.id, value, { fontSize: shapeEl.fontSize || textSize, fontWeight: shapeEl.fontWeight === "bold" ? "bold" : "normal" });
+        } else {
+          delete shapeEl.text; delete shapeEl.fontSize; delete shapeEl.fontWeight;
+        }
+      } else {
+        if (orig.text != null) shapeEl.text = orig.text; else delete shapeEl.text;
+        if (orig.fontSize != null) shapeEl.fontSize = orig.fontSize; else delete shapeEl.fontSize;
+        if (orig.fontWeight != null) shapeEl.fontWeight = orig.fontWeight; else delete shapeEl.fontWeight;
+        shapeEl.h = orig.h;
+      }
+      commit();
+      updateSvg();
+      wrap.focus({ preventScroll: true });
+    };
+    ta.addEventListener("input", () => {
+      shapeEl.text = ta.value;
+      if (!shapeEl.fontSize) shapeEl.fontSize = textSize;
+      if (textBold) shapeEl.fontWeight = "bold";
+      fitShapeText(shapeEl);
+      commit();
+      updateSvg();
+      const lines = ta.value.split("\n").length;
+      ta.rows = Math.max(2, Math.min(8, lines + 1));
+    });
+    ta.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(false); return; }
+      if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); ev.stopPropagation(); finish(true); return; }
+      ev.stopPropagation();
+    });
+    ta.addEventListener("blur", () => finish(true));
     canvas.append(ta);
     requestAnimationFrame(() => { ta.focus(); ta.select(); });
   }
@@ -14310,6 +14381,18 @@ function renderDrawingBlock(block, uid, blocks) {
     if (hitId) {
       const hitEl = getElement(scene, hitId);
       if (!hitEl) return;
+      const now = performance.now ? performance.now() : Date.now();
+      const isDouble = lastElementClick.id === hitEl.id && now - lastElementClick.time < 480;
+      if (isDouble) {
+        lastElementClick = { id: null, time: 0 };
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (hitEl.type === "link") openLinkElement(hitEl);
+        else if (hitEl.type === "text") editTextElement(hitEl, false);
+        else if (isShapeType(hitEl.type)) editShapeText(hitEl);
+        return;
+      }
+      lastElementClick = { id: hitEl.id, time: now };
       selectedId = hitEl.id;
       updateSvg();
       let last = worldPoint(ev);
@@ -14353,7 +14436,8 @@ function renderDrawingBlock(block, uid, blocks) {
     const el = getElement(scene, hitId);
     if (!el) return;
     if (el.type === "link") { ev.preventDefault(); openLinkElement(el); return; }
-    if (!ro && el.type === "text") { ev.preventDefault(); editTextElement(el, false); }
+    if (!ro && el.type === "text") { ev.preventDefault(); editTextElement(el, false); return; }
+    if (!ro && isShapeType(el.type)) { ev.preventDefault(); editShapeText(el); }
   }
 
   svgHost.addEventListener("pointerdown", onCanvasPointerDown);

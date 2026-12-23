@@ -31,6 +31,11 @@ export declare function resolveArrow(scene: DrawingScene, arrow: DrawingElement)
 export declare function elementBounds(scene: DrawingScene | null, elOrId: DrawingElement | string): { x: number; y: number; w: number; h: number };
 export declare function elementWorldBounds(scene: DrawingScene | null, elOrId: DrawingElement | string): { x: number; y: number; w: number; h: number };
 export declare function normalizeRotation(deg: number): number;
+export declare function isShapeType(type: string): boolean;
+export declare function wrapDrawingText(text: string, maxWidth: number, fontSize?: number): string[];
+export declare function shapeTextLayout(el: DrawingElement): { text: string; fontSize: number; fontWeight: string; lineHeight: number; padding: number; maxWidth: number; lines: string[]; textHeight: number; requiredHeight: number };
+export declare function fitShapeText(el: DrawingElement): boolean;
+export declare function setShapeText(scene: DrawingScene, id: string, text: string, opts?: { fontSize?: number; fontWeight?: string }): boolean;
 export declare function setRotation(scene: DrawingScene, id: string, rotation: number): boolean;
 export declare function resizeElementFromHandle(scene: DrawingScene, id: string, handle: string, point: { x: number; y: number }, start?: Record<string, any> | null): boolean;
 export declare function moveElement(scene: DrawingScene, id: string, dx: number, dy: number): boolean;

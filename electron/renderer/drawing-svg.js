@@ -1,5 +1,5 @@
 // Pure SVG renderer for drawing scenes. Shared by the editor and SVG export.
-import { elementBounds, elementWorldBounds, resolveArrow } from "./drawing-model.js";
+import { elementBounds, elementWorldBounds, resolveArrow, shapeTextLayout } from "./drawing-model.js";
 
 function esc(s) {
   return String(s ?? "")
@@ -108,6 +108,18 @@ function sketchPath(points) {
   return `M ${points[0][0]} ${points[0][1]}` + points.slice(1).map((p) => ` L ${p[0]} ${p[1]}`).join("");
 }
 
+function renderShapeText(el) {
+  const layout = shapeTextLayout(el);
+  if (!layout.lines.length) return "";
+  const cx = px(el.x + el.w / 2);
+  const top = el.y + Math.max(layout.padding, (el.h - layout.textHeight) / 2);
+  const firstY = px(top + layout.fontSize * 0.92);
+  const weight = layout.fontWeight === "bold" ? "700" : "400";
+  const tspans = layout.lines.map((line, i) =>
+    `<tspan x="${cx}" y="${px(top + layout.fontSize * 0.92 + i * layout.lineHeight)}">${esc(line)}</tspan>`).join("");
+  return `<text class="drawing-shape-text" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${px(layout.fontSize)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
+}
+
 function renderShape(el) {
   const rng = mulberry32(hashString(el.id || "shape"));
   const jitter = Math.min(5.5, Math.max(1.8, Math.min(el.w, el.h) / 26));
@@ -130,7 +142,7 @@ function renderShape(el) {
       fillShape = `<rect x="${px(el.x)}" y="${px(el.y)}" width="${px(el.w)}" height="${px(el.h)}" fill="${esc(el.fill)}" stroke="none"/>`;
     }
   }
-  return `${fillShape}<path class="drawing-sketch" d="${d1}" ${strokeAttrs} stroke-width="${px(sw * 1.15)}"/><path class="drawing-sketch drawing-sketch-second" d="${d2}" ${strokeAttrs} opacity="0.72"/>`;
+  return `${fillShape}<path class="drawing-sketch" d="${d1}" ${strokeAttrs} stroke-width="${px(sw * 1.15)}"/><path class="drawing-sketch drawing-sketch-second" d="${d2}" ${strokeAttrs} opacity="0.72"/>${renderShapeText(el)}`;
 }
 
 function renderText(el) {
