@@ -29,6 +29,10 @@ export declare function getElement(scene: DrawingScene, id: string): DrawingElem
 export declare function anchorPoint(el: DrawingElement, side?: string, toward?: { x: number; y: number } | null): { x: number; y: number };
 export declare function resolveArrow(scene: DrawingScene, arrow: DrawingElement): { x1: number; y1: number; x2: number; y2: number };
 export declare function elementBounds(scene: DrawingScene | null, elOrId: DrawingElement | string): { x: number; y: number; w: number; h: number };
+export declare function elementWorldBounds(scene: DrawingScene | null, elOrId: DrawingElement | string): { x: number; y: number; w: number; h: number };
+export declare function normalizeRotation(deg: number): number;
+export declare function setRotation(scene: DrawingScene, id: string, rotation: number): boolean;
+export declare function resizeElementFromHandle(scene: DrawingScene, id: string, handle: string, point: { x: number; y: number }, start?: Record<string, any> | null): boolean;
 export declare function moveElement(scene: DrawingScene, id: string, dx: number, dy: number): boolean;
 export declare function resizeElement(scene: DrawingScene, id: string, box: { x: number; y: number; w: number; h: number }): boolean;
 export declare function deleteElement(scene: DrawingScene, id: string): boolean;

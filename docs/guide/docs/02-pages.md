@@ -180,8 +180,10 @@ service is involved.
 
 Tools and shortcuts (when the drawing is focused):
 
-- **Select** (`V`) — click to select, drag to move, drag the blue corner
-  handles to resize.
+- **Select** (`V`) — click to select and drag to move. The blue selection box
+  has eight resize handles plus a rotate handle above it (hold `Shift` while
+  rotating to snap to 15°); arrows bound to a shape follow its move, resize
+  and rotation.
 - **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
 - **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
   you move either shape the arrow endpoint follows it. Arrows can also be free.
@@ -194,6 +196,13 @@ Tools and shortcuts (when the drawing is focused):
 - **Delete** removes the selected element (arrows bound to a deleted shape are
   removed too). `Esc` clears the selection / returns to Select.
 - Wheel zooms; **Alt-drag** (or middle-button drag) pans the canvas.
+- The toolbar uses compact icons (hover for the tool name and shortcut).
+- **Open** (the expand icon) opens the drawing in a full app-framed view: the
+  canvas fills the main area while the sidebar, tabs and app frame stay
+  visible. Use **Back to page** to return.
+
+Shapes are drawn with sketchy hand-drawn double strokes rather than perfect
+geometry, and arrows have a slightly wobbly shaft.
 
 **Export SVG** downloads the drawing as a standalone SVG file that can be
 opened in any browser without Baseless. Selected outlines and handles are not

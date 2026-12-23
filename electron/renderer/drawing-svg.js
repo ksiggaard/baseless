@@ -1,5 +1,5 @@
 // Pure SVG renderer for drawing scenes. Shared by the editor and SVG export.
-import { elementBounds, resolveArrow } from "./drawing-model.js";
+import { elementBounds, elementWorldBounds, resolveArrow } from "./drawing-model.js";
 
 function esc(s) {
   return String(s ?? "")
@@ -55,10 +55,11 @@ function shapePoints(el, rng, jitter) {
   if (el.type === "ellipse") {
     const cx = x + w / 2, cy = y + h / 2, rx = w / 2, ry = h / 2;
     const pts = [];
-    const count = 14;
+    const count = 16;
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 * i) / count;
-      pts.push(jitterPoint(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, rng, jitter));
+      const wobble = 1 + (rng() - 0.5) * Math.min(0.06, jitter / Math.max(20, Math.min(rx, ry) * 1.6));
+      pts.push(jitterPoint(cx + Math.cos(a) * rx * wobble, cy + Math.sin(a) * ry * wobble, rng, jitter));
     }
     pts.push(pts[0]);
     return pts;
@@ -81,11 +82,44 @@ function shapePoints(el, rng, jitter) {
   ];
 }
 
+/** Break straight edges into slightly wavy hand-drawn segments. */
+function roughPolyline(points, rng, amount) {
+  if (points.length < 2) return "";
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const steps = Math.max(2, Math.min(6, Math.round(len / 45)));
+    if (i === 0) out.push([px(a[0]), px(a[1])]);
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      // The endpoint stays anchored; interior points wobble gently.
+      const edge = k === steps ? 0 : amount * 0.85;
+      const off = (rng() - 0.5) * 2 * edge;
+      out.push([px(a[0] + dx * t + nx * off), px(a[1] + dy * t + ny * off)]);
+    }
+  }
+  return out;
+}
+
+function sketchPath(points) {
+  return `M ${points[0][0]} ${points[0][1]}` + points.slice(1).map((p) => ` L ${p[0]} ${p[1]}`).join("");
+}
+
 function renderShape(el) {
   const rng = mulberry32(hashString(el.id || "shape"));
-  const jitter = Math.min(4.5, Math.max(1.2, Math.min(el.w, el.h) / 32));
-  const pts = shapePoints(el, rng, jitter);
-  const path = el.type === "ellipse" ? smoothPath(pts) : openPath(pts);
+  const jitter = Math.min(5.5, Math.max(1.8, Math.min(el.w, el.h) / 26));
+  const pass = (j) => {
+    const pts = shapePoints(el, rng, j);
+    if (el.type === "ellipse") return smoothPath(pts);
+    return sketchPath(roughPolyline(pts, rng, j));
+  };
+  const d1 = pass(jitter);
+  const d2 = pass(jitter * 0.65);
+  const sw = px(el.strokeWidth ?? 2);
+  const strokeAttrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
   let fillShape = "";
   if (el.fill && el.fill !== "transparent" && el.fill !== "none") {
     if (el.type === "ellipse") {
@@ -96,7 +130,7 @@ function renderShape(el) {
       fillShape = `<rect x="${px(el.x)}" y="${px(el.y)}" width="${px(el.w)}" height="${px(el.h)}" fill="${esc(el.fill)}" stroke="none"/>`;
     }
   }
-  return `${fillShape}<path d="${path}" fill="none" stroke="${esc(el.stroke)}" stroke-width="${px(el.strokeWidth ?? 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `${fillShape}<path class="drawing-sketch" d="${d1}" ${strokeAttrs} stroke-width="${px(sw * 1.15)}"/><path class="drawing-sketch drawing-sketch-second" d="${d2}" ${strokeAttrs} opacity="0.72"/>`;
 }
 
 function renderText(el) {
@@ -107,7 +141,8 @@ function renderText(el) {
   const firstY = px(el.y + fs);
   const tspans = lines.map((line, i) =>
     `<tspan x="${x}" ${i === 0 ? 'dy="0"' : `dy="${px(fs * 1.3)}"`}>${esc(line)}</tspan>`).join("");
-  return `<text x="${x}" y="${firstY}" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${px(fs)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
+  return `<rect class="drawing-text-hit" x="${px(el.x)}" y="${px(el.y)}" width="${px(el.w)}" height="${px(el.h)}" fill="transparent" stroke="none"/>` +
+    `<text x="${x}" y="${firstY}" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${px(fs)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
 }
 
 function renderFreehand(el) {
@@ -124,7 +159,21 @@ function renderArrow(scene, el) {
   const hx2 = r.x2 - head * Math.cos(angle + spread);
   const hy2 = r.y2 - head * Math.sin(angle + spread);
   const sw = px(el.strokeWidth ?? 2);
-  return `<path d="M ${px(r.x1)} ${px(r.y1)} L ${px(r.x2)} ${px(r.y2)}" fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round"/>` +
+  const rng = mulberry32(hashString(el.id || "arrow"));
+  const len = Math.hypot(r.x2 - r.x1, r.y2 - r.y1);
+  let shaft;
+  if (len < 2) {
+    shaft = `M ${px(r.x1)} ${px(r.y1)} L ${px(r.x2)} ${px(r.y2)}`;
+  } else {
+    const nx = -(r.y2 - r.y1) / len, ny = (r.x2 - r.x1) / len;
+    const bow = Math.min(9, len * 0.045) * (rng() - 0.5);
+    const j = (rng() - 0.5) * 2.4;
+    const mx = (r.x1 + r.x2) / 2 + nx * bow, my = (r.y1 + r.y2) / 2 + ny * bow;
+    const arm1 = head * 0.55;
+    const ax = r.x2 - Math.cos(angle) * arm1 + nx * j, ay = r.y2 - Math.sin(angle) * arm1 + ny * j;
+    shaft = `M ${px(r.x1)} ${px(r.y1)} Q ${px(mx)} ${px(my)} ${px(ax)} ${px(ay)} L ${px(r.x2)} ${px(r.y2)}`;
+  }
+  return `<path class="drawing-sketch drawing-arrow-shaft" d="${shaft}" fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>` +
     `<polygon class="drawing-arrow-head" points="${px(r.x2)},${px(r.y2)} ${px(hx1)},${px(hy1)} ${px(hx2)},${px(hy2)}" fill="${esc(el.stroke)}"/>`;
 }
 
@@ -148,12 +197,18 @@ function renderSelection(el, scene) {
   const x = b.x - pad, y = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
   let out = `<rect class="drawing-selection" x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" fill="none" stroke="#6f8cff" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>`;
   if (el.type !== "arrow") {
-    const corners = [
-      ["nw", x, y], ["ne", x + w, y], ["se", x + w, y + h], ["sw", x, y + h],
+    const handles = [
+      ["nw", x, y], ["n", x + w / 2, y], ["ne", x + w, y],
+      ["e", x + w, y + h / 2], ["se", x + w, y + h], ["s", x + w / 2, y + h],
+      ["sw", x, y + h], ["w", x, y + h / 2],
     ];
-    for (const [name, cx, cy] of corners) {
+    for (const [name, cx, cy] of handles) {
       out += `<circle class="drawing-handle" data-handle="${name}" cx="${px(cx)}" cy="${px(cy)}" r="5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.5"/>`;
     }
+    const rx = x + w / 2, ry = y - 26;
+    out += `<line class="drawing-rotate-stem" x1="${px(rx)}" y1="${px(y)}" x2="${px(rx)}" y2="${px(ry)}" stroke="#6f8cff" stroke-width="1.5" pointer-events="none"/>`;
+    out += `<circle class="drawing-rotate-handle" data-rotate="1" cx="${px(rx)}" cy="${px(ry)}" r="6.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.5"/>`;
+    out += `<path class="drawing-rotate-icon" d="M ${px(rx - 2.6)} ${px(ry)} a 2.6 2.6 0 1 1 1.4 2.3" fill="none" stroke="#6f8cff" stroke-width="1.2" stroke-linecap="round" pointer-events="none"/>`;
   }
   return out;
 }
@@ -163,7 +218,7 @@ export function svgExportBounds(scene) {
   if (!els.length) return { x: 0, y: 0, w: 400, h: 240 };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const el of els) {
-    const b = elementBounds(scene, el);
+    const b = elementWorldBounds(scene, el);
     minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
     maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
   }
@@ -189,6 +244,12 @@ export function renderDrawingSvg(scene, opts = {}) {
     else if (el.type === "arrow") inner = renderArrow(scene, el);
     else if (el.type === "link") inner = renderLink(el, opts.resolveLink);
     if (selectedId && el.id === selectedId) inner += renderSelection(el, scene);
+    const rot = Number(el.rotation) || 0;
+    if (rot && el.type !== "arrow") {
+      const b = elementBounds(scene, el);
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      inner = `<g transform="rotate(${px(rot)} ${px(cx)} ${px(cy)})">${inner}</g>`;
+    }
     const selected = selectedId && el.id === selectedId && !exportMode ? ' data-selected="true"' : "";
     const linkAttrs = el.type === "link" ? ` data-link-kind="${esc(el.kind)}" data-link-target="${esc(el.target)}"` : "";
     body.push(`<g data-element-id="${esc(el.id)}"${linkAttrs}${selected}>${inner}</g>`);
