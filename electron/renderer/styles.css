@@ -2720,7 +2720,16 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-link-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Full app-framed drawing view: sidebar/tabs stay, the canvas fills the main area. */
-main.main.drawing-focus-main { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+/* Full editing mode: hide every app-frame chrome surface so the drawing fills the window. */
+#app.drawing-focus-active > .sidebar,
+#app.drawing-focus-active .topstrip,
+#app.drawing-focus-active .view-frame,
+#app.drawing-focus-active .git-progress-dock,
+#app.drawing-focus-active .ai-panel,
+#app.drawing-focus-active .ai-toggle-btn { display: none !important; }
+#app.drawing-focus-active .content,
+#app.drawing-focus-active .content-body { width: 100%; max-width: 100%; }
+main.main.drawing-focus-main { padding: 8px 10px 10px; height: 100%; flex: 1; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
 .drawing-focus-bar { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .drawing-focus-back { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .drawing-focus-back .mi { font-size: 16px; }
