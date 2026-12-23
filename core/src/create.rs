@@ -586,7 +586,7 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
     Ok(json!({"elements": elements}))
 }
 
-fn find_page_file(docs_dir: &Path, doc_id: &str) -> Option<(String, std::path::PathBuf, serde_json::Map<String, Value>, String)> {
+pub(crate) fn find_page_file(docs_dir: &Path, doc_id: &str) -> Option<(String, std::path::PathBuf, serde_json::Map<String, Value>, String)> {
     fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
         let Ok(rd) = fs::read_dir(dir) else { return };
         for e in rd.filter_map(|e| e.ok()) {
@@ -1342,6 +1342,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
     crate::db::apply_page_meta(sync_root, doc_id, &path, &local_meta, &mut props);
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(&body).iter().map(crate::blocks::block_to_json).collect();
     let locked = fm.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+    let private = fm.get("private").and_then(|v| v.as_bool()).unwrap_or(false);
     let view = page_view(&fm);
     let section = fm.get("section").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
     Ok(json!({
@@ -1352,6 +1353,8 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
         "body": body,
         "blocks": blocks,
         "locked": locked,
+        "private": private,
+        "private_local": private,
         "section": section,
         "view": view,
     }))
@@ -1419,6 +1422,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
     let locked = props.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+    let private = props.get("private").and_then(|v| v.as_bool()).unwrap_or(false);
     let view = page_view(&props);
     let section = props.get("section").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
     let mut out_props = props.clone();
@@ -1432,6 +1436,8 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
         "body": body,
         "blocks": blocks,
         "locked": locked,
+        "private": private,
+        "private_local": private,
         "section": section,
         "view": view,
     }))
@@ -2242,6 +2248,9 @@ fn duplicate_one_inner(sync_root: &Path, conn: &mut Connection, kind: &str, id: 
             table_fields.insert("name".into(), json!(new_name.clone()));
             table_fields.insert("favorite".into(), json!(false));
             table_fields.insert("locked".into(), json!(false));
+            if let Ok(priv_flag) = conn.query_row("SELECT private FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| r.get::<_, i64>(0)) {
+                table_fields.insert("private".into(), json!(priv_flag != 0));
+            }
             // Keep the original view options on the copy.
             if let Ok((density, font, toc, max_width)) = conn.query_row("SELECT density, font, toc, max_width FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?))) {
                 if let Some(d) = density { table_fields.insert("density".into(), json!(d)); }
@@ -4346,6 +4355,49 @@ pub fn sync_row_title_from_page(sync_root: &Path, conn: &mut Connection, props: 
     Ok(Some(key))
 }
 
+
+/// True when a page's frontmatter says `private: true`.
+pub fn page_is_private(sync_root: &Path, doc_id: &str) -> bool {
+    find_page_file(&sync_root.join("docs"), doc_id)
+        .and_then(|(_, _, fm, _)| fm.get("private").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
+/// True when a database (table) row says `private = 1`.
+pub fn table_is_private(conn: &Connection, table_id: &str) -> bool {
+    conn.query_row("SELECT private FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get::<_, i64>(0))
+        .map(|v| v != 0)
+        .unwrap_or(false)
+}
+
+/// Toggle the Private flag (hidden from AI and MCP) on a page (frontmatter
+/// `private`) or database (`tables.private`). Like lock, this is metadata and
+/// is allowed on locked elements; workspace read-only is enforced upstream.
+pub fn set_private(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, private: bool) -> Result<Value, String> {
+    match kind {
+        "page" => {
+            if find_page_file(&sync_root.join("docs"), id).is_none() {
+                return Err(format!("page {id} not found"));
+            }
+            let current = read_page(sync_root, id)?;
+            let title = current.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let body = current.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let overrides = if private { json!({"private": true}) } else { json!({"private": null}) };
+            save_page_inner(sync_root, id, &title, &body, Some(&overrides), None, true)?;
+            crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "private": private, "private_local": private}))
+        }
+        "database" => {
+            if !database_exists(conn, id) {
+                return Err(format!("database {id} not found"));
+            }
+            write_table_fields_segment(sync_root, id, json!({"private": private}))?;
+            crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+            Ok(json!({"id": id, "private": private, "private_local": private}))
+        }
+        other => Err(format!("unknown kind: {other}")),
+    }
+}
 
 /// Toggle the `locked` flag on a page (frontmatter) or database (`tables.locked`
 /// via a table upsert op). Allowed even while the element is locked — it is

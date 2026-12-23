@@ -126,6 +126,7 @@ rejected with `locked`.
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |
 | `set_locked` | toggle the lock on a page or database |
+| `set_private` | mark a page/database Private (`kind`, `id`, `private` bool): hidden from AI and MCP, inherited by descendants; persisted in page frontmatter / table metadata; rejected for AI/MCP callers |
 | `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off, `max_width` px (null clears); on databases also `row_limit` (positive integer, or null = unlimited; default null), `view_tabs_position` (`left`\|`top`, default `left`), `layout` (`"table"`|`"list"`|`"board"`, the All rows tab layout), `list_items` (the All rows List layout config, same shape), `board` (the All rows Board layout config, same shape as `upsert_view`'s `board`; null clears), `hide_all_rows` (bool, default false; hides the All rows tab when other views exist) and `show_view_counts` (bool, default true; row counts next to view tabs); `view_tabs_visibility` is accepted for compatibility but the view list is always visible |
 | `store_asset` | store bytes as a content-addressed asset |
 | `clean_orphaned_assets` | remove unreferenced assets older than a grace period |

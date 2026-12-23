@@ -45,6 +45,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             }
         }
     }
+    let ai = args.get("exclude_private").and_then(|v| v.as_bool()).unwrap_or(false);
+    let ai_set = if ai {
+        let set = crate::privacy::PrivacySet::compute(conn, sync_root);
+        crate::privacy::guard_ai_request(conn, cmd, args, &set)?;
+        Some(set)
+    } else {
+        None
+    };
     match cmd {
         "ping" => Ok(json!({"pong": true})),
         "ingest" => {
@@ -84,15 +92,30 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 t["columns"] = cols;
                 rows.push(t);
             }
-            Ok(json!({"tables": rows}))
+            let mut out = json!({"tables": rows});
+            let pset = ai_set.clone().unwrap_or_else(|| crate::privacy::PrivacySet::compute(conn, sync_root));
+            crate::privacy::annotate_elements(&mut out, "tables", &pset, ai);
+            Ok(out)
         }
         "views" => {
             let table_filter = args.get("tableId").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
-            let views = list_views(conn, table_filter)?;
+            let mut views = list_views(conn, table_filter)?;
+            if ai {
+                if let Some(set) = &ai_set {
+                    views.retain(|v| {
+                        let tid = v.get("table_id").and_then(|x| x.as_str()).unwrap_or("");
+                        !set.table_private(tid)
+                    });
+                }
+            }
             Ok(json!({"views": views}))
         }
         "table" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("table requires args.tableId")?;
+            let pset = ai_set.clone().unwrap_or_else(|| crate::privacy::PrivacySet::compute(conn, sync_root));
+            if ai && pset.table_private(table_id) {
+                return Err(format!("table {table_id} not found"));
+            }
             let row: Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<String>)> = conn
                 .query_row("SELECT name, icon, icon_image, cover, cover_pos, icon_color FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
                 .ok();
@@ -243,6 +266,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             }
             let result = execute_ast(conn, &ast, &[])?;
             let mut out = result.as_object().cloned().unwrap_or_default();
+            let defs_for_privacy = table_column_defs(conn, table_id)?;
+            if ai {
+                crate::privacy::filter_table_result(conn, table_id, &mut out, &defs_for_privacy, &pset);
+            } else if let Some(rows) = out.get_mut("rows").and_then(|r| r.as_array_mut()) {
+                crate::privacy::annotate_table_rows(rows, &pset.pages, &pset.rows);
+            }
             // ---- Paging (ADR-0017 §8): limit/offset apply to the displayed
             // set (after the view's filter + sort + group by), in display order.
             let db_limit = crate::create::table_row_limit(conn, table_id);
@@ -376,6 +405,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             out.insert("cover_pos".into(), json!(cover_pos));
             let locked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
             out.insert("locked".into(), json!(locked != 0));
+            out.insert("private".into(), json!(pset.table_private(table_id)));
+            out.insert("private_local".into(), json!(pset.table_local(table_id)));
             let section: Option<String> = conn.query_row("SELECT section FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).ok().flatten();
             out.insert("section".into(), json!(section));
             out.insert("view".into(), crate::create::table_view(conn, table_id));
@@ -383,7 +414,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             // Per-view row counts: every view's count is the number of table
             // rows matching that view's filter (independent of the active
             // view / paging). Evaluate all rows once and apply each filter.
-            let counts = view_row_counts(conn, table_id, &views)?;
+            let counts = view_row_counts(conn, table_id, &views, if ai { ai_set.as_ref() } else { None })?;
             let views_with_counts: Vec<Value> = views
                 .into_iter()
                 .map(|mut v| {
@@ -395,7 +426,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 .collect();
             out.insert("all_rows_count".into(), json!(counts.get("__all__").copied().unwrap_or(0)));
             out.insert("views".into(), Value::Array(views_with_counts));
-            out.insert("templates".into(), json!(crate::create::list_templates(conn, table_id)?));
+            let mut templates = crate::create::list_templates(conn, table_id)?;
+            if ai {
+                templates.retain(|t| {
+                    let tid = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    !pset.page_private(tid)
+                });
+            }
+            out.insert("templates".into(), json!(templates));
             out.insert("active_view_id".into(), json!(active_view_id));
             out.insert("ancestors".into(), json!(crate::create::ancestor_chain(sync_root, conn, "database", table_id)));
             Ok(Value::Object(out))
@@ -543,6 +581,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let locked = args.get("locked").and_then(|v| v.as_bool()).ok_or("set_locked requires args.locked")?;
             crate::create::set_locked(sync_root, conn, kind, id, locked)
         }
+        "set_private" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_private requires args.kind")?;
+            let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_private requires args.id")?;
+            let private = args.get("private").and_then(|v| v.as_bool()).ok_or("set_private requires args.private")?;
+            crate::create::set_private(sync_root, conn, kind, id, private)
+        }
         "export_snapshot" => {
             let dest = args.get("dest").and_then(|v| v.as_str()).ok_or("export_snapshot requires args.dest")?;
             crate::snapshot::export(conn, sync_root, &std::path::PathBuf::from(dest))
@@ -604,8 +648,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "search" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
-            let results = crate::create::search_elements(sync_root, conn, query, limit)?;
-            Ok(json!({"results": results}))
+            let results = crate::search::search_elements_filtered(sync_root, conn, query, limit, ai_set.as_ref())?;
+            let mut out = json!({"results": results});
+            if ai {
+                if let Some(set) = &ai_set { crate::privacy::filter_search_results(&mut out, set); }
+            }
+            Ok(out)
         }
         "optimize_database" => crate::create::optimize_database(conn),
         "database_health" => crate::create::database_health(conn),
@@ -624,20 +672,53 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let favorite = args.get("favorite").and_then(|v| v.as_bool()).unwrap_or(false);
             crate::create::set_favorite(sync_root, conn, kind, id, favorite)
         }
-        "sidebar" => crate::create::sidebar(sync_root, conn),
-        "library" => crate::create::library(conn, sync_root),
+        "sidebar" => {
+            let mut out = crate::create::sidebar(sync_root, conn)?;
+            let pset = ai_set.clone().unwrap_or_else(|| crate::privacy::PrivacySet::compute(conn, sync_root));
+            crate::privacy::annotate_elements(&mut out, "elements", &pset, ai);
+            Ok(out)
+        }
+        "library" => {
+            let mut out = crate::create::library(conn, sync_root)?;
+            let pset = ai_set.clone().unwrap_or_else(|| crate::privacy::PrivacySet::compute(conn, sync_root));
+            crate::privacy::annotate_elements(&mut out, "elements", &pset, ai);
+            Ok(out)
+        }
         "page" => {
             let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("page requires args.id")?;
+            let pset = ai_set.clone().unwrap_or_else(|| crate::privacy::PrivacySet::compute(conn, sync_root));
+            if ai && pset.page_private(doc_id) {
+                return Err(format!("page {doc_id} not found"));
+            }
             let mut page = crate::create::read_page(sync_root, doc_id)?;
             // ADR-0010: a row page's properties are the database columns.
             if let Some((table_id, row_id)) = crate::create::page_row_link(conn, page["properties"].as_object().unwrap_or(&Map::new())) {
-                let props = crate::create::row_properties(conn, &table_id, &row_id)?;
+                let mut props = crate::create::row_properties(conn, &table_id, &row_id)?;
+                if ai && !pset.is_empty() {
+                    let mut pv = json!(props);
+                    crate::privacy::scrub_page_row_properties(&mut pv, &pset);
+                    props = pv.as_array().cloned().unwrap_or_default();
+                }
                 page["row"] = json!({"table_id": table_id, "row_id": row_id});
                 page["row_properties"] = json!(props);
             }
             // Full ancestor chain for breadcrumbs (root-first), including
             // databases and row pages that are hidden from the sidebar.
+            if ai && !pset.is_empty() {
+                if let Some(blocks) = page.get_mut("blocks").and_then(|v| v.as_array_mut()) {
+                    for b in blocks {
+                        let ty = b.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                        if ty == "inlinedb" || ty == "inline_database" {
+                            if let Some(o) = b.as_object_mut() {
+                                o.insert("text".into(), json!("{\"redacted\":true}"));
+                            }
+                        }
+                    }
+                }
+            }
             page["ancestors"] = json!(crate::create::ancestor_chain(sync_root, conn, "page", doc_id));
+            page["private"] = json!(pset.page_private(doc_id));
+            page["private_local"] = json!(pset.page_local(doc_id));
             Ok(page)
         }
         "save_page" => {
@@ -895,11 +976,18 @@ fn query_rows(conn: &Connection, sql: &str) -> Result<Value, String> {
 /// Row counts for the table's views (id → count) plus `"__all__"` for the
 /// whole table (no filter). All rows are materialised once (no projection or
 /// sort) and each view's filter is evaluated over the key-named rows.
-fn view_row_counts(conn: &Connection, table_id: &str, views: &[Value]) -> Result<std::collections::HashMap<String, usize>, String> {
+fn view_row_counts(conn: &Connection, table_id: &str, views: &[Value], exclude_private: Option<&crate::privacy::PrivacySet>) -> Result<std::collections::HashMap<String, usize>, String> {
     let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let ast = json!({"source": {"kind": "table", "table_id": table_id}});
     let result = execute_ast(conn, &ast, &[])?;
-    let rows: Vec<Value> = result.get("rows").and_then(|r| r.as_array()).cloned().unwrap_or_default();
+    let mut rows: Vec<Value> = result.get("rows").and_then(|r| r.as_array()).cloned().unwrap_or_default();
+    if let Some(set) = exclude_private {
+        rows.retain(|row| {
+            let rid = row.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let pid = row.get("page").and_then(|v| v.as_str()).unwrap_or("");
+            !(set.rows.contains(rid) || set.pages.contains(pid))
+        });
+    }
     // Rows are label-keyed; maps_filter expects column-key fields + known keys.
     let defs: Vec<(String, String)> = table_column_defs(conn, table_id)?
         .as_array()

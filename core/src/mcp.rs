@@ -72,6 +72,10 @@ fn workspace_name(root: &Path) -> String {
 }
 
 fn core_call(conn: &mut Connection, root: &Path, cmd: &str, args: Value) -> Result<Value, String> {
+    let mut args = args;
+    if let Some(obj) = args.as_object_mut() {
+        obj.insert("exclude_private".into(), json!(true));
+    }
     let resp = crate::protocol::handle_request(conn, root, &json!({"id": 1, "cmd": cmd, "args": args}));
     if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
         Ok(resp.get("result").cloned().unwrap_or(Value::Null))

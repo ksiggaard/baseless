@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutLabel, gitSyncIndicator } from "../electron/renderer/workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, guideVersionMatches, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutLabel, gitSyncIndicator } from "../electron/renderer/workspace-ui.js";
 
 test("workspace menu lists Workspace, Settings, Documentation in order with icons", () => {
   const items = workspaceMenuItems();
@@ -130,4 +130,13 @@ test("git sync indicator highlights dirty branches, unpushed/unpulled commits an
   assert.equal(conflict?.tone, "danger");
   assert.equal(conflict?.badge, "!");
   assert.match(conflict?.title ?? "", /1 unresolved conflict/);
+});
+
+
+test("isElementPrivate reads the private flag on elements and pages", () => {
+  assert.equal(isElementPrivate({ private: true }), true);
+  assert.equal(isElementPrivate({ private: 1 }), true);
+  assert.equal(isElementPrivate({ private: false }), false);
+  assert.equal(isElementPrivate({}), false);
+  assert.equal(isElementPrivate(null), false);
 });

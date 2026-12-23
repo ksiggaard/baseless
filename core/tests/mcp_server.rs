@@ -143,3 +143,45 @@ fn mcp_defaults_to_last_active_workspace_when_no_root_argument() {
     let (err, text) = tool(&mut s, "read_page", json!({"id":"DOC-1"}));
     assert!(!err && text.contains("active alpha body"), "{text}");
 }
+
+#[test]
+fn mcp_hides_private_items_and_blocks_direct_access_and_sql() {
+    let base = tempfile::tempdir().unwrap().keep();
+    let a = workspace(&base, "a", "Alpha", None, "alpha public body");
+    let prefs = base.join("prefs.json");
+    fs::write(&prefs, r#"{"mcpEnabled":true}"#).unwrap();
+    // Add a private page and a public database with a private row page.
+    fs::write(a.join("docs/DOC-PRIV.md"), "---\nid: DOC-PRIV\ntitle: Secret Pineapple\nprivate: true\n---\nprivate pineapple body\n").unwrap();
+    let mut conn = baseless_core::db::open(&a.join("local/index.sqlite")).unwrap();
+    let mk = |conn: &mut rusqlite::Connection, cmd: &str, args: Value| -> Value {
+        let r = baseless_core::protocol::handle_request(conn, &a, &json!({"id":1,"cmd":cmd,"args":args}));
+        assert_eq!(r["ok"], true, "{r}");
+        r["result"].clone()
+    };
+    let db = mk(&mut conn, "create", json!({"kind":"database","title":"Public DB"}))["id"].as_str().unwrap().to_string();
+    mk(&mut conn, "ingest", json!({}));
+    let row = mk(&mut conn, "add_row", json!({"tableId":db,"fields":{"title":"public row"}}));
+    let row_page = row["page"].as_str().unwrap().to_string();
+    mk(&mut conn, "set_private", json!({"kind":"page","id":row_page,"private":true}));
+    mk(&mut conn, "ingest", json!({}));
+
+    let mut s = McpServer::new(McpOptions { root: Some(a.clone()), recents: Some(base.join("none.json")), app_prefs: Some(prefs), index: None, active_file: None });
+    let (err, text) = tool(&mut s, "list_workspace", json!({}));
+    assert!(!err, "{text}");
+    assert!(text.contains("Alpha Note") && text.contains("Public DB"), "{text}");
+    assert!(!text.contains("Secret Pineapple") && !text.contains("DOC-PRIV"), "{text}");
+
+    let (err, text) = tool(&mut s, "read_page", json!({"id":"DOC-PRIV"}));
+    assert!(err, "{text}");
+    assert!(!text.contains("private pineapple"), "{text}");
+    let (err, text) = tool(&mut s, "search_workspace", json!({"query":"pineapple"}));
+    assert!(!err, "{text}");
+    assert!(!text.contains("Secret Pineapple") && !text.contains("private pineapple"), "{text}");
+    let (err, text) = tool(&mut s, "read_database", json!({"tableId":db}));
+    assert!(!err, "{text}");
+    assert!(!text.contains("public row") && !text.contains(&row_page), "{text}");
+    let (err, text) = tool(&mut s, "read_page", json!({"id":row_page}));
+    assert!(err, "{text}");
+    let (err, text) = tool(&mut s, "query_sql", json!({"sql":"SELECT id, title FROM doc_ref"}));
+    assert!(err && text.contains("private items"), "{text}");
+}

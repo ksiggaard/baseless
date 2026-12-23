@@ -90,3 +90,57 @@ test("AI context labels non-page views", () => {
   assert.equal(aiContextLabel(buildAiContext({ selection: { kind: "workspace" } })), "Workspace");
   assert.equal(aiContextLabel(buildAiContext({ selection: { kind: "welcome" } })), "Welcome");
 });
+
+
+test("AI context hides private pages/databases, descendants, tabs, rows and selections", () => {
+  const elements = [
+    { kind: "page", id: "P1", title: "Public", private: false },
+    { kind: "page", id: "SEC", title: "Secret", private: true, private_local: true },
+    { kind: "page", id: "CHILD", title: "Secret child", private: true, private_local: false },
+    { kind: "database", id: "T1", title: "Public DB", private: false },
+    { kind: "database", id: "T2", title: "Secret DB", private: true, private_local: true },
+  ];
+  const ctx = buildAiContext({
+    elements,
+    tabs: [{ kind: "page", id: "P1", title: "Public" }, { kind: "page", id: "SEC", title: "Secret" }, { kind: "database", id: "T2", title: "Secret DB" }],
+    activeTab: 0,
+    library: { elements },
+    selection: {
+      kind: "database", id: "T1",
+      data: {
+        name: "Public DB", private: false, rows: [
+          { id: "R1", title: "Public row" },
+          { id: "R2", title: "Private row", private: true },
+        ],
+      },
+    },
+    userSelection: { text: "hi", rows: [{ id: "R1", title: "Public row" }, { id: "R2", title: "Private row", private: true }] },
+  });
+  assert.deepEqual(ctx.sidebar.map((e: any) => e.id), ["P1", "T1"]);
+  assert.equal(ctx.sidebar_count, 2);
+  assert.equal(ctx.context_redacted, false);
+  assert.deepEqual(ctx.openTabs.map((t: any) => t.id), ["P1"]);
+  assert.equal(ctx.library.count, 2);
+  assert.deepEqual(ctx.current.rows.map((r: any) => r.id), ["R1"]);
+  assert.deepEqual(ctx.selection.rows.map((r: any) => r.id), ["R1"]);
+
+  // Opening a private page/database redacts the current context entirely.
+  const ctxPage = buildAiContext({
+    elements,
+    selection: { kind: "page", id: "SEC", data: { title: "Secret", body: "top secret", blocks: [{ type: "paragraph", text: "top secret" }], private: true, private_local: true } },
+    userSelection: { text: "top secret" },
+  });
+  assert.deepEqual(ctxPage.current, { kind: "page", id: "SEC", private: true });
+  assert.equal(ctxPage.selection, null);
+  assert.equal(ctxPage.context_redacted, true);
+  assert.equal(aiContextLabel(ctxPage), "Private page · hidden from AI");
+  assert.doesNotMatch(JSON.stringify(ctxPage), /top secret|Secret/);
+
+  const ctxDb = buildAiContext({
+    elements,
+    selection: { kind: "database", id: "T2", data: { name: "Secret DB", private: true, rows: [{ id: "R1", title: "hidden" }] } },
+  });
+  assert.deepEqual(ctxDb.current, { kind: "database", id: "T2", private: true });
+  assert.equal(aiContextLabel(ctxDb), "Private database · hidden from AI");
+  assert.doesNotMatch(JSON.stringify(ctxDb), /hidden|Secret DB/);
+});

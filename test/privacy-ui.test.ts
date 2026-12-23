@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
+const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
+const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
+const adr = readFileSync(new URL("../docs/adr/0036-private-items.md", import.meta.url), "utf8");
+
+test("UI exposes Private as a separate visible state from Lock and wires set_private", () => {
+  assert.match(app, /import \{[^}]*isElementPrivate/);
+  assert.match(app, /set_private/);
+  assert.match(app, /Keep private from AI & MCP/);
+  assert.match(app, /Allow AI & MCP access/);
+  assert.match(app, /Private \(inherited from parent\)/);
+  assert.match(app, /renderPrivateBadge/);
+  assert.match(app, /private-badge/);
+  assert.match(app, /private-mark/);
+  assert.match(app, /library-tag-private/);
+  assert.match(css, /\.private-badge/);
+  assert.match(css, /\.private-mark/);
+  assert.match(css, /\.ai-private-note/);
+  assert.match(app, /Hidden from AI and MCP|hidden from AI and MCP/);
+});
+
+test("built-in AI client requests all use exclude_private and block private context/tools", () => {
+  assert.match(app, /function aiRequest\(cmd, args = \{\}\)/);
+  assert.match(app, /exclude_private: true/);
+  assert.match(app, /every request made on behalf of the built-in assistant excludes private items/i);
+  const region = app.slice(app.indexOf("function aiCoreMutate("), app.indexOf("function renderAiSettingsCard()"));
+  assert.ok(region.length > 1000);
+  assert.ok(!/api\.request\(/.test(region), "AI tool execution must not bypass aiRequest");
+  assert.match(app, /Private item — hidden from the assistant and not included in context/);
+  assert.match(app, /aiContextLabel\(aiContextSnapshot\(\)\)/);
+});
+
+test("workspace UI explains Private vs Lock and Git caveat", () => {
+  assert.match(app, /Lock only blocks edits/);
+  assert.match(app, /marked Private/);
+  assert.match(app, /syncs with Git/);
+});
+
+test("bundled guide and ADR document private items and hard AI/MCP blocks", () => {
+  assert.match(guideAi, /Private/);
+  assert.match(guideAi, /hidden from AI/i);
+  assert.match(guideAi, /query_sql|SQL/);
+  assert.match(guidePages, /Private/);
+  assert.match(commands, /set_private/);
+  assert.match(adr, /Private/);
+  assert.match(adr, /exclude_private/);
+});

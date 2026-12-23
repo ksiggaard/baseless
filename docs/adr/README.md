@@ -66,3 +66,4 @@ status line.
 | [0033](0033-block-full-width.md) | Block-level full-width flag for table and inline database blocks | accepted |
 | [0034](0034-page-templates-and-dynamic-references.md) | Database page templates and dynamic references (`@prop`, `@date`, `@page.title`) | accepted |
 | [0035](0035-mcp-server.md) | Read-only local MCP server with app-wide off-by-default and per-workspace deny gates | accepted |
+| [0036](0036-private-items.md) | Private pages/databases hidden from built-in AI and MCP with hard blocks | accepted |
