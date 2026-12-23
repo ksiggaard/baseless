@@ -22,13 +22,17 @@ test("context menu uses Column type and Sort submenus with checks, not toggles",
   const typeSub = /function tableTypeSubmenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(typeSub, "found tableTypeSubmenu");
   assert.match(typeSub, /TABLE_COLUMN_TYPES/);
+  assert.match(typeSub, /TBL_COLUMN_TYPE_ICONS/);
   assert.match(typeSub, /table-line-check/);
   assert.doesNotMatch(typeSub, /table-line-switch/);
   const sortSub = /function tableSortSubmenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(sortSub, "found tableSortSubmenu");
   for (const label of ["Custom order", "Ascending", "Descending"]) assert.ok(sortSub.includes(label), label);
   assert.match(sortSub, /table-line-check/);
+  assert.match(sortSub, /arrow_upward/);
+  assert.match(sortSub, /arrow_downward/);
   assert.doesNotMatch(sortSub, /table-line-switch/);
+  assert.match(app, /const TBL_COLUMN_TYPE_ICONS = \{[^}]*text: "segment"[^}]*email: "alternate_email"/);
   const line = /function openTableLineMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(line, "found openTableLineMenu");
   assert.doesNotMatch(line, /Sort: Custom order|Sort: Ascending|Sort: Descending/, "sort is one submenu entry, not toggle rows");
