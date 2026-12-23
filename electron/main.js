@@ -33,6 +33,12 @@ import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, save
 import { callProvider, claudeCliAvailable } from "./ai-providers.js";
 import { buildSystemPrompt } from "./ai-prompt.js";
 import { AI_TOOLS } from "./ai-tools.js";
+import { applySystemPath } from "./system-path.js";
+
+// GUI launches (especially macOS Finder/Dock) lack the login shell PATH.
+// BASELESS_SYSTEM_PATH lets the user supply it for Baseless' child tools
+// without changing PATH for every other app.
+applySystemPath(process.env);
 
 // On Linux the ozone backend (Wayland on Wayland sessions, X11 otherwise) is
 // selected by the launcher (scripts/launch.mjs) via argv — app.commandLine is
