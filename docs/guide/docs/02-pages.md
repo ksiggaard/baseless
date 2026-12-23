@@ -55,14 +55,17 @@ Write normally, then use these blocks:
   rows and columns, merge/split cells and header toggles. Drag column and row
   edges to resize. Hover a row or column and use the blue grip for a
   searchable actions menu.
-  - Each column can have a **column type** (set from its grip handle menu):
-    **Text** (freeform, default), **Select** and **Multi-select** (semicolon-separated
-    options, e.g. `Open; Done`), **Date**, **Number** (choose how many decimals
-    are allowed) or **URL**. When the first row is a header, its cells stay
-    plain text.
-  - Every column can be sorted from the same menu: **Custom order** (default),
-    **Ascending** or **Descending**. Switching back to custom restores the
-    original row order. A header row stays first while sorting.
+  - Each column can have a **column type**, chosen from the **Column type**
+    submenu in the right-click cell menu or the column grip handle menu:
+    **Text** (freeform, default), **Select** and **Multi-select**
+    (semicolon-separated options, e.g. `Open; Done`), **Date**, **Number**
+    (choose how many decimals are allowed), **URL** or **Email**. When the
+    first row or column is a header, its cells stay plain text.
+  - Every column can be sorted from the **Sort** submenu (Custom order,
+    Ascending or Descending) in the same menus. Switching back to custom
+    restores the original row order. A header row stays first while sorting.
+  - **Header row** and **Header column** are only offered on the first row and
+    first column respectively; other rows and columns cannot be headers.
   - Use the table's block handle menu and choose **Full width** to let it span
     almost the full page width; this is remembered on the block.
 - **Images** — paste, drop or insert an image from the `/` menu or cover

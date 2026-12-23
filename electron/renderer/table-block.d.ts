@@ -1,4 +1,4 @@
-export interface TableColumn { key: string; width?: number; type?: "select" | "multi_select" | "date" | "number" | "url"; options?: string[]; decimals?: number; sort?: "asc" | "desc"; }
+export interface TableColumn { key: string; width?: number; type?: "select" | "multi_select" | "date" | "number" | "url" | "email"; options?: string[]; decimals?: number; sort?: "asc" | "desc"; }
 export interface TableRow { id: string; height?: number; }
 export interface TableMerge { row: number; col: number; rowspan: number; colspan: number; }
 export interface TableModel { columns: TableColumn[]; rows: TableRow[]; headerRow: boolean; headerCol: boolean; cells: Record<string, string>; merges: TableMerge[]; full_width: boolean; customOrder?: string[]; }

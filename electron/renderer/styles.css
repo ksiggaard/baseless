@@ -1170,6 +1170,9 @@ main.main.toc-hidden .page-toc, main.main.toc-hidden .toc-card { display: none; 
 .table-line-icon { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; color: var(--muted); flex: none; }
 .table-line-item:hover .table-line-icon { color: inherit; }
 .table-line-label { flex: 1; }
+.table-line-check { color: var(--accent); margin-left: auto; font-size: 13px; }
+.table-line-arrow { color: var(--muted); margin-left: auto; font-size: 16px; line-height: 1; }
+.table-submenu { width: 200px; max-height: 300px; overflow: auto; }
 .table-line-switch { width: 28px; height: 16px; border-radius: 999px; background: #3a4052; position: relative; flex: none; transition: background .12s; }
 .table-line-switch.on { background: var(--accent); }
 .table-line-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .12s; }

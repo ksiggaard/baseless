@@ -16,7 +16,7 @@ function uid(prefix) {
 
 export const TABLE_MAX_ROWS = 40;
 export const TABLE_MAX_COLS = 20;
-export const TABLE_COLUMN_TYPES = Object.freeze(["text", "select", "multi_select", "date", "number", "url"]);
+export const TABLE_COLUMN_TYPES = Object.freeze(["text", "select", "multi_select", "date", "number", "url", "email"]);
 const COLUMN_TYPE_IDS = new Set(TABLE_COLUMN_TYPES);
 
 /** Split a semicolon-separated option list into trimmed unique option names. */
