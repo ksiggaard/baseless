@@ -37,6 +37,10 @@ test("selected arrows and lines show draggable endpoint handles and hand-drawn a
   assert.match(arrowSvg, /data-endpoint="start"/);
   assert.match(arrowSvg, /data-endpoint="end"/);
   assert.match(arrowSvg, /class="[^"]*drawing-endpoint-handle[^"]*" data-endpoint="start"/);
+  assert.doesNotMatch(arrowSvg, /class="drawing-selection"/, "connectors do not paint a bounding box");
+  assert.match(arrowSvg, /class="[^"]*drawing-endpoint-handle[^"]*"[^>]*r="8"/, "endpoint handles are larger and visible");
+  assert.match(arrowSvg, /class="[^"]*drawing-endpoint-hit[^"]*" data-endpoint="start"[^>]*r="16"/, "large invisible hit target for easy clicking");
+  assert.match(arrowSvg, /class="drawing-endpoint-halo"/, "soft halo makes endpoint handles stand out");
   assert.match(arrowSvg, /class="drawing-sketch[^"]*drawing-arrow-head"/, "arrowhead arms are hand-drawn sketch strokes");
   assert.match(arrowSvg, /class="drawing-sketch[^"]*drawing-arrow-head-second"/, "arrowhead is double-stroked");
   assert.doesNotMatch(arrowSvg, /<polygon class="drawing-arrow-head"/, "no solid geometric arrowhead triangle");
@@ -45,6 +49,7 @@ test("selected arrows and lines show draggable endpoint handles and hand-drawn a
   const lineSvg = renderDrawingSvg(lineOnly, { selectedId: line.id, resolveLink: () => null });
   assert.match(lineSvg, /data-endpoint="start"/);
   assert.match(lineSvg, /data-endpoint="end"/);
+  assert.doesNotMatch(lineSvg, /class="drawing-selection"/, "lines do not paint a bounding box");
   assert.doesNotMatch(lineSvg, /drawing-arrow-head/);
   // Endpoints are positioned at the resolved anchors.
   const r = resolveArrow(scene, arrow);

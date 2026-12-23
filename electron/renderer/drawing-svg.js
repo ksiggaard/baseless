@@ -235,30 +235,30 @@ function renderLink(el, resolveLink) {
 }
 
 function renderSelection(el, scene) {
+  if (el.type === "arrow" || el.type === "line") {
+    const r = resolveArrow(scene, el);
+    const endpoint = (name, x, y) =>
+      `<circle class="drawing-endpoint-halo" cx="${px(x)}" cy="${px(y)}" r="14" fill="#6f8cff" fill-opacity="0.18" pointer-events="none"/>` +
+      `<circle class="drawing-handle drawing-endpoint-hit" data-endpoint="${name}" cx="${px(x)}" cy="${px(y)}" r="16" fill="transparent" stroke="none"/>` +
+      `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="${name}" cx="${px(x)}" cy="${px(y)}" r="8" fill="#ffffff" stroke="#6f8cff" stroke-width="2.5"/>`;
+    return endpoint("start", r.x1, r.y1) + endpoint("end", r.x2, r.y2);
+  }
   const b = elementBounds(scene, el);
   const pad = 5;
   const x = b.x - pad, y = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
   let out = `<rect class="drawing-selection" x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" fill="none" stroke="#6f8cff" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>`;
-  if (el.type === "arrow" || el.type === "line") {
-    const r = resolveArrow(scene, el);
-    out += `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="start" cx="${px(r.x1)}" cy="${px(r.y1)}" r="5.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.7"/>`;
-    out += `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="end" cx="${px(r.x2)}" cy="${px(r.y2)}" r="5.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.7"/>`;
-    return out;
+  const handles = [
+    ["nw", x, y], ["n", x + w / 2, y], ["ne", x + w, y],
+    ["e", x + w, y + h / 2], ["se", x + w, y + h], ["s", x + w / 2, y + h],
+    ["sw", x, y + h], ["w", x, y + h / 2],
+  ];
+  for (const [name, cx, cy] of handles) {
+    out += `<circle class="drawing-handle" data-handle="${name}" cx="${px(cx)}" cy="${px(cy)}" r="5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.5"/>`;
   }
-  if (el.type !== "arrow" && el.type !== "line") {
-    const handles = [
-      ["nw", x, y], ["n", x + w / 2, y], ["ne", x + w, y],
-      ["e", x + w, y + h / 2], ["se", x + w, y + h], ["s", x + w / 2, y + h],
-      ["sw", x, y + h], ["w", x, y + h / 2],
-    ];
-    for (const [name, cx, cy] of handles) {
-      out += `<circle class="drawing-handle" data-handle="${name}" cx="${px(cx)}" cy="${px(cy)}" r="5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.5"/>`;
-    }
-    const rx = x + w / 2, ry = y - 26;
-    out += `<line class="drawing-rotate-stem" x1="${px(rx)}" y1="${px(y)}" x2="${px(rx)}" y2="${px(ry)}" stroke="#6f8cff" stroke-width="1.5" pointer-events="none"/>`;
-    out += `<circle class="drawing-rotate-handle" data-rotate="1" cx="${px(rx)}" cy="${px(ry)}" r="6.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.5"/>`;
-    out += `<path class="drawing-rotate-icon" d="M ${px(rx - 2.6)} ${px(ry)} a 2.6 2.6 0 1 1 1.4 2.3" fill="none" stroke="#6f8cff" stroke-width="1.2" stroke-linecap="round" pointer-events="none"/>`;
-  }
+  const rx = x + w / 2, ry = y - 26;
+  out += `<line class="drawing-rotate-stem" x1="${px(rx)}" y1="${px(y)}" x2="${px(rx)}" y2="${px(ry)}" stroke="#6f8cff" stroke-width="1.5" pointer-events="none"/>`;
+  out += `<circle class="drawing-rotate-handle" data-rotate="1" cx="${px(rx)}" cy="${px(ry)}" r="6.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.5"/>`;
+  out += `<path class="drawing-rotate-icon" d="M ${px(rx - 2.6)} ${px(ry)} a 2.6 2.6 0 1 1 1.4 2.3" fill="none" stroke="#6f8cff" stroke-width="1.2" stroke-linecap="round" pointer-events="none"/>`;
   return out;
 }
 
