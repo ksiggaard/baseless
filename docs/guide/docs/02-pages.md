@@ -167,3 +167,36 @@ and (for a database) all rows; a **Private** badge appears by the title and an
 eye-off icon in the sidebar. Private items stay fully visible and editable to
 you, and sync with Git. This is separate from **Lock page**, which only blocks
 edits. See **AI assistant → Private items** for details.
+
+## Drawings
+
+Use the **Drawing** block to sketch diagrams directly in a page. Type
+`/inline-drawing` on an empty block, or create a standalone drawing from the
+**+ New page** menu → **Drawing** (a page whose main content is a drawing).
+
+Drawings are stored inside the markdown page as a fenced `baseless-drawing`
+block containing our own compact, compressed JSON scene — no external app or
+service is involved.
+
+Tools and shortcuts (when the drawing is focused):
+
+- **Select** (`V`) — click to select, drag to move, drag the blue corner
+  handles to resize.
+- **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
+- **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
+  you move either shape the arrow endpoint follows it. Arrows can also be free.
+- **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
+  a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
+- **Pen** (`P`) — freehand drawing stroke.
+- **Link** (`L`) — place a link card to any page or database; the card shows
+  the target's live title and opens it when double-clicked (single click opens
+  in read-only views). Links are navigational only.
+- **Delete** removes the selected element (arrows bound to a deleted shape are
+  removed too). `Esc` clears the selection / returns to Select.
+- Wheel zooms; **Alt-drag** (or middle-button drag) pans the canvas.
+
+**Export SVG** downloads the drawing as a standalone SVG file that can be
+opened in any browser without Baseless. Selected outlines and handles are not
+included in the export.
+
+See also [[DOC-GUIDE-COMMANDS]] for where drawing data is stored.

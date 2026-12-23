@@ -32,6 +32,8 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLink, getElement, elementBounds, moveElement, resizeElement, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
+import { renderDrawingSvg } from "./drawing-svg.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
 import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInlineView, deleteInlineView, setInlineActiveView, reorderInlineViews, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "./inline-database.js";
@@ -216,6 +218,7 @@ const state = {
   sidebarMode: normalizeSidebarMode(localStorage.getItem("baseless.sidebarMode")), // expanded | compact | hidden
   sidebarOverlayOpen: false, // compact rail overlay (transient; closed on outside click/choice)
   recentElements: [], // most-recently-opened pages/databases: [{kind,id,title}] (newest first)
+  drawingLinks: {}, // cache of link targets resolved from the drawing link picker: id -> element
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
   propsPanelOpen: false, // right-side properties panel (locked page props / editable database props; hidden by default)
@@ -1117,6 +1120,7 @@ const BLOCK_COMMANDS = [
   { type: "__linkpage", keywords: ["link", "link-to-page", "link to page", "reference", "mention", "page link"], label: "Link to page", hint: "Link to an existing page with its icon and title" },
   { type: "__database", keywords: ["database", "db", "table", "child"], label: "Database", hint: "Create a database inside this page" },
   { type: "__inlinedb", keywords: ["inline", "inline-database", "inline database", "embedded database", "embed database", "database"], label: "Inline database", hint: "Embed a database in this page (existing or new)" },
+  { type: "drawing", keywords: ["drawing", "draw", "diagram", "inline-drawing", "inline drawing", "canvas", "sketch"], label: "Drawing", hint: "Insert a drawing canvas with shapes, arrows and freehand" },
   { type: "paragraph", keywords: ["text", "paragraph", "p"], label: "Text", hint: "Just start typing" },
   { type: "h1", keywords: ["h1", "heading", "title"], label: "Heading 1", hint: "Big section title" },
   { type: "h2", keywords: ["h2", "heading"], label: "Heading 2", hint: "Medium section title" },
@@ -1141,11 +1145,12 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 }
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
-const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "link", "table", "inlinedb", "pagelink"]);
+const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "link", "table", "inlinedb", "pagelink", "drawing"]);
 
 /** Table and inline database blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
   if (!block) return false;
+  if (block.type === "drawing") return true;
   if (block.type === "table") return parseTable(block.text).full_width === true;
   if (block.type === "inlinedb") return parseInlineConfig(block.text)?.full_width === true;
   return false;
@@ -1588,6 +1593,8 @@ function applyCommand(type) {
   b.type = type;
   if (type === "divider") {
     b.text = "";
+  } else if (type === "drawing") {
+    b.text = serializeDrawingBlock(emptyDrawing());
   } else if (type === "todo") {
     b.checked = !!b.checked;
   }
@@ -2620,6 +2627,7 @@ function openNewPageMenu(evOrAnchor, opts = {}) {
   const items = [
     { key: "p", label: "Page", hint: "A blank page with blocks", hintKey: "P", fn: () => choose("page") },
     { key: "d", label: "Database", hint: "A table of rows", hintKey: "D", fn: () => choose("database") },
+    { key: "r", label: "Drawing", hint: "A drawing canvas", hintKey: "R", fn: () => choose("drawing") },
   ];
   const buttons = items.map((it) =>
     el("button", { class: "sidebar-menu-item", onmousedown: (e) => { e.preventDefault(); it.fn(); } },
@@ -2656,8 +2664,10 @@ function openNewPageMenu(evOrAnchor, opts = {}) {
 }
 
 async function createElement(kind, opts = {}) {
-  const title = kind === "page" ? "Untitled" : "Untitled database";
-  const r = await api.request("create", { kind, title });
+  const isDrawing = kind === "drawing";
+  const apiKind = isDrawing ? "page" : kind;
+  const title = isDrawing ? "Untitled drawing" : kind === "page" ? "Untitled" : "Untitled database";
+  const r = await api.request("create", { kind: apiKind, title });
   if (!r.ok) {
     state.queryError = r.error;
     render();
@@ -2665,10 +2675,15 @@ async function createElement(kind, opts = {}) {
   }
   if (opts.section) {
     // Put the new element in the sidebar section it was created from.
-    await api.request("set_element_section", { kind, id: r.result.id, section: opts.section });
+    await api.request("set_element_section", { kind: apiKind, id: r.result.id, section: opts.section });
+  }
+  if (isDrawing) {
+    const initial = serializeDrawingBlock(emptyDrawing());
+    const save = await api.request("save_page", { id: r.result.id, title, blocks: [{ type: "drawing", text: initial }] });
+    if (!save.ok) { showToast(save.error || "Could not create drawing"); return; }
   }
   await reload();
-  await openElement(kind, r.result.id);
+  await openElement(apiKind, r.result.id);
 }
 
 async function runQuery() {
@@ -13747,6 +13762,555 @@ function renderInlineDatabaseBlock(block, uid, blocks) {
   return wrap;
 }
 
+/** Resolve a drawing link target to a live title from the workspace. */
+function drawingLinkResolver() {
+  const find = (kind, target) => {
+    const id = String(target || "");
+    if (!id) return null;
+    return state.elements.find((e) => e.id === id && (!kind || e.kind === kind))
+      || (state.library?.elements || []).find((e) => e.id === id && (!kind || e.kind === kind))
+      || state.drawingLinks?.[id]
+      || null;
+  };
+  return (kind, target) => {
+    const found = find(kind, target);
+    if (!found) return null;
+    return { title: found.title || found.name || found.id || target, icon: found.icon || null };
+  };
+}
+
+/** Modal picker for a page/database link inside a drawing. */
+async function openDrawingLinkPicker(point, onPick) {
+  const overlay = el("div", { class: "confirm-overlay drawing-link-picker-overlay" });
+  const close = () => overlay.remove();
+  const search = el("input", { class: "form-input", type: "search", placeholder: "Search pages and databases…", autocomplete: "off" });
+  const list = el("div", { class: "drawing-link-list" }, el("div", { class: "switch-empty" }, "Loading…"));
+  let entries = [];
+  const drawList = () => {
+    const q = search.value.trim().toLowerCase();
+    const filtered = entries.filter((e) => !q || String(e.title || e.name || "").toLowerCase().includes(q) || String(e.id).toLowerCase().includes(q));
+    if (!filtered.length) {
+      list.replaceChildren(el("div", { class: "switch-empty" }, entries.length ? "No matches" : "No pages or databases in this workspace yet."));
+      return;
+    }
+    list.replaceChildren(...filtered.map((entry) => el("button", {
+      class: "drawing-link-option", type: "button",
+      onmousedown: (ev) => {
+        ev.preventDefault();
+        state.drawingLinks[entry.id] = entry;
+        close();
+        onPick(entry, point);
+      },
+    },
+      el("span", { class: `drawing-link-kind ${entry.kind}` }, entry.kind === "database" ? "Database" : "Page"),
+      el("span", { class: "drawing-link-name" }, entry.title || entry.name || entry.id),
+    )));
+  };
+  search.addEventListener("input", drawList);
+  search.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { ev.preventDefault(); close(); }
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      const first = list.querySelector(".drawing-link-option");
+      if (first) first.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    }
+  });
+  overlay.addEventListener("mousedown", (ev) => { if (ev.target === overlay) close(); });
+  const dialog = el("div", { class: "confirm-dialog drawing-link-dialog" },
+    el("h3", {}, "Link to page or database"),
+    el("div", { class: "form-hint" }, "The card resolves the target's live title and opens it when double-clicked."),
+    search,
+    list,
+    el("div", { class: "form-actions" }, el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel")),
+  );
+  overlay.append(dialog);
+  document.body.append(overlay);
+  requestAnimationFrame(() => search.focus());
+  let r = null;
+  try { r = await api.request("library"); } catch { r = null; }
+  const fromLib = r && r.ok ? (r.result?.elements || []) : [];
+  const base = fromLib.length ? fromLib : (state.elements || []);
+  entries = base.filter((e) => e && (e.kind === "page" || e.kind === "database"));
+  for (const entry of entries) state.drawingLinks[entry.id] = entry;
+  drawList();
+}
+
+/** Interactive SVG drawing block embedded in a page or standalone drawing doc. */
+function renderDrawingBlock(block, uid, blocks) {
+  const ro = currentReadonly();
+  const scene = parseDrawingBlock(block.text);
+  if (!scene) return el("div", { class: "drawing-block drawing-error" }, "Invalid drawing data");
+  const view = block.__drawingView || (block.__drawingView = { x: 0, y: 0, w: 1000, h: 620 });
+  let tool = block.__drawingTool || "select";
+  let selectedId = block.__drawingSelected || null;
+  if (selectedId && !getElement(scene, selectedId)) selectedId = null;
+  let textSize = block.__drawingTextSize || 18;
+  let textBold = block.__drawingTextBold === true;
+  let drag = null;
+
+  const wrap = el("div", { class: `drawing-block${ro ? " readonly" : ""}`, tabindex: "0" });
+  const toolbar = el("div", { class: "drawing-toolbar" });
+  const canvas = el("div", { class: "drawing-canvas-wrap" });
+  const svgHost = el("div", { class: "drawing-svg-host" });
+  canvas.append(svgHost);
+
+  const toolDefs = [
+    ["select", "Select", "V"],
+    ["rect", "Rect", "R"],
+    ["ellipse", "Ellipse", "O"],
+    ["diamond", "Diamond", "D"],
+    ["arrow", "Arrow", "A"],
+    ["text", "Text", "T"],
+    ["freehand", "Pen", "P"],
+    ["link", "Link", "L"],
+  ];
+  const toolBtns = new Map();
+  for (const [id, label, key] of toolDefs) {
+    const btn = el("button", {
+      class: "drawing-tool-btn", type: "button", title: `${label} (${key})`,
+      onmousedown: (ev) => { ev.preventDefault(); setTool(id); wrap.focus({ preventScroll: true }); },
+    }, el("span", { class: "drawing-tool-label" }, label), el("span", { class: "drawing-tool-key" }, key));
+    toolBtns.set(id, btn);
+    toolbar.append(btn);
+  }
+  const textSizeBtns = new Map();
+  for (const [size, label] of [[14, "S"], [18, "M"], [26, "L"]]) {
+    const btn = el("button", {
+      class: "drawing-tool-btn drawing-text-btn", type: "button", title: `Text size ${label}`,
+      onmousedown: (ev) => {
+        ev.preventDefault();
+        textSize = size;
+        const sel = selectedId ? getElement(scene, selectedId) : null;
+        if (sel && sel.type === "text") { sel.fontSize = size; fitDrawingText(sel); commit(); updateSvg(); }
+        else updateToolbar();
+        wrap.focus({ preventScroll: true });
+      },
+    }, label);
+    textSizeBtns.set(size, btn);
+    toolbar.append(btn);
+  }
+  const boldBtn = el("button", {
+    class: "drawing-tool-btn drawing-text-btn drawing-bold-btn", type: "button", title: "Bold text",
+    onmousedown: (ev) => {
+      ev.preventDefault();
+      textBold = !textBold;
+      const sel = selectedId ? getElement(scene, selectedId) : null;
+      if (sel && sel.type === "text") { sel.fontWeight = textBold ? "bold" : "normal"; fitDrawingText(sel); commit(); updateSvg(); }
+      else updateToolbar();
+      wrap.focus({ preventScroll: true });
+    },
+  }, "B");
+  toolbar.append(el("span", { class: "drawing-toolbar-sep" }), ...textSizeBtns.values(), boldBtn);
+  const deleteBtn = el("button", {
+    class: "drawing-tool-btn drawing-tool-danger", type: "button", title: "Delete selected (Del)",
+    onmousedown: (ev) => { ev.preventDefault(); deleteSelected(); wrap.focus({ preventScroll: true }); },
+  }, "Delete");
+  const exportBtn = el("button", {
+    class: "drawing-tool-btn drawing-tool-export", type: "button", title: "Export drawing as SVG",
+    onmousedown: (ev) => { ev.preventDefault(); exportDrawingSvg(scene); },
+  }, "Export SVG");
+  toolbar.append(el("span", { class: "drawing-toolbar-spacer" }), deleteBtn, exportBtn);
+
+  const hint = el("div", { class: "drawing-hint" }, ro
+    ? "Read-only drawing · double-click a link card to open it"
+    : "Drag to draw · arrows bind to shapes · double-click text/link to edit/open · wheel zooms · Alt-drag pans");
+
+  function updateToolbar() {
+    for (const [id, btn] of toolBtns) btn.classList.toggle("active", id === tool);
+    const sel = selectedId ? getElement(scene, selectedId) : null;
+    const activeSize = sel && sel.type === "text" ? sel.fontSize : textSize;
+    for (const [size, btn] of textSizeBtns) btn.classList.toggle("active", activeSize === size);
+    boldBtn.classList.toggle("active", sel && sel.type === "text" ? sel.fontWeight === "bold" : textBold);
+    deleteBtn.disabled = !selectedId;
+    exportBtn.disabled = false;
+    wrap.classList.toggle("drawing-ro", ro);
+  }
+
+  function updateSvg() {
+    if (selectedId && !getElement(scene, selectedId)) selectedId = null;
+    svgHost.innerHTML = renderDrawingSvg(scene, {
+      view,
+      selectedId: ro ? null : selectedId,
+      resolveLink: drawingLinkResolver(),
+    });
+    block.__drawingView = view;
+    block.__drawingSelected = selectedId;
+    block.__drawingTool = tool;
+    updateToolbar();
+  }
+
+  function commit() {
+    block.text = serializeDrawingBlock(scene);
+    blocksCommit();
+  }
+
+  function setTool(next) {
+    tool = next;
+    if (next !== "select") selectedId = null;
+    updateSvg();
+  }
+
+  function fitDrawingText(el) {
+    if (!el || el.type !== "text") return;
+    const fs = Number(el.fontSize) || 18;
+    const lines = String(el.text ?? "").split("\n");
+    const longest = Math.max(1, ...lines.map((l) => l.length));
+    el.w = Math.max(40, longest * fs * 0.58 + 8);
+    el.h = Math.max(fs * 1.25, lines.length * fs * 1.3 + 4);
+  }
+
+  function deleteSelected() {
+    if (ro || !selectedId) return;
+    if (deleteDrawingElement(scene, selectedId)) {
+      selectedId = null;
+      commit();
+      updateSvg();
+    }
+  }
+
+  function exportDrawingSvg(sceneArg) {
+    const svg = renderDrawingSvg(sceneArg, { exportMode: true, resolveLink: drawingLinkResolver() });
+    const pageTitle = state.selection.kind === "page" && state.selection.data ? (state.selection.data.title || "drawing") : "drawing";
+    const safeName = String(pageTitle).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "drawing";
+    try {
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: `${safeName}.svg` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast("SVG exported");
+    } catch {
+      showToast("Could not export SVG");
+    }
+  }
+
+  function worldPoint(ev) {
+    const svg = svgHost.querySelector("svg");
+    if (!svg) return { x: 0, y: 0 };
+    const r = svg.getBoundingClientRect();
+    return {
+      x: view.x + ((ev.clientX - r.left) / Math.max(1, r.width)) * view.w,
+      y: view.y + ((ev.clientY - r.top) / Math.max(1, r.height)) * view.h,
+    };
+  }
+
+  function startPointerDrag(ev, handlers) {
+    if (ev.button !== 0) return false;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const move = (me) => handlers.move?.(me);
+    const finish = (me) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      drag = null;
+      handlers.end?.(me);
+    };
+    drag = { move, finish };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return true;
+  }
+
+  function refreshFreehandBounds(el) {
+    const pts = el.points || [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p[0] < minX) minX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] > maxY) maxY = p[1];
+    }
+    if (!Number.isFinite(minX)) return;
+    el.x = minX; el.y = minY; el.w = Math.max(0, maxX - minX); el.h = Math.max(0, maxY - minY);
+  }
+
+  function editTextElement(el, isNew = false) {
+    const svg = svgHost.querySelector("svg");
+    if (!svg || ro) return;
+    const sRect = svg.getBoundingClientRect();
+    const cRect = canvas.getBoundingClientRect();
+    const left = sRect.left - cRect.left + ((el.x - view.x) / view.w) * sRect.width;
+    const top = sRect.top - cRect.top + ((el.y - view.y) / view.h) * sRect.height;
+    const ta = el("textarea", { class: "drawing-text-input", rows: "1", placeholder: "Text…" });
+    ta.value = el.text === "Text" && isNew ? "" : (el.text || "");
+    const width = Math.max(160, Math.min(canvas.clientWidth - 16, ((Math.max(el.w, 180)) / view.w) * sRect.width));
+    ta.style.left = `${Math.max(4, Math.min(canvas.clientWidth - 164, left))}px`;
+    ta.style.top = `${Math.max(4, top)}px`;
+    ta.style.width = `${width}px`;
+    ta.style.fontSize = `${Math.max(12, Math.min(32, (el.fontSize / view.h) * sRect.height))}px`;
+    ta.style.fontWeight = el.fontWeight === "bold" ? "700" : "400";
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const text = ta.value.replace(/\s+$/g, "");
+      ta.remove();
+      if (!save || !text.trim()) {
+        if (isNew || !String(el.text || "").trim()) deleteDrawingElement(scene, el.id);
+        else { el.text = text; fitDrawingText(el); }
+        if (selectedId === el.id && !getElement(scene, el.id)) selectedId = null;
+      } else {
+        el.text = text;
+        fitDrawingText(el);
+      }
+      commit();
+      updateSvg();
+      wrap.focus({ preventScroll: true });
+    };
+    ta.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(false); return; }
+      if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); ev.stopPropagation(); finish(true); return; }
+      ev.stopPropagation();
+    });
+    ta.addEventListener("blur", () => finish(true));
+    ta.addEventListener("input", () => {
+      const lines = ta.value.split("\n").length;
+      ta.rows = Math.max(1, Math.min(6, lines));
+    });
+    canvas.append(ta);
+    requestAnimationFrame(() => { ta.focus(); ta.select(); });
+  }
+
+  function beginTextAt(point) {
+    if (ro) return;
+    const textEl = addText(scene, { x: point.x, y: point.y, text: "", fontSize: textSize, fontWeight: textBold ? "bold" : "normal" });
+    selectedId = textEl.id;
+    updateSvg();
+    editTextElement(textEl, true);
+  }
+
+  function elementIdFromTarget(target) {
+    const g = target && target.closest ? target.closest("[data-element-id]") : null;
+    return g ? g.getAttribute("data-element-id") : null;
+  }
+
+  function targetAt(point, excludeId = null) {
+    const el = hitTest(scene, point.x, point.y, 8);
+    if (!el || el.id === excludeId || el.type === "arrow") return null;
+    return el;
+  }
+
+  function openLinkElement(el) {
+    if (!el || el.type !== "link") return;
+    openElement(el.kind === "database" ? "database" : "page", el.target);
+  }
+
+  function onCanvasPointerDown(ev) {
+    wrap.focus({ preventScroll: true });
+    const target = ev.target;
+    const svg = svgHost.querySelector("svg");
+    if (!svg) return;
+    // Pan: middle button or Alt-drag, in every mode.
+    if (ev.button === 1 || ev.altKey) {
+      const r = svg.getBoundingClientRect();
+      const sx = ev.clientX, sy = ev.clientY, vx = view.x, vy = view.y;
+      const kx = view.w / Math.max(1, r.width), ky = view.h / Math.max(1, r.height);
+      startPointerDrag(ev, {
+        move: (me) => {
+          view.x = vx - (me.clientX - sx) * kx;
+          view.y = vy - (me.clientY - sy) * ky;
+          updateSvg();
+        },
+      });
+      return;
+    }
+    const pt = worldPoint(ev);
+    const hitId = elementIdFromTarget(target);
+    if (ro) {
+      const hitEl = hitId ? getElement(scene, hitId) : null;
+      if (hitEl && hitEl.type === "link") openLinkElement(hitEl);
+      return;
+    }
+    const handleEl = target && target.closest ? target.closest("[data-handle]") : null;
+    if (handleEl) {
+      const handle = handleEl.getAttribute("data-handle");
+      const el = selectedId ? getElement(scene, selectedId) : null;
+      if (!el) return;
+      const orig = elementBounds(scene, el);
+      const x0 = orig.x, y0 = orig.y, x1 = orig.x + orig.w, y1 = orig.y + orig.h;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          let nx0 = x0, ny0 = y0, nx1 = x1, ny1 = y1;
+          if (handle.includes("w")) nx0 = Math.min(x1 - 16, p.x);
+          if (handle.includes("e")) nx1 = Math.max(x0 + 16, p.x);
+          if (handle.includes("n")) ny0 = Math.min(y1 - 12, p.y);
+          if (handle.includes("s")) ny1 = Math.max(y0 + 12, p.y);
+          resizeElement(scene, el.id, { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 });
+          updateSvg();
+        },
+        end: () => { commit(); },
+      });
+      return;
+    }
+    if (tool === "rect" || tool === "ellipse" || tool === "diamond") {
+      const shape = addShape(scene, tool, { x: pt.x, y: pt.y, w: 2, h: 2 });
+      selectedId = shape.id;
+      const start = { x: pt.x, y: pt.y };
+      updateSvg();
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          const x = Math.min(start.x, p.x), y = Math.min(start.y, p.y);
+          const w = Math.max(2, Math.abs(p.x - start.x)), h = Math.max(2, Math.abs(p.y - start.y));
+          resizeElement(scene, shape.id, { x, y, w, h });
+          updateSvg();
+        },
+        end: () => {
+          if (shape.w < 8 || shape.h < 8) resizeElement(scene, shape.id, { x: start.x - 60, y: start.y - 40, w: 120, h: 80 });
+          commit();
+          tool = "select";
+          updateSvg();
+        },
+      });
+      return;
+    }
+    if (tool === "arrow") {
+      const startEl = targetAt(pt);
+      const arrow = addArrow(scene, {
+        from: startEl ? { id: startEl.id, side: "auto" } : { x: pt.x, y: pt.y },
+        to: { x: pt.x, y: pt.y },
+      });
+      selectedId = arrow.id;
+      updateSvg();
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          const endEl = targetAt(p, startEl ? startEl.id : null);
+          arrow.to = endEl ? { id: endEl.id, side: "auto" } : { x: p.x, y: p.y };
+          updateSvg();
+        },
+        end: () => {
+          if (!startEl && !arrow.to?.id && arrow.to?.x != null && Math.hypot(arrow.to.x - pt.x, arrow.to.y - pt.y) < 8) {
+            deleteDrawingElement(scene, arrow.id);
+            selectedId = null;
+          }
+          commit();
+          tool = "select";
+          updateSvg();
+        },
+      });
+      return;
+    }
+    if (tool === "text") {
+      beginTextAt(pt);
+      return;
+    }
+    if (tool === "freehand") {
+      const stroke = addFreehand(scene, { points: [[pt.x, pt.y]], strokeWidth: 2.5 });
+      selectedId = stroke.id;
+      updateSvg();
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          const last = stroke.points[stroke.points.length - 1];
+          if (!last || Math.hypot(p.x - last[0], p.y - last[1]) >= 1.5) {
+            stroke.points.push([p.x, p.y]);
+            refreshFreehandBounds(stroke);
+            updateSvg();
+          }
+        },
+        end: () => { commit(); },
+      });
+      return;
+    }
+    if (tool === "link") {
+      openDrawingLinkPicker(pt, (entry, point) => {
+        const link = addLink(scene, {
+          x: point.x - 95, y: point.y - 29, w: 190, h: 58,
+          kind: entry.kind === "database" ? "database" : "page",
+          target: entry.id,
+          label: entry.title || entry.name || entry.id,
+        });
+        selectedId = link.id;
+        commit();
+        tool = "select";
+        updateSvg();
+        wrap.focus({ preventScroll: true });
+      });
+      return;
+    }
+    // Select tool: click element to select/move; click empty to clear selection.
+    if (hitId) {
+      const hitEl = getElement(scene, hitId);
+      if (!hitEl) return;
+      selectedId = hitEl.id;
+      updateSvg();
+      let last = worldPoint(ev);
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          const dx = p.x - last.x, dy = p.y - last.y;
+          if (dx || dy) {
+            moveElement(scene, hitEl.id, dx, dy);
+            last = p;
+            updateSvg();
+          }
+        },
+        end: () => { commit(); },
+      });
+    } else {
+      selectedId = null;
+      updateSvg();
+    }
+  }
+
+  function onCanvasWheel(ev) {
+    const svg = svgHost.querySelector("svg");
+    if (!svg) return;
+    ev.preventDefault();
+    const r = svg.getBoundingClientRect();
+    const px = view.x + ((ev.clientX - r.left) / Math.max(1, r.width)) * view.w;
+    const py = view.y + ((ev.clientY - r.top) / Math.max(1, r.height)) * view.h;
+    const factor = Math.exp(Math.max(-60, Math.min(60, ev.deltaY)) * 0.0015);
+    const minW = 180, maxW = 8000;
+    const nw = Math.max(minW, Math.min(maxW, view.w * factor));
+    const nh = nw * (view.h / view.w);
+    view.x = px - (px - view.x) * (nw / view.w);
+    view.y = py - (py - view.y) * (nh / view.h);
+    view.w = nw;
+    view.h = nh;
+    updateSvg();
+  }
+
+  function onCanvasDblClick(ev) {
+    const hitId = elementIdFromTarget(ev.target);
+    if (!hitId) return;
+    const el = getElement(scene, hitId);
+    if (!el) return;
+    if (el.type === "link") { ev.preventDefault(); openLinkElement(el); return; }
+    if (!ro && el.type === "text") { ev.preventDefault(); editTextElement(el, false); }
+  }
+
+  svgHost.addEventListener("pointerdown", onCanvasPointerDown);
+  svgHost.addEventListener("wheel", onCanvasWheel, { passive: false });
+  svgHost.addEventListener("dblclick", onCanvasDblClick);
+
+  wrap.addEventListener("keydown", (ev) => {
+    if (ev.target instanceof Element && ev.target.closest("textarea, input, select, button")) return;
+    if (ro) return;
+    if (ev.key === "Escape") { ev.preventDefault(); setTool("select"); selectedId = null; updateSvg(); return; }
+    if (ev.key === "Delete" || ev.key === "Backspace") {
+      if (selectedId) { ev.preventDefault(); deleteSelected(); }
+      return;
+    }
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const byKey = { v: "select", r: "rect", o: "ellipse", d: "diamond", a: "arrow", t: "text", p: "freehand", l: "link" };
+    const next = byKey[ev.key.toLowerCase()];
+    if (next) { ev.preventDefault(); setTool(next); }
+  });
+
+  if (!ro) canvas.append(hint);
+  wrap.append(toolbar, canvas);
+  if (ro) toolbar.style.display = "none";
+  updateSvg();
+  return wrap;
+}
+
 function renderBlockRow(block, index, blocks) {
   const uid = block.__uid;
   const type = block.type;
@@ -13832,7 +14396,7 @@ function renderBlockRow(block, index, blocks) {
     tabindex: "-1",
     onkeydown: (e) => {
       const t = e.target;
-      if (t instanceof Element && t !== e.currentTarget && t.closest?.("input, textarea, select, button, a, [contenteditable='true'], .db-table-editor, .table-block")) return;
+      if (t instanceof Element && t !== e.currentTarget && t.closest?.("input, textarea, select, button, a, [contenteditable='true'], .db-table-editor, .table-block, .drawing-block")) return;
       onBlockKeydown(e, block, index, blocks);
     },
     onfocus: () => setActiveBlock(uid),
@@ -13852,6 +14416,9 @@ function renderBlockRow(block, index, blocks) {
   }
   if (type === "inlinedb") {
     return el("div", selectableAttrs(), controls(), renderInlineDatabaseBlock(block, uid, blocks));
+  }
+  if (type === "drawing") {
+    return el("div", selectableAttrs(), controls(), renderDrawingBlock(block, uid, blocks));
   }
   if (type === "pagelink") {
     // Page link block: a non-editable reference card (click opens the page).
