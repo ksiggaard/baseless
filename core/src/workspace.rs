@@ -213,6 +213,124 @@ pub fn set_mcp_allowed(sync_root: &Path, allow: bool) -> Result<WorkspaceMeta, S
     Ok(meta(sync_root))
 }
 
+// ---- Content settings (workspace.json `content`) ---------------------------
+pub const FILE_FORMATS: [&str; 5] = ["images", "audio", "video", "documents", "other"];
+
+const IMAGE_EXTS: [&str; 14] = [
+    "png", "jpg", "jpeg", "jfif", "gif", "webp", "bmp", "svg", "avif", "ico",
+    "tif", "tiff", "heic", "heif",
+];
+const AUDIO_EXTS: [&str; 13] = [
+    "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "wma", "mid",
+    "midi", "aiff", "aif",
+];
+const VIDEO_EXTS: [&str; 12] = [
+    "mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpeg", "mpg",
+    "3gp", "ogv",
+];
+const DOCUMENT_EXTS: [&str; 23] = [
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+    "txt", "md", "markdown", "rtf", "csv", "tsv", "epub", "json", "xml", "yaml",
+    "yml", "html", "htm",
+];
+
+/// Classify a filename (or bare category name) into one of [`FILE_FORMATS`].
+pub fn file_format_of(name: &str) -> &'static str {
+    let trimmed = name.trim();
+    if let Some(cat) = FILE_FORMATS.iter().find(|f| **f == trimmed) {
+        return cat;
+    }
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    let ext = match base.rsplit_once('.') {
+        Some((_, e)) if !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()) => e.to_ascii_lowercase(),
+        _ => return "other",
+    };
+    if IMAGE_EXTS.contains(&ext.as_str()) {
+        "images"
+    } else if AUDIO_EXTS.contains(&ext.as_str()) {
+        "audio"
+    } else if VIDEO_EXTS.contains(&ext.as_str()) {
+        "video"
+    } else if DOCUMENT_EXTS.contains(&ext.as_str()) {
+        "documents"
+    } else {
+        "other"
+    }
+}
+
+/// Normalized content policy from `workspace.json` (all allowed by default;
+/// an explicit empty `allowed_file_formats` list disables every file format).
+pub fn content(sync_root: &Path) -> Value {
+    let v = read_doc(sync_root);
+    let c = v.get("content").and_then(|x| x.as_object());
+    let b = |key: &str| c.and_then(|o| o.get(key)).and_then(|x| x.as_bool()).unwrap_or(true);
+    let formats: Vec<Value> = match c.and_then(|o| o.get("allowed_file_formats")).and_then(|x| x.as_array()) {
+        Some(arr) => {
+            let wanted: Vec<&str> = arr.iter().filter_map(|x| x.as_str()).collect();
+            FILE_FORMATS
+                .iter()
+                .filter(|f| wanted.contains(*f))
+                .map(|f| Value::String((*f).to_string()))
+                .collect()
+        }
+        None => FILE_FORMATS.iter().map(|f| Value::String((*f).to_string())).collect(),
+    };
+    serde_json::json!({
+        "allow_emojis": b("allow_emojis"),
+        "allow_images": b("allow_images"),
+        "allow_cover_images": b("allow_cover_images"),
+        "allow_icon_images": b("allow_icon_images"),
+        "allow_icon_colors": b("allow_icon_colors"),
+        "allowed_file_formats": formats,
+    })
+}
+
+/// True when the filename's category is allowed by the workspace content
+/// settings. Missing settings default to allowing every format.
+pub fn file_format_allowed(sync_root: &Path, filename: &str) -> bool {
+    let category = file_format_of(filename);
+    content(sync_root)["allowed_file_formats"]
+        .as_array()
+        .map(|arr| arr.iter().any(|x| x.as_str() == Some(category)))
+        .unwrap_or(true)
+}
+
+/// Update content settings in `workspace.json` (partial update; omitted
+/// fields keep their current normalized value). Rejects non-boolean switches
+/// and unknown/duplicate file-format category names.
+pub fn set_content(sync_root: &Path, patch: &Value) -> Result<Value, String> {
+    let mut next = content(sync_root);
+    for key in ["allow_emojis", "allow_images", "allow_cover_images", "allow_icon_images", "allow_icon_colors"] {
+        if let Some(v) = patch.get(key) {
+            let b = v.as_bool().ok_or_else(|| format!("invalid {key}: expected true or false"))?;
+            next[key] = Value::Bool(b);
+        }
+    }
+    if let Some(v) = patch.get("allowed_file_formats") {
+        let arr = v.as_array().ok_or("invalid allowed_file_formats: expected an array")?;
+        let mut requested: Vec<&str> = Vec::new();
+        for item in arr {
+            let s = item.as_str().ok_or("invalid allowed_file_formats: entries must be strings")?;
+            if !FILE_FORMATS.contains(&s) {
+                return Err(format!("invalid file format '{s}' (expected images|audio|video|documents|other)"));
+            }
+            requested.push(s);
+        }
+        let formats: Vec<Value> = FILE_FORMATS
+            .iter()
+            .filter(|f| requested.contains(*f))
+            .map(|f| Value::String((*f).to_string()))
+            .collect();
+        next["allowed_file_formats"] = Value::Array(formats);
+    }
+    let mut doc = read_doc(sync_root);
+    if let Some(o) = doc.as_object_mut() {
+        o.insert("content".into(), next.clone());
+    }
+    write_doc(sync_root, &doc)?;
+    Ok(next)
+}
+
 /// Simple per-workspace statistics for the workspace settings view (read-only).
 pub fn stats(conn: &Connection, sync_root: &Path) -> Result<serde_json::Value, String> {
     use rusqlite::OptionalExtension;

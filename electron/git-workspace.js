@@ -323,10 +323,26 @@ export function configureGitWorkspace(root, patch = {}) {
   return gitStatus(root);
 }
 
+/** New Git-enabled workspaces default to allowing no file formats (to keep
+ *  repository history small). An explicit `content.allowed_file_formats`
+ *  policy in workspace.json is always preserved. */
+function ensureGitContentDefaults(root) {
+  const p = join(root, "workspace.json");
+  if (!existsSync(p)) return;
+  let doc;
+  try { doc = JSON.parse(readFileSync(p, "utf8")); } catch { return; }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return;
+  const content = doc.content && typeof doc.content === "object" && !Array.isArray(doc.content) ? doc.content : null;
+  if (content && Array.isArray(content.allowed_file_formats)) return;
+  doc.content = { ...(content || {}), allowed_file_formats: [] };
+  writeFileSync(p, JSON.stringify(doc, null, 2) + "\n");
+}
+
 export function initGitWorkspace(root, opts = {}) {
   if (!existsSync(root)) throw new Error("workspace folder not found");
   const branch = String(opts.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
   if (!isGitRepo(root)) runGitIn(root, ["init", "-b", branch], readGitConfig(root));
+  ensureGitContentDefaults(root);
   ensureMetaFiles(root);
   ensureIdentity(root);
   const remoteUrl = String(opts.remoteUrl || "").trim();

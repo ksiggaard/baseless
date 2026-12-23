@@ -84,7 +84,14 @@ page and database in the workspace, regardless of where it sits in the tree.
 Each row shows its name, its **Source** (parent page or database), when it
 was created and when it was last edited.
 
-Use the filter chips to focus the list:
+The Library has tabs:
+
+- **Pages** — the flat list of pages and databases.
+- **AI workspace** — workspace instructions, memory, skills and personal
+  memory. This tab only appears while the AI assistant is enabled in Settings
+  → AI; with AI off, the Library shows no AI tab or AI content at all.
+
+On the **Pages** tab, use the filter chips to focus the list:
 
 - **All** — every page and database (database rows are hidden here; open
   them from their database).

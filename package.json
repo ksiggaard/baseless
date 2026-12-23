@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js",
     "dist": "electron-builder --publish never",
-    "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never",
+    "build:mermaid": "esbuild electron/renderer/mermaid-entry.js --bundle --format=esm --minify --outfile=electron/renderer/mermaid.bundle.js"
   },
   "build": {
     "appId": "com.ksiggaard.baseless",
@@ -82,6 +83,7 @@
   "dependencies": {
     "emojilib": "^4.0.3",
     "highlight.js": "^11.13.0",
-    "material-symbols": "^0.51.0"
+    "material-symbols": "^0.51.0",
+    "mermaid": "13.0.0"
   }
 }

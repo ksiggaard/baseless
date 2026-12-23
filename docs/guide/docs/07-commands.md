@@ -17,7 +17,7 @@ hand, or how to automate Baseless from scripts.
 A workspace is an ordinary folder. These are the things inside it:
 
 ```text
-workspace.json        name, icon, read-only flag, regional settings, schema version
+workspace.json        name, icon, read-only flag, regional settings, content settings, schema version
 docs/*.md             pages (markdown files with a small settings header; drawing blocks use a ```baseless-drawing fence)
 log/*.ndjson          databases: saved change files
 assets/               images and covers
@@ -32,6 +32,9 @@ local/                temporary search cache (safe to delete; rebuilt automatica
   travel with the page, while changing last-edited details stay on this
   computer so Git sync does not create needless conflicts; older pages are
   tidied up automatically when first opened.
+- **Mermaid diagrams** are ordinary fenced `mermaid` code blocks (`lang:
+  "mermaid"`) rendered locally in the app; they need no separate storage
+  format.
 - **Drawing blocks** (`/inline-drawing` or standalone drawing pages) live in the
   page markdown as a fenced `baseless-drawing` block. The payload is compact,
   LZString-compressed JSON of the drawing scene (shapes, text, arrows,
@@ -98,12 +101,13 @@ rejected with `locked`.
 
 | Command | Description |
 | --- | --- |
-| `workspace_info` | workspace root, pretty name, readonly, version, last client |
+| `workspace_info` | workspace root, pretty name, readonly, version, last client, and normalized `content` policy (icon/image/cover switches + `allowed_file_formats`) |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
 | `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
 | `set_author` | set the author name shown as creator of new pages and last editor on this computer (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_set_mcp` | allow or disallow MCP access for this workspace (`allow_mcp` bool, stored in `workspace.json`; default allowed, app-wide MCP switch is separate and off by default) |
+| `workspace_set_content` | partial update of `workspace.json` `content`: `allow_emojis`, `allow_images`, `allow_cover_images`, `allow_icon_images`, `allow_icon_colors` (booleans, default true) and `allowed_file_formats` (array of `images`\|`audio`\|`video`\|`documents`\|`other`; default all, `[]` disables uploads); enforced on `set_icon`, `set_cover` and `store_asset`; allowed in read-only workspaces |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
 | `workspace_migrations` | read-only migration status: `schema_version` (workspace), `latest` (this build), `newer` (workspace needs a newer app), `pending` (each `{version, app_version, title, description, data_loss_risk}`) |
@@ -139,7 +143,7 @@ rejected with `locked`.
 | `set_locked` | toggle the lock on a page or database |
 | `set_private` | mark a page/database Private (`kind`, `id`, `private` bool): hidden from AI and MCP, inherited by descendants; persisted in page frontmatter / table metadata; rejected for AI/MCP callers |
 | `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off, `max_width` px (null clears); on databases also `row_limit` (positive integer, or null = unlimited; default null), `view_tabs_position` (`left`\|`top`, default `left`), `layout` (`"table"`|`"list"`|`"board"`, the All rows tab layout), `list_items` (the All rows List layout config, same shape), `board` (the All rows Board layout config, same shape as `upsert_view`'s `board`; null clears), `hide_all_rows` (bool, default false; hides the All rows tab when other views exist) and `show_view_counts` (bool, default true; row counts next to view tabs); `view_tabs_visibility` is accepted for compatibility but the view list is always visible |
-| `store_asset` | store bytes as a content-addressed asset |
+| `store_asset` | store bytes as a content-addressed asset, rejected when the filename's file-format category is disabled by workspace content settings |
 | `clean_orphaned_assets` | remove unreferenced assets older than a grace period |
 
 ## Databases & relations

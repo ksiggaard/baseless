@@ -270,15 +270,16 @@ function readWorkspaceMeta(root) {
       icon_image: typeof v.icon_image === "string" && v.icon_image ? v.icon_image : null,
       sections: Array.isArray(v.sections) ? v.sections.filter((x) => x && typeof x.id === "string" && x.id && typeof x.name === "string" && x.name).map((x) => ({ id: x.id, name: x.name })) : [],
       regional: v.regional && typeof v.regional === "object" ? v.regional : null,
+      content: v.content && typeof v.content === "object" && !Array.isArray(v.content) ? v.content : null,
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, icon: null, icon_color: null, icon_image: null, sections: [] };
+    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, icon: null, icon_color: null, icon_image: null, sections: [], content: null };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, appVersion, guideRoot: guideDestDir() };
 }
 
 /** Ask the core for this workspace's migration status (cached for workspaceInfo). */

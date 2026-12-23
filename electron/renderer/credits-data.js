@@ -33,6 +33,14 @@ export const CREDITS_SECTIONS = [
         note: "Emoji search keywords and data.",
       },
       {
+        name: "mermaid",
+        version: "13.0.0",
+        license: "MIT",
+        url: "https://github.com/mermaid-js/mermaid",
+        copyright: "Copyright © 2014 - 2026 Knut Sveidqvist",
+        note: "Diagram rendering for Mermaid code blocks (bundled locally).",
+      },
+      {
         name: "Architects Daughter",
         version: "v20 (latin + latin-ext woff2)",
         license: "SIL OFL 1.1",

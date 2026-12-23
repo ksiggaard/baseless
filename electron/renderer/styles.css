@@ -489,6 +489,14 @@ body.marquee-active * { user-select: none !important; }
 .code-hl code { font: inherit; background: transparent; padding: 0; color: inherit; }
 .code-input { display: block; width: 100%; position: relative; box-sizing: border-box; margin: 0; padding: 10px 12px; font-family: var(--font-mono); font-size: var(--font-size-mono); line-height: 1.6; white-space: pre; color: transparent; caret-color: var(--code-text); background: transparent; border: 0; outline: none; resize: none; overflow: hidden; min-height: 42px; }
 .code-input::selection { background: rgba(111,140,255,0.35); }
+.code-block.is-mermaid .code-body { border-bottom: 1px solid var(--line); }
+.mermaid-preview { padding: 12px; overflow-x: auto; background: var(--bg); color: var(--text); font-size: 13px; }
+.mermaid-preview[hidden] { display: none; }
+.mermaid-loading { color: var(--muted); font-size: 12px; padding: 4px 2px; }
+.mermaid-diagram { display: flex; justify-content: center; min-width: 0; }
+.mermaid-diagram svg { max-width: 100%; height: auto; }
+.mermaid-error { color: var(--danger, #d9534f); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 2px; }
+.revision-doc-mermaid { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 /* highlight.js token colours (driven by the code color scheme) */
 .hljs { color: var(--code-text); }
 .hljs-keyword, .hljs-doctag, .hljs-selector-tag { color: var(--code-keyword); }
@@ -2092,6 +2100,10 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 /* ---- Library view: flat list of all pages & databases -------------------- */
 .library-page { padding-top: 8px; padding-bottom: 60px; max-width: none; }
 .library-heading { font-size: 28px; margin: 6px 0 14px; }
+.library-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 14px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.library-tab { background: transparent; border: 1px solid transparent; border-radius: 7px; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; padding: 5px 12px; cursor: pointer; }
+.library-tab:hover { color: var(--text); background: var(--hover); }
+.library-tab.active { color: var(--text); background: rgba(111,140,255,0.2); border-color: rgba(111,140,255,0.45); font-weight: 600; }
 .library-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
 .library-filters { display: flex; gap: 6px; flex-wrap: wrap; }
 .library-chip { background: var(--panel, transparent); color: var(--fg, inherit); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
@@ -2113,6 +2125,12 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .library-source-empty { color: var(--muted, #888); }
 .library-date { color: var(--muted, #888); white-space: nowrap; }
 .library-empty { padding: 30px 10px; }
+.workspace-content-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; margin-top: 8px; }
+.workspace-content-group { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0; }
+.workspace-content-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.workspace-content-row { display: flex; flex-direction: column; gap: 2px; }
+.workspace-content-row .form-hint { margin: 0 0 0 22px; font-size: 11.5px; }
+.workspace-content-formats { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .sidebar-library-row { margin-bottom: 4px; }
 
 /* Board view layout (ADR-0018): columns per select option, cards with
