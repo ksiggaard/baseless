@@ -1,5 +1,6 @@
 // Pure SVG renderer for drawing scenes. Shared by the editor and SVG export.
 import { elementBounds, elementWorldBounds, resolveArrow, shapeTextLayout } from "./drawing-model.js";
+import { DRAWING_FONT_CSS, DRAWING_FONT_FAMILY } from "./drawing-font.js";
 
 function esc(s) {
   return String(s ?? "")
@@ -117,7 +118,7 @@ function renderShapeText(el) {
   const weight = layout.fontWeight === "bold" ? "700" : "400";
   const tspans = layout.lines.map((line, i) =>
     `<tspan x="${cx}" y="${px(top + layout.fontSize * 0.92 + i * layout.lineHeight)}">${esc(line)}</tspan>`).join("");
-  return `<text class="drawing-shape-text" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${px(layout.fontSize)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
+  return `<text class="drawing-shape-text" text-anchor="middle" font-family="${DRAWING_FONT_FAMILY}" font-size="${px(layout.fontSize)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
 }
 
 function renderShape(el) {
@@ -154,7 +155,7 @@ function renderText(el) {
   const tspans = lines.map((line, i) =>
     `<tspan x="${x}" ${i === 0 ? 'dy="0"' : `dy="${px(fs * 1.3)}"`}>${esc(line)}</tspan>`).join("");
   return `<rect class="drawing-text-hit" x="${px(el.x)}" y="${px(el.y)}" width="${px(el.w)}" height="${px(el.h)}" fill="transparent" stroke="none"/>` +
-    `<text x="${x}" y="${firstY}" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${px(fs)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
+    `<text x="${x}" y="${firstY}" font-family="${DRAWING_FONT_FAMILY}" font-size="${px(fs)}" font-weight="${weight}" fill="${esc(el.stroke)}">${tspans}</text>`;
 }
 
 function renderFreehand(el) {
@@ -233,7 +234,7 @@ function renderLink(el, resolveLink) {
   const kindLabel = el.kind === "database" ? "DATABASE" : "PAGE";
   return `<rect x="${px(el.x)}" y="${px(el.y)}" width="${px(el.w)}" height="${px(el.h)}" rx="9" fill="${esc(el.fill)}" stroke="${esc(el.stroke)}" stroke-width="1.6"/>` +
     `<text x="${px(el.x + 12)}" y="${px(el.y + 18)}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="700" letter-spacing="0.7" fill="${esc(el.stroke)}">${kindLabel}</text>` +
-    `<text x="${px(el.x + 12)}" y="${px(el.y + 39)}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="600" fill="var(--drawing-ink, #1e1e1e)">${esc(title)}</text>`;
+    `<text x="${px(el.x + 12)}" y="${px(el.y + 39)}" font-family="${DRAWING_FONT_FAMILY}" font-size="14" font-weight="400" fill="var(--drawing-ink, #1e1e1e)">${esc(title)}</text>`;
 }
 
 function renderSelection(el, scene) {
@@ -285,6 +286,7 @@ export function renderDrawingSvg(scene, opts = {}) {
   const elements = Array.isArray(scene?.elements) ? scene.elements : [];
   const body = [];
   if (exportMode) {
+    body.push(`<style>${DRAWING_FONT_CSS}</style>`);
     body.push(`<rect x="${px(view.x)}" y="${px(view.y)}" width="${px(view.w)}" height="${px(view.h)}" fill="#fffdf8"/>`);
   }
   for (const el of elements) {
