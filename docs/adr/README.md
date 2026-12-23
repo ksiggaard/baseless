@@ -70,3 +70,5 @@ status line.
 | [0037](0037-drawing-blocks.md) | Own SVG drawing blocks: compact compressed markdown, bound arrows, freehand, link cards and SVG export | accepted |
 | [0038](0038-mermaid-diagram-blocks.md) | Mermaid diagram previews in Mermaid code blocks (bundled locally, strict security) | accepted |
 | [0039](0039-workspace-content-settings.md) | Workspace-level content settings, file-format enforcement and Git file-format default | accepted |
+| [0040](0040-inline-drawing-full-width-and-size.md) | Inline drawing opt-in full-width toggle and compact smaller-size layout | accepted |
+| [0041](0041-custom-window-top-bar.md) | Optional custom window top bar replacing the OS title bar | accepted |

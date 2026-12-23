@@ -604,6 +604,12 @@ export function setDrawingSnap(scene, on) {
   else delete scene.snap;
   return !!on;
 }
+/** Set whether an inline drawing block opts into the near-full-width layout. */
+export function setDrawingFullWidth(scene, on) {
+  if (on) scene.full_width = true;
+  else delete scene.full_width;
+  return !!on;
+}
 export function snapToGrid(value, size = DRAWING_GRID_SIZE) {
   const step = Math.max(1, num(size, DRAWING_GRID_SIZE));
   const snapped = Math.round(num(value) / step) * step;
@@ -770,6 +776,7 @@ export function canonicalScene(scene) {
   if (colorMode !== "theme") out.colorMode = colorMode;
   if (scene?.grid === true) out.grid = true;
   if (scene?.snap === true) out.snap = true;
+  if (scene?.full_width === true) out.full_width = true;
   const ref = normalizeDrawingRef(scene?.ref);
   if (ref) out.ref = ref;
   const crop = normalizeCrop(scene?.crop);
@@ -804,6 +811,7 @@ export function parseDrawingBlock(text) {
   if (obj.colorMode === "light" || obj.colorMode === "dark") scene.colorMode = obj.colorMode;
   if (obj.grid === true) scene.grid = true;
   if (obj.snap === true) scene.snap = true;
+  if (obj.full_width === true) scene.full_width = true;
   if (ref) scene.ref = ref;
   const crop = normalizeCrop(obj.crop);
   if (crop) scene.crop = crop;

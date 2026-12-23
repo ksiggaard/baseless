@@ -145,6 +145,10 @@ Make Baseless comfortable to look at:
   and code syntax, so color-capable e-ink devices keep useful color cues.
 - **Code color scheme** — choose a separate palette for code blocks.
 - **Contrast** slider — adjust text, borders and accents from 70% to 140%.
+- All themes — including light themes such as GitHub Light, Catppuccin Latte,
+  Solarized Light and Bleink — style tabs, tables, row/column hover highlights,
+  icon tiles and status badges to match the theme, with accessible contrast for
+  status and body text on both page and panel surfaces.
 - **Default highlight color** — the colour applied by the highlight button;
   the arrow opens all ten colours.
 - **Highlight palette** — switch between the default colours and a
@@ -176,6 +180,16 @@ When nothing is open, the welcome page shows a few theme preview cards
 - **Hide the application menu bar** on Linux and Windows. Press
   `Ctrl + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.
+- **Window top bar** — enable **Use custom top bar** to replace the operating
+  system title bar with a themed draggable Baseless top bar. With the custom
+  top bar active, the page tabs, search, workspace refresh/reload button,
+  navigation controls and the AI assistant button (when AI is enabled) move
+  into it, and the duplicate logo/search row is removed from the sidebar. The
+  bar also shows the workspace name and window controls. It is optional and
+  off by default. On macOS the native traffic-light buttons remain in place.
+  Switching between the native and custom window frame takes effect after
+  restarting Baseless; when a restart is needed, the card offers a **Restart
+  Baseless** button.
 - Use the **View** menu or shortcuts for zoom in (`Ctrl/Cmd + =`), zoom out
   (`Ctrl/Cmd + -`) and reset zoom (`Ctrl/Cmd + 0`). Zoom runs from 50% to
   300% and is remembered for this installation.
