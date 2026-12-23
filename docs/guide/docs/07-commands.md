@@ -92,6 +92,7 @@ rejected with `locked`.
 | `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
 | `set_author` | set the author name shown as creator of new pages and last editor on this computer (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
+| `workspace_set_mcp` | allow or disallow MCP access for this workspace (`allow_mcp` bool, stored in `workspace.json`; default allowed, app-wide MCP switch is separate and off by default) |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
 | `workspace_migrations` | read-only migration status: `schema_version` (workspace), `latest` (this build), `newer` (workspace needs a newer app), `pending` (each `{version, app_version, title, description, data_loss_risk}`) |

@@ -5,16 +5,29 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 fn main() {
-    let mut root = PathBuf::from(".");
+    let mut root: Option<PathBuf> = None;
     let mut index = None;
+    let mut mcp = false;
+    let mut recents = None;
+    let mut app_prefs = None;
+    let mut active_file = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--root" => root = PathBuf::from(args.next().unwrap_or_default()),
+            "--root" => root = Some(PathBuf::from(args.next().unwrap_or_default())),
             "--index" => index = args.next().map(PathBuf::from),
+            "--mcp" => mcp = true,
+            "--recents" => recents = args.next().map(PathBuf::from),
+            "--app-prefs" => app_prefs = args.next().map(PathBuf::from),
+            "--active-file" => active_file = args.next().map(PathBuf::from),
             _ => {}
         }
     }
+    if mcp {
+        baseless_core::mcp::run(baseless_core::mcp::McpOptions { root, index, recents, app_prefs, active_file });
+        return;
+    }
+    let root = root.unwrap_or_else(|| PathBuf::from("."));
     let index_path = index.unwrap_or_else(|| root.join("local/index.sqlite"));
     let mut conn = match db::open(&index_path) {
         Ok(c) => c,

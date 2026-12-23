@@ -347,3 +347,11 @@ reference page).
 [[DOC-GUIDE-COMMANDS]]
 
 [[DOC-GUIDE-ARCHITECTURE]]
+
+## Workspace MCP policy
+
+The **Workspace** view has **Allow MCP access to this workspace**. Unchecking it
+writes `"allow_mcp": false` to `workspace.json` (synced with Git), disallowing
+MCP clients from reading this workspace even when MCP is enabled globally in
+Settings → Application. The global switch is off by default; MCP access needs
+both switches on.

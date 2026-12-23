@@ -5,6 +5,7 @@ pub mod db;
 pub mod filters;
 pub mod formula;
 pub mod frontmatter;
+pub mod mcp;
 pub mod migrations;
 pub mod node;
 pub mod protocol;

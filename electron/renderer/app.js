@@ -163,6 +163,7 @@ function adoptMeta(info) {
     name: info.name || "",
     readonly: !!info.readonly,
     version: info.version || null,
+    allowMcp: info.allowMcp !== false,
     appVersion: info.appVersion || "",
     lastClient: info.lastClient || null,
     schemaVersion: info.schemaVersion || 0,
@@ -204,7 +205,7 @@ function readStoredJson(key, fallback) {
 
 const state = {
   root: "",
-  meta: { name: "", readonly: false, version: null, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
+  meta: { name: "", readonly: false, version: null, allowMcp: true, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   library: { elements: [], filter: "all", query: "" }, // flat Library view: all pages + databases
   selection: { kind: "welcome" },
@@ -240,7 +241,7 @@ const state = {
   gitStatus: null, // latest Git hosting status for the current workspace
   gitBusy: "", // active slow Git operation id (sync/pull/push/merge/…) or empty
   gitBusyLabel: "",
-  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", imageQuality: 80, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
@@ -17819,11 +17820,25 @@ function renderWorkspaceView() {
         el("button", { class: "small-btn", type: "button", onclick: saveName }, "Rename"))),
   );
   const hostingHost = el("div", { class: "git-hosting-host" });
+  const mcpBox = docs ? null : el("input", {
+    type: "checkbox", checked: meta.allowMcp !== false,
+    onchange: async (e) => {
+      const res = await api.request("workspace_set_mcp", { allow_mcp: e.target.checked });
+      if (!res.ok) { showToast(`MCP setting failed: ${res.error}`); e.target.checked = !e.target.checked; return; }
+      await refreshWorkspaceMeta(); render();
+      showToast(e.target.checked ? "MCP allowed for this workspace" : "MCP disallowed for this workspace");
+    },
+  });
+  const mcpGlobal = state.uiPrefs?.mcpEnabled === true;
   const currentCard = el("section", { class: "welcome-card" },
     el("h2", { class: "welcome-h2" }, docs ? "Documentation" : "Current workspace"),
     docs ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.") : null,
     editRow,
     roToggle ? el("label", { class: "settings-check" }, roToggle, el("span", {}, "Read-only (blocks all edits in this workspace)")) : null,
+    mcpBox ? el("label", { class: "settings-check" }, mcpBox, el("span", {}, "Allow MCP access to this workspace")) : null,
+    mcpBox ? el("div", { class: "form-hint" }, mcpGlobal
+      ? "MCP is enabled globally in Settings → Application. Uncheck this to disallow MCP for this workspace (stored in workspace.json and synced with Git)."
+      : "MCP access is off globally in Settings → Application. Workspace access becomes effective only when global MCP access is also enabled.") : null,
     el("p", { class: "welcome-p" }, "Your pages and databases are saved in this folder, so copying the folder copies everything."),
     el("div", { class: "welcome-path" }, state.root || "—"),
     el("div", { class: "welcome-actions" },
@@ -18379,7 +18394,7 @@ function renderApplicationSettingsCard() {
       showToast(`Menu setting failed: ${(r && r.error) || "unavailable"}`);
       return;
     }
-    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality), canHideAppMenu: r.prefs?.canHideAppMenu !== false };
+    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality), mcpEnabled: r.prefs?.mcpEnabled === true, canHideAppMenu: r.prefs?.canHideAppMenu !== false };
     render();
   });
   const menuCard = el("section", { class: "welcome-card settings-application-card" },
@@ -18406,6 +18421,7 @@ function renderApplicationSettingsCard() {
       defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
       hideAppMenu: r.prefs?.hideAppMenu === true,
       imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality),
+      mcpEnabled: r.prefs?.mcpEnabled === true,
       canHideAppMenu: r.prefs?.canHideAppMenu !== false,
     };
     showToast(author ? `Author set to ${author}` : `Using system author (${state.uiPrefs.defaultAuthor || "system"})`);
@@ -18451,6 +18467,7 @@ function renderApplicationSettingsCard() {
       author: r.prefs?.author || "",
       defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
       imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? q),
+      mcpEnabled: r.prefs?.mcpEnabled === true,
       canHideAppMenu: r.prefs?.canHideAppMenu !== false,
     };
     showToast(`New images will use ${state.uiPrefs.imageQuality}% quality`);
@@ -18471,7 +18488,29 @@ function renderApplicationSettingsCard() {
     ),
     el("div", { class: "form-hint" }, "SVG and animated GIF images keep their original format."),
   );
-  return [menuCard, imageCard, authorCard];
+  const mcpBox = el("input", { type: "checkbox", checked: prefs.mcpEnabled === true });
+  mcpBox.addEventListener("change", async () => {
+    const wanted = !!mcpBox.checked;
+    mcpBox.disabled = true;
+    let r = null;
+    try { r = await api.setUiPrefs?.({ mcpEnabled: wanted }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      mcpBox.checked = !wanted;
+      mcpBox.disabled = false;
+      showToast(`MCP setting failed: ${(r && r.error) || "unavailable"}`);
+      return;
+    }
+    state.uiPrefs = { ...state.uiPrefs, mcpEnabled: r.prefs?.mcpEnabled === true };
+    showToast(wanted ? "MCP access enabled" : "MCP access disabled");
+    render();
+  });
+  const mcpCard = el("section", { class: "welcome-card settings-mcp-card" },
+    el("h2", { class: "welcome-h2" }, "MCP access"),
+    el("p", { class: "welcome-p" }, "Let MCP-capable AI clients read this app as a local MCP server over stdio (no network port). Read-only tools cover workspace overview, search, pages, databases and read-only SQL."),
+    el("label", { class: "settings-check" }, mcpBox, el("span", {}, "Enable MCP access for this installation (off by default)")),
+    el("div", { class: "form-hint" }, "Each workspace can also disallow MCP in the Workspace section. MCP access is available only when this switch is on and the workspace allows it. The server is bundled with Baseless as `baseless-core --mcp`."),
+  );
+  return [menuCard, imageCard, authorCard, mcpCard];
 }
 
 /** Build the progress bar used in the update banner and About block. */
@@ -21116,6 +21155,7 @@ function openFuzzyFinder(opts = {}) {
       author: prefs.author || "",
       defaultAuthor: prefs.defaultAuthor || "",
       imageQuality: normalizeImageQuality(prefs.imageQuality),
+      mcpEnabled: prefs.mcpEnabled === true,
       canHideAppMenu: prefs.canHideAppMenu !== false,
     };
     if (state.selection?.kind === "settings") render();
@@ -21127,6 +21167,7 @@ function openFuzzyFinder(opts = {}) {
     author: uiPrefs.author || "",
     defaultAuthor: uiPrefs.defaultAuthor || "",
     imageQuality: normalizeImageQuality(uiPrefs.imageQuality),
+    mcpEnabled: uiPrefs.mcpEnabled === true,
     canHideAppMenu: uiPrefs.canHideAppMenu !== false,
   };
   const info = await api.workspaceInfo();

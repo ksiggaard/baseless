@@ -31,7 +31,7 @@ fn is_read_only(cmd: &str) -> bool {
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -803,7 +803,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "workspace_info" => {
             let m = crate::workspace::meta(sync_root);
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
-                "last_client": m.last_client, "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
+                "last_client": m.last_client, "allow_mcp": m.allow_mcp, "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
                 "sections": crate::workspace::sections(sync_root), "regional": crate::workspace::regional(sync_root)}))
         }
         "set_workspace_readonly" => {
@@ -814,6 +814,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "workspace_set_regional" => {
             let regional = crate::workspace::set_regional(sync_root, args)?;
             Ok(json!({"regional": regional}))
+        }
+        "workspace_set_mcp" => {
+            let allow = args.get("allow_mcp").and_then(|v| v.as_bool()).ok_or("workspace_set_mcp requires args.allow_mcp")?;
+            let m = crate::workspace::set_mcp_allowed(sync_root, allow)?;
+            Ok(json!({"allow_mcp": m.allow_mcp}))
         }
         "set_author" => {
             let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
