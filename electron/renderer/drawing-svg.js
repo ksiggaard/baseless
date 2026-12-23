@@ -58,7 +58,7 @@ function shapePoints(el, rng, jitter) {
     const count = 16;
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 * i) / count;
-      const wobble = 1 + (rng() - 0.5) * Math.min(0.06, jitter / Math.max(20, Math.min(rx, ry) * 1.6));
+      const wobble = 1 + (rng() - 0.5) * Math.min(0.025, jitter / Math.max(24, Math.min(rx, ry) * 2.2));
       pts.push(jitterPoint(cx + Math.cos(a) * rx * wobble, cy + Math.sin(a) * ry * wobble, rng, jitter));
     }
     pts.push(pts[0]);
@@ -96,7 +96,7 @@ function roughPolyline(points, rng, amount) {
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
       // The endpoint stays anchored; interior points wobble gently.
-      const edge = k === steps ? 0 : amount * 0.85;
+      const edge = k === steps ? 0 : amount * 0.65;
       const off = (rng() - 0.5) * 2 * edge;
       out.push([px(a[0] + dx * t + nx * off), px(a[1] + dy * t + ny * off)]);
     }
@@ -122,14 +122,14 @@ function renderShapeText(el) {
 
 function renderShape(el) {
   const rng = mulberry32(hashString(el.id || "shape"));
-  const jitter = Math.min(5.5, Math.max(1.8, Math.min(el.w, el.h) / 26));
+  const jitter = Math.min(3.0, Math.max(0.9, Math.min(el.w, el.h) / 45));
   const pass = (j) => {
     const pts = shapePoints(el, rng, j);
     if (el.type === "ellipse") return smoothPath(pts);
     return sketchPath(roughPolyline(pts, rng, j));
   };
   const d1 = pass(jitter);
-  const d2 = pass(jitter * 0.65);
+  const d2 = pass(jitter * 0.5);
   const sw = px(el.strokeWidth ?? 2);
   const strokeAttrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
   let fillShape = "";
@@ -142,7 +142,7 @@ function renderShape(el) {
       fillShape = `<rect x="${px(el.x)}" y="${px(el.y)}" width="${px(el.w)}" height="${px(el.h)}" fill="${esc(el.fill)}" stroke="none"/>`;
     }
   }
-  return `${fillShape}<path class="drawing-sketch" d="${d1}" ${strokeAttrs} stroke-width="${px(sw * 1.15)}"/><path class="drawing-sketch drawing-sketch-second" d="${d2}" ${strokeAttrs} opacity="0.72"/>${renderShapeText(el)}`;
+  return `${fillShape}<path class="drawing-sketch" d="${d1}" ${strokeAttrs} stroke-width="${px(sw * 1.1)}"/><path class="drawing-sketch drawing-sketch-second" d="${d2}" ${strokeAttrs} opacity="0.42"/>${renderShapeText(el)}`;
 }
 
 function renderText(el) {
@@ -166,8 +166,8 @@ function roughConnectorPath(x1, y1, x2, y2, rng, amount) {
   const len = Math.hypot(dx, dy);
   if (len < 2) return `M ${px(x1)} ${px(y1)} L ${px(x2)} ${px(y2)}`;
   const nx = -dy / len, ny = dx / len;
-  const steps = Math.max(3, Math.min(9, Math.round(len / 34)));
-  const bow = Math.min(8, len * 0.04) * (rng() - 0.5);
+  const steps = Math.max(3, Math.min(8, Math.round(len / 42)));
+  const bow = Math.min(1.4, len * 0.006) * (rng() - 0.5);
   const pts = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
@@ -182,14 +182,14 @@ function roughConnectorPath(x1, y1, x2, y2, rng, amount) {
 
 function renderConnectorStrokes(el, r, classes) {
   const len = Math.hypot(r.x2 - r.x1, r.y2 - r.y1);
-  const amount = Math.max(1.2, Math.min(3.4, len / 55));
+  const amount = Math.max(0.5, Math.min(1.1, len / 300));
   const rng = mulberry32(hashString(el.id || "connector"));
   const d1 = roughConnectorPath(r.x1, r.y1, r.x2, r.y2, rng, amount);
-  const d2 = roughConnectorPath(r.x1, r.y1, r.x2, r.y2, rng, amount * 0.72);
+  const d2 = roughConnectorPath(r.x1, r.y1, r.x2, r.y2, rng, amount * 0.55);
   const sw = px(el.strokeWidth ?? 2);
   const attrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
   return `<path class="drawing-sketch drawing-connector ${classes}" d="${d1}" ${attrs}/>` +
-    `<path class="drawing-sketch drawing-sketch-second drawing-connector ${classes}-second" d="${d2}" ${attrs} opacity="0.72"/>`;
+    `<path class="drawing-sketch drawing-sketch-second drawing-connector ${classes}-second" d="${d2}" ${attrs} opacity="0.42"/>`;
 }
 
 function renderArrow(scene, el) {
@@ -198,7 +198,7 @@ function renderArrow(scene, el) {
   const head = 12;
   const spread = 0.48;
   const rng = mulberry32(hashString(el.id || "arrow-head"));
-  const j = () => (rng() - 0.5) * 2.2;
+  const j = () => (rng() - 0.5) * 1.1;
   const hx1 = r.x2 - head * Math.cos(angle - spread) + j();
   const hy1 = r.y2 - head * Math.sin(angle - spread) + j();
   const hx2 = r.x2 - head * Math.cos(angle + spread) + j();
