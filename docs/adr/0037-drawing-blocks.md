@@ -30,7 +30,7 @@ inline block (`/inline-drawing`).
   when parsing. Coordinates are rounded to one decimal for compactness and
   deterministic output.
 - **Own element schema:** `rect`, `ellipse`, `diamond`, `text`, `arrow`,
-  `freehand`, `link`. Shapes may own optional `text`, `fontSize` and
+  `line`, `freehand`, `link`. Shapes may own optional `text`, `fontSize` and
   `fontWeight`: double-clicking a shape edits this textbox. It wraps to the
   shape's available width, stays at a fixed font size when the shape is
   resized, rotates with the shape, and grows the shape downwards (`y`/`w`
@@ -40,8 +40,8 @@ inline block (`/inline-drawing`).
   freehand stores point arrays; link cards store only target `kind`/`target`
   plus a fallback label (titles resolve live from the workspace).
 - **Renderer:** pure SVG renderer (`electron/renderer/drawing-svg.js`) with a
-  hand-drawn sketch style (wobbly subdivided double strokes for shapes, subtle
-  bow/jitter for arrow shafts, smooth freehand paths), rotated element groups,
+  hand-drawn sketch style (wobbly subdivided double strokes for shapes, arrows
+  and connector lines, jittered arrowheads, smooth freehand paths), rotated element groups,
   bound arrowheads and link cards. The editor lives in the renderer
   (`renderDrawingBlock`) with compact icon toolbar + keyboard shortcuts
   (V/R/O/D/A/T/P/L), drag creation, move, eight resize handles and a rotate

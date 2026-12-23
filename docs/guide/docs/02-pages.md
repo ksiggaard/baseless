@@ -187,6 +187,8 @@ Tools and shortcuts (when the drawing is focused):
 - **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
 - **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
   you move either shape the arrow endpoint follows it. Arrows can also be free.
+- **Line** (`I`) — a plain connector line; it binds to shapes and follows
+  moves/rotations just like an arrow, but has no arrowhead.
 - **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
   a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
 - **Pen** (`P`) — freehand drawing stroke.
@@ -201,8 +203,9 @@ Tools and shortcuts (when the drawing is focused):
   canvas fills the main area while the sidebar, tabs and app frame stay
   visible. Use **Back to page** to return.
 
-Shapes are drawn with sketchy hand-drawn double strokes rather than perfect
-geometry, and arrows have a slightly wobbly shaft.
+Shapes, arrows and connector lines are drawn with sketchy hand-drawn double
+strokes rather than perfect geometry (arrow/line shafts are wobbly polylines,
+not ruler-straight segments).
 
 **Text inside a shape:** double-click inside a rectangle, ellipse or diamond
 and type. The text belongs to the shape: `Enter` saves, `Shift+Enter` adds a new

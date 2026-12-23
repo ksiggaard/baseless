@@ -161,32 +161,55 @@ function renderFreehand(el) {
   return `<path d="${smoothPath(el.points || [])}" fill="none" stroke="${esc(el.stroke)}" stroke-width="${px(el.strokeWidth ?? 2.5)}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
+function roughConnectorPath(x1, y1, x2, y2, rng, amount) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 2) return `M ${px(x1)} ${px(y1)} L ${px(x2)} ${px(y2)}`;
+  const nx = -dy / len, ny = dx / len;
+  const steps = Math.max(3, Math.min(9, Math.round(len / 34)));
+  const bow = Math.min(8, len * 0.04) * (rng() - 0.5);
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    let off = 0;
+    if (i > 0 && i < steps) {
+      off = (rng() - 0.5) * 2 * amount + Math.sin(t * Math.PI) * bow;
+    }
+    pts.push([px(x1 + dx * t + nx * off), px(y1 + dy * t + ny * off)]);
+  }
+  return sketchPath(pts);
+}
+
+function renderConnectorStrokes(el, r, classes) {
+  const len = Math.hypot(r.x2 - r.x1, r.y2 - r.y1);
+  const amount = Math.max(1.2, Math.min(3.4, len / 55));
+  const rng = mulberry32(hashString(el.id || "connector"));
+  const d1 = roughConnectorPath(r.x1, r.y1, r.x2, r.y2, rng, amount);
+  const d2 = roughConnectorPath(r.x1, r.y1, r.x2, r.y2, rng, amount * 0.72);
+  const sw = px(el.strokeWidth ?? 2);
+  const attrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
+  return `<path class="drawing-sketch drawing-connector ${classes}" d="${d1}" ${attrs}/>` +
+    `<path class="drawing-sketch drawing-sketch-second drawing-connector ${classes}-second" d="${d2}" ${attrs} opacity="0.72"/>`;
+}
+
 function renderArrow(scene, el) {
   const r = resolveArrow(scene, el);
   const angle = Math.atan2(r.y2 - r.y1, r.x2 - r.x1);
-  const head = 11;
+  const head = 12;
   const spread = 0.48;
-  const hx1 = r.x2 - head * Math.cos(angle - spread);
-  const hy1 = r.y2 - head * Math.sin(angle - spread);
-  const hx2 = r.x2 - head * Math.cos(angle + spread);
-  const hy2 = r.y2 - head * Math.sin(angle + spread);
-  const sw = px(el.strokeWidth ?? 2);
-  const rng = mulberry32(hashString(el.id || "arrow"));
-  const len = Math.hypot(r.x2 - r.x1, r.y2 - r.y1);
-  let shaft;
-  if (len < 2) {
-    shaft = `M ${px(r.x1)} ${px(r.y1)} L ${px(r.x2)} ${px(r.y2)}`;
-  } else {
-    const nx = -(r.y2 - r.y1) / len, ny = (r.x2 - r.x1) / len;
-    const bow = Math.min(9, len * 0.045) * (rng() - 0.5);
-    const j = (rng() - 0.5) * 2.4;
-    const mx = (r.x1 + r.x2) / 2 + nx * bow, my = (r.y1 + r.y2) / 2 + ny * bow;
-    const arm1 = head * 0.55;
-    const ax = r.x2 - Math.cos(angle) * arm1 + nx * j, ay = r.y2 - Math.sin(angle) * arm1 + ny * j;
-    shaft = `M ${px(r.x1)} ${px(r.y1)} Q ${px(mx)} ${px(my)} ${px(ax)} ${px(ay)} L ${px(r.x2)} ${px(r.y2)}`;
-  }
-  return `<path class="drawing-sketch drawing-arrow-shaft" d="${shaft}" fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<polygon class="drawing-arrow-head" points="${px(r.x2)},${px(r.y2)} ${px(hx1)},${px(hy1)} ${px(hx2)},${px(hy2)}" fill="${esc(el.stroke)}"/>`;
+  const rng = mulberry32(hashString(el.id || "arrow-head"));
+  const j = () => (rng() - 0.5) * 2.2;
+  const hx1 = r.x2 - head * Math.cos(angle - spread) + j();
+  const hy1 = r.y2 - head * Math.sin(angle - spread) + j();
+  const hx2 = r.x2 - head * Math.cos(angle + spread) + j();
+  const hy2 = r.y2 - head * Math.sin(angle + spread) + j();
+  return renderConnectorStrokes(el, r, "drawing-arrow-shaft") +
+    `<polygon class="drawing-arrow-head" points="${px(r.x2 + j())},${px(r.y2 + j())} ${px(hx1)},${px(hy1)} ${px(hx2)},${px(hy2)}" fill="${esc(el.stroke)}" stroke="${esc(el.stroke)}" stroke-width="1" stroke-linejoin="round"/>`;
+}
+
+function renderLine(scene, el) {
+  const r = resolveArrow(scene, el);
+  return renderConnectorStrokes(el, r, "drawing-line-stroke");
 }
 
 function fitText(text, maxChars) {
@@ -208,7 +231,7 @@ function renderSelection(el, scene) {
   const pad = 5;
   const x = b.x - pad, y = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
   let out = `<rect class="drawing-selection" x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" fill="none" stroke="#6f8cff" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>`;
-  if (el.type !== "arrow") {
+  if (el.type !== "arrow" && el.type !== "line") {
     const handles = [
       ["nw", x, y], ["n", x + w / 2, y], ["ne", x + w, y],
       ["e", x + w, y + h / 2], ["se", x + w, y + h], ["s", x + w / 2, y + h],
@@ -254,10 +277,11 @@ export function renderDrawingSvg(scene, opts = {}) {
     else if (el.type === "text") inner = renderText(el);
     else if (el.type === "freehand") inner = renderFreehand(el);
     else if (el.type === "arrow") inner = renderArrow(scene, el);
+    else if (el.type === "line") inner = renderLine(scene, el);
     else if (el.type === "link") inner = renderLink(el, opts.resolveLink);
     if (selectedId && el.id === selectedId) inner += renderSelection(el, scene);
     const rot = Number(el.rotation) || 0;
-    if (rot && el.type !== "arrow") {
+    if (rot && el.type !== "arrow" && el.type !== "line") {
       const b = elementBounds(scene, el);
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       inner = `<g transform="rotate(${px(rot)} ${px(cx)} ${px(cy)})">${inner}</g>`;

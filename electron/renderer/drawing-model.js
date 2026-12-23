@@ -200,6 +200,19 @@ export function addArrow(scene, opts = {}) {
   return el;
 }
 
+export function addLine(scene, opts = {}) {
+  const from = normalizeAnchor(opts.from, { x: 0, y: 0 });
+  const to = normalizeAnchor(opts.to, { x: 140, y: 0 });
+  const el = {
+    id: opts.id || newId(), type: "line",
+    from, to,
+    stroke: opts.stroke || DRAWING_DEFAULT_STROKE,
+    strokeWidth: num(opts.strokeWidth, 2),
+  };
+  scene.elements.push(el);
+  return el;
+}
+
 export function addLink(scene, opts = {}) {
   const kind = opts.kind === "database" ? "database" : "page";
   const target = String(opts.target || "").trim();
@@ -275,7 +288,7 @@ export function resolveArrow(scene, arrow) {
 export function elementBounds(scene, elOrId) {
   const el = typeof elOrId === "string" ? getElement(scene, elOrId) : elOrId;
   if (!el) return { x: 0, y: 0, w: 0, h: 0 };
-  if (el.type === "arrow") {
+  if (el.type === "arrow" || el.type === "line") {
     const r = resolveArrow(scene || { elements: [el] }, el);
     const x = Math.min(r.x1, r.x2), y = Math.min(r.y1, r.y2);
     return { x, y, w: Math.max(1, Math.abs(r.x2 - r.x1)), h: Math.max(1, Math.abs(r.y2 - r.y1)) };
@@ -286,7 +299,7 @@ export function elementBounds(scene, elOrId) {
 export function elementWorldBounds(scene, elOrId) {
   const el = typeof elOrId === "string" ? getElement(scene, elOrId) : elOrId;
   if (!el) return { x: 0, y: 0, w: 0, h: 0 };
-  if (el.type === "arrow") return elementBounds(scene || { elements: [el] }, el);
+  if (el.type === "arrow" || el.type === "line") return elementBounds(scene || { elements: [el] }, el);
   if (el.type === "freehand") {
     const pts = (el.points || []).map((p) => {
       if (!rotationOf(el)) return { x: num(p[0]), y: num(p[1]) };
@@ -315,7 +328,7 @@ export function elementWorldBounds(scene, elOrId) {
 
 export function setRotation(scene, id, rotation) {
   const el = getElement(scene, id);
-  if (!el || el.type === "arrow") return false;
+  if (!el || el.type === "arrow" || el.type === "line") return false;
   const rot = normalizeRotation(rotation);
   if (rot) el.rotation = rot; else delete el.rotation;
   return true;
@@ -325,7 +338,7 @@ export function setRotation(scene, id, rotation) {
  *  snapshots the original box (and freehand points) at drag start. */
 export function resizeElementFromHandle(scene, id, handle, point, start = null) {
   const el = getElement(scene, id);
-  if (!el || el.type === "arrow") return false;
+  if (!el || el.type === "arrow" || el.type === "line") return false;
   const orig = start || { x: num(el.x), y: num(el.y), w: clampSize(el.w), h: clampSize(el.h), rotation: rotationOf(el), points: el.points };
   const rot = num(orig.rotation);
   const cx = num(orig.x) + num(orig.w) / 2;
@@ -368,7 +381,7 @@ export function moveElement(scene, id, dx, dy) {
   const el = getElement(scene, id);
   if (!el) return false;
   dx = num(dx); dy = num(dy);
-  if (el.type === "arrow") {
+  if (el.type === "arrow" || el.type === "line") {
     if (!el.from?.id) { el.from = { x: num(el.from?.x) + dx, y: num(el.from?.y) + dy }; }
     if (!el.to?.id) { el.to = { x: num(el.to?.x) + dx, y: num(el.to?.y) + dy }; }
     return true;
@@ -384,7 +397,7 @@ export function moveElement(scene, id, dx, dy) {
 
 export function resizeElement(scene, id, box) {
   const el = getElement(scene, id);
-  if (!el || el.type === "arrow") return false;
+  if (!el || el.type === "arrow" || el.type === "line") return false;
   const x = num(box.x), y = num(box.y), w = clampSize(box.w), h = clampSize(box.h);
   if (el.type === "freehand") {
     const old = elementBounds(scene, el);
@@ -402,7 +415,7 @@ export function deleteElement(scene, id) {
   const before = scene.elements.length;
   scene.elements = scene.elements.filter((e) => {
     if (e.id === id) return false;
-    if (e.type === "arrow" && (e.from?.id === id || e.to?.id === id)) return false;
+    if ((e.type === "arrow" || e.type === "line") && (e.from?.id === id || e.to?.id === id)) return false;
     return true;
   });
   return scene.elements.length !== before;
@@ -421,7 +434,7 @@ export function hitTest(scene, x, y, tolerance = 6) {
   const els = scene?.elements || [];
   for (let i = els.length - 1; i >= 0; i--) {
     const el = els[i];
-    if (el.type === "arrow") {
+    if (el.type === "arrow" || el.type === "line") {
       const r = resolveArrow(scene, el);
       if (distToSegment(x, y, r.x1, r.y1, r.x2, r.y2) <= Math.max(tolerance, num(el.strokeWidth, 2) + 4)) return el;
       continue;
@@ -492,9 +505,9 @@ function canonicalElement(el) {
         stroke: String(el.stroke || DRAWING_DEFAULT_STROKE),
         strokeWidth: round1(num(el.strokeWidth, 2.5)),
       }, el);
-    case "arrow":
+    case "arrow": case "line":
       return {
-        id: String(el.id), type: "arrow",
+        id: String(el.id), type: el.type,
         from: canonicalAnchor(el.from), to: canonicalAnchor(el.to),
         stroke: String(el.stroke || DRAWING_DEFAULT_STROKE),
         strokeWidth: round1(num(el.strokeWidth, 2)),

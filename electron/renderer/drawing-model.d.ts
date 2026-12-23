@@ -24,6 +24,7 @@ export declare function addShape(scene: DrawingScene, type: "rect" | "ellipse" |
 export declare function addText(scene: DrawingScene, opts?: Record<string, any>): DrawingElement;
 export declare function addFreehand(scene: DrawingScene, opts?: Record<string, any>): DrawingElement;
 export declare function addArrow(scene: DrawingScene, opts?: Record<string, any>): DrawingElement;
+export declare function addLine(scene: DrawingScene, opts?: Record<string, any>): DrawingElement;
 export declare function addLink(scene: DrawingScene, opts?: Record<string, any>): DrawingElement;
 export declare function getElement(scene: DrawingScene, id: string): DrawingElement | null;
 export declare function anchorPoint(el: DrawingElement, side?: string, toward?: { x: number; y: number } | null): { x: number; y: number };
