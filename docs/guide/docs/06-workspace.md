@@ -111,7 +111,12 @@ Make Baseless comfortable to look at:
 
 - **General color scheme** — choose from favourites such as Baseless, One
   Dark, Dracula, Nord, Tokyo Night, Catppuccin, Gruvbox, Solarized, Monokai,
-  GitHub, Rosé Pine, Everforest, Ayu and Night Owl.
+  GitHub, Rosé Pine, Everforest, Ayu, Night Owl and **Bleink**.
+- **Bleink** is designed for monochrome and color e-ink tablets: bright white
+  paper-like surfaces, crisp dark ink lines, high-contrast text, flat cards and
+  no shadows, blur or animations (reducing ghosting and flicker). Colors remain
+  available through the restrained accent, highlight colors, drawing palette
+  and code syntax, so color-capable e-ink devices keep useful color cues.
 - **Code color scheme** — choose a separate palette for code blocks.
 - **Contrast** slider — adjust text, borders and accents from 70% to 140%.
 - **Default highlight color** — the colour applied by the highlight button;
