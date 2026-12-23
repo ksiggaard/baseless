@@ -204,6 +204,14 @@ Tools and shortcuts (when the drawing is focused):
 Shapes are drawn with sketchy hand-drawn double strokes rather than perfect
 geometry, and arrows have a slightly wobbly shaft.
 
+**Text inside a shape:** double-click inside a rectangle, ellipse or diamond
+and type. The text belongs to the shape: `Enter` saves, `Shift+Enter` adds a new
+line and `Esc` cancels. Text is centered, wraps to fit the shape's width, and
+rotates with the shape. Its font size stays fixed when you resize the shape;
+if the wrapped text needs more room the shape grows downwards automatically.
+The `S`/`M`/`L` size buttons and `B` bold button also style the selected
+shape's text.
+
 **Export SVG** downloads the drawing as a standalone SVG file that can be
 opened in any browser without Baseless. Selected outlines and handles are not
 included in the export.

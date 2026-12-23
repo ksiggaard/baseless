@@ -30,7 +30,11 @@ inline block (`/inline-drawing`).
   when parsing. Coordinates are rounded to one decimal for compactness and
   deterministic output.
 - **Own element schema:** `rect`, `ellipse`, `diamond`, `text`, `arrow`,
-  `freehand`, `link`. Shapes/text/links have `x,y,w,h`; arrows bind via
+  `freehand`, `link`. Shapes may own optional `text`, `fontSize` and
+  `fontWeight`: double-clicking a shape edits this textbox. It wraps to the
+  shape's available width, stays at a fixed font size when the shape is
+  resized, rotates with the shape, and grows the shape downwards (`y`/`w`
+  unchanged) when more lines are needed. Shapes/text/links have `x,y,w,h`; arrows bind via
   `from`/`to` anchors (`{id,side}` or `{x,y}`) resolved at render time so they
   follow moved/resized shapes without rewriting endpoint coordinates;
   freehand stores point arrays; link cards store only target `kind`/`target`

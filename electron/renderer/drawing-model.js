@@ -30,6 +30,78 @@ export function normalizeRotation(deg) {
   if (d > 180) d -= 360;
   return round1(d);
 }
+export function isShapeType(type) { return type === "rect" || type === "ellipse" || type === "diamond"; }
+
+/** Approximate word-wrap for shape-owned text (deterministic, no DOM metrics). */
+export function wrapDrawingText(text, maxWidth, fontSize = 18) {
+  const s = String(text ?? "");
+  if (!s) return [];
+  const charW = Math.max(1, num(fontSize, 18) * 0.56);
+  const maxChars = Math.max(1, Math.floor(Math.max(1, num(maxWidth, 100)) / charW));
+  const out = [];
+  for (const para of s.split("\n")) {
+    if (!para.length) { out.push(""); continue; }
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(""); continue; }
+    let line = "";
+    const flush = () => { if (line) { out.push(line); line = ""; } };
+    for (let word of words) {
+      while (word.length > maxChars) {
+        if (line) flush();
+        out.push(word.slice(0, maxChars));
+        word = word.slice(maxChars);
+      }
+      if (!word) continue;
+      if (!line) line = word;
+      else if (line.length + 1 + word.length <= maxChars) line += ` ${word}`;
+      else { flush(); line = word; }
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+/** Wrapped lines / required height for text owned by a shape element. */
+export function shapeTextLayout(el) {
+  const text = String(el?.text ?? "");
+  const fontSize = Math.max(8, num(el?.fontSize, 18));
+  const fontWeight = el?.fontWeight === "bold" ? "bold" : "normal";
+  const lineHeight = round1(fontSize * 1.22);
+  const padding = 10;
+  const maxWidth = Math.max(16, el?.type === "ellipse" ? num(el?.w) * 0.74 : el?.type === "diamond" ? num(el?.w) * 0.58 : num(el?.w) - padding * 2);
+  const lines = wrapDrawingText(text, maxWidth, fontSize);
+  const textHeight = lines.length * lineHeight;
+  return { text, fontSize, fontWeight, lineHeight, padding, maxWidth, lines, textHeight, requiredHeight: lines.length ? round1(textHeight + padding * 2) : 0 };
+}
+
+/** Grow a shape downwards (y and width unchanged) when its text needs more room. */
+export function fitShapeText(el) {
+  if (!el || !isShapeType(el.type) || !String(el.text ?? "").trim()) return false;
+  const layout = shapeTextLayout(el);
+  if (layout.requiredHeight > num(el.h)) {
+    el.h = round1(layout.requiredHeight);
+    return true;
+  }
+  return false;
+}
+
+/** Set text owned by a shape; keeps font size/style independent of shape scaling. */
+export function setShapeText(scene, id, text, opts = {}) {
+  const el = getElement(scene, id);
+  if (!el || !isShapeType(el.type)) return false;
+  const value = String(text ?? "");
+  if (!value.trim()) {
+    delete el.text; delete el.fontSize; delete el.fontWeight;
+    return true;
+  }
+  el.text = value;
+  el.fontSize = Math.max(8, num(opts.fontSize ?? el.fontSize, 18));
+  if ((opts.fontWeight ?? el.fontWeight) === "bold") el.fontWeight = "bold";
+  else delete el.fontWeight;
+  fitShapeText(el);
+  return true;
+}
+
 function rotationOf(el) { return num(el?.rotation, 0); }
 function rotateAround(x, y, cx, cy, deg) {
   const a = (deg * Math.PI) / 180;
@@ -57,6 +129,12 @@ export function addShape(scene, type, opts = {}) {
     fill: opts.fill || "transparent",
     strokeWidth: num(opts.strokeWidth, 2),
   };
+  if (typeof opts.text === "string" && opts.text.trim()) {
+    el.text = opts.text;
+    el.fontSize = Math.max(8, num(opts.fontSize, 18));
+    if (opts.fontWeight === "bold") el.fontWeight = "bold";
+    fitShapeText(el);
+  }
   const rot = normalizeRotation(opts.rotation);
   if (rot) el.rotation = rot;
   scene.elements.push(el);
@@ -281,6 +359,7 @@ export function resizeElementFromHandle(scene, id, handle, point, start = null) 
     el.points = newPoints.map((pt) => [round1(pt[0]), round1(pt[1])]);
   } else {
     el.x = round1(nx); el.y = round1(ny); el.w = round1(nw); el.h = round1(nh);
+    if (isShapeType(el.type) && el.text) fitShapeText(el);
   }
   return true;
 }
@@ -382,14 +461,21 @@ function addCanonicalRotation(obj, el) {
 
 function canonicalElement(el) {
   switch (el.type) {
-    case "rect": case "ellipse": case "diamond":
-      return addCanonicalRotation({
+    case "rect": case "ellipse": case "diamond": {
+      const obj = {
         id: String(el.id), type: el.type,
         x: round1(el.x), y: round1(el.y), w: round1(clampSize(el.w)), h: round1(clampSize(el.h)),
         stroke: String(el.stroke || DRAWING_DEFAULT_STROKE),
         fill: String(el.fill || "transparent"),
         strokeWidth: round1(num(el.strokeWidth, 2)),
-      }, el);
+      };
+      if (typeof el.text === "string" && el.text.trim()) {
+        obj.text = el.text;
+        obj.fontSize = round1(Math.max(8, num(el.fontSize, 18)));
+        if (el.fontWeight === "bold") obj.fontWeight = "bold";
+      }
+      return addCanonicalRotation(obj, el);
+    }
     case "text":
       return addCanonicalRotation({
         id: String(el.id), type: "text",
