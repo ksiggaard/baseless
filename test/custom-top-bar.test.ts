@@ -83,6 +83,30 @@ test("renderer shows a themed custom top bar with workspace name and window cont
   assert.match(app, /updateCustomTopBarMaxButton/);
 });
 
+test("custom top bar takes over tabs, search, refresh, navigation and the AI toggle", () => {
+  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(bar, "found renderCustomTopBar");
+  for (const token of ["renderTabBar()", "renderStripNav()", "renderSidebarSearchButton()", "renderWorkspaceReloadButton()", "renderAiToggleButton()"]) {
+    assert.ok(bar.includes(token), `custom top bar includes ${token}`);
+  }
+  assert.match(app, /function renderTopStrip\(\) \{\s*if \(state\.uiPrefs\.customTopBarActive === true\) return null;/);
+  assert.match(app, /function renderTabBar\(/);
+  assert.match(app, /function renderStripNav\(/);
+  assert.match(app, /function renderSidebarSearchButton\(/);
+  assert.match(app, /\.\.\.\(customTopBarActive \? \[renderCustomTopBar\(\)\] : \[\]\)/);
+  // Sidebar no longer duplicates the logo/search/reload row when custom top bar owns them.
+  const sidebar = /function renderSidebarContent\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(sidebar, "found renderSidebarContent");
+  assert.match(sidebar, /customTopBarActive \? null : el\("div", \{ class: "brand" \}/);
+  assert.match(sidebar, /renderSidebarSearchButton\(\)/);
+  assert.match(sidebar, /renderWorkspaceReloadButton\(\)/);
+  const compact = /function renderCompactSidebar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(compact, /customTopBarActive \? null : iconBtn\(brandSvg\(\)/);
+  assert.match(compact, /customTopBarActive \? null : iconBtn\(el\("span", \{ class: "mi" \}, "search"\)/);
+  // Tab drag/measure selectors work wherever the tab bar is rendered.
+  assert.match(app, /document\.querySelectorAll\("\.tabbar \.tab"\)/);
+});
+
 test("Settings has an optional custom top bar card with restart guidance", () => {
   for (const phrase of ["Window top bar", "Use custom top bar", "Restart Baseless", "Takes effect after restarting Baseless", "customTopBar"]) {
     assert.ok(app.includes(phrase), `Settings custom top bar UI includes ${phrase}`);
@@ -103,6 +127,11 @@ test("custom top bar CSS is themed, draggable and leaves room for macOS traffic 
   assert.match(bar, /-webkit-app-region:\s*drag/);
   const controls = /\.custom-topbar-controls\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(controls, /-webkit-app-region:\s*no-drag/);
+  for (const sel of [".custom-topbar .tabbar", ".custom-topbar .strip-nav", ".custom-topbar .custom-topbar-actions"]) {
+    const ruleText = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^{]*\\{[^}]*\\}").exec(css)?.[0] ?? "";
+    assert.match(ruleText, /-webkit-app-region:\s*no-drag/, `${sel} must be clickable inside the drag region`);
+  }
+  assert.match(css, /\.custom-topbar \.ai-toggle-btn\s*\{[^}]*-webkit-app-region:\s*no-drag/);
   const mac = /\.custom-topbar\.is-mac\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(mac, /padding-left:/);
   assert.match(css, /#app\.has-custom-topbar\s*\{[^}]*padding-top:\s*36px/);
@@ -114,6 +143,10 @@ test("custom top bar CSS is themed, draggable and leaves room for macOS traffic 
 test("guide and ADR document the optional custom window top bar and restart requirement", () => {
   assert.match(guide, /Custom top bar|Window top bar/);
   assert.match(guide, /OS title bar|operating\s+system title bar/i);
+  assert.match(guide, /tabs/i);
+  assert.match(guide, /search/i);
+  assert.match(guide, /refresh/i);
+  assert.match(guide, /AI/i);
   assert.match(guide, /restart/i);
   assert.match(adrIndex, /custom window top bar/i);
   assert.match(adr, /customTopBar/);

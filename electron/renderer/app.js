@@ -1148,8 +1148,7 @@ function saveTitle(id, title) {
     if (tab) tab.title = title;
     const items = document.querySelector(".sidebar .items");
     if (items) items.replaceWith(renderSidebarItems());
-    const strip = document.querySelector(".topstrip");
-    if (strip) strip.replaceWith(renderTopStrip());
+    refreshTopChrome();
   });
 }
 
@@ -7879,8 +7878,9 @@ function renderCompactSidebar() {
     "aria-label": title,
     onclick,
   }, glyph);
-  const brandBtn = iconBtn(brandSvg(), `Expand sidebar (${formatShortcut("Shift+B", APP_PLATFORM)})`, () => setSidebarMode("expanded"), { className: "compact-brand" });
-  const searchBtn = iconBtn(el("span", { class: "mi" }, "search"), `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, () => openFuzzyFinder());
+  const customTopBarActive = state.uiPrefs.customTopBarActive === true;
+  const brandBtn = customTopBarActive ? null : iconBtn(brandSvg(), `Expand sidebar (${formatShortcut("Shift+B", APP_PLATFORM)})`, () => setSidebarMode("expanded"), { className: "compact-brand" });
+  const searchBtn = customTopBarActive ? null : iconBtn(el("span", { class: "mi" }, "search"), `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, () => openFuzzyFinder());
   const newBtn = ro ? null : el("button", {
     class: "compact-btn",
     type: "button",
@@ -8045,14 +8045,19 @@ function renderWorkspaceReloadButton() {
   );
 }
 
-function renderSidebarContent() {
-  const searchBtn = el("button", {
+function renderSidebarSearchButton() {
+  return el("button", {
     class: "sidebar-icon-btn", title: `Search pages and databases (${formatShortcut("P", APP_PLATFORM)})`, "aria-label": "Search",
     onmousedown: (e) => { e.preventDefault(); openFuzzyFinder(); },
   }, el("span", { class: "mi" }, "search"));
+}
+
+function renderSidebarContent() {
+  const searchBtn = renderSidebarSearchButton();
   const reloadBtn = renderWorkspaceReloadButton();
+  const brandRow = state.uiPrefs.customTopBarActive ? null : el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn);
   return [
-    el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn),
+    brandRow,
     el("div", { class: "sidebar-library-row" },
       el("div", { class: `sidebar-row${state.selection.kind === "library" ? " active" : ""}` },
         el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
@@ -18583,19 +18588,19 @@ function showTabTitlePop(tabEl, text) {
 let tabDrag = null; // { from, startX, active, lastTo }
 
 function tabRects() {
-  return [...document.querySelectorAll(".topstrip .tabbar .tab")].map((n) => {
+  return [...document.querySelectorAll(".tabbar .tab")].map((n) => {
     const r = n.getBoundingClientRect();
     return { left: r.left, right: r.right };
   });
 }
 
 function clearTabDropMarks() {
-  for (const n of document.querySelectorAll(".topstrip .tabbar .tab")) n.classList.remove("tab-drop-before", "tab-drop-after");
+  for (const n of document.querySelectorAll(".tabbar .tab")) n.classList.remove("tab-drop-before", "tab-drop-after");
 }
 
 function markTabDrop(to, from) {
   clearTabDropMarks();
-  const tabs = [...document.querySelectorAll(".topstrip .tabbar .tab")];
+  const tabs = [...document.querySelectorAll(".tabbar .tab")];
   if (tabs.length === 0 || to < 0) return;
   // `to` is an index in the list WITHOUT the dragged tab; highlight the gap.
   // Show a line before the tab at `to` (or after the last tab if to == n-1).
@@ -18665,6 +18670,10 @@ function renderCustomTopBar() {
     workspaceName ? el("span", { class: "custom-topbar-sep", "aria-hidden": "true" }, "·") : null,
     workspaceName ? el("span", { class: "custom-topbar-workspace", title: workspaceName }, workspaceName) : null,
   );
+  const actions = el("div", { class: "custom-topbar-actions" },
+    renderSidebarSearchButton(),
+    renderWorkspaceReloadButton(),
+  );
   const maxLabel = state.windowMaximized ? "Restore" : "Maximize";
   const controls = isMac ? null : el("div", { class: "custom-topbar-controls" },
     el("button", {
@@ -18694,10 +18703,10 @@ function renderCustomTopBar() {
         updateCustomTopBarMaxButton();
       }).catch(() => {});
     },
-  }, brand, el("div", { class: "custom-topbar-spacer" }), controls);
+  }, brand, actions, renderStripNav(), renderTabBar(), renderAiToggleButton(), controls);
 }
 
-function renderTopStrip() {
+function renderStripNav() {
   const canBack = state.historyIndex > 0;
   const canForward = state.historyIndex < state.history.length - 1;
   const sidebarGlyph = { expanded: "◧", compact: "▥", hidden: "☰" }[state.sidebarMode] || "◧";
@@ -18707,65 +18716,84 @@ function renderTopStrip() {
     compact: `Sidebar: compact — hide (${sidebarShortcut})`,
     hidden: `Sidebar: hidden — expand (${sidebarShortcut})`,
   }[state.sidebarMode] || `Toggle sidebar (${sidebarShortcut})`;
+  return el("div", { class: "strip-nav" },
+    el("button", {
+      class: "nav-btn sidebar-toggle",
+      title: sidebarTitle,
+      "aria-label": sidebarTitle,
+      onclick: toggleSidebar,
+    }, sidebarGlyph),
+    el("button", {
+      class: "nav-btn nav-back",
+      title: "Back",
+      disabled: canBack ? null : "disabled",
+      onclick: () => goHistory(-1),
+    }, chevronIcon("left")),
+    el("button", {
+      class: "nav-btn nav-forward",
+      title: "Forward",
+      disabled: canForward ? null : "disabled",
+      onclick: () => goHistory(1),
+    }, chevronIcon("right")),
+  );
+}
+
+function renderTabBar() {
+  return el(
+    "div",
+    { class: "tabbar" },
+    ...state.tabs.map((t, i) => {
+      const elInfo = state.elements.find((e) => e.kind === t.kind && e.id === t.id);
+      const iconEl = t.kind === "library"
+        ? el("span", { class: "el-icon mi tab-icon sidebar-default-icon" }, "library_books")
+        : elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
+      return el(
+        "div",
+        {
+          class: `tab${i === state.activeTab ? " active" : ""}`, title: t.title || t.id, onclick: () => switchTab(i),
+          onmouseenter: (e) => showTabTitlePop(e.currentTarget, t.title || t.id),
+          onmouseleave: hideTabTitlePop,
+          onmousedown: (e) => {
+            if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
+            startTabDrag(e, i);
+          },
+        },
+        iconEl || defaultTypeIcon(t.kind, "tab-icon-default"),
+        el("span", { class: "tab-title" }, t.title || t.id),
+        el("button", {
+          class: "tab-close",
+          title: "Close tab",
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTab(i); },
+        }, "×"),
+      );
+    }),
+    el("button", {
+      class: "tab-new-btn",
+      title: "Open a page or database in a new tab",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openFuzzyFinder({ openInNewTab: true }); },
+    }, "+"),
+  );
+}
+
+function renderTopStrip() {
+  if (state.uiPrefs.customTopBarActive === true) return null;
   return el(
     "div",
     { class: "topstrip" },
-    el("div", { class: "strip-nav" },
-      el("button", {
-        class: "nav-btn sidebar-toggle",
-        title: sidebarTitle,
-        "aria-label": sidebarTitle,
-        onclick: toggleSidebar,
-      }, sidebarGlyph),
-      el("button", {
-        class: "nav-btn nav-back",
-        title: "Back",
-        disabled: canBack ? null : "disabled",
-        onclick: () => goHistory(-1),
-      }, chevronIcon("left")),
-      el("button", {
-        class: "nav-btn nav-forward",
-        title: "Forward",
-        disabled: canForward ? null : "disabled",
-        onclick: () => goHistory(1),
-      }, chevronIcon("right")),
-    ),
-    el(
-      "div",
-      { class: "tabbar" },
-      ...state.tabs.map((t, i) => {
-        const elInfo = state.elements.find((e) => e.kind === t.kind && e.id === t.id);
-        const iconEl = t.kind === "library"
-          ? el("span", { class: "el-icon mi tab-icon sidebar-default-icon" }, "library_books")
-          : elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
-        return el(
-          "div",
-          {
-            class: `tab${i === state.activeTab ? " active" : ""}`, title: t.title || t.id, onclick: () => switchTab(i),
-            onmouseenter: (e) => showTabTitlePop(e.currentTarget, t.title || t.id),
-            onmouseleave: hideTabTitlePop,
-            onmousedown: (e) => {
-              if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
-              startTabDrag(e, i);
-            },
-          },
-          iconEl || defaultTypeIcon(t.kind, "tab-icon-default"),
-          el("span", { class: "tab-title" }, t.title || t.id),
-          el("button", {
-            class: "tab-close",
-            title: "Close tab",
-            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeTab(i); },
-          }, "×"),
-        );
-      }),
-      el("button", {
-        class: "tab-new-btn",
-        title: "Open a page or database in a new tab",
-        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openFuzzyFinder({ openInNewTab: true }); },
-      }, "+"),
-    ),
+    renderStripNav(),
+    renderTabBar(),
     renderAiToggleButton(),
   );
+}
+
+/** Refresh the tab strip where it lives (custom top bar or native topstrip). */
+function refreshTopChrome() {
+  const strip = document.querySelector(".topstrip");
+  if (strip) { strip.replaceWith(renderTopStrip()); return; }
+  if (state.uiPrefs.customTopBarActive === true) {
+    const bar = document.querySelector(".custom-topbar");
+    if (bar) bar.replaceWith(renderCustomTopBar());
+  }
 }
 
 function renderMain(opts = {}) {
