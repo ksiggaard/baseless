@@ -90,6 +90,10 @@ Baseless includes a built-in searchable guide under **Documentation** in the
 workspace menu. It covers notes, databases, views, formulas, settings,
 backups, Git hosting and updates.
 
+Using Claude Code with Baseless on macOS? See
+[docs/macos-claude-cli.md](docs/macos-claude-cli.md) if the app cannot find
+your `claude` binary.
+
 Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
 libraries and services it uses and their licences.
 
