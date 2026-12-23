@@ -35,9 +35,14 @@ local/                temporary search cache (safe to delete; rebuilt automatica
 - **Drawing blocks** (`/inline-drawing` or standalone drawing pages) live in the
   page markdown as a fenced `baseless-drawing` block. The payload is compact,
   LZString-compressed JSON of the drawing scene (shapes, text, arrows,
-  freehand strokes and page/database link cards), chunked on blank lines for
-  friendlier Git diffs. A drawing block can be embedded in any page or be the
-  whole content of a standalone drawing page.
+  freehand strokes, page/database link cards, an optional crop frame that sets
+  the inline viewport, optional `ref` references for inlining an existing
+  drawing from another page, canvas `colorMode` (`light`/`dark`; omitted theme
+  follows the app), and `grid`/`snap` toggles), chunked on blank lines for
+  friendlier Git diffs.
+  A drawing block can be embedded in any page or be the whole content of a
+  standalone drawing page; the `/existing drawing` slash command inserts a
+  linked reference to an existing drawing block.
 - **Databases** are saved as change files in `log/`; Baseless reads them and
   builds a temporary search cache in `local/`.
 - `local/` is a cache. You can delete it and reopen the workspace; Baseless

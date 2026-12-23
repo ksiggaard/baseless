@@ -113,6 +113,12 @@ Settings or Documentation, add a row to the open database, or add the current
 page to a database. Type to filter the list, use the arrow keys to choose an
 action and press `Enter` to run it; `Escape` closes the menu.
 
+**Picking a color theme from the list:** choose **Change color theme…**, then
+use the arrow keys (or hover) to move through themes — the whole app previews
+each theme live as you select it. Press `Enter` (or click) to commit and save
+that theme; press `Escape` to cancel the preview and restore your previous
+theme.
+
 ## What to learn next
 
 - **Pages & writing** — make your notes look good and organise them into a
