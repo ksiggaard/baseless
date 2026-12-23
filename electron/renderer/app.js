@@ -20,7 +20,9 @@ import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
-import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
+import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
+import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
+import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeName, mermaidErrorText } from "./mermaid-block.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone, boardCardUsesModal } from "./board-model.js";
@@ -128,6 +130,17 @@ function workspaceReadonly() {
   return isReadonlyMeta(state.meta);
 }
 
+/** Normalized workspace content policy (icons/images/covers/file formats). */
+function contentSettings() {
+  return normalizeContentSettings(state.meta?.content);
+}
+
+/** True when new image files may be added to page content. */
+function canAddImages() {
+  const c = contentSettings();
+  return c.allow_images && canStoreFile(c, "images");
+}
+
 /** View options (density/font/toc) of the current selection's data. */
 function viewOptionsOf(data, kind) {
   if (!data) return normalizeViewOptions({});
@@ -178,6 +191,7 @@ function adoptMeta(info) {
     iconImage: info.icon_image || info.iconImage || null,
     sections: normalizeSections(info.sections),
     regional: normalizeRegional(info.regional),
+    content: normalizeContentSettings(info.content),
   };
 }
 
@@ -211,7 +225,7 @@ const state = {
   root: "",
   meta: { name: "", readonly: false, version: null, allowMcp: true, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
-  library: { elements: [], filter: "all", query: "" }, // flat Library view: all pages + databases
+  library: { elements: [], filter: "all", query: "", tab: "pages" }, // flat Library view: all pages + databases, Pages / AI tabs
   selection: { kind: "welcome" },
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
   activeTab: -1,
@@ -1143,6 +1157,7 @@ const BLOCK_COMMANDS = [
   { type: "todo", keywords: ["todo", "task", "checkbox", "check"], label: "To-do list", hint: "Track tasks with checkboxes" },
   { type: "quote", keywords: ["quote", "blockquote"], label: "Quote", hint: "Capture a quote" },
   { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
+  { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
   { type: "table", keywords: ["table", "grid", "spreadsheet", "sheet"], label: "Table", hint: "Insert a table with rows, columns and merges" },
@@ -1236,8 +1251,9 @@ function closeSlash() {
 
 function filteredCommands() {
   const q = (slash?.query || "").toLowerCase();
-  if (!q) return BLOCK_COMMANDS;
-  return BLOCK_COMMANDS.filter((c) => c.keywords.some((k) => k.includes(q)) || c.label.toLowerCase().includes(q));
+  const commands = BLOCK_COMMANDS.filter((c) => c.type !== "__image" || canAddImages());
+  if (!q) return commands;
+  return commands.filter((c) => c.keywords.some((k) => k.includes(q)) || c.label.toLowerCase().includes(q));
 }
 
 function renderSlashMenu() {
@@ -1585,6 +1601,7 @@ function applyCommand(type) {
     return;
   }
   if (type === "__image") {
+    if (!canAddImages()) { closeSlash(); showToast("Images are disabled in this workspace"); return; }
     const uid = slash.blockUid;
     const b = editorBlocks().find((x) => x.__uid === uid);
     if (b && typeof b.text === "string") {
@@ -1595,6 +1612,26 @@ function applyCommand(type) {
     }
     closeSlash();
     pickImageForBlock(uid);
+    return;
+  }
+  if (type === "__mermaid") {
+    const uid = slash.blockUid;
+    const blocks = editorBlocks();
+    const b = blocks.find((x) => x.__uid === uid);
+    closeSlash();
+    if (!b) return;
+    b.type = "code";
+    b.text = MERMAID_TEMPLATE;
+    b.lang = "mermaid";
+    delete b.line_numbers;
+    const at = blocks.indexOf(b);
+    if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
+      const after = newBlock("paragraph", "");
+      after.__uid = blockEditorData().__uid.next++;
+      blocks.splice(at + 1, 0, after);
+    }
+    blocksCommit();
+    rerenderMain();
     return;
   }
   const blocks = editorBlocks();
@@ -8512,7 +8549,10 @@ function renderDatabasePropsPanel(sel) {
   const d = sel.data;
   const ro = currentReadonly();
   const locked = !!d.locked;
-  const entries = databasePropertyEntries(d);
+  const policy = contentSettings();
+  const entries = databasePropertyEntries(d).filter((entry) =>
+    (entry.name !== "icon_color" || policy.allow_icon_colors)
+    && (entry.name !== "cover" || policy.allow_cover_images || !!entry.value));
   const save = async (patch) => {
     const p = editableDatabasePropsPatch(patch, locked);
     if (!p) return;
@@ -8559,7 +8599,7 @@ function renderDatabasePropsPanel(sel) {
         entry.value
           ? renderCoverPreviewThumb(entry.value)
           : el("span", { class: "prop-placeholder" }, "None"),
-        ro ? null : el("button", { class: "prop-edit-btn", title: "Change cover", onmousedown: (e) => {
+        ro || !policy.allow_cover_images ? null : el("button", { class: "prop-edit-btn", title: "Change cover", onmousedown: (e) => {
           e.preventDefault(); e.stopPropagation();
           openCoverPopover(e.currentTarget, "database", sel.id, entry.value || null);
         } }, entry.value ? "Change" : "Add"),
@@ -8894,7 +8934,7 @@ function renderPageMenu() {
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
-      item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image),
+      contentSettings().allow_cover_images ? item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       el("div", { class: "menu-sep" }),
       rowPageNoPropsPanel ? null : item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
@@ -8933,7 +8973,7 @@ function renderPageMenu() {
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
       item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
-      item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image),
+      contentSettings().allow_cover_images ? item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
       el("div", { class: "menu-sep" }),
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
@@ -9283,7 +9323,7 @@ function renderIconEl(icon, iconImage, opts = {}) {
   }
   if (icon && typeof icon === "string" && icon.startsWith("material:")) {
     const name = icon.slice("material:".length);
-    const colorClass = HIGHLIGHT_COLORS.includes(opts.color) ? ` ic-${opts.color}` : "";
+    const colorClass = contentSettings().allow_icon_colors ? (HIGHLIGHT_COLORS.includes(opts.color) ? ` ic-${opts.color}` : "") : "";
     return el("span", { class: `el-icon mi${colorClass}${extra}`, "data-material-icon": name }, name);
   }
   if (icon) return el("span", { class: `el-icon${extra}` }, icon);
@@ -9298,11 +9338,19 @@ function closeIconPicker() {
 }
 
 async function applyIcon(kind, id, payload) {
+  const policy = contentSettings();
   let req = { ...(payload || {}) };
   if (req.image_base64) {
+    if (!policy.allow_icon_images) { showToast("Image icons are disabled in this workspace"); return; }
+    if (!canStoreFile(policy, "images")) { showToast("Image files are disabled in this workspace"); return; }
     const processed = await compressImageForStorage(req.filename || "icon.png", req.image_base64, req.mime || "");
     req = { ...req, image_base64: processed.base64, filename: processed.name || "icon.webp" };
   }
+  if (typeof req.icon === "string" && !req.icon.startsWith("material:") && !policy.allow_emojis) {
+    showToast("Emoji icons are disabled in this workspace");
+    return;
+  }
+  if (!policy.allow_icon_colors) req.icon_color = null;
   delete req.mime;
   const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...req } : { kind, id, ...req });
   if (!r.ok) { state.queryError = r.error; console.error(r.error); return; }
@@ -9398,13 +9446,23 @@ function renderIconPicker() {
   document.querySelector(".icon-picker")?.remove();
   if (!iconPicker) return;
   const { kind, id, x, y } = iconPicker;
-  const tab = iconPicker.tab || "emoji";
+  const allowEmojis = contentSettings().allow_emojis;
+  const allowIconImages = contentSettings().allow_icon_images;
+  const allowIconColors = contentSettings().allow_icon_colors;
+  let tab = iconPicker.tab || (allowEmojis ? "emoji" : "material");
+  if (tab === "emoji" && !allowEmojis) tab = "material";
+  if (tab === "image" && !allowIconImages) tab = "material";
+  iconPicker.tab = tab;
 
   const pop = el("div", { class: "icon-picker", style: `left:${x}px; top:${y}px` });
 
   const tabBtn = (key, label) =>
     el("button", { class: `icon-tab${tab === key ? " active" : ""}`, onmousedown: (e) => { e.preventDefault(); iconPicker.tab = key; iconPicker.pending = null; renderIconPicker(); } }, label);
-  const tabs = el("div", { class: "icon-tabs" }, tabBtn("emoji", "Emoji"), tabBtn("material", "Icons"), tabBtn("image", "Image"));
+  const tabs = el("div", { class: "icon-tabs" },
+    ...(allowEmojis ? [tabBtn("emoji", "Emoji")] : []),
+    tabBtn("material", "Icons"),
+    ...(allowIconImages ? [tabBtn("image", "Image")] : []),
+  );
 
   // Search filter (emoji / icons tabs only).
   const search = el("input", {
@@ -9416,8 +9474,9 @@ function renderIconPicker() {
 
   const pick = (value) => {
     // Emoji are always full-colour: apply straight away, no colour step.
-    // Material (monochrome) icons still ask for a colour.
-    if (!String(value).startsWith("material:")) {
+    // Material (monochrome) icons still ask for a colour, unless the workspace
+    // disallows coloured icons (then they use the theme default).
+    if (!String(value).startsWith("material:") || !allowIconColors) {
       applyIcon(kind, id, { icon: value, icon_color: null });
       return;
     }
@@ -9496,6 +9555,7 @@ function renderIconPicker() {
 
   // Colour row: shown once an icon is pending (every selection asks for a colour).
   const colorRow = () => {
+    if (!allowIconColors) return null;
     if (!iconPicker.pending) return null;
     const pendingEl = renderIconEl(iconPicker.pending, null, { className: "pending-icon", color: iconPicker.color });
     const swatches = [
@@ -10869,8 +10929,67 @@ const CODE_LANGUAGES = [
   ["c", "C"], ["cpp", "C++"], ["java", "Java"], ["kotlin", "Kotlin"], ["php", "PHP"], ["ruby", "Ruby"],
   ["swift", "Swift"], ["csharp", "C#"], ["dockerfile", "Dockerfile"], ["ini", "TOML / INI"],
   ["powershell", "PowerShell"], ["lua", "Lua"], ["r", "R"], ["scala", "Scala"], ["dart", "Dart"],
-  ["graphql", "GraphQL"],
+  ["graphql", "GraphQL"], ["mermaid", "Mermaid"],
 ];
+
+// ---- Mermaid diagram previews (bundled locally, lazy-loaded) ---------------
+let mermaidLibPromise = null;
+let mermaidRenderSeq = 0;
+
+function loadMermaidLib() {
+  if (!mermaidLibPromise) {
+    mermaidLibPromise = import("./mermaid.bundle.js").then((mod) => mod.default || mod);
+  }
+  return mermaidLibPromise;
+}
+
+/** Debounced Mermaid render into a preview host (stale renders are ignored). */
+function scheduleMermaidRender(host, text, immediate = false) {
+  if (!host) return;
+  if (host.__mermaidTimer) clearTimeout(host.__mermaidTimer);
+  host.__mermaidTimer = setTimeout(() => {
+    host.__mermaidTimer = null;
+    renderMermaidPreview(host, text);
+  }, immediate ? 0 : 180);
+}
+
+async function renderMermaidPreview(host, text) {
+  if (!host || !host.isConnected) return;
+  const seq = (host.__mermaidSeq || 0) + 1;
+  host.__mermaidSeq = seq;
+  const src = String(text || "").trim();
+  host.classList.remove("has-error");
+  if (!src) {
+    host.replaceChildren(el("div", { class: "mermaid-loading" }, "Write a Mermaid diagram to preview it."));
+    return;
+  }
+  host.replaceChildren(el("div", { class: "mermaid-loading" }, "Rendering diagram…"));
+  try {
+    const mermaid = await loadMermaidLib();
+    if (!host.isConnected || host.__mermaidSeq !== seq) return;
+    const dark = generalScheme(state.theme.general).dark;
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      suppressErrorRendering: true,
+      theme: mermaidThemeName(dark),
+      fontFamily: "inherit",
+    });
+    await mermaid.parse(src);
+    if (!host.isConnected || host.__mermaidSeq !== seq) return;
+    const renderId = `mermaid-diagram-${++mermaidRenderSeq}`;
+    const { svg } = await mermaid.render(renderId, src);
+    if (!host.isConnected || host.__mermaidSeq !== seq) return;
+    const diagram = el("div", { class: "mermaid-diagram" });
+    diagram.innerHTML = svg;
+    host.replaceChildren(diagram);
+    host.classList.remove("has-error");
+  } catch (err) {
+    if (!host.isConnected || host.__mermaidSeq !== seq) return;
+    host.classList.add("has-error");
+    host.replaceChildren(el("div", { class: "mermaid-error", role: "status" }, mermaidErrorText(err)));
+  }
+}
 
 /** Highlight code with hljs (falls back to escaped plain text). */
 function highlightCode(text, lang) {
@@ -10890,6 +11009,19 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
     const n = text.split("\n").length;
     gutter.textContent = Array.from({ length: n }, (_, i) => String(i + 1)).join("\n");
   }
+  const mermaidHost = codeBlockEl.querySelector(".mermaid-preview");
+  if (mermaidHost) {
+    if (isMermaidLang(lang)) {
+      mermaidHost.hidden = false;
+      codeBlockEl.classList.add("is-mermaid");
+      scheduleMermaidRender(mermaidHost, text);
+    } else {
+      if (mermaidHost.__mermaidTimer) clearTimeout(mermaidHost.__mermaidTimer);
+      mermaidHost.hidden = true;
+      mermaidHost.replaceChildren();
+      codeBlockEl.classList.remove("is-mermaid");
+    }
+  }
 }
 
 /** Render the code block component: language picker (top-left), copy (top-right),
@@ -10897,7 +11029,8 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
 function renderCodeBlock(block, uid, blocks) {
   const text = block.text || "";
   const lang = block.lang || "";
-  const codeBlockEl = el("div", { class: "code-block" });
+  const isMermaid = isMermaidLang(lang);
+  const codeBlockEl = el("div", { class: `code-block${isMermaid ? " is-mermaid" : ""}` });
 
   // Top-left: language selector.
   const select = el("select", { class: "code-lang", title: "Language" },
@@ -10907,6 +11040,11 @@ function renderCodeBlock(block, uid, blocks) {
     block.lang = select.value || undefined;
     if (!block.lang) delete block.lang;
     updateCodeHighlight(codeBlockEl, block.text || "", block.lang);
+    if (isMermaidLang(block.lang)) {
+      codeBlockEl.classList.add("is-mermaid");
+      const host = codeBlockEl.querySelector(".mermaid-preview");
+      if (host) { host.hidden = false; scheduleMermaidRender(host, block.text || "", true); }
+    }
     blocksCommit();
     codeInput.focus();
   });
@@ -10947,6 +11085,10 @@ function renderCodeBlock(block, uid, blocks) {
     const newText = codeInput.value;
     block.text = newText;
     updateCodeHighlight(codeBlockEl, newText, block.lang);
+    if (isMermaidLang(block.lang)) {
+      const mermaidHost = codeBlockEl.querySelector(".mermaid-preview");
+      if (mermaidHost) scheduleMermaidRender(mermaidHost, newText);
+    }
     autoSize();
     blocksCommit();
   });
@@ -10961,8 +11103,11 @@ function renderCodeBlock(block, uid, blocks) {
     blocksCommit();
   });
 
+  const mermaidHost = el("div", { class: "mermaid-preview", "aria-label": "Mermaid diagram preview" });
+  mermaidHost.hidden = !isMermaid;
   const body = el("div", { class: "code-body" }, gutter, el("div", { class: "code-layers" }, pre, codeInput));
-  codeBlockEl.append(toolbar, body);
+  codeBlockEl.append(toolbar, body, mermaidHost);
+  if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
   requestAnimationFrame(autoSize);
   return codeBlockEl;
 }
@@ -12330,6 +12475,7 @@ async function applyAnnotator() {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(img, srcX, srcY, outW, outH, 0, 0, outW, outH);
   drawLayers(ctx, state.layers, outW, outH);
+  if (!canAddImages()) { showToast("Images are disabled in this workspace"); state.applying = false; return; }
   const dataUrl = canvas.toDataURL("image/png");
   const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
   const processed = await compressImageForStorage("annotated.png", base64, "image/png");
@@ -12493,6 +12639,7 @@ async function compressImageForStorage(name, base64, mime = "") {
  * picker or asset store is in flight cannot land the image in another page.
  */
 async function insertImageFromBase64({ name, base64, mime = "" }, placement = null) {
+  if (!canAddImages()) { showToast("Images are disabled in this workspace"); return; }
   const pageId = state.selection.kind === "page" ? state.selection.id : null;
   if (!pageId) return;
   const processed = await compressImageForStorage(name || "image.png", base64, mime);
@@ -12585,6 +12732,7 @@ async function fetchLinkMeta(url) {
 
 /** Download an image URL and replace `block` with an image block pointing at the local asset. */
 async function insertImageFromUrlBlock(block, url) {
+  if (!canAddImages()) { showToast("Images are disabled in this workspace"); return; }
   if (typeof api.downloadImage !== "function") { showToast("Image download unavailable"); return; }
   showToast("Downloading image…");
   const r = await api.downloadImage(url);
@@ -12661,7 +12809,7 @@ function openLinkChooser(anchorEl, { url, meta, previewPromise, onPick, onCancel
       pop.style.top = `${Math.max(8, window.innerHeight - pr2.height - 8)}px`;
     }
   };
-  if (looksImage) addImageOption();
+  if (looksImage && canAddImages()) addImageOption();
   const ytId = youtubeId(url);
   if (ytId) {
     const playerBtn = choice("embed", "Player", "Embed a YouTube video player");
@@ -12681,7 +12829,7 @@ function openLinkChooser(anchorEl, { url, meta, previewPromise, onPick, onCancel
     cardBtn.disabled = true;
     previewPromise.then((res) => {
       if (!linkChooser || linkChooser.pop !== pop) return;
-      if (res.isImage) addImageOption();
+      if (res.isImage && canAddImages()) addImageOption();
       status.textContent = res.ok
         ? (res.isImage ? "This link is an image" : (res.meta.title || res.meta.site || "Preview ready"))
         : "Couldn't fetch preview — card will use the URL";
@@ -17699,6 +17847,7 @@ function coverGradient(cover) {
 
 /** Persist a cover image for a page/database (null clears). */
 async function setViewCover(kind, id, cover, coverPos = undefined) {
+  if (cover && !contentSettings().allow_cover_images) { showToast("Cover images are disabled in this workspace"); return; }
   const args = { kind, id, cover };
   if (coverPos !== undefined) args.pos = coverPos;
   const r = await api.request("set_cover", args);
@@ -17776,6 +17925,11 @@ function parseCoverInput(text) {
 
 /** Store a base64 image as an asset and set it as the cover. */
 async function setCoverFromBase64(kind, id, name, base64, mime = "") {
+  const policy = contentSettings();
+  if (!policy.allow_cover_images || !canStoreFile(policy, "images")) {
+    showToast("Cover images are disabled in this workspace");
+    return false;
+  }
   const processed = await compressImageForStorage(name || "cover.png", base64, mime);
   const res = await api.request("store_asset", { filename: processed.name || "cover.webp", data_base64: processed.base64 });
   if (!res.ok) { showToast(`Couldn't store cover: ${res.error}`); return false; }
@@ -17785,6 +17939,11 @@ async function setCoverFromBase64(kind, id, name, base64, mime = "") {
 
 /** Download a remote image URL, store it, and set it as the cover. */
 async function setCoverFromUrl(kind, id, url) {
+  const policy = contentSettings();
+  if (!policy.allow_cover_images || !canStoreFile(policy, "images")) {
+    showToast("Cover images are disabled in this workspace");
+    return false;
+  }
   if (typeof api.downloadImage !== "function") { showToast("Image download unavailable"); return false; }
   showToast("Downloading image…");
   const r = await api.downloadImage(url);
@@ -17808,6 +17967,7 @@ async function handleCoverFile(kind, id, file) {
  * and Gradient swatches. Opened from "+ Add cover" / "Change cover".
  */
 function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
+  if (!contentSettings().allow_cover_images) { showToast("Cover images are disabled in this workspace"); return; }
   document.querySelector(".cover-picker")?.remove();
   const r = anchor.getBoundingClientRect();
   const pop = el("div", { class: "gradient-picker cover-picker", style: `left:${Math.round(r.left)}px; top:${Math.round(r.bottom + 6)}px` });
@@ -18057,7 +18217,7 @@ function renderViewChrome(sel, opts) {
   // Without a cover banner, offer "+ Add cover" (+ "+ Add icon") inline above
   // the title, the same way Notion does.
   let addCoverBtn = null;
-  if (!opts.hasCover && !ro) {
+  if (!opts.hasCover && !ro && contentSettings().allow_cover_images) {
     addCoverBtn = el("button", {
       class: "view-cover-add view-cover-add-inline",
       title: "Add cover image",
@@ -18780,11 +18940,17 @@ function renderRevisionDocument(sel, rev) {
         revisionInline("span", { class: "revision-list-text" }, b.text),
       ));
     } else if (b.type === "code") {
-      const pre = el("pre", { class: `${cls} revision-doc-code` });
-      const code = el("code");
-      try { code.innerHTML = highlightCode(b.text || "", b.lang || ""); } catch { code.textContent = b.text || ""; }
-      pre.append(code);
-      page.append(pre);
+      if (isMermaidLang(b.lang)) {
+        const host = el("div", { class: "mermaid-preview" });
+        page.append(el("div", { class: `${cls} revision-doc-mermaid` }, host));
+        scheduleMermaidRender(host, b.text || "", true);
+      } else {
+        const pre = el("pre", { class: `${cls} revision-doc-code` });
+        const code = el("code");
+        try { code.innerHTML = highlightCode(b.text || "", b.lang || ""); } catch { code.textContent = b.text || ""; }
+        pre.append(code);
+        page.append(pre);
+      }
     } else if (b.type === "image") {
       const info = parseImageLine(b.text || "");
       if (info) page.append(el("figure", { class: `${cls} revision-doc-image` }, el("img", { src: assetFileUrl(info.path), alt: info.alt || "" })));
@@ -19746,6 +19912,56 @@ function renderWorkspaceView() {
     ),
   );
 
+  // ---- Workspace content settings ------------------------------------------
+  const policy = contentSettings();
+  const applyContent = async (patch) => {
+    const res = await api.request("workspace_set_content", patch);
+    if (!res.ok) { showToast(`Content settings failed: ${res.error}`); render(); return; }
+    state.meta.content = normalizeContentSettings(res.result.content);
+    render();
+  };
+  const contentToggle = (label, key, hint) => {
+    const box = el("input", {
+      type: "checkbox", checked: policy[key],
+      onchange: (e) => { applyContent({ [key]: !!e.target.checked }); },
+    });
+    return el("div", { class: "workspace-content-row" },
+      el("label", { class: "settings-check" }, box, el("span", {}, label)),
+      hint ? el("div", { class: "form-hint" }, hint) : null,
+    );
+  };
+  const formatToggles = FILE_FORMATS.map((fmt) => {
+    const box = el("input", {
+      type: "checkbox", checked: policy.allowed_file_formats.includes(fmt),
+      onchange: (e) => {
+        const cur = contentSettings().allowed_file_formats;
+        const wanted = e.target.checked;
+        const next = FILE_FORMATS.filter((f) => (f === fmt ? wanted : cur.includes(f)));
+        applyContent({ allowed_file_formats: next });
+      },
+    });
+    return el("label", { class: "settings-check workspace-content-format" }, box, el("span", {}, FILE_FORMAT_LABELS[fmt]));
+  });
+  const contentCard = el("section", { class: "welcome-card workspace-content-card" },
+    el("h2", { class: "welcome-h2" }, "Content settings"),
+    el("p", { class: "welcome-p" }, "Choose which content this workspace allows. Icons are always supported (Material symbols); these settings only restrict extra icon options, images, covers and uploaded file formats."),
+    el("div", { class: "workspace-content-settings" },
+      el("div", { class: "workspace-content-group" },
+        el("div", { class: "workspace-content-title" }, "Icons & images"),
+        contentToggle("Allow emojis", "allow_emojis", "For page, database and workspace icons. Material icons remain available."),
+        contentToggle("Allow images", "allow_images", "Allow inserting images into pages (paste, drop, /image and link embeds)."),
+        contentToggle("Allow cover images", "allow_cover_images", "Allow cover images and gradients on pages and databases."),
+        contentToggle("Allow icon images", "allow_icon_images", "Allow uploading images as page, database and workspace icons."),
+        contentToggle("Allow colored icons", "allow_icon_colors", "Otherwise icons stay in the theme default colour."),
+      ),
+      el("div", { class: "workspace-content-group" },
+        el("div", { class: "workspace-content-title" }, "Allowed file formats"),
+        el("div", { class: "workspace-content-formats" }, ...formatToggles),
+        el("div", { class: "form-hint" }, "Files uploaded to this workspace are checked against these categories. New Git-enabled workspaces start with all file formats off to save space."),
+      ),
+    ),
+  );
+
   // ---- Other workspaces (previously opened) ---------------------------------
   const recentsHost = el("div", { class: "switch-list workspace-recents" }, el("div", { class: "switch-empty" }, "Loading…"));
   const drawRecents = async () => {
@@ -19813,6 +20029,7 @@ function renderWorkspaceView() {
           ),
         ),
         currentCard,
+        docs ? null : contentCard,
         docs ? null : hostingHost,
         otherCard,
       ),
@@ -21850,7 +22067,7 @@ function renderAiSettingsCard() {
           providerSel,
           el("button", {
             class: "small-btn", type: "button",
-            onclick: () => { state.selection = { kind: "library" }; state.ai.open = false; render(); },
+            onclick: async () => { state.ai.open = false; state.library.tab = "ai"; await openLibrary(); },
           }, "Open Library AI workspace"),
         ),
         el("span", { class: "form-hint" }, "Use Claude CLI if Claude Code is installed and signed in, or choose an API provider."),
@@ -21973,6 +22190,16 @@ function renderLibraryAiWorkspace() {
 /** Flat Library: every page and database with Source (parent) and orphan filters. */
 function renderLibraryView() {
   const lib = state.library;
+  if (!state.ai.prefs.enabled && state.library.tab === "ai") state.library.tab = "pages";
+  const tabs = libraryTabs(state.ai.prefs.enabled);
+  if (!tabs.some((t) => t.id === lib.tab)) lib.tab = "pages";
+  const tabBar = tabs.length ? el("div", { class: "library-tabs", role: "tablist", "aria-label": "Library sections" },
+    ...tabs.map((t) => el("button", {
+      class: `library-tab${lib.tab === t.id ? " active" : ""}`, type: "button", role: "tab",
+      "aria-selected": lib.tab === t.id ? "true" : "false",
+      onclick: () => { lib.tab = t.id; render(); },
+    }, t.label)),
+  ) : null;
   const chips = el("div", { class: "library-filters" },
     ...libraryFilters().map((f) => el("button", {
       class: `library-chip${lib.filter === f.id ? " active" : ""}`,
@@ -22015,12 +22242,15 @@ function renderLibraryView() {
     ));
   };
   renderLibraryList();
+  const showAi = state.ai.prefs.enabled && lib.tab === "ai";
+  const body = showAi
+    ? renderLibraryAiWorkspace()
+    : [el("div", { class: "library-toolbar" }, chips, queryInput), listHost];
   return el("main", { class: "main" },
     el("div", { class: "page-container library-page", style: "max-width:none" },
       el("h1", { class: "library-heading" }, "Library"),
-      renderLibraryAiWorkspace(),
-      el("div", { class: "library-toolbar" }, chips, queryInput),
-      listHost,
+      tabBar,
+      ...(Array.isArray(body) ? body : [body]),
     ),
   );
 }
@@ -22318,11 +22548,12 @@ function renderCoverBanner(kind, id, data) {
         style: `object-position: 50% ${coverPos}%`,
       });
   if (!isGradient) img.onmousedown = (e) => startCoverReposition(e, kind, id, data, img);
+  const allowCover = contentSettings().allow_cover_images;
   return el("div", { class: "view-cover" },
     img,
     el("div", { class: "view-cover-actions" },
-      el("button", { class: "view-cover-btn", title: "Change cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "upload"); } }, "Change image"),
-      el("button", { class: "view-cover-btn", title: "Choose a color gradient", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "gradient"); } }, "Gradient"),
+      allowCover ? el("button", { class: "view-cover-btn", title: "Change cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "upload"); } }, "Change image") : null,
+      allowCover ? el("button", { class: "view-cover-btn", title: "Choose a color gradient", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "gradient"); } }, "Gradient") : null,
       el("button", { class: "view-cover-btn", title: "Remove cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setViewCover(kind, id, null); } }, "Remove"),
     ),
   );

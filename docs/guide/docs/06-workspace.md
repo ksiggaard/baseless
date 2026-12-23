@@ -48,11 +48,37 @@ In the Workspace view you can:
 - rename the workspace and choose an emoji, Material icon or uploaded image
   icon with an optional colour;
 - toggle **Read-only** to block all edits in this workspace;
+- set **Content settings** for what this workspace allows (see below);
 - see the workspace folder and open it in your file browser;
 - **Choose folder…** to open another workspace;
 - **New workspace…** to create a fresh workspace in an empty or new folder;
 - switch to a recent workspace, remove it from the list or reveal its folder;
 - toggle the workspace's read-only state.
+
+### Content settings
+
+The **Content settings** card in the Workspace view controls what can be added
+to this workspace (saved in `workspace.json` and synced with Git):
+
+- **Allow emojis** — emoji icons for pages, databases and the workspace icon.
+- **Allow images** — inserting images into pages (paste, drop, `/image` and
+  link embeds).
+- **Allow cover images** — covers and gradients on pages and databases.
+- **Allow icon images** — uploading images as page, database and workspace
+  icons.
+- **Allow colored icons** — otherwise icons stay in the theme default colour.
+- **Allowed file formats** — each uploaded file is classified as
+  **Images**, **Audio**, **Video**, **Documents** or **Other files** and blocked
+  when its category is off.
+
+Icons are always supported: Material icons remain available even when emojis,
+image icons and colours are disabled. Turning an option off stops new content
+of that kind and renders existing coloured icons in the theme default; existing
+pages, covers and images are not deleted.
+
+New Git-enabled workspaces start with all file formats off to save space.
+Turn on only the categories you need in **Content settings**; cloning a Git
+workspace keeps its committed policy.
 
 Missing workspace folders are hidden from the recent list. A workspace last
 opened by a newer version of Baseless is flagged as needing a newer app.
@@ -183,7 +209,10 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
 
 - **Enable Git hosting…** turns the current folder into a Git repository on
   branch **main**, adds ignore files for the disposable `local/` cache and
-  private data, makes an initial commit and connects to a remote URL.
+  private data, makes an initial commit and connects to a remote URL. If the
+  workspace has no explicit content policy yet, all file formats are disabled
+  by default to keep Git history small; enable the categories you need in the
+  Workspace view's **Content settings**.
 - **Clone from Git…** clones an existing workspace into an empty or new
   folder and opens it.
 - **Remote URL** accepts HTTPS (`https://…`) or SSH

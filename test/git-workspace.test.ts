@@ -579,3 +579,35 @@ test("checkRemoteUpdate fetches and reports a branch behind the remote", { skip:
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("new and cloned Git workspaces default all file formats off but preserve explicit content settings", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-content-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    const meta = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
+    assert.deepEqual(meta.content.allowed_file_formats, [], "new Git workspaces start with all file formats off");
+    const tracked = git(root, ["ls-files"]).split(/\r?\n/);
+    assert.ok(tracked.includes("workspace.json"));
+
+    // Cloning keeps the committed content policy.
+    pushWorkspace(root);
+    const cloneDir = join(dir, "clone");
+    cloneGitWorkspace({ dest: cloneDir, remoteUrl: remote });
+    const cloned = JSON.parse(readFileSync(join(cloneDir, "workspace.json"), "utf8"));
+    assert.deepEqual(cloned.content.allowed_file_formats, []);
+
+    // Explicit content settings are never overwritten when enabling Git.
+    const root2 = join(dir, "ws2");
+    seedWorkspace(root2);
+    const original = { name: "Git Test", readonly: false, content: { allow_emojis: false, allowed_file_formats: ["images", "documents"] } };
+    writeFileSync(join(root2, "workspace.json"), JSON.stringify(original, null, 2) + "\n");
+    initGitWorkspace(root2, { remoteUrl: remote });
+    const kept = JSON.parse(readFileSync(join(root2, "workspace.json"), "utf8"));
+    assert.deepEqual(kept.content, original.content);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

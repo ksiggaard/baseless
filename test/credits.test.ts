@@ -21,6 +21,7 @@ test("credits catalog attributes the licence-sensitive libraries and external se
   assert.equal(byName.get("highlight.js")?.license, "BSD-3-Clause");
   assert.equal(byName.get("material-symbols")?.license, "Apache-2.0");
   assert.equal(byName.get("emojilib")?.license, "MIT");
+  assert.equal(byName.get("mermaid")?.license, "MIT");
   assert.equal(byName.get("lz-string")?.license, "WTFPL-2.0");
   assert.equal(byName.get("Architects Daughter")?.license, "SIL OFL 1.1");
   assert.ok(byName.get("rusqlite"), "rusqlite");

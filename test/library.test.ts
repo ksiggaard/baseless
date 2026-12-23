@@ -25,3 +25,27 @@ test("libraryFilters returns the three filters; formatLibraryDate", () => {
   assert.equal(formatLibraryDate(null), "—");
   assert.equal(formatLibraryDate("garbage"), "—");
 });
+
+import { libraryTabs } from "../electron/renderer/library-model.js";
+import { readFileSync } from "node:fs";
+
+test("libraryTabs adds the AI workspace tab only when AI is enabled", () => {
+  assert.deepEqual(libraryTabs(false), []);
+  assert.deepEqual(libraryTabs(true).map((t: any) => [t.id, t.label]), [["pages", "Pages"], ["ai", "AI workspace"]]);
+});
+
+test("Library renders AI workspace as a conditional tab, not on top of the page list", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  assert.match(app, /library: \{ elements: \[\], filter: "all", query: "", tab: "pages" \}/);
+  assert.match(app, /libraryTabs\(/);
+  assert.match(app, /class: `library-tab\$\{[^}]*active/);
+  assert.match(app, /role: "tablist"[^)]*"Library sections"/);
+  assert.match(app, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
+  assert.match(app, /lib\.tab === "ai"[\s\S]{0,120}renderLibraryAiWorkspace\(\)/);
+  assert.match(app, /state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
+  const render = /function renderLibraryView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(render, "found renderLibraryView");
+  assert.doesNotMatch(render, /renderLibraryAiWorkspace\(\)\s*,\s*\n\s*el\("div", \{ class: "library-toolbar"/, "AI workspace is not unconditionally rendered on top");
+  assert.match(css, /\.library-tabs\s*\{/);
+});

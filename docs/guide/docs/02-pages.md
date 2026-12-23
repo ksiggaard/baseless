@@ -47,6 +47,14 @@ Write normally, then use these blocks:
 - **Quotes and dividers** — for emphasis and visual breaks.
 - **Code blocks** — with language labels and syntax highlighting; use
   `Shift + Enter` for a new line inside a block.
+- **Mermaid diagrams** — add a code block and choose **Mermaid** as its
+  language (or type `/mermaid` for a starter diagram), then write a fenced
+  Mermaid diagram such as `graph TD` → `A[Start] --> B[End]`. A rendered
+  preview appears under the code and updates as you type, with a clear error
+  message for invalid syntax. Diagrams render locally and offline through
+  Mermaid in strict security mode (click handlers and HTML in labels are
+  disabled, so untrusted diagram text cannot run scripts). Mermaid blocks also
+  render in revision history.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a
@@ -124,8 +132,10 @@ You can make important pages easy to recognise:
 - Hover near the top of the page and click **+ Add cover** to upload an
   image, paste from the clipboard, paste an image URL or pick a colour
   gradient. Drag the cover to adjust its vertical position.
-- Click **+ Add icon** to choose an emoji, a coloured Material icon or upload
-  an image icon.
+- Click **+ Add icon** to choose an emoji, a Material icon or upload an image
+  icon. Material icons are always available; depending on the workspace's
+  **Content settings**, emojis, image icons or icon colours may be hidden, in
+  which case icons keep the theme default colour.
 - Page icons show in the sidebar, tabs, search results and page links.
 
 ## Page layout

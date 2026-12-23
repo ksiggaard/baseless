@@ -68,3 +68,5 @@ status line.
 | [0035](0035-mcp-server.md) | Read-only local MCP server with app-wide off-by-default and per-workspace deny gates | accepted |
 | [0036](0036-private-items.md) | Private pages/databases hidden from built-in AI and MCP with hard blocks | accepted |
 | [0037](0037-drawing-blocks.md) | Own SVG drawing blocks: compact compressed markdown, bound arrows, freehand, link cards and SVG export | accepted |
+| [0038](0038-mermaid-diagram-blocks.md) | Mermaid diagram previews in Mermaid code blocks (bundled locally, strict security) | accepted |
+| [0039](0039-workspace-content-settings.md) | Workspace-level content settings, file-format enforcement and Git file-format default | accepted |

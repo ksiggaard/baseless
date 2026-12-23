@@ -1460,6 +1460,12 @@ fn safe_filename(name: &str) -> String {
 /// Store image bytes as a content-addressed attachment and return its path
 /// relative to the sync root (`attachments/<prefix>/<sha256>_<name>`).
 pub fn store_attachment(sync_root: &Path, bytes: &[u8], filename: &str) -> Result<String, String> {
+    if !crate::workspace::file_format_allowed(sync_root, filename) {
+        return Err(format!(
+            "workspace content settings do not allow {} files",
+            crate::workspace::file_format_of(filename)
+        ));
+    }
     let mut h = Sha256::new();
     h.update(bytes);
     let sha = format!("{:x}", h.finalize());
@@ -1479,6 +1485,12 @@ pub fn store_attachment(sync_root: &Path, bytes: &[u8], filename: &str) -> Resul
 /// relative to the sync root (`assets/<prefix>/<sha256><ext>`). Same bytes
 /// always map to the same path (dedupe by content; extension from the name).
 pub fn store_asset(sync_root: &Path, bytes: &[u8], filename: &str) -> Result<String, String> {
+    if !crate::workspace::file_format_allowed(sync_root, filename) {
+        return Err(format!(
+            "workspace content settings do not allow {} files",
+            crate::workspace::file_format_of(filename)
+        ));
+    }
     let mut h = Sha256::new();
     h.update(bytes);
     let sha = format!("{:x}", h.finalize());
@@ -1670,6 +1682,35 @@ pub fn set_icon(
     icon_color: Option<&Value>,
 ) -> Result<Value, String> {
     use base64::Engine;
+    let policy = crate::workspace::content(sync_root);
+    let allow = |key: &str| policy.get(key).and_then(|v| v.as_bool()).unwrap_or(true);
+    if image_base64.is_some() {
+        if !allow("allow_icon_images") {
+            return Err("workspace content settings do not allow image icons".into());
+        }
+        let name = filename.unwrap_or("icon.png");
+        if !crate::workspace::file_format_allowed(sync_root, name) {
+            return Err(format!(
+                "workspace content settings do not allow {} files",
+                crate::workspace::file_format_of(name)
+            ));
+        }
+    } else if let Some(v) = icon {
+        if let Some(s) = v.as_str() {
+            if !s.starts_with("material:") && !allow("allow_emojis") {
+                return Err("workspace content settings do not allow emoji icons".into());
+            }
+        }
+        if !allow("allow_icon_colors")
+            && icon_color.and_then(|c| c.as_str()).map(|c| !c.is_empty()).unwrap_or(false)
+        {
+            return Err("workspace content settings do not allow colored icons".into());
+        }
+    } else if !allow("allow_icon_colors")
+        && icon_color.and_then(|c| c.as_str()).map(|c| !c.is_empty()).unwrap_or(false)
+    {
+        return Err("workspace content settings do not allow colored icons".into());
+    }
     let mut props: serde_json::Map<String, Value> = serde_json::Map::new();
 
     if let Some(img_b64) = image_base64 {
@@ -2463,6 +2504,14 @@ pub fn set_cover_with_pos(
     pos: Option<i64>,
     pos_given: bool,
 ) -> Result<Value, String> {
+    if cover.map(|c| !c.is_empty()).unwrap_or(false) {
+        let allowed = crate::workspace::content(sync_root)["allow_cover_images"]
+            .as_bool()
+            .unwrap_or(true);
+        if !allowed {
+            return Err("workspace content settings do not allow cover images".into());
+        }
+    }
     let pos = pos.map(|p| p.clamp(0, 100));
     match kind {
         "page" => {

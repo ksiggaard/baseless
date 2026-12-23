@@ -146,3 +146,13 @@ test("bundled guide explains optional AI, local chats, synced workspace files, c
     assert.ok(new RegExp(phrase, "i").test(guide), `guide should mention ${phrase}`);
   }
 });
+
+test("AI workspace is a Library tab and the Library hides all AI UI while AI is off", () => {
+  const tabs = /function renderLibraryView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(tabs, "found renderLibraryView");
+  assert.match(tabs, /libraryTabs\(state\.ai\.prefs\.enabled\)/);
+  assert.match(tabs, /state\.ai\.prefs\.enabled && lib\.tab === "ai"/);
+  assert.match(app, /state\.ai\.prefs\.enabled && lib\.tab === "ai"/);
+  assert.match(app, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
+  assert.match(app, /state\.ai\.open = false;[\s\S]{0,120}state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
+});
