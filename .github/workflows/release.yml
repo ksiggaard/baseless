@@ -71,7 +71,7 @@ jobs:
           - os: ubuntu-22.04
             platform: linux
             arch: x64
-          - os: macos-26
+          - os: macos-15-intel
             platform: mac
             arch: arm64
           - os: windows-latest
@@ -91,8 +91,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Add macOS arm64 Rust target
+        if: matrix.os == 'macos-15-intel' && matrix.arch == 'arm64'
+        run: rustup target add aarch64-apple-darwin
+
       - name: Build core (release)
-        run: cargo build --release --manifest-path core/Cargo.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.os }}" = "macos-15-intel" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
+            cargo build --release --manifest-path core/Cargo.toml --target aarch64-apple-darwin
+            mkdir -p core/target/release
+            cp core/target/aarch64-apple-darwin/release/baseless-core core/target/release/baseless-core
+          else
+            cargo build --release --manifest-path core/Cargo.toml
+          fi
 
       - name: Build installers (electron-builder)
         shell: bash
