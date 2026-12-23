@@ -18,7 +18,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent } from "./block-nav.js";
+import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "./library-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
@@ -1089,10 +1089,6 @@ function saveTitle(id, title) {
     if (items) items.replaceWith(renderSidebarItems());
     const strip = document.querySelector(".topstrip");
     if (strip) strip.replaceWith(renderTopStrip());
-    if (state.cardModal && state.selection.id === id) {
-      const mt = document.querySelector(".card-modal-title");
-      if (mt) mt.textContent = title || "Untitled";
-    }
   });
 }
 
@@ -4114,6 +4110,111 @@ function closeDbRowMenu() {
   dbRowMenu = null;
 }
 
+/** Right-click menu on a board card: open the card page, move it to another
+ *  board column (side submenu), or delete the row (and its row page). Closes
+ *  on outside click, Escape, scroll, resize. */
+function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  closeDbRowMenu();
+  let sub = null;
+  const closeSub = () => { sub?.remove(); sub = null; };
+  const item = (label, icon, fn, extra = "") => el("button", {
+    class: `prop-menu-item${extra ? " " + extra : ""}`,
+    onmousedown: async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      closeDbRowMenu();
+      fn();
+    },
+  }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
+  const menu = el("div", { class: "page-menu prop-menu row-menu board-card-menu" });
+  if (row.page) {
+    menu.append(
+      item("Open page", "open_in_new", () => openBoardCard(row.page)),
+      item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })),
+    );
+  }
+  const moveColumns = move && Array.isArray(move.columns) ? move.columns : null;
+  if (!locked && move && move.key && moveColumns && moveColumns.length) {
+    const openSub = () => {
+      if (sub || !menu.isConnected) return;
+      sub = el("div", { class: "page-menu prop-menu row-menu board-card-menu board-card-submenu" });
+      for (const col of moveColumns) {
+        const label = col === "" ? "No value" : String(col);
+        const isCurrent = String(move.current ?? "") === String(col);
+        sub.append(el("button", {
+          class: `prop-menu-item${isCurrent ? " current" : ""}`,
+          onmousedown: async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            closeDbRowMenu();
+            if (isCurrent) return;
+            const res = await dbRequest("set_cell", { rowId: row.id, key: move.key, value: col === "" ? null : col });
+            if (res) await reloadTable(tableId);
+          },
+        }, el("span", { class: "prop-menu-icon mi" }, isCurrent ? "check" : "view_column"), el("span", { class: "prop-menu-label" }, label)));
+      }
+      document.body.append(sub);
+      const mr = menu.getBoundingClientRect();
+      sub.style.left = `${Math.round(mr.right + 4)}px`;
+      sub.style.top = `${Math.round(mr.top)}px`;
+      requestAnimationFrame(() => {
+        if (!sub) return;
+        const sr = sub.getBoundingClientRect();
+        if (sr.right > window.innerWidth - 8) sub.style.left = `${Math.max(8, mr.left - sr.width - 4)}px`;
+        if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
+      });
+    };
+    const moveItem = el("button", {
+      class: "prop-menu-item has-submenu",
+      onmouseenter: () => openSub(),
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openSub(); },
+    },
+      el("span", { class: "prop-menu-icon mi" }, "swap_horiz"),
+      el("span", { class: "prop-menu-label" }, "Move card to column"),
+      el("span", { class: "prop-menu-arrow" }, "›"),
+    );
+    if (menu.children.length) menu.append(el("div", { class: "menu-sep" }));
+    menu.append(moveItem);
+  }
+  if (!locked) {
+    if (menu.children.length) menu.append(el("div", { class: "menu-sep" }));
+    menu.append(item("Delete card", "delete", async () => {
+      const res = await dbRequest("delete_row", { rowId: row.id });
+      if (res) await reloadTable(tableId);
+    }, "danger"));
+  }
+  menu.style.left = `${Math.round(ev.clientX)}px`;
+  menu.style.top = `${Math.round(ev.clientY)}px`;
+  document.body.append(menu);
+  requestAnimationFrame(() => {
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - mr.height - 8)}px`;
+  });
+  dbRowMenu = menu;
+  const onDown = (e) => {
+    if (!menu.isConnected) { closeDbRowMenu(); return; }
+    if (e.target.closest?.(".row-menu")) return;
+    closeDbRowMenu();
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeDbRowMenu(); } };
+  const onScroll = () => closeDbRowMenu();
+  const onResize = () => closeDbRowMenu();
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+  }, 0);
+  dbRowMenuCleanup = () => {
+    closeSub();
+    document.removeEventListener("mousedown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
+  };
+}
+
 /** Row menu (opened from the in-cell drag handle): open page, insert above/
  *  below, select, delete. Closes on outside click, Escape, scroll, after an
  *  action. */
@@ -4716,7 +4817,7 @@ function openCellMultiSelectPopover(anchor, current, options, colorMap, handlers
         return el("button", { class: `prop-pop-item${on ? " on" : ""}`, onmousedown: (e) => {
           e.preventDefault(); e.stopPropagation();
           handlers.onToggle(on ? current.filter((x) => x !== o) : [...current, o]);
-        } }, el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : ""), propertyPill(o, colorMap[o]), el("span", { class: "prop-pop-label" }, o));
+        } }, el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : ""), propertyPill(o, colorMap[o]));
       }),
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); handlers.onCreate(input.value.trim()); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
@@ -5489,10 +5590,15 @@ function renderEditableTable(tableId, data) {
           document.querySelectorAll(".db-board-card.dragging").forEach((n) => n.classList.remove("dragging"));
         },
         onclick: (e) => {
-          if (!row.page) return;
+          if (e.button !== 0 || !row.page) return;
           if (e.target.closest?.("button, a, input, select, textarea")) return;
           openBoardCard(row.page);
         },
+        oncontextmenu: (e) => openBoardCardMenu(e, row, tableId, ro2, {
+          columns: visibleNames,
+          current: row[baseLabel] == null || row[baseLabel] === "" ? "" : String(row[baseLabel]),
+          key: boardBaseDef.key,
+        }),
       },
         cover ? (() => {
           const isGrad = coverKind(cover) === "gradient";
@@ -5503,9 +5609,7 @@ function renderEditableTable(tableId, data) {
         el("div", { class: "db-board-card-body" },
           el("div", { class: "db-board-card-title" },
             renderIconEl(row.page_icon, row.page_icon_image, { className: "db-board-card-icon", color: row.page_icon_color }) || null,
-            row.page
-              ? el("button", { class: "db-board-card-title-btn", type: "button", title: "Open page", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openBoardCard(row.page); } }, title || "Untitled")
-              : el("span", { class: "db-board-card-title-text" }, title || "Untitled"),
+            el("span", { class: "db-board-card-title-text" }, title || "Untitled"),
           ),
           ...props,
         ),
@@ -8499,6 +8603,7 @@ const PAGE_ICONS = {
   rows: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="M2.5 6.5h11M2.5 9.8h11"/></svg>',
   check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
   history: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M2.5 3v3h3"/><path d="M8 5.2v3l2 1.2"/></svg>',
+  icon: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M5.8 6.8h.01M10.2 6.8h.01M5.4 9.6c.7.9 1.6 1.3 2.6 1.3s1.9-.4 2.6-1.3"/></svg>',
 };
 
 function renderPageMenu() {
@@ -8716,9 +8821,10 @@ function renderPageMenu() {
       lockItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
-      cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
+      item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
+      item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image),
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
-      cover ? el("div", { class: "menu-sep" }) : "",
+      el("div", { class: "menu-sep" }),
       rowPageNoPropsPanel ? null : item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
@@ -8753,9 +8859,10 @@ function renderPageMenu() {
       lockItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
       ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
-      cover ? item("Change cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover, "upload"); }, false, false, null, PAGE_ICONS.image) : "",
+      item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
+      item(cover ? "Change cover" : "Add cover", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openCoverPopover({ getBoundingClientRect: () => r }, kind, id, cover || null, "upload"); }, false, false, null, PAGE_ICONS.image),
       cover ? item("Remove cover", () => { closePageMenu(); setViewCover(kind, id, null); }, false, false, null, PAGE_ICONS.coverOff) : "",
-      cover ? el("div", { class: "menu-sep" }) : "",
+      el("div", { class: "menu-sep" }),
       item(state.propsPanelOpen ? "Hide properties panel" : "Show properties panel", () => {
         closePageMenu();
         state.propsPanelOpen = !state.propsPanelOpen;
@@ -10021,10 +10128,18 @@ function startBlockDrag(e, block, blocks) {
 // draws a selection rectangle; every block it touches becomes "selected".
 let marquee = null; // { startX, startY, dragging, rect, uids }
 
-function clearBlockSelection() {
+function clearBlockSelection(opts = {}) {
   if (state.selectedBlocks.size === 0) return;
+  const selected = [...state.selectedBlocks];
+  const active = state.activeBlockUid;
   state.selectedBlocks.clear();
   document.querySelectorAll(".block-row.block-selected").forEach((r) => r.classList.remove("block-selected"));
+  // Escape / clicking empty space should leave the caret in a block so
+  // keyboard navigation keeps working without reaching for the mouse.
+  if (opts.restoreFocus) {
+    const uid = selectionEscapeFocusUid(editorBlocks(), selected, active);
+    if (uid) focusBlock(uid, "end");
+  }
 }
 
 function selectedBlockUidsInOrder() {
@@ -10325,8 +10440,9 @@ function startMarquee(e) {
         row.classList.toggle("block-selected", state.selectedBlocks.has(String(row.dataset.blockUid)));
       }
     } else {
-      // A plain click on empty space clears the block selection.
-      clearBlockSelection();
+      // A plain click on empty space clears the block selection and returns
+      // keyboard focus to the page.
+      clearBlockSelection({ restoreFocus: true });
     }
   };
   document.addEventListener("mousemove", onMove, true);
@@ -10846,8 +10962,13 @@ function onCodeKeydown(e, block, uid, blocks, input) {
     return;
   }
   if (e.key === "ArrowDown" && start === value.length && end === value.length) {
-    const j = nextNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); }
+    const idx = blocks.indexOf(block);
+    const j = nextNonDividerIndex(blocks, idx);
+    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); return; }
+    if (arrowDownCreatesBlock(blocks, idx)) {
+      e.preventDefault();
+      insertBlockBelow(block, blocks);
+    }
     return;
   }
   if (e.key === "ArrowLeft" && start === 0 && end === 0) {
@@ -13920,12 +14041,16 @@ function onBlockKeydown(e, block, index, blocks) {
   const keyboardSelected = state.selectedBlocks.has(String(block.__uid)) && !(editable?.closest?.('[contenteditable="true"], .code-input'));
   if (keyboardSelected && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
     e.preventDefault();
-    applyBlockNav(blocks, moveBlock(blocks, index, e.key === "ArrowUp" ? "up" : "down"));
+    const r = moveBlock(blocks, index, e.key === "ArrowUp" ? "up" : "down");
+    if (r) { applyBlockNav(blocks, r); return; }
+    if (e.key === "ArrowDown" && arrowDownCreatesBlock(blocks, index)) {
+      insertBlockBelow(block, blocks);
+    }
     return;
   }
   if (keyboardSelected && e.key === "Escape") {
     e.preventDefault();
-    clearBlockSelection();
+    clearBlockSelection({ restoreFocus: true });
     return;
   }
   if (keyboardSelected && (e.key === "Backspace" || e.key === "Delete")) {
@@ -14099,6 +14224,11 @@ function onBlockKeydown(e, block, index, blocks) {
       if (e.key === "ArrowDown" && onLastLine) {
         const r = moveBlock(blocks, index, "down");
         if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
+        if (arrowDownCreatesBlock(blocks, index)) {
+          e.preventDefault();
+          insertBlockBelow(block, blocks);
+          return;
+        }
       }
     }
   }
@@ -14857,6 +14987,7 @@ function openPlacePicker(initialValue, onPick) {
 
 function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
   const { name, type, value } = entry;
+  const colorMap = optionColorMap(entry.config && Array.isArray(entry.config.options) ? entry.config.options : []);
   const commit = async (next) => {
     if (ro) return;
     await savePageProperties(pageId, { [name]: next });
@@ -14876,12 +15007,12 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     return el("button", {
       class: "prop-select", disabled: ro ? "" : null,
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (ro) return; openSelect(e.currentTarget, false, false); },
-    }, shown ? propertyPill(shown) : el("span", { class: "prop-placeholder" }, "Empty"));
+    }, shown ? propertyPill(shown, colorMap[shown]) : el("span", { class: "prop-placeholder" }, "Empty"));
   }
   if (type === "multi_select") {
     const vals = Array.isArray(value) ? value : (value ? [String(value)] : []);
     return el("div", { class: "prop-multi", onmousedown: (e) => { if (ro) return; if (e.target.closest?.(".prop-pill-x")) return; e.preventDefault(); e.stopPropagation(); openSelect(e.currentTarget, false, true); } },
-      ...vals.map((v) => propertyPill(v)),
+      ...vals.map((v) => propertyPill(v, colorMap[v])),
       vals.length ? null : el("span", { class: "prop-placeholder" }, "Empty"),
     );
   }
@@ -15114,7 +15245,7 @@ function openSelectPopover(anchor, pageId, entry, props, isStatus, multi = false
           e.preventDefault(); e.stopPropagation();
           if (multi) await commitValue(on ? current.filter((x) => x !== o) : [...current, o]);
           else await commitValue(o);
-        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : propertyPill(o, colorMap[o]), el("span", { class: "prop-pop-label" }, o));
+        } }, multi ? el("span", { class: `prop-check${on ? " checked" : ""}` }, on ? "✓" : "") : null, propertyPill(o, colorMap[o]));
       }),
       q && !exact ? el("button", { class: "prop-pop-item prop-pop-create", onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); const v = input.value.trim(); await ensureOption(v); if (multi) await commitValue([...current, v]); else await commitValue(v); } }, `＋ Create “${input.value.trim()}”`) : null,
       !opts.length && !q ? el("div", { class: "prop-pop-empty" }, "No options yet — type to create one") : null,
@@ -19925,7 +20056,7 @@ async function openBoardCard(pageId) {
   let r = null;
   try { r = await api.request("page", { id: pageId }); } catch { r = null; }
   if (!r || !r.ok || !r.result) { showToast((r && r.error) || "Could not open card page"); return; }
-  state.cardModal = { pageId, fullscreen: !!state.cardModal?.fullscreen, previous: { selection: prevSelection, scroll: prevScroll } };
+  state.cardModal = { pageId, previous: { selection: prevSelection, scroll: prevScroll } };
   state.selection = { kind: "page", id: pageId, data: r.result, error: "" };
   state.revision = null;
   renderCardModal();
@@ -19956,6 +20087,50 @@ async function closeCardModal(reload = true) {
   }
 }
 
+/** Leave the board modal and open the same page in the normal full page view. */
+async function openCardAsPage() {
+  const modal = state.cardModal;
+  if (!modal) return;
+  if (bodySaveTimer) {
+    clearTimeout(bodySaveTimer);
+    bodySaveTimer = null;
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.data) await savePage(sel.id, sel.data.title || "", sel.data.blocks || []);
+  }
+  document.querySelector(".card-modal-overlay")?.remove();
+  state.cardModal = null;
+  await openElement("page", modal.pageId);
+}
+
+function renderCardModalToolbar() {
+  const sel = state.selection;
+  const modal = state.cardModal;
+  if (!modal || sel.kind !== "page" || !sel.data) return el("div", { class: "card-modal-toolbar" });
+  const favorite = !!sel.data.properties?.favorite;
+  const favBtn = favoriteStarButton("page", sel.id, favorite);
+  const moreBtn = el("button", {
+    class: "small-btn page-more-btn",
+    title: "Page options",
+    onmousedown: (e) => openElementMenu(e, "page", sel.id),
+  }, "⋯");
+  const openPageBtn = el("button", {
+    class: "card-modal-btn card-modal-open-page mi", type: "button",
+    title: "Open as full page",
+    "aria-label": "Open as full page",
+    onclick: () => { openCardAsPage(); },
+  }, "open_in_full");
+  const closeBtn = el("button", {
+    class: "card-modal-btn card-modal-close mi", type: "button", title: "Close", "aria-label": "Close card",
+    onclick: () => closeCardModal(),
+  }, "close");
+  return el("div", { class: "card-modal-toolbar" },
+    favBtn,
+    moreBtn,
+    openPageBtn,
+    closeBtn,
+  );
+}
+
 function renderCardModal() {
   const modal = state.cardModal;
   if (!modal) return;
@@ -19965,23 +20140,7 @@ function renderCardModal() {
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeCardModal(); });
     document.body.append(overlay);
   }
-  overlay.classList.toggle("fullscreen", !!modal.fullscreen);
-  const title = state.selection.kind === "page" && state.selection.data ? (state.selection.data.title || "Untitled") : "Card";
-  const fsBtn = el("button", {
-    class: "card-modal-btn card-modal-fullscreen mi", type: "button",
-    title: modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
-    "aria-label": modal.fullscreen ? "Exit fullscreen" : "Fullscreen",
-    onclick: () => { modal.fullscreen = !modal.fullscreen; renderCardModal(); },
-  }, modal.fullscreen ? "fullscreen_exit" : "fullscreen");
-  const closeBtn = el("button", {
-    class: "card-modal-btn card-modal-close mi", type: "button", title: "Close", "aria-label": "Close card",
-    onclick: () => closeCardModal(),
-  }, "close");
-  const toolbar = el("div", { class: "card-modal-toolbar" },
-    el("span", { class: "card-modal-title" }, title),
-    fsBtn,
-    closeBtn,
-  );
+  const toolbar = renderCardModalToolbar();
   const body = el("div", { class: "card-modal-body" }, renderMainContent());
   overlay.replaceChildren(el("div", { class: "card-modal-panel" }, toolbar, body));
 }
@@ -20234,7 +20393,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection(); }
+  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true }); }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;
@@ -20521,8 +20680,8 @@ function rerenderMain() {
     const freshModal = renderMain();
     oldModalMain.replaceWith(freshModal);
     freshModal.scrollTop = scrollModal;
-    const titleEl = document.querySelector(".card-modal-title");
-    if (titleEl && state.selection.kind === "page" && state.selection.data) titleEl.textContent = state.selection.data.title || "Untitled";
+    const oldToolbar = document.querySelector(".card-modal-toolbar");
+    if (oldToolbar) oldToolbar.replaceWith(renderCardModalToolbar());
     return;
   }
   const old = document.querySelector("main.main");

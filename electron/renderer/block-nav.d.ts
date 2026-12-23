@@ -7,3 +7,5 @@ export type BlockLike = { type: string; text?: string; depth?: number };
 export declare function deleteBlockAt(blocks: BlockLike[], index: number): { blocks: BlockLike[]; focus: { index: number; caret: "start" | "end" } | null };
 export declare function backspaceIntent(block: BlockLike, index: number, blocks: BlockLike[], caretAtStart: boolean): "none" | "delete" | "outdent" | "merge-prev";
 export declare function deleteIntent(block: BlockLike, index: number, blocks: BlockLike[], caretAtEnd: boolean): "none" | "delete" | "merge-next";
+export declare function arrowDownCreatesBlock(blocks: BlockLike[], index: number): boolean;
+export declare function selectionEscapeFocusUid(blocks: Array<BlockLike & { __uid?: string | number }>, selectedUids: string[], activeUid?: string | number | null): string | null;
