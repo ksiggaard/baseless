@@ -32,7 +32,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -14152,24 +14152,37 @@ function renderDrawingBlock(block, uid, blocks) {
     requestAnimationFrame(() => { ta.focus(); ta.select(); });
   }
 
-  function editShapeText(shapeEl) {
+  function positionShapeTextInput(ta, shapeEl) {
     const svg = svgHost.querySelector("svg");
-    if (!svg || ro || !isShapeType(shapeEl.type) || canvas.querySelector(".drawing-text-input")) return;
+    if (!svg) return;
     const sp = screenPointForWorld(shapeEl.x, shapeEl.y);
     const cRect = canvas.getBoundingClientRect();
     const sRect = svg.getBoundingClientRect();
+    const screenScale = sp ? sp.scale : sRect.width / view.w;
     const left = sp ? sp.left : sRect.left - cRect.left + ((shapeEl.x - view.x) / view.w) * sRect.width;
     const top = sp ? sp.top : sRect.top - cRect.top + ((shapeEl.y - view.y) / view.h) * sRect.height;
-    const screenScale = sp ? sp.scale : sRect.width / view.w;
-    const ta = el("textarea", { class: "drawing-text-input drawing-shape-text-input", rows: "2", placeholder: "Text inside shape…" });
-    ta.value = shapeEl.text || "";
-    ta.style.left = `${Math.max(4, Math.min(canvas.clientWidth - 80, left))}px`;
-    ta.style.top = `${Math.max(4, top)}px`;
-    ta.style.width = `${Math.max(90, Math.min(canvas.clientWidth - 8, shapeEl.w * screenScale))}px`;
-    ta.style.minHeight = `${Math.max(36, Math.min(260, shapeEl.h * screenScale))}px`;
-    ta.style.fontSize = `${Math.max(11, Math.min(40, (shapeEl.fontSize || textSize) * screenScale))}px`;
+    const layout = shapeTextLayout(shapeEl);
+    const textTop = Math.max(layout.padding, (shapeEl.h - layout.textHeight) / 2);
+    const sidePad = Math.max(4, (shapeEl.w - layout.maxWidth) / 2);
+    ta.style.left = `${left}px`;
+    ta.style.top = `${top}px`;
+    ta.style.width = `${Math.max(24, shapeEl.w * screenScale)}px`;
+    ta.style.height = `${Math.max(24, shapeEl.h * screenScale)}px`;
+    ta.style.padding = `${textTop * screenScale}px ${sidePad * screenScale}px 0px ${sidePad * screenScale}px`;
+    ta.style.fontSize = `${Math.max(8, (shapeEl.fontSize || textSize) * screenScale)}px`;
+    ta.style.lineHeight = `${Math.max(8, layout.lineHeight * screenScale)}px`;
+    ta.style.fontFamily = "'Architects Daughter', 'Segoe Print', 'Comic Sans MS', cursive";
     ta.style.fontWeight = shapeEl.fontWeight === "bold" ? "700" : "400";
-    if (shapeEl.rotation) ta.style.transform = `rotate(${shapeEl.rotation}deg)`;
+    ta.style.textAlign = "center";
+    ta.style.transformOrigin = "center center";
+    ta.style.transform = shapeEl.rotation ? `rotate(${shapeEl.rotation}deg)` : "none";
+  }
+
+  function editShapeText(shapeEl) {
+    const svg = svgHost.querySelector("svg");
+    if (!svg || ro || !isShapeType(shapeEl.type) || canvas.querySelector(".drawing-text-input")) return;
+    const ta = el("textarea", { class: "drawing-text-input drawing-shape-text-input", rows: "1", placeholder: "Text inside shape…", spellcheck: "false" });
+    ta.value = shapeEl.text || "";
     const orig = { text: shapeEl.text, fontSize: shapeEl.fontSize, fontWeight: shapeEl.fontWeight, h: shapeEl.h };
     let done = false;
     const finish = (save) => {
@@ -14198,10 +14211,9 @@ function renderDrawingBlock(block, uid, blocks) {
       if (!shapeEl.fontSize) shapeEl.fontSize = textSize;
       if (textBold) shapeEl.fontWeight = "bold";
       fitShapeText(shapeEl);
+      positionShapeTextInput(ta, shapeEl);
       commit();
       updateSvg();
-      const lines = ta.value.split("\n").length;
-      ta.rows = Math.max(2, Math.min(8, lines + 1));
     });
     ta.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(false); return; }
@@ -14210,6 +14222,7 @@ function renderDrawingBlock(block, uid, blocks) {
     });
     ta.addEventListener("blur", () => finish(true));
     canvas.append(ta);
+    positionShapeTextInput(ta, shapeEl);
     requestAnimationFrame(() => { ta.focus(); ta.select(); });
   }
 
