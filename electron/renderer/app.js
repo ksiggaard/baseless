@@ -12763,6 +12763,7 @@ const TBL_ICON = {
 };
 
 const TBL_COLUMN_TYPE_LABELS = { text: "Text", select: "Select", multi_select: "Multi-select", date: "Date", number: "Number", url: "URL", email: "Email" };
+const TBL_COLUMN_TYPE_ICONS = { text: "segment", select: "arrow_drop_down_circle", multi_select: "format_list_bulleted", date: "event", number: "numbers", url: "link", email: "alternate_email" };
 
 function openTableColumnTypeConfig({ title, label, placeholder, value, inputType = "text", min, max, onSave }) {
   const overlay = el("div", { class: "confirm-overlay" });
@@ -12859,6 +12860,7 @@ function tableTypeSubmenu(parent, anchorEl, block, uid, colIndex, model) {
         tableRerender(block);
       },
     },
+      el("span", { class: "table-line-icon mi", "aria-hidden": "true" }, TBL_COLUMN_TYPE_ICONS[type] || "segment"),
       el("span", { class: "table-line-label" }, label),
       type === currentType ? el("span", { class: "table-line-check" }, "✓") : null,
     );
@@ -12871,12 +12873,12 @@ function tableSortSubmenu(parent, anchorEl, block, colIndex, model) {
   const currentSort = parseTable(block.text).columns[colIndex]?.sort || null;
   const base = parseTable(block.text).columns[colIndex] || model.columns[colIndex] || {};
   const choices = [
-    ["custom", "Custom order", null],
-    ["asc", "Ascending", "asc"],
-    ["desc", "Descending", "desc"],
+    ["custom", "Custom order", null, "reorder"],
+    ["asc", "Ascending", "asc", "arrow_upward"],
+    ["desc", "Descending", "desc", "arrow_downward"],
   ];
   void base;
-  const items = choices.map(([id, label, dir]) => el("button", {
+  const items = choices.map(([id, label, dir, icon]) => el("button", {
     class: "table-line-item", type: "button",
     onmousedown: (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -12886,6 +12888,7 @@ function tableSortSubmenu(parent, anchorEl, block, colIndex, model) {
       tableRerender(block);
     },
   },
+    el("span", { class: "table-line-icon mi", "aria-hidden": "true" }, icon),
     el("span", { class: "table-line-label" }, label),
     currentSort === dir ? el("span", { class: "table-line-check" }, "✓") : null,
   ));
