@@ -2660,3 +2660,42 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 @media (max-width: 720px) {
   .main:has(.welcome) { padding: 16px 14px; }
 }
+
+/* ---- Drawing blocks (/inline-drawing and standalone drawing documents) ---- */
+.block-drawing { width: 100%; min-width: 0; }
+.drawing-block { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 8px; outline: none; }
+.drawing-block:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.drawing-block.drawing-error { padding: 14px; color: #ff9b9b; }
+.drawing-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.drawing-tool-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 7px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+.drawing-tool-btn:hover { color: var(--text); background: var(--hover); }
+.drawing-tool-btn.active { color: var(--text); background: var(--selected); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.drawing-tool-btn:disabled { opacity: .4; cursor: default; }
+.drawing-tool-key { font: 10px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+.drawing-text-btn { min-width: 28px; justify-content: center; padding: 5px 7px; font-weight: 600; }
+.drawing-bold-btn { font-weight: 800; }
+.drawing-toolbar-sep { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
+.drawing-toolbar-spacer { flex: 1; }
+.drawing-tool-danger { color: #ff9b9b; }
+.drawing-tool-export { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.drawing-canvas-wrap { position: relative; width: 100%; aspect-ratio: 1000 / 620; border: 1px solid var(--line); border-radius: 9px; background: #fffdf8; overflow: hidden; user-select: none; touch-action: none; }
+.drawing-svg-host { width: 100%; height: 100%; }
+.drawing-svg { display: block; width: 100%; height: 100%; background: #fffdf8; color: #1e1e1e; }
+.drawing-svg [data-element-id] { cursor: move; }
+.drawing-svg [data-link-kind] { cursor: pointer; }
+.drawing-svg [data-handle] { cursor: nwse-resize; }
+.drawing-selection { pointer-events: none; }
+.drawing-handle { pointer-events: all; }
+.drawing-block.readonly .drawing-svg [data-element-id] { cursor: default; }
+.drawing-block.readonly .drawing-svg [data-link-kind] { cursor: pointer; }
+.drawing-hint { font-size: 11px; color: var(--muted); padding: 0 2px 1px; }
+.drawing-text-input { position: absolute; z-index: 5; resize: none; min-height: 28px; padding: 2px 4px; background: #fffdf8; color: #1e1e1e; border: 1.5px solid #6f8cff; border-radius: 4px; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.3; outline: none; box-shadow: 0 4px 14px rgba(0,0,0,0.18); }
+.drawing-link-picker-overlay { z-index: 230; }
+.drawing-link-dialog { width: min(520px, calc(100vw - 40px)); max-height: min(78vh, 640px); }
+.drawing-link-dialog .form-input { margin: 0; }
+.drawing-link-list { display: flex; flex-direction: column; gap: 3px; overflow: auto; max-height: 42vh; min-height: 80px; }
+.drawing-link-option { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; background: transparent; border: 1px solid transparent; border-radius: 7px; color: var(--text); font: inherit; font-size: 13px; padding: 7px 8px; cursor: pointer; }
+.drawing-link-option:hover, .drawing-link-option:focus { background: var(--selected); outline: none; }
+.drawing-link-kind { flex: none; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; color: var(--muted); }
+.drawing-link-kind.database { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.drawing-link-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
