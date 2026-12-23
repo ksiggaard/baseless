@@ -34,7 +34,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorTextMidpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, snapToGrid, snapPointToGrid } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorTextMidpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "./drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "./drawing-view.js";
@@ -1174,18 +1174,25 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
 const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "link", "table", "inlinedb", "pagelink", "drawing"]);
 
-/** Table and inline database blocks can opt into near-full-width layout. */
+/** Table, inline database and drawing blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
   if (!block) return false;
-  if (block.type === "drawing") return true;
+  if (block.type === "drawing") return parseDrawingBlock(block.text)?.full_width === true;
   if (block.type === "table") return parseTable(block.text).full_width === true;
   if (block.type === "inlinedb") return parseInlineConfig(block.text)?.full_width === true;
   return false;
 }
 
-/** Toggle the remembered full-width flag inside a table or inline DB block. */
+/** Toggle the remembered full-width flag inside a table, inline DB or drawing block. */
 function toggleBlockFullWidth(block, blocks) {
   if (!block) return false;
+  if (block.type === "drawing") {
+    const scene = parseDrawingBlock(block.text);
+    if (!scene) return false;
+    setDrawingFullWidth(scene, scene.full_width !== true);
+    block.text = serializeDrawingBlock(scene);
+    return true;
+  }
   if (block.type === "table") {
     const model = parseTable(block.text);
     block.text = serializeTable({ ...model, full_width: !model.full_width });
@@ -10714,6 +10721,17 @@ function renderBlockMenu() {
     );
   }
 
+  if (!multi && block.type === "drawing") {
+    menu.append(
+      item(`${blockIsFullWidth(block) ? "✓ " : ""}Full width`, () => {
+        closeBlockMenu();
+        toggleBlockFullWidth(block, blocks);
+        blocksCommit();
+        rerenderMain();
+      }),
+      el("div", { class: "menu-sep" }),
+    );
+  }
   if (!multi && block.type === "inlinedb") {
     const cfg = parseInlineConfig(block.text);
     if (cfg) {
