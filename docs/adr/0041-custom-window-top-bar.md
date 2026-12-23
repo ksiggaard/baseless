@@ -35,11 +35,15 @@ preference.
   changes push `window:maximized`. Preload exposes safe wrappers for these.
 - **Renderer:** when `state.uiPrefs.customTopBarActive` is true, `render()`
   adds a fixed 36px `.custom-topbar` spanning the window width with a drag
-  region (`-webkit-app-region: drag`), brand mark, app/workspace name, and
-  custom minimize/maximize/close buttons on Linux/Windows. On macOS the
-  controls are omitted and left padding leaves room for the native traffic
-  lights. `#app.has-custom-topbar` pads the app content below the bar.
-  Window controls are `no-drag`; the maximize/restore glyph follows
+  region (`-webkit-app-region: drag`), brand mark/workspace name, and custom
+  minimize/maximize/close buttons on Linux/Windows. The custom bar takes over
+  the tabs (with drag reordering), sidebar/history navigation, search button,
+  workspace reload/refresh button and the AI assistant toggle (when enabled);
+  the inline `.topstrip` and the sidebar logo/search row are omitted so those
+  controls are not duplicated. On macOS the window controls are omitted and
+  left padding leaves room for the native traffic lights.
+  `#app.has-custom-topbar` pads the app content below the bar. Interactive
+  bar regions are `no-drag`; the maximize/restore glyph follows
   `window:maximized`.
 - **Settings:** Settings → Application gains a **Window top bar** card with
   **Use custom top bar**, off by default, explaining that it replaces the OS

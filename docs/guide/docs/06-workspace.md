@@ -181,11 +181,15 @@ When nothing is open, the welcome page shows a few theme preview cards
   `Ctrl + Shift + M` to show or hide it at any time. On macOS the menu
   lives in the system menu bar.
 - **Window top bar** — enable **Use custom top bar** to replace the operating
-  system title bar with a themed draggable Baseless top bar showing the
-  workspace name and window controls. It is optional and off by default. On
-  macOS the native traffic-light buttons remain in place. Switching between
-  the native and custom window frame takes effect after restarting Baseless;
-  when a restart is needed, the card offers a **Restart Baseless** button.
+  system title bar with a themed draggable Baseless top bar. With the custom
+  top bar active, the page tabs, search, workspace refresh/reload button,
+  navigation controls and the AI assistant button (when AI is enabled) move
+  into it, and the duplicate logo/search row is removed from the sidebar. The
+  bar also shows the workspace name and window controls. It is optional and
+  off by default. On macOS the native traffic-light buttons remain in place.
+  Switching between the native and custom window frame takes effect after
+  restarting Baseless; when a restart is needed, the card offers a **Restart
+  Baseless** button.
 - Use the **View** menu or shortcuts for zoom in (`Ctrl/Cmd + =`), zoom out
   (`Ctrl/Cmd + -`) and reset zoom (`Ctrl/Cmd + 0`). Zoom runs from 50% to
   300% and is remembered for this installation.
