@@ -41,6 +41,8 @@ test("selected arrows and lines show draggable endpoint handles and hand-drawn a
   assert.match(arrowSvg, /class="[^"]*drawing-endpoint-handle[^"]*"[^>]*r="8"/, "endpoint handles are larger and visible");
   assert.match(arrowSvg, /class="[^"]*drawing-endpoint-hit[^"]*" data-endpoint="start"[^>]*r="16"/, "large invisible hit target for easy clicking");
   assert.match(arrowSvg, /class="drawing-endpoint-halo"/, "soft halo makes endpoint handles stand out");
+  assert.match(arrowSvg, /class="drawing-connector-hit"[^>]*stroke-width="18"/, "wide invisible hit stroke for selecting the arrow");
+  assert.match(arrowSvg, /class="drawing-arrow-head-hit"[^>]*stroke-width="14"/, "arrowhead has its own hit area");
   assert.match(arrowSvg, /class="drawing-sketch[^"]*drawing-arrow-head"/, "arrowhead arms are hand-drawn sketch strokes");
   assert.match(arrowSvg, /class="drawing-sketch[^"]*drawing-arrow-head-second"/, "arrowhead is double-stroked");
   assert.doesNotMatch(arrowSvg, /<polygon class="drawing-arrow-head"/, "no solid geometric arrowhead triangle");
@@ -63,7 +65,9 @@ test("UI wires endpoint handles to free/rebind connectors and styles/document be
   assert.match(app, /setConnectorEndpoint/);
   assert.match(app, /data-endpoint/);
   assert.match(app, /const endpointEl = target && target\.closest \? target\.closest\("\[data-endpoint\]"\) : null/);
-  assert.match(app, /setConnectorEndpoint\(scene, conn\.id, which, targetEl \? \{ id: targetEl\.id, side: "auto" \} : \{ x: p\.x, y: p\.y \}\)/);
+  assert.match(app, /const endpoint = which === "start" \? "from" : which === "end" \? "to" : null/);
+  assert.match(app, /setConnectorEndpoint\(scene, conn\.id, endpoint, targetEl \? \{ id: targetEl\.id, side: "auto" \} : \{ x: p\.x, y: p\.y \}\)/);
+  assert.match(app, /hitTest\(scene, pt\.x, pt\.y, 11 \/ Math\.max\(0\.1, svgScale\(\)\)\)|hitTest\(scene, pt\.x, pt\.y,/);
   assert.match(css, /\.drawing-endpoint-handle/);
   assert.match(css, /\[data-endpoint\]/);
   assert.match(guide, /endpoint handle/i);

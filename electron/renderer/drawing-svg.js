@@ -188,7 +188,8 @@ function renderConnectorStrokes(el, r, classes) {
   const d2 = roughConnectorPath(r.x1, r.y1, r.x2, r.y2, rng, amount * 0.55);
   const sw = px(el.strokeWidth ?? 2);
   const attrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
-  return `<path class="drawing-sketch drawing-connector ${classes}" d="${d1}" ${attrs}/>` +
+  return `<path class="drawing-connector-hit" d="${d1}" fill="none" stroke="transparent" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"/>` +
+    `<path class="drawing-sketch drawing-connector ${classes}" d="${d1}" ${attrs}/>` +
     `<path class="drawing-sketch drawing-sketch-second drawing-connector ${classes}-second" d="${d2}" ${attrs} opacity="0.42"/>`;
 }
 
@@ -206,7 +207,8 @@ function renderArrowHead(el, r) {
   const sw = px(el.strokeWidth ?? 2);
   const attrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
   const arm = (amount) => `${roughConnectorPath(hx1, hy1, tx, ty, rng, amount)} ${roughConnectorPath(tx, ty, hx2, hy2, rng, amount)}`;
-  return `<path class="drawing-sketch drawing-arrow-head" d="${arm(0.75)}" ${attrs}/>` +
+  return `<path class="drawing-arrow-head-hit" d="${arm(0.75)}" fill="none" stroke="transparent" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"/>` +
+    `<path class="drawing-sketch drawing-arrow-head" d="${arm(0.75)}" ${attrs}/>` +
     `<path class="drawing-sketch drawing-sketch-second drawing-arrow-head drawing-arrow-head-second" d="${arm(0.45)}" ${attrs} opacity="0.42"/>`;
 }
 

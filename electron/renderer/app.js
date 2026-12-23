@@ -14062,6 +14062,15 @@ function renderDrawingBlock(block, uid, blocks) {
     return null;
   }
 
+  function svgScale() {
+    const svg = svgHost.querySelector("svg");
+    try {
+      const ctm = svg && svg.getScreenCTM ? svg.getScreenCTM() : null;
+      if (ctm) return Math.hypot(ctm.a, ctm.b) || 1;
+    } catch { /* ignore */ }
+    return 1;
+  }
+
   function startPointerDrag(ev, handlers) {
     if (ev.button !== 0) return false;
     ev.preventDefault();
@@ -14218,7 +14227,7 @@ function renderDrawingBlock(block, uid, blocks) {
   }
 
   function targetAt(point, excludeId = null) {
-    const el = hitTest(scene, point.x, point.y, 8);
+    const el = hitTest(scene, point.x, point.y, 14 / Math.max(0.05, svgScale()));
     if (!el || el.id === excludeId || el.type === "arrow" || el.type === "line") return null;
     return el;
   }
@@ -14248,7 +14257,11 @@ function renderDrawingBlock(block, uid, blocks) {
       return;
     }
     const pt = worldPoint(ev);
-    const hitId = elementIdFromTarget(target);
+    let hitId = elementIdFromTarget(target);
+    if (!hitId && tool === "select") {
+      const fallback = hitTest(scene, pt.x, pt.y, 11 / Math.max(0.05, svgScale()));
+      if (fallback) hitId = fallback.id;
+    }
     if (ro) {
       const hitEl = hitId ? getElement(scene, hitId) : null;
       if (hitEl && hitEl.type === "link") openLinkElement(hitEl);
@@ -14257,13 +14270,14 @@ function renderDrawingBlock(block, uid, blocks) {
     const endpointEl = target && target.closest ? target.closest("[data-endpoint]") : null;
     if (endpointEl) {
       const which = endpointEl.getAttribute("data-endpoint");
+      const endpoint = which === "start" ? "from" : which === "end" ? "to" : null;
       const conn = selectedId ? getElement(scene, selectedId) : null;
-      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || (which !== "from" && which !== "to")) return;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || !endpoint) return;
       startPointerDrag(ev, {
         move: (me) => {
           const p = worldPoint(me);
           const targetEl = targetAt(p, conn.id);
-          setConnectorEndpoint(scene, conn.id, which, targetEl ? { id: targetEl.id, side: "auto" } : { x: p.x, y: p.y });
+          setConnectorEndpoint(scene, conn.id, endpoint, targetEl ? { id: targetEl.id, side: "auto" } : { x: p.x, y: p.y });
           updateSvg();
         },
         end: () => { commit(); updateSvg(); },

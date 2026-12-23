@@ -2689,6 +2689,8 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-svg [data-element-id] polygon,
 .drawing-svg [data-element-id] text { pointer-events: all; }
 .drawing-svg [data-element-id] text.drawing-shape-text { pointer-events: none; user-select: none; }
+.drawing-svg [data-element-id] path.drawing-connector-hit,
+.drawing-svg [data-element-id] path.drawing-arrow-head-hit { pointer-events: stroke; }
 .drawing-shape-text-input { white-space: pre-wrap; transform-origin: top left; }
 .drawing-svg [data-link-kind] { cursor: pointer; }
 .drawing-handle { pointer-events: all; }
