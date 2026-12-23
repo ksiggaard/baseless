@@ -213,6 +213,16 @@ export function addLine(scene, opts = {}) {
   return el;
 }
 
+/** Rebind or detach one endpoint of an arrow/line to a shape or free point. */
+export function setConnectorEndpoint(scene, id, end, anchor) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return false;
+  if (end !== "from" && end !== "to") return false;
+  if (!anchor || typeof anchor !== "object") return false;
+  el[end] = normalizeAnchor(anchor, { x: 0, y: 0 });
+  return true;
+}
+
 export function addLink(scene, opts = {}) {
   const kind = opts.kind === "database" ? "database" : "page";
   const target = String(opts.target || "").trim();

@@ -32,7 +32,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -14252,6 +14252,22 @@ function renderDrawingBlock(block, uid, blocks) {
     if (ro) {
       const hitEl = hitId ? getElement(scene, hitId) : null;
       if (hitEl && hitEl.type === "link") openLinkElement(hitEl);
+      return;
+    }
+    const endpointEl = target && target.closest ? target.closest("[data-endpoint]") : null;
+    if (endpointEl) {
+      const which = endpointEl.getAttribute("data-endpoint");
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || (which !== "from" && which !== "to")) return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          const targetEl = targetAt(p, conn.id);
+          setConnectorEndpoint(scene, conn.id, which, targetEl ? { id: targetEl.id, side: "auto" } : { x: p.x, y: p.y });
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
       return;
     }
     const rotateEl = target && target.closest ? target.closest("[data-rotate]") : null;

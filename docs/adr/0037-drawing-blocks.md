@@ -41,8 +41,11 @@ inline block (`/inline-drawing`).
   plus a fallback label (titles resolve live from the workspace).
 - **Renderer:** pure SVG renderer (`electron/renderer/drawing-svg.js`) with a
   hand-drawn sketch style (subtle wobbly subdivided double strokes for shapes, arrows
-  and connector lines (Excalidraw-like mid-ground roughness), jittered arrowheads, smooth freehand paths), rotated element groups,
-  bound arrowheads and link cards. The editor lives in the renderer
+  and connector lines (Excalidraw-like mid-ground roughness), hand-drawn
+  double-stroke arrowheads, smooth freehand paths), rotated element groups,
+  link cards, and selected arrows/lines expose draggable **endpoint handles**
+  (`data-endpoint`) that detach to free points or rebind to shapes via
+  `setConnectorEndpoint`. The editor lives in the renderer
   (`renderDrawingBlock`) with compact icon toolbar + keyboard shortcuts
   (V/R/O/D/A/T/P/L), drag creation, move, eight resize handles and a rotate
   handle (element `rotation` in degrees; resizing is done in the rotated
