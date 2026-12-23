@@ -26,7 +26,7 @@ export interface DrawingElement {
 }
 export interface DrawingCrop { x: number; y: number; w: number; h: number; }
 export interface DrawingRef { pageId: string; blockIndex: number; }
-export interface DrawingScene { v: number; type: "drawing"; elements: DrawingElement[]; colorMode?: "light" | "dark"; grid?: boolean; snap?: boolean; crop?: DrawingCrop; ref?: DrawingRef; }
+export interface DrawingScene { v: number; type: "drawing"; elements: DrawingElement[]; colorMode?: "light" | "dark"; grid?: boolean; snap?: boolean; full_width?: boolean; crop?: DrawingCrop; ref?: DrawingRef; }
 export interface DrawingAnchor { id?: string; side?: string; x?: number; y?: number; }
 export declare const DRAWING_SCHEMA_VERSION: number;
 export declare const DRAWING_STROKE_WIDTHS: number[];
@@ -36,6 +36,7 @@ export declare function normalizeDrawingColorMode(v: unknown): "light" | "dark" 
 export declare function setDrawingColorMode(scene: DrawingScene, mode: unknown): "light" | "dark" | "theme";
 export declare function setDrawingGrid(scene: DrawingScene, on: unknown): boolean;
 export declare function setDrawingSnap(scene: DrawingScene, on: unknown): boolean;
+export declare function setDrawingFullWidth(scene: DrawingScene, on: unknown): boolean;
 export declare function snapToGrid(value: unknown, size?: number): number;
 export declare function snapPointToGrid(xOrPoint: unknown, yOrSize?: unknown, size?: number): { x: number; y: number };
 export declare function normalizeOpacity(v: unknown): number;

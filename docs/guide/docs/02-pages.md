@@ -199,6 +199,13 @@ service is involved. The canvas background and default ink follow the active
 app theme, so the drawing blends into the app frame in both light and dark
 themes.
 
+Inline drawings use the normal page content width by default, not the full
+width. They scale down to fit smaller spaces such as columns or narrow windows,
+with compact controls when the drawing is narrow. To make one span the page,
+open the block handle menu and choose **Full width** (the same toggle as
+tables and inline databases); choose it again to return to normal width. The
+choice is saved inside the drawing's `full_width` payload flag.
+
 Tools and shortcuts (when the drawing is focused):
 
 - **Crop** (`C`) — drag a rectangle to set the **crop frame**: the part of

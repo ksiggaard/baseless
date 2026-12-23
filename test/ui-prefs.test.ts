@@ -15,34 +15,34 @@ import {
 
 test("ui prefs default to showing the application menu", () => {
   const file = join(mkdtempSync(join(tmpdir(), "ui-prefs-")), "ui-prefs.json");
-  assert.deepEqual(DEFAULT_UI_PREFS, { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(readUiPrefs(file), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: "yes" }), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: false, author: "  Ada Lovelace  " }), { hideAppMenu: false, author: "Ada Lovelace", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(normalizeUiPrefs({ imageQuality: 20 }), { hideAppMenu: false, author: "", imageQuality: 40, mcpEnabled: false });
-  assert.deepEqual(normalizeUiPrefs({ imageQuality: "95" }), { hideAppMenu: false, author: "", imageQuality: 95, mcpEnabled: false });
-  assert.deepEqual(normalizeUiPrefs({ imageQuality: 999 }), { hideAppMenu: false, author: "", imageQuality: 100, mcpEnabled: false });
-  assert.deepEqual(normalizeUiPrefs({ imageQuality: "oops" }), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false });
+  assert.deepEqual(DEFAULT_UI_PREFS, { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(readUiPrefs(file), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: "yes" }), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(normalizeUiPrefs({ hideAppMenu: false, author: "  Ada Lovelace  " }), { hideAppMenu: false, author: "Ada Lovelace", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(normalizeUiPrefs({ imageQuality: 20 }), { hideAppMenu: false, author: "", imageQuality: 40, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(normalizeUiPrefs({ imageQuality: "95" }), { hideAppMenu: false, author: "", imageQuality: 95, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(normalizeUiPrefs({ imageQuality: 999 }), { hideAppMenu: false, author: "", imageQuality: 100, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(normalizeUiPrefs({ imageQuality: "oops" }), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
 });
 
 test("ui prefs persist hideAppMenu and tolerate corrupt files", () => {
   const dir = mkdtempSync(join(tmpdir(), "ui-prefs-"));
   const file = join(dir, "ui-prefs.json");
-  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: true, author: "Ada" }), { hideAppMenu: true, author: "Ada", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(readUiPrefs(file), { hideAppMenu: true, author: "Ada", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: false, unknown: 1 }), { hideAppMenu: false, author: "Ada", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(writeUiPrefs(file, { imageQuality: 65 }), { hideAppMenu: false, author: "Ada", imageQuality: 65, mcpEnabled: false });
+  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: true, author: "Ada" }), { hideAppMenu: true, author: "Ada", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(readUiPrefs(file), { hideAppMenu: true, author: "Ada", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(writeUiPrefs(file, { hideAppMenu: false, unknown: 1 }), { hideAppMenu: false, author: "Ada", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(writeUiPrefs(file, { imageQuality: 65 }), { hideAppMenu: false, author: "Ada", imageQuality: 65, mcpEnabled: false, customTopBar: false });
   const corrupt = join(dir, "corrupt.json");
   writeFileSync(corrupt, "{oops");
-  assert.deepEqual(readUiPrefs(corrupt), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false });
+  assert.deepEqual(readUiPrefs(corrupt), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
 });
 
 test("toggleAppMenuPrefs flips hideAppMenu on Linux/Windows and is a no-op on macOS", () => {
   assert.equal(APP_MENU_TOGGLE_ACCELERATOR, "CmdOrCtrl+Shift+M");
-  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false }, "linux"), { hideAppMenu: true, author: "", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: true }, "win32"), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false });
-  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false, author: "Ada", imageQuality: 65, mcpEnabled: false }, "darwin"), { hideAppMenu: false, author: "Ada", imageQuality: 65, mcpEnabled: false });
-  assert.deepEqual(toggleAppMenuPrefs(null, "linux"), { hideAppMenu: true, author: "", imageQuality: 80, mcpEnabled: false });
+  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false }, "linux"), { hideAppMenu: true, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: true }, "win32"), { hideAppMenu: false, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(toggleAppMenuPrefs({ hideAppMenu: false, author: "Ada", imageQuality: 65, mcpEnabled: false, customTopBar: false }, "darwin"), { hideAppMenu: false, author: "Ada", imageQuality: 65, mcpEnabled: false, customTopBar: false });
+  assert.deepEqual(toggleAppMenuPrefs(null, "linux"), { hideAppMenu: true, author: "", imageQuality: 80, mcpEnabled: false, customTopBar: false });
 });
 
 test("applyMenuBarVisibility hides and restores the menu bar on Linux/Windows but is a no-op on macOS", () => {
@@ -81,7 +81,7 @@ test("mcpEnabled is a universal app preference, off by default", () => {
     assert.equal(readUiPrefs(file).mcpEnabled, true);
     writeUiPrefs(file, { author: "Kasper" });
     assert.equal(readUiPrefs(file).mcpEnabled, true, "other prefs preserve mcpEnabled");
-    writeUiPrefs(file, { mcpEnabled: false });
+    writeUiPrefs(file, { mcpEnabled: false, customTopBar: false });
     assert.equal(readUiPrefs(file).mcpEnabled, false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

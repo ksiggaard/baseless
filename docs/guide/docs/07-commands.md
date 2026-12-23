@@ -40,9 +40,10 @@ local/                temporary search cache (safe to delete; rebuilt automatica
   LZString-compressed JSON of the drawing scene (shapes, text, arrows,
   freehand strokes, page/database link cards, an optional crop frame that sets
   the inline viewport, optional `ref` references for inlining an existing
-  drawing from another page, canvas `colorMode` (`light`/`dark`; omitted theme
-  follows the app), and `grid`/`snap` toggles), chunked on blank lines for
-  friendlier Git diffs.
+  drawing from another page, optional `full_width` for the near-full-width
+  inline layout (omitted = normal content width), canvas `colorMode`
+  (`light`/`dark`; omitted theme follows the app), and `grid`/`snap` toggles),
+  chunked on blank lines for friendlier Git diffs.
   A drawing block can be embedded in any page or be the whole content of a
   standalone drawing page; the `/existing drawing` slash command inserts a
   linked reference to an existing drawing block.
