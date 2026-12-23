@@ -32,7 +32,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLink, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -13878,6 +13878,7 @@ function renderDrawingBlock(block, uid, blocks) {
     ["ellipse", "Ellipse", "O", "circle"],
     ["diamond", "Diamond", "D", "change_history"],
     ["arrow", "Arrow", "A", "arrow_forward"],
+    ["line", "Line", "I", "horizontal_rule"],
     ["text", "Text", "T", "title"],
     ["freehand", "Pen", "P", "gesture"],
     ["link", "Link", "L", "link"],
@@ -14218,7 +14219,7 @@ function renderDrawingBlock(block, uid, blocks) {
 
   function targetAt(point, excludeId = null) {
     const el = hitTest(scene, point.x, point.y, 8);
-    if (!el || el.id === excludeId || el.type === "arrow") return null;
+    if (!el || el.id === excludeId || el.type === "arrow" || el.type === "line") return null;
     return el;
   }
 
@@ -14256,7 +14257,7 @@ function renderDrawingBlock(block, uid, blocks) {
     const rotateEl = target && target.closest ? target.closest("[data-rotate]") : null;
     if (rotateEl) {
       const el = selectedId ? getElement(scene, selectedId) : null;
-      if (!el || el.type === "arrow") return;
+      if (!el || el.type === "arrow" || el.type === "line") return;
       const b = elementBounds(scene, el);
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       startPointerDrag(ev, {
@@ -14275,7 +14276,7 @@ function renderDrawingBlock(block, uid, blocks) {
     if (handleEl) {
       const handle = handleEl.getAttribute("data-handle");
       const el = selectedId ? getElement(scene, selectedId) : null;
-      if (!el || el.type === "arrow") return;
+      if (!el || el.type === "arrow" || el.type === "line") return;
       const start = {
         x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation || 0,
         ...(el.type === "freehand" ? { points: (el.points || []).map((pt) => [...pt]) } : {}),
@@ -14312,24 +14313,29 @@ function renderDrawingBlock(block, uid, blocks) {
       });
       return;
     }
-    if (tool === "arrow") {
+    if (tool === "arrow" || tool === "line") {
       const startEl = targetAt(pt);
-      const arrow = addArrow(scene, {
-        from: startEl ? { id: startEl.id, side: "auto" } : { x: pt.x, y: pt.y },
-        to: { x: pt.x, y: pt.y },
-      });
-      selectedId = arrow.id;
+      const connector = tool === "line"
+        ? addLine(scene, {
+            from: startEl ? { id: startEl.id, side: "auto" } : { x: pt.x, y: pt.y },
+            to: { x: pt.x, y: pt.y },
+          })
+        : addArrow(scene, {
+            from: startEl ? { id: startEl.id, side: "auto" } : { x: pt.x, y: pt.y },
+            to: { x: pt.x, y: pt.y },
+          });
+      selectedId = connector.id;
       updateSvg();
       startPointerDrag(ev, {
         move: (me) => {
           const p = worldPoint(me);
           const endEl = targetAt(p, startEl ? startEl.id : null);
-          arrow.to = endEl ? { id: endEl.id, side: "auto" } : { x: p.x, y: p.y };
+          connector.to = endEl ? { id: endEl.id, side: "auto" } : { x: p.x, y: p.y };
           updateSvg();
         },
         end: () => {
-          if (!startEl && !arrow.to?.id && arrow.to?.x != null && Math.hypot(arrow.to.x - pt.x, arrow.to.y - pt.y) < 8) {
-            deleteDrawingElement(scene, arrow.id);
+          if (!startEl && !connector.to?.id && connector.to?.x != null && Math.hypot(connector.to.x - pt.x, connector.to.y - pt.y) < 8) {
+            deleteDrawingElement(scene, connector.id);
             selectedId = null;
           }
           commit();
@@ -14453,7 +14459,7 @@ function renderDrawingBlock(block, uid, blocks) {
       return;
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    const byKey = { v: "select", r: "rect", o: "ellipse", d: "diamond", a: "arrow", t: "text", p: "freehand", l: "link" };
+    const byKey = { v: "select", r: "rect", o: "ellipse", d: "diamond", a: "arrow", i: "line", t: "text", p: "freehand", l: "link" };
     const next = byKey[ev.key.toLowerCase()];
     if (next) { ev.preventDefault(); setTool(next); }
   });
