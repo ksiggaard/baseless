@@ -43,7 +43,10 @@ first iteration.
   rejected.
 - **Settings placement:** universal MCP switch lives in Settings; workspace
   policy lives in the Workspace section. Universal vs workspace settings stay
-  separated by scope.
+  separated by scope. Settings → Application → MCP also shows a copyable MCP
+  client configuration generated at runtime from the resolved core binary
+  path on this device, so paths differ correctly by OS/install location
+  instead of a hard-coded docs example.
 
 ## Consequences
 
