@@ -43,7 +43,10 @@ inline block (`/inline-drawing`).
   hand-drawn sketch style (subtle wobbly subdivided double strokes for shapes, arrows
   and connector lines (Excalidraw-like mid-ground roughness), hand-drawn
   double-stroke arrowheads, smooth freehand paths), rotated element groups,
-  link cards, and selected arrows/lines expose draggable **endpoint handles**
+  link cards, and drawing text uses the locally embedded **Architects Daughter**
+  font (SIL OFL 1.1, `electron/assets/fonts/`, credited in Credits; export mode
+  inlines the @font-face data URI so shared SVGs keep the look). Selected
+  arrows/lines expose draggable **endpoint handles**
   (`data-endpoint`) that detach to free points or rebind to shapes via
   `setConnectorEndpoint`. The editor lives in the renderer
   (`renderDrawingBlock`) with compact icon toolbar + keyboard shortcuts

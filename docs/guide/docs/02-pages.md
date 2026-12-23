@@ -211,7 +211,10 @@ Tools and shortcuts (when the drawing is focused):
 
 Shapes, arrows and connector lines are drawn with sketchy hand-drawn double
 strokes rather than perfect geometry (arrow/line shafts are wobbly polylines,
-not ruler-straight segments).
+not ruler-straight segments). Drawing text uses the embedded hand-drawn
+**Architects Daughter** font (SIL Open Font License 1.1, credited in Settings →
+About → Credits); exported SVGs include the font inline so they keep the style
+when shared.
 
 **Text inside a shape:** double-click inside a rectangle, ellipse or diamond
 and type. The text belongs to the shape: `Enter` saves, `Shift+Enter` adds a new
