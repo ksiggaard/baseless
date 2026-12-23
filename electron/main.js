@@ -18,7 +18,7 @@ import { mcpConfigInfo } from "./mcp-config.js";
 import { createHash } from "node:crypto";
 import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, updatePercent } from "./update-check.js";
 import { isInsideDir } from "./node-paths.js";
-import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs } from "./ui-prefs.js";
+import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs, customTopBarWindowOptions } from "./ui-prefs.js";
 import { viewMenuItems } from "./app-menu.js";
 import { listSystemFonts } from "./system-fonts.js";
 import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./zoom.js";
@@ -104,18 +104,31 @@ function defaultAuthorName(env = process.env) {
   for (const c of candidates) { if (typeof c === "string" && c.trim()) return c.trim(); }
   return "local";
 }
-function uiPrefsInfo() {
-  return { ...getUiPrefs(), defaultAuthor: defaultAuthorName(), canHideAppMenu: process.platform !== "darwin" };
+function windowForEvent(e) {
+  const fromEvent = e && e.sender ? BrowserWindow.fromWebContents(e.sender) : null;
+  const w = fromEvent && !fromEvent.isDestroyed() ? fromEvent : win;
+  return w && !w.isDestroyed() ? w : null;
 }
-function persistUiPrefs(patch) {
+function uiPrefsInfo(targetWindow = null) {
+  const prefs = getUiPrefs();
+  const active = !!(targetWindow && targetWindow.__customTopBar === true);
+  return {
+    ...prefs,
+    defaultAuthor: defaultAuthorName(),
+    canHideAppMenu: process.platform !== "darwin",
+    customTopBarActive: active,
+    customTopBarRestartRequired: prefs.customTopBar !== active,
+  };
+}
+function persistUiPrefs(patch, sourceWindow = null) {
   uiPrefs = writeUiPrefs(uiPrefsFile(), patch);
   if (core) core.request("set_author", { name: uiPrefs.author || "" }).catch(() => {});
   for (const w of BrowserWindow.getAllWindows()) {
     if (typeof w.isDestroyed === "function" && w.isDestroyed()) continue;
     applyMenuBarVisibility(w, uiPrefs);
-    w.webContents.send("ui:prefs-changed", uiPrefsInfo());
+    w.webContents.send("ui:prefs-changed", uiPrefsInfo(w));
   }
-  return uiPrefsInfo();
+  return uiPrefsInfo(sourceWindow);
 }
 function toggleAppMenuBar() {
   if (process.platform === "darwin") return;
@@ -488,6 +501,8 @@ function offsetBounds(fromWindow) {
 
 function createWindow(openTarget, fromWindow) {
   const bounds = fromWindow ? offsetBounds(fromWindow) : {};
+  const prefs = getUiPrefs();
+  const customTopBar = prefs.customTopBar === true;
   win = new BrowserWindow({
     width: 1200,
     height: 820,
@@ -495,13 +510,15 @@ function createWindow(openTarget, fromWindow) {
     backgroundColor: "#12141a",
     title: "Baseless",
     icon: join(appDir, "electron", "assets", process.platform === "win32" ? "icon.ico" : "icon.png"),
+    ...customTopBarWindowOptions(prefs, process.platform),
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
-  applyMenuBarVisibility(win, getUiPrefs());
+  win.__customTopBar = customTopBar;
+  applyMenuBarVisibility(win, prefs);
   win.webContents.on("context-menu", (_event, params) => {
     const template = editContextMenuTemplate(params);
     if (!template) return;
@@ -513,6 +530,13 @@ function createWindow(openTarget, fromWindow) {
   };
   applyZoom();
   win.webContents.on("did-finish-load", applyZoom);
+  const sendWindowMaximized = () => {
+    if (!thisWin.isDestroyed()) thisWin.webContents.send("window:maximized", thisWin.isMaximized());
+  };
+  win.on("maximize", sendWindowMaximized);
+  win.on("unmaximize", sendWindowMaximized);
+  win.on("enter-full-screen", sendWindowMaximized);
+  win.on("leave-full-screen", sendWindowMaximized);
   win.webContents.on("before-input-event", (event, input) => {
     const action = zoomAction(input);
     if (!action) return;
@@ -591,9 +615,30 @@ app.whenReady().then(async () => {
     const w = createWindow({ kind, id }, from);
     return { opened: true, id: w.id };
   });
+  ipcMain.handle("window:minimize", (e) => {
+    windowForEvent(e)?.minimize();
+    return { ok: true };
+  });
+  ipcMain.handle("window:toggle-maximize", (e) => {
+    const w = windowForEvent(e);
+    if (!w) return { ok: false, maximized: false };
+    if (w.isMaximized()) w.unmaximize();
+    else w.maximize();
+    return { ok: true, maximized: w.isMaximized() };
+  });
+  ipcMain.handle("window:close", (e) => {
+    windowForEvent(e)?.close();
+    return { ok: true };
+  });
+  ipcMain.handle("window:is-maximized", (e) => !!windowForEvent(e)?.isMaximized());
+  ipcMain.handle("app:relaunch", () => {
+    app.relaunch();
+    app.exit(0);
+    return { ok: true };
+  });
   ipcMain.handle("workspace:info", () => workspaceInfo());
   ipcMain.handle("fonts:list", () => listSystemFonts());
-  ipcMain.handle("ui:prefs", () => uiPrefsInfo());
+  ipcMain.handle("ui:prefs", (e) => uiPrefsInfo(windowForEvent(e)));
   ipcMain.handle("mcp:config", () => {
     try {
       const command = resolveCoreBin(appDir, app.isPackaged);
@@ -607,9 +652,9 @@ app.whenReady().then(async () => {
     zoomBy(action);
     return { ok: true, factor: getZoomFactor() };
   });
-  ipcMain.handle("ui:set-prefs", (_e, patch) => {
+  ipcMain.handle("ui:set-prefs", (e, patch) => {
     try {
-      return { ok: true, prefs: persistUiPrefs(patch) };
+      return { ok: true, prefs: persistUiPrefs(patch, windowForEvent(e)) };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }

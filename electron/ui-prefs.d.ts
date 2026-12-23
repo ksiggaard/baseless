@@ -1,5 +1,6 @@
 export interface UiPrefs {
   hideAppMenu: boolean;
+  customTopBar: boolean;
   author: string;
   imageQuality: number;
   mcpEnabled: boolean;
@@ -19,3 +20,7 @@ export declare function applyMenuBarVisibility(
   prefs: Partial<UiPrefs> | null | undefined,
   platform?: string,
 ): void;
+export declare function customTopBarWindowOptions(
+  prefs: Partial<UiPrefs> | null | undefined,
+  platform?: string,
+): { frame?: boolean; titleBarStyle?: string; trafficLightPosition?: { x: number; y: number } };
