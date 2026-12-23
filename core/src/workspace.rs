@@ -17,6 +17,9 @@ pub struct WorkspaceMeta {
     pub version: Option<String>,
     /// App version that last opened this workspace (written on open).
     pub last_client: Option<String>,
+    /// Whether MCP clients may access this workspace (default true; explicit
+    /// `allow_mcp: false` disallows MCP for the workspace and syncs via Git).
+    pub allow_mcp: bool,
     /// Highest workspace database migration version applied (0 when absent).
     pub schema_version: u32,
     /// Workspace icon (emoji or `material:<name>`), optional color, optional image.
@@ -38,7 +41,7 @@ fn basename(root: &Path) -> String {
 /// Read `<root>/workspace.json` (never fails: missing/invalid falls back to
 /// the folder basename and `readonly: false`).
 pub fn meta(sync_root: &Path) -> WorkspaceMeta {
-    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, schema_version: 0, icon: None, icon_color: None, icon_image: None, exists: false };
+    let fallback = WorkspaceMeta { name: basename(sync_root), readonly: false, version: None, last_client: None, allow_mcp: true, schema_version: 0, icon: None, icon_color: None, icon_image: None, exists: false };
     let Ok(text) = fs::read_to_string(sync_root.join("workspace.json")) else {
         return fallback;
     };
@@ -49,11 +52,12 @@ pub fn meta(sync_root: &Path) -> WorkspaceMeta {
     let readonly = v.get("readonly").and_then(|x| x.as_bool()).unwrap_or(false);
     let version = v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string());
     let last_client = v.get("last_client").and_then(|x| x.as_str()).map(|s| s.to_string());
+    let allow_mcp = v.get("allow_mcp").and_then(|x| x.as_bool()).unwrap_or(true);
     let schema_version = v.get("schema_version").and_then(|x| x.as_u64()).map(|n| n.min(u32::MAX as u64) as u32).unwrap_or(0);
     let icon = v.get("icon").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
     let icon_color = v.get("icon_color").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
     let icon_image = v.get("icon_image").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
-    WorkspaceMeta { name, readonly, version, last_client, schema_version, icon, icon_color, icon_image, exists: true }
+    WorkspaceMeta { name, readonly, version, last_client, allow_mcp, schema_version, icon, icon_color, icon_image, exists: true }
 }
 
 /// Compare two dotted numeric versions (`0.1.1` vs `0.2.0`); `None` if either
@@ -192,6 +196,20 @@ pub fn set_name(sync_root: &Path, name: &str) -> Result<WorkspaceMeta, String> {
         v["readonly"] = Value::Bool(false);
     }
     fs::write(sync_root.join("workspace.json"), format!("{}\n", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
+    Ok(meta(sync_root))
+}
+
+/// True when MCP access is allowed for this workspace (default true unless
+/// `workspace.json` explicitly sets `allow_mcp: false`).
+pub fn mcp_allowed(sync_root: &Path) -> bool {
+    meta(sync_root).allow_mcp
+}
+
+/// Set `workspace.json` `allow_mcp` (workspace-level MCP access policy).
+pub fn set_mcp_allowed(sync_root: &Path, allow: bool) -> Result<WorkspaceMeta, String> {
+    let mut v = read_doc(sync_root);
+    v["allow_mcp"] = Value::Bool(allow);
+    write_doc(sync_root, &v)?;
     Ok(meta(sync_root))
 }
 

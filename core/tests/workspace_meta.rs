@@ -261,3 +261,21 @@ fn workspace_icon_set_in_workspace_json_and_exposed_in_meta_and_info() {
     assert_eq!(mat["ok"], true, "{mat}");
     assert_eq!(workspace::meta(&root).icon.as_deref(), Some("material:folder_special"));
 }
+
+#[test]
+fn workspace_mcp_policy_defaults_allowed_and_can_be_disallowed() {
+    let root = tmp_root("mcpws");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    assert!(workspace::meta(&root).allow_mcp, "MCP defaults allowed unless workspace disallows");
+    let r = handle_request(&mut conn, &root, &json!({"id":1,"cmd":"workspace_set_mcp","args":{"allow_mcp":false}}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["allow_mcp"], false);
+    assert!(!workspace::mcp_allowed(&root));
+    let info = handle_request(&mut conn, &root, &json!({"id":2,"cmd":"workspace_info","args":{}}));
+    assert_eq!(info["result"]["allow_mcp"], false, "{info}");
+    let v: Value = serde_json::from_str(&fs::read_to_string(root.join("workspace.json")).unwrap()).unwrap();
+    assert_eq!(v["allow_mcp"], false);
+    let r = handle_request(&mut conn, &root, &json!({"id":3,"cmd":"workspace_set_mcp","args":{"allow_mcp":true}}));
+    assert_eq!(r["result"]["allow_mcp"], true);
+    assert!(workspace::mcp_allowed(&root));
+}
