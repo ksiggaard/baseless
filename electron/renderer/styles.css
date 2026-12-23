@@ -206,6 +206,24 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .page-menu-item { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
 .page-menu-item:hover { background: var(--selected); }
 .page-menu-check { width: 14px; color: var(--accent); font-size: 12px; flex-shrink: 0; }
+/* Optional custom window top bar (Settings → Application → Window top bar). */
+#app.has-custom-topbar { padding-top: 36px; }
+.custom-topbar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 180; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; background: var(--topbar); border-bottom: 1px solid var(--line); color: var(--text); -webkit-app-region: drag; user-select: none; }
+.custom-topbar.is-mac { padding-left: 78px; }
+.custom-topbar-brand { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
+.custom-topbar-mark { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--accent); flex: none; }
+.custom-topbar-mark svg { display: block; width: 18px; height: 18px; }
+.custom-topbar-title { font-weight: 650; color: var(--text); flex: none; }
+.custom-topbar-sep { color: var(--muted); opacity: .65; flex: none; }
+.custom-topbar-workspace { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.custom-topbar-spacer { flex: 1; min-width: 8px; align-self: stretch; }
+.custom-topbar-controls { display: flex; align-self: stretch; flex: none; -webkit-app-region: no-drag; }
+.custom-topbar-btn { width: 44px; height: 100%; border: 0; border-radius: 0; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; font: inherit; -webkit-app-region: no-drag; transition: background .1s, color .1s; }
+.custom-topbar-btn .mi { font-size: 16px; }
+.custom-topbar-btn:hover { background: var(--hover); color: var(--text); }
+.custom-topbar-close:hover { background: #c42b1c; color: #fff; }
+.settings-restart-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.settings-restart-row .form-hint { margin: 0; }
 .topstrip { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 8px; background: var(--topbar); border-bottom: 1px solid var(--line); flex-shrink: 0; z-index: 5; position: relative; }
 .topstrip .tabbar { align-items: center; gap: 0; padding-top: 0; align-self: stretch; height: 100%; }
 .strip-nav { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }

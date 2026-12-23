@@ -173,6 +173,25 @@ function isBundledDocs() {
   return !!state.meta.guideRoot && state.root === state.meta.guideRoot;
 }
 
+/** Merge an install-wide uiPrefs payload from main into state.uiPrefs. */
+function adoptUiPrefs(prefs) {
+  const p = prefs && typeof prefs === "object" ? prefs : {};
+  const prev = state.uiPrefs || {};
+  state.uiPrefs = {
+    ...prev,
+    hideAppMenu: p.hideAppMenu === true,
+    customTopBar: p.customTopBar === true,
+    customTopBarActive: p.customTopBarActive === true,
+    customTopBarRestartRequired: p.customTopBarRestartRequired === true,
+    author: p.author || "",
+    defaultAuthor: p.defaultAuthor || prev.defaultAuthor || "",
+    imageQuality: normalizeImageQuality(p.imageQuality ?? prev.imageQuality),
+    mcpEnabled: p.mcpEnabled === true,
+    canHideAppMenu: p.canHideAppMenu !== false,
+  };
+  return state.uiPrefs;
+}
+
 /** Fill state.meta from a workspaceInfo response. */
 function adoptMeta(info) {
   state.root = info.root;
@@ -262,7 +281,8 @@ const state = {
   gitStatus: null, // latest Git hosting status for the current workspace
   gitBusy: "", // active slow Git operation id (sync/pull/push/merge/…) or empty
   gitBusyLabel: "",
-  uiPrefs: { hideAppMenu: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  windowMaximized: false, // custom top bar maximize/restore button state
   theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
@@ -18624,6 +18644,59 @@ function startTabDrag(ev, i) {
   window.addEventListener("mouseup", up);
 }
 
+/** Update the maximize/restore glyph/state without rebuilding the whole app. */
+function updateCustomTopBarMaxButton() {
+  const btn = document.querySelector(".custom-topbar-max-btn");
+  if (!btn) return;
+  const label = state.windowMaximized ? "Restore" : "Maximize";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  const mi = btn.querySelector(".mi");
+  if (mi) mi.textContent = state.windowMaximized ? "filter_none" : "crop_square";
+}
+
+/** Optional custom window top bar (replaces the OS title bar when enabled). */
+function renderCustomTopBar() {
+  const isMac = APP_PLATFORM === "darwin";
+  const workspaceName = state.root ? displayWorkspaceName(state.meta, state.root) : "";
+  const brand = el("div", { class: "custom-topbar-brand" },
+    el("span", { class: "custom-topbar-mark", "aria-hidden": "true" }, brandSvg()),
+    el("span", { class: "custom-topbar-title" }, "Baseless"),
+    workspaceName ? el("span", { class: "custom-topbar-sep", "aria-hidden": "true" }, "·") : null,
+    workspaceName ? el("span", { class: "custom-topbar-workspace", title: workspaceName }, workspaceName) : null,
+  );
+  const maxLabel = state.windowMaximized ? "Restore" : "Maximize";
+  const controls = isMac ? null : el("div", { class: "custom-topbar-controls" },
+    el("button", {
+      class: "custom-topbar-btn custom-topbar-min-btn", type: "button", title: "Minimize", "aria-label": "Minimize",
+      onclick: () => api.minimizeWindow?.(),
+    }, el("span", { class: "mi", "aria-hidden": "true" }, "remove")),
+    el("button", {
+      class: "custom-topbar-btn custom-topbar-max-btn", type: "button", title: maxLabel, "aria-label": maxLabel,
+      onclick: async () => {
+        const r = await api.toggleMaximizeWindow?.();
+        if (r && typeof r.maximized === "boolean") state.windowMaximized = r.maximized;
+        else state.windowMaximized = !state.windowMaximized;
+        updateCustomTopBarMaxButton();
+      },
+    }, el("span", { class: "mi", "aria-hidden": "true" }, state.windowMaximized ? "filter_none" : "crop_square")),
+    el("button", {
+      class: "custom-topbar-btn custom-topbar-close", type: "button", title: "Close", "aria-label": "Close",
+      onclick: () => api.closeWindow?.(),
+    }, el("span", { class: "mi", "aria-hidden": "true" }, "close")),
+  );
+  return el("header", {
+    class: `custom-topbar${isMac ? " is-mac" : ""}`,
+    ondblclick: (e) => {
+      if (isMac || e.target.closest?.("button")) return;
+      api.toggleMaximizeWindow?.().then((r) => {
+        if (r && typeof r.maximized === "boolean") state.windowMaximized = r.maximized;
+        updateCustomTopBarMaxButton();
+      }).catch(() => {});
+    },
+  }, brand, el("div", { class: "custom-topbar-spacer" }), controls);
+}
+
 function renderTopStrip() {
   const canBack = state.historyIndex > 0;
   const canForward = state.historyIndex < state.history.length - 1;
@@ -20515,6 +20588,37 @@ function renderThemeSettingsPanel() {
 function renderApplicationSettingsCard() {
   const prefs = state.uiPrefs || {};
   const canHide = prefs.canHideAppMenu !== false;
+  const customTopBarBox = el("input", { type: "checkbox", checked: prefs.customTopBar === true });
+  customTopBarBox.addEventListener("change", async () => {
+    const wanted = !!customTopBarBox.checked;
+    customTopBarBox.disabled = true;
+    let r = null;
+    try { r = await api.setUiPrefs?.({ customTopBar: wanted }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      customTopBarBox.checked = !wanted;
+      customTopBarBox.disabled = false;
+      showToast(`Top bar setting failed: ${(r && r.error) || "unavailable"}`);
+      return;
+    }
+    adoptUiPrefs(r.prefs || {});
+    showToast(wanted ? "Custom top bar enabled — restart to apply" : "Native title bar enabled — restart to apply");
+    render();
+  });
+  const restartBtn = prefs.customTopBarRestartRequired === true
+    ? el("button", { class: "small-btn primary settings-restart-btn", type: "button", onclick: () => api.relaunchApp?.() }, "Restart Baseless")
+    : null;
+  const topBarCard = el("section", { class: "welcome-card settings-topbar-card" },
+    el("h2", { class: "welcome-h2" }, "Window top bar"),
+    el("p", { class: "welcome-p" }, "Replace the operating system title bar with a custom Baseless top bar: a themed draggable strip with the workspace name and window controls. On macOS the native traffic-light buttons stay in place."),
+    el("label", { class: "settings-check" }, customTopBarBox, el("span", {}, "Use custom top bar")),
+    el("div", { class: "form-hint" }, "Optional and off by default. Takes effect after restarting Baseless."),
+    prefs.customTopBarRestartRequired === true
+      ? el("div", { class: "settings-restart-row" },
+          el("span", { class: "form-hint" }, "Restart Baseless to apply the window frame change."),
+          restartBtn,
+        )
+      : null,
+  );
   const hideBox = el("input", { type: "checkbox", checked: prefs.hideAppMenu === true, disabled: !canHide });
   hideBox.addEventListener("change", async () => {
     const wanted = !!hideBox.checked;
@@ -20527,7 +20631,7 @@ function renderApplicationSettingsCard() {
       showToast(`Menu setting failed: ${(r && r.error) || "unavailable"}`);
       return;
     }
-    state.uiPrefs = { hideAppMenu: r.prefs?.hideAppMenu === true, author: r.prefs?.author || "", defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "", imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality), mcpEnabled: r.prefs?.mcpEnabled === true, canHideAppMenu: r.prefs?.canHideAppMenu !== false };
+    adoptUiPrefs(r.prefs || {});
     render();
   });
   const menuCard = el("section", { class: "welcome-card settings-application-card" },
@@ -20548,15 +20652,7 @@ function renderApplicationSettingsCard() {
     let r = null;
     try { r = await api.setUiPrefs?.({ author }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (!r || !r.ok) { showToast(`Author setting failed: ${(r && r.error) || "unavailable"}`); return; }
-    state.uiPrefs = {
-      ...state.uiPrefs,
-      author: r.prefs?.author || "",
-      defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
-      hideAppMenu: r.prefs?.hideAppMenu === true,
-      imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? state.uiPrefs.imageQuality),
-      mcpEnabled: r.prefs?.mcpEnabled === true,
-      canHideAppMenu: r.prefs?.canHideAppMenu !== false,
-    };
+    adoptUiPrefs(r.prefs || {});
     showToast(author ? `Author set to ${author}` : `Using system author (${state.uiPrefs.defaultAuthor || "system"})`);
     render();
   };
@@ -20594,15 +20690,7 @@ function renderApplicationSettingsCard() {
     let r = null;
     try { r = await api.setUiPrefs?.({ imageQuality: q }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (!r || !r.ok) { showToast(`Image quality setting failed: ${(r && r.error) || "unavailable"}`); return; }
-    state.uiPrefs = {
-      ...state.uiPrefs,
-      hideAppMenu: r.prefs?.hideAppMenu === true,
-      author: r.prefs?.author || "",
-      defaultAuthor: r.prefs?.defaultAuthor || state.uiPrefs.defaultAuthor || "",
-      imageQuality: normalizeImageQuality(r.prefs?.imageQuality ?? q),
-      mcpEnabled: r.prefs?.mcpEnabled === true,
-      canHideAppMenu: r.prefs?.canHideAppMenu !== false,
-    };
+    adoptUiPrefs(r.prefs || {});
     showToast(`New images will use ${state.uiPrefs.imageQuality}% quality`);
   });
   const imageCard = el("section", { class: "welcome-card settings-images-card" },
@@ -20633,7 +20721,7 @@ function renderApplicationSettingsCard() {
       showToast(`MCP setting failed: ${(r && r.error) || "unavailable"}`);
       return;
     }
-    state.uiPrefs = { ...state.uiPrefs, mcpEnabled: r.prefs?.mcpEnabled === true };
+    adoptUiPrefs(r.prefs || {});
     showToast(wanted ? "MCP access enabled" : "MCP access disabled");
     render();
   });
@@ -20673,7 +20761,7 @@ function renderApplicationSettingsCard() {
       el("div", { class: "form-hint" }, "Generated from this installation's MCP server path (your OS and install location may differ from other devices). Paste it into your MCP-capable AI client. With no --root, the server starts in your last active workspace and can switch between recent workspaces."),
     ),
   );
-  return [menuCard, imageCard, authorCard, mcpCard];
+  return [topBarCard, menuCard, imageCard, authorCard, mcpCard];
 }
 
 /** Build the progress bar used in the update banner and About block. */
@@ -22514,7 +22602,9 @@ function render() {
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
   app.dataset.aiPlacement = aiPanelPlacement();
   const drawingFocusActive = !!(state.drawingFocus && state.selection.kind === "page" && state.selection.id === state.drawingFocus.pageId && !modal);
+  const customTopBarActive = state.uiPrefs.customTopBarActive === true;
   app.classList.toggle("drawing-focus-active", drawingFocusActive);
+  app.classList.toggle("has-custom-topbar", customTopBarActive);
   const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
   if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
   const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
@@ -22528,6 +22618,7 @@ function render() {
     ),
   );
   app.replaceChildren(
+    ...(customTopBarActive ? [renderCustomTopBar()] : []),
     ...(sidebar ? [sidebar] : []),
     el(
       "div",
@@ -23398,26 +23489,18 @@ function openFuzzyFinder(opts = {}) {
   api.onUpdateProgress?.((progress) => applyUpdateProgress(progress));
   api.onUiPrefsChanged?.((prefs) => {
     if (!prefs) return;
-    state.uiPrefs = {
-      hideAppMenu: prefs.hideAppMenu === true,
-      author: prefs.author || "",
-      defaultAuthor: prefs.defaultAuthor || "",
-      imageQuality: normalizeImageQuality(prefs.imageQuality),
-      mcpEnabled: prefs.mcpEnabled === true,
-      canHideAppMenu: prefs.canHideAppMenu !== false,
-    };
-    if (state.selection?.kind === "settings") render();
+    adoptUiPrefs(prefs);
+    if (state.uiPrefs.customTopBarActive) render();
+    else if (state.selection?.kind === "settings") render();
+  });
+  api.onWindowMaximized?.((maximized) => {
+    state.windowMaximized = !!maximized;
+    updateCustomTopBarMaxButton();
   });
   state.embedOrigin = (await api.embedOrigin?.()) || "";
   const uiPrefs = await api.uiPrefs?.();
-  if (uiPrefs) state.uiPrefs = {
-    hideAppMenu: uiPrefs.hideAppMenu === true,
-    author: uiPrefs.author || "",
-    defaultAuthor: uiPrefs.defaultAuthor || "",
-    imageQuality: normalizeImageQuality(uiPrefs.imageQuality),
-    mcpEnabled: uiPrefs.mcpEnabled === true,
-    canHideAppMenu: uiPrefs.canHideAppMenu !== false,
-  };
+  if (uiPrefs) adoptUiPrefs(uiPrefs);
+  try { state.windowMaximized = !!(await api.windowIsMaximized?.()); } catch { /* optional */ }
   const info = await api.workspaceInfo();
   adoptMeta(info);
   if (!(await ensureWorkspaceMigrations(info))) return;

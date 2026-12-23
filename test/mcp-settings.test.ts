@@ -13,7 +13,7 @@ test("MCP has an app-wide off-by-default switch in Settings and a workspace togg
   assert.match(app, /Enable MCP access for this installation \(off by default\)/);
   assert.match(app, /Allow MCP access to this workspace/);
   assert.match(app, /workspace_set_mcp/);
-  assert.match(app, /mcpEnabled: r\.prefs\?\.mcpEnabled === true/);
+  assert.match(app, /mcpEnabled: p\.mcpEnabled === true/);
   assert.match(app, /allowMcp/);
   const appCard = /function renderApplicationSettingsCard\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(appCard, /MCP access/);
