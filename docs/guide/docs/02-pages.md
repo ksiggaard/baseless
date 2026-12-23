@@ -187,8 +187,13 @@ Tools and shortcuts (when the drawing is focused):
 - **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
 - **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
   you move either shape the arrow endpoint follows it. Arrows can also be free.
-- **Line** (`I`) — a plain connector line; it binds to shapes and follows
-  moves/rotations just like an arrow, but has no arrowhead.
+  Arrowheads are hand-drawn sketch strokes.
+- **Line** (`I`) — a plain hand-drawn connector line; it binds to shapes and
+  follows moves/rotations just like an arrow, but has no arrowhead.
+- Selecting an arrow or line shows round **endpoint handles**. Drag either
+  endpoint to a shape to link/bind it, or drag it to empty canvas to detach it
+  into a free endpoint. Bound arrows and lines follow their shapes as they
+  move, resize or rotate.
 - **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
   a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
 - **Pen** (`P`) — freehand drawing stroke.

@@ -192,19 +192,27 @@ function renderConnectorStrokes(el, r, classes) {
     `<path class="drawing-sketch drawing-sketch-second drawing-connector ${classes}-second" d="${d2}" ${attrs} opacity="0.42"/>`;
 }
 
-function renderArrow(scene, el) {
-  const r = resolveArrow(scene, el);
+function renderArrowHead(el, r) {
   const angle = Math.atan2(r.y2 - r.y1, r.x2 - r.x1);
   const head = 12;
   const spread = 0.48;
   const rng = mulberry32(hashString(el.id || "arrow-head"));
-  const j = () => (rng() - 0.5) * 1.1;
+  const j = () => (rng() - 0.5) * 0.8;
   const hx1 = r.x2 - head * Math.cos(angle - spread) + j();
   const hy1 = r.y2 - head * Math.sin(angle - spread) + j();
   const hx2 = r.x2 - head * Math.cos(angle + spread) + j();
   const hy2 = r.y2 - head * Math.sin(angle + spread) + j();
-  return renderConnectorStrokes(el, r, "drawing-arrow-shaft") +
-    `<polygon class="drawing-arrow-head" points="${px(r.x2 + j())},${px(r.y2 + j())} ${px(hx1)},${px(hy1)} ${px(hx2)},${px(hy2)}" fill="${esc(el.stroke)}" stroke="${esc(el.stroke)}" stroke-width="1" stroke-linejoin="round"/>`;
+  const tx = r.x2 + j(), ty = r.y2 + j();
+  const sw = px(el.strokeWidth ?? 2);
+  const attrs = `fill="none" stroke="${esc(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`;
+  const arm = (amount) => `${roughConnectorPath(hx1, hy1, tx, ty, rng, amount)} ${roughConnectorPath(tx, ty, hx2, hy2, rng, amount)}`;
+  return `<path class="drawing-sketch drawing-arrow-head" d="${arm(0.75)}" ${attrs}/>` +
+    `<path class="drawing-sketch drawing-sketch-second drawing-arrow-head drawing-arrow-head-second" d="${arm(0.45)}" ${attrs} opacity="0.42"/>`;
+}
+
+function renderArrow(scene, el) {
+  const r = resolveArrow(scene, el);
+  return renderConnectorStrokes(el, r, "drawing-arrow-shaft") + renderArrowHead(el, r);
 }
 
 function renderLine(scene, el) {
@@ -231,6 +239,12 @@ function renderSelection(el, scene) {
   const pad = 5;
   const x = b.x - pad, y = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
   let out = `<rect class="drawing-selection" x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" fill="none" stroke="#6f8cff" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>`;
+  if (el.type === "arrow" || el.type === "line") {
+    const r = resolveArrow(scene, el);
+    out += `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="start" cx="${px(r.x1)}" cy="${px(r.y1)}" r="5.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.7"/>`;
+    out += `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="end" cx="${px(r.x2)}" cy="${px(r.y2)}" r="5.5" fill="#ffffff" stroke="#6f8cff" stroke-width="1.7"/>`;
+    return out;
+  }
   if (el.type !== "arrow" && el.type !== "line") {
     const handles = [
       ["nw", x, y], ["n", x + w / 2, y], ["ne", x + w, y],

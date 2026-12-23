@@ -2697,6 +2697,7 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-handle[data-handle="n"], .drawing-handle[data-handle="s"] { cursor: ns-resize; }
 .drawing-handle[data-handle="e"], .drawing-handle[data-handle="w"] { cursor: ew-resize; }
 .drawing-selection { pointer-events: none; }
+.drawing-endpoint-handle, .drawing-svg [data-endpoint] { cursor: crosshair; pointer-events: all; }
 .drawing-rotate-handle { cursor: grab; pointer-events: all; }
 .drawing-rotate-handle:active { cursor: grabbing; }
 .drawing-rotate-stem, .drawing-rotate-icon { pointer-events: none; }

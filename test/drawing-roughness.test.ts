@@ -45,7 +45,9 @@ test("hand-drawn shapes, arrows and lines use a subtle Excalidraw-like roughness
   assert.ok(rectDev <= 2.8, `shape sketch deviation is subtle: ${rectDev}`);
   assert.ok(rectDev > 0.15, "still visibly hand-drawn, not perfectly straight");
 
-  const arrowDev = Math.max(...ds(arrowGroup).map((d) => maxLineDeviation(pathPoints(d), 40, 220, 360, 240)));
+  const arrowShaftDs = [...arrowGroup.matchAll(/class="[^"]*drawing-arrow-shaft[^"]*"[^>]*d="([^"]+)"/g)].map((m) => m[1]!);
+  assert.equal(arrowShaftDs.length, 2, "two arrow shaft strokes");
+  const arrowDev = Math.max(...arrowShaftDs.map((d) => maxLineDeviation(pathPoints(d), 40, 220, 360, 240)));
   assert.ok(arrowDev <= 2.0, `arrow shaft deviation is subtle: ${arrowDev}`);
   const lineDev = Math.max(...ds(lineGroup).map((d) => maxLineDeviation(pathPoints(d), 40, 320, 360, 340)));
   assert.ok(lineDev <= 2.0, `line shaft deviation is subtle: ${lineDev}`);

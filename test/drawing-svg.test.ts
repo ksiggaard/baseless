@@ -30,7 +30,7 @@ test("SVG renderer draws shapes, text, freehand, bound arrows and link cards", (
   assert.doesNotMatch(svg, /Fallback/);
   assert.match(svg, /Notes &amp; ideas/, "text is XML escaped");
   assert.match(svg, /stroke-linecap="round"/, "freehand uses rounded caps");
-  assert.match(svg, /marker|arrowhead|polygon/i, "arrow has a head");
+  assert.match(svg, /drawing-arrow-head/, "arrow has a hand-drawn head");
 });
 
 test("selected elements render selection outline + resize handles in edit mode, not in SVG export", () => {
