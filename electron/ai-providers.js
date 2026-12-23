@@ -3,6 +3,7 @@
 // built-in tools disabled so every action still goes through Baseless's own
 // tool executor and destructive-action confirmations).
 import { spawn, spawnSync } from "node:child_process";
+import { withSystemPath } from "./system-path.js";
 import {
   aiProvider,
   effectiveAiModel,
@@ -316,7 +317,7 @@ export function buildClaudeCliPrompt({ systemPrompt = "", messages = [], tools =
 
 export function claudeCliAvailable(bin = process.env.BASELESS_CLAUDE || "claude", spawnSyncImpl = spawnSync) {
   try {
-    const r = spawnSyncImpl(bin, ["--version"], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    const r = spawnSyncImpl(bin, ["--version"], { encoding: "utf8", timeout: 5000, windowsHide: true, env: withSystemPath(process.env) });
     return !r.error && r.status === 0;
   } catch {
     return false;
@@ -334,7 +335,7 @@ function callClaudeCli(config, payload, { spawnImpl = spawn, env = process.env, 
     try {
       child = spawnImpl(bin, buildClaudeCliArgs(config), {
         cwd: payload.cwd || process.cwd(),
-        env,
+        env: withSystemPath(env),
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
       });
