@@ -18,7 +18,7 @@ A workspace is an ordinary folder. These are the things inside it:
 
 ```text
 workspace.json        name, icon, read-only flag, regional settings, schema version
-docs/*.md             pages (markdown files with a small settings header)
+docs/*.md             pages (markdown files with a small settings header; drawing blocks use a ```baseless-drawing fence)
 log/*.ndjson          databases: saved change files
 assets/               images and covers
 attachments/          uploaded files
@@ -32,6 +32,17 @@ local/                temporary search cache (safe to delete; rebuilt automatica
   travel with the page, while changing last-edited details stay on this
   computer so Git sync does not create needless conflicts; older pages are
   tidied up automatically when first opened.
+- **Drawing blocks** (`/inline-drawing` or standalone drawing pages) live in the
+  page markdown as a fenced `baseless-drawing` block. The payload is compact,
+  LZString-compressed JSON of the drawing scene (shapes, text, arrows,
+  freehand strokes, page/database link cards, an optional crop frame that sets
+  the inline viewport, optional `ref` references for inlining an existing
+  drawing from another page, canvas `colorMode` (`light`/`dark`; omitted theme
+  follows the app), and `grid`/`snap` toggles), chunked on blank lines for
+  friendlier Git diffs.
+  A drawing block can be embedded in any page or be the whole content of a
+  standalone drawing page; the `/existing drawing` slash command inserts a
+  linked reference to an existing drawing block.
 - **Databases** are saved as change files in `log/`; Baseless reads them and
   builds a temporary search cache in `local/`.
 - `local/` is a cache. You can delete it and reopen the workspace; Baseless

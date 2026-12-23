@@ -33,6 +33,22 @@ export const CREDITS_SECTIONS = [
         note: "Emoji search keywords and data.",
       },
       {
+        name: "Architects Daughter",
+        version: "v20 (latin + latin-ext woff2)",
+        license: "SIL OFL 1.1",
+        url: "https://fonts.google.com/specimen/Architects+Daughter",
+        copyright: "Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)",
+        note: "Hand-drawn drawing text font, embedded locally (OFL text: electron/assets/fonts/ArchitectsDaughter-OFL.txt) and inlined into exported SVGs.",
+      },
+      {
+        name: "lz-string",
+        version: "1.4.5 (adapted)",
+        license: "WTFPL-2.0",
+        url: "https://github.com/pieroxy/lz-string",
+        copyright: "Copyright © 2013 Pieroxy",
+        note: "LZString base64 compression for compact drawing blocks (embedded adaptation).",
+      },
+      {
         name: "rusqlite",
         version: "0.44.0",
         license: "MIT",

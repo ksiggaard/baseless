@@ -52,7 +52,10 @@ export function superMenuItems({ selection = null, gitStatus = null, aiEnabled =
 }
 
 export function themeMenuItems(schemes = [], currentId = "") {
-  return (Array.isArray(schemes) ? schemes : []).map((s) => ({
+  const list = (Array.isArray(schemes) ? schemes : []).filter(Boolean);
+  // Keep the picker to exactly two contiguous sections: Dark then Light.
+  const ordered = [...list.filter((s) => s.dark), ...list.filter((s) => !s.dark)];
+  return ordered.map((s) => ({
     id: `theme:${s.id}`,
     label: `Theme: ${s.name}`,
     group: s.dark ? "Dark" : "Light",

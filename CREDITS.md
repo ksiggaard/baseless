@@ -13,6 +13,8 @@ Keep this file and `electron/renderer/credits-data.js` in sync.
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause | Copyright © 2006, Ivan Sagalaev | Syntax highlighting in code blocks |
 | [material-symbols](https://github.com/google/material-design-icons) | 0.51.0 | Apache-2.0 | Google LLC / Material Design Icons contributors | Monochrome icon font (Material Symbols Rounded) |
 | [emojilib](https://github.com/muan/emojilib) | 4.0.3 | MIT | Copyright © 2014 Mu-An Chiou | Emoji search keywords and data |
+| [Architects Daughter](https://fonts.google.com/specimen/Architects+Daughter) | v20 (latin + latin-ext woff2) | SIL OFL 1.1 | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | Hand-drawn drawing text font (embedded; license: `electron/assets/fonts/ArchitectsDaughter-OFL.txt`) and inlined into exported SVGs |
+| [lz-string](https://github.com/pieroxy/lz-string) | 1.4.5 (adapted) | WTFPL-2.0 | Copyright © 2013 Pieroxy | Compact compressed drawing-block payloads |
 | [rusqlite](https://github.com/rusqlite/rusqlite) | 0.44.0 | MIT | The rusqlite developers | SQLite bindings for Rust (SQLite itself is public domain) |
 | [yaml-rust2](https://github.com/Ethiraric/yaml-rust2) | 0.13.2 | MIT OR Apache-2.0 | Ethiraric and contributors | YAML frontmatter parser |
 | [serde / serde_json](https://github.com/serde-rs/serde) | 1.0 | MIT OR Apache-2.0 | Serde developers | Protocol and data serialization |
