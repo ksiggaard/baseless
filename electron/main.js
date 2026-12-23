@@ -14,6 +14,7 @@ import { syncGuide } from "./guide-sync.js";
 import { workspaceIndexPath } from "./workspace-index.js";
 import { touchRecent, resolvedRecents, removeRecent, readRecents, writeActiveWorkspace, startupWorkspaceRoot } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
+import { mcpConfigInfo } from "./mcp-config.js";
 import { createHash } from "node:crypto";
 import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, updatePercent } from "./update-check.js";
 import { isInsideDir } from "./node-paths.js";
@@ -592,6 +593,14 @@ app.whenReady().then(async () => {
   ipcMain.handle("workspace:info", () => workspaceInfo());
   ipcMain.handle("fonts:list", () => listSystemFonts());
   ipcMain.handle("ui:prefs", () => uiPrefsInfo());
+  ipcMain.handle("mcp:config", () => {
+    try {
+      const command = resolveCoreBin(appDir, app.isPackaged);
+      return { ok: true, ...mcpConfigInfo({ command, platform: process.platform }) };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("zoom:action", (_e, action) => {
     if (action !== "in" && action !== "out" && action !== "reset") return { ok: false, error: "unknown zoom action" };
     zoomBy(action);

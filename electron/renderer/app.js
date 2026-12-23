@@ -18504,11 +18504,41 @@ function renderApplicationSettingsCard() {
     showToast(wanted ? "MCP access enabled" : "MCP access disabled");
     render();
   });
+  const configPre = el("pre", { class: "settings-mcp-json" }, "Loading configuration…");
+  const copyBtn = el("button", { class: "small-btn", type: "button", disabled: true, onclick: async () => {
+    const text = configPre.dataset.config || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("MCP configuration copied");
+    } catch {
+      showToast("Could not copy MCP configuration");
+    }
+  } }, "Copy configuration");
+  api.mcpConfig?.().then((r) => {
+    if (r && r.ok && typeof r.json === "string") {
+      configPre.textContent = r.json;
+      configPre.dataset.config = r.json;
+      copyBtn.disabled = false;
+    } else {
+      configPre.textContent = `MCP server unavailable: ${(r && r.error) || "unknown error"}`;
+    }
+  }).catch((e) => {
+    configPre.textContent = `MCP server unavailable: ${String((e && e.message) || e)}`;
+  });
   const mcpCard = el("section", { class: "welcome-card settings-mcp-card" },
     el("h2", { class: "welcome-h2" }, "MCP access"),
     el("p", { class: "welcome-p" }, "Let MCP-capable AI clients read this app as a local MCP server over stdio (no network port). Read-only tools cover workspace overview, search, pages, databases and read-only SQL."),
     el("label", { class: "settings-check" }, mcpBox, el("span", {}, "Enable MCP access for this installation (off by default)")),
-    el("div", { class: "form-hint" }, "Each workspace can also disallow MCP in the Workspace section. MCP access is available only when this switch is on and the workspace allows it. The server is bundled with Baseless as `baseless-core --mcp`."),
+    el("div", { class: "form-hint" }, "Each workspace can also disallow MCP in the Workspace section. MCP access is available only when this switch is on and the workspace allows it."),
+    el("div", { class: "settings-mcp-config" },
+      el("div", { class: "settings-mcp-config-head" },
+        el("span", { class: "form-label" }, "Configuration for this device"),
+        copyBtn,
+      ),
+      configPre,
+      el("div", { class: "form-hint" }, "Generated from this installation's MCP server path (your OS and install location may differ from other devices). Paste it into your MCP-capable AI client. With no --root, the server starts in your last active workspace and can switch between recent workspaces."),
+    ),
   );
   return [menuCard, imageCard, authorCard, mcpCard];
 }

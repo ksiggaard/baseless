@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const guideWorkspace = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
@@ -17,6 +19,18 @@ test("MCP has an app-wide off-by-default switch in Settings and a workspace togg
   assert.match(appCard, /MCP access/);
   const wsView = /function renderWorkspaceView\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(wsView, /Allow MCP access to this workspace/);
+});
+
+test("MCP panel generates a copyable device-specific config from the resolved binary path", () => {
+  assert.match(main, /ipcMain\.handle\("mcp:config"/);
+  assert.match(main, /resolveCoreBin\(appDir, app\.isPackaged\)/);
+  assert.match(preload, /mcpConfig: \(\) => ipcRenderer\.invoke\("mcp:config"\)/);
+  assert.match(app, /Configuration for this device/);
+  assert.match(app, /api\.mcpConfig/);
+  assert.match(app, /Copy configuration/);
+  assert.match(app, /navigator\.clipboard\.writeText/);
+  assert.match(guideAi, /generated[^.]*this device|this device[^.]*generated/i);
+  assert.match(guideAi, /Copy configuration/);
 });
 
 test("bundled guide documents MCP gates, tools, recent workspace switching and workspace policy", () => {

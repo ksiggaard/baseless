@@ -2606,3 +2606,10 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .template-banner-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 3px; }
 .template-banner-text strong { color: var(--text); }
 .template-banner-actions { flex: none; display: flex; gap: 5px; }
+
+/* Settings → Application → MCP generated device config. */
+.settings-mcp-config { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.settings-mcp-config-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.settings-mcp-config-head .form-label { margin: 0; }
+.settings-mcp-json { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--code-panel); color: var(--text); font: 12px/1.5 var(--font-mono); white-space: pre; overflow-x: auto; }
+.settings-mcp-config .form-hint { margin: 0; }

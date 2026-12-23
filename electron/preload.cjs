@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("baseless", {
   systemFonts: () => ipcRenderer.invoke("fonts:list"),
   uiPrefs: () => ipcRenderer.invoke("ui:prefs"),
   setUiPrefs: (patch) => ipcRenderer.invoke("ui:set-prefs", patch || {}),
+  mcpConfig: () => ipcRenderer.invoke("mcp:config"),
   onUiPrefsChanged: (cb) => ipcRenderer.on("ui:prefs-changed", (_e, prefs) => cb(prefs)),
   aiPrefs: () => ipcRenderer.invoke("ai:prefs"),
   setAiPrefs: (patch) => ipcRenderer.invoke("ai:set-prefs", patch || {}),
