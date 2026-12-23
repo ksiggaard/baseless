@@ -95,6 +95,13 @@ export const GENERAL_SCHEMES = [
     lineSoft: "#d8dee4", bgDeep: "#f6f8fa",
   },
   {
+    id: "bleink", name: "Bleink", dark: false, eink: true,
+    bg: "#ffffff", panel: "#ffffff", line: "#1f1f1f", text: "#0a0a0a", muted: "#555555",
+    accent: "#174a7e", chip: "#f2f2f2", hover: "#f3f3f3", selected: "#e4edf5",
+    topbar: "#ffffff", panelAlt: "#fafafa", lineStrong: "#000000", input: "#ffffff",
+    lineSoft: "#b0b0b0", bgDeep: "#ffffff",
+  },
+  {
     id: "rose-pine", name: "Rosé Pine", dark: true,
     bg: "#191724", panel: "#1f1d2e", line: "#26233a", text: "#e0def4", muted: "#908caa",
     accent: "#c4a7e7", chip: "#26233a", hover: "#21202e", selected: "#403d52",
@@ -202,6 +209,12 @@ export const CODE_SCHEMES = [
     bg: "#ffffff", gutter: "#f6f8fa", text: "#24292f", keyword: "#cf222e", string: "#0a3069",
     number: "#0550ae", comment: "#6e7781", func: "#8250df", type: "#953800", tag: "#116329",
     attr: "#0550ae", params: "#24292f", operator: "#cf222e", meta: "#0550ae", property: "#0550ae", deletion: "#82071e",
+  },
+  {
+    id: "bleink", name: "Bleink",
+    bg: "#ffffff", gutter: "#f4f4f4", text: "#111111", keyword: "#1a3f6b", string: "#1f5c3a",
+    number: "#7a3e00", comment: "#5b5b5b", func: "#4a2e6f", type: "#6b4a00", tag: "#7f1d1d",
+    attr: "#1f5c3a", params: "#111111", operator: "#333333", meta: "#4b5563", property: "#1a3f6b", deletion: "#7f1d1d",
   },
   {
     id: "rose-pine", name: "Rosé Pine",

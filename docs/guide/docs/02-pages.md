@@ -167,3 +167,154 @@ and (for a database) all rows; a **Private** badge appears by the title and an
 eye-off icon in the sidebar. Private items stay fully visible and editable to
 you, and sync with Git. This is separate from **Lock page**, which only blocks
 edits. See **AI assistant → Private items** for details.
+
+## Drawings
+
+Use the **Drawing** block to sketch diagrams directly in a page. Type
+`/inline-drawing` on an empty block for a new canvas, or create a standalone
+drawing from the **+ New page** menu → **Drawing** (a page whose main content
+is a drawing).
+
+To **inline an existing drawing** into a page, type `/existing drawing` (the
+**Existing drawing** slash command) and pick a drawing from the workspace.
+This inserts a live linked reference to the source drawing block: edits made
+to the source drawing update the inline preview, and the source drawing's crop
+frame controls what is shown in the page. The inline preview is read-only;
+click **Edit drawing** or double-click it to open the source drawing in drawing
+mode.
+
+Drawings are stored inside the markdown page as a fenced `baseless-drawing`
+block containing our own compact, compressed JSON scene — no external app or
+service is involved. The canvas background and default ink follow the active
+app theme, so the drawing blends into the app frame in both light and dark
+themes.
+
+Tools and shortcuts (when the drawing is focused):
+
+- **Crop** (`C`) — drag a rectangle to set the **crop frame**: the part of
+  the drawing shown when the drawing block is inlined into a page. The inline
+  block frames only that region; open the drawing in full view (or pick Crop
+  again) to see the whole drawing, where the area outside the crop is dimmed
+  with a dashed frame. The Crop panel lets you redraw the frame or **Clear
+  crop**. The crop frame is saved inside the drawing payload; the full editing
+  view and SVG export still include the whole drawing.
+- **Hand** (`H`) — drag the canvas to pan around. The cursor shows a grab
+  hand; the canvas keeps the Hand tool active until you switch tools. Hold
+  `Space` while dragging in any drawing tool for a temporary hand pan.
+  Two-finger trackpad scrolling also pans the canvas, while pinch-to-zoom (or
+  `Ctrl`+wheel) zooms around the pointer. Alt-drag/middle-drag panning still
+  works from other tools.
+- **Select** (`V`) — click to select and drag to move. **Shift-click** any
+  shape, line, arrow, text or link to toggle it in or out of a multi-selection
+  (deselect with Shift-click too). Dragging on empty canvas draws a **selection square**
+  (marquee) that selects every element it overlaps; hold `Shift` while
+  dragging to add the marquee hits to the current selection. Dragging any
+  selected element moves the whole selection, and `Delete` removes all selected
+  elements. With one element selected, the blue selection box has eight resize
+  handles plus a rotate handle above it (hold `Shift` while rotating to snap to
+  15°); arrows bound to a shape follow its move, resize and rotation.
+- **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
+- **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
+  you move either shape the arrow endpoint follows it. Arrows can also be free.
+  Arrowheads are hand-drawn sketch strokes.
+- **Line** (`I`) — a plain hand-drawn connector line; it binds to shapes and
+  follows moves/rotations just like an arrow, but has no arrowhead.
+- Selecting an arrow or line shows round **endpoint handles**. Drag either
+  endpoint to a shape to link/bind it, or drag it to empty canvas to detach it
+  into a free endpoint. Bound arrows and lines follow their shapes as they
+  move, resize or rotate.
+- **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
+  a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
+- **Pen** (`P`) — freehand drawing stroke.
+- **Link** (`L`) — place a link card to any page or database; the card shows
+  the target's live title and opens it when double-clicked (single click opens
+  in read-only views). Links are navigational only.
+- **Delete** removes the selected element (arrows bound to a deleted shape are
+  removed too). `Esc` clears the selection / returns to Select.
+- In drawing mode, **hold `Space` and drag** for a temporary Hand/pan tool
+  without switching tools; release `Space` to return to your tool. **Two-finger
+  trackpad scroll** (or **Hand** tool drag, **Alt-drag** or middle-button drag)
+  also pans the canvas; **pinch-to-zoom** or `Ctrl`+wheel zooms around the
+  pointer. Embedded previews outside drawing mode do not pan or zoom, so normal
+  page scrolling works over them.
+- The top bar is tools-only and uses compact icons, each with a small
+  **shortcut letter badge** in the corner (hover for the tool name too). While
+  a drawing tool is active the canvas shows a **crosshair cursor** (an I-beam
+  for Text) so it is clear where to start drawing. Export and **Open** live as
+  small floating action buttons at the top-right of the canvas.
+- Selecting an element opens the **properties panel** on the left side of the
+  canvas. It stays contextual to the selection and includes a delete button.
+- **Drawing mode** is the full-screen editing view opened with the expand
+  icon (**Edit drawing**, or double-click the embedded preview). The drawing
+  takes over the entire app frame — the sidebar, tab strip and page topbar are
+  hidden and the canvas fills the whole window. Use **Back to page** to restore
+  the normal app frame. Embedded drawings outside drawing mode are
+  read-only previews: they cannot be panned, zoomed or edited; they show the
+  crop frame when one is set.
+- **Zoom controls** sit in the lower-left corner of the drawing canvas (drawing
+  mode only): click the percentage button to open Zoom in, Zoom out,
+  **Zoom to fit**, **Zoom to selection** (enabled when elements are selected)
+  and **Reset zoom to 100%**.
+
+**Canvas options (top-right tune icon, drawing mode):**
+
+- **Canvas color** — choose **Light**, **Dark**, or **Theme**. **Theme** is the
+  default and follows the active Baseless app theme; Light and Dark keep a
+  fixed canvas background/ink for this drawing. The chosen mode applies to the
+  inline preview, drawing mode, and SVG export.
+- **Grid** — toggle a subtle fine 20-unit blueprint-style grid with light line
+  work and small intersection marks. It stays aligned to drawing coordinates
+  as you pan and zoom, and is saved with the drawing.
+- **Snap to grid** — toggle snapping for shapes, lines, arrows and text (when
+  creating, moving, resizing and dragging connector endpoints). Snap can be
+  enabled independently and is saved with the drawing.
+
+**Element properties (left panel):**
+
+- **Stroke / Fill colors** reuse the same highlight color palette as the rest
+  of Baseless (Settings → Appearance → Highlight palette). Changing palette
+  restyles existing drawings: strokes use the palette color and fills use a
+  substantially lighter tint so text and outlines stay readable. Shape fills
+  default to **transparent**, and fill can be reset to transparent at any time;
+  colored fills are always slightly transparent (55% opacity) so grid and
+  background lines stay visible through them.
+- **Line width** has three levels (thin, medium, thick) for shapes, arrows,
+  lines and pen strokes.
+- **Line style** supports solid, **dashed** and **dotted** strokes.
+- **Sloppiness** (roughness/slant) has three hand-drawn levels: Clean,
+  Sketchy and Loose; the hand-drawn double stroke stays deterministic.
+- **Corners** for rectangles can be hard or **rounded**.
+- **Arrowheads** on arrows can be None, End (one end) or Both ends.
+- **Routing** on arrows and lines can be Direct, **Arched** (curved) or
+  **Elbow** (orthogonal horizontal/vertical segments).
+- **Label** adds text to an arrow or line; double-click the connector to edit
+  its edge label directly, and the label stays visible in the inline editor.
+  The label sits on a canvas-colored mask so the arrow or line is hidden behind
+  the text instead of crossing through it. **Text size** S/M/L and **B** bold
+  style labels, standalone text and shape text.
+- **Text alignment** inside shapes can be left, center or right; wrapped lines
+  align together and text rotates with the shape.
+- **Opacity** is a 0–100% range slider available for every element (shapes,
+  text, arrows, lines, pen strokes and link cards).
+
+Shapes, arrows and connector lines are drawn with sketchy hand-drawn double
+strokes rather than perfect geometry (arrow/line shafts are wobbly polylines,
+not ruler-straight segments), with a configurable sloppiness level and line
+style (solid/dashed/dotted). Drawing text uses the embedded hand-drawn
+**Architects Daughter** font (SIL Open Font License 1.1, credited in Settings →
+About → Credits); exported SVGs include the font inline so they keep the style
+when shared.
+
+**Text inside a shape:** double-click inside a rectangle, ellipse or diamond
+and type. The text belongs to the shape: `Enter` saves, `Shift+Enter` adds a new
+line and `Esc` cancels. Text is centered, wraps to fit the shape's width, and
+rotates with the shape. Its font size stays fixed when you resize the shape;
+if the wrapped text needs more room the shape grows downwards automatically.
+The properties panel's S/M/L **Text size**, **B** bold and left/center/right
+**Text alignment** controls also style the selected shape's text.
+
+**Export SVG** downloads the drawing as a standalone SVG file that can be
+opened in any browser without Baseless. Selected outlines and handles are not
+included in the export.
+
+See also [[DOC-GUIDE-COMMANDS]] for where drawing data is stored.
