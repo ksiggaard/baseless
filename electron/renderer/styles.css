@@ -2666,26 +2666,38 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-block { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 8px; outline: none; }
 .drawing-block:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .drawing-block.drawing-error { padding: 14px; color: #ff9b9b; }
-.drawing-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.drawing-tool-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 7px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+.drawing-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; row-gap: 4px; }
+.drawing-tool-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 7px; width: 32px; height: 30px; padding: 0; font: inherit; font-size: 12px; cursor: pointer; flex: none; }
+.drawing-tool-btn .mi { font-size: 19px; }
 .drawing-tool-btn:hover { color: var(--text); background: var(--hover); }
 .drawing-tool-btn.active { color: var(--text); background: var(--selected); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
 .drawing-tool-btn:disabled { opacity: .4; cursor: default; }
-.drawing-tool-key { font: 10px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
-.drawing-text-btn { min-width: 28px; justify-content: center; padding: 5px 7px; font-weight: 600; }
+.drawing-text-btn { width: auto; min-width: 28px; padding: 0 7px; justify-content: center; font-weight: 600; }
 .drawing-bold-btn { font-weight: 800; }
 .drawing-toolbar-sep { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
 .drawing-toolbar-spacer { flex: 1; }
 .drawing-tool-danger { color: #ff9b9b; }
 .drawing-tool-export { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.drawing-tool-focus { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
 .drawing-canvas-wrap { position: relative; width: 100%; aspect-ratio: 1000 / 620; border: 1px solid var(--line); border-radius: 9px; background: #fffdf8; overflow: hidden; user-select: none; touch-action: none; }
 .drawing-svg-host { width: 100%; height: 100%; }
 .drawing-svg { display: block; width: 100%; height: 100%; background: #fffdf8; color: #1e1e1e; }
 .drawing-svg [data-element-id] { cursor: move; }
+.drawing-svg [data-element-id] path:not(.drawing-selection):not(.drawing-rotate-icon),
+.drawing-svg [data-element-id] rect:not(.drawing-selection),
+.drawing-svg [data-element-id] ellipse,
+.drawing-svg [data-element-id] polygon,
+.drawing-svg [data-element-id] text { pointer-events: all; }
 .drawing-svg [data-link-kind] { cursor: pointer; }
-.drawing-svg [data-handle] { cursor: nwse-resize; }
-.drawing-selection { pointer-events: none; }
 .drawing-handle { pointer-events: all; }
+.drawing-handle[data-handle="nw"], .drawing-handle[data-handle="se"] { cursor: nwse-resize; }
+.drawing-handle[data-handle="ne"], .drawing-handle[data-handle="sw"] { cursor: nesw-resize; }
+.drawing-handle[data-handle="n"], .drawing-handle[data-handle="s"] { cursor: ns-resize; }
+.drawing-handle[data-handle="e"], .drawing-handle[data-handle="w"] { cursor: ew-resize; }
+.drawing-selection { pointer-events: none; }
+.drawing-rotate-handle { cursor: grab; pointer-events: all; }
+.drawing-rotate-handle:active { cursor: grabbing; }
+.drawing-rotate-stem, .drawing-rotate-icon { pointer-events: none; }
 .drawing-block.readonly .drawing-svg [data-element-id] { cursor: default; }
 .drawing-block.readonly .drawing-svg [data-link-kind] { cursor: pointer; }
 .drawing-hint { font-size: 11px; color: var(--muted); padding: 0 2px 1px; }
@@ -2699,3 +2711,14 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-link-kind { flex: none; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; color: var(--muted); }
 .drawing-link-kind.database { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .drawing-link-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Full app-framed drawing view: sidebar/tabs stay, the canvas fills the main area. */
+main.main.drawing-focus-main { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.drawing-focus-bar { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.drawing-focus-back { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.drawing-focus-back .mi { font-size: 16px; }
+.drawing-focus-title { min-width: 0; font-size: 14px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawing-focus-body { flex: 1; min-height: 0; display: flex; min-width: 0; }
+.drawing-focus-body > .drawing-block { flex: 1; min-height: 0; min-width: 0; }
+.drawing-focus-body .drawing-canvas-wrap { flex: 1; aspect-ratio: auto; min-height: 0; }
+.drawing-focus-body .drawing-svg-host { flex: 1; min-height: 0; height: auto; }

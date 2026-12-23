@@ -32,7 +32,7 @@ import { relationConfig, relationTargets, relationSetValue, relationDisplayValue
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLink, getElement, elementBounds, moveElement, resizeElement, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLink, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, deleteElement as deleteDrawingElement, hitTest } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
@@ -219,6 +219,7 @@ const state = {
   sidebarOverlayOpen: false, // compact rail overlay (transient; closed on outside click/choice)
   recentElements: [], // most-recently-opened pages/databases: [{kind,id,title}] (newest first)
   drawingLinks: {}, // cache of link targets resolved from the drawing link picker: id -> element
+  drawingFocus: null, // full app-framed drawing view: { pageId, blockUid, blockIndex }
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
   propsPanelOpen: false, // right-side properties panel (locked page props / editable database props; hidden by default)
@@ -428,6 +429,7 @@ function revealInSidebar(kind, id) {
 
 async function loadElement(kind, id) {
   aiCapturedText = "";
+  if (state.drawingFocus && (kind !== "page" || id !== state.drawingFocus.pageId)) state.drawingFocus = null;
   if (kind === "library") { await loadLibrary(); return; }
   if (kind === "page") await loadPage(id);
   else await loadTable(id);
@@ -447,6 +449,7 @@ function noteRecentElement(kind, id) {
 
 /** Re-fetch the flat Library list (all pages + databases). */
 async function loadLibrary() {
+  state.drawingFocus = null;
   const r = await api.request("library");
   state.library.elements = r.ok ? (r.result.elements || []) : [];
   state.selection = { kind: "library" };
@@ -8286,6 +8289,7 @@ function ensureWorkspaceMigrations(info) {
 
 /** Adopt a workspace switch: refresh meta, gate migrations, re-ingest, reset tabs/selection. */
 async function applyWorkspaceInfo(info) {
+  state.drawingFocus = null;
   adoptMeta(info);
   if (!(await ensureWorkspaceMigrations(info))) return;
   await api.request("ingest");
@@ -13835,6 +13839,19 @@ async function openDrawingLinkPicker(point, onPick) {
   drawList();
 }
 
+/** Open a drawing block in the full app-framed drawing view (sidebar/tabs stay). */
+function openDrawingFocus(pageId, blockUid, blocks) {
+  const list = Array.isArray(blocks) ? blocks : editorBlocks();
+  const idx = list.findIndex((b) => String(b.__uid) === String(blockUid));
+  state.drawingFocus = { pageId, blockUid, blockIndex: idx >= 0 ? idx : 0 };
+  render();
+}
+
+function closeDrawingFocus() {
+  state.drawingFocus = null;
+  render();
+}
+
 /** Interactive SVG drawing block embedded in a page or standalone drawing doc. */
 function renderDrawingBlock(block, uid, blocks) {
   const ro = currentReadonly();
@@ -13855,21 +13872,21 @@ function renderDrawingBlock(block, uid, blocks) {
   canvas.append(svgHost);
 
   const toolDefs = [
-    ["select", "Select", "V"],
-    ["rect", "Rect", "R"],
-    ["ellipse", "Ellipse", "O"],
-    ["diamond", "Diamond", "D"],
-    ["arrow", "Arrow", "A"],
-    ["text", "Text", "T"],
-    ["freehand", "Pen", "P"],
-    ["link", "Link", "L"],
+    ["select", "Select", "V", "near_me"],
+    ["rect", "Rect", "R", "crop_square"],
+    ["ellipse", "Ellipse", "O", "circle"],
+    ["diamond", "Diamond", "D", "change_history"],
+    ["arrow", "Arrow", "A", "arrow_forward"],
+    ["text", "Text", "T", "title"],
+    ["freehand", "Pen", "P", "gesture"],
+    ["link", "Link", "L", "link"],
   ];
   const toolBtns = new Map();
-  for (const [id, label, key] of toolDefs) {
+  for (const [id, label, key, icon] of toolDefs) {
     const btn = el("button", {
-      class: "drawing-tool-btn", type: "button", title: `${label} (${key})`,
+      class: "drawing-tool-btn", type: "button", title: `${label} (${key})`, "aria-label": label, "data-tool": id,
       onmousedown: (ev) => { ev.preventDefault(); setTool(id); wrap.focus({ preventScroll: true }); },
-    }, el("span", { class: "drawing-tool-label" }, label), el("span", { class: "drawing-tool-key" }, key));
+    }, el("span", { class: "mi" }, icon));
     toolBtns.set(id, btn);
     toolbar.append(btn);
   }
@@ -13902,18 +13919,30 @@ function renderDrawingBlock(block, uid, blocks) {
   }, "B");
   toolbar.append(el("span", { class: "drawing-toolbar-sep" }), ...textSizeBtns.values(), boldBtn);
   const deleteBtn = el("button", {
-    class: "drawing-tool-btn drawing-tool-danger", type: "button", title: "Delete selected (Del)",
+    class: "drawing-tool-btn drawing-tool-danger", type: "button", title: "Delete selected (Del)", "aria-label": "Delete selected",
     onmousedown: (ev) => { ev.preventDefault(); deleteSelected(); wrap.focus({ preventScroll: true }); },
-  }, "Delete");
+  }, el("span", { class: "mi" }, "delete"));
   const exportBtn = el("button", {
-    class: "drawing-tool-btn drawing-tool-export", type: "button", title: "Export drawing as SVG",
+    class: "drawing-tool-btn drawing-tool-export", type: "button", title: "Export drawing as SVG", "aria-label": "Export SVG",
     onmousedown: (ev) => { ev.preventDefault(); exportDrawingSvg(scene); },
-  }, "Export SVG");
-  toolbar.append(el("span", { class: "drawing-toolbar-spacer" }), deleteBtn, exportBtn);
+  }, el("span", { class: "mi" }, "download"));
+  const pageIdForFocus = state.selection.kind === "page" ? state.selection.id : null;
+  const isFocused = !!(state.drawingFocus && state.drawingFocus.pageId === pageIdForFocus && String(state.drawingFocus.blockUid) === String(uid));
+  const focusBtn = pageIdForFocus ? el("button", {
+    class: "drawing-tool-btn drawing-tool-focus", type: "button",
+    title: isFocused ? "Back to page" : "Open drawing in full app view",
+    "aria-label": isFocused ? "Back to page" : "Open drawing in full app view",
+    onmousedown: (ev) => {
+      ev.preventDefault();
+      if (isFocused) closeDrawingFocus();
+      else openDrawingFocus(pageIdForFocus, uid, blocks);
+    },
+  }, el("span", { class: "mi" }, isFocused ? "close" : "open_in_full")) : null;
+  toolbar.append(el("span", { class: "drawing-toolbar-spacer" }), deleteBtn, exportBtn, focusBtn);
 
   const hint = el("div", { class: "drawing-hint" }, ro
     ? "Read-only drawing · double-click a link card to open it"
-    : "Drag to draw · arrows bind to shapes · double-click text/link to edit/open · wheel zooms · Alt-drag pans");
+    : "Drag to draw · arrows bind to shapes · blue handles resize and rotate · double-click text/link to edit/open · wheel zooms · Alt-drag pans");
 
   function updateToolbar() {
     for (const [id, btn] of toolBtns) btn.classList.toggle("active", id === tool);
@@ -13989,11 +14018,37 @@ function renderDrawingBlock(block, uid, blocks) {
   function worldPoint(ev) {
     const svg = svgHost.querySelector("svg");
     if (!svg) return { x: 0, y: 0 };
+    try {
+      if (svg.createSVGPoint && svg.getScreenCTM) {
+        const pt = svg.createSVGPoint();
+        pt.x = ev.clientX; pt.y = ev.clientY;
+        const ctm = svg.getScreenCTM();
+        if (ctm) { const p = pt.matrixTransform(ctm.inverse()); return { x: p.x, y: p.y }; }
+      }
+    } catch { /* fall through to rect math */ }
     const r = svg.getBoundingClientRect();
     return {
       x: view.x + ((ev.clientX - r.left) / Math.max(1, r.width)) * view.w,
       y: view.y + ((ev.clientY - r.top) / Math.max(1, r.height)) * view.h,
     };
+  }
+
+  function screenPointForWorld(x, y) {
+    const svg = svgHost.querySelector("svg");
+    if (!svg) return null;
+    try {
+      if (svg.createSVGPoint && svg.getScreenCTM) {
+        const pt = svg.createSVGPoint();
+        pt.x = x; pt.y = y;
+        const ctm = svg.getScreenCTM();
+        if (ctm) {
+          const p = pt.matrixTransform(ctm);
+          const cRect = canvas.getBoundingClientRect();
+          return { left: p.x - cRect.left, top: p.y - cRect.top, scale: Math.hypot(ctm.a, ctm.b) || 1 };
+        }
+      }
+    } catch { /* fall through */ }
+    return null;
   }
 
   function startPointerDrag(ev, handlers) {
@@ -14033,15 +14088,17 @@ function renderDrawingBlock(block, uid, blocks) {
     if (!svg || ro) return;
     const sRect = svg.getBoundingClientRect();
     const cRect = canvas.getBoundingClientRect();
-    const left = sRect.left - cRect.left + ((el.x - view.x) / view.w) * sRect.width;
-    const top = sRect.top - cRect.top + ((el.y - view.y) / view.h) * sRect.height;
+    const sp = screenPointForWorld(el.x, el.y);
+    const left = sp ? sp.left : sRect.left - cRect.left + ((el.x - view.x) / view.w) * sRect.width;
+    const top = sp ? sp.top : sRect.top - cRect.top + ((el.y - view.y) / view.h) * sRect.height;
+    const screenScale = sp ? sp.scale : sRect.width / view.w;
     const ta = el("textarea", { class: "drawing-text-input", rows: "1", placeholder: "Text…" });
     ta.value = el.text === "Text" && isNew ? "" : (el.text || "");
-    const width = Math.max(160, Math.min(canvas.clientWidth - 16, ((Math.max(el.w, 180)) / view.w) * sRect.width));
+    const width = Math.max(160, Math.min(canvas.clientWidth - 16, Math.max(el.w, 180) * screenScale));
     ta.style.left = `${Math.max(4, Math.min(canvas.clientWidth - 164, left))}px`;
     ta.style.top = `${Math.max(4, top)}px`;
     ta.style.width = `${width}px`;
-    ta.style.fontSize = `${Math.max(12, Math.min(32, (el.fontSize / view.h) * sRect.height))}px`;
+    ta.style.fontSize = `${Math.max(12, Math.min(40, (el.fontSize || 18) * screenScale))}px`;
     ta.style.fontWeight = el.fontWeight === "bold" ? "700" : "400";
     let done = false;
     const finish = (save) => {
@@ -14106,13 +14163,13 @@ function renderDrawingBlock(block, uid, blocks) {
     if (!svg) return;
     // Pan: middle button or Alt-drag, in every mode.
     if (ev.button === 1 || ev.altKey) {
-      const r = svg.getBoundingClientRect();
-      const sx = ev.clientX, sy = ev.clientY, vx = view.x, vy = view.y;
-      const kx = view.w / Math.max(1, r.width), ky = view.h / Math.max(1, r.height);
+      let last = worldPoint(ev);
       startPointerDrag(ev, {
         move: (me) => {
-          view.x = vx - (me.clientX - sx) * kx;
-          view.y = vy - (me.clientY - sy) * ky;
+          const p = worldPoint(me);
+          view.x -= p.x - last.x;
+          view.y -= p.y - last.y;
+          last = p;
           updateSvg();
         },
       });
@@ -14125,22 +14182,37 @@ function renderDrawingBlock(block, uid, blocks) {
       if (hitEl && hitEl.type === "link") openLinkElement(hitEl);
       return;
     }
+    const rotateEl = target && target.closest ? target.closest("[data-rotate]") : null;
+    if (rotateEl) {
+      const el = selectedId ? getElement(scene, selectedId) : null;
+      if (!el || el.type === "arrow") return;
+      const b = elementBounds(scene, el);
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const p = worldPoint(me);
+          let deg = Math.atan2(p.y - cy, p.x - cx) * 180 / Math.PI + 90;
+          if (me.shiftKey) deg = Math.round(deg / 15) * 15;
+          setRotation(scene, el.id, deg);
+          updateSvg();
+        },
+        end: () => { commit(); },
+      });
+      return;
+    }
     const handleEl = target && target.closest ? target.closest("[data-handle]") : null;
     if (handleEl) {
       const handle = handleEl.getAttribute("data-handle");
       const el = selectedId ? getElement(scene, selectedId) : null;
-      if (!el) return;
-      const orig = elementBounds(scene, el);
-      const x0 = orig.x, y0 = orig.y, x1 = orig.x + orig.w, y1 = orig.y + orig.h;
+      if (!el || el.type === "arrow") return;
+      const start = {
+        x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation || 0,
+        ...(el.type === "freehand" ? { points: (el.points || []).map((pt) => [...pt]) } : {}),
+      };
       startPointerDrag(ev, {
         move: (me) => {
           const p = worldPoint(me);
-          let nx0 = x0, ny0 = y0, nx1 = x1, ny1 = y1;
-          if (handle.includes("w")) nx0 = Math.min(x1 - 16, p.x);
-          if (handle.includes("e")) nx1 = Math.max(x0 + 16, p.x);
-          if (handle.includes("n")) ny0 = Math.min(y1 - 12, p.y);
-          if (handle.includes("s")) ny1 = Math.max(y0 + 12, p.y);
-          resizeElement(scene, el.id, { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 });
+          resizeElementFromHandle(scene, el.id, handle, p, start);
           updateSvg();
         },
         end: () => { commit(); },
@@ -14263,15 +14335,13 @@ function renderDrawingBlock(block, uid, blocks) {
     const svg = svgHost.querySelector("svg");
     if (!svg) return;
     ev.preventDefault();
-    const r = svg.getBoundingClientRect();
-    const px = view.x + ((ev.clientX - r.left) / Math.max(1, r.width)) * view.w;
-    const py = view.y + ((ev.clientY - r.top) / Math.max(1, r.height)) * view.h;
+    const p = worldPoint(ev);
     const factor = Math.exp(Math.max(-60, Math.min(60, ev.deltaY)) * 0.0015);
     const minW = 180, maxW = 8000;
     const nw = Math.max(minW, Math.min(maxW, view.w * factor));
     const nh = nw * (view.h / view.w);
-    view.x = px - (px - view.x) * (nw / view.w);
-    view.y = py - (py - view.y) * (nh / view.h);
+    view.x = p.x - (p.x - view.x) * (nw / view.w);
+    view.y = p.y - (p.y - view.y) * (nh / view.h);
     view.w = nw;
     view.h = nh;
     updateSvg();
@@ -16831,6 +16901,28 @@ function renderViewChrome(sel, opts) {
 }
 
 function renderPageEditor(d, sel) {
+  const focus = state.drawingFocus;
+  if (focus && focus.pageId === sel.id) {
+    const blocks = editorBlocks();
+    let idx = blocks.findIndex((b) => String(b.__uid) === String(focus.blockUid));
+    if (idx < 0 && Number.isInteger(focus.blockIndex) && blocks[focus.blockIndex]?.type === "drawing") idx = focus.blockIndex;
+    const block = idx >= 0 ? blocks[idx] : null;
+    if (block && block.type === "drawing") {
+      focus.blockUid = block.__uid;
+      focus.blockIndex = idx;
+      return el("main", { class: "main drawing-focus-main" },
+        el("div", { class: "drawing-focus-bar" },
+          el("button", {
+            class: "small-btn drawing-focus-back", type: "button", title: "Back to page",
+            onmousedown: (ev) => { ev.preventDefault(); closeDrawingFocus(); },
+          }, el("span", { class: "mi" }, "arrow_back"), "Back to page"),
+          el("span", { class: "drawing-focus-title" }, d.title || "Drawing"),
+        ),
+        el("div", { class: "drawing-focus-body" }, renderDrawingBlock(block, block.__uid, blocks)),
+      );
+    }
+    state.drawingFocus = null;
+  }
   const fullWidth = !!(d.properties && d.properties.full_width);
   const editor = el(
     "div",

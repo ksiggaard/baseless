@@ -36,12 +36,20 @@ inline block (`/inline-drawing`).
   freehand stores point arrays; link cards store only target `kind`/`target`
   plus a fallback label (titles resolve live from the workspace).
 - **Renderer:** pure SVG renderer (`electron/renderer/drawing-svg.js`) with a
-  sketchy deterministic stroke style for shapes, smooth freehand paths, bound
-  arrowheads and link cards. The editor lives in the renderer
-  (`renderDrawingBlock`) with toolbar + keyboard shortcuts (V/R/O/D/A/T/P/L),
-  drag creation, move/resize handles, wheel zoom, Alt/middle-drag pan, text
-  editing overlay, link picker and SVG export (`exportMode` adds the paper
-  background and strips editor-only selection handles/attributes).
+  hand-drawn sketch style (wobbly subdivided double strokes for shapes, subtle
+  bow/jitter for arrow shafts, smooth freehand paths), rotated element groups,
+  bound arrowheads and link cards. The editor lives in the renderer
+  (`renderDrawingBlock`) with compact icon toolbar + keyboard shortcuts
+  (V/R/O/D/A/T/P/L), drag creation, move, eight resize handles and a rotate
+  handle (element `rotation` in degrees; resizing is done in the rotated
+  local frame so the opposite corner stays fixed; `Shift` snaps rotation to
+  15°), wheel zoom, Alt/middle-drag pan, text editing overlay, link picker and
+  SVG export (`exportMode` adds the paper background and strips editor-only
+  selection handles/attributes and rotates world bounds). Drawing blocks also
+  have an **Open** action that switches the current page to a full
+  app-framed drawing view (`state.drawingFocus`, sidebar/tabs remain visible,
+  canvas fills the main area) with a **Back to page** button — not a browser
+  fullscreen overlay.
 - **Persistence:** every mutation re-serializes the scene into the block and
   uses the existing debounced `blocksCommit()` page save; runtime view/tool/
   selection state is not persisted. Read-only workspaces/pages render a

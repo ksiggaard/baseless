@@ -24,6 +24,22 @@ function num(v, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 function clampSize(v) { return Math.max(1, num(v, 1)); }
+export function normalizeRotation(deg) {
+  let d = num(deg) % 360;
+  if (d <= -180) d += 360;
+  if (d > 180) d -= 360;
+  return round1(d);
+}
+function rotationOf(el) { return num(el?.rotation, 0); }
+function rotateAround(x, y, cx, cy, deg) {
+  const a = (deg * Math.PI) / 180;
+  const cos = Math.cos(a), sin = Math.sin(a);
+  const dx = x - cx, dy = y - cy;
+  return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+}
+function unrotateAround(x, y, cx, cy, deg) {
+  return rotateAround(x, y, cx, cy, -deg);
+}
 
 export function emptyDrawing() {
   return { v: DRAWING_SCHEMA_VERSION, type: "drawing", elements: [] };
@@ -41,6 +57,8 @@ export function addShape(scene, type, opts = {}) {
     fill: opts.fill || "transparent",
     strokeWidth: num(opts.strokeWidth, 2),
   };
+  const rot = normalizeRotation(opts.rotation);
+  if (rot) el.rotation = rot;
   scene.elements.push(el);
   return el;
 }
@@ -59,6 +77,8 @@ export function addText(scene, opts = {}) {
     text, fontSize, fontWeight,
     stroke: opts.stroke || DRAWING_DEFAULT_STROKE,
   };
+  const rot = normalizeRotation(opts.rotation);
+  if (rot) el.rotation = rot;
   scene.elements.push(el);
   return el;
 }
@@ -74,6 +94,8 @@ export function addFreehand(scene, opts = {}) {
     stroke: opts.stroke || DRAWING_DEFAULT_STROKE,
     strokeWidth: num(opts.strokeWidth, 2.5),
   };
+  const rot = normalizeRotation(opts.rotation);
+  if (rot) el.rotation = rot;
   scene.elements.push(el);
   return el;
 }
@@ -113,6 +135,8 @@ export function addLink(scene, opts = {}) {
     stroke: opts.stroke || DRAWING_DEFAULT_LINK_STROKE,
     fill: opts.fill || DRAWING_DEFAULT_LINK_FILL,
   };
+  const rot = normalizeRotation(opts.rotation);
+  if (rot) el.rotation = rot;
   scene.elements.push(el);
   return el;
 }
@@ -140,20 +164,24 @@ function centerOfBounds(b) {
 
 export function anchorPoint(el, side, toward = null) {
   const b = elementBounds(null, el);
+  const c = centerOfBounds(b);
+  const rot = rotationOf(el);
   let s = side || "auto";
   if (s === "auto" && toward) {
-    const c = centerOfBounds(b);
-    const dx = toward.x - c.x;
-    const dy = toward.y - c.y;
+    const local = unrotateAround(toward.x, toward.y, c.x, c.y, rot);
+    const dx = local.x - c.x;
+    const dy = local.y - c.y;
     s = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "right" : "left") : (dy >= 0 ? "bottom" : "top");
   }
+  let p;
   switch (s) {
-    case "top": return { x: b.x + b.w / 2, y: b.y };
-    case "bottom": return { x: b.x + b.w / 2, y: b.y + b.h };
-    case "left": return { x: b.x, y: b.y + b.h / 2 };
-    case "right": return { x: b.x + b.w, y: b.y + b.h / 2 };
-    default: return centerOfBounds(b);
+    case "top": p = { x: b.x + b.w / 2, y: b.y }; break;
+    case "bottom": p = { x: b.x + b.w / 2, y: b.y + b.h }; break;
+    case "left": p = { x: b.x, y: b.y + b.h / 2 }; break;
+    case "right": p = { x: b.x + b.w, y: b.y + b.h / 2 }; break;
+    default: p = c;
   }
+  return rot ? rotateAround(p.x, p.y, c.x, c.y, rot) : p;
 }
 
 export function resolveArrow(scene, arrow) {
@@ -175,6 +203,86 @@ export function elementBounds(scene, elOrId) {
     return { x, y, w: Math.max(1, Math.abs(r.x2 - r.x1)), h: Math.max(1, Math.abs(r.y2 - r.y1)) };
   }
   return { x: num(el.x), y: num(el.y), w: Math.max(0, num(el.w)), h: Math.max(0, num(el.h)) };
+}
+
+export function elementWorldBounds(scene, elOrId) {
+  const el = typeof elOrId === "string" ? getElement(scene, elOrId) : elOrId;
+  if (!el) return { x: 0, y: 0, w: 0, h: 0 };
+  if (el.type === "arrow") return elementBounds(scene || { elements: [el] }, el);
+  if (el.type === "freehand") {
+    const pts = (el.points || []).map((p) => {
+      if (!rotationOf(el)) return { x: num(p[0]), y: num(p[1]) };
+      const c = { x: num(el.x) + num(el.w) / 2, y: num(el.y) + num(el.h) / 2 };
+      return rotateAround(num(p[0]), num(p[1]), c.x, c.y, rotationOf(el));
+    });
+    if (!pts.length) return { x: num(el.x), y: num(el.y), w: 0, h: 0 };
+    const minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
+    const minY = Math.min(...pts.map((p) => p.y)), maxY = Math.max(...pts.map((p) => p.y));
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  }
+  const b = elementBounds(scene, el);
+  const rot = rotationOf(el);
+  if (!rot) return b;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const corners = [
+    rotateAround(b.x, b.y, cx, cy, rot),
+    rotateAround(b.x + b.w, b.y, cx, cy, rot),
+    rotateAround(b.x + b.w, b.y + b.h, cx, cy, rot),
+    rotateAround(b.x, b.y + b.h, cx, cy, rot),
+  ];
+  const xs = corners.map((p) => p.x), ys = corners.map((p) => p.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+export function setRotation(scene, id, rotation) {
+  const el = getElement(scene, id);
+  if (!el || el.type === "arrow") return false;
+  const rot = normalizeRotation(rotation);
+  if (rot) el.rotation = rot; else delete el.rotation;
+  return true;
+}
+
+/** Resize an element from a selection handle, accounting for rotation. `start`
+ *  snapshots the original box (and freehand points) at drag start. */
+export function resizeElementFromHandle(scene, id, handle, point, start = null) {
+  const el = getElement(scene, id);
+  if (!el || el.type === "arrow") return false;
+  const orig = start || { x: num(el.x), y: num(el.y), w: clampSize(el.w), h: clampSize(el.h), rotation: rotationOf(el), points: el.points };
+  const rot = num(orig.rotation);
+  const cx = num(orig.x) + num(orig.w) / 2;
+  const cy = num(orig.y) + num(orig.h) / 2;
+  const local = rot ? unrotateAround(point.x, point.y, cx, cy, rot) : { x: point.x, y: point.y };
+  const lx = local.x - cx, ly = local.y - cy;
+  const hw = num(orig.w) / 2, hh = num(orig.h) / 2;
+  const MIN = 16;
+  let x0 = -hw, x1 = hw, y0 = -hh, y1 = hh;
+  if (handle.includes("w")) x0 = Math.min(x1 - MIN, lx);
+  if (handle.includes("e")) x1 = Math.max(x0 + MIN, lx);
+  if (handle.includes("n")) y0 = Math.min(y1 - MIN, ly);
+  if (handle.includes("s")) y1 = Math.max(y0 + MIN, ly);
+  const nw = Math.max(MIN, x1 - x0), nh = Math.max(MIN, y1 - y0);
+  const lcx = (x0 + x1) / 2, lcy = (y0 + y1) / 2;
+  const worldCenter = rot ? rotateAround(cx + lcx, cy + lcy, cx, cy, rot) : { x: cx + lcx, y: cy + lcy };
+  const nx = worldCenter.x - nw / 2, ny = worldCenter.y - nh / 2;
+  if (el.type === "freehand") {
+    const oldPts = orig.points || el.points || [];
+    const sx = orig.w ? nw / num(orig.w) : 1;
+    const sy = orig.h ? nh / num(orig.h) : 1;
+    const oldX0 = -hw, oldY0 = -hh;
+    // New local coordinates are relative to the old center, then converted to
+    // unrotated coordinates around the new center so the rotation pivot follows.
+    const newPoints = oldPts.map((p) => {
+      const plx = num(p[0]) - cx, ply = num(p[1]) - cy;
+      const newLocal = { x: x0 + (plx - oldX0) * sx, y: y0 + (ply - oldY0) * sy };
+      return [worldCenter.x + (newLocal.x - lcx), worldCenter.y + (newLocal.y - lcy)];
+    });
+    el.x = round1(nx); el.y = round1(ny); el.w = round1(nw); el.h = round1(nh);
+    el.points = newPoints.map((pt) => [round1(pt[0]), round1(pt[1])]);
+  } else {
+    el.x = round1(nx); el.y = round1(ny); el.w = round1(nw); el.h = round1(nh);
+  }
+  return true;
 }
 
 export function moveElement(scene, id, dx, dy) {
@@ -239,20 +347,24 @@ export function hitTest(scene, x, y, tolerance = 6) {
       if (distToSegment(x, y, r.x1, r.y1, r.x2, r.y2) <= Math.max(tolerance, num(el.strokeWidth, 2) + 4)) return el;
       continue;
     }
+    const rot = rotationOf(el);
+    const b = elementBounds(scene, el);
+    const center = centerOfBounds(b);
+    const local = rot ? unrotateAround(x, y, center.x, center.y, rot) : { x, y };
+    const lx = local.x, ly = local.y;
     if (el.type === "freehand") {
       const pts = el.points || [];
       const tol = Math.max(tolerance, num(el.strokeWidth, 2) + 4);
       if (pts.length === 1) {
-        if (Math.hypot(x - pts[0][0], y - pts[0][1]) <= tol) return el;
+        if (Math.hypot(lx - pts[0][0], ly - pts[0][1]) <= tol) return el;
       } else {
         for (let j = 1; j < pts.length; j++) {
-          if (distToSegment(x, y, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1]) <= tol) return el;
+          if (distToSegment(lx, ly, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1]) <= tol) return el;
         }
       }
       continue;
     }
-    const b = elementBounds(scene, el);
-    if (x >= b.x - tolerance && x <= b.x + b.w + tolerance && y >= b.y - tolerance && y <= b.y + b.h + tolerance) return el;
+    if (lx >= b.x - tolerance && lx <= b.x + b.w + tolerance && ly >= b.y - tolerance && ly <= b.y + b.h + tolerance) return el;
   }
   return null;
 }
@@ -262,32 +374,38 @@ function canonicalAnchor(a) {
   return { x: round1(a?.x), y: round1(a?.y) };
 }
 
+function addCanonicalRotation(obj, el) {
+  const rot = normalizeRotation(el.rotation);
+  if (rot) obj.rotation = rot;
+  return obj;
+}
+
 function canonicalElement(el) {
   switch (el.type) {
     case "rect": case "ellipse": case "diamond":
-      return {
+      return addCanonicalRotation({
         id: String(el.id), type: el.type,
         x: round1(el.x), y: round1(el.y), w: round1(clampSize(el.w)), h: round1(clampSize(el.h)),
         stroke: String(el.stroke || DRAWING_DEFAULT_STROKE),
         fill: String(el.fill || "transparent"),
         strokeWidth: round1(num(el.strokeWidth, 2)),
-      };
+      }, el);
     case "text":
-      return {
+      return addCanonicalRotation({
         id: String(el.id), type: "text",
         x: round1(el.x), y: round1(el.y), w: round1(clampSize(el.w)), h: round1(clampSize(el.h)),
         text: String(el.text ?? ""), fontSize: round1(Math.max(8, num(el.fontSize, 18))),
         fontWeight: el.fontWeight === "bold" ? "bold" : "normal",
         stroke: String(el.stroke || DRAWING_DEFAULT_STROKE),
-      };
+      }, el);
     case "freehand":
-      return {
+      return addCanonicalRotation({
         id: String(el.id), type: "freehand",
         x: round1(el.x), y: round1(el.y), w: round1(Math.max(0, num(el.w))), h: round1(Math.max(0, num(el.h))),
         points: (el.points || []).map((p) => [round1(p[0]), round1(p[1])]),
         stroke: String(el.stroke || DRAWING_DEFAULT_STROKE),
         strokeWidth: round1(num(el.strokeWidth, 2.5)),
-      };
+      }, el);
     case "arrow":
       return {
         id: String(el.id), type: "arrow",
@@ -296,7 +414,7 @@ function canonicalElement(el) {
         strokeWidth: round1(num(el.strokeWidth, 2)),
       };
     case "link":
-      return {
+      return addCanonicalRotation({
         id: String(el.id), type: "link",
         kind: el.kind === "database" ? "database" : "page",
         target: String(el.target || ""),
@@ -304,7 +422,7 @@ function canonicalElement(el) {
         x: round1(el.x), y: round1(el.y), w: round1(clampSize(el.w)), h: round1(clampSize(el.h)),
         stroke: String(el.stroke || DRAWING_DEFAULT_LINK_STROKE),
         fill: String(el.fill || DRAWING_DEFAULT_LINK_FILL),
-      };
+      }, el);
     default:
       return null;
   }
