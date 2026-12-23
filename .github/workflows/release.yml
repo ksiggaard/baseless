@@ -71,7 +71,7 @@ jobs:
           - os: ubuntu-22.04
             platform: linux
             arch: x64
-          - os: macos-15
+          - os: macos-26
             platform: mac
             arch: arm64
           - os: windows-latest
