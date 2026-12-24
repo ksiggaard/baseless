@@ -2246,7 +2246,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .board-options-cols { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
 .board-options-col-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 13px; }
 .board-options-col-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-setup-dialog, .board-options-dialog { max-height: 85vh; overflow-y: auto; }
+.board-cards-dialog { max-height: 85vh; overflow-y: auto; }
 
 /* Formula dialog + read-only formula values (ADR-0019). */
 .formula-dialog { width: min(720px, calc(100vw - 40px)); max-height: 85vh; overflow-y: auto; }
