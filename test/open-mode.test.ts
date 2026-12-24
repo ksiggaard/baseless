@@ -36,7 +36,7 @@ test("inline databases round-trip per-view and All rows open modes", () => {
   assert.equal(all.open_mode, "panel", "saved view overrides All rows");
 });
 
-test("Views popover configures open mode for every active view/database layout", () => {
+test("View popover configures open mode for every active view/database layout", () => {
   const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(pop, "found openViewsSettingsPopover");
   assert.match(pop, /Open rows as|Open row as|Opening rows/);

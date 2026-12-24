@@ -314,7 +314,7 @@ a child of the page.
   Clicking the database or one of those view links opens the database and
   view outside the page.
 
-## Views: table, list and board
+## View types: table, list and board
 
 A database can have several **views** — different ways of looking at the
 same rows. The tabs at the top of a database show the saved views, starting
@@ -415,12 +415,13 @@ changes are shown with a marker until you save or discard them.
 
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
-- Choose **Tabs on top** or **Tabs on the left** to suit your window shape.
-  When the window is narrow, left view tabs automatically turn into a
-  horizontal bar above the database so they never squeeze the content; they
-  return to the left side when there is room again.
-- Use **Show view counts** to show or hide row counts next to each view tab.
-- Use **Open rows as** in the Views popover to choose how opening a row or
+- Open the database `⋯` menu → **Layout** and use **View list position** to
+  choose **Left tabs** or **Top tabs** to suit your window shape. When the
+  window is narrow, left view tabs automatically turn into a horizontal bar
+  above the database so they never squeeze the content; they return to the
+  left side when there is room again. The same Layout submenu has a **Show row
+  counts** toggle for the counts next to each view tab.
+- Use **Open rows as** in the **View** popover to choose how opening a row or
   card presents its page: **Page** (normal full page), **Modal** (centered
   over the current view) or **Side panel** (slides in from the right, locked
   to the right edge at roughly half the window width). This works for every
@@ -430,8 +431,8 @@ changes are shown with a marker until you save or discard them.
   Page and Board defaults to Modal.
 - Use **Row limit** to show a page of rows at a time with **Load more** for
   very large databases.
-- You can hide the **All rows** tab when you have saved views you use more
-  often.
+- Toggle **Show "All rows" tab** in the database `⋯` menu to hide the
+  **All rows** tab when you have saved views you use more often.
 - Deleting a view removes only that view, never the rows.
 
 ## Database page properties
