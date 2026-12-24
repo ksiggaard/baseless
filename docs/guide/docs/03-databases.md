@@ -7,50 +7,50 @@ section: SEC-DOCS
 ---
 # Databases
 
-A database is a collection of rows with the same columns — like a spreadsheet
+A database is a collection of pages with the same columns — like a spreadsheet
 that knows about dates, tags, people, places and links to other databases.
 Use databases for projects, tasks, books, clients, recipes, inventory or
 anything else you want to sort, filter and update.
 
 The bundled guide's **Demos** section includes read-only **Clients**,
 **People**, **Projects** and **Tasks** databases so you can
-see everything on this page in action. Every demo row has a working row page:
-hover a row and open its drag handle menu to choose **Open page**, hold
-`Ctrl/Cmd` and click the row name, or click a relation chip, to open it.
+see everything on this page in action. Every demo page has a page of its own:
+hover a page and open its drag handle menu to choose **Open page**, hold
+`Ctrl/Cmd` and click the page name, or click a relation chip, to open it.
 
-## Selecting many rows
+## Selecting many pages
 
-You can select several rows at once: drag diagonally across the table starting
+You can select several pages at once: drag diagonally across the table starting
 on a cell's background or its empty right-hand area to draw a selection box.
-Every row touched by the box is selected, and a bar appears for bulk actions.
-Hold `Ctrl/Cmd` while dragging to add rows to the existing selection. Click a
-row's checkbox to toggle a single row, or use **Clear** in the selection bar.
+Every page touched by the box is selected, and a bar appears for bulk actions.
+Hold `Ctrl/Cmd` while dragging to add pages to the existing selection. Click a
+page's checkbox to toggle a single page, or use **Clear** in the selection bar.
 
-## Rows are pages
+## Pages in databases
 
-Every row in a database is also a page. That gives you the best of both
+Every item in a database is a page. That gives you the best of both
 worlds: a compact table for scanning and a full page for notes about one
 item.
 
-- Hover a row's title cell: its page icon turns into a larger drag handle.
-  Drag it to reorder rows, or click it for row actions (**Open page**, insert
-  above/below, select, delete). **Open page** follows the view's **Open rows
+- Hover a page's title cell: its page icon turns into a larger drag handle.
+  Drag it to reorder pages, or click it for page actions (**Open page**, insert
+  above/below, select, delete). **Open page** follows the view's **Open pages
   as** setting (page, modal or right side panel). You can also hold `Ctrl/Cmd`
-  and click a row's name to open its row page directly in a new tab.
-- On a row page, the database columns appear as editable properties under
+  and click a page's name to open the page directly in a new tab.
+- On a database page, the database columns appear as editable properties under
   the title. The title itself appears once at the top; it is not repeated in
   the properties list. Editing a property there updates the cell in the
   database, and editing the cell updates the page.
-- The **Name** (title) column is the row's page title: editing the table cell
-  or the row page title keeps both in sync. It is required and cannot be
-  empty; new rows start as *Untitled* until you give them a name. You can
+- The **Name** (title) column is the page's title: editing the table cell
+  or the page title keeps both in sync. It is required and cannot be
+  empty; new pages start as *Untitled* until you give them a name. You can
   rename the property, but it cannot be deleted, hidden or changed to another
   type.
-- Deleting a row also deletes its row page. Deleting a database in orphan
-  mode keeps other child pages but removes the database's rows.
+- Deleting a page also deletes its content. Deleting a database in orphan
+  mode keeps other child pages but removes the database's pages.
 - **Locked page properties** (the built-in id, timestamps, author and
   favourite fields) are only offered in the page properties panel on ordinary
-  pages. Row pages and template pages derive their attributes from the
+  pages. Database pages and template pages derive their attributes from the
   database columns, so that panel and its menu toggle are not shown there.
 
 ## Creating a database
@@ -58,7 +58,7 @@ item.
 1. Press `Ctrl/Cmd + N` and choose **Database**.
 2. Click **+ Add column** in the header row to add columns. Start with a
    **Name** column and add the columns you need.
-3. Click **+ New row** to add rows.
+3. Click **+ New page** to add pages.
 4. Click a cell to edit it, then press `Enter` or click away to save.
 5. Resize columns by dragging the right edge of a header; drag a header to
    reorder columns.
@@ -76,14 +76,14 @@ Importing never changes anything until you confirm the dry run:
 2. Choose the header row, the first and last data rows, which columns to
    include, and the Baseless type for each column. Columns that already exist
    in the database are matched by name and keep their existing type.
-3. Choose how each row gets its required title: use one column, build a title
+3. Choose how each page gets its required title: use one column, build a title
    from a pattern such as `{First} {Last}`, or create a unique ID with a
    prefix. If no title/name column exists, pick one of these options.
-4. Review the **dry run** preview. It shows the rows, new/existing columns and
+4. Review the **dry run** preview. It shows the pages, new/existing columns and
    any conflicting cells or duplicate titles; go back to adjust choices or
    confirm to import anyway.
 
-Export writes the full database (all columns and rows, not just the current
+Export writes the full database (all columns and pages, not just the current
 filtered view) to a single-sheet `.xlsx` or `.ods` workbook.
 
 ## Column types
@@ -104,9 +104,9 @@ can.
 | **URL**, **Email**, **Phone** | Contact and link fields, with validation |
 | **Person** | Names or teammates |
 | **Files & media** | Attachments and files |
-| **Relation** | A link to rows in another database (or the same database) |
+| **Relation** | A link to pages in another database (or the same database) |
 | **Rollup** | A calculated summary of values over a relation |
-| **Formula** | A calculated value from the other columns in the row |
+| **Formula** | A calculated value from the other columns in the page |
 | **Place** | A location with an optional map pin |
 
 There is no separate Status type: a status is simply a **Select** column with
@@ -115,22 +115,22 @@ options such as *Planned*, *Active* and *Done*.
 ### Select and multi-select options
 
 Select and multi-select columns keep their own option list, so all options
-are available even when no row currently uses them.
+are available even when no page currently uses them.
 
 - Click the column header menu and choose **Edit options…**.
-- Add options, rename them (every row updates automatically), delete them or
+- Add options, rename them (every page updates automatically), delete them or
   drag to reorder.
 - Pick a background colour for each option from the palette. New options
   automatically get the first unused colour, or the least-used colour when
   all colours are in use. Colours can be shared.
-- If old rows contain a value that is not in the option list, it appears
-  under **Used in rows but not in the list** with an **Add** button.
+- If old pages contain a value that is not in the option list, it appears
+  under **Used in pages but not in the list** with an **Add** button.
 
 In a multi-select cell, the selected options show as coloured pills. Click
 the pills or an empty cell to open the checkbox option picker; you can search
 or create a new option there too. In a select cell, click the value to choose
 an existing option or type a new one. Option pickers show each option name once
-in its configured pill colour, and the selected value above (on a row page or
+in its configured pill colour, and the selected value above (on a page or
 card) uses that same option colour.
 
 ### Numbers
@@ -157,17 +157,17 @@ Date columns support three formats:
 - **Date range** — a start and end date
 
 Open the column menu → **Date options…** to choose the format, how values are
-displayed and whether new rows get a default date. **Date display** can be:
+displayed and whether new pages get a default date. **Date display** can be:
 
 - **Human readable** — `Dec 19, 2026`
 - **ISO** — `2026-12-19`
 - **Custom pattern** — for example `DD/MM/YYYY` or `YYYY-MM-DD HH:mm`
 
 With a custom pattern, typing a date follows the same order as the pattern
-(for example `19-12-2026` for `DD-MM-YYYY`). New rows can have no default,
+(for example `19-12-2026` for `DD-MM-YYYY`). New pages can have no default,
 a fixed date, or a **dynamic** date relative to today: Today, Tomorrow,
 Yesterday, in one week, in one month or in one year. The date popover for
-cells and row properties uses the same format and shows a familiar calendar
+cells and page properties uses the same format and shows a familiar calendar
 picker for human-readable and ISO displays.
 
 ### Long text display
@@ -178,7 +178,7 @@ Long text columns can be displayed as:
 - **Bullets** — each line becomes a bullet;
 - **One-liner** — compact single line.
 
-Choose the display shape in the column menu or from the row property menu.
+Choose the display shape in the column menu or from the page property menu.
 The text itself is unchanged; only its display changes.
 
 ### Places
@@ -203,94 +203,94 @@ can:
   date options, relation options or rollup/formula settings;
 - sort ascending or descending;
 - choose **Long content** behaviour: **Ellipsis** (default), **Wrap** (text
-  wraps and rows grow taller) or **Resize to fit** (column grows to its
+  wraps and cells grow taller) or **Resize to fit** (column grows to its
   widest cell);
 - duplicate the column — either just the property/settings or with all cell
   values copied as well;
 - delete the column, after confirmation. Deleting a column removes its
-  values from every row.
+  values from every page.
 
 Column width can be changed by dragging the header edge (60–1600 px);
 double-click the resize handle to reset it. The `⋯`/hide menu after the `+`
 column button shows all properties with a divider: properties above the
 line are visible and in order, properties below are hidden. Drag properties
 across the line to show or hide them, or click **Show all properties** to
-reset. On the unsaved **All rows** tab, visibility changes are temporary for
+reset. On the unsaved **All pages** tab, visibility changes are temporary for
 the session; save a view to keep them.
 
-The title column is the row's page title. It can be renamed, moved and
+The title column is the page's title. It can be renamed, moved and
 resized, but it cannot be deleted, hidden or changed to another type. On a
-row page the title appears once at the top and is not repeated in the
+page the title appears once at the top and is not repeated in the
 properties list.
 
-## Rows and cells
+## Pages and cells
 
 - Click a cell to edit it. For long text cells, `Shift + Enter` adds a line.
 - Click a checkbox to toggle it.
 - Select and multi-select cells open an option picker.
 - Date cells open a date picker; place cells open the map picker; relation
   cells open a relation picker.
-- Hover a row to see its drag handle `⋮⋮`; drag rows to reorder them, and
-  use the row menu for actions such as opening the row page or deleting the
-  row.
-- The database's accented `+ New page` split button sits above the database at the upper right (in the view toolbar) and adds a row directly.
+- Hover a page to see its drag handle `⋮⋮`; drag pages to reorder them, and
+  use the page menu for actions such as opening the page or deleting the
+  page.
+- The database's accented `+ New page` split button sits above the database at the upper right (in the view toolbar) and adds a page directly.
 
 ## Page templates
 
 Any database can have **0 or more page templates**. A template stores a new
-row's initial **content** (all block types, including inline databases),
+page's initial **content** (all block types, including inline databases),
 **title**, and **preset properties**.
 
 - Open **Templates…** from the database `⋯` menu, or choose **Manage
   templates…** from the `+ New page` dropdown. Click **+ New template** (or
   **+ New template…** in the `+ New page` dropdown) to create and open the
   template page directly — there is no separate creation popup. The template
-  page looks and works like a database row page: edit its title (the template
-  name), set preset values on the database's property rows, and use the page
+  page looks and works like a database page: edit its title (the template
+  name), set preset values on the database's properties, and use the page
   block editor to define its content blocks (all block types, including inline
-  databases and tables). Use the banner at the top to set the **New row title**
-  and whether the template is the **Default template for new rows**.
-- One template can be marked **Default**. New rows created from the primary
+  databases and tables). Use the banner at the top to set the **New page title**
+  and whether the template is the **Default template for new pages**.
+- One template can be marked **Default**. New pages created from the primary
   `+ New page` button — and from quick-add actions such as board column `+`,
   group `+` and board card creation — use the default template automatically.
 - The `+ New page` button is a split button: the main action uses the default
-  template (or a blank row when no default exists), and its `▾` dropdown lets
-  you create a row from a specific template or choose **Blank page** to skip
+  template (or a blank page when no default exists), and its `▾` dropdown lets
+  you create a page from a specific template or choose **Blank page** to skip
   every template.
 - Template pages are hidden from the sidebar, Library and search; they are
   managed from their database. Editing a template page directly changes the
-  properties, new-row title, default flag and content blocks copied into
-  future rows, not existing rows.
+  properties, new-page title, default flag and content blocks copied into
+  future pages, not existing pages.
 
 ### Dynamic references
 
 Inside a template's title, preset properties or content you can use
-references that resolve when a new row is created:
+references that resolve when a new page is created:
 
 | Reference | Resolved value |
 | --- | --- |
 | `@prop.Status` | the value of a property by column key or label (case-insensitive; labels with spaces work too) |
-| `@page.title` | the new row's resolved title |
+| `@page.title` | the new page's resolved title |
 | `@date.today`, `@date.yesterday`, `@date.tomorrow` | date as `YYYY-MM-DD` (UTC) |
 | `@date.now` | date and time as `YYYY-MM-DD HH:MM:SS` (UTC) |
 | `@date.<today\|now…>.year`, `.month`, `.day`, `.hour`, `.minute`, `.second` | that date/time component (e.g. `@date.today.year`) |
 | `@date.now.timezone` | `UTC` |
 
 `@@` writes a literal `@`. Unknown `@prop.…` names are left untouched so
-typos stay visible. New-row values passed by the database context (for
+typos stay visible. New-page values passed by the database context (for
 example the board column being added to) override preset properties.
 
-## Adding rows in filtered and grouped views
+## Adding pages in filtered and grouped views
 
-When you add a row with **+ New page** while a filter is active, Baseless fills
+When you add a page with **+ New page** while a filter is active, Baseless fills
 in matching values automatically where it can — for example a **Select**,
 **Multi-select** or **Checkbox** column, or simple number/text rules. Adding a
-row from a board column or a group's **+** button also sets that group's value,
-and inserting a row next to another row in a grouped view copies the group
+page from a board column or a group's **+** button also sets that group's value,
+and inserting a page next to another page in a grouped view copies the group
 value.
 
 Rules that depend on dates or timestamps, formulas or rollups are left alone
-because they cannot be chosen reliably; the new row then follows the normal
+because they cannot be chosen reliably; the new page then follows the normal
 empty/default values for those columns.
 
 ## Inline databases
@@ -302,7 +302,7 @@ a child of the page.
 - An inline database supports the same **Table**, **List** and **Board**
   layouts and editing as a full database.
 - Its **views belong to that page only** — creating, renaming or changing an
-  inline view does not add it to the actual database. The rows and columns are
+  inline view does not add it to the actual database. The pages and columns are
   still the database's real data, so edits show up everywhere.
 - Use the **Open** button above an inline database to open the database in its
   full view.
@@ -317,8 +317,8 @@ a child of the page.
 ## View types: table, list and board
 
 A database can have several **views** — different ways of looking at the
-same rows. The tabs at the top of a database show the saved views, starting
-with **All rows** (the default raw table). You can switch between views even
+same pages. The tabs at the top of a database show the saved views, starting
+with **All pages** (the default raw table). You can switch between views even
 in a read-only workspace or a locked database; the view choice is then
 temporary for the session rather than saved to the database.
 
@@ -327,29 +327,29 @@ The dialog lets you choose:
 
 - a **name**;
 - a **layout**: **Table**, **List** or **Board**;
-- **grouping** — group rows by a Select column, a date bucket or a number
+- **grouping** — group pages by a Select column, a date bucket or a number
   range;
-- **filters** — show only rows matching conditions.
+- **filters** — show only pages matching conditions.
 
 You can apply a filter temporarily with **Apply temporarily** to preview it
-without changing anything; on **All rows** that is session-only unless you
+without changing anything; on **All pages** that is session-only unless you
 save it as a new view. If you apply a temporary filter while an existing saved
 view is selected, open the view settings again and choose **Save view** to add
 those changes to that view.
 
-The same rows appear in every view; changing a cell in one view changes it
+The same pages appear in every view; changing a cell in one view changes it
 everywhere.
 
 ### Table view
 
 The classic grid. Sort by one or more columns, resize and reorder columns,
-hide columns and show row counts. Good for editing lots of data at once.
+hide columns and show page counts. Good for editing lots of data at once.
 When the table is wider than its frame, subtle fades and arrow buttons appear
 on the sides that still have more columns; click an arrow to scroll that way.
 
 ### List view
 
-A compact list layout that shows each row as a tidy line with selected
+A compact list layout that shows each page as a tidy line with selected
 properties. Open **List layout…** from the view menu to arrange properties,
 spacers, flexible spacers and separators with drag handles. Everything above
 the divider line is visible and everything below is hidden; drag items across
@@ -367,10 +367,10 @@ example Status: Planned, Active, Done).
   the visibility and order of the board columns.
 - Right-click a card for its context menu: **Open page**, **Open in new tab**,
   **Move card to column** (opens a side submenu listing the board's columns;
-  picking one sets the card's Select value), and **Delete card** (deleted rows
-  and their row pages are removed). Move and delete are hidden when the
+  picking one sets the card's Select value), and **Delete card** (deleted pages
+  are removed). Move and delete are hidden when the
   database is locked or read-only.
-- Click a card to open its row page according to the view's **Open rows as**
+- Click a card to open its page according to the view's **Open pages as**
   setting (see View tabs and view options below): a normal **Page**, a centered
   **Modal**, or a **Side panel** that slides in from the right edge and stays
   locked to the right side at about half the screen width. When the AI
@@ -383,7 +383,7 @@ example Status: Planned, Active, Done).
   close. The page keeps its cover and icon
   controls (also available from the page `⋯` menu), and clicking outside the
   overlay dismisses it. **Open as full page** leaves the overlay and opens the
-  row page in the normal full page view (with sidebar and tabs).
+  page in the normal full page view (with sidebar and tabs).
 - Drag cards up and down within a column to reorder them, or drag a card to
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll
@@ -391,7 +391,7 @@ example Status: Planned, Active, Done).
 - **Cards…** manages the base Select property, card size, cover image,
   colored cards and visible card properties. **Columns…** manages board column
   visibility and order. Both use drag handles with a divider line: everything
-  above the line is shown/visible, everything below is hidden. Drag rows
+  above the line is shown/visible, everything below is hidden. Drag items
   across the line (or drag the line) to show or hide them; there are no
   checkboxes or arrow buttons.
 - The **Projects** database has a **Board** view you can click to see
@@ -402,10 +402,10 @@ example Status: Planned, Active, Done).
 - **Sort** — click a column menu → **Sort**, or use the view's sort control.
   You can sort by multiple columns; sorted views show a hint when drag
   ordering is disabled.
-- **Group** — group rows into sections by a Select column, by date buckets
+- **Group** — group pages into sections by a Select column, by date buckets
   (hour, day, month, year, decade, century) or by number ranges. Groups can
   be collapsed, hidden or reordered; an empty *No value* group appears last
-  when some rows have no value.
+  when some pages have no value.
 - **Filter** — build rules with **Match all** (AND) or **Match any** (OR)
   and nest groups for more complex logic. Operators include equals, not
   equals, contains, starts/ends with, greater/less than, is empty, is not
@@ -423,28 +423,28 @@ changes are shown with a marker until you save or discard them.
   choose **Left tabs** or **Top tabs** to suit your window shape. When the
   window is narrow, left view tabs automatically turn into a horizontal bar
   above the database so they never squeeze the content; they return to the
-  left side when there is room again. The same Layout submenu has a **Show row
-  counts** toggle for the counts next to each view tab.
-- Use **Open rows as** in the **View** popover to choose how opening a row or
+  left side when there is room again. The same Layout submenu has a
+  **Show page counts** toggle for the counts next to each view tab.
+- Use **Open pages as** in the **View** popover to choose how opening a page or
   card presents its page: **Page** (normal full page), **Modal** (centered
   over the current view) or **Side panel** (slides in from the right, locked
   to the right edge at roughly half the window width). This works for every
   view layout — Table, List and Board, including inline databases — and is
-  saved per view (or on the database for the All rows tab). When a view has no
+  saved per view (or on the database for the All pages tab). When a view has no
   explicit mode it inherits the database setting; Table and List default to
   Page and Board defaults to Modal.
-- Use **Row limit** to show a page of rows at a time with **Load more** for
-  very large databases.
-- Toggle **Show "All rows" tab** in the database `⋯` menu to hide the
-  **All rows** tab when you have saved views you use more often.
-- Deleting a view removes only that view, never the rows.
+- Use **Page limit** to load a limited number of pages at a time with **Load more**
+  for very large databases.
+- Toggle **Show "All pages" tab** in the database `⋯` menu to hide the
+  **All pages** tab when you have saved views you use more often.
+- Deleting a view removes only that view, never the pages.
 
 ## Database page properties
 
 A database itself can have a name, icon, icon colour and cover. Open the
 database `⋯` menu → **Show properties panel** to edit these. Internal
 settings are never shown in the properties panel. A locked database makes
-the panel read-only and blocks cell, row and column edits until you unlock
+the panel read-only and blocks cell, page and column edits until you unlock
 it.
 
 ## Database tips
@@ -455,9 +455,9 @@ it.
   across stages.
 - Use **Tags** (multi-select) for cross-cutting labels such as *design*,
   *urgent* or *home*.
-- Save a filtered view for the rows you look at every day, such as **Open
+- Save a filtered view for the pages you look at every day, such as **Open
   tasks**, so you do not need to rebuild the filter each time.
-- Connect databases when one row naturally belongs to another — see
+- Connect databases when one page naturally belongs to another — see
   **Relations, rollups & formulas**.
 
 [[DOC-GUIDE-RELATIONS]]

@@ -1044,7 +1044,7 @@ function currentTableData(tableId) {
 }
 
 /** Save a column layout on the active view (persisted via upsert_view) or as
- *  session state when the "All rows" tab is active. */
+ *  session state when the "All pages" tab is active. */
 async function saveColumnLayout(tableId, data, layout) {
   const st = tableViewState(tableId);
   const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
@@ -1542,7 +1542,7 @@ function openInlineDatabaseChooser(slashUid) {
   };
   overlay.append(el("div", { class: "confirm-dialog inline-db-chooser" },
     el("h3", {}, "Inline database"),
-    el("div", { class: "form-hint" }, "Embed a database in this page. Its views stay exclusive to this page; the rows and columns come from the database."),
+    el("div", { class: "form-hint" }, "Embed a database in this page. Its views stay exclusive to this page; the pages and columns come from the database."),
     body,
     err,
     el("div", { class: "form-actions" },
@@ -2031,11 +2031,11 @@ function duplicatePropertyDialog(label) {
     const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); } };
     overlay.append(el("div", { class: "confirm-dialog duplicate-property-dialog", role: "dialog" },
       el("div", { class: "confirm-title" }, `Duplicate property “${label}”`),
-      el("div", { class: "confirm-msg" }, "Copy just the property (same type and settings, empty cells), or the property with its content (copies the values of every row too)?"),
+      el("div", { class: "confirm-msg" }, "Copy just the property (same type and settings, empty cells), or the property with its content (copies the values of every page too)?"),
       el("div", { class: "confirm-actions duplicate-property-actions" },
         el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(null); } }, "Cancel"),
         el("button", { class: "small-btn", title: "Copy the property definition only — cells in the copy stay empty", onmousedown: (e) => { e.preventDefault(); close("structure"); } }, "Property only"),
-        el("button", { class: "small-btn primary-btn", title: "Copy the property and all row values", onmousedown: (e) => { e.preventDefault(); close("with_data"); } }, "Property with content"),
+        el("button", { class: "small-btn primary-btn", title: "Copy the property and all page values", onmousedown: (e) => { e.preventDefault(); close("with_data"); } }, "Property with content"),
       ),
     ));
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
@@ -2048,7 +2048,7 @@ function duplicatePropertyDialog(label) {
 function confirmDeleteProperty(label, extra = null) {
   return confirmDialog({
     title: `Delete property “${label}”?`,
-    message: extra || "Its values in every row will be permanently removed. This cannot be undone.",
+    message: extra || "Its values in every page will be permanently removed. This cannot be undone.",
     confirmLabel: "Delete property",
   });
 }
@@ -2645,7 +2645,7 @@ function renderSidebarItems() {
           { class: "sidebar-actions" },
           el("button", {
             class: "sidebar-ctl sidebar-plus",
-            title: e.kind === "database" ? "Add a row entry" : "Add a child page inside",
+            title: e.kind === "database" ? "Add a page" : "Add a child page inside",
             onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); addInsideElement(e); },
           }, "+"),
           el("button", {
@@ -2758,7 +2758,7 @@ function openNewPageMenu(evOrAnchor, opts = {}) {
   const choose = (kind) => { closeNewPageMenu(); createElement(kind, section ? { section } : {}); };
   const items = [
     { key: "p", label: "Page", hint: "A blank page with blocks", hintKey: "P", fn: () => choose("page") },
-    { key: "d", label: "Database", hint: "A table of rows", hintKey: "D", fn: () => choose("database") },
+    { key: "d", label: "Database", hint: "A table of pages", hintKey: "D", fn: () => choose("database") },
     { key: "r", label: "Drawing", hint: "A drawing canvas", hintKey: "R", fn: () => choose("drawing") },
   ];
   const buttons = items.map((it) =>
@@ -2908,7 +2908,7 @@ function openRefPicker(anchor, opts = {}) {
   let selected = (opts.selected || []).map((x) => (typeof x === "string" ? { id: x, title: x } : { id: String(x.id), title: x.title || x.id }));
   const pop = el("div", { class: "ref-picker" });
   const selHost = el("div", { class: "ref-picker-selected" });
-  const input = el("input", { class: "ref-picker-input", type: "text", placeholder: tableId ? "Search…" : "Search pages and rows…" });
+  const input = el("input", { class: "ref-picker-input", type: "text", placeholder: tableId ? "Search…" : "Search pages…" });
   const list = el("div", { class: "ref-picker-list" });
   let items = [];
   const close = () => {
@@ -3270,7 +3270,7 @@ async function openRelationSetupDialog({ tableId, columnDef = null, label = "", 
     if (!preserve) { displayKeys = new Set(); filterDraft = emptyGroup(); }
     viewHost.replaceChildren(
       el("div", { class: "relation-sec-title" }, "Show in picker"),
-      el("div", { class: "form-hint" }, "Properties of the related row shown next to its title in the picker. The title is always shown."),
+      el("div", { class: "form-hint" }, "Properties of the related page shown next to its title in the picker. The title is always shown."),
       el("div", { class: "relation-display-list" }, ...targetDefs.map((d) => {
         const isTitle = isTitleColumnDef(d);
         const box = el("input", { type: "checkbox", checked: isTitle || displayKeys.has(d.key) });
@@ -3280,7 +3280,7 @@ async function openRelationSetupDialog({ tableId, columnDef = null, label = "", 
           el("span", { class: "prop-type-icon mi" }, columnIcon(d)), el("span", {}, d.label || d.key));
       })),
       el("div", { class: "relation-sec-title" }, "Filter"),
-      el("div", { class: "form-hint" }, "Only rows of the related database that match this filter can be picked."),
+      el("div", { class: "form-hint" }, "Only pages of the related database that match this filter can be picked."),
       targetDefs.length ? renderFilterEditor(targetDefs, filterDraft, () => {}) : el("div", { class: "form-hint" }, "No columns in the related database."),
     );
   };
@@ -3964,7 +3964,7 @@ function openEditOptionsDialog(def, tableId) {
           const res = await dbRequest("reorder_column_options", { columnId: cur.id, names });
           if (res) { adoptOptions(res); await refreshDef(); draw(); }
         } }, "↓"),
-        el("button", { class: "small-btn icon-btn danger-btn", title: "Delete option (removed from every row)", onclick: async () => {
+        el("button", { class: "small-btn icon-btn danger-btn", title: "Delete option (removed from every page)", onclick: async () => {
           const res = await api.request("delete_column_option", { columnId: cur.id, name: o.name });
           if (!res.ok) { showToast(res.error || "Delete failed"); return; }
           adoptOptions(res.result);
@@ -3978,7 +3978,7 @@ function openEditOptionsDialog(def, tableId) {
     const rows = currentTableData(tableId)?.rows || [];
     const unlisted = unlistedOptionValues(rows, label, list);
     if (unlisted.length > 0) {
-      listEl.append(el("div", { class: "opt-unlisted-head" }, "Used in rows but not in the list"));
+      listEl.append(el("div", { class: "opt-unlisted-head" }, "Used in pages but not in the list"));
       for (const name of unlisted) {
         listEl.append(el("div", { class: "opt-row" },
           el("span", { class: "opt-drag", style: "visibility:hidden" }, "⋮⋮"),
@@ -4049,7 +4049,7 @@ function openEditOptionsDialog(def, tableId) {
   const titleEl = el("h3", {}, `Options — ${cur.label || cur.key}`);
   const dialog = el("div", { class: "confirm-dialog edit-options-dialog" },
     titleEl,
-    el("p", { class: "form-hint" }, "Rename an option to rename it on every row. Click a color square to pick any color (colors can repeat); new options get the first unused color, or the least-used one when all are taken. Drag or use ↑/↓ to reorder. Deleting removes it from every row."),
+    el("p", { class: "form-hint" }, "Rename an option to rename it on every page. Click a color square to pick any color (colors can repeat); new options get the first unused color, or the least-used one when all are taken. Drag or use ↑/↓ to reorder. Deleting removes it from every page."),
     listEl,
     el("div", { class: "customize-add-row" }, addInput, addSwatch, el("button", { class: "small-btn primary", onclick: add }, "Add option")),
     el("div", { class: "form-actions" }, el("button", { class: "small-btn", onclick: close }, "Done")),
@@ -4407,11 +4407,11 @@ function openRowMenu(anchor, rowId, tableId) {
   }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
   const menu = el("div", { class: "page-menu prop-menu row-menu" },
     row && row.page ? item("Open page", "open_in_new", () => openDatabaseRow(row.page, data)) : null,
-    item("Insert row above", "arrow_upward", () => addRowNear(tableId, rowId, true)),
-    item("Insert row below", "arrow_downward", () => addRowNear(tableId, rowId, false)),
+    item("Insert page above", "arrow_upward", () => addRowNear(tableId, rowId, true)),
+    item("Insert page below", "arrow_downward", () => addRowNear(tableId, rowId, false)),
     el("div", { class: "menu-sep" }),
-    item(selected ? "Deselect row" : "Select row", "check_box", () => toggleRowSelection(tableId, rowId)),
-    item("Delete row", "delete", async () => {
+    item(selected ? "Deselect page" : "Select page", "check_box", () => toggleRowSelection(tableId, rowId)),
+    item("Delete page", "delete", async () => {
       const res = await dbRequest("delete_row", { rowId });
       if (res) await reloadTable(tableId);
     }, "danger"),
@@ -4636,7 +4636,7 @@ function renderEditableCell(row, def, tableId) {
         || defaultTypeIcon("page", "cell-page-icon");
       return cell({ class: "cell-title" }, el("div", {
         class: "cell-title-inner",
-        title: row.page ? `${PRIMARY_MOD}-click to open row page` : null,
+        title: row.page ? `${PRIMARY_MOD}-click to open page` : null,
         onmousedown: (e) => {
           if ((e.ctrlKey || e.metaKey) && row.page) {
             e.preventDefault(); e.stopPropagation();
@@ -4932,7 +4932,7 @@ function renderEditableCell(row, def, tableId) {
     // swaps to a larger drag handle (reorder; click for the row menu) and a
     // selection checkbox slides in; Ctrl/Cmd-clicking the name opens the row
     // page directly.
-    input.title = row.page ? `${PRIMARY_MOD}-click to open row page` : "";
+    input.title = row.page ? `${PRIMARY_MOD}-click to open page` : "";
     input.addEventListener("mousedown", (e) => {
       if ((e.ctrlKey || e.metaKey) && row.page) {
         e.preventDefault(); e.stopPropagation();
@@ -4947,7 +4947,7 @@ function renderEditableCell(row, def, tableId) {
         el("span", { class: "cell-page-glyph" }, iconNode),
         el("button", {
           class: "cell-row-handle mi",
-          title: "Drag to reorder · click for row actions",
+          title: "Drag to reorder · click for page actions",
           onmousedown: (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -4967,7 +4967,7 @@ function rowSelectCheck(row, tableId) {
   const on = !!(state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id));
   return el("button", {
     class: `prop-check cell-row-check${on ? " checked" : ""}`,
-    title: on ? "Deselect row" : "Select row",
+    title: on ? "Deselect page" : "Select page",
     onmousedown: (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -5278,7 +5278,7 @@ function openTemplatesDialog(tableId, data) {
   const templates = tableTemplates(data);
   const list = el("div", { class: "templates-list" });
   if (!templates.length) {
-    list.append(el("div", { class: "form-hint templates-empty" }, "No templates yet. Create one to preset a new row's title, properties and content (including inline databases)."));
+    list.append(el("div", { class: "form-hint templates-empty" }, "No templates yet. Create one to preset a new page's title, properties and content (including inline databases)."));
   }
   for (const tpl of templates) {
     const openContent = async () => {
@@ -5289,7 +5289,7 @@ function openTemplatesDialog(tableId, data) {
     const remove = async () => {
       const ok = await confirmDialog({
         title: `Delete template “${tpl.name}”?`,
-        message: "New rows will no longer use this template. Existing rows are unchanged.",
+        message: "New pages will no longer use this template. Existing pages are unchanged.",
         confirmLabel: "Delete template",
       });
       if (!ok) return;
@@ -5301,7 +5301,7 @@ function openTemplatesDialog(tableId, data) {
     list.append(el("div", { class: "template-row" },
       el("div", { class: "template-row-info" },
         el("div", { class: "template-row-name" }, tpl.name, tpl.default ? el("span", { class: "template-default-badge" }, "Default") : null),
-        el("div", { class: "template-row-meta" }, `New row title: ${tpl.title || "Untitled"}`, " · ", templateSummary(tpl, data?.column_defs || [])),
+        el("div", { class: "template-row-meta" }, `New page title: ${tpl.title || "Untitled"}`, " · ", templateSummary(tpl, data?.column_defs || [])),
       ),
       el("div", { class: "template-row-actions" },
         el("button", { class: "small-btn", type: "button", onclick: openContent }, "Open"),
@@ -5314,7 +5314,7 @@ function openTemplatesDialog(tableId, data) {
   } }, "+ New template");
   overlay.append(el("div", { class: "confirm-dialog templates-dialog" },
     el("h3", {}, `Templates${data?.name ? ` — ${data.name}` : ""}`),
-    el("div", { class: "form-hint" }, "The default template is used by the primary New page button and all quick-add actions. Pick a template from the New page dropdown to use another one, or Blank to skip templates. Open a template to edit its properties, new-row title, default flag and content blocks."),
+    el("div", { class: "form-hint" }, "The default template is used by the primary New page button and all quick-add actions. Pick a template from the New page dropdown to use another one, or Blank to skip templates. Open a template to edit its properties, new-page title, default flag and content blocks."),
     list,
     el("div", { class: "form-actions" },
       newBtn,
@@ -5356,7 +5356,7 @@ function openAddRowMenu(anchor, tableId, data, fields) {
     hint ? el("span", { class: "add-row-menu-hint" }, hint) : null,
   );
   for (const tpl of templates) {
-    menu.append(item(tpl.name + (tpl.default ? " (default)" : ""), `New row title: ${tpl.title || "Untitled"}`, () => choose(tpl.id)));
+    menu.append(item(tpl.name + (tpl.default ? " (default)" : ""), `New page title: ${tpl.title || "Untitled"}`, () => choose(tpl.id)));
   }
   if (templates.length) menu.append(el("div", { class: "menu-sep" }));
   menu.append(item("Blank page", templates.length ? "Skip the default template" : "No template", () => choose("")));
@@ -5545,7 +5545,7 @@ function renderEditableTable(tableId, data) {
     return el("span", { class: "db-list-value" }, typeof val === "object" ? JSON.stringify(val) : String(val));
   };
   const buildList = (listRows) => {
-    if (!listRows.length) return el("div", { class: "placeholder" }, "No rows.");
+    if (!listRows.length) return el("div", { class: "placeholder" }, "No pages.");
     return el("div", { class: "db-list", role: "list" },
       ...listRows.map((row) => {
         const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "db-list-icon", color: row.page_icon_color })
@@ -5791,7 +5791,7 @@ function renderEditableTable(tableId, data) {
   const wraps = [];
   if (groups) {
     if (groups.length === 0 && !paged) {
-      wraps.push(el("div", { class: "tablewrap" }, el("div", { class: "placeholder" }, "No rows.")));
+      wraps.push(el("div", { class: "tablewrap" }, el("div", { class: "placeholder" }, "No pages.")));
     }
     const shown = paged ? { groups, hiddenCount: 0 } : applyGroupDisplay(groups, effectiveGroupDisplay(tableId, data));
     if (groups.length > 0 && shown.groups.length === 0) {
@@ -5799,7 +5799,7 @@ function renderEditableTable(tableId, data) {
     }
     for (const g of shown.groups) {
       const fullCount = g.total_rows != null ? g.total_rows : g.rows.length;
-      const countText = fullCount > g.rows.length ? `${g.rows.length} of ${fullCount} rows` : `${g.rows.length} row${g.rows.length === 1 ? "" : "s"}`;
+      const countText = fullCount > g.rows.length ? `${g.rows.length} of ${fullCount} pages` : `${g.rows.length} page${g.rows.length === 1 ? "" : "s"}`;
       // Hide this group: add its key to the display's hidden set (saved on the
       // active view, or temporary when no view is active / locked).
       const hideBtn = el("button", {
@@ -5837,7 +5837,7 @@ function renderEditableTable(tableId, data) {
   const sortBar = sortSpec && !sorts
     ? el("div", { class: "db-sort-bar" },
         el("span", { class: "db-sort-info" }, "Sorted by ", el("strong", {}, sortSpec.key), sortSpec.dir === "desc" ? " ↓" : " ↑"),
-        el("button", { class: "db-sort-clear", title: "Back to the custom row order (drag rows to change it)", onmousedown: (e) => { e.preventDefault(); setSort(null); } }, "↺ Custom order"),
+        el("button", { class: "db-sort-clear", title: "Back to the custom order (drag pages to change it)", onmousedown: (e) => { e.preventDefault(); setSort(null); } }, "↺ Custom order"),
       )
     : null;
   const viewBar = renderDbViewBar(tableId, data, addRow);
@@ -5846,7 +5846,7 @@ function renderEditableTable(tableId, data) {
   for (const id of [...sel]) if (!rowIds.has(id)) sel.delete(id);
   const selBar = !ro && layout === "table" && sel.size > 0
     ? el("div", { class: "db-sel-bar" },
-        el("span", { class: "db-sel-info" }, `${sel.size} row${sel.size === 1 ? "" : "s"} selected`),
+        el("span", { class: "db-sel-info" }, `${sel.size} page${sel.size === 1 ? "" : "s"} selected`),
         el("button", { class: "small-btn danger-btn", onmousedown: (e) => { e.preventDefault(); deleteSelectedRows(tableId); } }, "Delete selected"),
         el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); state.rowSelection[tableId] = new Set(); rerenderMain(); } }, "Clear"),
       )
@@ -5863,7 +5863,7 @@ function renderEditableTable(tableId, data) {
     : null;
   const editor = el("div", { class: "db-table-editor" }, viewBar, sortBar, selBar, ...wraps,
     loadMore,
-    displayRows.length === 0 && !groups && !paged ? el("div", { class: "placeholder" }, "No rows.") : null);
+    displayRows.length === 0 && !groups && !paged ? el("div", { class: "placeholder" }, "No pages.") : null);
   requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
@@ -6038,7 +6038,7 @@ function tabDragAttrs(view, tableId, data) {
   };
 }
 
-/** Left-side vertical tabs listing the database's views ("All rows" + saved
+/** Left-side vertical tabs listing the database's views ("All pages" + saved
  *  views). Right-click (or the ⋯ on the active tab) opens the view context
  *  menu: Rename, Change icon…, Delete view. */
 function renderDbViewTabs(tableId, data) {
@@ -6087,9 +6087,9 @@ function renderDbViewTabs(tableId, data) {
     );
     return node;
   };
-  // "All rows" is hidden only when the database hides it AND other views exist.
+  // "All pages" is hidden only when the database hides it AND other views exist.
   const showAllRows = !(data.hide_all_rows && views.length > 0);
-  const nodes = showAllRows ? [tab(null, "All rows", !st.activeViewId, data.all_rows_count ?? null)] : [];
+  const nodes = showAllRows ? [tab(null, "All pages", !st.activeViewId, data.all_rows_count ?? null)] : [];
   for (const v of views) nodes.push(tab(v, v.name, v.id === st.activeViewId, v.count ?? null));
   // Left sidebar: a compact group index below the view tabs (grouped views
   // only). Each group shows an icon; hovering reveals its name like the
@@ -6160,10 +6160,10 @@ function openNewViewDialog(tableId, data) {
     const loadedCount = (data.rows || []).length;
     if (isTablePaged(data)) {
       countEl.textContent = filterIsEmpty(filterDraft)
-        ? `${loadedCount} of ${data.total ?? loadedCount} rows loaded`
-        : `${rows.length} of ${loadedCount} loaded rows match`;
+        ? `${loadedCount} of ${data.total ?? loadedCount} pages loaded`
+        : `${rows.length} of ${loadedCount} loaded pages match`;
     } else {
-      countEl.textContent = filterIsEmpty(filterDraft) ? `${loadedCount} rows` : `${rows.length} of ${loadedCount} rows match`;
+      countEl.textContent = filterIsEmpty(filterDraft) ? `${loadedCount} pages` : `${rows.length} of ${loadedCount} pages match`;
     }
   };
 
@@ -6356,7 +6356,7 @@ function dividerRowEl(visibleCount, total, extraClass, locked, onStart, onDrop, 
   );
 }
 
-/** List layout editor (per view, or the database for "All rows"): which
+/** List layout editor (per view, or the database for "All pages"): which
  *  columns are shown in a list row and in what order, plus spacers (fixed px),
  *  flexible spacers (fill remaining space) and vertical separators. Items
  *  above the divider are visible; below are hidden. */
@@ -6518,7 +6518,7 @@ function openListLayoutPopover(anchor, tableId, data) {
         el("button", { class: "small-btn", type: "button", disabled: locked ? "disabled" : null, title: "Add a flexible spacer (fills remaining space)", onmousedown: (e) => { e.preventDefault(); if (!locked) save(withHidden([...items, { kind: "flex" }], visibleCount + 1)); } }, "+ Flexible spacer"),
         el("button", { class: "small-btn", type: "button", disabled: locked ? "disabled" : null, title: "Add a divider between properties", onmousedown: (e) => { e.preventDefault(); if (!locked) save(withHidden([...items, { kind: "separator" }], visibleCount + 1)); } }, "+ Separator"),
       ),
-      el("div", { class: "filter-name-hint" }, locked ? "Locked — list layout is read-only" : (activeView ? "Saved on this view" : "Saved on the database (All rows)")),
+      el("div", { class: "filter-name-hint" }, locked ? "Locked — list layout is read-only" : (activeView ? "Saved on this view" : "Saved on the database (All pages)")),
     );
   };
   pop.append(
@@ -6548,7 +6548,7 @@ function openListLayoutPopover(anchor, tableId, data) {
 }
 
 /** Save a board config on the active view (upsert_view) or on the database
- *  ("All rows", set_view_options). Optionally also sets the layout. */
+ *  ("All pages", set_view_options). Optionally also sets the layout. */
 async function saveBoardConfig(tableId, data, board, layout = null) {
   const st = tableViewState(tableId);
   const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
@@ -6877,7 +6877,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     onmousedown: (e) => { e.preventDefault(); fn(); },
   }, icon ? el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, icon) : null, label);
   // Layout is part of the view: a saved view's layout is saved on the view
-  // (upsert_view); the "All rows" tab's layout lives on the database.
+  // (upsert_view); the "All pages" tab's layout lives on the database.
   const st = tableViewState(tableId);
   const activeView = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
   const layoutNow = data.layout === "list" ? "list" : data.layout === "board" ? "board" : "table";
@@ -6952,7 +6952,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     ),
     ...(listSettingsBtn ? [el("div", { class: "views-settings-row" }, listSettingsBtn)] : []),
     ...(boardSettingsBtns.length ? [el("div", { class: "views-settings-row" }, ...boardSettingsBtns)] : []),
-    el("div", { class: "filter-sec-title" }, "Open rows as"),
+    el("div", { class: "filter-sec-title" }, "Open pages as"),
     el("div", { class: "views-settings-row" },
       optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),
       optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal"), "picture_in_picture"),
@@ -7129,7 +7129,7 @@ function renderDbViewBar(tableId, data, addRow = null) {
 
   const filterBtn = el("button", {
     class: `small-btn db-filter-btn${filtered ? " active" : ""}`,
-    title: filtered ? describeFilter(filter, defs) : "Filter, sort and group rows",
+    title: filtered ? describeFilter(filter, defs) : "Filter, sort and group pages",
     onmousedown: (e) => {
       e.preventDefault();
       openFilterPopover(filterBtn, tableId, data);
@@ -7199,7 +7199,7 @@ function renderDbViewBar(tableId, data, addRow = null) {
 
   const viewsBtn = el("button", {
     class: "small-btn db-views-btn",
-    title: "View options (layout and row opening)",
+    title: "View options (layout and page opening)",
     onmousedown: (e) => {
       e.preventDefault();
       openViewsSettingsPopover(viewsBtn, tableId, data);
@@ -7375,12 +7375,12 @@ function openSpreadsheetImportWizard(tableId, data, source) {
       : cfg.titleMode === "unique"
         ? el("label", { class: "form-label" }, "Unique ID prefix",
             el("input", {
-              class: "form-input", type: "text", value: cfg.idPrefix || "Row",
+              class: "form-input", type: "text", value: cfg.idPrefix || "Page",
               oninput: (e) => { cfg.idPrefix = e.target.value; const e2 = dialog.querySelector(".spreadsheet-title-example"); if (e2) e2.textContent = `Example: ${exampleTitle()}`; },
             }),
             el("span", { class: "form-hint spreadsheet-title-example" }, `Example: ${exampleTitle()}`),
           )
-        : el("div", { class: "form-hint" }, "The selected column becomes the row title.");
+        : el("div", { class: "form-hint" }, "The selected column becomes the page title.");
     const footer = el("div", { class: "form-actions" },
       el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
       el("button", {
@@ -7398,12 +7398,12 @@ function openSpreadsheetImportWizard(tableId, data, source) {
     );
     dialog.replaceChildren(
       el("h3", {}, "Import spreadsheet"),
-      el("p", { class: "form-hint" }, `${source.fileName || source.path || "Spreadsheet"} → ${data?.name || "database"}. Choose the sheet, rows, columns, types and how titles are made.`),
+      el("p", { class: "form-hint" }, `${source.fileName || source.path || "Spreadsheet"} → ${data?.name || "database"}. Choose the sheet, rows, columns, types and how page titles are made.`),
       sheetSel,
       rangeRow,
       el("div", { class: "spreadsheet-import-col-head" }, el("span", {}, "Use"), el("span", {}, "Column header"), el("span", {}, "Type"), el("span", {}, "")),
       el("div", { class: "spreadsheet-import-cols" }, ...colRows),
-      el("label", { class: "form-label" }, "Row title source", titleSel, titleExtra),
+      el("label", { class: "form-label" }, "Page title source", titleSel, titleExtra),
       st.error ? el("div", { class: "form-warning", role: "alert" }, st.error) : null,
       footer,
     );
@@ -7434,7 +7434,7 @@ function openSpreadsheetImportWizard(tableId, data, source) {
       el("button", {
         class: "small-btn primary", type: "button", disabled: st.busy ? "" : null,
         onmousedown: (e) => { e.preventDefault(); if (st.busy) return; confirmImport(); },
-      }, st.busy ? "Importing…" : plan.warnings.length ? `Import anyway (${plan.rows.length} rows)` : `Import ${plan.rows.length} rows`),
+      }, st.busy ? "Importing…" : plan.warnings.length ? `Import anyway (${plan.rows.length} pages)` : `Import ${plan.rows.length} pages`),
     );
     dialog.replaceChildren(
       el("h3", {}, "Import preview (dry run)"),
@@ -7448,7 +7448,7 @@ function openSpreadsheetImportWizard(tableId, data, source) {
         plan.rows.length > 6 ? el("div", { class: "form-hint" }, `Showing 6 of ${plan.rows.length} rows`) : null,
       ),
       warnings,
-      st.busy ? el("div", { class: "form-hint" }, "Writing columns and rows…") : null,
+      st.busy ? el("div", { class: "form-hint" }, "Writing columns and pages…") : null,
       footer,
     );
   };
@@ -7478,7 +7478,7 @@ function openSpreadsheetImportWizard(tableId, data, source) {
       if (!error) {
         for (const row of plan.rows) {
           const r = await apiTableRequest("add_row", { tableId: realId, fields: row.fields, templateId: "" });
-          if (!r.ok) { error = `Imported ${imported} row${imported === 1 ? "" : "s"}, then failed: ${r.error || "request failed"}`; break; }
+          if (!r.ok) { error = `Imported ${imported} page${imported === 1 ? "" : "s"}, then failed: ${r.error || "request failed"}`; break; }
           imported++;
         }
       }
@@ -7490,7 +7490,7 @@ function openSpreadsheetImportWizard(tableId, data, source) {
       close();
       await reloadTable(tableId);
       render();
-      showToast(error || `Imported ${imported} row${imported === 1 ? "" : "s"}`);
+      showToast(error || `Imported ${imported} page${imported === 1 ? "" : "s"}`);
       return;
     }
     st.busy = false;
@@ -7756,7 +7756,7 @@ const renderGroup = (grp, parent, depth) => {
       } }, "close") : null,
     ),
     ...children,
-    children.length === 0 ? el("div", { class: "filter-empty-hint" }, "No rules — shows all rows.") : null,
+    children.length === 0 ? el("div", { class: "filter-empty-hint" }, "No rules — shows all pages.") : null,
   );
   return box;
 };
@@ -7809,11 +7809,11 @@ function openFilterPopover(anchor, tableId, data) {
     const rows = applyFilter(data.rows || [], draft, defs);
     if (pagedData) {
       countEl.textContent = filterIsEmpty(draft)
-        ? `${loadedCount} of ${data.total ?? loadedCount} rows loaded`
-        : `${rows.length} of ${loadedCount} loaded rows match`;
+        ? `${loadedCount} of ${data.total ?? loadedCount} pages loaded`
+        : `${rows.length} of ${loadedCount} loaded pages match`;
       return;
     }
-    countEl.textContent = filterIsEmpty(draft) ? `${loadedCount} rows` : `${rows.length} of ${loadedCount} rows match`;
+    countEl.textContent = filterIsEmpty(draft) ? `${loadedCount} pages` : `${rows.length} of ${loadedCount} pages match`;
   };
   // Keep typing in a filter value off the hot path: coalesce the row-count
   // preview until the user pauses briefly.
@@ -7854,7 +7854,7 @@ function openFilterPopover(anchor, tableId, data) {
     return el("div", { class: "filter-settings-sec" },
       el("div", { class: "filter-sec-title" }, "Sort"),
       ...rows,
-      rows.length === 0 ? el("div", { class: "filter-empty-hint" }, "No sort — custom row order.") : null,
+      rows.length === 0 ? el("div", { class: "filter-empty-hint" }, "No sort — custom page order.") : null,
       el("div", { class: "filter-settings-actions" },
         el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); draftSorts.push({ field: defs[0]?.key || "", direction: "asc" }); renderSettings(); } }, "+ Sort column"),
       ),
@@ -8113,7 +8113,7 @@ function observeDbTableResize() {
 window.addEventListener("resize", () => { if (document.querySelector(".db-table-editor table[data-table-id]")) refitDbTables(); });
 
 function renderTable(columns, rows) {
-  if (!rows.length) return el("div", { class: "placeholder" }, "No rows.");
+  if (!rows.length) return el("div", { class: "placeholder" }, "No results.");
   return el(
     "div",
     { class: "tablewrap" },
@@ -9157,7 +9157,7 @@ function renderPageMenu() {
     const closeBoth = (fn) => { closePageMenu(); fn(); };
     const custom = rowLimitNow != null && ![50, 200].includes(rowLimitNow);
     sub.append(
-      ...[50, 200].map((n) => item(`${n} rows`, () => closeBoth(() => applyRowLimit(n)), rowLimitNow === n, false, null)),
+      ...[50, 200].map((n) => item(`${n} pages`, () => closeBoth(() => applyRowLimit(n)), rowLimitNow === n, false, null)),
       item("Unlimited", () => closeBoth(() => applyRowLimit(null)), rowLimitNow == null, false, null),
       el("div", { class: "menu-sep" }),
       item(custom ? `Custom… (${rowLimitNow})` : "Custom…", () => { closePageMenu(); openRowLimitDialog(); }, false, false, null),
@@ -9195,7 +9195,7 @@ function renderPageMenu() {
         item("Left tabs", () => closeBoth(() => setDatabaseViewListOption({ view_tabs_position: "left" })), databaseViewListPosition === "left", viewListLocked),
         item("Top tabs", () => closeBoth(() => setDatabaseViewListOption({ view_tabs_position: "top" })), databaseViewListPosition === "top", viewListLocked),
         el("div", { class: "menu-label" }, "View list"),
-        toggleItem("Show row counts", showRowCounts, () => closeBoth(() => setDatabaseViewListOption({ show_view_counts: !showRowCounts })), viewListLocked),
+        toggleItem("Show page counts", showRowCounts, () => closeBoth(() => setDatabaseViewListOption({ show_view_counts: !showRowCounts })), viewListLocked),
       ] : []),
     );
     document.body.append(sub);
@@ -9254,9 +9254,9 @@ function renderPageMenu() {
       await reloadTableData(id);
     };
     overlay.append(el("div", { class: "confirm-dialog" },
-      el("h3", {}, "Row limit"),
+      el("h3", {}, "Page limit"),
       input, warning,
-      el("div", { class: "form-hint" }, "How many rows the table loads at a time. More can always be loaded with Load more — the data itself is unchanged."),
+      el("div", { class: "form-hint" }, "How many pages the table loads at a time. More can always be loaded with Load more — the data itself is unchanged."),
       el("div", { class: "form-actions" },
         el("button", { class: "small-btn", onclick: close }, "Cancel"),
         el("button", { class: "small-btn primary-btn", onclick: apply }, "Apply"),
@@ -9275,7 +9275,7 @@ function renderPageMenu() {
   };
   let rowLimitItem = null;
   if (kind === "database") {
-    rowLimitItem = item("Row limit", () => {
+    rowLimitItem = item("Page limit", () => {
       state.pageMenu.submenu = state.pageMenu.submenu === "rowlimit" ? null : "rowlimit";
       renderPageMenu();
     }, false, false, "has-submenu", PAGE_ICONS.rows);
@@ -9300,7 +9300,7 @@ function renderPageMenu() {
   }
   let allRowsTabItem = null;
   if (kind === "database" && hasSavedViews) {
-    allRowsTabItem = toggleItem('Show "All rows" tab', !hideAllRows, () => closeAndSetDatabaseViewListOption({ hide_all_rows: !hideAllRows }), viewListLocked);
+    allRowsTabItem = toggleItem('Show "All pages" tab', !hideAllRows, () => closeAndSetDatabaseViewListOption({ hide_all_rows: !hideAllRows }), viewListLocked);
   }
   if (kind === "page" && onCurrent) {
     const hist = pageHistories.get(id);
@@ -17199,7 +17199,7 @@ function openNumberFormatDialog(def, tableId) {
     el("label", { class: "form-label" }, el("span", {}, "Suffix"), suffixInput),
     rulesRow,
     previewHost,
-    el("div", { class: "form-hint" }, "Formatting only affects how numbers are displayed (table cells when not editing, list rows, row pages); the stored values are unchanged. Separators follow the regional settings in Settings."),
+    el("div", { class: "form-hint" }, "Formatting only affects how numbers are displayed (table cells when not editing, list entries, database pages); the stored values are unchanged. Separators follow the regional settings in Settings."),
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", onclick: () => save(true) }, "Reset"),
       el("button", { class: "small-btn", onclick: close }, "Cancel"),
@@ -17991,7 +17991,7 @@ function openAddPropertyDialog(pageId, anchorEl) {
   void close;
 }
 
-/** Reload the open row page after a column-level change (rename/type/visibility/duplicate/delete). */
+/** Reload the open database page after a column-level change (rename/type/visibility/duplicate/delete). */
 async function reloadRowPage(pageId) {
   if (state.selection.kind === "page" && state.selection.id === pageId) {
     await loadPage(pageId);
@@ -18844,7 +18844,7 @@ function renderPageEditor(d, sel) {
       placeholder: `Same as template name (${d.title || "Untitled"})`,
       value: curTitleOverride,
       disabled: ro ? "" : null,
-      title: "Title given to each new row created from this template (supports @prop.…, @date.… and @page.title)",
+      title: "Title given to each new page created from this template (supports @prop.…, @date.… and @page.title)",
     });
     let lastOverride = curTitleOverride;
     const commitNewTitle = async () => {
@@ -18871,7 +18871,7 @@ function renderPageEditor(d, sel) {
         el("span", { class: "mi template-banner-icon" }, "dashboard_customize"),
         el("div", { class: "template-banner-text" },
           el("strong", {}, `Template for ${dbName}`),
-          el("span", {}, " — props and blocks here are copied into each new row. Dynamic references: @prop.Status, @page.title, @date.today, @date.yesterday, @date.tomorrow, @date.now, @date.now.hour, @date.now.timezone."),
+          el("span", {}, " — props and blocks here are copied into each new page. Dynamic references: @prop.Status, @page.title, @date.today, @date.yesterday, @date.tomorrow, @date.now, @date.now.hour, @date.now.timezone."),
         ),
         el("div", { class: "template-banner-actions" },
           el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); openElement("database", templateFor); } }, "Open database"),
@@ -18879,12 +18879,12 @@ function renderPageEditor(d, sel) {
       ),
       el("div", { class: "template-page-meta" },
         el("label", { class: "template-meta-row" },
-          el("span", { class: "template-meta-label" }, "New row title"),
+          el("span", { class: "template-meta-label" }, "New page title"),
           newTitleInput,
         ),
         el("label", { class: "template-meta-row template-meta-check" },
           defaultBox,
-          el("span", {}, "Default template for new rows"),
+          el("span", {}, "Default template for new pages"),
         ),
       ),
     );
@@ -19511,7 +19511,7 @@ function renderRevisionDocument(sel, rev) {
   page.append(el("h1", { class: `revision-doc-title${model.titleChanged ? " revision-block-changed" : ""}` }, pageTitle));
   const rowProps = renderRevisionRowProperties(sel, rev);
   if (rowProps) page.append(rowProps);
-  if (rev.rowDeleted) page.append(el("p", { class: "revision-doc-empty" }, "This row was deleted in this revision."));
+  if (rev.rowDeleted) page.append(el("p", { class: "revision-doc-empty" }, "This page was deleted in this revision."));
   const blocks = model.blocks || [];
   if (!blocks.length) {
     page.append(el("p", { class: "revision-doc-empty" }, "This page was empty in this revision."));
@@ -19654,7 +19654,7 @@ function renderRevisionView(sel) {
         const rowChanges = rev.rowFields != null ? revisionRowPropertyChanges(sel, rev) : [];
         if (rowChanges.length) {
           wrap.append(el("div", { class: "revision-row-changes" },
-            el("div", { class: "revision-row-changes-title" }, "Row properties"),
+            el("div", { class: "revision-row-changes-title" }, "Page properties"),
             ...rowChanges.map((ch) => el("div", { class: "revision-row-change" },
               el("span", { class: "revision-row-change-label" }, ch.label),
               el("span", { class: "revision-row-change-before" }, ch.before),
@@ -19688,7 +19688,7 @@ function renderRevisionView(sel) {
           ),
           restoreBtn,
         ),
-        !isPage ? el("div", { class: "form-hint revision-readonly-note" }, "Database history is read-only: Baseless keeps database changes as a continuing history rather than saved snapshots, so a whole database cannot be restored from an old commit. Open a row's page to restore its notes.") : null,
+        !isPage ? el("div", { class: "form-hint revision-readonly-note" }, "Database history is read-only: Baseless keeps database changes as a continuing history rather than saved snapshots, so a whole database cannot be restored from an old commit. Open the database page to restore its notes.") : null,
         tabs,
         viewBody,
       );
@@ -20670,7 +20670,7 @@ function renderSettingsView() {
       return `${(n / (1024 * 1024)).toFixed(1)} MB`;
     };
     const rows = [
-      ["Pages", String(s.pages)], ["Databases", String(s.databases)], ["Columns", String(s.columns)], ["Rows", String(s.rows)],
+      ["Pages", String(s.pages)], ["Databases", String(s.databases)], ["Columns", String(s.columns)], ["Database pages", String(s.rows)],
       ["Assets", `${s.assets} (${fmtBytes(s.asset_bytes)})`], ["Attachments", `${s.attachments} (${fmtBytes(s.attachment_bytes)})`],
       ["Log segments", `${s.log_segments} (${fmtBytes(s.log_bytes)})`], ["Node id", String(s.node_id || "—")], ["Last ingest", String(s.last_ingest || "never")],
     ];
@@ -20717,7 +20717,7 @@ function renderSettingsView() {
       subtitle = "Re-read every page and database into the search cache (search_docs).";
       tiles = [
         statTile("Entries indexed", String(res.indexed ?? 0), null, "good"),
-        statTile("Pages", String(res.pages ?? 0), "incl. row pages"),
+        statTile("Pages", String(res.pages ?? 0), "incl. database pages"),
         statTile("Databases", String(res.databases ?? 0), null),
         statTile("Text indexed", res.text_chars != null ? `${Number(res.text_chars).toLocaleString()} chars` : "—", null),
         statTile("Time", `${res.elapsed_ms ?? 0} ms`, null),
@@ -21715,7 +21715,7 @@ function chooseSuperDatabase(tables) {
     );
     overlay.append(el("div", { class: "confirm-dialog super-db-dialog" },
       el("h3", {}, "Add to database"),
-      el("p", { class: "form-hint" }, "Choose a database. A new row is created with this page's title and note."),
+      el("p", { class: "form-hint" }, "Choose a database. A new page is created with this page's title and note."),
       list,
       el("div", { class: "form-actions" },
         el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(null); } }, "Cancel"),
@@ -23119,7 +23119,7 @@ function renderWelcomeView() {
   const steps = [
     { n: 1, title: "Pick a workspace folder", text: "Choose where your pages and databases live on disk. You can change it later in Settings.", action: el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…") },
     { n: 2, title: "Create a page", text: "Write notes with blocks, images, links and annotations.", action: el("button", { class: "welcome-btn", onclick: () => createElement("page") }, "+ New page") },
-    { n: 3, title: "Create a database", text: "Databases are tables of rows you can edit inline and query with SQL.", action: el("button", { class: "welcome-btn", onclick: () => createElement("database") }, "+ New database") },
+    { n: 3, title: "Create a database", text: "Databases are tables of pages you can edit inline and query with SQL.", action: el("button", { class: "welcome-btn", onclick: () => createElement("database") }, "+ New database") },
   ];
   return el("main", { class: "main" },
     el("div", { class: "page-container narrow" },
@@ -23975,7 +23975,7 @@ function fuzzySubtitle(hit) {
   // Row pages: show the database they belong to, then the matched property/content.
   const head = hit.parent_title ? `${hit.parent_title} › ` : "";
   if (hit.snippet) return `${head}${hit.snippet}`;
-  if (hit.parent_title) return `${hit.parent_title} › Row`;
+  if (hit.parent_title) return `${hit.parent_title} › Page`;
   const chain = breadcrumbChain(state.elements, hit.kind, hit.id);
   if (chain.length > 1) return chain.slice(0, -1).map((c) => c.title || "Untitled").join(" › ");
   return hit.kind === "database" ? "Database" : "Page";
@@ -24094,7 +24094,7 @@ async function loadFuzzyPreview() {
     if (isRowPage) {
       // A row page's properties are the database columns: show label + value.
       const dbName = hit.parent_title || state.elements.find((e) => e.id === d.row.table_id)?.title || "";
-      if (dbName) parts.push(el("div", { class: "fuzzy-pv-meta" }, `Row in ${dbName}`));
+      if (dbName) parts.push(el("div", { class: "fuzzy-pv-meta" }, `Page in ${dbName}`));
       const props = (d.row_properties || []).filter((p) => !isTitleColumnDef({ key: p.name }));
       if (props.length) {
         const meta = {};
@@ -24139,10 +24139,10 @@ async function loadFuzzyPreview() {
     const table = rows.length
       ? el("div", { class: "fuzzy-pv-tablewrap" },
           el("table", { class: "fuzzy-pv-table" }, tableHead, tableBody))
-      : el("div", { class: "fuzzy-pv-placeholder" }, "No rows");
+      : el("div", { class: "fuzzy-pv-placeholder" }, "No pages");
     fuzzy.previewEl.replaceChildren(
       el("div", { class: "fuzzy-pv-head" }, iconEl || defaultTypeIcon("database", "fuzzy-pv-icon"), el("span", { class: "fuzzy-pv-title" }, d.name || hit.title || "Untitled database")),
-      el("div", { class: "fuzzy-pv-meta" }, `${(d.rows || []).length} row(s)${(d.rows || []).length > 8 ? " · showing first 8" : ""}`),
+      el("div", { class: "fuzzy-pv-meta" }, `${(d.rows || []).length} page(s)${(d.rows || []).length > 8 ? " · showing first 8" : ""}`),
       table,
     );
   }
@@ -24474,7 +24474,7 @@ function startRowDrag(e, rowId, tableId, ctl) {
     if (!dragging) {
       if (state.tableSort[tableId] || tableViewState(tableId).tempSort) {
         // Reordering is relative to the custom order: clear the sort first.
-        if (!sortWarned) { sortWarned = true; showToast("Sorted view — clear the sort (↺ Custom order) to reorder rows"); }
+        if (!sortWarned) { sortWarned = true; showToast("Sorted view — clear the sort (↺ Custom order) to reorder pages"); }
         return;
       }
       {
@@ -24483,7 +24483,7 @@ function startRowDrag(e, rowId, tableId, ctl) {
           const filtered = !filterIsEmpty(effectiveFilter(tableViewState(tableId), sel.data.views || []));
           const grouped = !!effectiveGroupBy(tableId, sel.data);
           if (filtered || grouped) {
-            if (!sortWarned) { sortWarned = true; showToast("Filtered, grouped or sorted view — clear it to reorder rows"); }
+            if (!sortWarned) { sortWarned = true; showToast("Filtered, grouped or sorted view — clear it to reorder pages"); }
             return;
           }
         }

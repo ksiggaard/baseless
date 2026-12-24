@@ -51,7 +51,7 @@ test("destructive AI actions require confirmation; reads and additive actions do
 });
 
 test("describeToolCall gives a short human summary for confirmations and activity", () => {
-  assert.match(describeToolCall("delete_row", { rowId: "ROW-123" }), /Delete row.*ROW-123/);
+  assert.match(describeToolCall("delete_row", { rowId: "ROW-123" }), /Delete page.*ROW-123/);
   assert.match(describeToolCall("update_page", { id: "DOC-1", mode: "replace" }), /Replace page content.*DOC-1/);
   assert.match(describeToolCall("update_page", { id: "DOC-1", mode: "append" }), /Append to page.*DOC-1/);
   assert.match(describeToolCall("create_page", { title: "Project notes" }), /Create page.*Project notes/);

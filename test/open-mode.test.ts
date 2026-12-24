@@ -39,7 +39,7 @@ test("inline databases round-trip per-view and All rows open modes", () => {
 test("View popover configures open mode for every active view/database layout", () => {
   const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(pop, "found openViewsSettingsPopover");
-  assert.match(pop, /Open rows as|Open row as|Opening rows/);
+  assert.match(pop, /Open pages as|Open page as|Opening pages/);
   assert.match(pop, /"Page"/);
   assert.match(pop, /"Modal"/);
   assert.match(pop, /"Side panel"/);
@@ -72,7 +72,7 @@ test("modal and right side panel presentations share the page overlay with slide
   assert.match(css, /\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*right:\s*0/);
   assert.match(css, /\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*width:\s*clamp\(/);
   assert.match(css, /@keyframes\s+card-panel-in/);
-  assert.match(guide, /Open rows/);
+  assert.match(guide, /Open pages/);
   assert.match(guide, /right/i);
   assert.match(guide, /modal/i);
 });

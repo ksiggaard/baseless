@@ -38,7 +38,7 @@ finished Baseless workspace looks like.
 - **Connect things** — link tasks to projects, then total up or count values
   automatically with rollups and formulas.
 - **Find anything fast** — press `Ctrl/Cmd + P` to search pages, database
-  rows and their contents.
+  pages and their contents.
 - **Keep it yours** — every workspace is just a folder, easy to back up,
   move or share. You can lock a page or a database, or make a workspace
   read-only.
