@@ -6914,10 +6914,23 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     }
     await set({ open_mode: mode });
   };
+  const columnSettingsBtn = layoutNow === "table"
+    ? el("button", {
+        class: "views-settings-opt views-table-columns-btn", type: "button", disabled: locked ? "disabled" : null,
+        title: "Table column visibility and order",
+        onmousedown: (e) => {
+          e.preventDefault();
+          if (locked) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          close();
+          openColumnsVisibilityMenu({ getBoundingClientRect: () => rect }, tableId, data);
+        },
+      }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column settings")
+    : null;
   const listSettingsBtn = layoutNow === "list"
     ? el("button", {
         class: "views-settings-opt views-list-settings-btn", type: "button", disabled: locked ? "disabled" : null,
-        title: "List layout: visible properties, spacers and separators",
+        title: "List options: visible properties, spacers and separators",
         onmousedown: (e) => {
           e.preventDefault();
           if (locked) return;
@@ -6925,33 +6938,43 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           const a = document.querySelector(".db-views-btn");
           openListLayoutPopover(a || anchor, tableId, data);
         },
-      }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List layout…")
+      }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List options")
     : null;
   const boardNow = activeView ? activeView.board : data.board;
   const hasBoardBase = !!(boardNow && typeof boardNow === "object" && boardNow.by);
-  // Board-layout settings are general to the view's board layout, so keep
-  // Cards… and Columns… in the Layout category regardless of the active layout.
-  const boardSettingsBtns = [
-    el("button", {
-      class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
-      title: "Cards: base property, size, cover, colors and visible properties",
-      onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); },
-    }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Cards…"),
-    el("button", {
-      class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked || !hasBoardBase ? "disabled" : null,
-      title: hasBoardBase ? "Board column visibility and order" : "Choose the base Select property in Cards first",
-      onmousedown: (e) => { e.preventDefault(); if (locked || !hasBoardBase) return; close(); openBoardColumnsDialog(tableId, data); },
-    }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Columns…"),
-  ];
+  const boardSettingsBtns = layoutNow === "board"
+    ? [
+        el("button", {
+          class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Card options: base property, size, cover, colors and visible properties",
+          onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Card options"),
+        el("button", {
+          class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked || !hasBoardBase ? "disabled" : null,
+          title: hasBoardBase ? "Column options: board column visibility and order" : "Choose the base Select property in Card options first",
+          onmousedown: (e) => { e.preventDefault(); if (locked || !hasBoardBase) return; close(); openBoardColumnsDialog(tableId, data); },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column options"),
+      ]
+    : [];
   pop.append(
-    el("div", { class: "filter-sec-title" }, "Layout"),
+    el("div", { class: "filter-sec-title" }, "View layout"),
     el("div", { class: "views-settings-row" },
       optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
       optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
       optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
     ),
-    ...(listSettingsBtn ? [el("div", { class: "views-settings-row" }, listSettingsBtn)] : []),
-    ...(boardSettingsBtns.length ? [el("div", { class: "views-settings-row" }, ...boardSettingsBtns)] : []),
+    ...(layoutNow === "table" ? [
+      el("div", { class: "filter-sec-title" }, "Table options"),
+      el("div", { class: "views-settings-row" }, columnSettingsBtn),
+    ] : []),
+    ...(layoutNow === "list" ? [
+      el("div", { class: "filter-sec-title" }, "List layout"),
+      el("div", { class: "views-settings-row" }, listSettingsBtn),
+    ] : []),
+    ...(layoutNow === "board" ? [
+      el("div", { class: "filter-sec-title" }, "Board layout"),
+      el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
+    ] : []),
     el("div", { class: "filter-sec-title" }, "Open pages as"),
     el("div", { class: "views-settings-row" },
       optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),

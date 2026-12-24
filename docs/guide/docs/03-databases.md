@@ -343,15 +343,17 @@ everywhere.
 ### Table view
 
 The classic grid. Sort by one or more columns, resize and reorder columns,
-hide columns and show page counts. Good for editing lots of data at once.
+hide columns and show page counts. **Column settings** under **Table
+options** in the **View** popover shows, hides and reorders table columns.
+Good for editing lots of data at once.
 When the table is wider than its frame, subtle fades and arrow buttons appear
 on the sides that still have more columns; click an arrow to scroll that way.
 
 ### List view
 
 A compact list layout that shows each page as a tidy line with selected
-properties. Open **List layout…** from the view menu to arrange properties,
-spacers, flexible spacers and separators with drag handles. Everything above
+properties. Open **List options** under **List layout** in the **View** popover
+to arrange properties, spacers, flexible spacers and separators with drag handles. Everything above
 the divider line is visible and everything below is hidden; drag items across
 the line (or drag the line) to show or hide them.
 
@@ -360,11 +362,11 @@ the line (or drag the line) to show or hide them.
 A kanban-style board groups cards into columns by a **Select** column (for
 example Status: Planned, Active, Done).
 
-- Open **Cards…** in the **View** popover (or choose Board in the new-view
-  dialog) to pick the base Select column, card size (Small, Medium, Large),
-  whether cards show the page cover image, colored cards, and which
-  properties are visible on cards. **Columns…** in the same popover controls
-  the visibility and order of the board columns.
+- Open **Card options** under **Board layout** in the **View** popover (or
+  choose Board in the new-view dialog) to pick the base Select column, card
+  size (Small, Medium, Large), whether cards show the page cover image,
+  colored cards, and which properties are visible on cards. **Column options**
+  in the same section controls the visibility and order of the board columns.
 - Right-click a card for its context menu: **Open page**, **Open in new tab**,
   **Move card to column** (opens a side submenu listing the board's columns;
   picking one sets the card's Select value), and **Delete card** (deleted pages
@@ -388,12 +390,12 @@ example Status: Planned, Active, Done).
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll
   the board.
-- **Cards…** manages the base Select property, card size, cover image,
-  colored cards and visible card properties. **Columns…** manages board column
-  visibility and order. Both use drag handles with a divider line: everything
-  above the line is shown/visible, everything below is hidden. Drag items
-  across the line (or drag the line) to show or hide them; there are no
-  checkboxes or arrow buttons.
+- **Card options** manages the base Select property, card size, cover image,
+  colored cards and visible card properties. **Column options** manages board
+  column visibility and order. Both use drag handles with a divider line:
+  everything above the line is shown/visible, everything below is hidden.
+  Drag items across the line (or drag the line) to show or hide them; there
+  are no checkboxes or arrow buttons.
 - The **Projects** database has a **Board** view you can click to see
   this in action.
 
@@ -417,6 +419,9 @@ changes are shown with a marker until you save or discard them.
 
 ### View tabs and view options
 
+- Open the **View** popover to choose the **View layout** (Table, List or
+  Board) and the options for that layout (Table options, List layout or
+  Board layout) plus **Open pages as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
 - Open the database `⋯` menu → **Layout** and use **View list position** to
