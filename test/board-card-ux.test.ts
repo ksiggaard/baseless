@@ -49,15 +49,31 @@ test("modal page keeps favorite, page menu, cover and icon actions reachable abo
   assert.match(css, /\.card-modal-body \.view-icon-row \.icon-btn/);
 });
 
-test("board options use a divider drag list without checkboxes or move buttons", () => {
-  const dlg = /function openBoardOptionsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
-  assert.ok(dlg, "found openBoardOptionsDialog");
+test("board cards use one Cards overlay with base property, card options and divider drag lists", () => {
+  const dlg = /function openBoardCardsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(dlg, "found openBoardCardsDialog");
+  assert.doesNotMatch(app, /function openBoardSetupDialog|function openBoardOptionsDialog/);
+  assert.match(dlg, /Base on|Select property/);
+  assert.match(dlg, /Card size/);
+  assert.match(dlg, /Show the page cover image/);
+  assert.match(dlg, /colored cards/i);
+  assert.match(dlg, /Visible properties/);
+  assert.match(dlg, /Columns/);
   assert.doesNotMatch(dlg, /title: "Move up"|title: "Move down"/, "no up/down reorder buttons");
   assert.doesNotMatch(dlg, /check to show|uncheck to hide/, "no checkbox wording");
   assert.match(dlg, /above the line/);
   assert.match(dlg, /drag_indicator/);
   assert.match(dlg, /dividerRowEl\(/);
   assert.match(dlg, /propsHost|colsHost/);
+  const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(pop, "found openViewsSettingsPopover");
+  assert.match(pop, /Cards…/);
+  assert.match(pop, /openBoardCardsDialog\(tableId, data\)/);
+  assert.doesNotMatch(pop, /Board property…|Board options…|openBoardSetupDialog|openBoardOptionsDialog/);
+  assert.match(app, /openBoardCardsDialog\(tableId, data, \{ layout: true \}\)/);
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  assert.match(guide, /Cards…/);
+  assert.doesNotMatch(guide, /Board property…|Board options…/);
 });
 
 test("list layout uses divider drag visibility and supports hidden spacers/separators", () => {
