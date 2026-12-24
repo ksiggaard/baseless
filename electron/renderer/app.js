@@ -41,7 +41,7 @@ import { renderDrawingSvg } from "./drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "./drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "./drawing-view.js";
 import { createTable, parseTable, serializeTable, cellText, setCellText, insertRow, deleteRow, insertCol, deleteCol, setColWidth, setRowHeight, toggleHeaderRow, toggleHeaderCol, mergeCells, splitCell, cellCoverage, isMerged, clampTableSize, duplicateCol, duplicateRow, clearCol, clearRow, moveCell, nearAddButton, setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES } from "./table-block.js";
-import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule } from "./md-blocks.js";
+import { parseMarkdownBlocks, looksLikeMarkdown, todoInputRule, EMPTY_PARAGRAPH_MARKER } from "./md-blocks.js";
 import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInlineView, deleteInlineView, setInlineActiveView, reorderInlineViews, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "./inline-database.js";
 import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
@@ -10674,6 +10674,7 @@ function blockMarkdownForClipboard(b) {
     case "divider": return "---";
     case "raw": return t;
     case "table": return "```table\n" + t + "\n```";
+    case "paragraph": return t === "" ? EMPTY_PARAGRAPH_MARKER : t;
     default: return t;
   }
 }

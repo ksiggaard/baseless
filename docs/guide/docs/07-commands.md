@@ -32,6 +32,9 @@ local/                temporary search cache (safe to delete; rebuilt automatica
   travel with the page, while changing last-edited details stay on this
   computer so Git sync does not create needless conflicts; older pages are
   tidied up automatically when first opened.
+- **Empty paragraphs** used for vertical spacing are stored as a standalone
+  `<!-- Space -->` line in the page markdown, so they survive reopening while
+  remaining an invisible HTML comment to ordinary markdown readers.
 - **Mermaid diagrams** are ordinary fenced `mermaid` code blocks (`lang:
   "mermaid"`) rendered locally in the app; they need no separate storage
   format.

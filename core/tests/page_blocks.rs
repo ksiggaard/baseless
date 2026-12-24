@@ -88,3 +88,27 @@ fn save_page_still_accepts_plain_body_for_backcompat() {
     assert_eq!(back["result"]["blocks"].as_array().unwrap().len(), 2);
     assert_eq!(back["result"]["body"].as_str().unwrap(), "# x\n\nbody\n");
 }
+
+#[test]
+fn save_page_with_blocks_preserves_empty_spacing_paragraphs_on_reload() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (id, _) = make_page(&mut conn, &root, "");
+    let blocks = json!([
+        {"type":"paragraph","text":"First"},
+        {"type":"paragraph","text":""},
+        {"type":"paragraph","text":"Second"},
+    ]);
+    let r = call(&mut conn, &root, json!({"id":3,"cmd":"save_page","args":{"id": id, "title":"B", "blocks": blocks}}));
+    assert_eq!(r["ok"], true, "{r}");
+
+    // Reopen (as leaving and returning to the document does): the empty
+    // paragraph between the two text blocks is still there.
+    let back = call(&mut conn, &root, json!({"id":4,"cmd":"page","args":{"id": id}}));
+    let got = back["result"]["blocks"].as_array().unwrap();
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert_eq!(got[0]["text"], "First");
+    assert_eq!(got[1]["type"], "paragraph");
+    assert_eq!(got[1]["text"], "");
+    assert_eq!(got[2]["text"], "Second");
+}

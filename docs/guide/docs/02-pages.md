@@ -45,6 +45,9 @@ Write normally, then use these blocks:
 - **Checkboxes** — type `[] `, `[x] ` or `- [ ] ` at the start of a line; click
   the box to tick it off.
 - **Quotes and dividers** — for emphasis and visual breaks.
+- **Empty paragraphs** — leave a line empty (press `Enter` twice) to add
+  vertical space between blocks. Empty paragraphs are kept when you leave and
+  return to the page.
 - **Code blocks** — with language labels and syntax highlighting; use
   `Shift + Enter` for a new line inside a block.
 - **Mermaid diagrams** — add a code block and choose **Mermaid** as its
