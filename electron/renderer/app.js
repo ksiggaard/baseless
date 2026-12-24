@@ -6929,20 +6929,20 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     : null;
   const boardNow = activeView ? activeView.board : data.board;
   const hasBoardBase = !!(boardNow && typeof boardNow === "object" && boardNow.by);
-  const boardSettingsBtns = layoutNow === "board"
-    ? [
-        el("button", {
-          class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
-          title: "Cards: base property, size, cover, colors and visible properties",
-          onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); },
-        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Cards…"),
-        el("button", {
-          class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked || !hasBoardBase ? "disabled" : null,
-          title: hasBoardBase ? "Board column visibility and order" : "Choose the base Select property in Cards first",
-          onmousedown: (e) => { e.preventDefault(); if (locked || !hasBoardBase) return; close(); openBoardColumnsDialog(tableId, data); },
-        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Columns…"),
-      ]
-    : [];
+  // Board-layout settings are general to the view's board layout, so keep
+  // Cards… and Columns… in the Layout category regardless of the active layout.
+  const boardSettingsBtns = [
+    el("button", {
+      class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+      title: "Cards: base property, size, cover, colors and visible properties",
+      onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); },
+    }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Cards…"),
+    el("button", {
+      class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked || !hasBoardBase ? "disabled" : null,
+      title: hasBoardBase ? "Board column visibility and order" : "Choose the base Select property in Cards first",
+      onmousedown: (e) => { e.preventDefault(); if (locked || !hasBoardBase) return; close(); openBoardColumnsDialog(tableId, data); },
+    }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Columns…"),
+  ];
   pop.append(
     el("div", { class: "filter-sec-title" }, "Layout"),
     el("div", { class: "views-settings-row" },
