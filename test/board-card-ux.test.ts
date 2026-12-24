@@ -53,7 +53,7 @@ test("board cards use one Cards overlay without column visibility", () => {
   const dlg = /function openBoardCardsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(dlg, "found openBoardCardsDialog");
   assert.doesNotMatch(app, /function openBoardSetupDialog|function openBoardOptionsDialog/);
-  assert.match(dlg, /Base on|Select property/);
+  assert.doesNotMatch(dlg, /"Base on"|baseSel|boardBaseColumns/);
   assert.match(dlg, /Card size/);
   assert.match(dlg, /Show the page cover image/);
   assert.match(dlg, /colored cards/i);
@@ -69,10 +69,10 @@ test("board cards use one Cards overlay without column visibility", () => {
   assert.ok(pop, "found openViewsSettingsPopover");
   assert.match(pop, /Card options/);
   assert.match(pop, /Column options/);
-  assert.match(pop, /openBoardCardsDialog\(tableId, data\)/);
-  assert.match(pop, /openBoardColumnsDialog\(tableId, data\)/);
+  assert.match(pop, /openBoardCardsDialog\(tableId, d\)/);
+  assert.match(pop, /openBoardColumnsDialog\(tableId, d\)/);
   assert.doesNotMatch(pop, /Board property…|Board options…|openBoardSetupDialog|openBoardOptionsDialog/);
-  assert.match(app, /openBoardCardsDialog\(tableId, data, \{ layout: true \}\)/);
+  assert.match(app, /openBoardColumnsDialog\(tableId, data, \{ layout: true \}\)/);
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   assert.match(guide, /Card options/);
   assert.match(guide, /Column options/);
@@ -89,6 +89,10 @@ test("board column visibility/order has its own Columns dialog with divider drag
   assert.match(dlg, /colsHost/);
   assert.match(dlg, /hidden_options/);
   assert.match(dlg, /order: colOrder/);
+  assert.match(dlg, /"Base on"/);
+  assert.match(dlg, /baseSel/);
+  assert.match(dlg, /boardBaseColumns/);
+  assert.match(dlg, /Back/);
 });
 
 test("database view menu and toolbar buttons use icons, with icon-only where appropriate", () => {

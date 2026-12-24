@@ -5595,7 +5595,7 @@ function renderEditableTable(tableId, data) {
     if (!boardBaseDef) {
       return el("div", { class: "db-board-empty placeholder" },
         el("div", {}, "Board view — choose the Select property to base the columns on."),
-        ro ? null : el("button", { class: "small-btn primary-btn", onmousedown: (e) => { e.preventDefault(); openBoardCardsDialog(tableId, data, { layout: true }); } }, "Choose property…"));
+        ro ? null : el("button", { class: "small-btn primary-btn", onmousedown: (e) => { e.preventDefault(); openBoardColumnsDialog(tableId, data, { layout: true }); } }, "Choose property…"));
     }
     const { names: optionNamesRaw, colorMap } = boardOptionDefs();
     const baseLabel = boardBaseDef.label || boardBaseDef.key;
@@ -6572,8 +6572,9 @@ function boardBaseColumns(defs) {
   return (defs || []).filter((d) => !isTitleColumnDef(d) && propTypeForColumn(d) === "select");
 }
 
-/** Cards dialog for board views: the base Select property, card size, cover
- *  image, colored cards and visible card properties (divider drag list). */
+/** Card options dialog for board views: card size, cover image, colored
+ *  cards and visible card properties (divider drag list). The base Select
+ *  property and board column visibility/order live in Column options. */
 function openBoardCardsDialog(tableId, data, opts = {}) {
   const { layout = false, onDone = null } = opts;
   const overlay = el("div", { class: "confirm-overlay" });
@@ -6584,23 +6585,13 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
   const cur = activeV
     ? (activeV.board && typeof activeV.board === "object" ? activeV.board : {})
     : (data.board && typeof data.board === "object" ? data.board : {});
-  const choices = boardBaseColumns(defs);
-  const baseSel = el("select", { class: "form-input" },
-    ...choices.map((d) => el("option", { value: d.key, selected: cur.by === d.key }, d.label || d.key)));
-  if (cur.by && !choices.some((d) => d.key === cur.by)) {
-    baseSel.append(el("option", { value: "" }, "Choose a Select property…"));
-    baseSel.value = "";
-  } else if (!cur.by) {
-    baseSel.value = choices[0]?.key || "";
-  }
   const sizeSel = el("select", { class: "form-input" },
     ...[["small", "Small"], ["medium", "Medium (default)"], ["large", "Large"]].map(([v, l]) => el("option", { value: v, selected: (cur.card_size || "medium") === v }, l)));
   const coverBox = el("input", { type: "checkbox", checked: cur.show_cover === true });
   const coloredBox = el("input", { type: "checkbox", checked: cur.colored_cards === true });
-  const errorEl = el("div", { class: "form-warning", role: "alert" });
-  const propChoicesFor = (byKey) => defs.filter((d) => d && d.key !== byKey && !isTitleColumnDef(d));
-  let propKeys = boardPropertyOrder(cur.properties, propChoicesFor(baseSel.value));
-  const selectedProps = (Array.isArray(cur.properties) ? cur.properties : []).filter((k) => propChoicesFor(baseSel.value).some((d) => d.key === k));
+  const propChoices = () => defs.filter((d) => d && d.key !== cur.by && !isTitleColumnDef(d));
+  let propKeys = boardPropertyOrder(cur.properties, propChoices());
+  const selectedProps = (Array.isArray(cur.properties) ? cur.properties : []).filter((k) => propChoices().some((d) => d.key === k));
   let propVisibleCount = Math.min(propKeys.length, new Set(selectedProps).size);
 
   const propsHost = el("div", { class: "board-options-props columns-menu-list" });
@@ -6647,7 +6638,7 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
 
   const drawProps = () => {
     const rows = [];
-    const choicesNow = propChoicesFor(baseSel.value);
+    const choicesNow = propChoices();
     propKeys.forEach((key, idx) => {
       if (idx === propVisibleCount) rows.push(propsDivider(propVisibleCount, propKeys.length));
       const d = choicesNow.find((x) => x.key === key);
@@ -6670,27 +6661,16 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
     if (!propKeys.length) rows.push(el("div", { class: "filter-empty-hint" }, "No properties to show"));
     propsHost.replaceChildren(...rows);
   };
-  baseSel.addEventListener("change", () => {
-    const nextChoices = propChoicesFor(baseSel.value);
-    const visibleKeys = propKeys.slice(0, propVisibleCount).filter((k) => nextChoices.some((d) => d.key === k));
-    const hiddenKeys = propKeys.slice(propVisibleCount).filter((k) => nextChoices.some((d) => d.key === k));
-    propKeys = boardPropertyOrder([...visibleKeys, ...hiddenKeys], nextChoices);
-    propVisibleCount = visibleKeys.length;
-    drawProps();
-    errorEl.textContent = "";
-  });
   drawProps();
 
+  const backToViewMenu = () => {
+    close();
+    const btn = document.querySelector(".db-views-btn");
+    if (btn) openViewsSettingsPopover(btn, tableId, currentTableData(tableId) || data);
+  };
   const save = async () => {
-    errorEl.textContent = "";
-    const by = baseSel.value;
-    if (!by) {
-      errorEl.textContent = choices.length ? "Pick a Select property." : "Add a Select property to the database first — a board is based on a single-select property.";
-      return;
-    }
     const board = {
       ...cur,
-      by,
       card_size: sizeSel.value,
       properties: propKeys.slice(0, propVisibleCount),
       show_cover: coverBox.checked,
@@ -6702,20 +6682,17 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
   };
 
   overlay.append(el("div", { class: "confirm-dialog board-cards-dialog" },
-    el("h3", {}, "Cards"),
-    el("div", { class: "form-hint" }, "Each option of the base Select property becomes a board column."),
-    choices.length
-      ? el("label", { class: "form-label" }, "Base on", baseSel)
-      : el("div", { class: "form-hint" }, "This database has no Select property yet. Add one (e.g. Stage or Status) and choose its options first."),
+    el("h3", {}, "Card options"),
+    el("div", { class: "form-hint" }, "Choose card size, cover and the properties shown on cards. The base property and board columns are in Column options."),
     el("label", { class: "form-label" }, "Card size", sizeSel),
     el("label", { class: "form-check-row" }, coverBox, el("span", {}, "Show the page cover image on top of cards")),
     el("label", { class: "form-check-row" }, coloredBox, el("span", {}, "Use colored cards (tint each card by its Select option color)")),
     el("div", { class: "form-label" }, "Visible properties (above the line: shown · below: hidden)"),
     propsHost,
-    errorEl,
     el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: backToViewMenu }, "Back"),
       el("button", { class: "small-btn", onclick: close }, "Cancel"),
-      choices.length ? el("button", { class: "small-btn primary", onclick: save }, "Save") : null,
+      el("button", { class: "small-btn primary", onclick: save }, "Save"),
     ),
   ));
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
@@ -6723,9 +6700,11 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
   document.body.append(overlay);
 }
 
-/** Board Columns dialog: visibility and order of the base Select property's
- *  option columns. Drag rows across the divider line to show/hide. */
-function openBoardColumnsDialog(tableId, data, onDone = null) {
+/** Column options dialog for board views: the base Select property and the
+ *  visibility/order of its option columns. Drag rows across the divider line
+ *  to show/hide. */
+function openBoardColumnsDialog(tableId, data, opts = {}) {
+  const { layout = false, onDone = null } = opts;
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
   const defs = data.column_defs || [];
@@ -6734,33 +6713,39 @@ function openBoardColumnsDialog(tableId, data, onDone = null) {
   const cur = activeV
     ? (activeV.board && typeof activeV.board === "object" ? activeV.board : {})
     : (data.board && typeof data.board === "object" ? data.board : {});
-  const baseDef = cur.by ? defs.find((d) => d.key === cur.by && propTypeForColumn(d) === "select" && !isTitleColumnDef(d)) : null;
-  if (!baseDef) {
-    overlay.append(el("div", { class: "confirm-dialog board-columns-dialog" },
-      el("h3", {}, "Columns"),
-      el("div", { class: "form-hint" }, "Choose the base Select property in Cards first."),
-      el("div", { class: "form-actions" }, el("button", { class: "small-btn", onclick: close }, "Cancel")),
-    ));
-    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
-    overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
-    document.body.append(overlay);
-    return;
+  const choices = boardBaseColumns(defs);
+  const baseSel = el("select", { class: "form-input" },
+    ...choices.map((d) => el("option", { value: d.key, selected: cur.by === d.key }, d.label || d.key)));
+  if (cur.by && !choices.some((d) => d.key === cur.by)) {
+    baseSel.append(el("option", { value: "" }, "Choose a Select property…"));
+    baseSel.value = "";
+  } else if (!cur.by) {
+    baseSel.value = choices[0]?.key || "";
   }
-  const opts = baseDef.config && Array.isArray(baseDef.config.options) ? baseDef.config.options : [];
-  const used = [];
-  for (const r of (currentTableData(tableId)?.rows || [])) {
-    const v = r[baseDef.label || baseDef.key];
-    const n = v == null || v === "" ? "" : String(v);
-    if (n && !opts.some((o) => String(o.name) === n) && !used.includes(n)) used.push(n);
-  }
-  const names = [...opts.map((o) => String(o.name)), ...used];
-  names.push("");
-  const uniqueNames = names.filter((n, i) => names.indexOf(n) === i);
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+  const columnNamesFor = (byKey) => {
+    const base = defs.find((d) => d.key === byKey && propTypeForColumn(d) === "select" && !isTitleColumnDef(d));
+    const optsList = base && base.config && Array.isArray(base.config.options) ? base.config.options : [];
+    const used = [];
+    for (const r of (currentTableData(tableId)?.rows || [])) {
+      const v = base ? r[base.label || base.key] : null;
+      const n = v == null || v === "" ? "" : String(v);
+      if (n && !optsList.some((o) => String(o.name) === n) && !used.includes(n)) used.push(n);
+    }
+    const names = [...optsList.map((o) => String(o.name)), ...used];
+    names.push("");
+    return names.filter((n, i) => names.indexOf(n) === i);
+  };
+  const applyColumnState = (names, order, hidden) => {
+    const ordered = [...order.filter((n) => names.includes(n)), ...names.filter((n) => !order.includes(n))];
+    colOrder = [...ordered.filter((n) => !hidden.has(n)), ...ordered.filter((n) => hidden.has(n))];
+    colVisibleCount = ordered.filter((n) => !hidden.has(n)).length;
+  };
   const hiddenSet = new Set(Array.isArray(cur.hidden_options) ? cur.hidden_options.map(String) : []);
   const savedOrder = Array.isArray(cur.order) ? cur.order.map(String) : [];
-  const ordered = [...savedOrder.filter((n) => uniqueNames.includes(n)), ...uniqueNames.filter((n) => !savedOrder.includes(n))];
-  let colOrder = [...ordered.filter((n) => !hiddenSet.has(n)), ...ordered.filter((n) => hiddenSet.has(n))];
-  let colVisibleCount = ordered.filter((n) => !hiddenSet.has(n)).length;
+  let colOrder = [];
+  let colVisibleCount = 0;
+  applyColumnState(columnNamesFor(baseSel.value), savedOrder, hiddenSet);
 
   const colsHost = el("div", { class: "board-options-cols columns-menu-list" });
   let dragCols = null;
@@ -6826,22 +6811,44 @@ function openBoardColumnsDialog(tableId, data, onDone = null) {
     if (!colOrder.length) rows.push(el("div", { class: "filter-empty-hint" }, "No columns"));
     colsHost.replaceChildren(...rows);
   };
+  baseSel.addEventListener("change", () => {
+    applyColumnState(columnNamesFor(baseSel.value), [], new Set());
+    drawCols();
+    errorEl.textContent = "";
+  });
   drawCols();
 
-  const save = async () => {
-    const board = { ...cur, hidden_options: colOrder.slice(colVisibleCount), order: colOrder };
+  const backToViewMenu = () => {
     close();
-    const ok = await saveBoardConfig(tableId, data, board, null);
+    const btn = document.querySelector(".db-views-btn");
+    if (btn) openViewsSettingsPopover(btn, tableId, currentTableData(tableId) || data);
+  };
+  const save = async () => {
+    errorEl.textContent = "";
+    const by = baseSel.value;
+    if (!by) {
+      errorEl.textContent = choices.length ? "Pick a Select property." : "Add a Select property to the database first — a board is based on a single-select property.";
+      return;
+    }
+    const board = { ...cur, by, hidden_options: colOrder.slice(colVisibleCount), order: colOrder };
+    if (Array.isArray(cur.properties)) board.properties = cur.properties.filter((k) => k !== by);
+    close();
+    const ok = await saveBoardConfig(tableId, data, board, layout ? "board" : null);
     if (ok && onDone) await onDone();
   };
 
   overlay.append(el("div", { class: "confirm-dialog board-columns-dialog" },
-    el("h3", {}, `Columns — ${baseDef.label || baseDef.key}`),
-    el("div", { class: "form-hint" }, "Drag to reorder or hide columns: above the line is visible, below is hidden."),
-    colsHost,
+    el("h3", {}, "Column options"),
+    el("div", { class: "form-hint" }, "Choose the base Select property and drag columns to reorder or hide them: above the line is visible, below is hidden."),
+    choices.length
+      ? el("label", { class: "form-label" }, "Base on", baseSel)
+      : el("div", { class: "form-hint" }, "This database has no Select property yet. Add one (e.g. Stage or Status) and choose its options first."),
+    choices.length ? colsHost : null,
+    errorEl,
     el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: backToViewMenu }, "Back"),
       el("button", { class: "small-btn", onclick: close }, "Cancel"),
-      el("button", { class: "small-btn primary", onclick: save }, "Save"),
+      choices.length ? el("button", { class: "small-btn primary", onclick: save }, "Save") : null,
     ),
   ));
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
@@ -6849,149 +6856,160 @@ function openBoardColumnsDialog(tableId, data, onDone = null) {
   document.body.append(overlay);
 }
 
-/** View popover: per-view layout, layout options and row opening. Database-wide
- *  view-list options live in the database menu's Layout submenu. */
+/** View popover: per-view layout, layout-specific options and page opening.
+ *  Database-wide view-list options live in the database menu's Layout submenu. */
 function openViewsSettingsPopover(anchor, tableId, data) {
   document.querySelectorAll(".views-settings-popover").forEach((n) => n.remove());
-  const ro = currentReadonly();
-  const locked = !!data.locked || ro;
+  let currentData = data;
   const pop = el("div", { class: "prop-popover views-settings-popover" });
-  anchor.classList.add("open");
-  const close = () => { pop.remove(); anchor.classList.remove("open"); document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true); };
+  const viewButton = () => document.querySelector(".db-views-btn") || anchor;
+  const setButtonOpen = (on) => {
+    const btn = viewButton();
+    if (btn && btn.classList) btn.classList.toggle("open", on);
+  };
+  setButtonOpen(true);
+  const close = () => { pop.remove(); setButtonOpen(false); document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true); };
   const onDoc = (e) => { if (!pop.isConnected) { close(); return; } if (e.target.closest?.(".views-settings-popover, .db-views-btn")) return; close(); };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
-  const set = async (patch) => {
-    if (locked) return;
+  const positionPop = () => {
+    const r = viewButton().getBoundingClientRect();
+    pop.style.left = `${Math.round(r.left)}px`;
+    pop.style.top = `${Math.round(r.bottom + 4)}px`;
+    requestAnimationFrame(() => {
+      if (!pop.isConnected) return;
+      const pr = pop.getBoundingClientRect();
+      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+    });
+  };
+  const saveDatabaseOptions = async (patch) => {
     const r = await setTableViewOptions("database", tableId, patch);
-    if (!r.ok) { showToast(`View list setting failed: ${r.error}`); return; }
+    if (!r.ok) { showToast(`View list setting failed: ${r.error}`); return false; }
     const targetData = currentTableData(tableId);
     if (targetData) {
       targetData.view = r.result;
       if (r.result.open_mode !== undefined) targetData.open_mode = r.result.open_mode;
     }
-    close();
-    await reloadTable(tableId);
+    return true;
   };
-  const optBtn = (label, active, fn, icon = "") => el("button", {
-    class: `views-settings-opt${active ? " on" : ""}`, type: "button", disabled: locked ? "disabled" : null, title: label,
-    onmousedown: (e) => { e.preventDefault(); fn(); },
-  }, icon ? el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, icon) : null, label);
-  // Layout is part of the view: a saved view's layout is saved on the view
-  // (upsert_view); the "All pages" tab's layout lives on the database.
-  const st = tableViewState(tableId);
-  const activeView = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
-  const layoutNow = data.layout === "list" ? "list" : data.layout === "board" ? "board" : "table";
-  const setLayout = async (layout) => {
-    if (locked || layout === layoutNow) return;
-    if (activeView) {
-      const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, layout });
-      if (!res) return;
+  const redraw = () => {
+    const d = currentData;
+    const locked = !!d.locked || currentReadonly();
+    const optBtn = (label, active, fn, icon = "") => el("button", {
+      class: `views-settings-opt${active ? " on" : ""}`, type: "button", disabled: locked ? "disabled" : null, title: label,
+      onmousedown: (e) => { e.preventDefault(); fn(); },
+    }, icon ? el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, icon) : null, label);
+    // Layout is part of the view: a saved view's layout is saved on the view
+    // (upsert_view); the "All pages" tab's layout lives on the database.
+    const st = tableViewState(tableId);
+    const activeView = st.activeViewId ? (d.views || []).find((v) => v.id === st.activeViewId) : null;
+    const layoutNow = d.layout === "list" ? "list" : d.layout === "board" ? "board" : "table";
+    const setLayout = async (layout) => {
+      if (locked || layout === layoutNow) return;
+      if (activeView) {
+        const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, layout });
+        if (!res) return;
+      } else if (!(await saveDatabaseOptions({ layout }))) {
+        return;
+      }
+      await reloadTable(tableId);
+      currentData = currentTableData(tableId) || currentData;
+      redraw();
+      positionPop();
+      setButtonOpen(true);
+    };
+    const setBoardLayout = () => {
+      if (locked) return;
+      // An active saved view may have its own board config; the database's
+      // (All pages) board config doesn't count for a different view.
+      const ownBoard = activeView ? (activeView.board && typeof activeView.board === "object" ? activeView.board : null) : (d.board && typeof d.board === "object" ? d.board : null);
+      const hasBase = !!(ownBoard && ownBoard.by);
+      if (!hasBase) { close(); openBoardColumnsDialog(tableId, currentData, { layout: true }); return; }
+      setLayout("board");
+    };
+    const openModeNow = resolveOpenMode(d.open_mode, layoutNow);
+    const setOpenMode = async (mode) => {
+      if (locked) return;
+      if (activeView) {
+        const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, open_mode: mode });
+        if (!res) return;
+      } else if (!(await saveDatabaseOptions({ open_mode: mode }))) {
+        return;
+      }
       close();
       await reloadTable(tableId);
-      return;
-    }
-    await set({ layout });
+    };
+    const columnSettingsBtn = layoutNow === "table"
+      ? el("button", {
+          class: "views-settings-opt views-table-columns-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Table column visibility and order",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            close();
+            openColumnsVisibilityMenu({ getBoundingClientRect: () => rect }, tableId, d);
+          },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column settings")
+      : null;
+    const listSettingsBtn = layoutNow === "list"
+      ? el("button", {
+          class: "views-settings-opt views-list-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "List options: visible properties, spacers and separators",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            close();
+            const a = document.querySelector(".db-views-btn");
+            openListLayoutPopover(a || anchor, tableId, d);
+          },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List options")
+      : null;
+    const boardSettingsBtns = layoutNow === "board"
+      ? [
+          el("button", {
+            class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Card options: size, cover, colors and visible properties",
+            onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, d); },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Card options"),
+          el("button", {
+            class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Column options: base property, visibility and order",
+            onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardColumnsDialog(tableId, d); },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column options"),
+        ]
+      : [];
+    pop.replaceChildren(
+      el("div", { class: "filter-sec-title" }, "View layout"),
+      el("div", { class: "views-settings-row" },
+        optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
+        optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
+        optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
+      ),
+      ...(layoutNow === "table" ? [
+        el("div", { class: "filter-sec-title" }, "Table options"),
+        el("div", { class: "views-settings-row" }, columnSettingsBtn),
+      ] : []),
+      ...(layoutNow === "list" ? [
+        el("div", { class: "filter-sec-title" }, "List layout"),
+        el("div", { class: "views-settings-row" }, listSettingsBtn),
+      ] : []),
+      ...(layoutNow === "board" ? [
+        el("div", { class: "filter-sec-title" }, "Board layout"),
+        el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
+      ] : []),
+      el("div", { class: "filter-sec-title" }, "Open pages as"),
+      el("div", { class: "views-settings-row" },
+        optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),
+        optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal"), "picture_in_picture"),
+        optBtn("Side panel", openModeNow === "panel", () => setOpenMode("panel"), "view_sidebar"),
+      ),
+      ...(locked ? [el("div", { class: "filter-name-hint" }, "Locked — view settings are read-only")] : []),
+    );
   };
-  const setBoardLayout = () => {
-    if (locked) return;
-    // An active saved view may have its own board config; the database's
-    // (All rows) board config doesn't count for a different view.
-    const ownBoard = activeView ? (activeView.board && typeof activeView.board === "object" ? activeView.board : null) : (data.board && typeof data.board === "object" ? data.board : null);
-    const hasBase = !!(ownBoard && ownBoard.by);
-    close();
-    if (!hasBase) openBoardCardsDialog(tableId, data, { layout: true });
-    else setLayout("board");
-  };
-  const openModeNow = resolveOpenMode(data.open_mode, layoutNow);
-  const setOpenMode = async (mode) => {
-    if (locked) return;
-    if (activeView) {
-      const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, open_mode: mode });
-      if (!res) return;
-      close();
-      await reloadTable(tableId);
-      return;
-    }
-    await set({ open_mode: mode });
-  };
-  const columnSettingsBtn = layoutNow === "table"
-    ? el("button", {
-        class: "views-settings-opt views-table-columns-btn", type: "button", disabled: locked ? "disabled" : null,
-        title: "Table column visibility and order",
-        onmousedown: (e) => {
-          e.preventDefault();
-          if (locked) return;
-          const rect = e.currentTarget.getBoundingClientRect();
-          close();
-          openColumnsVisibilityMenu({ getBoundingClientRect: () => rect }, tableId, data);
-        },
-      }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column settings")
-    : null;
-  const listSettingsBtn = layoutNow === "list"
-    ? el("button", {
-        class: "views-settings-opt views-list-settings-btn", type: "button", disabled: locked ? "disabled" : null,
-        title: "List options: visible properties, spacers and separators",
-        onmousedown: (e) => {
-          e.preventDefault();
-          if (locked) return;
-          close();
-          const a = document.querySelector(".db-views-btn");
-          openListLayoutPopover(a || anchor, tableId, data);
-        },
-      }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List options")
-    : null;
-  const boardNow = activeView ? activeView.board : data.board;
-  const hasBoardBase = !!(boardNow && typeof boardNow === "object" && boardNow.by);
-  const boardSettingsBtns = layoutNow === "board"
-    ? [
-        el("button", {
-          class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
-          title: "Card options: base property, size, cover, colors and visible properties",
-          onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); },
-        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Card options"),
-        el("button", {
-          class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked || !hasBoardBase ? "disabled" : null,
-          title: hasBoardBase ? "Column options: board column visibility and order" : "Choose the base Select property in Card options first",
-          onmousedown: (e) => { e.preventDefault(); if (locked || !hasBoardBase) return; close(); openBoardColumnsDialog(tableId, data); },
-        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column options"),
-      ]
-    : [];
-  pop.append(
-    el("div", { class: "filter-sec-title" }, "View layout"),
-    el("div", { class: "views-settings-row" },
-      optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
-      optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
-      optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
-    ),
-    ...(layoutNow === "table" ? [
-      el("div", { class: "filter-sec-title" }, "Table options"),
-      el("div", { class: "views-settings-row" }, columnSettingsBtn),
-    ] : []),
-    ...(layoutNow === "list" ? [
-      el("div", { class: "filter-sec-title" }, "List layout"),
-      el("div", { class: "views-settings-row" }, listSettingsBtn),
-    ] : []),
-    ...(layoutNow === "board" ? [
-      el("div", { class: "filter-sec-title" }, "Board layout"),
-      el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
-    ] : []),
-    el("div", { class: "filter-sec-title" }, "Open pages as"),
-    el("div", { class: "views-settings-row" },
-      optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),
-      optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal"), "picture_in_picture"),
-      optBtn("Side panel", openModeNow === "panel", () => setOpenMode("panel"), "view_sidebar"),
-    ),
-    ...(locked ? [el("div", { class: "filter-name-hint" }, "Locked — view settings are read-only")] : []),
-  );
+  redraw();
   document.body.append(pop);
-  const r = anchor.getBoundingClientRect();
-  pop.style.left = `${Math.round(r.left)}px`;
-  pop.style.top = `${Math.round(r.bottom + 4)}px`;
-  requestAnimationFrame(() => {
-    const pr = pop.getBoundingClientRect();
-    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
-  });
+  positionPop();
   setTimeout(() => { document.addEventListener("mousedown", onDoc, true); document.addEventListener("keydown", onKey, true); }, 0);
   pop.addEventListener("mousedown", (e) => e.stopPropagation());
   return pop;
