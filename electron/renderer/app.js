@@ -5389,7 +5389,7 @@ function renderAddRowSplit(tableId, data, fields) {
     class: "small-btn add-row-btn", type: "button",
     title: def ? `New page from template “${def.name}”` : "New page",
     onmousedown: async (e) => { e.preventDefault(); await addRowFromTemplate(tableId, fields, undefined); },
-  }, "+ New page");
+  }, el("span", { class: "mi add-row-btn-icon", "aria-hidden": "true" }, "add"), "New page");
   const caret = el("button", {
     class: "small-btn add-row-caret", type: "button", title: "New page options and templates", "aria-label": "Choose a template",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddRowMenu(e.currentTarget, tableId, data, fields); },
@@ -6572,9 +6572,8 @@ function boardBaseColumns(defs) {
   return (defs || []).filter((d) => !isTitleColumnDef(d) && propTypeForColumn(d) === "select");
 }
 
-/** Unified Cards dialog for board views: the base Select property (board
- *  columns), card size, cover image, colored cards, visible card properties
- *  and column visibility/order. Drag lists use a divider; no move buttons. */
+/** Cards dialog for board views: the base Select property, card size, cover
+ *  image, colored cards and visible card properties (divider drag list). */
 function openBoardCardsDialog(tableId, data, opts = {}) {
   const { layout = false, onDone = null } = opts;
   const overlay = el("div", { class: "confirm-overlay" });
@@ -6603,50 +6602,10 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
   let propKeys = boardPropertyOrder(cur.properties, propChoicesFor(baseSel.value));
   const selectedProps = (Array.isArray(cur.properties) ? cur.properties : []).filter((k) => propChoicesFor(baseSel.value).some((d) => d.key === k));
   let propVisibleCount = Math.min(propKeys.length, new Set(selectedProps).size);
-  const hiddenNames = new Set(Array.isArray(cur.hidden_options) ? cur.hidden_options.map(String) : []);
-  const savedOrder = Array.isArray(cur.order) ? cur.order.map(String) : [];
-  let colOrder = [];
-  let colVisibleCount = 0;
-  const columnNamesFor = (byKey) => {
-    const base = defs.find((d) => d.key === byKey && propTypeForColumn(d) === "select" && !isTitleColumnDef(d));
-    const opts = base && base.config && Array.isArray(base.config.options) ? base.config.options : [];
-    const used = [];
-    for (const r of (currentTableData(tableId)?.rows || [])) {
-      const v = base ? r[base.label || base.key] : null;
-      const n = v == null || v === "" ? "" : String(v);
-      if (n && !opts.some((o) => String(o.name) === n) && !used.includes(n)) used.push(n);
-    }
-    const names = [...opts.map((o) => String(o.name)), ...used];
-    names.push("");
-    return names.filter((n, i) => names.indexOf(n) === i);
-  };
-  const applyColumnState = (names, order, hidden) => {
-    const ordered = [...order.filter((n) => names.includes(n)), ...names.filter((n) => !order.includes(n))];
-    colOrder = [...ordered.filter((n) => !hidden.has(n)), ...ordered.filter((n) => hidden.has(n))];
-    colVisibleCount = ordered.filter((n) => !hidden.has(n)).length;
-  };
-  applyColumnState(columnNamesFor(baseSel.value), savedOrder, hiddenNames);
 
-  const makeDragRow = ({ label, idx, total, visibleCount, isVisible, dragKey, group, onStart, onEnd, onOver, onLeave, onDrop, handleTitle, extra }) => el("div", {
-    class: `columns-menu-item menu-row board-options-row ${isVisible ? "visible" : "hidden"}${group === "props" ? " board-options-prop-row" : " board-options-col-row"}`,
-    draggable: "true",
-    ondragstart: (e) => onStart(e),
-    ondragend: onEnd,
-    ondragover: onOver,
-    ondragleave: onLeave,
-    ondrop: onDrop,
-  },
-    el("span", { class: "columns-menu-handle mi", title: handleTitle }, "drag_indicator"),
-    extra || null,
-    el("span", { class: "prop-menu-label" }, label),
-  );
-
-  const colsHost = el("div", { class: "board-options-cols columns-menu-list" });
   const propsHost = el("div", { class: "board-options-props columns-menu-list" });
   let dragProps = null; // { kind:"item", from } | { kind:"divider", index }
-  let dragCols = null;
   const clearPropsDrop = () => propsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
-  const clearColsDrop = () => colsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
   const dropPropsRow = (e, idx) => {
     e.preventDefault(); clearPropsDrop();
     if (!dragProps || dragProps.kind !== "item") return;
@@ -6659,89 +6618,55 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
     propKeys = moved.order; propVisibleCount = moved.visibleCount;
     drawProps();
   };
-  const dropColsRow = (e, idx) => {
-    e.preventDefault(); clearColsDrop();
-    if (!dragCols || dragCols.kind !== "item") return;
-    const from = dragCols.from; dragCols = null;
-    if (from === idx) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const after = e.clientY > r.top + r.height / 2;
-    const target = idx - (from < idx ? 1 : 0) + (after ? 1 : 0);
-    const moved = moveAcrossDivider(colOrder, from, target, colVisibleCount);
-    colOrder = moved.order; colVisibleCount = moved.visibleCount;
-    drawCols();
-  };
-  const dropOnDivider = (e, group) => {
-    e.preventDefault();
-    if (group === "props") clearPropsDrop(); else clearColsDrop();
-    const drag = group === "props" ? dragProps : dragCols;
-    if (!drag) return;
-    if (drag.kind === "divider") {
+  const dropOnPropsDivider = (e) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps) return;
+    if (dragProps.kind === "divider") {
       const r = e.currentTarget.getBoundingClientRect();
       const after = e.clientY > r.top + r.height / 2;
-      if (group === "props") { dragProps = null; propVisibleCount = Math.max(0, Math.min(propKeys.length, propVisibleCount + (after ? 1 : -1))); drawProps(); }
-      else { dragCols = null; colVisibleCount = Math.max(0, Math.min(colOrder.length, colVisibleCount + (after ? 1 : -1))); drawCols(); }
+      dragProps = null;
+      propVisibleCount = Math.max(0, Math.min(propKeys.length, propVisibleCount + (after ? 1 : -1)));
+      drawProps();
       return;
     }
-    const order = group === "props" ? propKeys.slice() : colOrder.slice();
-    const vc = group === "props" ? propVisibleCount : colVisibleCount;
-    const from = drag.from;
-    if (group === "props") dragProps = null; else dragCols = null;
-    const wasVisible = from < vc;
+    const from = dragProps.from;
+    dragProps = null;
+    const wasVisible = from < propVisibleCount;
+    const order = propKeys.slice();
     const [moved] = order.splice(from, 1);
-    let nextVc = vc;
-    if (wasVisible) { nextVc = Math.max(0, vc - 1); order.splice(nextVc, 0, moved); }
-    else { order.splice(vc, 0, moved); nextVc = Math.min(order.length, vc + 1); }
-    if (group === "props") { propKeys = order; propVisibleCount = nextVc; drawProps(); }
-    else { colOrder = order; colVisibleCount = nextVc; drawCols(); }
+    let nextVc = propVisibleCount;
+    if (wasVisible) { nextVc = Math.max(0, propVisibleCount - 1); order.splice(nextVc, 0, moved); }
+    else { order.splice(propVisibleCount, 0, moved); nextVc = Math.min(order.length, propVisibleCount + 1); }
+    propKeys = order; propVisibleCount = nextVc;
+    drawProps();
   };
-  const divider = (group, visibleCount, total) => dividerRowEl(visibleCount, total, `board-options-divider ${group}-divider`, false,
-    (e) => {
-      if (group === "props") { dragProps = { kind: "divider" }; } else { dragCols = { kind: "divider" }; }
-      e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider");
-    },
-    (e) => dropOnDivider(e, group),
-    () => { if (group === "props") { dragProps = null; clearPropsDrop(); } else { dragCols = null; clearColsDrop(); } });
-
-  const drawCols = () => {
-    const rows = [];
-    colOrder.forEach((name, idx) => {
-      if (idx === colVisibleCount) rows.push(divider("cols", colVisibleCount, colOrder.length));
-      const label = name === "" ? "No value" : name;
-      rows.push(makeDragRow({
-        label, idx, total: colOrder.length, visibleCount: colVisibleCount, isVisible: idx < colVisibleCount, group: "cols",
-        handleTitle: "Drag to reorder / show / hide",
-        onStart: (e) => { dragCols = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); },
-        onEnd: (e) => { e.currentTarget.classList.remove("dragging"); dragCols = null; clearColsDrop(); },
-        onOver: (e) => { if (!dragCols || dragCols.kind !== "item" || dragCols.from === idx) return; e.preventDefault(); clearColsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
-        onLeave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
-        onDrop: (e) => dropColsRow(e, idx),
-      }));
-    });
-    if (colVisibleCount >= colOrder.length) rows.push(divider("cols", colVisibleCount, colOrder.length));
-    if (!colOrder.length) rows.push(el("div", { class: "filter-empty-hint" }, "No columns"));
-    colsHost.replaceChildren(...rows);
-  };
+  const propsDivider = (visibleCount, total) => dividerRowEl(visibleCount, total, "board-options-divider props-divider", false,
+    (e) => { dragProps = { kind: "divider" }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider"); },
+    dropOnPropsDivider,
+    () => { dragProps = null; clearPropsDrop(); });
 
   const drawProps = () => {
     const rows = [];
     const choicesNow = propChoicesFor(baseSel.value);
     propKeys.forEach((key, idx) => {
-      if (idx === propVisibleCount) rows.push(divider("props", propVisibleCount, propKeys.length));
+      if (idx === propVisibleCount) rows.push(propsDivider(propVisibleCount, propKeys.length));
       const d = choicesNow.find((x) => x.key === key);
       if (!d) return;
-      rows.push(makeDragRow({
-        label: d.label || d.key, idx, total: propKeys.length, visibleCount: propVisibleCount, isVisible: idx < propVisibleCount, group: "props",
-        handleTitle: "Drag to reorder / show / hide",
-        extra: el("span", { class: "prop-menu-icon mi" }, columnIcon(d)),
-        onStart: (e) => { dragProps = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
-        onEnd: (e) => { e.currentTarget.classList.remove("dragging"); dragProps = null; clearPropsDrop(); },
-        onOver: (e) => { if (!dragProps || dragProps.kind !== "item" || dragProps.from === idx) return; e.preventDefault(); clearPropsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
-        onLeave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
-        onDrop: (e) => dropPropsRow(e, idx),
-      }));
+      rows.push(el("div", {
+        class: `columns-menu-item menu-row board-options-row ${idx < propVisibleCount ? "visible" : "hidden"} board-options-prop-row`,
+        draggable: "true",
+        ondragstart: (e) => { dragProps = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+        ondragend: (e) => { e.currentTarget.classList.remove("dragging"); dragProps = null; clearPropsDrop(); },
+        ondragover: (e) => { if (!dragProps || dragProps.kind !== "item" || dragProps.from === idx) return; e.preventDefault(); clearPropsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
+        ondrop: (e) => dropPropsRow(e, idx),
+      },
+        el("span", { class: "columns-menu-handle mi", title: "Drag to reorder / show / hide" }, "drag_indicator"),
+        el("span", { class: "prop-menu-icon mi" }, columnIcon(d)),
+        el("span", { class: "prop-menu-label" }, d.label || d.key),
+      ));
     });
-    if (propVisibleCount >= propKeys.length) rows.push(divider("props", propVisibleCount, propKeys.length));
+    if (propVisibleCount >= propKeys.length) rows.push(propsDivider(propVisibleCount, propKeys.length));
     if (!propKeys.length) rows.push(el("div", { class: "filter-empty-hint" }, "No properties to show"));
     propsHost.replaceChildren(...rows);
   };
@@ -6752,11 +6677,8 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
     propKeys = boardPropertyOrder([...visibleKeys, ...hiddenKeys], nextChoices);
     propVisibleCount = visibleKeys.length;
     drawProps();
-    applyColumnState(columnNamesFor(baseSel.value), [], new Set());
-    drawCols();
     errorEl.textContent = "";
   });
-  drawCols();
   drawProps();
 
   const save = async () => {
@@ -6773,8 +6695,6 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
       properties: propKeys.slice(0, propVisibleCount),
       show_cover: coverBox.checked,
       colored_cards: coloredBox.checked,
-      hidden_options: colOrder.slice(colVisibleCount),
-      order: colOrder,
     };
     close();
     const ok = await saveBoardConfig(tableId, data, board, layout ? "board" : null);
@@ -6792,12 +6712,136 @@ function openBoardCardsDialog(tableId, data, opts = {}) {
     el("label", { class: "form-check-row" }, coloredBox, el("span", {}, "Use colored cards (tint each card by its Select option color)")),
     el("div", { class: "form-label" }, "Visible properties (above the line: shown · below: hidden)"),
     propsHost,
-    el("div", { class: "form-label" }, "Columns (above the line: visible · below: hidden)"),
-    colsHost,
     errorEl,
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", onclick: close }, "Cancel"),
       choices.length ? el("button", { class: "small-btn primary", onclick: save }, "Save") : null,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
+}
+
+/** Board Columns dialog: visibility and order of the base Select property's
+ *  option columns. Drag rows across the divider line to show/hide. */
+function openBoardColumnsDialog(tableId, data, onDone = null) {
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const defs = data.column_defs || [];
+  const st0 = tableViewState(tableId);
+  const activeV = st0.activeViewId ? (data.views || []).find((v) => v.id === st0.activeViewId) : null;
+  const cur = activeV
+    ? (activeV.board && typeof activeV.board === "object" ? activeV.board : {})
+    : (data.board && typeof data.board === "object" ? data.board : {});
+  const baseDef = cur.by ? defs.find((d) => d.key === cur.by && propTypeForColumn(d) === "select" && !isTitleColumnDef(d)) : null;
+  if (!baseDef) {
+    overlay.append(el("div", { class: "confirm-dialog board-columns-dialog" },
+      el("h3", {}, "Columns"),
+      el("div", { class: "form-hint" }, "Choose the base Select property in Cards first."),
+      el("div", { class: "form-actions" }, el("button", { class: "small-btn", onclick: close }, "Cancel")),
+    ));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+    document.body.append(overlay);
+    return;
+  }
+  const opts = baseDef.config && Array.isArray(baseDef.config.options) ? baseDef.config.options : [];
+  const used = [];
+  for (const r of (currentTableData(tableId)?.rows || [])) {
+    const v = r[baseDef.label || baseDef.key];
+    const n = v == null || v === "" ? "" : String(v);
+    if (n && !opts.some((o) => String(o.name) === n) && !used.includes(n)) used.push(n);
+  }
+  const names = [...opts.map((o) => String(o.name)), ...used];
+  names.push("");
+  const uniqueNames = names.filter((n, i) => names.indexOf(n) === i);
+  const hiddenSet = new Set(Array.isArray(cur.hidden_options) ? cur.hidden_options.map(String) : []);
+  const savedOrder = Array.isArray(cur.order) ? cur.order.map(String) : [];
+  const ordered = [...savedOrder.filter((n) => uniqueNames.includes(n)), ...uniqueNames.filter((n) => !savedOrder.includes(n))];
+  let colOrder = [...ordered.filter((n) => !hiddenSet.has(n)), ...ordered.filter((n) => hiddenSet.has(n))];
+  let colVisibleCount = ordered.filter((n) => !hiddenSet.has(n)).length;
+
+  const colsHost = el("div", { class: "board-options-cols columns-menu-list" });
+  let dragCols = null;
+  const clearColsDrop = () => colsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
+  const dropColsRow = (e, idx) => {
+    e.preventDefault(); clearColsDrop();
+    if (!dragCols || dragCols.kind !== "item") return;
+    const from = dragCols.from; dragCols = null;
+    if (from === idx) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    const target = idx - (from < idx ? 1 : 0) + (after ? 1 : 0);
+    const moved = moveAcrossDivider(colOrder, from, target, colVisibleCount);
+    colOrder = moved.order; colVisibleCount = moved.visibleCount;
+    drawCols();
+  };
+  const dropOnColsDivider = (e) => {
+    e.preventDefault(); clearColsDrop();
+    if (!dragCols) return;
+    if (dragCols.kind === "divider") {
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      dragCols = null;
+      colVisibleCount = Math.max(0, Math.min(colOrder.length, colVisibleCount + (after ? 1 : -1)));
+      drawCols();
+      return;
+    }
+    const from = dragCols.from;
+    dragCols = null;
+    const wasVisible = from < colVisibleCount;
+    const order = colOrder.slice();
+    const [moved] = order.splice(from, 1);
+    let nextVc = colVisibleCount;
+    if (wasVisible) { nextVc = Math.max(0, colVisibleCount - 1); order.splice(nextVc, 0, moved); }
+    else { order.splice(colVisibleCount, 0, moved); nextVc = Math.min(order.length, colVisibleCount + 1); }
+    colOrder = order; colVisibleCount = nextVc;
+    drawCols();
+  };
+  const colsDivider = (visibleCount, total) => dividerRowEl(visibleCount, total, "board-options-divider cols-divider", false,
+    (e) => { dragCols = { kind: "divider" }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider"); },
+    dropOnColsDivider,
+    () => { dragCols = null; clearColsDrop(); });
+
+  const drawCols = () => {
+    const rows = [];
+    colOrder.forEach((name, idx) => {
+      if (idx === colVisibleCount) rows.push(colsDivider(colVisibleCount, colOrder.length));
+      const label = name === "" ? "No value" : name;
+      rows.push(el("div", {
+        class: `columns-menu-item menu-row board-options-row ${idx < colVisibleCount ? "visible" : "hidden"} board-options-col-row`,
+        draggable: "true",
+        ondragstart: (e) => { dragCols = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); },
+        ondragend: (e) => { e.currentTarget.classList.remove("dragging"); dragCols = null; clearColsDrop(); },
+        ondragover: (e) => { if (!dragCols || dragCols.kind !== "item" || dragCols.from === idx) return; e.preventDefault(); clearColsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
+        ondrop: (e) => dropColsRow(e, idx),
+      },
+        el("span", { class: "columns-menu-handle mi", title: "Drag to reorder / show / hide" }, "drag_indicator"),
+        el("span", { class: "prop-menu-label" }, label),
+      ));
+    });
+    if (colVisibleCount >= colOrder.length) rows.push(colsDivider(colVisibleCount, colOrder.length));
+    if (!colOrder.length) rows.push(el("div", { class: "filter-empty-hint" }, "No columns"));
+    colsHost.replaceChildren(...rows);
+  };
+  drawCols();
+
+  const save = async () => {
+    const board = { ...cur, hidden_options: colOrder.slice(colVisibleCount), order: colOrder };
+    close();
+    const ok = await saveBoardConfig(tableId, data, board, null);
+    if (ok && onDone) await onDone();
+  };
+
+  overlay.append(el("div", { class: "confirm-dialog board-columns-dialog" },
+    el("h3", {}, `Columns — ${baseDef.label || baseDef.key}`),
+    el("div", { class: "form-hint" }, "Drag to reorder or hide columns: above the line is visible, below is hidden."),
+    colsHost,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: save }, "Save"),
     ),
   ));
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
@@ -6828,10 +6872,10 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     close();
     await reloadTable(tableId);
   };
-  const optBtn = (label, active, fn) => el("button", {
-    class: `views-settings-opt${active ? " on" : ""}`, type: "button", disabled: locked ? "disabled" : null,
+  const optBtn = (label, active, fn, icon = "") => el("button", {
+    class: `views-settings-opt${active ? " on" : ""}`, type: "button", disabled: locked ? "disabled" : null, title: label,
     onmousedown: (e) => { e.preventDefault(); fn(); },
-  }, label);
+  }, icon ? el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, icon) : null, label);
   // Layout is part of the view: a saved view's layout is saved on the view
   // (upsert_view); the "All rows" tab's layout lives on the database.
   const st = tableViewState(tableId);
@@ -6873,6 +6917,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
   const listSettingsBtn = layoutNow === "list"
     ? el("button", {
         class: "views-settings-opt views-list-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+        title: "List layout: visible properties, spacers and separators",
         onmousedown: (e) => {
           e.preventDefault();
           if (locked) return;
@@ -6880,25 +6925,38 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           const a = document.querySelector(".db-views-btn");
           openListLayoutPopover(a || anchor, tableId, data);
         },
-      }, "List layout… (visible properties, spacers, separators)")
+      }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List layout…")
     : null;
-  const boardSettingsBtn = layoutNow === "board"
-    ? el("button", { class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null, onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); } }, "Cards…")
-    : null;
+  const boardNow = activeView ? activeView.board : data.board;
+  const hasBoardBase = !!(boardNow && typeof boardNow === "object" && boardNow.by);
+  const boardSettingsBtns = layoutNow === "board"
+    ? [
+        el("button", {
+          class: "views-settings-opt views-board-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Cards: base property, size, cover, colors and visible properties",
+          onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openBoardCardsDialog(tableId, data); },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Cards…"),
+        el("button", {
+          class: "views-settings-opt views-board-columns-btn", type: "button", disabled: locked || !hasBoardBase ? "disabled" : null,
+          title: hasBoardBase ? "Board column visibility and order" : "Choose the base Select property in Cards first",
+          onmousedown: (e) => { e.preventDefault(); if (locked || !hasBoardBase) return; close(); openBoardColumnsDialog(tableId, data); },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Columns…"),
+      ]
+    : [];
   pop.append(
     el("div", { class: "filter-sec-title" }, "Layout"),
     el("div", { class: "views-settings-row" },
-      optBtn("Table", layoutNow === "table", () => setLayout("table")),
-      optBtn("List", layoutNow === "list", () => setLayout("list")),
-      optBtn("Board", layoutNow === "board", () => setBoardLayout()),
+      optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
+      optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
+      optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
     ),
     ...(listSettingsBtn ? [el("div", { class: "views-settings-row" }, listSettingsBtn)] : []),
-    ...(boardSettingsBtn ? [el("div", { class: "views-settings-row" }, boardSettingsBtn)] : []),
+    ...(boardSettingsBtns.length ? [el("div", { class: "views-settings-row" }, ...boardSettingsBtns)] : []),
     el("div", { class: "filter-sec-title" }, "Open rows as"),
     el("div", { class: "views-settings-row" },
-      optBtn("Page", openModeNow === "page", () => setOpenMode("page")),
-      optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal")),
-      optBtn("Side panel", openModeNow === "panel", () => setOpenMode("panel")),
+      optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),
+      optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal"), "picture_in_picture"),
+      optBtn("Side panel", openModeNow === "panel", () => setOpenMode("panel"), "view_sidebar"),
     ),
     ...(locked ? [el("div", { class: "filter-name-hint" }, "Locked — view settings are read-only")] : []),
   );
@@ -7086,6 +7144,7 @@ function renderDbViewBar(tableId, data, addRow = null) {
     ? el("button", {
         class: "small-btn db-filter-clear",
         title: "Clear filters, sort and grouping",
+        "aria-label": "Clear filters, sort and grouping",
         onmousedown: async (e) => {
           e.preventDefault();
           st.tempFilter = null;
@@ -7099,7 +7158,7 @@ function renderDbViewBar(tableId, data, addRow = null) {
             await selectTableView(tableId, null);
           } else { await loadTable(tableId); rerenderMain(); }
         },
-      }, "Clear filters")
+      }, el("span", { class: "mi db-filter-icon", "aria-hidden": "true" }, "filter_alt_off"))
     : null;
 
   const tempActive = !!(st.tempFilter || st.tempSort || st.tempGroupBy || st.tempGroupDisplay);

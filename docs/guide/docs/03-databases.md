@@ -363,7 +363,8 @@ example Status: Planned, Active, Done).
 - Open **Cards…** in the **View** popover (or choose Board in the new-view
   dialog) to pick the base Select column, card size (Small, Medium, Large),
   whether cards show the page cover image, colored cards, and which
-  properties and columns are visible.
+  properties are visible on cards. **Columns…** in the same popover controls
+  the visibility and order of the board columns.
 - Right-click a card for its context menu: **Open page**, **Open in new tab**,
   **Move card to column** (opens a side submenu listing the board's columns;
   picking one sets the card's Select value), and **Delete card** (deleted rows
@@ -388,10 +389,11 @@ example Status: Planned, Active, Done).
   frame, drag a card over the left or right edge fade/arrow to auto-scroll
   the board.
 - **Cards…** manages the base Select property, card size, cover image,
-  colored cards, visible card properties and columns. Card properties and
-  columns use drag handles: everything above each divider line is shown,
-  everything below is hidden. Drag rows across the line (or drag the line) to
-  show or hide them; there are no checkboxes or arrow buttons.
+  colored cards and visible card properties. **Columns…** manages board column
+  visibility and order. Both use drag handles with a divider line: everything
+  above the line is shown/visible, everything below is hidden. Drag rows
+  across the line (or drag the line) to show or hide them; there are no
+  checkboxes or arrow buttons.
 - The **Projects** database has a **Board** view you can click to see
   this in action.
 
