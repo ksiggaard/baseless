@@ -224,7 +224,7 @@ When nothing is open, the welcome page shows a few theme preview cards
 - **Rebuild search index** re-reads every page and database into the search
   cache if search ever seems out of date. It also happens automatically when
   you reload the workspace.
-- **Stats** show counts of pages, databases, rows, columns, assets and log
+- **Stats** show counts of pages, databases, database pages, columns, assets and log
   files.
 
 ### About
@@ -281,17 +281,17 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   commit, **Changes** is shown first as the colour-coded diff; switch to
   **Document** to see the complete page rendered read-only as it looks in the
   app, with blocks changed in that commit softly highlighted and any old
-  conflict markers hidden. For a database row's page, history also includes
-  the database property changes for that row: **Changes** lists old → new
-  property values (and page edits), and **Document** shows that row's
+  conflict markers hidden. For a database page, history also includes
+  the database property changes: **Changes** lists old → new
+  property values (and page edits), and **Document** shows that page's
   properties alongside its page note at that revision. **Restore this version**
   replaces the current page with that commit's version (the page
-  stays changed until you review it and Sync); on a row page it restores the
+  stays changed until you review it and Sync); on a database page it restores the
   note/header, not database property values. Database history shows commits
   that changed that database's change files, with a **Changes** diff view. It
   is read-only: database changes are kept as a continuing history rather than
   saved snapshots, so a whole database cannot be restored from an old commit.
-  Open a row's page to see and restore its notes instead.
+  Open the page to see and restore its notes instead.
 - If a pull or merge has conflicts, the merge pauses and a **Resolve merge
   conflicts** dialog appears. For each file choose **Use local**, **Use
   remote**, **Keep both** (a new conflict-copy page or database change) or

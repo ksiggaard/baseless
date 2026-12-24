@@ -93,7 +93,7 @@ export function buildImportConfig(sheet, existingDefs = [], opts = {}) {
     titleMode,
     titleColumn: titleColumn >= 0 ? titleColumn : (first ? first.index : 0),
     titlePattern,
-    idPrefix: "Row",
+    idPrefix: "Page",
   };
 }
 
@@ -174,7 +174,7 @@ function titleValueFor(row, config, columns, titleCol, rowNumber) {
     }).replace(/\s+/g, " ").trim();
     if (out) return out;
   }
-  const prefix = String(config.idPrefix || "Row").trim() || "Row";
+  const prefix = String(config.idPrefix || "Page").trim() || "Page";
   return `${prefix} ${rowNumber}`;
 }
 
@@ -262,7 +262,7 @@ export function buildImportPlan(sheet, config, existingDefs = [], existingRows =
     const rowNumber = outRows.length + 1;
     const sheetRow = i + 1;
     let title = titleValueFor(row, config || {}, selected, titleCol?.index, rowNumber);
-    if (!title) title = `${String(config?.idPrefix || "Row").trim() || "Row"} ${rowNumber}`;
+    if (!title) title = `${String(config?.idPrefix || "Page").trim() || "Page"} ${rowNumber}`;
     const fields = {};
     for (const m of mapped) {
       if (m.action === "title") continue;
@@ -278,7 +278,7 @@ export function buildImportPlan(sheet, config, existingDefs = [], existingRows =
     fields[titleKey] = title;
     const count = (titleCounts.get(title) || 0) + 1;
     titleCounts.set(title, count);
-    if (count > 1) warnings.push({ row: sheetRow, column: titleDef?.label || "Title", message: `Duplicate title "${title}" in the imported rows` });
+    if (count > 1) warnings.push({ row: sheetRow, column: titleDef?.label || "Title", message: `Duplicate title "${title}" in the imported pages` });
     if (existingTitleSet.has(title)) warnings.push({ row: sheetRow, column: titleDef?.label || "Title", message: `Title "${title}" already exists in this database` });
     outRows.push({ rowNumber, sheetRow, title, fields });
   }

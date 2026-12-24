@@ -8,9 +8,9 @@ section: SEC-DOCS
 # Relations, rollups & formulas
 
 Once you have more than one database, you often want them to talk to each
-other. A **relation** links a row to rows in another database, a **rollup**
+other. A **relation** links a page to pages in another database, a **rollup**
 summarises values across that link, and a **formula** calculates a value
-inside a row. All three are optional — start with plain pages and databases
+inside a page. All three are optional — start with plain pages and databases
 and add these when they save you time.
 
 The bundled **Demos** section shows all three across **Clients**,
@@ -18,16 +18,16 @@ The bundled **Demos** section shows all three across **Clients**,
 projects, projects have clients and leads, tasks have projects and assignees,
 and people are linked as primary contacts and assignees.
 
-## Relations: linking rows
+## Relations: linking pages
 
-A relation column holds links to rows (or pages) in another database — for
+A relation column holds links to pages in another database — for
 example, each Task belongs to a Project.
 
 To create one:
 
 1. Click **+ Add column** in the database and choose **Relation**.
 2. Pick the **related database**, such as *Projects*.
-3. Choose whether a row can link to **one** item or **many**.
+3. Choose whether a page can link to **one** item or **many**.
 4. Keep **Show on the linked item** ticked if you also want a reverse column
    on the other database (for example, *Tasks* on Projects). You can give
    that column its own name and choose whether it is limited to one item.
@@ -35,7 +35,7 @@ To create one:
 In a relation cell:
 
 - Linked items show as clickable chips. Click a chip to open that page or
-  row page.
+  database page.
 - Click the pencil/edit button next to the chips (or click an empty cell) to
   open the picker. The current links appear at the top with an `×` to remove
   each one; below is a search box and a list of candidates.
@@ -43,16 +43,16 @@ In a relation cell:
   choice, while a many-item relation lets you pick several.
 - When a relation is paired with a reverse column, editing either side
   updates both sides automatically.
-- A relation can also link rows in the same database (for example, a task
+- A relation can also link pages in the same database (for example, a task
   that blocks another task).
 
 Relation options (column menu → **Relation options…**) let you choose which
-properties appear beneath candidate titles and optionally filter which rows
+properties appear beneath candidate titles and optionally filter which pages
 can be picked.
 
-## Rollups: summarising linked rows
+## Rollups: summarising linked pages
 
-A rollup is a read-only column that calculates a value from rows linked
+A rollup is a read-only column that calculates a value from pages linked
 through a relation. For example, *Total points* on Projects sums the
 **Points** of all related Tasks.
 
@@ -61,23 +61,23 @@ To add a rollup:
 1. Click **+ Add column** and choose **Rollup**.
 2. Pick the **relation** to follow — either a relation column in this
    database, or a relation in another database that points at this one.
-3. Pick the **property to get** from the related rows.
+3. Pick the **property to get** from the related pages.
 4. Choose an aggregate:
    - **List** — show the values (inline or on multiple lines);
-   - **Count** — how many related rows;
+   - **Count** — how many related pages;
    - **Sum**, **Min**, **Max** or **Avg** — numeric summaries.
 5. Give it a name and save. You can change the setup later from the column
    menu's **Configure rollup…**.
 
-Rollups update automatically when linked rows or values change. They are
+Rollups update automatically when linked pages or values change. They are
 calculated for display and cannot be edited directly. A sum with no matching
-rows shows `0`; an average with no rows is empty; deleted or missing linked
-rows are ignored.
+pages shows `0`; an average with no pages is empty; deleted or missing linked
+pages are ignored.
 
 ## Formulas: calculated columns
 
-A formula column computes a value for each row from that row's properties
-(and optionally related rows). It is read-only, like a rollup, and updates
+A formula column computes a value for each page from that page's properties
+(and optionally related pages). It is read-only, like a rollup, and updates
 automatically when inputs change.
 
 Add a **Formula** column and enter an expression. Examples:

@@ -77,7 +77,7 @@ test("AI context includes highlighted text, selected blocks and selected rows", 
   assert.match(label, /^Page · Home/);
   assert.match(label, /text selected/);
   assert.match(label, /2 blocks selected/);
-  assert.match(label, /100 rows selected/);
+  assert.match(label, /100 pages selected/);
 
   const plain = buildAiContext({ selection: { kind: "page", id: "P1", data: { title: "Home" } } });
   assert.equal(plain.selection, null, "no selection summary when nothing is selected");

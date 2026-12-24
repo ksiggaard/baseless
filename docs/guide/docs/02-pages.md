@@ -186,7 +186,7 @@ wrote — you should see the page in the fuzzy finder.
 
 Use the page or database `⋯` menu → **Keep private from AI & MCP** to hide it
 from the built-in AI assistant and MCP clients. Private applies to child pages
-and (for a database) all rows; a **Private** badge appears by the title and an
+and (for a database) all pages; a **Private** badge appears by the title and an
 eye-off icon in the sidebar. Private items stay fully visible and editable to
 you, and sync with Git. This is separate from **Lock page**, which only blocks
 edits. See **AI assistant → Private items** for details.

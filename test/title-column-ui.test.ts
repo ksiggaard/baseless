@@ -12,7 +12,7 @@ test("title column menu allows rename but hides change type and delete", () => {
 });
 
 test("guide explains the title column is the synced page title and cannot be deleted", () => {
-  assert.match(guide, /title column is the row's page title/i);
+  assert.match(guide, /title column is the page's title/i);
   assert.match(guide, /cannot be deleted/i);
   assert.match(guide, /not repeated in\s+the properties list/i);
 });

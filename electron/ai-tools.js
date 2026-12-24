@@ -18,21 +18,21 @@ export const AI_TOOLS = [
   },
   {
     name: "read_page",
-    description: "Read a page (including row pages) by id: title, properties, markdown body, row link and row properties when applicable.",
+    description: "Read a page (including database pages) by id: title, properties, markdown body, database link and page properties when applicable.",
     inputSchema: schema({ id: str("Page id, for example DOC-ABC123") }, ["id"]),
   },
   {
     name: "read_database",
-    description: "Read a database by id: columns (with ids/keys/types/configs), views and rows. Use raw:false to inspect through a saved view.",
+    description: "Read a database by id: columns (with ids/keys/types/configs), views and pages. Use raw:false to inspect through a saved view.",
     inputSchema: schema({
       tableId: str("Database id, for example TBL-ABC123"),
       viewId: str("Optional saved view id"),
-      limit: num("Maximum rows to return (1-200, default 100)"),
+      limit: num("Maximum pages to return (1-200, default 100)"),
     }, ["tableId"]),
   },
   {
     name: "search_workspace",
-    description: "Full-text search across pages, database rows and their contents.",
+    description: "Full-text search across pages, database pages and their contents.",
     inputSchema: schema({ query: str("Search text"), limit: num("Maximum results (default 20)") }, ["query"]),
   },
   {
@@ -72,7 +72,7 @@ export const AI_TOOLS = [
   },
   {
     name: "create_database",
-    description: "Create a new database with a required title column. Add columns with add_column and rows with add_row.",
+    description: "Create a new database with a required title column. Add columns with add_column and pages with add_row.",
     inputSchema: schema({ title: str("Database name"), parentId: str("Optional parent page id") }, ["title"]),
   },
   {
@@ -103,12 +103,12 @@ export const AI_TOOLS = [
   },
   {
     name: "rename_column_option",
-    description: "Rename an option in a select/multi-select column and update every row that uses it.",
+    description: "Rename an option in a select/multi-select column and update every page that uses it.",
     inputSchema: schema({ columnId: str("Column id"), from: str("Existing option name"), to: str("New option name") }, ["columnId", "from", "to"]),
   },
   {
     name: "delete_column_option",
-    description: "Delete a select/multi-select option and remove it from every row (destructive, asks for confirmation).",
+    description: "Delete a select/multi-select option and remove it from every page (destructive, asks for confirmation).",
     inputSchema: schema({ columnId: str("Column id"), name: str("Option name") }, ["columnId", "name"]),
   },
   {
@@ -118,18 +118,18 @@ export const AI_TOOLS = [
   },
   {
     name: "add_row",
-    description: "Add a row to a database. fields maps column keys to values (e.g. {title:'New task', status:'Todo'}); relation/set values are arrays of ids or names.",
+    description: "Add a page to a database. fields maps column keys to values (e.g. {title:'New task', status:'Todo'}); relation/set values are arrays of ids or names.",
     inputSchema: schema({ tableId: str("Database id"), fields: obj("Initial cell values keyed by column key") }, ["tableId"]),
   },
   {
     name: "set_cell",
-    description: "Set one cell in a database row. key is the column key. Set values are arrays; relations use ids; null clears.",
-    inputSchema: schema({ rowId: str("Row id"), key: str("Column key"), value: { description: "New value (string, number, boolean, array or null)" } }, ["rowId", "key", "value"]),
+    description: "Set one cell in a database page. key is the column key. Set values are arrays; relations use ids; null clears.",
+    inputSchema: schema({ rowId: str("Page id"), key: str("Column key"), value: { description: "New value (string, number, boolean, array or null)" } }, ["rowId", "key", "value"]),
   },
   {
     name: "delete_row",
-    description: "Delete a database row (destructive, asks for confirmation).",
-    inputSchema: schema({ rowId: str("Row id") }, ["rowId"]),
+    description: "Delete a database page (destructive, asks for confirmation).",
+    inputSchema: schema({ rowId: str("Page id") }, ["rowId"]),
   },
   {
     name: "delete_column",
@@ -156,7 +156,7 @@ export const AI_TOOLS = [
   },
   {
     name: "set_view",
-    description: "Set the active saved view for a database. Pass viewId:null for All rows.",
+    description: "Set the active saved view for a database. Pass viewId:null for All pages.",
     inputSchema: schema({ tableId: str("Database id"), viewId: { type: ["string", "null"], description: "Saved view id or null" } }, ["tableId"]),
   },
   {
@@ -174,11 +174,11 @@ export const AI_TOOLS = [
       font: str("sans, serif or mono"),
       toc: bool("Show table of contents on pages"),
       max_width: num("Max content width in px, or null to clear"),
-      row_limit: num("Database row limit, or null for unlimited"),
+      row_limit: num("Database page limit, or null for unlimited"),
       layout: str("Database layout: table, list or board"),
       view_tabs_position: str("left or top"),
       show_view_counts: bool("Show counts next to view tabs"),
-      hide_all_rows: bool("Hide the All rows tab when views exist"),
+      hide_all_rows: bool("Hide the All pages tab when views exist"),
     }, ["kind", "id"]),
   },
   {
@@ -311,9 +311,9 @@ const TOOL_LABELS = {
   rename_column_option: "Rename option",
   delete_column_option: "Delete option",
   set_column_option_color: "Set option color",
-  add_row: "Add row",
+  add_row: "Add page",
   set_cell: "Set cell",
-  delete_row: "Delete row",
+  delete_row: "Delete page",
   delete_column: "Delete column",
   upsert_view: "Save view",
   set_view: "Set active view",

@@ -13,8 +13,8 @@ test("the database toolbar button is View (singular) and the popover only has pe
   assert.doesNotMatch(viewBar, /"Views"/);
   const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(pop, "found openViewsSettingsPopover");
-  assert.match(pop, /Open rows as/);
-  for (const token of ["View list position", "View list extras", "All rows tab", "Show row counts", "Hide row counts", "view_tabs_position", "hide_all_rows", "show_view_counts"]) {
+  assert.match(pop, /Open pages as/);
+  for (const token of ["View list position", "View list extras", "All pages tab", "Show page counts", "Hide page counts", "view_tabs_position", "hide_all_rows", "show_view_counts"]) {
     assert.ok(!pop.includes(token), `per-view popover must not contain database option ${token}`);
   }
 });
@@ -27,18 +27,18 @@ test("general database view-list options live in the database menu", () => {
   assert.match(menu, /"Left tabs"/);
   assert.match(menu, /"Top tabs"/);
   assert.match(menu, /view_tabs_position/);
-  // Row counts and the All rows tab are single toggles, not paired Show/Hide buttons.
-  assert.match(menu, /Show row counts/);
+  // Page counts and the All pages tab are single toggles, not paired Show/Hide buttons.
+  assert.match(menu, /Show page counts/);
   assert.match(menu, /show_view_counts/);
-  assert.match(menu, /Show "All rows" tab/);
+  assert.match(menu, /Show "All pages" tab/);
   assert.match(menu, /hide_all_rows/);
   assert.match(menu, /page-menu-switch/);
-  assert.doesNotMatch(menu, /Hide "All rows" tab|Hide row counts/);
+  assert.doesNotMatch(menu, /Hide "All pages" tab|Hide page counts/);
   // The toggle has switch styling in the menu.
   assert.match(css, /\.page-menu-switch\s*\{[^}]*border-radius:\s*999px/);
   assert.match(css, /\.page-menu-switch\.on\s*\{[^}]*background:\s*var\(--accent\)/);
   // Guide reflects the new menu locations and singular View label.
   assert.match(guide, /View list position/);
-  assert.match(guide, /All rows tab/);
+  assert.match(guide, /All pages tab/);
   assert.match(guide, /View popover|View\*\* popover|View\*\* button/i);
 });
