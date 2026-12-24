@@ -67,16 +67,15 @@ test("board cards use one Cards overlay without column visibility", () => {
   assert.match(dlg, /propsHost/);
   const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(pop, "found openViewsSettingsPopover");
-  assert.match(pop, /Cards…/);
-  assert.match(pop, /Columns…/);
+  assert.match(pop, /Card options/);
+  assert.match(pop, /Column options/);
   assert.match(pop, /openBoardCardsDialog\(tableId, data\)/);
   assert.match(pop, /openBoardColumnsDialog\(tableId, data\)/);
-  assert.doesNotMatch(pop, /boardSettingsBtns = layoutNow === "board"/, "board settings live in the Layout category regardless of current layout");
   assert.doesNotMatch(pop, /Board property…|Board options…|openBoardSetupDialog|openBoardOptionsDialog/);
   assert.match(app, /openBoardCardsDialog\(tableId, data, \{ layout: true \}\)/);
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
-  assert.match(guide, /Cards…/);
-  assert.match(guide, /Columns…/);
+  assert.match(guide, /Card options/);
+  assert.match(guide, /Column options/);
   assert.doesNotMatch(guide, /Board property…|Board options…/);
 });
 

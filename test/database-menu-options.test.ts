@@ -42,3 +42,25 @@ test("general database view-list options live in the database menu", () => {
   assert.match(guide, /All pages tab/);
   assert.match(guide, /View popover|View\*\* popover|View\*\* button/i);
 });
+
+test("View popover uses View layout and shows layout-specific option sections", () => {
+  const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(pop, "found openViewsSettingsPopover");
+  assert.match(pop, /"filter-sec-title" \}, "View layout"/);
+  assert.doesNotMatch(pop, /"filter-sec-title" \}, "Layout"/);
+  assert.match(pop, /layoutNow === "table" \? \[[\s\S]*?"Table options"[\s\S]*?columnSettingsBtn/);
+  assert.match(pop, /"Column settings"/);
+  assert.match(pop, /layoutNow === "list" \? \[[\s\S]*?"List layout"[\s\S]*?listSettingsBtn/);
+  assert.match(pop, /"List options"/);
+  assert.match(pop, /layoutNow === "board" \? \[[\s\S]*?"Board layout"[\s\S]*?\.\.\.boardSettingsBtns/);
+  assert.match(pop, /"Card options"/);
+  assert.match(pop, /"Column options"/);
+  assert.match(pop, /openColumnsVisibilityMenu\(/);
+  assert.match(pop, /openListLayoutPopover\(/);
+  assert.match(pop, /openBoardCardsDialog\(tableId, data\)/);
+  assert.match(pop, /openBoardColumnsDialog\(tableId, data\)/);
+  assert.match(guide, /View layout/);
+  assert.match(guide, /Board layout/);
+  assert.match(guide, /List layout/);
+  assert.match(guide, /Table options/);
+});
