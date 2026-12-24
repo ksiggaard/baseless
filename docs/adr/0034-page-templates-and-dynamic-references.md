@@ -47,9 +47,11 @@ current date/time (`@prop.Status`, `@page.title`, `@date.today`,
   - `@@` escapes a literal `@`; unknown `@prop.*` tokens are left intact.
 - **UI:** the database footer uses a split `+ New page` button (primary =
   default/blank template, dropdown = choose template, Blank page, New/Manage
-  templates). A Templates manager dialog edits metadata, opens the template
-  page for content, sets default and deletes; template pages show a banner
-  with the dynamic-reference syntax.
+  templates). Creating a template opens its page directly (no creation popup):
+  the template page mirrors a database row page, with the database's columns
+  as preset-property rows, a full page block editor for content, and a banner
+  for the new-row title, default flag and dynamic-reference syntax. A Templates
+  manager dialog lists templates to open or delete them.
 
 ## Consequences
 

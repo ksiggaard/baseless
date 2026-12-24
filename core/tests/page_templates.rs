@@ -174,3 +174,49 @@ fn template_pages_are_hidden_from_sidebar_library_and_search() {
     let search = ok(&mut conn, &root, "search", json!({"query": "very secret template"}));
     assert!(!search["results"].as_array().unwrap().iter().any(|e| e["id"] == tpl_id.as_str()), "{search}");
 }
+
+#[test]
+fn template_page_exposes_inline_metadata_and_preset_properties() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = setup(&mut conn, &root);
+    let tpl = ok(&mut conn, &root, "create_template", json!({
+        "tableId": tid, "name": "Bug report", "title": "New bug",
+        "properties": {"status": "Open", "notes": "Preset note"}, "default": true
+    }));
+    let tpl_id = tpl["id"].as_str().unwrap().to_string();
+    let pg = ok(&mut conn, &root, "page", json!({"id": tpl_id}));
+    let meta = &pg["template"];
+    assert_eq!(meta["table_id"], tid.as_str(), "{pg}");
+    assert_eq!(meta["name"], "Bug report", "{pg}");
+    assert_eq!(meta["title"], "New bug", "{pg}");
+    assert_eq!(meta["default"], true, "{pg}");
+    let props = pg["template_properties"].as_array().expect("template_properties");
+    let status = props.iter().find(|p| p["name"] == "status").expect("status property");
+    assert_eq!(status["label"], "Status");
+    assert_eq!(status["type"], "select");
+    assert_eq!(status["value"], "Open");
+    let notes = props.iter().find(|p| p["name"] == "notes").expect("notes property");
+    assert_eq!(notes["value"], "Preset note");
+    // Editing metadata through update_template is reflected by a fresh page read.
+    ok(&mut conn, &root, "update_template", json!({
+        "id": tpl_id, "name": "Bug", "title": null, "properties": {"status": "Closed"}
+    }));
+    let pg = ok(&mut conn, &root, "page", json!({"id": tpl_id}));
+    assert_eq!(pg["template"]["name"], "Bug", "{pg}");
+    assert_eq!(pg["template"]["title"], "Bug", "{pg}");
+    let props = pg["template_properties"].as_array().unwrap();
+    let status = props.iter().find(|p| p["name"] == "status").unwrap();
+    assert_eq!(status["value"], "Closed");
+    let notes = props.iter().find(|p| p["name"] == "notes").unwrap();
+    assert_eq!(notes["value"], "");
+    // Saving blocks on the template page keeps it a template with its presets.
+    ok(&mut conn, &root, "save_page", json!({
+        "id": tpl_id, "title": "Bug",
+        "blocks": [{"type": "h2", "text": "Steps"}, {"type": "paragraph", "text": "Describe it"}]
+    }));
+    let pg = ok(&mut conn, &root, "page", json!({"id": tpl_id}));
+    assert_eq!(pg["template"]["name"], "Bug", "{pg}");
+    assert_eq!(pg["template"]["properties"]["status"], "Closed", "{pg}");
+    assert_eq!(pg["blocks"].as_array().unwrap()[0]["text"], "Steps", "{pg}");
+}

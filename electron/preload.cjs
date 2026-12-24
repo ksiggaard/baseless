@@ -66,6 +66,8 @@ contextBridge.exposeInMainWorld("baseless", {
   revealWorkspace: (root) => ipcRenderer.invoke("workspace:reveal", root),
   checkWorkspace: (root) => ipcRenderer.invoke("workspace:check", root),
   workspaceStats: () => ipcRenderer.invoke("workspace:stats"),
+  pickSpreadsheetImport: () => ipcRenderer.invoke("spreadsheet:import"),
+  exportSpreadsheet: (payload) => ipcRenderer.invoke("spreadsheet:export", payload || {}),
   renameWorkspace: (name) => ipcRenderer.invoke("workspace:rename", name),
   openDocumentation: () => ipcRenderer.invoke("workspace:documentation"),
   syncGuide: () => ipcRenderer.invoke("workspace:sync-guide"),

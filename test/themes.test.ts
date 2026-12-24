@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import {
   DEFAULT_THEME_SETTINGS,
   GENERAL_SCHEMES,
@@ -13,6 +14,11 @@ import {
   saveThemePreset,
   removeThemePreset,
   pickWelcomeThemes,
+  themeHighlightPalette,
+  highlightPaletteFor,
+  resolveRandomTheme,
+  themeForSlot,
+  generalScheme,
 } from "../electron/renderer/themes.js";
 
 test("theme defaults are stable and include editor favourites", () => {
@@ -26,6 +32,38 @@ test("theme defaults are stable and include editor favourites", () => {
   }
   assert.equal(GENERAL_SCHEMES[0]?.id, "baseless");
   assert.equal(CODE_SCHEMES[0]?.id, "baseless");
+});
+
+test("additional editor themes are available in general and code palettes", () => {
+  const expected: Array<[string, string, boolean]> = [
+    ["Kanagawa Wave", "kanagawa-wave", true],
+    ["One Light", "one-light", false],
+    ["Rosé Pine Dawn", "rose-pine-dawn", false],
+    ["Everforest Light", "everforest-light", false],
+    ["Ayu Light", "ayu-light", false],
+    ["SynthWave '84", "synthwave-84", true],
+    ["Poimandres", "poimandres", true],
+    ["Cobalt2", "cobalt2", true],
+    ["Moonfly", "moonfly", true],
+    ["Andromeda", "andromeda", true],
+    ["Palenightfall", "palenightfall", true],
+    ["Vitesse Dark", "vitesse-dark", true],
+    ["Light Owl", "light-owl", false],
+    ["Melange Light", "melange-light", false],
+    ["PaperColor Light", "papercolor-light", false],
+    ["Nord Light", "nord-light", false],
+  ];
+  for (const [name, id, dark] of expected) {
+    const general = GENERAL_SCHEMES.find((s: any) => s.id === id);
+    assert.ok(general, `general scheme ${name}`);
+    assert.equal(general.name, name);
+    assert.equal(general.dark, dark, `${name} light/dark`);
+    assert.ok(CODE_SCHEMES.some((s: any) => s.id === id && s.name === name), `code scheme ${name}`);
+  }
+  const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
+  assert.match(guide, /Kanagawa\s+Wave/);
+  assert.match(guide, /One Light/);
+  assert.match(guide, /SynthWave '84/);
 });
 
 test("normalizeThemeSettings validates ids, colors and clamps font sizes", () => {
@@ -120,6 +158,100 @@ test("welcome theme picker returns default + 3 random themes with at least one l
   const extreme = pickWelcomeThemes(() => 0);
   assert.equal(extreme.length, 4);
   assert.ok(extreme.some((p: any) => p.dark === false));
+});
+
+test("random main theme options resolve within their light/dark grouping", () => {
+  assert.equal(DEFAULT_THEME_SETTINGS.generalRandom, "");
+  assert.equal(DEFAULT_THEME_SETTINGS.code, "same");
+  assert.equal(DEFAULT_THEME_SETTINGS.drawingTheme, "same");
+  assert.equal(DEFAULT_THEME_SETTINGS.graphTheme, "same");
+  const all = resolveRandomTheme({ ...DEFAULT_THEME_SETTINGS, generalRandom: "all" }, () => 0);
+  const dark = resolveRandomTheme({ ...DEFAULT_THEME_SETTINGS, generalRandom: "dark" }, () => 0);
+  const light = resolveRandomTheme({ ...DEFAULT_THEME_SETTINGS, generalRandom: "light" }, () => 0);
+  assert.equal(all.general, GENERAL_SCHEMES[0]!.id);
+  assert.equal(generalScheme(all.general).dark, true);
+  assert.equal(generalScheme(dark.general).dark, true);
+  assert.equal(generalScheme(light.general).dark, false);
+  assert.equal(light.generalRandom, "light", "stored random mode remains selected for next startup");
+  assert.equal(resolveRandomTheme({ ...DEFAULT_THEME_SETTINGS, general: "dracula", generalRandom: "light" }, () => 0.999).generalRandom, "light");
+  assert.equal(generalScheme(resolveRandomTheme({ ...DEFAULT_THEME_SETTINGS, general: "dracula", generalRandom: "light" }, () => 0.999).general).dark, false);
+  // Every random pick stays inside its grouping across many draws.
+  for (let i = 1; i <= 20; i++) {
+    const r = resolveRandomTheme({ ...DEFAULT_THEME_SETTINGS, generalRandom: "dark" }, () => i / 21);
+    assert.equal(generalScheme(r.general).dark, true);
+  }
+  const normalized = normalizeThemeSettings({ generalRandom: "light", code: "same", drawingTheme: "nord-light", graphTheme: "dracula" });
+  assert.equal(normalized.generalRandom, "light");
+  assert.equal(normalized.code, "same");
+  assert.equal(normalized.drawingTheme, "nord-light");
+  assert.equal(normalized.graphTheme, "dracula");
+  assert.equal(normalizeThemeSettings({ generalRandom: "nope", code: "nope", drawingTheme: "nope", graphTheme: "nope" }).code, "same");
+  assert.equal(normalizeThemeSettings({ drawingTheme: "nope" }).drawingTheme, "same");
+  assert.equal(normalizeThemeSettings({ graphTheme: "nope" }).graphTheme, "same");
+});
+
+test("code, drawings and graph schemes follow the main theme by default and can be overridden", () => {
+  const same = themeCssVars({ ...DEFAULT_THEME_SETTINGS, general: "dracula" });
+  const explicit = themeCssVars({ ...DEFAULT_THEME_SETTINGS, general: "dracula", code: "dracula" });
+  assert.equal(same["--code-keyword"], explicit["--code-keyword"]);
+  assert.equal(same["--code-panel"], explicit["--code-panel"]);
+  const overridden = themeCssVars({ ...DEFAULT_THEME_SETTINGS, general: "dracula", code: "nord" });
+  assert.notEqual(overridden["--code-keyword"], same["--code-keyword"]);
+  assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord" }, "drawing").general, "nord");
+  assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord" }, "graph").general, "nord");
+  assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord", drawingTheme: "dracula", graphTheme: "solarized-light" }, "drawing").general, "dracula");
+  assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord", drawingTheme: "dracula", graphTheme: "solarized-light" }, "graph").general, "solarized-light");
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
+  for (const token of ["Random theme", "Random light theme", "Random dark theme", "Same as main theme", "Drawings color scheme", "Graphs layout color scheme", "optgroup"]) {
+    assert.ok(app.includes(token), `themes UI includes ${token}`);
+  }
+  assert.match(app, /\["Dark",\s*dark\],\s*\["Light",\s*light\]/);
+  assert.match(app, /resolveRandomTheme\(/);
+  assert.match(app, /themeForSlot\(state\.theme, "drawing"\)/);
+  assert.match(app, /themeForSlot\(state\.theme, "graph"\)/);
+  assert.match(guide, /Random\s+light\s+theme/i);
+  assert.match(guide, /Same as main theme/i);
+  assert.match(guide, /drawings/i);
+  assert.match(guide, /graphs/i);
+});
+
+test("theme-based highlight palette derives readable palette from each theme", () => {
+  const lum = (hex: string) => {
+    const n = parseInt(hex.slice(1), 16);
+    const c = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255].map((v) => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+  };
+  const contrast = (a: string, b: string) => {
+    const la = lum(a), lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+  const ids = HIGHLIGHT_PALETTES.default.map((c: any) => c.id);
+  for (const scheme of GENERAL_SCHEMES) {
+    const pal = themeHighlightPalette(scheme.id);
+    assert.equal(pal.length, 10, `${scheme.id} palette length`);
+    assert.deepEqual(pal.map((c: any) => c.id), ids);
+    assert.equal(new Set(pal.map((c: any) => c.hex.toLowerCase())).size, 10, `${scheme.id} distinct colors`);
+    for (const c of pal) {
+      assert.match(c.hex, /^#[0-9a-f]{6}$/i, `${scheme.id}.${c.id}`);
+      assert.ok(contrast(c.hex, "#1a1a1a") >= 4.2, `${scheme.id}.${c.id} readable under mark ink (${c.hex})`);
+      assert.ok(contrast(c.hex, scheme.bg) >= 2.5, `${scheme.id}.${c.id} distinct from theme background`);
+    }
+  }
+  const nord = themeHighlightPalette("nord");
+  const dracula = themeHighlightPalette("dracula");
+  assert.notDeepEqual(nord.map((c: any) => c.hex), dracula.map((c: any) => c.hex));
+  assert.equal(normalizeThemeSettings({ highlightPalette: "theme" }).highlightPalette, "theme");
+  const vars = themeCssVars({ ...DEFAULT_THEME_SETTINGS, general: "nord", highlightPalette: "theme", highlightColor: "blue" });
+  const blue = nord.find((c: any) => c.id === "blue")?.hex ?? "";
+  assert.ok(blue);
+  assert.equal(vars["--hl-blue"], blue);
+  assert.equal(vars["--hl-default-bg"], blue);
+  assert.equal(highlightPaletteFor({ ...DEFAULT_THEME_SETTINGS, general: "nord", highlightPalette: "theme" }).find((c: any) => c.id === "blue")?.hex, blue);
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
+  assert.match(app, /\["theme",\s*"Theme-based"\]/);
+  assert.match(guide, /Theme-based/i);
 });
 
 test("themeCssVars applies general + code palettes, fonts, sizes and default highlight", () => {

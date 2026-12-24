@@ -159,7 +159,7 @@ test("UI moves properties into a left-side panel, keeps top bar tools-only and w
   assert.match(app, /function renderDrawingProps|renderDrawingProps\(/);
   assert.match(app, /Stroke|stroke color|drawing-prop-label/);
   assert.match(app, /Fill/);
-  assert.match(app, /HIGHLIGHT_PALETTES\[state\.theme\.highlightPalette\]|THEME_HIGHLIGHT_COLORS/);
+  assert.match(app, /highlightPaletteFor\(themeForSlot\(state\.theme, "drawing"\)\)/);
   assert.match(app, /resolveDrawingStroke|resolveDrawingFill/);
   assert.match(app, /sloppiness/);
   assert.match(app, /strokeStyle/);

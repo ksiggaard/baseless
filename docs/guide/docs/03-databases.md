@@ -34,8 +34,9 @@ item.
 
 - Hover a row's title cell: its page icon turns into a larger drag handle.
   Drag it to reorder rows, or click it for row actions (**Open page**, insert
-  above/below, select, delete). You can also hold `Ctrl/Cmd` and click a row's
-  name to open its row page directly in a new tab.
+  above/below, select, delete). **Open page** follows the view's **Open rows
+  as** setting (page, modal or right side panel). You can also hold `Ctrl/Cmd`
+  and click a row's name to open its row page directly in a new tab.
 - On a row page, the database columns appear as editable properties under
   the title. The title itself appears once at the top; it is not repeated in
   the properties list. Editing a property there updates the cell in the
@@ -61,6 +62,28 @@ item.
 4. Click a cell to edit it, then press `Enter` or click away to save.
 5. Resize columns by dragging the right edge of a header; drag a header to
    reorder columns.
+
+## Importing and exporting spreadsheets
+
+Databases can import from and export to Excel (`.xlsx`) and OpenDocument
+spreadsheets (`.ods`). Use **Import** / **Export** in the database toolbar.
+
+Importing never changes anything until you confirm the dry run:
+
+1. Choose a spreadsheet file. If it has multiple sheets, choose which sheet to
+   import.
+2. Choose the header row, the first and last data rows, which columns to
+   include, and the Baseless type for each column. Columns that already exist
+   in the database are matched by name and keep their existing type.
+3. Choose how each row gets its required title: use one column, build a title
+   from a pattern such as `{First} {Last}`, or create a unique ID with a
+   prefix. If no title/name column exists, pick one of these options.
+4. Review the **dry run** preview. It shows the rows, new/existing columns and
+   any conflicting cells or duplicate titles; go back to adjust choices or
+   confirm to import anyway.
+
+Export writes the full database (all columns and rows, not just the current
+filtered view) to a single-sheet `.xlsx` or `.ods` workbook.
 
 ## Column types
 
@@ -209,7 +232,7 @@ properties list.
 - Hover a row to see its drag handle `⋮⋮`; drag rows to reorder them, and
   use the row menu for actions such as opening the row page or deleting the
   row.
-- The database's `+ New page` button adds a row directly below the table.
+- The database's `+ New page` button sits above the database at the upper right (in the view toolbar) and adds a row directly.
 
 ## Page templates
 
@@ -218,10 +241,14 @@ row's initial **content** (all block types, including inline databases),
 **title**, and **preset properties**.
 
 - Open **Templates…** from the database `⋯` menu, or choose **Manage
-  templates…** from the `+ New page` dropdown. Click **+ New template**,
-  enter a name, optional new-row title and preset properties, then edit the
-  template's content on its page like any other page. Use **Settings** in the
-  manager to change its metadata later.
+  templates…** from the `+ New page` dropdown. Click **+ New template** (or
+  **+ New template…** in the `+ New page` dropdown) to create and open the
+  template page directly — there is no separate creation popup. The template
+  page looks and works like a database row page: edit its title (the template
+  name), set preset values on the database's property rows, and use the page
+  block editor to define its content blocks (all block types, including inline
+  databases and tables). Use the banner at the top to set the **New row title**
+  and whether the template is the **Default template for new rows**.
 - One template can be marked **Default**. New rows created from the primary
   `+ New page` button — and from quick-add actions such as board column `+`,
   group `+` and board card creation — use the default template automatically.
@@ -231,7 +258,8 @@ row's initial **content** (all block types, including inline databases),
   every template.
 - Template pages are hidden from the sidebar, Library and search; they are
   managed from their database. Editing a template page directly changes the
-  content copied into future rows, not existing rows.
+  properties, new-row title, default flag and content blocks copied into
+  future rows, not existing rows.
 
 ### Dynamic references
 
@@ -339,13 +367,20 @@ example Status: Planned, Active, Done).
   picking one sets the card's Select value), and **Delete card** (deleted rows
   and their row pages are removed). Move and delete are hidden when the
   database is locked or read-only.
-- Click a card to open its row page. On a wide window it opens in a modal
-  over the board; the toolbar keeps the favourite star and page `⋯` menu in
-  the upper right next to **Open as full page** and close. The page keeps its
-  cover and icon controls (also available from the page `⋯` menu), and
-  clicking outside the modal dismisses it. **Open as full page** leaves the
-  modal and opens the row page in the normal full page view (with sidebar and
-  tabs). On narrow windows it opens as a normal tab directly.
+- Click a card to open its row page according to the view's **Open rows as**
+  setting (see View tabs and view options below): a normal **Page**, a centered
+  **Modal**, or a **Side panel** that slides in from the right edge and stays
+  locked to the right side at about half the screen width. When the AI
+  assistant sidebar is open on the right, the page side panel is pushed in and
+  stays stuck to the AI sidebar's side, so both sidebars remain visible
+  beside each other. With the custom window top bar enabled, side panels and
+  the AI sidebar start below the top bar so its tabs and controls stay clear.
+  Modal and side panel share the same toolbar in the upper right: favourite
+  star, page `⋯` menu, **Open as full page** (the open-in-full icon) and
+  close. The page keeps its cover and icon
+  controls (also available from the page `⋯` menu), and clicking outside the
+  overlay dismisses it. **Open as full page** leaves the overlay and opens the
+  row page in the normal full page view (with sidebar and tabs).
 - Drag cards up and down within a column to reorder them, or drag a card to
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll
@@ -384,6 +419,14 @@ changes are shown with a marker until you save or discard them.
   horizontal bar above the database so they never squeeze the content; they
   return to the left side when there is room again.
 - Use **Show view counts** to show or hide row counts next to each view tab.
+- Use **Open rows as** in the Views popover to choose how opening a row or
+  card presents its page: **Page** (normal full page), **Modal** (centered
+  over the current view) or **Side panel** (slides in from the right, locked
+  to the right edge at roughly half the window width). This works for every
+  view layout — Table, List and Board, including inline databases — and is
+  saved per view (or on the database for the All rows tab). When a view has no
+  explicit mode it inherits the database setting; Table and List default to
+  Page and Board defaults to Modal.
 - Use **Row limit** to show a page of rows at a time with **Load more** for
   very large databases.
 - You can hide the **All rows** tab when you have saved views you use more

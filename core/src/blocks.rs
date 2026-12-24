@@ -29,6 +29,8 @@ pub enum BlockType {
     /// Drawing block: fenced ```baseless-drawing with a compact compressed
     /// drawing payload (decoded/rendered by the renderer).
     Drawing,
+    /// Spoiler block: fenced ```spoiler whose text is hidden until revealed.
+    Spoiler,
     /// Verbatim chunk we don't understand (e.g. ```db-view ...```).
     Raw,
 }
@@ -53,6 +55,7 @@ impl BlockType {
             BlockType::Table => "table",
             BlockType::InlineDatabase => "inlinedb",
             BlockType::Drawing => "drawing",
+            BlockType::Spoiler => "spoiler",
             BlockType::Raw => "raw",
         }
     }
@@ -75,6 +78,7 @@ impl BlockType {
             "table" => BlockType::Table,
             "inlinedb" | "inline_database" | "inline-database" => BlockType::InlineDatabase,
             "drawing" => BlockType::Drawing,
+            "spoiler" => BlockType::Spoiler,
             "raw" => BlockType::Raw,
             _ => return None,
         })
@@ -278,6 +282,11 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             }
             if info == "baseless-drawing" {
                 blocks.push(Block::new(BlockType::Drawing, &body.join("\n")));
+                i = if j < lines.len() { j + 1 } else { lines.len() };
+                continue;
+            }
+            if info == "spoiler" {
+                blocks.push(Block::new(BlockType::Spoiler, &body.join("\n")));
                 i = if j < lines.len() { j + 1 } else { lines.len() };
                 continue;
             }
@@ -554,6 +563,7 @@ fn render_single(b: &Block) -> String {
         BlockType::Table => format!("```table\n{}\n```", b.text),
         BlockType::InlineDatabase => format!("```inline-database\n{}\n```", b.text),
         BlockType::Drawing => format!("```baseless-drawing\n{}\n```", b.text),
+        BlockType::Spoiler => format!("```spoiler\n{}\n```", b.text),
         BlockType::Raw => b.text.clone(),
         BlockType::Bullet | BlockType::Numbered | BlockType::Todo => unreachable!(),
     }

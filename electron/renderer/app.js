@@ -22,17 +22,19 @@ import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, delet
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
-import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeName, mermaidErrorText } from "./mermaid-block.js";
+import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText } from "./mermaid-block.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
-import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone, boardCardUsesModal } from "./board-model.js";
-import { tableTemplates, defaultTemplate, newRowArgs, templateSummary } from "./template-model.js";
+import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
+import { resolveOpenMode } from "./row-open-mode.js";
+import { tableTemplates, defaultTemplate, newRowArgs, templateSummary, templatePresetPatch } from "./template-model.js";
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
+import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
 import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorTextMidpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
@@ -45,12 +47,14 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
-import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, THEME_HIGHLIGHT_COLORS, HIGHLIGHT_PALETTES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes } from "./themes.js";
+import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
-import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction } from "./ai-sheet.js";
+import { AI_MODES, normalizeAiMode, aiModeInfo, aiModeAllowsTool, isReadOnlyAiTool } from "../ai-modes.js";
+import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
+import { renderAiMarkdown } from "./ai-markdown.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -258,6 +262,7 @@ const state = {
   drawingFocus: null, // full app-framed drawing view: { pageId, blockUid, blockIndex }
   embedOrigin: "",
   selectedBlocks: new Set(), // uids of blocks selected by marquee (block selection)
+  revealedSpoilers: new Set(), // uids of spoiler blocks currently shown (session-only)
   propsPanelOpen: false, // right-side properties panel (locked page props / editable database props; hidden by default)
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
@@ -283,7 +288,7 @@ const state = {
   gitBusyLabel: "",
   uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   windowMaximized: false, // custom top bar maximize/restore button state
-  theme: normalizeThemeSettings(readStoredJson("baseless.theme", null)), // install-wide theme settings
+  theme: resolveRandomTheme(normalizeThemeSettings(readStoredJson("baseless.theme", null))), // install-wide theme settings
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
   fontSource: null, // "fc-list" when installed fonts were loaded
@@ -293,7 +298,14 @@ const state = {
     prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
     chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null,
+    mode: normalizeAiMode(localStorage.getItem("baseless.aiMode")),
     sheetHeight: AI_SHEET_DEFAULT_FRACTION,
+    panelWidth: (() => {
+      try {
+        const saved = Number(localStorage.getItem("baseless.aiPanelWidth"));
+        return Number.isFinite(saved) && saved > 0 ? saved : AI_PANEL_DEFAULT_WIDTH;
+      } catch { return AI_PANEL_DEFAULT_WIDTH; }
+    })(),
   },
 };
 
@@ -429,6 +441,12 @@ function applyTheme() {
   for (const [k, v] of Object.entries(themeCssVars(state.theme, state.fontOptions))) root.style.setProperty(k, v);
   root.style.colorScheme = generalScheme(state.theme.general).dark ? "dark" : "light";
   root.dataset.themeGeneral = state.theme.general;
+  // Mermaid SVGs bake in their palette; redraw visible previews after a theme change.
+  requestAnimationFrame(() => {
+    for (const host of document.querySelectorAll(".mermaid-preview")) {
+      if (!host.hidden && host.__mermaidText != null) scheduleMermaidRender(host, host.__mermaidText);
+    }
+  });
 }
 function updateTheme(next) {
   state.theme = normalizeThemeSettings(next, state.fontOptions);
@@ -469,6 +487,8 @@ async function loadElement(kind, id) {
   aiCapturedText = "";
   if (state.drawingFocus && (kind !== "page" || id !== state.drawingFocus.pageId)) state.drawingFocus = null;
   if (kind === "library") { await loadLibrary(); return; }
+  if (kind === "settings") { state.selection = { kind: "settings" }; return; }
+  if (kind === "workspace") { state.selection = { kind: "workspace" }; return; }
   if (kind === "page") await loadPage(id);
   else await loadTable(id);
   revealInSidebar(kind, id);
@@ -505,9 +525,40 @@ async function openLibrary({ newTab = false } = {}) {
   await loadLibrary();
 }
 
+/** Open Settings as its own tab (reusing an existing Settings tab). */
+function openSettings({ tab = null } = {}) {
+  if (tab) state.settingsTab = String(tab);
+  let idx = state.tabs.findIndex((t) => t.kind === "settings" && t.id === "settings");
+  if (idx < 0) {
+    state.tabs.push({ kind: "settings", id: "settings", title: "Settings" });
+    idx = state.tabs.length - 1;
+  }
+  state.activeTab = idx;
+  state.selection = { kind: "settings" };
+  state.revision = null;
+  state.drawingFocus = null;
+  pushHistory("settings", "settings");
+  render();
+}
+
+/** Open the Workspace view as its own tab (reusing an existing Workspace tab). */
+function openWorkspaceView() {
+  let idx = state.tabs.findIndex((t) => t.kind === "workspace" && t.id === "workspace");
+  if (idx < 0) {
+    state.tabs.push({ kind: "workspace", id: "workspace", title: "Workspace" });
+    idx = state.tabs.length - 1;
+  }
+  state.activeTab = idx;
+  state.selection = { kind: "workspace" };
+  state.revision = null;
+  state.drawingFocus = null;
+  pushHistory("workspace", "workspace");
+  render();
+}
+
 function syncActiveTabTitle() {
   const t = state.tabs[state.activeTab];
-  if (!t || t.kind === "library") return;
+  if (!t || t.kind === "library" || t.kind === "settings" || t.kind === "workspace") return;
   if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
   const d = state.selection.data;
   if (!d) return;
@@ -1175,6 +1226,7 @@ const BLOCK_COMMANDS = [
   { type: "numbered", keywords: ["numbered", "ordered", "ol", "number"], label: "Numbered list", hint: "List with numbers" },
   { type: "todo", keywords: ["todo", "task", "checkbox", "check"], label: "To-do list", hint: "Track tasks with checkboxes" },
   { type: "quote", keywords: ["quote", "blockquote"], label: "Quote", hint: "Capture a quote" },
+  { type: "spoiler", keywords: ["spoiler", "secret", "hidden", "hide", "reveal"], label: "Spoiler", hint: "Hidden text revealed with an eye button" },
   { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
   { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
@@ -1182,7 +1234,7 @@ const BLOCK_COMMANDS = [
   { type: "table", keywords: ["table", "grid", "spreadsheet", "sheet"], label: "Table", hint: "Insert a table with rows, columns and merges" },
 ];
 
-const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote"]);
+const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler"]);
 
 function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
   const b = type === "todo" ? { type, text, checked } : { type, text };
@@ -4252,7 +4304,7 @@ function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
   const menu = el("div", { class: "page-menu prop-menu row-menu board-card-menu" });
   if (row.page) {
     menu.append(
-      item("Open page", "open_in_new", () => openBoardCard(row.page)),
+      item("Open page", "open_in_new", () => openDatabaseRow(row.page, currentTableData(tableId))),
       item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })),
     );
   }
@@ -4354,7 +4406,7 @@ function openRowMenu(anchor, rowId, tableId) {
     },
   }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
   const menu = el("div", { class: "page-menu prop-menu row-menu" },
-    row && row.page ? item("Open page", "open_in_new", () => openElement("page", row.page, { newTab: true })) : null,
+    row && row.page ? item("Open page", "open_in_new", () => openDatabaseRow(row.page, data)) : null,
     item("Insert row above", "arrow_upward", () => addRowNear(tableId, rowId, true)),
     item("Insert row below", "arrow_downward", () => addRowNear(tableId, rowId, false)),
     el("div", { class: "menu-sep" }),
@@ -5174,116 +5226,46 @@ async function addRowFromTemplate(tableId, fields, templateId = undefined) {
   return res;
 }
 
-function templatePresetControl(def, value) {
-  const ptype = propTypeForColumn(def);
-  if (ptype === "checkbox") {
-    const inp = el("input", { type: "checkbox", checked: value === true });
-    return { el: inp, read: () => (inp.checked ? true : undefined) };
-  }
-  if (ptype === "select") {
-    const opts = (def.config && Array.isArray(def.config.options) ? def.config.options : []).map((o) => String(o.name));
-    if (value != null && value !== "" && !opts.includes(String(value))) opts.push(String(value));
-    const sel = el("select", { class: "form-input template-prop-input" },
-      el("option", { value: "" }, "No preset"),
-      ...opts.map((o) => el("option", { value: o, selected: String(value ?? "") === o }, o)),
-    );
-    return { el: sel, read: () => (sel.value ? sel.value : undefined) };
-  }
-  if (["multi_select", "person", "files", "relation"].includes(ptype)) {
-    const shown = Array.isArray(value) ? value.join("; ") : (value == null ? "" : String(value));
-    const inp = el("input", { class: "form-input template-prop-input", type: "text", placeholder: "Option A; Option B", value: shown });
-    return { el: inp, read: () => {
-      const vals = inp.value.split(/[;,]/).map((x) => x.trim()).filter(Boolean);
-      return vals.length ? vals : undefined;
-    } };
-  }
-  if (ptype === "number") {
-    const inp = el("input", { class: "form-input template-prop-input", type: "number", step: "any", value: value == null || value === "" ? "" : String(value) });
-    return { el: inp, read: () => {
-      const raw = inp.value.trim();
-      if (!raw) return undefined;
-      const n = Number(raw);
-      return Number.isFinite(n) ? n : undefined;
-    } };
-  }
-  const shown = value == null ? "" : String(value);
-  const placeholder = ["date", "created_time", "last_edited_time"].includes(ptype) ? "e.g. @date.today or 2026-12-31" : "Preset value (supports @prop.…, @date.…)";
-  const inp = el("input", { class: "form-input template-prop-input", type: "text", placeholder, value: shown });
-  return { el: inp, read: () => { const v = inp.value.trim(); return v ? v : undefined; } };
+/** Create a template in the database and open its page directly — templates
+ *  are edited like ordinary database row pages, with no metadata popup. */
+async function createTemplateAndOpen(tableId, opts = {}) {
+  const data = opts.data || await fetchTableForTemplates(tableId);
+  if (!data) return null;
+  if (currentReadonly() || data.locked) { showToast("This database is read-only"); return null; }
+  const res = await dbRequest("create_template", { tableId, name: opts.name || "New template" });
+  if (!res) return null;
+  if (opts.onCreated) await opts.onCreated(res);
+  await openElement("page", res.id);
+  return res;
 }
 
-/** Create/edit a template's metadata: name, new-row title, default flag and
- *  preset property values. Content is edited on the template page itself. */
-function openTemplateForm(tableId, data, tpl = null, opts = {}) {
-  const overlay = el("div", { class: "confirm-overlay" });
-  const close = () => overlay.remove();
-  const ro = currentReadonly() || !!data?.locked;
-  const nameInput = el("input", { class: "form-input", type: "text", placeholder: "e.g. Bug report", value: tpl?.name || "" });
-  const titleInput = el("input", { class: "form-input", type: "text", placeholder: "Same as template name", value: tpl?.title || "" });
-  const defaultBox = el("input", { type: "checkbox", checked: !!(tpl && tpl.default) });
-  const defs = (data?.column_defs || []).filter((d) => d && !isTitleColumnDef(d));
-  const controls = defs.map((def) => {
-    const ctrl = templatePresetControl(def, tpl?.properties ? tpl.properties[def.key] : undefined);
-    return { def, ...ctrl };
-  });
-  const errorEl = el("div", { class: "form-warning", role: "alert" });
-  const saveBtn = el("button", { class: "small-btn primary", type: "button" }, "Save");
-  saveBtn.addEventListener("click", async (e) => {
-    e.preventDefault();
-    if (ro) return;
-    const name = nameInput.value.trim();
-    if (!name) { errorEl.textContent = "Enter a template name."; nameInput.focus(); return; }
-    const title = titleInput.value.trim();
-    const properties = {};
-    for (const c of controls) {
-      const v = c.read();
-      if (v !== undefined) properties[c.def.key] = v;
+/** Update a template page's metadata (name/new-row title/default/preset
+ *  properties) and refresh its inline property list without discarding
+ *  unsaved block edits from the page editor. */
+async function saveTemplateMeta(pageId, patch) {
+  const r = await api.request("update_template", { id: pageId, ...patch });
+  if (!r.ok) { showToast(r.error || "Could not update template"); return false; }
+  const pg = await api.request("page", { id: pageId });
+  const sel = state.selection;
+  if (pg.ok && sel.kind === "page" && sel.id === pageId && sel.data) {
+    sel.data.template = pg.result.template || null;
+    sel.data.template_properties = pg.result.template_properties || [];
+    const merged = { ...(sel.data.properties || {}) };
+    const fresh = pg.result.properties || {};
+    for (const k of ["template_for", "template_title", "template_default", "template_props"]) {
+      if (fresh[k] === undefined) delete merged[k];
+      else merged[k] = fresh[k];
     }
-    saveBtn.disabled = true;
-    errorEl.textContent = "";
-    let res;
-    if (tpl) {
-      res = await dbRequest("update_template", { id: tpl.id, name, title: title ? title : null, properties, default: defaultBox.checked });
-    } else {
-      res = await dbRequest("create_template", { tableId, name, ...(title ? { title } : {}), properties, default: defaultBox.checked });
-    }
-    saveBtn.disabled = false;
-    if (!res) return;
-    close();
-    await refreshTableIfOpen(tableId);
-    if (opts.onDone) await opts.onDone(tpl ? tpl.id : res.id, res);
-  });
-  const propRows = controls.length
-    ? controls.map((c) => el("label", { class: "template-prop-row" },
-        el("span", { class: "template-prop-label" }, el("span", { class: "prop-type-icon mi" }, columnIcon(c.def)), c.def.label || c.def.key),
-        c.el,
-      ))
-    : [el("div", { class: "form-hint" }, "No properties to preset yet.")];
-  const dialog = el("div", { class: "confirm-dialog templates-dialog template-form-dialog" },
-    el("h3", {}, tpl ? "Template settings" : "New template"),
-    el("div", { class: "form-hint" }, "Templates add content and preset properties to new rows. Open the template page to edit its content (including inline databases)."),
-    el("label", { class: "form-label" }, "Template name", nameInput),
-    el("label", { class: "form-label" }, "New row title", titleInput,
-      el("span", { class: "form-hint" }, "Leave empty to use the template name. Supports @prop.…, @date.… and @page.title."),
-    ),
-    el("label", { class: "form-check-row" }, defaultBox, el("span", {}, "Default template for new rows")),
-    el("div", { class: "form-label" }, "Preset properties"),
-    el("div", { class: "template-prop-list" }, ...propRows),
-    errorEl,
-    el("div", { class: "form-actions" },
-      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
-      saveBtn,
-    ),
-  );
-  overlay.append(dialog);
-  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
-  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
-  document.body.append(overlay);
-  requestAnimationFrame(() => nameInput.focus());
+    sel.data.properties = merged;
+  }
+  await refresh();
+  if (state.selection.kind === "page" && state.selection.id === pageId) rerenderMain();
+  return true;
 }
 
-/** Manage a database's page templates: create/edit/delete, set default and
- *  open a template's content page. */
+/** Manage a database's page templates: open a template page, delete one, or
+ *  create a new template page. Templates themselves are edited inline on their
+ *  page (title, preset properties, new-row title, default flag and blocks). */
 function openTemplatesDialog(tableId, data) {
   document.querySelectorAll(".templates-manager-overlay").forEach((n) => n.remove());
   const overlay = el("div", { class: "confirm-overlay templates-manager-overlay" });
@@ -5304,14 +5286,6 @@ function openTemplatesDialog(tableId, data) {
       closePageMenu();
       await openElement("page", tpl.id);
     };
-    const editSettings = () => {
-      openTemplateForm(tableId, data, tpl, {
-        onDone: async () => {
-          close();
-          openTemplatesDialog(tableId, await fresh());
-        },
-      });
-    };
     const remove = async () => {
       const ok = await confirmDialog({
         title: `Delete template “${tpl.name}”?`,
@@ -5330,23 +5304,17 @@ function openTemplatesDialog(tableId, data) {
         el("div", { class: "template-row-meta" }, `New row title: ${tpl.title || "Untitled"}`, " · ", templateSummary(tpl, data?.column_defs || [])),
       ),
       el("div", { class: "template-row-actions" },
-        el("button", { class: "small-btn", type: "button", onclick: openContent }, "Edit content"),
-        ro ? null : el("button", { class: "small-btn", type: "button", onclick: editSettings }, "Settings"),
+        el("button", { class: "small-btn", type: "button", onclick: openContent }, "Open"),
         ro ? null : el("button", { class: "small-btn danger-btn", type: "button", onclick: remove }, "Delete"),
       ),
     ));
   }
   const newBtn = ro ? null : el("button", { class: "small-btn primary", type: "button", onclick: () => {
-    openTemplateForm(tableId, data, null, {
-      onDone: async (id) => {
-        close();
-        await openElement("page", id);
-      },
-    });
+    createTemplateAndOpen(tableId, { data, onCreated: async () => close() });
   } }, "+ New template");
   overlay.append(el("div", { class: "confirm-dialog templates-dialog" },
     el("h3", {}, `Templates${data?.name ? ` — ${data.name}` : ""}`),
-    el("div", { class: "form-hint" }, "The default template is used by the primary New page button and all quick-add actions. Pick a template from the New page dropdown to use another one, or Blank to skip templates."),
+    el("div", { class: "form-hint" }, "The default template is used by the primary New page button and all quick-add actions. Pick a template from the New page dropdown to use another one, or Blank to skip templates. Open a template to edit its properties, new-row title, default flag and content blocks."),
     list,
     el("div", { class: "form-actions" },
       newBtn,
@@ -5393,11 +5361,9 @@ function openAddRowMenu(anchor, tableId, data, fields) {
   if (templates.length) menu.append(el("div", { class: "menu-sep" }));
   menu.append(item("Blank page", templates.length ? "Skip the default template" : "No template", () => choose("")));
   menu.append(el("div", { class: "menu-sep" }));
-  menu.append(item("+ New template…", "Create a template with preset content and properties", () => {
+  menu.append(item("+ New template…", "Create a template page with preset content and properties", () => {
     close();
-    openTemplateForm(tableId, data, null, {
-      onDone: async (id) => { await openElement("page", id); },
-    });
+    createTemplateAndOpen(tableId, { data });
   }));
   menu.append(item("Manage templates…", "", () => { close(); openTemplatesDialog(tableId, data); }));
   document.body.append(menu);
@@ -5588,7 +5554,7 @@ function renderEditableTable(tableId, data) {
         return el("button", {
           class: "db-list-item", type: "button", role: "listitem", "data-row-id": row.id,
           title: row.page ? "Open page" : title,
-          onclick: () => { if (row.page) openElement("page", row.page); },
+          onclick: () => { if (row.page) openDatabaseRow(row.page, data); },
         },
           el("span", { class: "db-list-leading" }, iconNode, el("span", { class: "db-list-title" }, title || "Untitled")),
           ...listItems.map((it) => {
@@ -5714,7 +5680,7 @@ function renderEditableTable(tableId, data) {
         onclick: (e) => {
           if (e.button !== 0 || !row.page) return;
           if (e.target.closest?.("button, a, input, select, textarea")) return;
-          openBoardCard(row.page);
+          openDatabaseRow(row.page, data);
         },
         oncontextmenu: (e) => openBoardCardMenu(e, row, tableId, ro2, {
           columns: visibleNames,
@@ -5867,14 +5833,14 @@ function renderEditableTable(tableId, data) {
   } else {
     wraps.push(buildView(displayRows));
   }
-  const addRow = renderAddRowSplit(tableId, data, rowDefaultsFields(tableId, data, {}));
+  const addRow = ro ? null : renderAddRowSplit(tableId, data, rowDefaultsFields(tableId, data, {}));
   const sortBar = sortSpec && !sorts
     ? el("div", { class: "db-sort-bar" },
         el("span", { class: "db-sort-info" }, "Sorted by ", el("strong", {}, sortSpec.key), sortSpec.dir === "desc" ? " ↓" : " ↑"),
         el("button", { class: "db-sort-clear", title: "Back to the custom row order (drag rows to change it)", onmousedown: (e) => { e.preventDefault(); setSort(null); } }, "↺ Custom order"),
       )
     : null;
-  const viewBar = renderDbViewBar(tableId, data);
+  const viewBar = renderDbViewBar(tableId, data, addRow);
   const sel = state.rowSelection[tableId] || new Set();
   const rowIds = new Set(rows.map((r) => r.id));
   for (const id of [...sel]) if (!rowIds.has(id)) sel.delete(id);
@@ -5897,8 +5863,7 @@ function renderEditableTable(tableId, data) {
     : null;
   const editor = el("div", { class: "db-table-editor" }, viewBar, sortBar, selBar, ...wraps,
     loadMore,
-    displayRows.length === 0 && !groups && !paged ? el("div", { class: "placeholder" }, "No rows.") : null,
-    ro ? null : el("div", { class: "db-table-footer" }, addRow));
+    displayRows.length === 0 && !groups && !paged ? el("div", { class: "placeholder" }, "No rows.") : null);
   requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
@@ -6871,6 +6836,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       if (r.result.view_tabs_visibility !== undefined) targetData.view_tabs_visibility = r.result.view_tabs_visibility;
       if (r.result.hide_all_rows !== undefined) targetData.hide_all_rows = r.result.hide_all_rows;
       if (r.result.show_view_counts !== undefined) targetData.show_view_counts = r.result.show_view_counts;
+      if (r.result.open_mode !== undefined) targetData.open_mode = r.result.open_mode;
     }
     close();
     await reloadTable(tableId);
@@ -6905,6 +6871,18 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     if (!hasBase) openBoardSetupDialog(tableId, data, { layout: true });
     else setLayout("board");
   };
+  const openModeNow = resolveOpenMode(data.open_mode, layoutNow);
+  const setOpenMode = async (mode) => {
+    if (locked) return;
+    if (activeView) {
+      const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, open_mode: mode });
+      if (!res) return;
+      close();
+      await reloadTable(tableId);
+      return;
+    }
+    await set({ open_mode: mode });
+  };
   const listSettingsBtn = layoutNow === "list"
     ? el("button", {
         class: "views-settings-opt views-list-settings-btn", type: "button", disabled: locked ? "disabled" : null,
@@ -6930,6 +6908,12 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     ),
     ...(listSettingsBtn ? [el("div", { class: "views-settings-row" }, listSettingsBtn)] : []),
     ...(boardSettingsBtns.length ? [el("div", { class: "views-settings-row" }, ...boardSettingsBtns)] : []),
+    el("div", { class: "filter-sec-title" }, "Open rows as"),
+    el("div", { class: "views-settings-row" },
+      optBtn("Page", openModeNow === "page", () => setOpenMode("page")),
+      optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal")),
+      optBtn("Side panel", openModeNow === "panel", () => setOpenMode("panel")),
+    ),
     el("div", { class: "filter-sec-title" }, "View list position"),
     el("div", { class: "views-settings-row" },
       optBtn("Left tabs", position === "left", () => set({ view_tabs_position: "left" })),
@@ -7109,7 +7093,7 @@ function openViewIconPicker(view, tableId) {
 /** Toolbar above a database table, right-aligned: Filter (opens the view
  *  settings popover), Groups (when grouping), Clear, plus the active filter/
  *  grouping/sort summary. View selection lives in the left tab list. */
-function renderDbViewBar(tableId, data) {
+function renderDbViewBar(tableId, data, addRow = null) {
   const st = tableViewState(tableId);
   const views = data.views || [];
   const defs = data.column_defs || [];
@@ -7198,6 +7182,18 @@ function renderDbViewBar(tableId, data) {
     "Views",
   );
 
+  const ro = currentReadonly() || !!data.locked;
+  const importBtn = !ro && api.pickSpreadsheetImport ? el("button", {
+    class: "small-btn db-import-btn",
+    title: "Import rows and columns from an Excel or ODS spreadsheet",
+    onmousedown: (e) => { e.preventDefault(); openSpreadsheetImport(tableId, data); },
+  }, el("span", { class: "mi db-filter-icon" }, "upload_file"), "Import") : null;
+  const exportBtn = api.exportSpreadsheet ? el("button", {
+    class: "small-btn db-export-btn",
+    title: "Export this database to an Excel or ODS spreadsheet",
+    onmousedown: (e) => { e.preventDefault(); openSpreadsheetExportMenu(e.currentTarget, tableId, data); },
+  }, el("span", { class: "mi db-filter-icon" }, "download"), "Export") : null;
+
   return el("div", { class: "db-view-bar" },
     summary,
     el("div", { class: "db-view-tools" },
@@ -7205,8 +7201,317 @@ function renderDbViewBar(tableId, data) {
       filterBtn,
       clearBtn,
       viewsBtn,
+      importBtn,
+      exportBtn,
+      ...(addRow ? [addRow] : []),
     ),
   );
+}
+
+/** Spreadsheet import / export UI for the active database. */
+function spreadsheetTypeLabel(id) {
+  return PROPERTY_TYPES.find((t) => t.id === id)?.label || id;
+}
+
+function closeSpreadsheetExportMenu() {
+  document.querySelector(".spreadsheet-export-menu")?.remove();
+}
+
+function openSpreadsheetExportMenu(anchor, tableId, data) {
+  const existing = document.querySelector(".spreadsheet-export-menu");
+  if (existing) { existing.remove(); return; }
+  const menu = el("div", { class: "page-menu spreadsheet-export-menu" },
+    el("button", {
+      class: "page-menu-item", type: "button",
+      onmousedown: (e) => { e.preventDefault(); closeSpreadsheetExportMenu(); exportDatabaseSpreadsheet(tableId, data, "xlsx"); },
+    }, el("span", { class: "page-menu-icon mi" }, "table_view"), el("span", { class: "page-menu-label" }, "Excel workbook (.xlsx)")),
+    el("button", {
+      class: "page-menu-item", type: "button",
+      onmousedown: (e) => { e.preventDefault(); closeSpreadsheetExportMenu(); exportDatabaseSpreadsheet(tableId, data, "ods"); },
+    }, el("span", { class: "page-menu-icon mi" }, "table_view"), el("span", { class: "page-menu-label" }, "OpenDocument spreadsheet (.ods)")),
+  );
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  const w = 250;
+  menu.style.width = `${w}px`;
+  menu.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)))}px`;
+  menu.style.top = `${Math.round(r.bottom + 6)}px`;
+  const onDown = (e) => {
+    if (!menu.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
+    if (e.target.closest?.(".spreadsheet-export-menu, .db-export-btn")) return;
+    closeSpreadsheetExportMenu();
+    document.removeEventListener("mousedown", onDown, true);
+  };
+  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+}
+
+async function exportDatabaseSpreadsheet(tableId, data, format) {
+  const r = await api.request("table", { tableId: realTableId(tableId), raw: true });
+  if (!r.ok) { showToast(`Export failed: ${r.error || "request failed"}`); return; }
+  const table = r.result;
+  const name = table.name || data?.name || "Database";
+  const matrix = buildExportMatrix(table);
+  const res = await api.exportSpreadsheet?.({
+    format,
+    fileName: name,
+    sheets: [{ name, rows: matrix }],
+  });
+  if (!res) { showToast("Export is not available"); return; }
+  if (res.canceled) return;
+  if (!res.ok) { showToast(`Export failed: ${res.error || "unknown error"}`); return; }
+  showToast(`Exported ${name} to ${res.path}`);
+}
+
+async function openSpreadsheetImport(tableId, data) {
+  const res = await api.pickSpreadsheetImport?.();
+  if (!res) { showToast("Import is not available"); return; }
+  if (res.canceled) return;
+  if (!res.ok) { showToast(`Could not read spreadsheet: ${res.error || "unknown error"}`); return; }
+  if (!Array.isArray(res.sheets) || res.sheets.length === 0) { showToast("Spreadsheet contains no sheets"); return; }
+  openSpreadsheetImportWizard(tableId, data, res);
+}
+
+function openSpreadsheetImportWizard(tableId, data, source) {
+  const existingDefs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const existingRows = Array.isArray(data?.rows) ? data.rows : [];
+  const overlay = el("div", { class: "confirm-overlay" });
+  const dialog = el("div", { class: "confirm-dialog spreadsheet-import-dialog" });
+  overlay.append(dialog);
+  const close = () => overlay.remove();
+  const st = {
+    sheetIndex: 0,
+    step: "configure",
+    config: buildImportConfig(source.sheets[0], existingDefs),
+    plan: null,
+    busy: false,
+    error: "",
+  };
+  const sheet = () => source.sheets[st.sheetIndex] || { name: "Sheet", rows: [] };
+  const rebuildConfig = (opts = {}) => {
+    st.config = buildImportConfig(sheet(), existingDefs, opts);
+  };
+  const exampleTitle = () => {
+    const cfg = st.config;
+    if (cfg.titleMode === "column") {
+      const col = cfg.columns.find((c) => c.index === cfg.titleColumn);
+      return col ? col.header : "—";
+    }
+    const cfgOne = { ...cfg, lastDataRow: Math.max(cfg.firstDataRow, cfg.firstDataRow) };
+    const sample = { ...sheet(), rows: sheet().rows };
+    const p = buildImportPlan(sample, cfgOne, existingDefs, existingRows);
+    return p.rows[0]?.title || "—";
+  };
+  const renderConfigure = () => {
+    const cfg = st.config;
+    const rows = Array.isArray(sheet().rows) ? sheet().rows : [];
+    const maxRow = Math.max(1, rows.length);
+    const sheetSel = source.sheets.length > 1 ? el("label", { class: "form-label" }, "Sheet",
+      el("select", {
+        class: "form-input settings-select",
+        onchange: (e) => {
+          st.sheetIndex = Math.max(0, Math.min(source.sheets.length - 1, Number(e.target.value) || 0));
+          rebuildConfig();
+          rerender();
+        },
+      }, ...source.sheets.map((s, i) => el("option", { value: String(i), selected: i === st.sheetIndex }, `${s.name} (${(s.rows || []).length} rows)`))),
+    ) : null;
+    const rangeRow = el("div", { class: "spreadsheet-import-range" },
+      el("label", { class: "form-label" }, "Header row",
+        el("input", {
+          class: "form-input", type: "number", min: "1", max: String(maxRow), value: String(cfg.headerRow),
+          onchange: (e) => {
+            const n = Math.max(1, Math.min(maxRow, Number(e.target.value) || 1));
+            rebuildConfig({ headerRow: n });
+            rerender();
+          },
+        })),
+      el("label", { class: "form-label" }, "First data row",
+        el("input", {
+          class: "form-input", type: "number", min: "1", max: String(maxRow), value: String(cfg.firstDataRow),
+          onchange: (e) => { cfg.firstDataRow = Math.max(1, Math.min(maxRow, Number(e.target.value) || cfg.headerRow + 1)); st.error = ""; },
+        })),
+      el("label", { class: "form-label" }, "Last data row",
+        el("input", {
+          class: "form-input", type: "number", min: "1", max: String(maxRow), value: String(cfg.lastDataRow),
+          onchange: (e) => { cfg.lastDataRow = Math.max(1, Math.min(maxRow, Number(e.target.value) || maxRow)); st.error = ""; },
+        })),
+    );
+    const colRows = cfg.columns.map((col) => {
+      const existing = !!col.existingKey;
+      return el("div", { class: `spreadsheet-import-col-row${col.include ? "" : " skipped"}` },
+        el("input", {
+          type: "checkbox", checked: col.include,
+          onchange: (e) => { col.include = !!e.target.checked; rerender(); },
+        }),
+        el("input", {
+          class: "form-input", type: "text", value: col.header,
+          oninput: (e) => { col.header = e.target.value; },
+        }),
+        el("select", {
+          class: "form-input settings-select", disabled: existing || cfg.titleMode === "column" && cfg.titleColumn === col.index,
+          title: existing ? "Existing column — its type is kept" : "",
+          onchange: (e) => { col.type = e.target.value; },
+        }, ...SPREADSHEET_IMPORT_TYPES.map((t) => el("option", { value: t, selected: t === col.type }, spreadsheetTypeLabel(t)))),
+        existing ? el("span", { class: "spreadsheet-import-existing" }, "Existing") : null,
+      );
+    });
+    const included = cfg.columns.filter((c) => c.include);
+    const titleValue = cfg.titleMode === "column" ? `column:${cfg.titleColumn}` : cfg.titleMode;
+    const titleSel = el("select", {
+      class: "form-input settings-select",
+      onchange: (e) => {
+        const v = e.target.value;
+        if (v.startsWith("column:")) {
+          cfg.titleMode = "column";
+          cfg.titleColumn = Number(v.slice("column:".length));
+        } else {
+          cfg.titleMode = v === "concat" ? "concat" : "unique";
+        }
+        rerender();
+      },
+    },
+      ...included.map((c) => el("option", { value: `column:${c.index}`, selected: titleValue === `column:${c.index}` }, `Use column: ${c.header}`)),
+      el("option", { value: "concat", selected: titleValue === "concat" }, "Concatenate columns (pattern)…"),
+      el("option", { value: "unique", selected: titleValue === "unique" }, "Create a unique ID"),
+    );
+    const titleExtra = cfg.titleMode === "concat"
+      ? el("label", { class: "form-label" }, "Title pattern",
+          el("input", {
+            class: "form-input", type: "text", value: cfg.titlePattern || "",
+            placeholder: "{First} {Last}",
+            oninput: (e) => { cfg.titlePattern = e.target.value; const e2 = dialog.querySelector(".spreadsheet-title-example"); if (e2) e2.textContent = `Example: ${exampleTitle()}`; },
+          }),
+          el("span", { class: "form-hint spreadsheet-title-example" }, `Example: ${exampleTitle()}`),
+          el("span", { class: "form-hint" }, "Use {Column header} placeholders inside the pattern."),
+        )
+      : cfg.titleMode === "unique"
+        ? el("label", { class: "form-label" }, "Unique ID prefix",
+            el("input", {
+              class: "form-input", type: "text", value: cfg.idPrefix || "Row",
+              oninput: (e) => { cfg.idPrefix = e.target.value; const e2 = dialog.querySelector(".spreadsheet-title-example"); if (e2) e2.textContent = `Example: ${exampleTitle()}`; },
+            }),
+            el("span", { class: "form-hint spreadsheet-title-example" }, `Example: ${exampleTitle()}`),
+          )
+        : el("div", { class: "form-hint" }, "The selected column becomes the row title.");
+    const footer = el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+      el("button", {
+        class: "small-btn primary", type: "button",
+        onmousedown: (e) => {
+          e.preventDefault();
+          const plan = buildImportPlan(sheet(), cfg, existingDefs, existingRows);
+          if (!plan.rows.length) { st.error = "No data rows in the selected range."; rerender(); return; }
+          st.plan = plan;
+          st.step = "preview";
+          st.error = "";
+          rerender();
+        },
+      }, "Preview import"),
+    );
+    dialog.replaceChildren(
+      el("h3", {}, "Import spreadsheet"),
+      el("p", { class: "form-hint" }, `${source.fileName || source.path || "Spreadsheet"} → ${data?.name || "database"}. Choose the sheet, rows, columns, types and how titles are made.`),
+      sheetSel,
+      rangeRow,
+      el("div", { class: "spreadsheet-import-col-head" }, el("span", {}, "Use"), el("span", {}, "Column header"), el("span", {}, "Type"), el("span", {}, "")),
+      el("div", { class: "spreadsheet-import-cols" }, ...colRows),
+      el("label", { class: "form-label" }, "Row title source", titleSel, titleExtra),
+      st.error ? el("div", { class: "form-warning", role: "alert" }, st.error) : null,
+      footer,
+    );
+  };
+  const renderPreview = () => {
+    const plan = st.plan;
+    const mapped = plan.columns.filter((c) => c.action !== "title");
+    const previewCols = [{ key: "__title", label: "Title" }, ...mapped.map((c) => ({ key: c.targetKey, label: c.targetLabel || c.label || c.header }))].slice(0, 8);
+    const bodyRows = plan.rows.slice(0, 6).map((row) => el("tr", {},
+      ...previewCols.map((c) => {
+        const v = c.key === "__title" ? row.title : row.fields[c.key];
+        const text = Array.isArray(v) ? v.join(", ") : (v === true ? "TRUE" : v === false ? "FALSE" : cellString(v));
+        return el("td", {}, text || "—");
+      }),
+    ));
+    const warnings = plan.warnings.length
+      ? el("div", { class: "spreadsheet-import-warnings" },
+          el("div", { class: "spreadsheet-import-warn-title" }, `Dry run conflicts (${plan.warnings.length})`),
+          ...plan.warnings.slice(0, 40).map((w) => el("div", { class: "spreadsheet-import-warn" },
+            `${w.row ? `Row ${w.row}${w.column ? " · " : ""}` : ""}${w.column ? `${w.column}: ` : ""}${w.message}`)),
+          plan.warnings.length > 40 ? el("div", { class: "form-hint" }, `…and ${plan.warnings.length - 40} more`) : null,
+        )
+      : el("div", { class: "form-hint" }, "Dry run: no conflicts found.");
+    const mappedSummary = plan.columns.map((c) => `${c.header} (${c.action === "title" ? "title" : c.action === "existing" ? "existing" : c.type})`).join(" · ");
+    const footer = el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", disabled: st.busy ? "" : null, onmousedown: (e) => { e.preventDefault(); if (st.busy) return; st.step = "configure"; rerender(); } }, "Back"),
+      el("button", { class: "small-btn", type: "button", disabled: st.busy ? "" : null, onmousedown: (e) => { e.preventDefault(); if (!st.busy) close(); } }, "Cancel"),
+      el("button", {
+        class: "small-btn primary", type: "button", disabled: st.busy ? "" : null,
+        onmousedown: (e) => { e.preventDefault(); if (st.busy) return; confirmImport(); },
+      }, st.busy ? "Importing…" : plan.warnings.length ? `Import anyway (${plan.rows.length} rows)` : `Import ${plan.rows.length} rows`),
+    );
+    dialog.replaceChildren(
+      el("h3", {}, "Import preview (dry run)"),
+      el("p", { class: "form-hint" }, `Sheet “${plan.sheetName}” · ${plan.summary.rowCount} rows · ${plan.summary.newColumns} new column${plan.summary.newColumns === 1 ? "" : "s"}, ${plan.summary.existingColumns} existing · Title: ${plan.summary.titleColumn || "generated ID"}`),
+      el("div", { class: "spreadsheet-import-mapping" }, mappedSummary),
+      el("div", { class: "spreadsheet-import-preview-wrap" },
+        el("table", { class: "spreadsheet-import-preview" },
+          el("thead", {}, el("tr", {}, ...previewCols.map((c) => el("th", {}, c.label)))),
+          el("tbody", {}, ...bodyRows),
+        ),
+        plan.rows.length > 6 ? el("div", { class: "form-hint" }, `Showing 6 of ${plan.rows.length} rows`) : null,
+      ),
+      warnings,
+      st.busy ? el("div", { class: "form-hint" }, "Writing columns and rows…") : null,
+      footer,
+    );
+  };
+  const rerender = () => {
+    if (st.step === "preview") renderPreview();
+    else renderConfigure();
+  };
+  const confirmImport = async () => {
+    const plan = st.plan;
+    if (!plan || st.busy) return;
+    st.busy = true;
+    st.error = "";
+    rerender();
+    const realId = realTableId(tableId);
+    let columnsAdded = 0;
+    let imported = 0;
+    let error = "";
+    try {
+      for (const col of plan.columns) {
+        if (col.action !== "new") continue;
+        const payload = { tableId: realId, key: col.key, label: col.label, field_type: col.field_type };
+        if (col.config) payload.config = col.config;
+        const r = await apiTableRequest("add_column", payload);
+        if (!r.ok) { error = `Could not add column “${col.label}”: ${r.error || "request failed"}`; break; }
+        columnsAdded++;
+      }
+      if (!error) {
+        for (const row of plan.rows) {
+          const r = await apiTableRequest("add_row", { tableId: realId, fields: row.fields, templateId: "" });
+          if (!r.ok) { error = `Imported ${imported} row${imported === 1 ? "" : "s"}, then failed: ${r.error || "request failed"}`; break; }
+          imported++;
+        }
+      }
+    } catch (e) {
+      error = String((e && e.message) || e);
+    }
+    if (error) showToast(error);
+    if (columnsAdded > 0 || imported > 0) {
+      close();
+      await reloadTable(tableId);
+      render();
+      showToast(error || `Imported ${imported} row${imported === 1 ? "" : "s"}`);
+      return;
+    }
+    st.busy = false;
+    st.error = error || "Import failed";
+    rerender();
+  };
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay && !st.busy) close(); });
+  document.body.append(overlay);
+  rerender();
 }
 
 /** Groups popover: show/hide each group, hide-ungrouped toggle, Show all, and
@@ -7998,7 +8303,7 @@ function openReloadMenu(anchor) {
         if (item.id === "reload") { reload(); return; }
         if (item.id === "sync" || item.id === "pull" || item.id === "push") { triggerGitSync(item.id); return; }
         if (item.id === "resolve") { openGitConflictResolver(); return; }
-        if (item.id === "hosting") { state.selection = { kind: "workspace" }; render(); return; }
+        if (item.id === "hosting") { openWorkspaceView(); return; }
         if (item.id === "enable-git") { openGitSetupDialog({ mode: "enable" }); return; }
         if (item.id === "clone-git") { openGitSetupDialog({ mode: "clone" }); return; }
       },
@@ -8170,9 +8475,7 @@ function closeWorkspaceMenu() {
 
 function openUpdateSettings() {
   closeWorkspaceMenu();
-  state.selection = { kind: "settings" };
-  state.settingsTab = "about";
-  render();
+  openSettings({ tab: "about" });
 }
 
 function renderSidebarUpdateDot() {
@@ -8232,8 +8535,8 @@ function toggleWorkspaceMenu(anchor) {
 }
 
 async function runWorkspaceMenu(id) {
-  if (id === "workspace") { state.selection = { kind: "workspace" }; render(); return; }
-  if (id === "settings") { state.selection = { kind: "settings" }; render(); return; }
+  if (id === "workspace") { openWorkspaceView(); return; }
+  if (id === "settings") { openSettings(); return; }
   if (id === "switch") {
     openSwitchWorkspaceDialog();
     return;
@@ -9747,6 +10050,25 @@ function selectEditableContents(editable) {
   sel.addRange(r);
 }
 
+/** Shift-click extends the current text selection from its fixed anchor to the click. */
+function extendCaretSelection(e) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return false;
+  const anchorNode = sel.anchorNode;
+  const anchorOffset = sel.anchorOffset;
+  const anchorEl = anchorNode && (anchorNode.nodeType === Node.ELEMENT_NODE ? anchorNode : anchorNode.parentElement);
+  const anchorEditable = anchorEl?.closest?.('[contenteditable="true"]');
+  if (!anchorEditable) return false;
+  const pos = pointToCaret(e.clientX, e.clientY);
+  if (!pos) return false;
+  const posEl = pos.node.nodeType === Node.ELEMENT_NODE ? pos.node : pos.node.parentElement;
+  if (!posEl?.closest?.('[contenteditable="true"]')) return false;
+  e.preventDefault();
+  e.currentTarget?.focus?.();
+  sel.setBaseAndExtent(anchorNode, anchorOffset, pos.node, pos.offset);
+  return true;
+}
+
 function beginCaretDrag(e) {
   const start = pointToCaret(e.clientX, e.clientY);
   const sel = window.getSelection();
@@ -9954,7 +10276,10 @@ function applyFormatToMultiBlockSelection(kind, value) {
   if (kind === "clear") add = false;
   else if (kind === "bold" || kind === "italic" || kind === "underline" || kind === "strike" || kind === "code") {
     add = !allTokens.every((t) => !!t[kind]);
-  } else if (kind === "highlight" || kind === "color" || kind === "link") {
+  } else if (kind === "highlight" || kind === "color") {
+    if (!value) add = false;
+    else add = !allTokens.every((t) => t[kind] === value);
+  } else if (kind === "link") {
     add = !allTokens.every((t) => t[kind] === value);
   }
   const applyTokens = (tokens) => {
@@ -9963,8 +10288,8 @@ function applyFormatToMultiBlockSelection(kind, value) {
       else if (kind === "italic") t.italic = add;
       else if (kind === "underline") t.underline = add;
       else if (kind === "strike") t.strike = add;
-      else if (kind === "highlight") { if (add) t.highlight = value; else delete t.highlight; }
-      else if (kind === "color") { if (add) t.color = value; else delete t.color; }
+      else if (kind === "highlight") { if (add && value) t.highlight = value; else delete t.highlight; }
+      else if (kind === "color") { if (add && value) t.color = value; else delete t.color; }
       else if (kind === "link") { if (add) t.link = value; else delete t.link; }
       else if (kind === "code") { t.code = add; }
       else if (kind === "clear") { t.bold = false; t.italic = false; t.underline = false; t.strike = false; t.code = false; delete t.link; delete t.highlight; delete t.color; }
@@ -10344,6 +10669,7 @@ function blockMarkdownForClipboard(b) {
     case "numbered": return `${"  ".repeat(b.depth || 0)}1. ${t}`;
     case "todo": return `${"  ".repeat(b.depth || 0)}- [${b.checked ? "x" : " "}] ${t}`;
     case "quote": return `> ${t}`;
+    case "spoiler": return "```spoiler\n" + t + "\n```";
     case "code": return "```" + (b.lang || "") + "\n" + t + "\n```";
     case "divider": return "---";
     case "raw": return t;
@@ -10884,7 +11210,7 @@ function renderBlockMenu() {
 
   if (blockMenu.submenu === "turn") {
     const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
-    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "divider", "table"];
+    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "divider", "table"];
     for (const t of turnTypes) {
       const c = BLOCK_COMMANDS.find((x) => x.type === t);
       if (!c) continue;
@@ -10989,6 +11315,7 @@ function loadMermaidLib() {
 /** Debounced Mermaid render into a preview host (stale renders are ignored). */
 function scheduleMermaidRender(host, text, immediate = false) {
   if (!host) return;
+  host.__mermaidText = text;
   if (host.__mermaidTimer) clearTimeout(host.__mermaidTimer);
   host.__mermaidTimer = setTimeout(() => {
     host.__mermaidTimer = null;
@@ -11010,12 +11337,12 @@ async function renderMermaidPreview(host, text) {
   try {
     const mermaid = await loadMermaidLib();
     if (!host.isConnected || host.__mermaidSeq !== seq) return;
-    const dark = generalScheme(state.theme.general).dark;
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
       suppressErrorRendering: true,
-      theme: mermaidThemeName(dark),
+      theme: "base",
+      themeVariables: mermaidThemeVariables(themeForSlot(state.theme, "graph"), state.fontOptions),
       fontFamily: "inherit",
     });
     await mermaid.parse(src);
@@ -13974,15 +14301,15 @@ function renderInlineDatabaseBlock(block, uid, blocks) {
 
 /** Active Baseless highlight palette used by drawing stroke/fill swatches. */
 function drawingHighlightPalette() {
-  return HIGHLIGHT_PALETTES[state.theme.highlightPalette] || THEME_HIGHLIGHT_COLORS;
+  return highlightPaletteFor(themeForSlot(state.theme, "drawing"));
 }
 
-/** Resolve drawing canvas colors: fixed light/dark or the active app theme. */
+/** Resolve drawing canvas colors: fixed light/dark or the drawings theme. */
 function drawingCanvasTheme(scene) {
   const mode = normalizeDrawingColorMode(scene && scene.colorMode);
   if (mode === "light") return { background: "#ffffff", ink: "#111111" };
   if (mode === "dark") return { background: "#12141a", ink: "#e6e8ee" };
-  const vars = themeCssVars(state.theme, state.fontOptions);
+  const vars = themeCssVars(themeForSlot(state.theme, "drawing"), state.fontOptions);
   return {
     background: vars["--bg"] || "#12141a",
     ink: vars["--text"] || "#e6e8ee",
@@ -14677,7 +15004,7 @@ function renderDrawingBlock(block, uid, blocks) {
     }
     const sel = getElement(scene, ids[0]);
     if (!sel) { propsPanel.hidden = true; propsPanel.replaceChildren(); propsKey = ""; return; }
-    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.headStart, sel.headEnd, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette].join("|");
+    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.headStart, sel.headEnd, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
     if (skip && !propsPanel.hidden) return;
     if (!skip && !propsPanel.hidden && key === propsKey) return;
     propsKey = key;
@@ -15891,10 +16218,37 @@ function renderBlockRow(block, index, blocks) {
   }
 
   const isCode = type === "raw";
+  const isSpoiler = type === "spoiler";
+  const revealed = isSpoiler && state.revealedSpoilers.has(String(uid));
+  const spoilerActions = isSpoiler ? el("div", { class: "spoiler-actions" },
+    el("button", {
+      class: "spoiler-btn mi", type: "button",
+      title: revealed ? "Hide spoiler" : "Show spoiler",
+      "aria-label": revealed ? "Hide spoiler" : "Show spoiler",
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (revealed) state.revealedSpoilers.delete(String(uid));
+        else state.revealedSpoilers.add(String(uid));
+        rerenderMain();
+      },
+    }, revealed ? "visibility_off" : "visibility"),
+    revealed ? el("button", {
+      class: "spoiler-btn mi", type: "button", title: "Copy spoiler text", "aria-label": "Copy spoiler text",
+      onmousedown: async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(plainTextOfMarkdown(block.text || ""));
+          showToast("Copied spoiler text");
+        } catch { showToast("Could not copy spoiler text"); }
+      },
+    }, "content_copy") : null,
+  ) : null;
   const editable = el("div", {
-    class: "block-editable",
-    contenteditable: currentReadonly() ? "false" : "true",
-    "data-placeholder": isCode ? "Code…" : "Press / to insert blocks",
+    class: `block-editable${isSpoiler ? (revealed ? " spoiler-revealed" : " spoiler-hidden") : ""}`,
+    contenteditable: currentReadonly() || (isSpoiler && !revealed) ? "false" : "true",
+    "data-placeholder": isCode ? "Code…" : isSpoiler ? "Spoiler text" : "Press / to insert blocks",
     "data-always-placeholder": index === 0 && type === "paragraph" ? "1" : null,
     oninput: (e) => {
       const text = isCode ? e.target.innerText.replace(/\n$/, "") : domToMarkdown(e.target);
@@ -15929,6 +16283,9 @@ function renderBlockRow(block, index, blocks) {
       setActiveBlock(uid);
       if (e.button === 0 && state.selectedBlocks.size) clearBlockSelection();
       if (e.button === 0) {
+        // Shift-click extends from the existing selection anchor instead of
+        // collapsing the selection at the click point.
+        if (e.shiftKey && extendCaretSelection(e)) return;
         // Own the caret placement so a drag can extend the selection across
         // other blocks (native drag would stop at this contenteditable).
         // preventDefault also stops the browser focusing the editable, so do it.
@@ -16096,6 +16453,7 @@ function renderBlockRow(block, index, blocks) {
   if (isCode) editable.textContent = block.text || "";
   else editable.innerHTML = renderInlineHtml(block.text || "");
 
+  if (isSpoiler) return el("div", selectableAttrs(), controls(), marker(), editable, spoilerActions);
   return el("div", rowAttrs(), controls(), marker(), editable);
 }
 
@@ -16480,6 +16838,12 @@ async function toggleFullWidth(id) {
 async function savePageProperties(pageId, overrides) {
   const sel = state.selection;
   if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return false;
+  const templateFor = sel.data.properties && typeof sel.data.properties.template_for === "string" ? sel.data.properties.template_for : "";
+  if (templateFor) {
+    const cur = (sel.data.template && sel.data.template.properties) || sel.data.properties.template_props || {};
+    const next = templatePresetPatch(cur, overrides);
+    return saveTemplateMeta(pageId, { properties: Object.keys(next).length ? next : null });
+  }
   if (sel.data.row) {
     const keys = Object.keys(overrides || {});
     if (keys.length === 0) return false;
@@ -17129,7 +17493,7 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     const box = el("button", {
       class: `prop-check${value === true ? " checked" : ""}`, title: value ? "Checked" : "Unchecked",
       disabled: ro ? "" : null,
-      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!ro) commit(value !== true); },
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!ro) commit(ctx.templateMode ? (value === true ? null : true) : value !== true); },
     }, value === true ? "✓" : "");
     return box;
   }
@@ -17238,6 +17602,19 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     return el("div", { class: "prop-relation-wrap" }, head, extrasHost);
   }
   if (type === "date") {
+    if (ctx.templateMode) {
+      const shown = value == null ? "" : String(value);
+      const inp = el("input", { class: "prop-input", type: "text", placeholder: "e.g. @date.today or 2026-12-31", value: shown, disabled: ro ? "" : null });
+      const submit = async () => {
+        if (ro) return;
+        const v = inp.value.trim();
+        if (v === shown) return;
+        await commit(v || null);
+      };
+      inp.addEventListener("blur", submit);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } if (e.key === "Escape") { e.preventDefault(); inp.value = shown; inp.blur(); } });
+      return inp;
+    }
     const dcfg = normalizeDateConfig(entry.config && entry.config.date);
     return dateEditorControl(value, dcfg, ro, (v) => { if (!ro) commit(v); });
   }
@@ -17831,7 +18208,7 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
         // lowercased / sanitised (e.g. `title` vs the label `Title`).
         nameSpan,
       ),
-      el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro, { rowMode })),
+      el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro, { rowMode, templateMode: !!opts.templateMode })),
     );
     return row;
   };
@@ -18275,14 +18652,20 @@ function renderViewChrome(sel, opts) {
   // Title belongs to the content (not the breadcrumbs).
   const titleEl = opts.titleNode || null;
 
-  // Typed properties belong to database row pages (ADR-0010): a row page's
-  // properties are the database's columns with the row's cell values. Plain
-  // pages have no user-editable property list.
+  // Typed properties belong to database row pages (ADR-0010) and template
+  // pages (ADR-0034): a row page's properties are the database's columns with
+  // the row's cell values; a template page's properties are the same columns
+  // with the template's preset values. Plain pages have no editable property list.
   let propsEl = null;
-  const rowEntries = isPage && data.row ? rowPropertyEntries(data.row_properties) : null;
+  const templateFor = isPage && data.properties && typeof data.properties.template_for === "string" ? data.properties.template_for : "";
+  const rowEntries = isPage && data.row ? rowPropertyEntries(data.row_properties)
+    : templateFor ? rowPropertyEntries(data.template_properties) : null;
   if (rowEntries && rowEntries.length > 0) {
+    const propsTableId = data.row ? data.row.table_id : (data.template?.table_id || templateFor);
     propsEl = el("div", { class: "view-props open view-props-rowpage" },
-      el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro, { entries: rowEntries, rowMode: true, tableId: data.row.table_id })),
+      el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro, {
+        entries: rowEntries, rowMode: true, templateMode: !!templateFor, tableId: propsTableId,
+      })),
     );
   }
 
@@ -18386,24 +18769,55 @@ function renderPageEditor(d, sel) {
   let templateBanner = null;
   if (templateFor) {
     const dbName = state.elements.find((e) => e.kind === "database" && e.id === templateFor)?.title || "database";
+    const curTitleOverride = d.properties?.template_title == null ? "" : String(d.properties.template_title);
+    const newTitleInput = el("input", {
+      class: "form-input template-meta-input",
+      type: "text",
+      placeholder: `Same as template name (${d.title || "Untitled"})`,
+      value: curTitleOverride,
+      disabled: ro ? "" : null,
+      title: "Title given to each new row created from this template (supports @prop.…, @date.… and @page.title)",
+    });
+    let lastOverride = curTitleOverride;
+    const commitNewTitle = async () => {
+      if (ro) return;
+      const next = newTitleInput.value.trim();
+      if (next === lastOverride) return;
+      lastOverride = next;
+      const ok = await saveTemplateMeta(sel.id, { title: next ? next : null });
+      if (!ok) { lastOverride = curTitleOverride; newTitleInput.value = curTitleOverride; }
+    };
+    newTitleInput.addEventListener("blur", commitNewTitle);
+    newTitleInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); newTitleInput.blur(); }
+      if (e.key === "Escape") { e.preventDefault(); newTitleInput.value = lastOverride; newTitleInput.blur(); }
+    });
+    const defaultBox = el("input", { type: "checkbox", checked: !!(d.template && d.template.default), disabled: ro ? "" : null });
+    defaultBox.addEventListener("change", async () => {
+      if (ro) return;
+      const ok = await saveTemplateMeta(sel.id, { default: defaultBox.checked });
+      if (!ok) defaultBox.checked = !defaultBox.checked;
+    });
     templateBanner = el("div", { class: "template-banner" },
-      el("span", { class: "mi template-banner-icon" }, "dashboard_customize"),
-      el("div", { class: "template-banner-text" },
-        el("strong", {}, `Template for ${dbName}`),
-        el("span", {}, " — edits here are copied into each new row. Dynamic references: @prop.Status, @page.title, @date.today, @date.yesterday, @date.tomorrow, @date.now, @date.now.hour, @date.now.timezone."),
+      el("div", { class: "template-banner-head" },
+        el("span", { class: "mi template-banner-icon" }, "dashboard_customize"),
+        el("div", { class: "template-banner-text" },
+          el("strong", {}, `Template for ${dbName}`),
+          el("span", {}, " — props and blocks here are copied into each new row. Dynamic references: @prop.Status, @page.title, @date.today, @date.yesterday, @date.tomorrow, @date.now, @date.now.hour, @date.now.timezone."),
+        ),
+        el("div", { class: "template-banner-actions" },
+          el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); openElement("database", templateFor); } }, "Open database"),
+        ),
       ),
-      el("div", { class: "template-banner-actions" },
-        el("button", { class: "small-btn", type: "button", onmousedown: async (e) => {
-          e.preventDefault();
-          const fresh = await fetchTableForTemplates(templateFor);
-          if (!fresh) return;
-          const tpl = tableTemplates(fresh).find((t) => t.id === sel.id);
-          if (!tpl) { showToast("Template metadata not found"); return; }
-          openTemplateForm(templateFor, fresh, tpl, {
-            onDone: async () => { await loadPage(sel.id); rerenderMain(); },
-          });
-        } }, "Settings…"),
-        el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); openElement("database", templateFor); } }, "Open database"),
+      el("div", { class: "template-page-meta" },
+        el("label", { class: "template-meta-row" },
+          el("span", { class: "template-meta-label" }, "New row title"),
+          newTitleInput,
+        ),
+        el("label", { class: "template-meta-row template-meta-check" },
+          defaultBox,
+          el("span", {}, "Default template for new rows"),
+        ),
       ),
     );
   }
@@ -18417,9 +18831,9 @@ function renderPageEditor(d, sel) {
       onblur: (e) => {
         if (ro) return;
         const t = e.target.value;
-        if (d.row && t.trim() === "") {
-          // Row pages need a title: restore the previous one.
-          showToast("The title cannot be empty");
+        if ((d.row || d.properties?.template_for) && t.trim() === "") {
+          // Row pages and template pages need a title/name: restore the previous one.
+          showToast(d.properties?.template_for ? "Template name cannot be empty" : "The title cannot be empty");
           e.target.value = d.title || "";
           return;
         }
@@ -18663,16 +19077,13 @@ function updateCustomTopBarMaxButton() {
 /** Optional custom window top bar (replaces the OS title bar when enabled). */
 function renderCustomTopBar() {
   const isMac = APP_PLATFORM === "darwin";
-  const workspaceName = state.root ? displayWorkspaceName(state.meta, state.root) : "";
   const brand = el("div", { class: "custom-topbar-brand" },
     el("span", { class: "custom-topbar-mark", "aria-hidden": "true" }, brandSvg()),
     el("span", { class: "custom-topbar-title" }, "Baseless"),
-    workspaceName ? el("span", { class: "custom-topbar-sep", "aria-hidden": "true" }, "·") : null,
-    workspaceName ? el("span", { class: "custom-topbar-workspace", title: workspaceName }, workspaceName) : null,
   );
   const actions = el("div", { class: "custom-topbar-actions" },
-    renderSidebarSearchButton(),
     renderWorkspaceReloadButton(),
+    renderSidebarSearchButton(),
   );
   const maxLabel = state.windowMaximized ? "Restore" : "Maximize";
   const controls = isMac ? null : el("div", { class: "custom-topbar-controls" },
@@ -18703,12 +19114,10 @@ function renderCustomTopBar() {
         updateCustomTopBarMaxButton();
       }).catch(() => {});
     },
-  }, brand, actions, renderStripNav(), renderTabBar(), renderAiToggleButton(), controls);
+  }, brand, renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), controls);
 }
 
 function renderStripNav() {
-  const canBack = state.historyIndex > 0;
-  const canForward = state.historyIndex < state.history.length - 1;
   const sidebarGlyph = { expanded: "◧", compact: "▥", hidden: "☰" }[state.sidebarMode] || "◧";
   const sidebarShortcut = formatShortcut("Shift+B", APP_PLATFORM);
   const sidebarTitle = {
@@ -18723,6 +19132,13 @@ function renderStripNav() {
       "aria-label": sidebarTitle,
       onclick: toggleSidebar,
     }, sidebarGlyph),
+  );
+}
+
+function renderHistoryNav() {
+  const canBack = state.historyIndex > 0;
+  const canForward = state.historyIndex < state.history.length - 1;
+  return el("div", { class: "strip-nav strip-history-nav" },
     el("button", {
       class: "nav-btn nav-back",
       title: "Back",
@@ -18744,8 +19160,9 @@ function renderTabBar() {
     { class: "tabbar" },
     ...state.tabs.map((t, i) => {
       const elInfo = state.elements.find((e) => e.kind === t.kind && e.id === t.id);
-      const iconEl = t.kind === "library"
-        ? el("span", { class: "el-icon mi tab-icon sidebar-default-icon" }, "library_books")
+      const fixedIcon = { library: "library_books", settings: "settings", workspace: "workspaces" }[t.kind];
+      const iconEl = fixedIcon
+        ? el("span", { class: "el-icon mi tab-icon sidebar-default-icon" }, fixedIcon)
         : elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
       return el(
         "div",
@@ -18781,6 +19198,7 @@ function renderTopStrip() {
     "div",
     { class: "topstrip" },
     renderStripNav(),
+    renderHistoryNav(),
     renderTabBar(),
     renderAiToggleButton(),
   );
@@ -19040,6 +19458,8 @@ function renderRevisionDocument(sel, rev) {
       page.append(revisionInline("p", { class: cls }, b.text));
     } else if (b.type === "quote") {
       page.append(el("blockquote", { class: cls }, revisionInline("p", {}, b.text)));
+    } else if (b.type === "spoiler") {
+      page.append(el("div", { class: `${cls} revision-doc-spoiler` }, revisionInline("p", {}, b.text)));
     } else if (b.type === "divider") {
       page.append(el("hr", { class: cls }));
     } else if (b.type === "bullet" || b.type === "numbered" || b.type === "todo") {
@@ -19895,7 +20315,7 @@ async function drawGitHostingCard(host) {
     conflictCount ? `${conflictCount} conflict${conflictCount === 1 ? "" : "s"}` : null,
   ].filter(Boolean);
   const run = async (fn) => { try { await fn(); } catch (e) { showToast(String((e && e.message) || e)); } };
-  card.append(
+  card.append(...[
     el("h2", { class: "welcome-h2" }, "Git hosting"),
     el("div", { class: `git-activity${state.gitBusy ? "" : " idle"}`, role: "status", "aria-live": "polite" },
       el("span", { class: "git-spinner", "aria-hidden": "true" }),
@@ -19953,7 +20373,7 @@ async function drawGitHostingCard(host) {
       el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => openGitSetupDialog({ mode: "settings", status: st }) }, "Remote & auth…"),
     ),
     el("div", { class: "form-hint git-privacy-hint" }, "Reminder: this Git repository might not be private and large files bloat history. Check repository visibility and avoid syncing large binaries."),
-  );
+  ].filter(Boolean));
   host.replaceChildren(card);
 }
 
@@ -20448,24 +20868,70 @@ function renderThemeSettingsPanel() {
   const colorDots = (scheme) => el("span", { class: "theme-scheme-swatches", title: scheme.name },
     ...[scheme.bg, scheme.panel, scheme.line, scheme.accent, scheme.text, scheme.chip].map((c) =>
       el("span", { class: "theme-scheme-swatch", style: `background:${c}` })));
+  const schemeSelect = (schemes, value, onChange, { random = false, same = false } = {}) => {
+    const s = el("select", { class: "form-input settings-select" });
+    if (random) {
+      s.append(
+        el("option", { value: "random" }, "Random theme"),
+        el("option", { value: "random-light" }, "Random light theme"),
+        el("option", { value: "random-dark" }, "Random dark theme"),
+      );
+    }
+    if (same) s.append(el("option", { value: "same" }, "Same as main theme"));
+    const dark = schemes.filter((sc) => generalScheme(sc.id).dark);
+    const light = schemes.filter((sc) => !generalScheme(sc.id).dark);
+    for (const [label, list] of [["Dark", dark], ["Light", light]]) {
+      if (!list.length) continue;
+      s.append(el("optgroup", { label }, ...list.map((sc) => el("option", { value: sc.id }, sc.name))));
+    }
+    s.value = value;
+    s.addEventListener("change", () => onChange(s.value));
+    return s;
+  };
+  const generalModeValue = theme.generalRandom === "all" ? "random"
+    : theme.generalRandom === "light" ? "random-light"
+      : theme.generalRandom === "dark" ? "random-dark"
+        : theme.general;
   const generalRow = el("label", { class: "settings-regional-row" },
     el("span", { class: "settings-regional-label" }, "General color scheme",
-      el("span", { class: "settings-regional-hint" }, "App background, panels, borders, text and accent")),
+      el("span", { class: "settings-regional-hint" }, "App background, panels, borders, text and accent. Random options reroll on every app start within their grouping.")),
     el("span", { class: "settings-select-wrap" },
       colorDots(generalScheme(theme.general)),
-      sel(GENERAL_SCHEMES.map((s) => [s.id, s.name]), theme.general, (v) => {
-        updateTheme({ ...state.theme, general: v });
+      schemeSelect(GENERAL_SCHEMES, generalModeValue, (v) => {
+        if (v === "random" || v === "random-light" || v === "random-dark") {
+          const mode = v === "random" ? "all" : v === "random-light" ? "light" : "dark";
+          const picked = resolveRandomTheme({ ...state.theme, generalRandom: mode });
+          updateTheme({ ...state.theme, general: picked.general, generalRandom: mode });
+        } else {
+          updateTheme({ ...state.theme, general: v, generalRandom: "" });
+        }
         render();
-      }),
+      }, { random: true }),
     ),
   );
   const codeRow = el("label", { class: "settings-regional-row" },
     el("span", { class: "settings-regional-label" }, "Code color scheme",
       el("span", { class: "settings-regional-hint" }, "Syntax tokens and code block surface")),
-    sel(CODE_SCHEMES.map((s) => [s.id, s.name]), theme.code, (v) => {
+    schemeSelect(CODE_SCHEMES, theme.code, (v) => {
       updateTheme({ ...state.theme, code: v });
       render();
-    }),
+    }, { same: true }),
+  );
+  const drawingRow = el("label", { class: "settings-regional-row" },
+    el("span", { class: "settings-regional-label" }, "Drawings color scheme",
+      el("span", { class: "settings-regional-hint" }, "Canvas background, ink and highlight colors for drawing blocks")),
+    schemeSelect(GENERAL_SCHEMES, theme.drawingTheme, (v) => {
+      updateTheme({ ...state.theme, drawingTheme: v });
+      render();
+    }, { same: true }),
+  );
+  const graphRow = el("label", { class: "settings-regional-row" },
+    el("span", { class: "settings-regional-label" }, "Graphs layout color scheme",
+      el("span", { class: "settings-regional-hint" }, "Layout, nodes and series colors for Mermaid graphs")),
+    schemeSelect(GENERAL_SCHEMES, theme.graphTheme, (v) => {
+      updateTheme({ ...state.theme, graphTheme: v });
+      render();
+    }, { same: true }),
   );
   const contrastValue = el("span", { class: "theme-contrast-value" }, `${theme.contrast}%`);
   const contrastInput = el("input", {
@@ -20500,7 +20966,7 @@ function renderThemeSettingsPanel() {
       el("span", { class: "hljs-comment" }, "// 42 tokens, theme preview"),
     ),
   );
-  const highlightPalette = HIGHLIGHT_PALETTES[theme.highlightPalette] || THEME_HIGHLIGHT_COLORS;
+  const highlightPalette = highlightPaletteFor(theme);
   const highlightSwatches = el("div", { class: "theme-highlight-swatches" },
     ...highlightPalette.map((c) => el("button", {
       class: `theme-highlight-swatch${theme.highlightColor === c.id ? " sel" : ""}`,
@@ -20513,8 +20979,8 @@ function renderThemeSettingsPanel() {
   );
   const highlightPaletteRow = el("div", { class: "settings-regional-row" },
     el("span", { class: "settings-regional-label" }, "Highlight palette",
-      el("span", { class: "settings-regional-hint" }, "Color-blind friendly keeps the same ten color names but swaps the hues for an Okabe–Ito inspired set")),
-    sel([["default", "Default"], ["colorblind", "Color-blind friendly"]], theme.highlightPalette, (v) => {
+      el("span", { class: "settings-regional-hint" }, "Theme-based derives ten highlight colors from the active theme's accent hue and a contrast-safe luminance in OKLCH; Color-blind friendly keeps the same ten color names but swaps the hues for an Okabe–Ito inspired set")),
+    sel([["default", "Default"], ["theme", "Theme-based"], ["colorblind", "Color-blind friendly"]], theme.highlightPalette, (v) => {
       updateTheme({ ...state.theme, highlightPalette: v });
       render();
     }),
@@ -20547,7 +21013,7 @@ function renderThemeSettingsPanel() {
       ? state.themePresets.map((p) => el("div", { class: "theme-saved-row" },
           el("span", { class: "theme-saved-name", title: p.name }, p.name),
           el("button", { class: "small-btn", type: "button", onclick: () => {
-            updateTheme({ ...p.settings });
+            updateTheme(resolveRandomTheme(p.settings));
             render();
             showToast(`Loaded theme “${p.name}”`);
           } }, "Load"),
@@ -20578,6 +21044,8 @@ function renderThemeSettingsPanel() {
       el("div", { class: "themes-subhead" }, "Color schemes"),
       generalRow,
       codeRow,
+      drawingRow,
+      graphRow,
       contrastRow,
       codePreview,
       el("div", { class: "themes-subhead" }, "Default highlight color"),
@@ -21039,7 +21507,7 @@ function previewSuperTheme(themeId) {
   superMenu.previewThemeId = themeId;
   if (themePreviewTransitionTimer) { clearTimeout(themePreviewTransitionTimer); themePreviewTransitionTimer = null; }
   document.documentElement.classList.add("theme-previewing");
-  state.theme = normalizeThemeSettings({ ...superMenu.previewBaseTheme, general: themeId }, state.fontOptions);
+  state.theme = normalizeThemeSettings({ ...superMenu.previewBaseTheme, general: themeId, generalRandom: "" }, state.fontOptions);
   applyTheme();
 }
 
@@ -21270,7 +21738,7 @@ async function executeSuperAction(it) {
   const id = it && it.id ? it.id : "";
   if (id.startsWith("theme:")) {
     const themeId = id.slice("theme:".length);
-    updateTheme({ ...state.theme, general: themeId });
+    updateTheme({ ...state.theme, general: themeId, generalRandom: "" });
     render();
     showToast(`Theme: ${generalScheme(themeId).name}`);
     return;
@@ -21295,9 +21763,7 @@ async function executeSuperAction(it) {
     case "ai-new-chat": startNewAiChat(); return;
     case "ai-summarize": {
       if (!aiConfigured()) {
-        state.selection = { kind: "settings" };
-        state.settingsTab = "ai";
-        render();
+        openSettings({ tab: "ai" });
         showToast("Configure AI in Settings → AI first");
         return;
       }
@@ -21310,9 +21776,7 @@ async function executeSuperAction(it) {
       return;
     }
     case "ai-enable":
-      state.selection = { kind: "settings" };
-      state.settingsTab = "ai";
-      render();
+      openSettings({ tab: "ai" });
       return;
     case "keyboard-shortcuts": openKeyboardShortcuts(); return;
     case "theme-change": openSuperMenu("theme"); return;
@@ -21321,12 +21785,12 @@ async function executeSuperAction(it) {
     case "zoom-reset": await api.zoom?.("reset"); return;
     case "reload": await reload(); return;
     case "switch-workspace": openSwitchWorkspaceDialog(); return;
-    case "settings": state.selection = { kind: "settings" }; render(); return;
+    case "settings": openSettings(); return;
     case "documentation": await immediateOpenDocs(); return;
     case "git-sync": await triggerGitSync("sync"); return;
     case "git-pull": await triggerGitSync("pull"); return;
     case "git-push": await triggerGitSync("push"); return;
-    case "git-hosting": state.selection = { kind: "workspace" }; render(); return;
+    case "git-hosting": openWorkspaceView(); return;
     default: return;
   }
 }
@@ -21484,9 +21948,7 @@ function focusAiComposer() {
 
 function openAiChat() {
   if (!state.ai.prefs.enabled) {
-    state.selection = { kind: "settings" };
-    state.settingsTab = "ai";
-    render();
+    openSettings({ tab: "ai" });
     return;
   }
   state.ai.open = true;
@@ -21504,9 +21966,7 @@ function toggleAiChat() {
 
 function startNewAiChat() {
   if (!state.ai.prefs.enabled) {
-    state.selection = { kind: "settings" };
-    state.settingsTab = "ai";
-    render();
+    openSettings({ tab: "ai" });
     return;
   }
   state.ai.activeChatId = null;
@@ -21518,9 +21978,7 @@ function startNewAiChat() {
 
 function toggleAiPanel(next = !state.ai.open) {
   if (next && !state.ai.prefs.enabled) {
-    state.selection = { kind: "settings" };
-    state.settingsTab = "ai";
-    render();
+    openSettings({ tab: "ai" });
     return;
   }
   if (!next && state.ai.pendingConfirm) {
@@ -21555,9 +22013,19 @@ function renderAiMessage(msg) {
   if (msg.role === "assistant") {
     const content = String(msg.content || "").trim();
     if (!content) return null;
+    const body = el("div", { class: "ai-msg-body ai-md" });
+    body.innerHTML = renderAiMarkdown(content);
+    body.addEventListener("click", (e) => {
+      const a = e.target.closest?.("a");
+      if (!a) return;
+      const m = /^baseless:\/\/(page|database)\/([A-Za-z0-9_-]+)$/i.exec(a.getAttribute("href") || "");
+      if (!m) return;
+      e.preventDefault();
+      openElement(m[1].toLowerCase(), m[2]);
+    });
     return el("div", { class: "ai-msg assistant" },
       el("div", { class: "ai-msg-label" }, el("span", { class: "mi" }, "auto_awesome"), "Assistant"),
-      el("div", { class: "ai-msg-body" }, content),
+      body,
     );
   }
   if (msg.role === "tool") {
@@ -21581,14 +22049,17 @@ function renderAiConfirmCard() {
   const pending = state.ai.pendingConfirm;
   if (!pending) return null;
   const tc = pending.toolCall || {};
-  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": "Confirm destructive AI action" },
-    el("div", { class: "ai-confirm-title" }, "Confirm action"),
+  const editGate = pending.edit === true && !toolRequiresConfirmation(tc.name, tc.arguments || {});
+  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": editGate ? "Confirm AI change" : "Confirm destructive AI action" },
+    el("div", { class: "ai-confirm-title" }, editGate ? "Confirm change" : "Confirm action"),
     el("div", { class: "ai-confirm-desc" }, describeToolCall(tc.name, tc.arguments || {})),
     el("pre", { class: "ai-confirm-args" }, clipAiText(JSON.stringify(tc.arguments || {}, null, 2), 1000)),
-    el("div", { class: "ai-confirm-note" }, "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
+    el("div", { class: "ai-confirm-note" }, editGate
+      ? "Edit mode asks before making changes. The assistant will only run this change if you allow it."
+      : "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
     el("div", { class: "ai-confirm-actions" },
       el("button", { class: "small-btn", type: "button", onclick: () => resolveAiConfirmation(false) }, "Deny"),
-      el("button", { class: "small-btn confirm-danger", type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
+      el("button", { class: `small-btn${editGate ? " primary" : " confirm-danger"}`, type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
     ),
   );
 }
@@ -21601,9 +22072,9 @@ function resolveAiConfirmation(allow) {
   render();
 }
 
-function requestAiConfirmation(toolCall) {
+function requestAiConfirmation(toolCall, opts = {}) {
   return new Promise((resolve) => {
-    state.ai.pendingConfirm = { toolCall, resolve };
+    state.ai.pendingConfirm = { toolCall, resolve, edit: opts.edit === true };
     render();
   });
 }
@@ -21654,9 +22125,61 @@ function aiPanelPlacement() {
   return resolveAiPanelPlacement(setting, window.innerWidth);
 }
 
+function aiPanelWidth() {
+  return clampAiPanelWidth(state.ai.panelWidth, window.innerWidth);
+}
+
+/** Keep the CSS width variable on :root so both the assistant panel and the
+ *  docked page side panel can align to the same edge. */
+function syncAiPanelWidth(width = aiPanelWidth()) {
+  document.documentElement.style.setProperty("--ai-panel-width", `${width}px`);
+}
+
 function refreshAiPlacement() {
   const appEl = document.querySelector("#app");
   if (appEl) appEl.dataset.aiPlacement = aiPanelPlacement();
+  const width = aiPanelWidth();
+  syncAiPanelWidth(width);
+  const panel = document.querySelector(".ai-panel");
+  if (panel) panel.style.setProperty("--ai-panel-width", `${width}px`);
+}
+
+function persistAiPanelWidth(panel, width) {
+  const next = clampAiPanelWidth(width, window.innerWidth);
+  state.ai.panelWidth = next;
+  if (panel) panel.style.setProperty("--ai-panel-width", `${next}px`);
+  syncAiPanelWidth(next);
+  try { localStorage.setItem("baseless.aiPanelWidth", String(next)); } catch { /* ignore */ }
+  return next;
+}
+
+function startAiPanelResize(panel, handle, down) {
+  if (!panel || !handle || aiPanelPlacement() !== "right") return;
+  if (down.pointerType === "mouse" && down.button !== 0) return;
+  down.preventDefault();
+  const startX = down.clientX;
+  const startWidth = panel.getBoundingClientRect().width;
+  panel.classList.add("resizing");
+  try { handle.setPointerCapture(down.pointerId); } catch { /* pointer capture optional */ }
+  const move = (ev) => {
+    if (ev.pointerId !== down.pointerId) return;
+    const next = clampAiPanelWidth(startWidth + (startX - ev.clientX), window.innerWidth);
+    state.ai.panelWidth = next;
+    panel.style.setProperty("--ai-panel-width", `${next}px`);
+    syncAiPanelWidth(next);
+  };
+  const finish = (ev) => {
+    if (ev.pointerId !== down.pointerId) return;
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", finish);
+    handle.removeEventListener("pointercancel", finish);
+    try { handle.releasePointerCapture(down.pointerId); } catch { /* already released */ }
+    panel.classList.remove("resizing");
+    persistAiPanelWidth(panel, panel.getBoundingClientRect().width);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", finish);
+  handle.addEventListener("pointercancel", finish);
 }
 
 function startAiSheetDrag(panel, handle, down) {
@@ -21723,6 +22246,20 @@ function renderAiPanel() {
     },
   }, "Delete") : null;
 
+  const modeInfo = aiModeInfo(state.ai.mode);
+  const modeBar = el("div", { class: "ai-mode-bar", role: "group", "aria-label": "Assistant mode" },
+    ...AI_MODES.map((m) => el("button", {
+      class: `ai-mode-btn${modeInfo.id === m.id ? " active" : ""}`,
+      type: "button",
+      title: m.hint,
+      "aria-pressed": modeInfo.id === m.id ? "true" : "false",
+      onclick: () => {
+        state.ai.mode = normalizeAiMode(m.id);
+        try { localStorage.setItem("baseless.aiMode", state.ai.mode); } catch { /* ignore */ }
+        render();
+      },
+    }, m.label)),
+  );
   const msgHost = el("div", { class: "ai-messages", role: "log", "aria-live": "polite" });
   if (!messages.length && !state.ai.busy) {
     msgHost.append(el("div", { class: "ai-empty" },
@@ -21758,7 +22295,7 @@ function renderAiPanel() {
   const composer = el("div", { class: "ai-composer" },
     missing.length ? el("div", { class: "ai-config-warning" },
       `AI needs ${missing.join(" and ")}.`,
-      el("button", { class: "small-btn", type: "button", onclick: () => { state.selection = { kind: "settings" }; state.settingsTab = "ai"; state.ai.open = false; render(); } }, "Open AI settings"),
+      el("button", { class: "small-btn", type: "button", onclick: () => { state.ai.open = false; openSettings({ tab: "ai" }); } }, "Open AI settings"),
     ) : null,
     input,
     el("div", { class: "ai-composer-actions" },
@@ -21767,6 +22304,16 @@ function renderAiPanel() {
     ),
   );
   const sheetHeight = Number.isFinite(state.ai.sheetHeight) ? state.ai.sheetHeight : AI_SHEET_DEFAULT_FRACTION;
+  const panelWidth = aiPanelWidth();
+  syncAiPanelWidth(panelWidth);
+  const resizeHandle = el("div", {
+    class: "ai-panel-resizer",
+    role: "separator",
+    "aria-orientation": "vertical",
+    "aria-label": "Drag to resize assistant",
+    tabindex: "0",
+    title: "Drag to resize · double-click to reset",
+  });
   const dragHandle = el("div", {
     class: "ai-sheet-handle",
     role: "separator",
@@ -21778,16 +22325,29 @@ function renderAiPanel() {
   const panel = el("aside", {
     class: "ai-panel",
     "aria-label": "Assistant",
-    style: `--ai-sheet-height: ${(sheetHeight * 100).toFixed(2)}vh`,
+    style: `--ai-panel-width: ${panelWidth}px; --ai-sheet-height: ${(sheetHeight * 100).toFixed(2)}vh`,
   },
+    resizeHandle,
     dragHandle,
     header,
     el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
+    modeBar,
+    el("div", { class: "ai-mode-hint" }, modeInfo.hint),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
     isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
     msgHost,
     composer,
   );
+  resizeHandle.addEventListener("pointerdown", (e) => startAiPanelResize(panel, resizeHandle, e));
+  resizeHandle.addEventListener("dblclick", () => persistAiPanelWidth(panel, AI_PANEL_DEFAULT_WIDTH));
+  resizeHandle.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (aiPanelPlacement() !== "right") return;
+    e.preventDefault();
+    const delta = e.key === "ArrowLeft" ? 24 : -24;
+    const next = clampAiPanelWidth(panel.getBoundingClientRect().width + delta, window.innerWidth);
+    persistAiPanelWidth(panel, next);
+  });
   dragHandle.addEventListener("pointerdown", (e) => startAiSheetDrag(panel, dragHandle, e));
   dragHandle.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -21821,9 +22381,7 @@ async function sendAiMessage(raw) {
   const text = String(raw ?? state.ai.draft ?? "").trim();
   if (!text || state.ai.busy) return;
   if (!state.ai.prefs.enabled) {
-    state.selection = { kind: "settings" };
-    state.settingsTab = "ai";
-    render();
+    openSettings({ tab: "ai" });
     return;
   }
   const chat = ensureActiveAiChat();
@@ -21857,10 +22415,12 @@ async function sendAiMessage(raw) {
 
 async function runAiAgent(chat) {
   const maxSteps = 12;
+  const mode = normalizeAiMode(state.ai.mode);
   for (let step = 0; step < maxSteps; step++) {
+    const context = aiContextSnapshot();
     let r = null;
     try {
-      r = await api.aiChat?.({ messages: aiProviderMessages(chat), context: aiContextSnapshot() });
+      r = await api.aiChat?.({ messages: aiProviderMessages(chat), context, mode });
     } catch (e) {
       r = { ok: false, error: String((e && e.message) || e) };
     }
@@ -21884,8 +22444,30 @@ async function runAiAgent(chat) {
     }
     if (!toolCalls.length) return;
     for (const tc of toolCalls) {
+      let blocked = "";
+      if (!aiModeAllowsTool(mode, tc.name)) {
+        blocked = mode === "chat" || mode === "lookup"
+          ? `${aiModeInfo(mode).label} mode is read-only; ${tc.name} is not allowed. Switch to Edit or Build mode to make changes.`
+          : `Tool ${tc.name} is not allowed in ${aiModeInfo(mode).label} mode.`;
+      } else if (mode === "edit" && !isReadOnlyAiTool(tc.name) && !(await aiEditToolAllowed(tc.name, tc.arguments, context))) {
+        blocked = "Edit mode only allows minor changes inside the current page, database or selection. Switch to Build mode for broader changes.";
+      }
+      if (blocked) {
+        chat.messages.push({
+          role: "tool", toolCallId: tc.id, name: tc.name, arguments: tc.arguments,
+          content: JSON.stringify({ ok: false, denied: true, error: blocked }),
+          ok: false, denied: true,
+        });
+        chat.updatedAt = new Date().toISOString();
+        persistAiChats();
+        render();
+        continue;
+      }
       let allowed = true;
-      if (toolRequiresConfirmation(tc.name, tc.arguments)) allowed = await requestAiConfirmation(tc);
+      const editChange = mode === "edit" && !isReadOnlyAiTool(tc.name);
+      if (toolRequiresConfirmation(tc.name, tc.arguments) || editChange) {
+        allowed = await requestAiConfirmation(tc, { edit: editChange });
+      }
       if (!allowed) {
         chat.messages.push({
           role: "tool", toolCallId: tc.id, name: tc.name, arguments: tc.arguments,
@@ -21914,6 +22496,31 @@ async function runAiAgent(chat) {
     }
   }
   state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
+}
+
+/** Edit mode: only allow the few minor mutations that stay inside the current context. */
+async function aiEditToolAllowed(name, args = {}, context = null) {
+  const a = args && typeof args === "object" ? args : {};
+  const ctx = context || aiContextSnapshot();
+  const cur = ctx && ctx.current ? ctx.current : {};
+  if (name === "update_page") return cur.kind === "page" && !!cur.id && String(a.id || "") === String(cur.id);
+  if (name === "rename_element") return (cur.kind === "page" || cur.kind === "database") && String(a.id || "") === String(cur.id) && a.kind === cur.kind;
+  if (name === "add_row") return cur.kind === "database" && String(a.tableId || "") === String(cur.id);
+  if (name === "set_cell") {
+    if (cur.kind === "page" && cur.row) {
+      const rowId = String(cur.row.row_id ?? cur.row.id ?? "");
+      return !!rowId && String(a.rowId || "") === rowId;
+    }
+    if (cur.kind === "database") {
+      const rowId = String(a.rowId || "");
+      if (!/^[A-Za-z0-9_-]+$/.test(rowId)) return false;
+      const r = await aiRequest("query", { sql: `SELECT table_id FROM rows WHERE id = '${rowId}' AND deleted = 0 AND overlay = '' LIMIT 1` });
+      const rows = r && r.ok && r.result && Array.isArray(r.result.rows) ? r.result.rows : [];
+      return rows.some((row) => String(row.table_id ?? "") === String(cur.id || ""));
+    }
+    return false;
+  }
+  return false;
 }
 
 /** Every request made on behalf of the built-in assistant excludes private items. */
@@ -21980,16 +22587,11 @@ async function executeAiTool(name, args = {}) {
       }
       if (a.kind === "library") { await openLibrary(); return { ok: true, opened: { kind: "library" } }; }
       if (a.kind === "settings") {
-        state.selection = { kind: "settings" };
-        if (a.tab) state.settingsTab = String(a.tab);
-        state.revision = null;
-        render();
+        openSettings({ tab: a.tab ? String(a.tab) : null });
         return { ok: true, opened: { kind: "settings", tab: state.settingsTab } };
       }
       if (a.kind === "workspace") {
-        state.selection = { kind: "workspace" };
-        state.revision = null;
-        render();
+        openWorkspaceView();
         return { ok: true, opened: { kind: "workspace" } };
       }
       return { ok: false, error: "Unknown view kind." };
@@ -22400,7 +23002,7 @@ function renderWelcomeView() {
       title: `Use ${scheme.name} (${scheme.dark ? "dark" : "light"}) theme`,
       "aria-pressed": active ? "true" : "false",
       onclick: () => {
-        updateTheme({ ...state.theme, general: scheme.id });
+        updateTheme({ ...state.theme, general: scheme.id, generalRandom: "" });
         render();
         showToast(`Theme: ${scheme.name}`);
       },
@@ -22476,7 +23078,7 @@ function renderWelcomeView() {
             ),
             el("button", {
               class: "welcome-btn welcome-theme-settings-btn", type: "button",
-              onclick: () => { state.selection = { kind: "settings" }; state.settingsTab = "themes"; render(); },
+              onclick: () => openSettings({ tab: "themes" }),
             }, "Theme settings…"),
           ),
           el("div", { class: "welcome-theme-grid" }, ...state.welcomeThemes.map(themeCard)),
@@ -22514,8 +23116,8 @@ function renderWelcomeView() {
             el("p", { class: "welcome-p" }, "Pick an item in the sidebar, or use ",
               el("kbd", { class: "welcome-kbd" }, formatShortcutSpaced("P", APP_PLATFORM)), " to jump to any page or database."),
             el("div", { class: "welcome-actions" },
-              el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "workspace" }; render(); } }, "Workspace"),
-              el("button", { class: "welcome-btn", onclick: () => { state.selection = { kind: "settings" }; render(); } }, "Settings"),
+              el("button", { class: "welcome-btn", onclick: () => openWorkspaceView() }, "Workspace"),
+              el("button", { class: "welcome-btn", onclick: () => openSettings() }, "Settings"),
             ),
           ),
         ),
@@ -22524,15 +23126,28 @@ function renderWelcomeView() {
   );
 }
 
-async function openBoardCard(pageId) {
+/** Open a database row/card page using the view's configured open mode:
+ *  "page" navigates to the full page, "modal" opens the centered overlay and
+ *  "panel" opens the right-side slide-in panel (same overlay chrome). */
+async function openDatabaseRow(pageId, data = null) {
   if (!pageId) return;
-  if (!boardCardUsesModal(window.innerWidth)) { await openElement("page", pageId); return; }
+  const sel = state.selection;
+  const tableData = data || (sel.kind === "database" ? sel.data : null);
+  const mode = resolveOpenMode(tableData && tableData.open_mode, tableData && tableData.layout);
+  if (mode === "page") { await openElement("page", pageId); return; }
+  await openBoardCard(pageId, mode);
+}
+
+/** Open a row page in the modal or side-panel overlay. */
+async function openBoardCard(pageId, mode = "modal") {
+  if (!pageId) return;
+  const presentation = mode === "panel" ? "panel" : "modal";
   const prevSelection = state.cardModal ? state.cardModal.previous.selection : state.selection;
   const prevScroll = state.cardModal ? state.cardModal.previous.scroll : (document.querySelector("main.main")?.scrollTop || 0);
   let r = null;
   try { r = await api.request("page", { id: pageId }); } catch { r = null; }
   if (!r || !r.ok || !r.result) { showToast((r && r.error) || "Could not open card page"); return; }
-  state.cardModal = { pageId, previous: { selection: prevSelection, scroll: prevScroll } };
+  state.cardModal = { pageId, mode: presentation, previous: { selection: prevSelection, scroll: prevScroll } };
   state.selection = { kind: "page", id: pageId, data: r.result, error: "" };
   state.revision = null;
   renderCardModal();
@@ -22611,10 +23226,17 @@ function renderCardModal() {
   const modal = state.cardModal;
   if (!modal) return;
   let overlay = document.querySelector(".card-modal-overlay");
+  const freshOverlay = !overlay;
   if (!overlay) {
     overlay = el("div", { class: "card-modal-overlay" });
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeCardModal(); });
     document.body.append(overlay);
+  }
+  overlay.classList.toggle("panel", modal.mode === "panel");
+  overlay.classList.toggle("modal", modal.mode !== "panel");
+  if (freshOverlay && modal.mode === "panel") {
+    overlay.classList.add("entering");
+    setTimeout(() => overlay.classList.remove("entering"), 260);
   }
   const toolbar = renderCardModalToolbar();
   const body = el("div", { class: "card-modal-body" }, renderMainContent());
@@ -22629,6 +23251,7 @@ function render() {
   const app = document.querySelector("#app");
   app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
   app.dataset.aiPlacement = aiPanelPlacement();
+  syncAiPanelWidth();
   const drawingFocusActive = !!(state.drawingFocus && state.selection.kind === "page" && state.selection.id === state.drawingFocus.pageId && !modal);
   const customTopBarActive = state.uiPrefs.customTopBarActive === true;
   app.classList.toggle("drawing-focus-active", drawingFocusActive);
@@ -22821,8 +23444,7 @@ document.addEventListener("keydown", (e) => {
   // Ctrl/Cmd+, opens Settings.
   if (isSettingsShortcut(e)) {
     e.preventDefault();
-    state.selection = { kind: "settings" };
-    render();
+    openSettings();
     return;
   }
   // Git shortcuts: Ctrl/Cmd+Shift+U push, +L pull, +S sync.
@@ -22939,21 +23561,24 @@ function renderFormatBar(rect) {
       onmousedown: (e) => { e.preventDefault(); onClick(); },
     }, label);
 
+  const hlSplit = el("div", { class: "fmt-split" },
+    B(el("span", { class: "mi", "aria-hidden": "true" }, "ink_highlighter"), `Highlight (${state.theme.highlightColor})`, () => applyInlineFormat("highlight", state.theme.highlightColor), "fmt-hl"),
+    B("▾", "Choose highlight color", () => toggleHighlightPalette(bar, "highlight"), "fmt-hl-more"),
+  );
   bar.append(
     B("B", "Bold", () => applyInlineFormat("bold"), "fmt-bold"),
     B("I", "Italic", () => applyInlineFormat("italic"), "fmt-italic"),
     B("U", "Underline", () => applyInlineFormat("underline"), "fmt-underline"),
     B("S", "Strikethrough", () => applyInlineFormat("strike"), "fmt-strike"),
     B("</>", "Code", () => applyInlineFormat("code"), "fmt-code"),
-    B("🔗", "Link", () => {
+    B(el("span", { class: "mi", "aria-hidden": "true" }, "link"), "Link", () => {
       const s = window.getSelection();
       fmtSavedRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
       fmtLinkInput = true;
       renderFormatBar(rect);
-    }),
-    B("🖍", `Highlight (${state.theme.highlightColor})`, () => applyInlineFormat("highlight", state.theme.highlightColor), "fmt-hl"),
-    B("▾", "Choose highlight color", () => toggleHighlightPalette(bar, "highlight"), "fmt-hl-more"),
-    B("A", "Text color", () => toggleHighlightPalette(bar, "color"), "fmt-color"),
+    }, "fmt-link"),
+    hlSplit,
+    B(el("span", { class: "mi", "aria-hidden": "true" }, "format_color_text"), "Text color", () => toggleHighlightPalette(bar, "color"), "fmt-color"),
     B("✕", "Clear formatting", () => applyInlineFormat("clear"), "fmt-clear"),
   );
   if (fmtLinkInput) {
@@ -22988,6 +23613,18 @@ function toggleHighlightPalette(bar, mode = "highlight") {
   bar.querySelector(".hl-palette")?.remove();
   activePalette = { mode, bar };
   const pal = el("div", { class: `hl-palette pale-${mode}` });
+  pal.append(
+    el("button", {
+      class: "hl-default",
+      title: mode === "color" ? "Default text color" : "No highlight (default)",
+      onmousedown: (e) => {
+        e.preventDefault();
+        applyInlineFormat(mode, "");
+        pal.remove();
+        activePalette = null;
+      },
+    }, "Default"),
+  );
   for (const color of HIGHLIGHT_COLORS) {
     pal.append(
       el("button", {
@@ -23033,6 +23670,33 @@ function restoreSelection(range) {
   sel.addRange(range);
 }
 
+const INLINE_FORMAT_TAGS = "strong,em,u,s,strike,del,code,mark,a,b,i,span[data-color],span[style]";
+
+/** Strip inline formatting wrappers inside a cloned/extracted DOM fragment. */
+function unwrapInlineFormatting(root) {
+  for (const node of [...root.querySelectorAll(INLINE_FORMAT_TAGS)]) {
+    const parent = node.parentNode;
+    if (!parent) continue;
+    while (node.firstChild) parent.insertBefore(node.firstChild, node);
+    node.remove();
+  }
+}
+
+/** Split any formatting ancestors around an inserted node so it is plain text. */
+function liftOutOfFormatting(node, editable) {
+  while (node.parentNode && node.parentNode !== editable && node.parentNode.matches?.(INLINE_FORMAT_TAGS)) {
+    const parent = node.parentNode;
+    const grand = parent.parentNode;
+    if (!grand) break;
+    const after = parent.cloneNode(false);
+    let hasAfter = false;
+    while (node.nextSibling) { after.appendChild(node.nextSibling); hasAfter = true; }
+    if (hasAfter) grand.insertBefore(after, parent.nextSibling);
+    grand.insertBefore(node, parent.nextSibling);
+    if (!parent.firstChild) parent.remove();
+  }
+}
+
 function applyInlineFormat(kind, value) {
   // While the link URL input was focused, the document selection was lost:
   // restore the range captured when the Link button was pressed.
@@ -23052,23 +23716,18 @@ function applyInlineFormat(kind, value) {
   if (!range) { hideFormatBar(); return; }
   const sel = window.getSelection();
   if (kind === "clear") {
-    // Unwrap every formatting ancestor of the selection up to the editable
-    // (innermost first), replacing each with its plain text.
-    const FORMAT_TAGS = "strong,em,u,s,strike,del,code,mark,a,b,i,span[data-color]";
-    let anchor = range.commonAncestorContainer;
-    let el = anchor.nodeType === Node.ELEMENT_NODE ? anchor : anchor.parentElement;
-    let textNode = null;
-    for (let guard = 0; guard < 12; guard++) {
-      const f = el?.closest?.(FORMAT_TAGS);
-      if (!f || !editable.contains(f)) break;
-      const text = document.createTextNode(f.textContent || "");
-      f.replaceWith(text);
-      textNode = text;
-      el = text.parentElement || editable;
-    }
-    if (textNode) {
+    // Extract only the selected range, strip every inline wrapper from that
+    // fragment, then lift the plain text out of any enclosing formatting
+    // wrappers so partial selections inside bold/link/mark become plain too.
+    const frag = range.extractContents();
+    unwrapInlineFormatting(frag);
+    const inserted = [...frag.childNodes];
+    range.insertNode(frag);
+    for (const node of inserted) liftOutOfFormatting(node, editable);
+    if (inserted.length && inserted[0].parentNode) {
       const r = document.createRange();
-      r.selectNodeContents(textNode);
+      r.setStartBefore(inserted[0]);
+      r.setEndAfter(inserted[inserted.length - 1]);
       sel.removeAllRanges();
       sel.addRange(r);
     }
@@ -23085,11 +23744,29 @@ function applyInlineFormat(kind, value) {
     return;
   }
   if (kind === "code" || kind === "highlight" || kind === "link" || kind === "color") {
-    // If the selection is already inside a mark / color span, just recolor it.
+    // If the selection is already inside a mark / color span, recolor it or
+    // unwrap it when returning to the default appearance.
     if (kind === "highlight" || kind === "color") {
+      const selector = kind === "highlight" ? "mark" : "span[data-color]";
       const n = range.commonAncestorContainer;
       const pe = n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement;
-      const existing = pe?.closest?.(kind === "highlight" ? "mark" : 'span[data-color]');
+      const existing = pe?.closest?.(selector);
+      if (!value) {
+        const targets = [...editable.querySelectorAll(selector)].filter((node) => range.intersectsNode(node));
+        if (targets.length) {
+          for (const node of targets) {
+            const parent = node.parentNode;
+            if (!parent) continue;
+            const frag = document.createDocumentFragment();
+            while (node.firstChild) frag.appendChild(node.firstChild);
+            node.replaceWith(frag);
+          }
+          commitEditable(editable);
+          rerenderFormatBar();
+          return;
+        }
+        return;
+      }
       if (existing && editable.contains(existing)) {
         existing.setAttribute("data-color", value);
         existing.className = `${kind === "highlight" ? "hl" : "fg"}-${value}`;
