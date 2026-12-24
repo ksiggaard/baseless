@@ -2,6 +2,15 @@
 // subset parsed by core/src/blocks.rs (headings, lists, todo, quote, code
 // fences, divider, standalone image / page-link lines, paragraphs).
 
+/** Marker shared with core/src/blocks.rs for an empty spacing paragraph. */
+export const EMPTY_PARAGRAPH_MARKER = "<!-- Space -->";
+
+function isEmptyParagraphMarker(line) {
+  const t = String(line ?? "").trim().toLowerCase();
+  // Earlier dev builds wrote `<!-- empty -->`; accept case variants too.
+  return t === EMPTY_PARAGRAPH_MARKER.toLowerCase() || t === "<!-- empty -->";
+}
+
 const LIST_DEPTH = (line) => {
   let n = 0;
   for (const ch of line) {
@@ -52,6 +61,7 @@ export function parseMarkdownBlocks(md) {
     }
 
     if (t.trim() === "") { flush(); i++; continue; }
+    if (isEmptyParagraphMarker(t)) { flush(); blocks.push({ type: "paragraph", text: "" }); i++; continue; }
 
     // Standalone image line.
     if (t.startsWith("![") && /^!\[[^\]]*\]\(assets\/[^)\s]+\/.+\)(\{[^}]*\})?\s*$/.test(t)) {

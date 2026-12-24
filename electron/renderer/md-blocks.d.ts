@@ -6,6 +6,7 @@ export interface ParsedBlock {
   lang?: string;
 }
 
+export declare const EMPTY_PARAGRAPH_MARKER = "<!-- Space -->";
 export declare function parseMarkdownBlocks(md: string): ParsedBlock[];
 export declare function looksLikeMarkdown(text: string): boolean;
 export declare function todoInputRule(text: string): { checked: boolean; text: string } | null;
