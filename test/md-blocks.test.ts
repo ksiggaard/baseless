@@ -67,3 +67,14 @@ test("parseMarkdownBlocks recognizes a ```table fence as a table block", () => {
   assert.deepEqual(blocks.map((b) => b.type), ["paragraph", "table", "paragraph"]);
   assert.equal(blocks[1]?.text, "{\"rows\":[{\"id\":\"r0\"}],\"columns\":[{\"key\":\"c0\"}]}");
 });
+
+test("parseMarkdownBlocks restores empty spacing paragraphs from the marker", () => {
+  for (const marker of ["<!-- Space -->", "<!-- space -->", "<!-- empty -->"]) {
+    const blocks = parseMarkdownBlocks(`before\n\n${marker}\n\nafter\n`);
+    assert.deepEqual(blocks, [
+      { type: "paragraph", text: "before" },
+      { type: "paragraph", text: "" },
+      { type: "paragraph", text: "after" },
+    ], marker);
+  }
+});

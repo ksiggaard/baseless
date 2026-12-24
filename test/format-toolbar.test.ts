@@ -23,7 +23,7 @@ test("split default/dropdown buttons share a grouped outline", () => {
   const fmtSplit = /\.fmt-split\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(fmtSplit, /border:\s*1px solid var\(--line\)/);
   const addSplit = /\.add-row-split\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
-  assert.match(addSplit, /border:\s*1px solid var\(--line\)/);
+  assert.match(addSplit, /border:\s*1px solid var\(--accent\)/);
 });
 
 test("clear formatting unwraps every inline wrapper inside the selected range", () => {

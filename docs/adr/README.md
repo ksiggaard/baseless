@@ -76,3 +76,4 @@ status line.
 | [0043](0043-spreadsheet-import-export.md) | Excel (.xlsx) / OpenDocument (.ods) database import wizard with dry run, and export | accepted |
 | [0044](0044-configurable-row-open-mode.md) | Configurable row/card opening: page, centered modal or right side panel for every view layout | accepted |
 | [0045](0045-resizable-ai-sidebar-and-docked-page-panel.md) | Resizable right AI sidebar and page side panel docked beside it | accepted |
+| [0046](0046-empty-paragraph-marker.md) | Empty paragraph marker in page markdown | accepted |

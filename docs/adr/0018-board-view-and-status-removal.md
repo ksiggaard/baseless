@@ -42,11 +42,12 @@ Saved on views in `query_json.ast.board` (returned by `upsert_view`,
 database's), else the database's for All rows. Row metadata gains
 `page_cover` (the row page frontmatter cover) for card covers.
 
-Renderer: Views popover → Layout → **Board** asks which single-select
-property to base the boards on (`openBoardSetupDialog`, Select columns only
-— multi-select excluded); **Board property…** changes it; **Board options…**
-edits card size, card properties (checkboxes + ↑/↓ to control their order on
-cards), show-cover, hidden and ordered columns (`openBoardOptionsDialog`). Columns are the property's options in
+Renderer: View popover → Layout → **Board** uses the single-select property
+to base the boards on (Select columns only — multi-select excluded);
+**Cards…** opens one overlay (`openBoardCardsDialog`) that edits the base
+property, card size, cover image, colored cards and visible card properties
+(divider drag list); **Columns…** opens `openBoardColumnsDialog` for hidden
+and ordered board columns (divider drag list). Columns are the property's options in
 `config.options` order, reordered by `order`, plus options used in rows but
 missing from the list, plus a trailing "No value" column. Cards show title
 (opens row page), the page cover when enabled and the chosen properties;

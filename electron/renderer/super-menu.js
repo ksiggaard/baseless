@@ -15,9 +15,9 @@ export function superMenuItems({ selection = null, gitStatus = null, aiEnabled =
 
   if (isElement) {
     if (kind === "database") {
-      items.push(item("db-add-row", `Add row to “${title || "database"}”`, "Context", ["page", "new", "row", "database", "add"], "Create a new row in the open database"));
+      items.push(item("db-add-row", `Add page to “${title || "database"}”`, "Context", ["page", "new", "row", "database", "add"], "Create a new page in the open database"));
     } else {
-      items.push(item("page-add-to-db", `Add “${title || "page"}” to a database…`, "Context", ["page", "row", "database", "add", "convert"], "Create a database row from the open page"));
+      items.push(item("page-add-to-db", `Add “${title || "page"}” to a database…`, "Context", ["page", "row", "database", "add", "convert"], "Add the open page to a database"));
       items.push(item("page-open-new-tab", `Open “${title || "page"}” in a new tab`, "Context", ["tab", "open", "window"], "Keep this page open in another tab"));
     }
   }

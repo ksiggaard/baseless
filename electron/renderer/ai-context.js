@@ -192,6 +192,6 @@ export function aiContextLabel(ctx) {
   const blocks = Array.isArray(selected.blocks) ? selected.blocks.length : 0;
   if (blocks) parts.push(`${blocks} block${blocks === 1 ? "" : "s"} selected`);
   const rows = Array.isArray(selected.rows) ? selected.rows.length : 0;
-  if (rows) parts.push(`${rows} row${rows === 1 ? "" : "s"} selected`);
+  if (rows) parts.push(`${rows} page${rows === 1 ? "" : "s"} selected`);
   return parts.length ? `${base} · ${parts.join(" · ")}` : base;
 }

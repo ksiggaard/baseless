@@ -15,13 +15,13 @@ ways to move around quickly and keep your workspace tidy.
 Press `Ctrl/Cmd + P` anywhere to open the fuzzy finder. It searches:
 
 - page titles and page content;
-- database names, column names and values in database rows;
-- row page titles and properties.
+- database names, column names and values in database pages;
+- database page titles and properties.
 
 Every word you type must match, but the words can appear in any order. Title
 matches appear higher than matches hidden in body text. Results show a
 readable snippet, avoiding internal IDs. The preview pane on the right shows
-the page's blocks, a database preview or a row's properties.
+the page's blocks, a database preview or a page's properties.
 
 - `↑` / `↓` — move through results
 - `Enter` — open the highlighted result
@@ -81,7 +81,7 @@ re-read the folder.
 
 Click **Library** in the sidebar under the brand to open a flat list of every
 page and database in the workspace, regardless of where it sits in the tree.
-Each row shows its name, its **Source** (parent page or database), when it
+Each result shows its name, its **Source** (parent page or database), when it
 was created and when it was last edited.
 
 The Library has tabs:
@@ -93,7 +93,7 @@ The Library has tabs:
 
 On the **Pages** tab, use the filter chips to focus the list:
 
-- **All** — every page and database (database rows are hidden here; open
+- **All** — every page and database (database pages are hidden here; open
   them from their database).
 - **Parentless** — items with no parent, such as root-level pages.
 - **Unreferenced** — items the sidebar can no longer reach through a parent

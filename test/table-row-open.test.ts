@@ -16,8 +16,8 @@ test("Ctrl/Cmd-clicking a row name opens its page; the page icon swaps to a larg
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   assert.match(app, /\(e\.ctrlKey \|\| e\.metaKey\) && row\.page/);
-  assert.match(app, /\$\{PRIMARY_MOD\}-click to open row page/);
-  assert.doesNotMatch(app, /Ctrl\/Cmd-click to open row page/);
+  assert.match(app, /\$\{PRIMARY_MOD\}-click to open page/);
+  assert.doesNotMatch(app, /Ctrl\/Cmd-click to open page/);
   const handle = /\.cell-row-handle\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(handle, /opacity:\s*0\b/, "drag handle is hidden until row hover (icon swap)");
   assert.match(handle, /pointer-events:\s*none/);

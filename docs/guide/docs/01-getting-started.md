@@ -63,11 +63,11 @@ invoices or ideas.
 2. Click **+ Add column** in the table header to add columns. Give the first
    useful column a type — for example **Select** for a status, **Date** for a
    due date or **Number** for a score.
-3. Click **+ New row**, type a title and fill in the cells.
+3. Click **+ New page**, type a title and fill in the cells.
 4. Click a cell to edit it. Press `Enter` to save and move on.
-5. Hover a row's title cell so its page icon turns into a drag handle, click
-   it and choose **Open page** — or hold `Ctrl/Cmd` and click the row name — to
-   open its row page: a normal page that shows the same values as properties.
+5. Hover a page's title cell so its page icon turns into a drag handle, click
+   it and choose **Open page** — or hold `Ctrl/Cmd` and click the page name — to
+   open its page: a normal page that shows the same values as properties.
 6. Use the **+** in the header to add more columns, and drag column edges to
    resize them.
 
@@ -77,7 +77,7 @@ Want columns that update themselves or link two databases together? See
 ## Find things in a hurry
 
 Press `Ctrl/Cmd + P` to open the fuzzy finder. Start typing a title, a word
-from a page, or a value from a database row. Use the arrow keys to pick a
+from a page, or a value from a database page. Use the arrow keys to pick a
 result and press `Enter` to open it, or `Ctrl/Cmd + Enter` to open it in a
 new tab.
 
@@ -109,7 +109,7 @@ Press `Ctrl/Cmd + Shift + P` anywhere to open the **Super tool menu**: a
 searchable list of actions based on what you are looking at. From it you can
 change the color theme, open AI actions, zoom in, out or reset zoom, reload
 the workspace, run Git sync/pull/push actions, switch workspace, open
-Settings or Documentation, add a row to the open database, or add the current
+Settings or Documentation, add a page to the open database, or add the current
 page to a database. Type to filter the list, use the arrow keys to choose an
 action and press `Enter` to run it; `Escape` closes the menu.
 
