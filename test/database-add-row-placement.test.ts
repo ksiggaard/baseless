@@ -21,3 +21,19 @@ test("New page button sits above the database at the right end of the view bar",
   assert.match(guide, /above the database/i);
   assert.doesNotMatch(guide, /adds a row directly below the table/i);
 });
+
+test("New page split button matches the view-bar button height and stands out as the primary action", () => {
+  const toolsBtn = /\.db-view-tools \.small-btn\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(toolsBtn, /height:\s*28px/);
+  const split = /\.db-view-tools \.add-row-split\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(split, /height:\s*28px/);
+  const primary = /\.add-row-split \.add-row-btn\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(primary, /background:\s*var\(--accent\)/);
+  assert.match(primary, /color:\s*contrast-color\(var\(--accent\)\)/);
+  const caret = /\.add-row-split \.add-row-caret\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(caret, /color:\s*var\(--accent\)/);
+  const splitBody = /function renderAddRowSplit[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(splitBody, "found renderAddRowSplit");
+  assert.match(splitBody, /class: "small-btn add-row-btn"/);
+  assert.match(splitBody, /class: "small-btn add-row-caret"/);
+});
