@@ -4,8 +4,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
-  MERMAID_LANG, isMermaidLang, mermaidThemeName, mermaidErrorText, MERMAID_TEMPLATE,
+  MERMAID_LANG, isMermaidLang, mermaidThemeVariables, mermaidErrorText, MERMAID_TEMPLATE,
 } from "../electron/renderer/mermaid-block.js";
+import { themeCssVars } from "../electron/renderer/themes.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const app = readFileSync(join(root, "electron/renderer/app.js"), "utf8");
@@ -23,8 +24,40 @@ test("mermaid block helpers identify the language, theme and friendly errors", (
   assert.equal(isMermaidLang("Mermaid"), true);
   assert.equal(isMermaidLang("shell"), false);
   assert.equal(isMermaidLang(""), false);
-  assert.equal(mermaidThemeName(true), "dark");
-  assert.equal(mermaidThemeName(false), "default");
+  const lightSettings = { general: "solarized-light", highlightColor: "green", highlightPalette: "colorblind", contrast: 100 };
+  const lightCss = themeCssVars(lightSettings);
+  const lightVars = mermaidThemeVariables(lightSettings);
+  assert.equal(lightVars.darkMode, false);
+  assert.equal(lightVars.background, lightCss["--bg"]);
+  assert.equal(lightVars.primaryColor, "#009e73", "uses the selected color-blind highlight color");
+  assert.equal(lightVars.mainBkg, "#009e73");
+  assert.equal(lightVars.textColor, lightCss["--text"]);
+  assert.equal(lightVars.primaryTextColor, lightCss["--text"]);
+  assert.equal(lightVars.primaryBorderColor, lightVars.nodeTextColor);
+  assert.equal(lightVars.clusterBkg, lightCss["--panel-alt"]);
+  assert.equal(lightVars.clusterBorder, lightCss["--text"]);
+  assert.equal(lightVars.titleColor, lightCss["--text"], "cluster/section titles use readable theme text");
+  assert.equal(lightVars.cScale.length, 10);
+  assert.ok(lightVars.cScale.every((c: string) => c !== lightVars.primaryColor), "cluster palette uses theme-tinted highlight surfaces");
+  assert.equal(lightVars.edgeLabelBackground, lightCss["--panel"]);
+  assert.equal(lightVars.lineColor, lightCss["--text"], "dark ink gives readable lines on light themes");
+  assert.equal(lightVars.actorTextColor, lightVars.nodeTextColor);
+  assert.equal(lightVars.classText, lightVars.nodeTextColor);
+  assert.equal(lightVars.signalColor, lightVars.lineColor);
+  assert.equal(lightVars.pieSectionTextColor, "#111111");
+  assert.equal(lightVars.taskTextColor, lightVars.nodeTextColor);
+  assert.equal(lightVars.seriesColorArray.length, 10);
+  assert.equal(lightVars.seriesColorArray[0], "#009e73", "charts start with the selected highlight color");
+  assert.ok(lightVars.seriesColorArray.includes("#f0e442"));
+  assert.deepEqual(lightVars.plotColorArray, lightVars.seriesColorArray);
+  assert.equal(lightVars.pie1, "#009e73", "pie slices use the rotated highlight palette");
+  const darkVars = mermaidThemeVariables({ general: "baseless", highlightColor: "yellow", highlightPalette: "default", contrast: 100 });
+  assert.equal(darkVars.darkMode, true);
+  assert.equal(darkVars.background, "#12141a");
+  assert.equal(darkVars.primaryColor, "#ffe57a");
+  assert.equal(darkVars.nodeTextColor, "#111111", "dark ink on bright highlight nodes");
+  assert.equal(darkVars.lineColor, "#8b90a0", "muted theme ink is readable on dark backgrounds");
+  assert.equal(darkVars.primaryBorderColor, darkVars.nodeTextColor);
   assert.match(mermaidErrorText(new Error("Parse error on line 2")), /Parse error on line 2/);
   assert.doesNotMatch(mermaidErrorText(new Error("bad\n    at foo (x.js:1:2)")), /at foo/);
   assert.match(mermaidErrorText(""), /diagram/i);
@@ -60,7 +93,13 @@ test("code blocks render a sanitized Mermaid preview, live update and friendly e
   assert.match(app, /mermaid\.render\(/);
   assert.match(app, /suppressErrorRendering:\s*true/);
   assert.match(app, /mermaid-error/);
-  assert.match(app, /mermaidThemeName\(/);
+  assert.match(app, /mermaidThemeVariables\(/);
+  assert.match(app, /theme:\s*"base"/);
+  assert.match(app, /themeVariables:\s*mermaidThemeVariables\(themeForSlot\(state\.theme, "graph"\), state\.fontOptions\)/);
+  assert.match(app, /host\.__mermaidText\s*=\s*text/);
+  const applyTheme = /function applyTheme\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(applyTheme, /\.mermaid-preview/);
+  assert.match(applyTheme, /scheduleMermaidRender/);
   // Revision history previews support Mermaid code blocks too.
   const rev = /function renderRevisionDocument\(sel, rev\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(rev, /isMermaidLang\(b\.lang\)/);
@@ -68,12 +107,14 @@ test("code blocks render a sanitized Mermaid preview, live update and friendly e
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
   assert.match(css, /\.code-block\.is-mermaid/);
+  assert.match(css, /\.mermaid-diagram \.edgeTerminals\s*\{\s*fill:\s*var\(--text\)/);
 });
 
 test("guide, credits and ADR document Mermaid support and the bundled dependency", () => {
   assert.match(guidePages, /Mermaid/);
   assert.match(guidePages, /```mermaid|Mermaid diagram/);
   assert.match(guidePages, /security|untrusted|click/i);
+  assert.match(guidePages, /Diagram colours\s+follow the active theme/i);
   assert.match(guideCommands, /mermaid/i);
   assert.match(credits, /mermaid/i);
   assert.match(creditsMd, /mermaid/i);

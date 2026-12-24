@@ -16,18 +16,22 @@ configurations.
 ## Decision
 
 - New pure module `electron/renderer/themes.js` (+ `.d.ts`, `test/themes.test.ts`):
-  - `GENERAL_SCHEMES` (17 palettes: Baseless, One Dark, Dracula, Nord, Tokyo
+  - `GENERAL_SCHEMES` (34 palettes, including Baseless, One Dark, Dracula, Nord, Tokyo
     Night, Catppuccin Mocha/Latte, Gruvbox Dark, Solarized Dark/Light,
     Monokai, GitHub Dark/Light, Rosé Pine, Everforest Dark, Ayu Mirage, Night
     Owl) each
     with `bg/panel/line/text/muted/accent/chip/hover/selected/topbar/panelAlt/
     lineStrong/input/lineSoft/bgDeep` + `dark` flag.
-  - `CODE_SCHEMES` (17 syntax palettes with `bg/gutter/text/keyword/string/
+  - `CODE_SCHEMES` (34 matching syntax palettes with `bg/gutter/text/keyword/string/
     number/comment/func/type/tag/attr/params/operator/meta/property/deletion`).
   - `THEME_HIGHLIGHT_COLORS` (the ten default highlight colors + hex),
     `HIGHLIGHT_PALETTES` (`default` and `colorblind` — same ten ids/names,
-    Okabe–Ito/Dark2 inspired hues so existing mark classes keep working) and
-    `FONT_OPTIONS` (`mono`/`serif`/`sans`, 12–14 curated fallback stacks).
+    Okabe–Ito/Dark2 inspired hues so existing mark classes keep working),
+    `themeHighlightPalette(generalId)` (theme-based palette derived in OKLCH:
+    each default hue is pulled slightly toward the theme accent hue, chroma
+    adapts to the accent, and lightness is solved to a contrast-safe relative
+    luminance) and `FONT_OPTIONS` (`mono`/`serif`/`sans`, 12–14 curated
+    fallback stacks).
   - `pickWelcomeThemes(random, schemes)` returns the default Baseless theme
     plus three random others, guaranteeing at least one light theme; the
     welcome page uses it for four clickable preview cards and a **Theme
@@ -45,7 +49,11 @@ configurations.
   (non-Linux or command failure) it falls back to `FONT_OPTIONS`.
   - `DEFAULT_THEME_SETTINGS`, `normalizeThemeSettings` (valid ids, font sizes
     clamped to 8–32 px, `contrast` clamped to 70–140 with default 100,
-    `highlightPalette` default|colorblind),
+    `highlightPalette` default|theme|colorblind). Main theme `general` is
+    resolved at startup from `generalRandom` (`""`|`all`|`light`|`dark`) via
+    `resolveRandomTheme`; `code`, `drawingTheme` and `graphTheme` accept
+    `"same"` to follow the main theme (or a concrete scheme), with
+    `themeForSlot` resolving the drawing/graph overrides,
     `themeCssVars` (maps everything to CSS custom properties; `contrast`
     blends text/muted/accent/line and syntax tokens toward white/black on
     dark/light themes for >100 and toward the scheme background for <100,

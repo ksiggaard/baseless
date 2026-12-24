@@ -396,6 +396,15 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 None => tv.get("board").filter(|b| b.is_object()).cloned().unwrap_or(Value::Null),
             };
             out.insert("board".into(), board);
+            // Open mode: the selected view's own mode when set, else the
+            // database-level (All rows) setting, else unset (renderer default).
+            let open_mode = selected_view
+                .as_ref()
+                .and_then(|v| v.get("open_mode").and_then(|m| m.as_str()))
+                .filter(|m| crate::create::VIEW_OPEN_MODES.contains(m))
+                .map(|m| m.to_string())
+                .or_else(|| tv.get("open_mode").and_then(|m| m.as_str()).filter(|m| crate::create::VIEW_OPEN_MODES.contains(m)).map(|m| m.to_string()));
+            out.insert("open_mode".into(), json!(open_mode));
             out.insert("id".into(), json!(table_id));
             out.insert("name".into(), json!(name));
             out.insert("icon".into(), json!(icon));
@@ -702,6 +711,24 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 page["row"] = json!({"table_id": table_id, "row_id": row_id});
                 page["row_properties"] = json!(props);
             }
+            // Template pages expose their template metadata and the database's
+            // property rows populated with preset values, so the template page
+            // can be edited inline like a row page.
+            if let Some(table_id) = page["properties"].as_object().and_then(|p| p.get("template_for")).and_then(|v| v.as_str()).map(|s| s.to_string()) {
+                let list = crate::create::list_templates(conn, &table_id)?;
+                if let Some(meta) = list.into_iter().find(|t| t.get("id").and_then(|v| v.as_str()) == Some(doc_id)) {
+                    let preset = meta.get("properties").cloned().unwrap_or_else(|| json!({}));
+                    page["template"] = json!({
+                        "id": doc_id,
+                        "table_id": table_id,
+                        "name": meta.get("name").cloned().unwrap_or(Value::Null),
+                        "title": meta.get("title").cloned().unwrap_or(Value::Null),
+                        "default": meta.get("default").cloned().unwrap_or(json!(false)),
+                        "properties": preset,
+                    });
+                    page["template_properties"] = json!(crate::create::template_properties(conn, &table_id, &preset)?);
+                }
+            }
             // Full ancestor chain for breadcrumbs (root-first), including
             // databases and row pages that are hidden from the sidebar.
             if ai && !pset.is_empty() {
@@ -768,7 +795,13 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let list_items = args.get("list_items");
             let hidden_columns = args.get("hidden_columns");
             let board = args.get("board");
-            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board)
+            let open_mode: Option<Option<&str>> = match args.get("open_mode") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(Value::String(s)) => Some(Some(s.as_str())),
+                Some(_) => return Err("open_mode must be a string or null".into()),
+            };
+            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, open_mode)
         }
         "reorder_views" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_views requires args.tableId")?;
@@ -809,7 +842,13 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let layout = args.get("layout").and_then(|v| v.as_str());
             let list_items = args.get("list_items");
             let board = args.get("board");
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board)
+            let open_mode: Option<Option<&str>> = match args.get("open_mode") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(Value::String(s)) => Some(Some(s.as_str())),
+                Some(_) => return Err("open_mode must be a string or null".into()),
+            };
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, open_mode)
         }
         "add_section" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_section requires args.name")?;
@@ -1062,6 +1101,11 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
         let group_order: Vec<Value> = ast.and_then(|a| a.get("group_order")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
         let list_items = ast.and_then(|a| a.get("list_items")).filter(|v| v.is_array()).cloned();
         let board = ast.and_then(|a| a.get("board")).filter(|v| v.is_object()).cloned();
+        let open_mode = ast
+            .and_then(|a| a.get("open_mode").and_then(|v| v.as_str()))
+            .filter(|m| crate::create::VIEW_OPEN_MODES.contains(m))
+            .map(|m| json!(m))
+            .unwrap_or(Value::Null);
         out.push(json!({
             "id": id, "table_id": tid, "name": name, "layout": layout,
             "filter": filter, "visible_columns": visible_columns,
@@ -1071,6 +1115,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
             "icon": icon,
             "list_items": list_items,
             "board": board,
+            "open_mode": open_mode,
             "query": query,
         }));
     }

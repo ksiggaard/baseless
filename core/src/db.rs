@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS entity_state (
 );
 CREATE TABLE IF NOT EXISTS tables (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT, description TEXT,
-  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, row_limit INTEGER, view_tabs_position TEXT, view_tabs_visibility TEXT, hide_all_rows INTEGER NOT NULL DEFAULT 0, show_view_counts INTEGER NOT NULL DEFAULT 1, layout TEXT, list_items_json TEXT, view_order_json TEXT, section TEXT, board_json TEXT,
+  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, row_limit INTEGER, view_tabs_position TEXT, view_tabs_visibility TEXT, hide_all_rows INTEGER NOT NULL DEFAULT 0, show_view_counts INTEGER NOT NULL DEFAULT 1, layout TEXT, list_items_json TEXT, view_order_json TEXT, section TEXT, board_json TEXT, open_mode TEXT,
   deleted INTEGER NOT NULL DEFAULT 0, active_view_id TEXT, PRIMARY KEY (id, overlay)
 );
 CREATE TABLE IF NOT EXISTS columns (
@@ -301,6 +301,12 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_show_counts {
         conn.execute_batch("ALTER TABLE tables ADD COLUMN show_view_counts INTEGER NOT NULL DEFAULT 1")?;
+    }
+    let has_open_mode: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'open_mode'")?
+        .exists([])?;
+    if !has_open_mode {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN open_mode TEXT")?;
     }
     let has_view_icon: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('views') WHERE name = 'icon'")?
@@ -738,13 +744,16 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                     let board_field = fields.get("board");
                     let clears_board = board_field == Some(&serde_json::Value::Null);
                     let board_json: Option<String> = board_field.filter(|v| v.is_object()).map(|v| v.to_string());
+                    let open_mode_field = fields.get("open_mode");
+                    let clears_open_mode = open_mode_field == Some(&serde_json::Value::Null);
+                    let open_mode: Option<&str> = open_mode_field.and_then(|v| v.as_str());
                     // view_order: absent = keep; null = clear; array = set (JSON text).
                     let view_order_field = fields.get("view_order");
                     let clears_view_order = view_order_field == Some(&serde_json::Value::Null);
                     let view_order_json: Option<String> = view_order_field.filter(|v| v.is_array()).map(|v| v.to_string());
                     conn.execute(
-                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, private, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, view_order_json, section, active_view_id, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),COALESCE(?39,0),?17,?18,COALESCE(?19,1),?20,?26,?28,?29,COALESCE(?30,0),COALESCE(?33,1),?34,?35,?37,?31,?22,?24,0)
-                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), private = COALESCE(?39, tables.private), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, row_limit = CASE WHEN ?27 THEN NULL ELSE COALESCE(?26, tables.row_limit) END, view_tabs_position = COALESCE(?28, tables.view_tabs_position), view_tabs_visibility = COALESCE(?29, tables.view_tabs_visibility), hide_all_rows = COALESCE(?30, tables.hide_all_rows), show_view_counts = COALESCE(?33, tables.show_view_counts), layout = COALESCE(?34, tables.layout), list_items_json = CASE WHEN ?36 THEN NULL ELSE COALESCE(?35, tables.list_items_json) END, board_json = CASE WHEN ?38 THEN NULL ELSE COALESCE(?37, tables.board_json) END, view_order_json = CASE WHEN ?32 THEN NULL ELSE COALESCE(?31, tables.view_order_json) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, active_view_id = CASE WHEN ?25 THEN NULL ELSE COALESCE(?24, tables.active_view_id) END, deleted = 0",
+                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, private, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, view_order_json, section, active_view_id, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),COALESCE(?39,0),?17,?18,COALESCE(?19,1),?20,?26,?28,?29,COALESCE(?30,0),COALESCE(?33,1),?34,?35,?37,?40,?31,?22,?24,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), private = COALESCE(?39, tables.private), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, row_limit = CASE WHEN ?27 THEN NULL ELSE COALESCE(?26, tables.row_limit) END, view_tabs_position = COALESCE(?28, tables.view_tabs_position), view_tabs_visibility = COALESCE(?29, tables.view_tabs_visibility), hide_all_rows = COALESCE(?30, tables.hide_all_rows), show_view_counts = COALESCE(?33, tables.show_view_counts), layout = COALESCE(?34, tables.layout), list_items_json = CASE WHEN ?36 THEN NULL ELSE COALESCE(?35, tables.list_items_json) END, board_json = CASE WHEN ?38 THEN NULL ELSE COALESCE(?37, tables.board_json) END, open_mode = CASE WHEN ?41 THEN NULL ELSE COALESCE(?40, tables.open_mode) END, view_order_json = CASE WHEN ?32 THEN NULL ELSE COALESCE(?31, tables.view_order_json) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, active_view_id = CASE WHEN ?25 THEN NULL ELSE COALESCE(?24, tables.active_view_id) END, deleted = 0",
                         params![entity_id, overlay,
                             fields.get("name").and_then(|v| v.as_str()),
                             fields.get("description").and_then(|v| v.as_str()),
@@ -782,7 +791,9 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                             clears_list_items,
                             board_json,
                             clears_board,
-                            private],
+                            private,
+                            open_mode,
+                            clears_open_mode],
                     )?;
                 }
                 "column" => {

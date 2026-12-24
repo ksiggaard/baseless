@@ -53,7 +53,9 @@ Write normally, then use these blocks:
   preview appears under the code and updates as you type, with a clear error
   message for invalid syntax. Diagrams render locally and offline through
   Mermaid in strict security mode (click handlers and HTML in labels are
-  disabled, so untrusted diagram text cannot run scripts). Mermaid blocks also
+  disabled, so untrusted diagram text cannot run scripts). Diagram colours
+  follow the active theme and use its highlight colours from Settings →
+  Themes. Mermaid blocks also
   render in revision history.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
@@ -96,9 +98,17 @@ Select text to open the formatting bar:
 - **Bold**, **italic**, **underline**, **strikethrough** and **inline code**;
 - **Text colours** and **highlights**.
 
+Insert a **Spoiler** block from the `/` menu (or turn an existing block into
+one). Its text is hidden and blurred by default but keeps the same space on
+the page. Click the eye button to reveal it; while shown, use the copy button
+to copy the revealed text to the clipboard. Spoilers are a visual convenience,
+not encryption — the text is still stored in the page file.
+
 The highlight button applies your default highlight colour; the small arrow
-next to it opens the full palette. You can choose a **Color-blind friendly**
-highlight palette in **Settings → Themes**.
+next to it opens the full palette. Both the highlight and text colour palettes
+start with **Default** to remove the highlight or custom text colour. You can
+choose a **Theme-based** or **Color-blind friendly** highlight palette in
+**Settings → Themes**.
 
 Press `/` on an empty line to insert any block type, or type continuously and
 use `Ctrl/Cmd + B / I / U` for quick formatting.

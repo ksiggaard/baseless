@@ -33,6 +33,14 @@ test("Git actions show a busy spinner, disable buttons and expose shortcuts", ()
   assert.match(guide, /shortcuts are shown|Shortcuts: Sync|reload menu/i);
 });
 
+test("Git hosting card does not render literal null placeholders when there are no conflicts", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const card = /async function drawGitHostingCard\(host\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(card, "found drawGitHostingCard");
+  // DOM append() stringifies null, so conditional card children must be filtered.
+  assert.match(card, /card\.append\(\.\.\.\[[\s\S]*?\]\.filter\(Boolean\)\);/);
+});
+
 test("conflict resolver first view previews only conflicting sections", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

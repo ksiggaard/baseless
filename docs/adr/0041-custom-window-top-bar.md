@@ -35,7 +35,7 @@ preference.
   changes push `window:maximized`. Preload exposes safe wrappers for these.
 - **Renderer:** when `state.uiPrefs.customTopBarActive` is true, `render()`
   adds a fixed 36px `.custom-topbar` spanning the window width with a drag
-  region (`-webkit-app-region: drag`), brand mark/workspace name, and custom
+  region (`-webkit-app-region: drag`), brand mark, and custom
   minimize/maximize/close buttons on Linux/Windows. The custom bar takes over
   the tabs (with drag reordering), sidebar/history navigation, search button,
   workspace reload/refresh button and the AI assistant toggle (when enabled);
