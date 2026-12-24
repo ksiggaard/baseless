@@ -1604,9 +1604,10 @@ th.th-sortable.sorted { color: var(--text); }
 .db-side-group-icon { font-size: 15px; line-height: 1; flex: 0 0 auto; }
 .db-side-group-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font-weight: 500; }
 
-.views-settings-popover { width: 250px; gap: 6px; }
+.views-settings-popover { width: 320px; gap: 6px; }
 .views-settings-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
-.views-settings-opt { flex: 1 1 auto; background: var(--input); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 9px; cursor: pointer; }
+.views-settings-opt { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: var(--input); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 9px; cursor: pointer; }
+.views-opt-icon { font-size: 15px; line-height: 1; flex: none; }
 .views-settings-opt:hover { color: var(--text); border-color: var(--line-strong); }
 .views-settings-opt.on { color: #fff; color: contrast-color(var(--accent)); background: var(--accent); border-color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); }
 .views-settings-opt:disabled { opacity: .5; cursor: default; }
@@ -2246,7 +2247,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .board-options-cols { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
 .board-options-col-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 13px; }
 .board-options-col-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-cards-dialog { max-height: 85vh; overflow-y: auto; }
+.board-cards-dialog, .board-columns-dialog { max-height: 85vh; overflow-y: auto; }
 
 /* Formula dialog + read-only formula values (ADR-0019). */
 .formula-dialog { width: min(720px, calc(100vw - 40px)); max-height: 85vh; overflow-y: auto; }
@@ -2749,6 +2750,7 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .add-row-split:hover, .add-row-split:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
 .add-row-split .small-btn { border: 0; border-radius: 0; height: 100%; padding-top: 0; padding-bottom: 0; }
 .add-row-split .add-row-btn { background: var(--accent); color: #fff; color: contrast-color(var(--accent)); font-weight: 650; padding: 0 10px; }
+.add-row-btn-icon { font-size: 16px; line-height: 1; flex: none; }
 .add-row-split .add-row-btn:hover, .add-row-split .add-row-btn:active { background: var(--accent); color: #fff; color: contrast-color(var(--accent)); border-color: transparent; filter: brightness(1.06); }
 .add-row-split .add-row-caret { border-left: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); padding: 0 8px; }
 .add-row-split .add-row-caret:hover, .add-row-split .add-row-caret:active { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
