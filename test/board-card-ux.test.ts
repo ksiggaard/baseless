@@ -49,15 +49,62 @@ test("modal page keeps favorite, page menu, cover and icon actions reachable abo
   assert.match(css, /\.card-modal-body \.view-icon-row \.icon-btn/);
 });
 
-test("board options use a divider drag list without checkboxes or move buttons", () => {
-  const dlg = /function openBoardOptionsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
-  assert.ok(dlg, "found openBoardOptionsDialog");
+test("board cards use one Cards overlay without column visibility", () => {
+  const dlg = /function openBoardCardsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(dlg, "found openBoardCardsDialog");
+  assert.doesNotMatch(app, /function openBoardSetupDialog|function openBoardOptionsDialog/);
+  assert.doesNotMatch(dlg, /"Base on"|baseSel|boardBaseColumns/);
+  assert.match(dlg, /Card size/);
+  assert.match(dlg, /Show the page cover image/);
+  assert.match(dlg, /colored cards/i);
+  assert.match(dlg, /Visible properties/);
+  assert.doesNotMatch(dlg, /Columns \(above the line|colsHost|hidden_options/, "column visibility is not a card option");
   assert.doesNotMatch(dlg, /title: "Move up"|title: "Move down"/, "no up/down reorder buttons");
   assert.doesNotMatch(dlg, /check to show|uncheck to hide/, "no checkbox wording");
   assert.match(dlg, /above the line/);
   assert.match(dlg, /drag_indicator/);
   assert.match(dlg, /dividerRowEl\(/);
-  assert.match(dlg, /propsHost|colsHost/);
+  assert.match(dlg, /propsHost/);
+  const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(pop, "found openViewsSettingsPopover");
+  assert.match(pop, /Card options/);
+  assert.match(pop, /Column options/);
+  assert.match(pop, /openBoardCardsDialog\(tableId, d\)/);
+  assert.match(pop, /openBoardColumnsDialog\(tableId, d\)/);
+  assert.doesNotMatch(pop, /Board property…|Board options…|openBoardSetupDialog|openBoardOptionsDialog/);
+  assert.match(app, /openBoardColumnsDialog\(tableId, data, \{ layout: true \}\)/);
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  assert.match(guide, /Card options/);
+  assert.match(guide, /Column options/);
+  assert.doesNotMatch(guide, /Board property…|Board options…/);
+});
+
+test("board column visibility/order has its own Columns dialog with divider drag list", () => {
+  const dlg = /function openBoardColumnsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(dlg, "found openBoardColumnsDialog");
+  assert.doesNotMatch(dlg, /title: "Move up"|title: "Move down"/);
+  assert.match(dlg, /above the line/);
+  assert.match(dlg, /drag_indicator/);
+  assert.match(dlg, /dividerRowEl\(/);
+  assert.match(dlg, /colsHost/);
+  assert.match(dlg, /hidden_options/);
+  assert.match(dlg, /order: colOrder/);
+  assert.match(dlg, /"Base on"/);
+  assert.match(dlg, /baseSel/);
+  assert.match(dlg, /boardBaseColumns/);
+  assert.match(dlg, /Back/);
+});
+
+test("database view menu and toolbar buttons use icons, with icon-only where appropriate", () => {
+  const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(pop, "found openViewsSettingsPopover");
+  for (const icon of ["table_chart", "format_list_bulleted", "view_kanban", "description", "picture_in_picture", "view_sidebar", "cards", "view_column"]) {
+    assert.ok(pop.includes(`"${icon}"`), `view menu uses icon ${icon}`);
+  }
+  const viewBar = /function renderDbViewBar\(tableId, data, addRow = null\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(viewBar, "found renderDbViewBar");
+  assert.match(viewBar, /db-filter-clear[\s\S]*?"filter_alt_off"/);
+  assert.match(css, /\.views-settings-opt\s*\{[^}]*display:\s*inline-flex/);
 });
 
 test("list layout uses divider drag visibility and supports hidden spacers/separators", () => {

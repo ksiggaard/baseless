@@ -129,7 +129,7 @@ test("assistant has shortcuts to open chat and start a new chat", () => {
   assert.ok(guideShortcuts, "guide documents both assistant shortcuts");
 });
 
-test("assistant context captures selected text, blocks and database rows", () => {
+test("assistant context captures selected text, blocks and database pages", () => {
   assert.match(app, /function captureAiSelection\(/);
   assert.match(app, /userSelection: captureAiSelection\(\)/);
   assert.match(app, /state\.selectedBlocks/);
@@ -138,7 +138,7 @@ test("assistant context captures selected text, blocks and database rows", () =>
   assert.match(app, /selectionchange/);
   assert.match(guide, /selected text/i);
   assert.match(guide, /selected blocks/i);
-  assert.match(guide, /selected rows/i);
+  assert.match(guide, /selected pages/i);
 });
 
 test("bundled guide explains optional AI, local chats, synced workspace files, client memory and Claude CLI", () => {

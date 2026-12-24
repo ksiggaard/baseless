@@ -155,6 +155,18 @@ pub fn block_from_json(v: &serde_json::Value) -> Option<Block> {
     Some(Block { ty, text, checked, depth, lang, line_numbers, columns, column, column_group })
 }
 
+/// Placeholder line used in page markdown for an empty paragraph block.
+/// Markdown blank lines separate blocks, so an empty paragraph would otherwise
+/// disappear on save/reload; an HTML comment keeps the spacing block while
+/// staying invisible to markdown readers.
+pub const EMPTY_PARAGRAPH_MARKER: &str = "<!-- Space -->";
+
+fn is_empty_paragraph_marker(line: &str) -> bool {
+    let t = line.trim();
+    // Earlier dev builds wrote `<!-- empty -->`; accept case variants too.
+    t.eq_ignore_ascii_case(EMPTY_PARAGRAPH_MARKER) || t.eq_ignore_ascii_case("<!-- empty -->")
+}
+
 /// Parse markdown body into blocks. Line-based, respecting fenced code blocks
 /// and soft-wrapped paragraphs (consecutive non-blank lines join into one paragraph).
 pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
@@ -312,6 +324,14 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
 
         if t.is_empty() {
             flush(&mut para, &mut blocks);
+            i += 1;
+            continue;
+        }
+
+        // Explicit empty paragraph marker so spacing blocks survive roundtrip.
+        if is_empty_paragraph_marker(t) {
+            flush(&mut para, &mut blocks);
+            blocks.push(Block::new(BlockType::Paragraph, ""));
             i += 1;
             continue;
         }
@@ -487,7 +507,14 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
                         c
                     })
                     .collect();
-                md.push_str(blocks_to_markdown(&col_blocks).trim_end_matches('\n'));
+                // An empty column keeps its legacy blank form; the parser
+                // still restores its (single) empty paragraph block.
+                let only_empty_paragraph = col_blocks.len() == 1
+                    && col_blocks[0].ty == BlockType::Paragraph
+                    && col_blocks[0].text.is_empty();
+                if !only_empty_paragraph {
+                    md.push_str(blocks_to_markdown(&col_blocks).trim_end_matches('\n'));
+                }
                 md.push_str("\n:::");
             }
             md.push_str("\n:::");
@@ -541,6 +568,7 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
 
 fn render_single(b: &Block) -> String {
     match b.ty {
+        BlockType::Paragraph if b.text.is_empty() => EMPTY_PARAGRAPH_MARKER.to_string(),
         BlockType::Paragraph => b.text.clone(),
         BlockType::Heading1 => format!("# {}", b.text),
         BlockType::Heading2 => format!("## {}", b.text),

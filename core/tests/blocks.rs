@@ -137,3 +137,40 @@ fn unknown_fence_info_still_raw_but_lang_and_linenos_accepts_multiple_tokens() {
     let raw = markdown_to_blocks("```db-view VIEW-1\n{}\n```\n");
     assert_eq!(raw[0].ty, BlockType::Raw);
 }
+
+#[test]
+fn empty_paragraph_blocks_survive_markdown_roundtrip() {
+    // Spacing paragraphs (leading, between, consecutive, trailing) must not be
+    // swallowed by the blank lines markdown normally uses between blocks.
+    let blocks = vec![
+        b(BlockType::Paragraph, ""),
+        b(BlockType::Paragraph, "before"),
+        b(BlockType::Paragraph, ""),
+        b(BlockType::Paragraph, ""),
+        b(BlockType::Paragraph, "after"),
+        b(BlockType::Paragraph, ""),
+    ];
+    let md = blocks_to_markdown(&blocks);
+    assert!(md.contains("<!-- Space -->"), "empty paragraph marker missing from markdown: {md:?}");
+    let back = markdown_to_blocks(&md);
+    assert_eq!(back, blocks, "roundtrip markdown was: {md:?}");
+}
+
+#[test]
+fn a_single_empty_paragraph_roundtrips_without_becoming_an_empty_page() {
+    let blocks = vec![b(BlockType::Paragraph, "")];
+    let md = blocks_to_markdown(&blocks);
+    assert_eq!(markdown_to_blocks(&md), blocks);
+}
+
+#[test]
+fn legacy_and_case_variant_empty_paragraph_markers_still_parse() {
+    // Older dev pages used `<!-- empty -->`; hand edits may vary case.
+    for marker in ["<!-- empty -->", "<!-- space -->", "<!-- SPACE -->"] {
+        let md = format!("before\n\n{marker}\n\nafter\n");
+        let blocks = markdown_to_blocks(&md);
+        assert_eq!(blocks.len(), 3, "{marker}: {blocks:?}");
+        assert_eq!(blocks[1].ty, BlockType::Paragraph);
+        assert_eq!(blocks[1].text, "");
+    }
+}

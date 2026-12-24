@@ -32,10 +32,10 @@ Look at the sidebar sections:
     shown as a bar, due dates, done checkboxes, a remaining-points formula
     and an **Open tasks** view.
 
-Every demo row has its own page with short notes. Hover a row and use its drag
-handle menu to choose **Open page**, hold `Ctrl/Cmd` and click the row name,
+Every demo page has a page of its own with short notes. Hover a page and use its drag
+handle menu to choose **Open page**, hold `Ctrl/Cmd` and click the page name,
 or click any relation chip, to enter that page; its properties mirror the
-database row and the body shows the notes. This works everywhere in the readable demo so you can see how row
+database page and the body shows the notes. This works everywhere in the readable demo so you can see how database
 pages and relations fit together.
 
 ## Tour: Clients
@@ -74,7 +74,7 @@ Open **People**.
 The database has 16 people across four roles so you can see grouping in
 action. Click the **Team** view tab to see the list layout grouped by
 **Role**: four sections cover Designers, Developers, Project managers and
-Client contacts, with a compact row per person showing their role, task
+Client contacts, with a compact entry per person showing their role, task
 count and location.
 
 ## Tour: Projects
@@ -102,7 +102,7 @@ filtered and sorted table showing only active work, highest budget first.
 Open **Tasks**.
 
 - **Project** is a Relation to **Projects** — click a project chip to
-  jump to that project's row page.
+  jump to that project's page.
 - **Assignee** is a Relation to **People**.
 - **Done** is a Checkbox column.
 - **Points** is a Number column styled as a bar so effort is easy to compare.
@@ -113,7 +113,7 @@ Open **Tasks**.
 
 Click the **Open tasks** view tab to see a saved view filtered to tasks that
 are not done, sorted by due date. Use the hover drag handle menu → **Open
-page** (or `Ctrl/Cmd`-click the task name) to see its row page with the same
+page** (or `Ctrl/Cmd`-click the task name) to see its page with the same
 properties and space for longer notes.
 
 ## Why this is a good workspace layout

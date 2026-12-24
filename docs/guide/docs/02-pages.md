@@ -45,6 +45,9 @@ Write normally, then use these blocks:
 - **Checkboxes** — type `[] `, `[x] ` or `- [ ] ` at the start of a line; click
   the box to tick it off.
 - **Quotes and dividers** — for emphasis and visual breaks.
+- **Empty paragraphs** — leave a line empty (press `Enter` twice) to add
+  vertical space between blocks. Empty paragraphs are kept when you leave and
+  return to the page.
 - **Code blocks** — with language labels and syntax highlighting; use
   `Shift + Enter` for a new line inside a block.
 - **Mermaid diagrams** — add a code block and choose **Mermaid** as its
@@ -183,7 +186,7 @@ wrote — you should see the page in the fuzzy finder.
 
 Use the page or database `⋯` menu → **Keep private from AI & MCP** to hide it
 from the built-in AI assistant and MCP clients. Private applies to child pages
-and (for a database) all rows; a **Private** badge appears by the title and an
+and (for a database) all pages; a **Private** badge appears by the title and an
 eye-off icon in the sidebar. Private items stay fully visible and editable to
 you, and sync with Git. This is separate from **Lock page**, which only blocks
 edits. See **AI assistant → Private items** for details.

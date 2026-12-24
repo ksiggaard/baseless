@@ -30,24 +30,24 @@ test("system prompt includes current context, workspace AI files, client memory 
   assert.match(prompt, /rich text/i);
 });
 
-test("system prompt tells the assistant to use selected text, blocks and rows", () => {
+test("system prompt tells the assistant to use selected text, blocks and pages", () => {
   const prompt = buildSystemPrompt({
     context: {
       current: { kind: "database", id: "T1", title: "Tasks" },
       selection: {
         text: "Selected words",
         blocks: [{ index: 1, type: "paragraph", text: "Chosen block" }],
-        rows: [{ id: "R1", title: "Chosen row" }],
+        rows: [{ id: "R1", title: "Chosen page" }],
       },
     },
   });
   assert.match(prompt, /Selected words/);
   assert.match(prompt, /Chosen block/);
-  assert.match(prompt, /Chosen row/);
+  assert.match(prompt, /Chosen page/);
   assert.match(prompt, /`selection` field/i);
   assert.match(prompt, /selected text/i);
   assert.match(prompt, /selected blocks/i);
-  assert.match(prompt, /selected database rows/i);
+  assert.match(prompt, /selected database pages/i);
 });
 
 test("system prompt clips oversized context so a request stays bounded", () => {
