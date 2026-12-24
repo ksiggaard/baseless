@@ -1,7 +1,12 @@
 export declare const AI_SHEET_BREAKPOINT: number;
 export declare const AI_SHEET_MAX_FRACTION: number;
 export declare const AI_SHEET_DEFAULT_FRACTION: number;
+export declare const AI_PANEL_DEFAULT_WIDTH: number;
+export declare const AI_PANEL_MIN_WIDTH: number;
+export declare const AI_PANEL_MAX_WIDTH: number;
+export declare const AI_PANEL_MAX_VIEWPORT_FRACTION: number;
 export declare function isNarrowAiViewport(width: number): boolean;
 export declare function resolveAiPanelPlacement(setting: string | null | undefined, width: number): "right" | "bottom";
 export declare function clampAiSheetHeight(height: number, viewportHeight: number): number;
 export declare function aiSheetHeightToFraction(height: number, viewportHeight: number): number;
+export declare function clampAiPanelWidth(width: number, viewportWidth: number): number;

@@ -28,8 +28,11 @@ a CDN would break offline use and add a network/privacy surface.
   rendered, so workspaces without diagrams pay no startup cost. Credits list
   Mermaid in `CREDITS.md` and `electron/renderer/credits-data.js`.
 - **Safe rendering:** initialise Mermaid with `securityLevel: "strict"`,
-  `suppressErrorRendering: true` and `theme` matching the app's light/dark
-  scheme (strict mode encodes HTML in labels and disables click handlers).
+  `suppressErrorRendering: true` and `theme: "base"` with theme variables
+  generated from the active app theme (background, surfaces, text, borders,
+  accent and contrast) plus the configured highlight palette/default highlight
+  color; visible previews redraw when the theme changes (strict mode encodes
+  HTML in labels and disables click handlers).
   Validate with `mermaid.parse`
   before `mermaid.render`, ignore stale async renders, and show parse/render
   errors as plain text in the block instead of injecting Mermaid's error

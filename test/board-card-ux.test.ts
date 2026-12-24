@@ -7,14 +7,14 @@ import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
-test("board cards open in a modal on large screens with outside-click and open-as-page wired", () => {
+test("board cards open through the shared row overlay with outside-click and open-as-page wired", () => {
   assert.equal(boardCardUsesModal(1200), true);
   assert.equal(boardCardUsesModal(800), false);
+  assert.match(app, /function openDatabaseRow\(/);
   assert.match(app, /function openBoardCard\(/);
   assert.match(app, /function renderCardModal\(/);
   assert.match(app, /function closeCardModal\(/);
-  assert.match(app, /if \(!boardCardUsesModal\(window\.innerWidth\)\)/);
-  assert.match(app, /openBoardCard\(row\.page\)/);
+  assert.match(app, /openDatabaseRow\(row\.page, data\)/);
   assert.match(app, /class: "card-modal-overlay"/);
   assert.match(app, /if \(e\.target === overlay\) closeCardModal\(\)/);
   assert.match(app, /function openCardAsPage\(/);
@@ -82,7 +82,7 @@ test("board card opens from any left click, not a special title button, and righ
   const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
   assert.ok(card, "found board card renderer");
   assert.match(card, /onclick:/);
-  assert.match(card, /openBoardCard\(row\.page\)/);
+  assert.match(card, /openDatabaseRow\(row\.page, data\)/);
   assert.match(card, /ondragstart:/);
   assert.match(card, /oncontextmenu:/);
   assert.match(card, /openBoardCardMenu\(e, row/);

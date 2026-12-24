@@ -27,3 +27,14 @@ export function templateSummary(tpl, defs = []) {
   };
   return `Presets: ${keys.map(label).join(", ")}`;
 }
+
+/** Merge edited preset property values into a template's existing preset map.
+ *  Null/undefined/empty-string values clear the preset (removed from the map). */
+export function templatePresetPatch(current, overrides = {}) {
+  const next = { ...(current && typeof current === "object" && !Array.isArray(current) ? current : {}) };
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (value === null || value === undefined || value === "") delete next[key];
+    else next[key] = value;
+  }
+  return next;
+}

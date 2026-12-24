@@ -37,10 +37,12 @@ your own backup tool.
 Click the workspace button (icon + name) at the bottom of the sidebar to
 open the workspace menu:
 
-- **Workspace** — opens the Workspace view with the current workspace's
-  name, icon, read-only switch, folder path and the other workspaces you
-  have opened recently.
-- **Settings** — opens application and workspace preferences.
+- **Workspace** — opens the Workspace view in its own tab (reusing the
+  existing Workspace tab if already open) with the current workspace's name,
+  icon, read-only switch, folder path and the other workspaces you have opened
+  recently.
+- **Settings** — opens application and workspace preferences in their own
+  Settings tab (reusing the existing Settings tab if already open).
 - **Documentation** — opens this bundled read-only guide.
 
 In the Workspace view you can:
@@ -135,15 +137,28 @@ regional defaults.
 
 Make Baseless comfortable to look at:
 
-- **General color scheme** — choose from favourites such as Baseless, One
+- **General color scheme** — the main theme selector groups themes into **Dark**
+  and **Light** sections. At the top it offers **Random theme**, **Random light
+  theme** and **Random dark theme**: these pick a theme within the chosen
+  grouping on every app start. Choose from favourites such as Baseless, One
   Dark, Dracula, Nord, Tokyo Night, Catppuccin, Gruvbox, Solarized, Monokai,
-  GitHub, Rosé Pine, Everforest, Ayu, Night Owl and **Bleink**.
+  GitHub, Rosé Pine, Everforest, Ayu, Night Owl and **Bleink**, plus Kanagawa
+  Wave, One Light, Rosé Pine Dawn, Everforest Light, Ayu Light, SynthWave '84,
+  Poimandres, Cobalt2, Moonfly, Andromeda, Palenightfall, Vitesse Dark, Light
+  Owl, Melange Light, PaperColor Light and Nord Light.
 - **Bleink** is designed for monochrome and color e-ink tablets: bright white
   paper-like surfaces, crisp dark ink lines, high-contrast text, flat cards and
   no shadows, blur or animations (reducing ghosting and flicker). Colors remain
   available through the restrained accent, highlight colors, drawing palette
   and code syntax, so color-capable e-ink devices keep useful color cues.
-- **Code color scheme** — choose a separate palette for code blocks.
+- **Code color scheme** — defaults to **Same as main theme** (using the matching
+  code palette for the main theme), or choose a separate palette for code
+  blocks.
+- **Drawings color scheme** — defaults to **Same as main theme**; choose another
+  theme to style drawing canvases, ink and drawing highlight colors separately.
+- **Graphs layout color scheme** — defaults to **Same as main theme**; choose
+  another theme to style Mermaid graph layout, nodes and series colors
+  separately.
 - **Contrast** slider — adjust text, borders and accents from 70% to 140%.
 - All themes — including light themes such as GitHub Light, Catppuccin Latte,
   Solarized Light and Bleink — style tabs, tables, row/column hover highlights,
@@ -151,8 +166,9 @@ Make Baseless comfortable to look at:
   status and body text on both page and panel surfaces.
 - **Default highlight color** — the colour applied by the highlight button;
   the arrow opens all ten colours.
-- **Highlight palette** — switch between the default colours and a
-  **Color-blind friendly** palette with the same colour names.
+- **Highlight palette** — choose **Default**, **Theme-based** (ten colours
+  derived from the active theme's accent hue with a contrast-safe luminance in
+  OKLCH), or a **Color-blind friendly** palette with the same colour names.
 - **Typography** — choose installed fonts and sizes for code, serif and sans
   text.
 - **Save current theme** — store your current look under a name; load or
@@ -185,7 +201,7 @@ When nothing is open, the welcome page shows a few theme preview cards
   top bar active, the page tabs, search, workspace refresh/reload button,
   navigation controls and the AI assistant button (when AI is enabled) move
   into it, and the duplicate logo/search row is removed from the sidebar. The
-  bar also shows the workspace name and window controls. It is optional and
+  bar also shows the window controls. It is optional and
   off by default. On macOS the native traffic-light buttons remain in place.
   Switching between the native and custom window frame takes effect after
   restarting Baseless; when a restart is needed, the card offers a **Restart
