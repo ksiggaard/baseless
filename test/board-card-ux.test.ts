@@ -71,6 +71,7 @@ test("board cards use one Cards overlay without column visibility", () => {
   assert.match(pop, /Columns…/);
   assert.match(pop, /openBoardCardsDialog\(tableId, data\)/);
   assert.match(pop, /openBoardColumnsDialog\(tableId, data\)/);
+  assert.doesNotMatch(pop, /boardSettingsBtns = layoutNow === "board"/, "board settings live in the Layout category regardless of current layout");
   assert.doesNotMatch(pop, /Board property…|Board options…|openBoardSetupDialog|openBoardOptionsDialog/);
   assert.match(app, /openBoardCardsDialog\(tableId, data, \{ layout: true \}\)/);
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
