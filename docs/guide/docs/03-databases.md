@@ -66,7 +66,8 @@ item.
 ## Importing and exporting spreadsheets
 
 Databases can import from and export to Excel (`.xlsx`) and OpenDocument
-spreadsheets (`.ods`). Use **Import** / **Export** in the database toolbar.
+spreadsheets (`.ods`). Open the database's `⋯` menu and choose **Import data…**
+or **Export data**.
 
 Importing never changes anything until you confirm the dry run:
 
@@ -232,7 +233,7 @@ properties list.
 - Hover a row to see its drag handle `⋮⋮`; drag rows to reorder them, and
   use the row menu for actions such as opening the row page or deleting the
   row.
-- The database's `+ New page` button sits above the database at the upper right (in the view toolbar) and adds a row directly.
+- The database's accented `+ New page` split button sits above the database at the upper right (in the view toolbar) and adds a row directly.
 
 ## Page templates
 

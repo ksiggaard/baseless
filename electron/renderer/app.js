@@ -7182,18 +7182,6 @@ function renderDbViewBar(tableId, data, addRow = null) {
     "Views",
   );
 
-  const ro = currentReadonly() || !!data.locked;
-  const importBtn = !ro && api.pickSpreadsheetImport ? el("button", {
-    class: "small-btn db-import-btn",
-    title: "Import rows and columns from an Excel or ODS spreadsheet",
-    onmousedown: (e) => { e.preventDefault(); openSpreadsheetImport(tableId, data); },
-  }, el("span", { class: "mi db-filter-icon" }, "upload_file"), "Import") : null;
-  const exportBtn = api.exportSpreadsheet ? el("button", {
-    class: "small-btn db-export-btn",
-    title: "Export this database to an Excel or ODS spreadsheet",
-    onmousedown: (e) => { e.preventDefault(); openSpreadsheetExportMenu(e.currentTarget, tableId, data); },
-  }, el("span", { class: "mi db-filter-icon" }, "download"), "Export") : null;
-
   return el("div", { class: "db-view-bar" },
     summary,
     el("div", { class: "db-view-tools" },
@@ -7201,8 +7189,6 @@ function renderDbViewBar(tableId, data, addRow = null) {
       filterBtn,
       clearBtn,
       viewsBtn,
-      importBtn,
-      exportBtn,
       ...(addRow ? [addRow] : []),
     ),
   );
@@ -7213,36 +7199,11 @@ function spreadsheetTypeLabel(id) {
   return PROPERTY_TYPES.find((t) => t.id === id)?.label || id;
 }
 
-function closeSpreadsheetExportMenu() {
-  document.querySelector(".spreadsheet-export-menu")?.remove();
-}
-
-function openSpreadsheetExportMenu(anchor, tableId, data) {
-  const existing = document.querySelector(".spreadsheet-export-menu");
-  if (existing) { existing.remove(); return; }
-  const menu = el("div", { class: "page-menu spreadsheet-export-menu" },
-    el("button", {
-      class: "page-menu-item", type: "button",
-      onmousedown: (e) => { e.preventDefault(); closeSpreadsheetExportMenu(); exportDatabaseSpreadsheet(tableId, data, "xlsx"); },
-    }, el("span", { class: "page-menu-icon mi" }, "table_view"), el("span", { class: "page-menu-label" }, "Excel workbook (.xlsx)")),
-    el("button", {
-      class: "page-menu-item", type: "button",
-      onmousedown: (e) => { e.preventDefault(); closeSpreadsheetExportMenu(); exportDatabaseSpreadsheet(tableId, data, "ods"); },
-    }, el("span", { class: "page-menu-icon mi" }, "table_view"), el("span", { class: "page-menu-label" }, "OpenDocument spreadsheet (.ods)")),
-  );
-  document.body.append(menu);
-  const r = anchor.getBoundingClientRect();
-  const w = 250;
-  menu.style.width = `${w}px`;
-  menu.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)))}px`;
-  menu.style.top = `${Math.round(r.bottom + 6)}px`;
-  const onDown = (e) => {
-    if (!menu.isConnected) { document.removeEventListener("mousedown", onDown, true); return; }
-    if (e.target.closest?.(".spreadsheet-export-menu, .db-export-btn")) return;
-    closeSpreadsheetExportMenu();
-    document.removeEventListener("mousedown", onDown, true);
-  };
-  setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
+/** Load a database with every row for spreadsheet/data menu actions. */
+async function fetchTableForSpreadsheet(tableId) {
+  const r = await api.request("table", { tableId: realTableId(tableId), raw: true });
+  if (!r.ok || !r.result) { showToast(r.error || "Could not load database"); return null; }
+  return r.result;
 }
 
 async function exportDatabaseSpreadsheet(tableId, data, format) {
@@ -9041,6 +9002,8 @@ const PAGE_ICONS = {
   check: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
   history: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M2.5 3v3h3"/><path d="M8 5.2v3l2 1.2"/></svg>',
   icon: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M5.8 6.8h.01M10.2 6.8h.01M5.4 9.6c.7.9 1.6 1.3 2.6 1.3s1.9-.4 2.6-1.3"/></svg>',
+  importData: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7M5.2 7l2.8 2.8L10.8 7M3 13h10"/></svg>',
+  exportData: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10.5v-7M5.2 6l2.8-2.8L10.8 6M3 13h10"/></svg>',
 };
 
 function renderPageMenu() {
@@ -9194,6 +9157,24 @@ function renderPageMenu() {
     const chev = menu.querySelector(".page-menu-chevron");
     if (chev) chev.textContent = submenuSide.side === "left" ? "‹" : "›";
   };
+  const renderExportSubmenu = () => {
+    if (state.pageMenu?.submenu !== "export" || kind !== "database") return;
+    const sub = el("div", { class: "page-menu page-submenu", style: "width:250px" });
+    const closeBoth = (fn) => { closePageMenu(); fn(); };
+    const d = onCurrent ? sel.data : null;
+    sub.append(
+      item("Excel workbook (.xlsx)", () => closeBoth(() => exportDatabaseSpreadsheet(id, d, "xlsx")), false, false, null, PAGE_ICONS.exportData),
+      item("OpenDocument spreadsheet (.ods)", () => closeBoth(() => exportDatabaseSpreadsheet(id, d, "ods")), false, false, null, PAGE_ICONS.exportData),
+    );
+    document.body.append(sub);
+    const mr = menu.getBoundingClientRect();
+    const sr = sub.getBoundingClientRect();
+    let sx = mr.right + 4, sy = mr.top;
+    if (sx + sr.width > window.innerWidth - 8) sx = Math.max(8, mr.left - sr.width - 4);
+    if (sy + sr.height > window.innerHeight - 8) sy = Math.max(8, window.innerHeight - sr.height - 8);
+    sub.style.left = `${Math.round(sx)}px`;
+    sub.style.top = `${Math.round(sy)}px`;
+  };
   const layoutItem = item("Layout", () => {
     state.pageMenu.submenu = state.pageMenu.submenu === "layout" ? null : "layout";
     renderPageMenu();
@@ -9242,6 +9223,23 @@ function renderPageMenu() {
       renderPageMenu();
     }, false, false, "has-submenu", PAGE_ICONS.rows);
     rowLimitItem.append(el("span", { class: "page-menu-chevron" }, state.pageMenu.submenu === "rowlimit" ? "‹" : "›"));
+  }
+  let exportItem = null;
+  if (kind === "database" && api.exportSpreadsheet) {
+    exportItem = item("Export data", () => {
+      state.pageMenu.submenu = state.pageMenu.submenu === "export" ? null : "export";
+      renderPageMenu();
+    }, false, false, "has-submenu", PAGE_ICONS.exportData);
+    exportItem.append(el("span", { class: "page-menu-chevron" }, state.pageMenu.submenu === "export" ? "‹" : "›"));
+  }
+  let importDataItem = null;
+  if (kind === "database" && api.pickSpreadsheetImport) {
+    importDataItem = item("Import data…", async () => {
+      closePageMenu();
+      const d = onCurrent ? sel.data : await fetchTableForSpreadsheet(id);
+      if (!d) return;
+      await openSpreadsheetImport(id, d);
+    }, false, workspaceReadonly() || isLocked, null, PAGE_ICONS.importData);
   }
   if (kind === "page" && onCurrent) {
     const hist = pageHistories.get(id);
@@ -9295,6 +9293,10 @@ function renderPageMenu() {
       }, false, false, null, PAGE_ICONS.openFile),
     );
   } else if (kind === "database") {
+    const dataItems = [
+      ...(importDataItem ? [importDataItem] : []),
+      ...(exportItem ? [exportItem] : []),
+    ];
     menu.append(
       layoutItem,
       rowLimitItem,
@@ -9303,6 +9305,8 @@ function renderPageMenu() {
         closePageMenu();
         openTemplatesForTable(id, d);
       }, false, false, null, PAGE_ICONS.rows),
+      ...(dataItems.length ? [el("div", { class: "menu-sep" }), ...dataItems] : []),
+      el("div", { class: "menu-sep" }),
       lockItem,
       privateItem,
       ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
@@ -9333,6 +9337,7 @@ function renderPageMenu() {
     if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
     renderLayoutSubmenu();
     renderRowLimitSubmenu();
+    renderExportSubmenu();
   });
 }
 

@@ -135,3 +135,23 @@ test("renderer and main expose spreadsheet import/export wiring and guide docs",
   assert.match(guide, /ods/i);
   assert.match(guide, /dry run|dry-run/i);
 });
+
+test("spreadsheet import and export live in the database menu, not the view toolbar", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  const viewBar = /function renderDbViewBar\(tableId, data, addRow = null\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(viewBar, "found renderDbViewBar");
+  assert.doesNotMatch(viewBar, /db-import-btn|db-export-btn|openSpreadsheetImport\(tableId|openSpreadsheetExportMenu/);
+  assert.doesNotMatch(app, /function openSpreadsheetExportMenu|function closeSpreadsheetExportMenu/);
+  const menu = /function renderPageMenu\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(menu, "found renderPageMenu");
+  assert.match(menu, /Import data…/);
+  assert.match(menu, /Export data/);
+  assert.match(menu, /const renderExportSubmenu = \(\) =>/);
+  assert.match(menu, /Excel workbook \(\.xlsx\)/);
+  assert.match(menu, /OpenDocument spreadsheet \(\.ods\)/);
+  assert.match(menu, /openSpreadsheetImport\(/);
+  assert.match(menu, /exportDatabaseSpreadsheet\(/);
+  assert.match(guide, /Open the database's `⋯` menu and choose \*\*Import data…\*\*\s+or \*\*Export data\*\*\./);
+  assert.doesNotMatch(guide, /Import.*Export.*database toolbar/i);
+});
