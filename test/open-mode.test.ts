@@ -45,7 +45,7 @@ test("View popover configures open mode for every active view/database layout", 
   assert.match(pop, /"Side panel"/);
   assert.match(pop, /open_mode/);
   assert.match(pop, /upsert_view/);
-  assert.match(pop, /set\(\{ open_mode: mode \}\)/);
+  assert.match(pop, /saveDatabaseOptions\(\{ open_mode: mode \}\)/);
   assert.match(pop, /setTableViewOptions\("database", tableId, patch\)/);
   assert.doesNotMatch(app, /openViewsSettingsPopover[\s\S]{0,80}layoutNow === "table"/, "open mode section is layout-independent");
 });

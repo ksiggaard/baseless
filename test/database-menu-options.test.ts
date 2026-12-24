@@ -57,10 +57,39 @@ test("View popover uses View layout and shows layout-specific option sections", 
   assert.match(pop, /"Column options"/);
   assert.match(pop, /openColumnsVisibilityMenu\(/);
   assert.match(pop, /openListLayoutPopover\(/);
-  assert.match(pop, /openBoardCardsDialog\(tableId, data\)/);
-  assert.match(pop, /openBoardColumnsDialog\(tableId, data\)/);
+  assert.match(pop, /openBoardCardsDialog\(tableId, d\)/);
+  assert.match(pop, /openBoardColumnsDialog\(tableId, d\)/);
   assert.match(guide, /View layout/);
   assert.match(guide, /Board layout/);
   assert.match(guide, /List layout/);
   assert.match(guide, /Table options/);
+});
+
+test("Cards and Column options overlays have a Back path and base property lives in Column options", () => {
+  const cards = /function openBoardCardsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const cols = /function openBoardColumnsDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(cards, "found openBoardCardsDialog");
+  assert.ok(cols, "found openBoardColumnsDialog");
+  assert.doesNotMatch(cards, /"Base on"|baseSel|boardBaseColumns/, "base property belongs in Column options");
+  assert.match(cols, /"Base on"/);
+  assert.match(cols, /baseSel/);
+  assert.match(cols, /boardBaseColumns/);
+  assert.match(cols, /hidden_options/);
+  for (const [name, dlg] of [["Cards", cards], ["Columns", cols]] as const) {
+    assert.match(dlg, /Back/, `${name} has a Back button`);
+    assert.match(dlg, /openViewsSettingsPopover\(/, `${name} returns to the View menu`);
+  }
+  assert.match(app, /openBoardColumnsDialog\(tableId, data, \{ layout: true \}\)/);
+  assert.doesNotMatch(app, /openBoardCardsDialog\(tableId, data, \{ layout: true \}\)/);
+});
+
+test("Changing the view layout keeps the View menu open and redraws it", () => {
+  const pop = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(pop, "found openViewsSettingsPopover");
+  assert.match(pop, /const redraw = \(\) =>/);
+  const setLayout = /const setLayout = async \(layout\) => \{[\s\S]*?\n    \};/.exec(pop)?.[0] ?? "";
+  assert.ok(setLayout, "found setLayout");
+  assert.match(setLayout, /await reloadTable\(tableId\)/);
+  assert.match(setLayout, /redraw\(\)/);
+  assert.doesNotMatch(setLayout, /\bclose\(\)/, "layout changes keep the View menu open");
 });

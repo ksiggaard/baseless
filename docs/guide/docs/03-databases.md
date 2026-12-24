@@ -362,11 +362,12 @@ the line (or drag the line) to show or hide them.
 A kanban-style board groups cards into columns by a **Select** column (for
 example Status: Planned, Active, Done).
 
-- Open **Card options** under **Board layout** in the **View** popover (or
-  choose Board in the new-view dialog) to pick the base Select column, card
-  size (Small, Medium, Large), whether cards show the page cover image,
-  colored cards, and which properties are visible on cards. **Column options**
-  in the same section controls the visibility and order of the board columns.
+- Open **Column options** under **Board layout** in the **View** popover to
+  pick the base Select property (the board columns) and control their
+  visibility and order. Open **Card options** in the same section to choose
+  card size (Small, Medium, Large), whether cards show the page cover image,
+  colored cards, and which properties are visible on cards. Choosing Board in
+  the new-view dialog also asks for the base Select property.
 - Right-click a card for its context menu: **Open page**, **Open in new tab**,
   **Move card to column** (opens a side submenu listing the board's columns;
   picking one sets the card's Select value), and **Delete card** (deleted pages
@@ -390,12 +391,13 @@ example Status: Planned, Active, Done).
   another column to change its Select value. When the board is wider than its
   frame, drag a card over the left or right edge fade/arrow to auto-scroll
   the board.
-- **Card options** manages the base Select property, card size, cover image,
-  colored cards and visible card properties. **Column options** manages board
-  column visibility and order. Both use drag handles with a divider line:
-  everything above the line is shown/visible, everything below is hidden.
-  Drag items across the line (or drag the line) to show or hide them; there
-  are no checkboxes or arrow buttons.
+- **Card options** manages card size, cover image, colored cards and visible
+  card properties. **Column options** manages the base Select property and
+  board column visibility and order. Both use drag handles with a divider
+  line: everything above the line is shown/visible, everything below is
+  hidden. Drag items across the line (or drag the line) to show or hide them;
+  there are no checkboxes or arrow buttons. Both overlays have **Back** to
+  return to the **View** menu.
 - The **Projects** database has a **Board** view you can click to see
   this in action.
 
