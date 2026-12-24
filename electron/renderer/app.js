@@ -6123,7 +6123,7 @@ function renderDbViewTabs(tableId, data) {
       openNewViewDialog(tableId, data);
     },
   }, "add"));
-  return el("div", { class: `db-view-tabs ${position}`, role: "tablist", "aria-label": "Views" }, ...nodes, groupIndex);
+  return el("div", { class: `db-view-tabs ${position}`, role: "tablist", "aria-label": "View list" }, ...nodes, groupIndex);
 }
 
 /** "New view" dialog: name, layout (Table/List/Board + board base property),
@@ -6813,13 +6813,12 @@ function openBoardOptionsDialog(tableId, data, onDone = null) {
   document.body.append(overlay);
 }
 
-/** Views popover: per-database layout of the view list (left tabs / top tabs)
- *  and whether the "All rows" tab is shown. */
+/** View popover: per-view layout, layout options and row opening. Database-wide
+ *  view-list options live in the database menu's Layout submenu. */
 function openViewsSettingsPopover(anchor, tableId, data) {
   document.querySelectorAll(".views-settings-popover").forEach((n) => n.remove());
   const ro = currentReadonly();
   const locked = !!data.locked || ro;
-  const position = data.view_tabs_position === "top" ? "top" : "left";
   const pop = el("div", { class: "prop-popover views-settings-popover" });
   anchor.classList.add("open");
   const close = () => { pop.remove(); anchor.classList.remove("open"); document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true); };
@@ -6832,10 +6831,6 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     const targetData = currentTableData(tableId);
     if (targetData) {
       targetData.view = r.result;
-      if (r.result.view_tabs_position !== undefined) targetData.view_tabs_position = r.result.view_tabs_position;
-      if (r.result.view_tabs_visibility !== undefined) targetData.view_tabs_visibility = r.result.view_tabs_visibility;
-      if (r.result.hide_all_rows !== undefined) targetData.hide_all_rows = r.result.hide_all_rows;
-      if (r.result.show_view_counts !== undefined) targetData.show_view_counts = r.result.show_view_counts;
       if (r.result.open_mode !== undefined) targetData.open_mode = r.result.open_mode;
     }
     close();
@@ -6914,25 +6909,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       optBtn("Modal", openModeNow === "modal", () => setOpenMode("modal")),
       optBtn("Side panel", openModeNow === "panel", () => setOpenMode("panel")),
     ),
-    el("div", { class: "filter-sec-title" }, "View list position"),
-    el("div", { class: "views-settings-row" },
-      optBtn("Left tabs", position === "left", () => set({ view_tabs_position: "left" })),
-      optBtn("Top tabs", position === "top", () => set({ view_tabs_position: "top" })),
-    ),
-    el("div", { class: "filter-sec-title" }, "View list extras"),
-    el("div", { class: "views-settings-row" },
-      optBtn("Show row counts", data.show_view_counts !== false, () => set({ show_view_counts: true })),
-      optBtn("Hide row counts", data.show_view_counts === false, () => set({ show_view_counts: false })),
-    ),
-    // "All rows" tab visibility only applies when the database has other views.
-    ...((data.views || []).length > 0 ? [
-      el("div", { class: "filter-sec-title" }, "All rows tab"),
-      el("div", { class: "views-settings-row" },
-        optBtn("Show \"All rows\" tab", !data.hide_all_rows, () => set({ hide_all_rows: false })),
-        optBtn("Hide \"All rows\" tab", !!data.hide_all_rows, () => set({ hide_all_rows: true })),
-      ),
-    ] : []),
-    ...(locked ? [el("div", { class: "filter-name-hint" }, "Locked — view list settings are read-only")] : []),
+    ...(locked ? [el("div", { class: "filter-name-hint" }, "Locked — view settings are read-only")] : []),
   );
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
@@ -7172,14 +7149,14 @@ function renderDbViewBar(tableId, data, addRow = null) {
 
   const viewsBtn = el("button", {
     class: "small-btn db-views-btn",
-    title: "View list layout (vertical tabs, horizontal tabs, auto-hide)",
+    title: "View options (layout and row opening)",
     onmousedown: (e) => {
       e.preventDefault();
       openViewsSettingsPopover(viewsBtn, tableId, data);
     },
   },
     el("span", { class: "mi db-filter-icon" }, "view_week"),
-    "Views",
+    "View",
   );
 
   return el("div", { class: "db-view-bar" },
@@ -9030,6 +9007,14 @@ function renderPageMenu() {
       onmousedown: (e) => { e.preventDefault(); if (disabled) return; onClick(); },
     }, ...children);
   };
+  const toggleItem = (label, on, onClick, disabled, icon) => {
+    const btn = item(label, onClick, false, disabled, null, icon);
+    btn.setAttribute("role", "switch");
+    btn.setAttribute("aria-checked", on ? "true" : "false");
+    btn.append(el("span", { class: `page-menu-switch${on ? " on" : ""}`, "aria-hidden": "true" },
+      el("span", { class: "page-menu-knob" })));
+    return btn;
+  };
   const sel = state.selection;
   const onCurrent = sel.kind === kind && sel.id === id && sel.data;
   const cover = kind === "page" ? sel.data?.properties?.cover : (sel.data?.cover ?? state.elements.find((e) => e.kind === "database" && e.id === id)?.cover);
@@ -9057,6 +9042,20 @@ function renderPageMenu() {
   // View / layout options (density, font, TOC — and full width for pages) live
   // in a "Layout" submenu.
   const viewNow = onCurrent ? viewOptionsOf(sel.data, kind) : normalizeViewOptions(elCfg?.view || {});
+  const databaseViewListPosition = kind === "database" && onCurrent && sel.data.view_tabs_position === "top" ? "top" : "left";
+  const showRowCounts = !(kind === "database" && onCurrent && sel.data.show_view_counts === false);
+  const hideAllRows = !!(kind === "database" && onCurrent && sel.data.hide_all_rows);
+  const hasSavedViews = (((kind === "database" && onCurrent ? sel.data.views : elCfg?.views) || []).length > 0);
+  const viewListLocked = workspaceReadonly() || isLocked;
+  const setDatabaseViewListOption = async (patch) => {
+    const r = await setTableViewOptions("database", id, patch);
+    if (!r.ok) { showToast(`Database option failed: ${r.error}`); return; }
+    await reloadTable(id);
+  };
+  const closeAndSetDatabaseViewListOption = (patch) => {
+    closePageMenu();
+    setDatabaseViewListOption(patch);
+  };
   const fullWidthNow = !!(onCurrent && kind === "page" && sel.data.properties && sel.data.properties.full_width);
   const maxWidthNow = viewNow.maxWidth ?? null;
   const openMaxWidthDialog = () => {
@@ -9139,6 +9138,14 @@ function renderPageMenu() {
         item(maxWidthNow != null ? `Max width: ${maxWidthNow}px` : "Max width…", () => openMaxWidthDialog(), maxWidthNow != null, false, null, PAGE_ICONS.maxWidth),
         item("Full width", () => closeBoth(() => toggleFullWidth(id)), fullWidthNow, false, null, PAGE_ICONS.fullWidth),
         item("Show table of contents", () => closeBoth(() => applyViewOption(kind, id, { toc: !viewNow.toc })), viewNow.toc, false, null, PAGE_ICONS.toc),
+      ] : []),
+      ...(kind === "database" ? [
+        el("div", { class: "menu-sep" }),
+        el("div", { class: "menu-label" }, "View list position"),
+        item("Left tabs", () => closeBoth(() => setDatabaseViewListOption({ view_tabs_position: "left" })), databaseViewListPosition === "left", viewListLocked),
+        item("Top tabs", () => closeBoth(() => setDatabaseViewListOption({ view_tabs_position: "top" })), databaseViewListPosition === "top", viewListLocked),
+        el("div", { class: "menu-label" }, "View list"),
+        toggleItem("Show row counts", showRowCounts, () => closeBoth(() => setDatabaseViewListOption({ show_view_counts: !showRowCounts })), viewListLocked),
       ] : []),
     );
     document.body.append(sub);
@@ -9241,6 +9248,10 @@ function renderPageMenu() {
       await openSpreadsheetImport(id, d);
     }, false, workspaceReadonly() || isLocked, null, PAGE_ICONS.importData);
   }
+  let allRowsTabItem = null;
+  if (kind === "database" && hasSavedViews) {
+    allRowsTabItem = toggleItem('Show "All rows" tab', !hideAllRows, () => closeAndSetDatabaseViewListOption({ hide_all_rows: !hideAllRows }), viewListLocked);
+  }
   if (kind === "page" && onCurrent) {
     const hist = pageHistories.get(id);
     // Undo / redo as icon buttons in the top row (white monochrome svgs).
@@ -9300,6 +9311,7 @@ function renderPageMenu() {
     menu.append(
       layoutItem,
       rowLimitItem,
+      ...(allRowsTabItem ? [allRowsTabItem] : []),
       item("Templates…", () => {
         const d = onCurrent ? sel.data : null;
         closePageMenu();
