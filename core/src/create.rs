@@ -626,12 +626,13 @@ pub fn page_view(fm: &serde_json::Map<String, Value>) -> Value {
 /// View options of a database from its `tables` row (defaults normal/sans/toc on).
 pub const VIEW_TABS_POSITIONS: [&str; 2] = ["left", "top"];
 pub const VIEW_TABS_VISIBILITIES: [&str; 3] = ["visible", "auto", "hidden"];
+pub const VIEW_OPEN_MODES: [&str; 3] = ["page", "modal", "panel"];
 
 pub fn table_view(conn: &Connection, table_id: &str) -> Value {
-    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>)> = conn
-        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?)))
+    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
+        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?)))
         .ok();
-    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None));
+    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None));
     let layout = layout.as_deref().filter(|l| VIEW_LAYOUTS.contains(l)).unwrap_or("table");
     let list_items: Value = list_items_json
         .as_deref()
@@ -649,6 +650,7 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
     let row_limit = row_limit.filter(|n| *n > 0);
     let view_tabs_position = vt_pos.as_deref().filter(|s| VIEW_TABS_POSITIONS.contains(s)).unwrap_or("left");
     let view_tabs_visibility = vt_vis.as_deref().filter(|s| VIEW_TABS_VISIBILITIES.contains(s)).unwrap_or("visible");
+    let open_mode = open_mode.as_deref().filter(|m| VIEW_OPEN_MODES.contains(m));
     json!({
         "density": density, "font": font, "toc": toc != 0, "max_width": max_width, "row_limit": row_limit,
         "view_tabs_position": view_tabs_position, "view_tabs_visibility": view_tabs_visibility,
@@ -657,6 +659,7 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         "layout": layout,
         "list_items": list_items,
         "board": board,
+        "open_mode": open_mode,
     })
 }
 
@@ -866,7 +869,7 @@ pub fn validate_board_config(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>) -> Result<Value, String> {
+pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     let existing: Option<(String, String, String, String)> = id.and_then(|vid| {
         conn.query_row("SELECT table_id, name, query_json, layout FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| {
             Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
@@ -913,6 +916,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     let prev_group_by = prev_query.as_ref().and_then(|q| q.pointer("/ast/group_by")).cloned();
     let prev_list_items = prev_query.as_ref().and_then(|q| q.pointer("/ast/list_items")).cloned();
     let prev_board = prev_query.as_ref().and_then(|q| q.pointer("/ast/board")).cloned();
+    let prev_open_mode = prev_query.as_ref().and_then(|q| q.pointer("/ast/open_mode")).and_then(|v| v.as_str()).map(|s| s.to_string());
 
     let name_final = match name {
         Some(n) => {
@@ -1050,6 +1054,16 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         }
         None => prev_list_items.filter(|v| v.is_array()),
     };
+    let open_mode_final: Option<String> = match open_mode {
+        Some(Some(m)) => {
+            if !VIEW_OPEN_MODES.contains(&m) {
+                return Err(format!("unknown open_mode '{m}' (expected page|modal|panel)"));
+            }
+            Some(m.to_string())
+        }
+        Some(None) => None,
+        None => prev_open_mode.filter(|m| VIEW_OPEN_MODES.contains(&m.as_str())),
+    };
     let mut ast = serde_json::Map::new();
     ast.insert("source".into(), json!({"kind": "table", "table_id": tid}));
     ast.insert("filter".into(), filter_final.clone());
@@ -1079,6 +1093,9 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     }
     if let Some(b) = &board_final {
         ast.insert("board".into(), b.clone());
+    }
+    if let Some(m) = &open_mode_final {
+        ast.insert("open_mode".into(), json!(m));
     }
     let query = json!({"ast": Value::Object(ast)});
     let mut fields = serde_json::Map::new();
@@ -1115,6 +1132,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         "layout": layout_final,
         "list_items": list_items_final.unwrap_or(Value::Null),
         "board": board_final.unwrap_or(Value::Null),
+        "open_mode": match &open_mode_final { Some(m) => json!(m), None => Value::Null },
     }))
 }
 
@@ -1197,7 +1215,7 @@ pub const MIN_MAX_WIDTH: i64 = 320;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
-pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>) -> Result<Value, String> {
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     if let Some(l) = layout {
         if !VIEW_LAYOUTS.contains(&l) {
             return Err(format!("unknown layout '{l}' (expected table|list|board)"));
@@ -1226,6 +1244,11 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
     if let Some(v) = view_tabs_visibility {
         if !VIEW_TABS_VISIBILITIES.contains(&v) {
             return Err(format!("invalid view_tabs_visibility '{v}' (expected visible|auto|hidden)"));
+        }
+    }
+    if let Some(Some(m)) = open_mode {
+        if !VIEW_OPEN_MODES.contains(&m) {
+            return Err(format!("invalid open_mode '{m}' (expected page|modal|panel)"));
         }
     }
     if let Some(d) = density {
@@ -1279,6 +1302,7 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(l) = layout { fields.insert("layout".into(), json!(l)); }
             if let Some(li) = list_items { fields.insert("list_items".into(), if li.is_null() { Value::Null } else { li.clone() }); }
             if let Some(bd) = board { fields.insert("board".into(), if bd.is_null() { Value::Null } else { bd.clone() }); }
+            if let Some(om) = open_mode { fields.insert("open_mode".into(), match om { Some(m) => json!(m), None => Value::Null }); }
             if !fields.is_empty() {
                 write_table_fields_segment(sync_root, id, Value::Object(fields))?;
                 crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
@@ -4117,6 +4141,102 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
             }
         } else {
             value
+        };
+        let mut entry = json!({
+            "id": col_id, "name": key, "label": label, "type": ptype, "value": v,
+            "field_type": ftype, "config": cfg_val.unwrap_or(Value::Null), "show": show,
+        });
+        if ptype == "relation" {
+            let titles: Vec<String> = entry["value"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            let id = x.as_str().unwrap_or("");
+                            crate::db::resolve_ref_title(conn, id, "").unwrap_or_else(|| id.to_string())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            entry["titles"] = json!(titles);
+        }
+        out.push(entry);
+    }
+    Ok(out)
+}
+
+/// Typed property entries for a database template page: the database's
+/// columns in order, with each preset value from `template_props` (empty
+/// values for columns without a preset). Mirrors `row_properties` so template
+/// pages render and edit the same property controls as row pages.
+pub fn template_properties(conn: &Connection, table_id: &str, preset: &Value) -> Result<Vec<Value>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
+        .map_err(|e| e.to_string())?;
+    let cols: Vec<(String, String, String, String, Option<String>)> = stmt
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    let preset_obj = preset.as_object();
+    let mut out: Vec<Value> = Vec::new();
+    for (col_id, key, label, ftype, cfg_json) in cols {
+        let mut cfg_val: Option<Value> = cfg_json.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok());
+        if let Some(cv) = cfg_val.as_mut() {
+            if cv.get("prop_type").and_then(|v| v.as_str()) == Some("status") {
+                if let Some(o) = cv.as_object_mut() { o.insert("prop_type".into(), json!("select")); }
+            }
+        }
+        let cfg_ptype: Option<String> = cfg_val
+            .as_ref()
+            .and_then(|v| v.get("prop_type").and_then(|x| x.as_str()).map(|s| s.to_string()))
+            .filter(|s| COLUMN_PROPERTY_TYPES.contains(&s.as_str()));
+        let show: String = cfg_val
+            .as_ref()
+            .and_then(|v| v.get("show").and_then(|x| x.as_str()))
+            .filter(|s| ["always", "empty", "hidden"].contains(s))
+            .unwrap_or("always")
+            .to_string();
+        let raw = preset_obj.and_then(|o| o.get(&key)).cloned().unwrap_or(Value::Null);
+        let is_relation = ftype == "edge_ref"
+            && (cfg_ptype.as_deref() == Some("relation")
+                || cfg_val.as_ref().map(|c| c.get("relation").map(|r| r.is_object()).unwrap_or(false)).unwrap_or(false));
+        let is_rollup = ftype == "rollup"
+            || cfg_val.as_ref().map(|c| c.get("rollup").map(|r| r.is_object()).unwrap_or(false)).unwrap_or(false);
+        let is_formula = ftype == "formula"
+            || cfg_ptype.as_deref() == Some("formula")
+            || cfg_val.as_ref().map(|c| c.get("formula").map(|f| f.is_object()).unwrap_or(false)).unwrap_or(false);
+        let ptype: &str = if is_formula {
+            "formula"
+        } else if is_rollup {
+            "rollup"
+        } else if is_relation {
+            "relation"
+        } else {
+            match &cfg_ptype {
+                Some(p) => p.as_str(),
+                None => match ftype.as_str() {
+                    "set" | "edge_ref" | "ordered_list" => "multi_select",
+                    _ => match &raw {
+                        Value::Number(_) => "number",
+                        Value::Bool(_) => "checkbox",
+                        Value::Array(_) => "multi_select",
+                        _ => "text",
+                    },
+                },
+            }
+        };
+        let v = if ptype == "rollup" || ptype == "formula" {
+            Value::Null
+        } else if raw.is_null() {
+            match ptype {
+                "multi_select" | "person" | "files" | "relation" => json!([]),
+                "number" => Value::Null,
+                "checkbox" => json!(false),
+                _ => json!(""),
+            }
+        } else {
+            raw
         };
         let mut entry = json!({
             "id": col_id, "name": key, "label": label, "type": ptype, "value": v,

@@ -129,6 +129,118 @@ export const GENERAL_SCHEMES = [
     topbar: "#01111d", panelAlt: "#01111d", lineStrong: "#1d3b53", input: "#0b2942",
     lineSoft: "#122d42", bgDeep: "#010e1a",
   },
+  {
+    id: "kanagawa-wave", name: "Kanagawa Wave", dark: true,
+    bg: "#1f1f28", panel: "#181820", line: "#2a2a37", text: "#dcd7ba", muted: "#727169",
+    accent: "#7e9cd8", chip: "#2a2a37", hover: "#252532", selected: "#363646",
+    topbar: "#16161d", panelAlt: "#16161d", lineStrong: "#54546d", input: "#2a2a37",
+    lineSoft: "#252532", bgDeep: "#16161d",
+  },
+  {
+    id: "one-light", name: "One Light", dark: false,
+    bg: "#fafafa", panel: "#f0f0f1", line: "#d0d0d3", text: "#383a42", muted: "#696c77",
+    accent: "#4078f2", chip: "#e5e5e6", hover: "#e8e8ea", selected: "#d3e1f8",
+    topbar: "#eaeaeb", panelAlt: "#f0f0f1", lineStrong: "#a0a0a5", input: "#ffffff",
+    lineSoft: "#e0e0e2", bgDeep: "#e5e5e6",
+  },
+  {
+    id: "rose-pine-dawn", name: "Rosé Pine Dawn", dark: false,
+    bg: "#faf4ed", panel: "#fffaf3", line: "#dfdad9", text: "#575279", muted: "#9893a5",
+    accent: "#907aa9", chip: "#f2e9e1", hover: "#f4ede8", selected: "#dfdad9",
+    topbar: "#f2e9e1", panelAlt: "#f2e9e1", lineStrong: "#cecacd", input: "#fffaf3",
+    lineSoft: "#e6dfd8", bgDeep: "#f2e9e1",
+  },
+  {
+    id: "everforest-light", name: "Everforest Light", dark: false,
+    bg: "#fdf6e3", panel: "#f3ead3", line: "#d8cbb3", text: "#5c6a72", muted: "#939f91",
+    accent: "#8da101", chip: "#e6dcc6", hover: "#efe6cf", selected: "#d8e0c0",
+    topbar: "#ede3c8", panelAlt: "#f3ead3", lineStrong: "#b5a98f", input: "#fffaf0",
+    lineSoft: "#e6dcc6", bgDeep: "#ede3c8",
+  },
+  {
+    id: "ayu-light", name: "Ayu Light", dark: false,
+    bg: "#fafafa", panel: "#f3f4f5", line: "#d9dbdd", text: "#5c6166", muted: "#828c99",
+    accent: "#fa8d3e", chip: "#e8e9ea", hover: "#eff0f1", selected: "#ffe4cc",
+    topbar: "#e8e9ea", panelAlt: "#f3f4f5", lineStrong: "#b8bcbf", input: "#ffffff",
+    lineSoft: "#e6e8e9", bgDeep: "#e8e9ea",
+  },
+  {
+    id: "synthwave-84", name: "SynthWave '84", dark: true,
+    bg: "#262335", panel: "#241b2f", line: "#34294f", text: "#f4eee4", muted: "#848bbd",
+    accent: "#ff7edb", chip: "#34294f", hover: "#2b213c", selected: "#463465",
+    topbar: "#1e1528", panelAlt: "#2a2139", lineStrong: "#495495", input: "#2a2139",
+    lineSoft: "#2f2340", bgDeep: "#1a1324",
+  },
+  {
+    id: "poimandres", name: "Poimandres", dark: true,
+    bg: "#1b1e28", panel: "#1e222a", line: "#2d3343", text: "#e4f0fb", muted: "#767c88",
+    accent: "#add7ff", chip: "#2a2f3a", hover: "#252a35", selected: "#2f3646",
+    topbar: "#151821", panelAlt: "#232731", lineStrong: "#444b5e", input: "#232731",
+    lineSoft: "#262b37", bgDeep: "#131620",
+  },
+  {
+    id: "cobalt2", name: "Cobalt2", dark: true,
+    bg: "#122738", panel: "#112635", line: "#27537a", text: "#e6f0f7", muted: "#7fb5d6",
+    accent: "#ffc600", chip: "#173a52", hover: "#1c415c", selected: "#25516f",
+    topbar: "#0d1f2d", panelAlt: "#1a3548", lineStrong: "#3a6f9e", input: "#173a52",
+    lineSoft: "#1f4260", bgDeep: "#0b1c2a",
+  },
+  {
+    id: "moonfly", name: "Moonfly", dark: true,
+    bg: "#1c1c1c", panel: "#171717", line: "#2e2e2e", text: "#bdbdbd", muted: "#7c7c7c",
+    accent: "#80a0ff", chip: "#2a2a2a", hover: "#252525", selected: "#333333",
+    topbar: "#141414", panelAlt: "#222222", lineStrong: "#4a4a4a", input: "#222222",
+    lineSoft: "#262626", bgDeep: "#121212",
+  },
+  {
+    id: "andromeda", name: "Andromeda", dark: true,
+    bg: "#23262e", panel: "#1f2229", line: "#343844", text: "#d5ced9", muted: "#7d8590",
+    accent: "#c74ded", chip: "#2f333d", hover: "#2c303a", selected: "#3a3f4b",
+    topbar: "#1a1d23", panelAlt: "#2a2e37", lineStrong: "#4e5464", input: "#2a2e37",
+    lineSoft: "#2c303a", bgDeep: "#181a20",
+  },
+  {
+    id: "palenightfall", name: "Palenightfall", dark: true,
+    bg: "#1e2030", panel: "#1b1d2a", line: "#30344a", text: "#a6accd", muted: "#676e95",
+    accent: "#82aaff", chip: "#2a2e42", hover: "#272b3d", selected: "#353b57",
+    topbar: "#171925", panelAlt: "#232638", lineStrong: "#4a5070", input: "#232638",
+    lineSoft: "#272b3d", bgDeep: "#151722",
+  },
+  {
+    id: "vitesse-dark", name: "Vitesse Dark", dark: true,
+    bg: "#121212", panel: "#1a1a1a", line: "#2a2a2a", text: "#dbd7ca", muted: "#8a867f",
+    accent: "#4d9375", chip: "#262626", hover: "#212121", selected: "#303030",
+    topbar: "#0f0f0f", panelAlt: "#1e1e1e", lineStrong: "#444444", input: "#1e1e1e",
+    lineSoft: "#222222", bgDeep: "#0d0d0d",
+  },
+  {
+    id: "light-owl", name: "Light Owl", dark: false,
+    bg: "#fbfbfb", panel: "#f0f0f0", line: "#d6d6d6", text: "#403f53", muted: "#7a7a85",
+    accent: "#2aa298", chip: "#e8e8e8", hover: "#ececec", selected: "#d6e9e7",
+    topbar: "#e5e5e5", panelAlt: "#f0f0f0", lineStrong: "#b0b0b0", input: "#ffffff",
+    lineSoft: "#e0e0e0", bgDeep: "#e5e5e5",
+  },
+  {
+    id: "melange-light", name: "Melange Light", dark: false,
+    bg: "#f4f2ed", panel: "#ebe8e0", line: "#d6d1c6", text: "#403d3a", muted: "#7d7872",
+    accent: "#a6502a", chip: "#e3ded4", hover: "#e9e5dc", selected: "#ded6c8",
+    topbar: "#e3dfd5", panelAlt: "#ebe8e0", lineStrong: "#b0a99b", input: "#faf8f3",
+    lineSoft: "#e2ded4", bgDeep: "#dedad0",
+  },
+  {
+    id: "papercolor-light", name: "PaperColor Light", dark: false,
+    bg: "#eeeeee", panel: "#e4e4e4", line: "#c4c4c4", text: "#444444", muted: "#707070",
+    accent: "#0087af", chip: "#d9d9d9", hover: "#dedede", selected: "#cfd8dc",
+    topbar: "#d0d0d0", panelAlt: "#e4e4e4", lineStrong: "#9e9e9e", input: "#ffffff",
+    lineSoft: "#d8d8d8", bgDeep: "#d8d8d8",
+  },
+  {
+    id: "nord-light", name: "Nord Light", dark: false,
+    bg: "#eceff4", panel: "#e5e9f0", line: "#c8d0dd", text: "#2e3440", muted: "#5e6a7e",
+    accent: "#5e81ac", chip: "#d8dee9", hover: "#dfe5ee", selected: "#c8d8e8",
+    topbar: "#d8dee9", panelAlt: "#e5e9f0", lineStrong: "#9aa7b8", input: "#f5f7fa",
+    lineSoft: "#dce2ea", bgDeep: "#d8dee9",
+  },
 ];
 
 export const CODE_SCHEMES = [
@@ -240,6 +352,102 @@ export const CODE_SCHEMES = [
     number: "#f78c6c", comment: "#637777", func: "#82aaff", type: "#addb67", tag: "#7fdbca",
     attr: "#addb67", params: "#d6deeb", operator: "#7fdbca", meta: "#82aaff", property: "#7fdbca", deletion: "#ef5350",
   },
+  {
+    id: "kanagawa-wave", name: "Kanagawa Wave",
+    bg: "#1f1f28", gutter: "#16161d", text: "#dcd7ba", keyword: "#957fb8", string: "#98bb6c",
+    number: "#d27e99", comment: "#727169", func: "#7e9cd8", type: "#7aa89f", tag: "#e46876",
+    attr: "#ffa066", params: "#dcd7ba", operator: "#c0a36e", meta: "#957fb8", property: "#7fb4ca", deletion: "#e82424",
+  },
+  {
+    id: "one-light", name: "One Light",
+    bg: "#fafafa", gutter: "#f0f0f1", text: "#383a42", keyword: "#a626a4", string: "#50a14f",
+    number: "#986801", comment: "#a0a1a7", func: "#4078f2", type: "#c18401", tag: "#e45649",
+    attr: "#986801", params: "#383a42", operator: "#0184bc", meta: "#4078f2", property: "#e45649", deletion: "#ca1243",
+  },
+  {
+    id: "rose-pine-dawn", name: "Rosé Pine Dawn",
+    bg: "#faf4ed", gutter: "#f2e9e1", text: "#575279", keyword: "#286983", string: "#ea9d34",
+    number: "#d7827e", comment: "#9893a5", func: "#907aa9", type: "#d7827e", tag: "#b4637a",
+    attr: "#ea9d34", params: "#575279", operator: "#56949f", meta: "#907aa9", property: "#286983", deletion: "#b4637a",
+  },
+  {
+    id: "everforest-light", name: "Everforest Light",
+    bg: "#f3ead3", gutter: "#ede3c8", text: "#5c6a72", keyword: "#df69ba", string: "#8da101",
+    number: "#f57d26", comment: "#939f91", func: "#3a94c5", type: "#dfa000", tag: "#e66868",
+    attr: "#f57d26", params: "#5c6a72", operator: "#35a77c", meta: "#df69ba", property: "#35a77c", deletion: "#f85552",
+  },
+  {
+    id: "ayu-light", name: "Ayu Light",
+    bg: "#fafafa", gutter: "#f3f4f5", text: "#5c6166", keyword: "#fa8d3e", string: "#86b300",
+    number: "#ff9940", comment: "#abb0b6", func: "#f2ae49", type: "#399ee6", tag: "#ed9366",
+    attr: "#ff9940", params: "#5c6166", operator: "#ed9366", meta: "#fa8d3e", property: "#399ee6", deletion: "#f07171",
+  },
+  {
+    id: "synthwave-84", name: "SynthWave '84",
+    bg: "#262335", gutter: "#1e1528", text: "#f4eee4", keyword: "#fede5d", string: "#ff8b39",
+    number: "#f97e72", comment: "#848bbd", func: "#36f9f6", type: "#ff7edb", tag: "#ff7edb",
+    attr: "#fede5d", params: "#f4eee4", operator: "#ff7edb", meta: "#36f9f6", property: "#72f1b8", deletion: "#fe4450",
+  },
+  {
+    id: "poimandres", name: "Poimandres",
+    bg: "#1b1e28", gutter: "#151821", text: "#e4f0fb", keyword: "#89ddff", string: "#5de4c7",
+    number: "#e0af68", comment: "#767c88", func: "#add7ff", type: "#d0679d", tag: "#add7ff",
+    attr: "#e4f0fb", params: "#e4f0fb", operator: "#91b4d5", meta: "#89ddff", property: "#5de4c7", deletion: "#d0679d",
+  },
+  {
+    id: "cobalt2", name: "Cobalt2",
+    bg: "#122738", gutter: "#0d1f2d", text: "#e1efff", keyword: "#ff9d00", string: "#3ad900",
+    number: "#ff628c", comment: "#0088ff", func: "#ffc600", type: "#80fcff", tag: "#9effff",
+    attr: "#ffc600", params: "#e1efff", operator: "#ff9d00", meta: "#ff628c", property: "#80fcff", deletion: "#ff628c",
+  },
+  {
+    id: "moonfly", name: "Moonfly",
+    bg: "#1c1c1c", gutter: "#141414", text: "#bdbdbd", keyword: "#cf87e8", string: "#8cc85f",
+    number: "#f09479", comment: "#7c7c7c", func: "#80a0ff", type: "#79dac8", tag: "#ff5454",
+    attr: "#e3c78a", params: "#bdbdbd", operator: "#79dac8", meta: "#cf87e8", property: "#80a0ff", deletion: "#ff5454",
+  },
+  {
+    id: "andromeda", name: "Andromeda",
+    bg: "#23262e", gutter: "#1a1d23", text: "#d5ced9", keyword: "#c74ded", string: "#96e072",
+    number: "#f92672", comment: "#7d8590", func: "#ffe66d", type: "#00e8c6", tag: "#f92672",
+    attr: "#ffe66d", params: "#d5ced9", operator: "#00e8c6", meta: "#c74ded", property: "#00e8c6", deletion: "#f92672",
+  },
+  {
+    id: "palenightfall", name: "Palenightfall",
+    bg: "#1e2030", gutter: "#171925", text: "#a6accd", keyword: "#c792ea", string: "#c3e88d",
+    number: "#f78c6c", comment: "#676e95", func: "#82aaff", type: "#ffcb6b", tag: "#f07178",
+    attr: "#ffcb6b", params: "#a6accd", operator: "#89ddff", meta: "#82aaff", property: "#80cbc4", deletion: "#f07178",
+  },
+  {
+    id: "vitesse-dark", name: "Vitesse Dark",
+    bg: "#121212", gutter: "#0f0f0f", text: "#dbd7ca", keyword: "#4d9375", string: "#c98a7d",
+    number: "#b392f0", comment: "#758575", func: "#80a665", type: "#5da994", tag: "#cb7676",
+    attr: "#bd976a", params: "#dbd7ca", operator: "#cb7676", meta: "#4d9375", property: "#5da994", deletion: "#cb7676",
+  },
+  {
+    id: "light-owl", name: "Light Owl",
+    bg: "#fbfbfb", gutter: "#f0f0f0", text: "#403f53", keyword: "#0c969b", string: "#2aa298",
+    number: "#f76e6e", comment: "#989fb1", func: "#4876d6", type: "#4876d6", tag: "#d65952",
+    attr: "#c96765", params: "#403f53", operator: "#2aa298", meta: "#0c969b", property: "#4876d6", deletion: "#f76e6e",
+  },
+  {
+    id: "melange-light", name: "Melange Light",
+    bg: "#f1ede5", gutter: "#e3dfd5", text: "#403d3a", keyword: "#8f5fa8", string: "#5f8a4f",
+    number: "#a65a2e", comment: "#8a847c", func: "#3f7f9f", type: "#8f6d1f", tag: "#b34d4d",
+    attr: "#a65a2e", params: "#403d3a", operator: "#8f5fa8", meta: "#3f7f9f", property: "#3f7f9f", deletion: "#b34d4d",
+  },
+  {
+    id: "papercolor-light", name: "PaperColor Light",
+    bg: "#eeeeee", gutter: "#e4e4e4", text: "#444444", keyword: "#af0000", string: "#008700",
+    number: "#d75f00", comment: "#878787", func: "#0087af", type: "#5f8700", tag: "#0087af",
+    attr: "#d75f00", params: "#444444", operator: "#5f8700", meta: "#0087af", property: "#005f87", deletion: "#af0000",
+  },
+  {
+    id: "nord-light", name: "Nord Light",
+    bg: "#eceff4", gutter: "#e5e9f0", text: "#2e3440", keyword: "#5e81ac", string: "#5f8a4f",
+    number: "#8f5f96", comment: "#7b88a1", func: "#3b7f8f", type: "#4f8f8f", tag: "#bf616a",
+    attr: "#b06a4a", params: "#2e3440", operator: "#5e81ac", meta: "#5e81ac", property: "#4f8f8f", deletion: "#bf616a",
+  },
 ];
 
 const DEFAULT_HIGHLIGHT_COLORS = [
@@ -275,7 +483,115 @@ export const HIGHLIGHT_PALETTES = {
   colorblind: COLORBLIND_HIGHLIGHT_COLORS,
 };
 
+export const HIGHLIGHT_PALETTE_IDS = ["default", "theme", "colorblind"];
+
 export const THEME_HIGHLIGHT_COLORS = HIGHLIGHT_PALETTES.default;
+
+// ---- Color-science theme-based highlight palette (OKLCH) -------------------
+function srgbChannelToLinear(v) {
+  const s = v / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+function linearChannelToSrgb(v) {
+  const c = Math.max(0, Math.min(1, v));
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+}
+function hexToOklch(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return { L: 0.7, C: 0.1, h: 250 };
+  const r = srgbChannelToLinear(rgb[0]);
+  const g = srgbChannelToLinear(rgb[1]);
+  const b = srgbChannelToLinear(rgb[2]);
+  const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+  const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+  const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+  const l_ = Math.cbrt(l), m_ = Math.cbrt(m), s_ = Math.cbrt(s);
+  const L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+  const a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+  const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+  return { L, C: Math.hypot(a, bb), h: (Math.atan2(bb, a) * 180 / Math.PI + 360) % 360 };
+}
+function oklchToLinearRgb(L, C, h) {
+  const rad = h * Math.PI / 180;
+  const a = C * Math.cos(rad);
+  const b = C * Math.sin(rad);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+function inLinearGamut(rgb) {
+  return rgb.every((v) => v >= -0.0001 && v <= 1.0001);
+}
+function gamutMappedLinear(L, C, h) {
+  const direct = oklchToLinearRgb(L, C, h);
+  if (inLinearGamut(direct)) return direct.map((v) => Math.max(0, Math.min(1, v)));
+  let lo = 0, hi = C;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) / 2;
+    if (inLinearGamut(oklchToLinearRgb(L, mid, h))) lo = mid;
+    else hi = mid;
+  }
+  return oklchToLinearRgb(L, lo, h).map((v) => Math.max(0, Math.min(1, v)));
+}
+function linearLuminance(rgb) {
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+function linearRgbToHex(rgb) {
+  const c = (v) => Math.round(linearChannelToSrgb(v) * 255);
+  return rgbToHex(c(rgb[0]), c(rgb[1]), c(rgb[2]));
+}
+function oklchAtLuminance(hue, chroma, targetY) {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 26; i++) {
+    const mid = (lo + hi) / 2;
+    const y = linearLuminance(gamutMappedLinear(mid, chroma, hue));
+    if (y < targetY) lo = mid;
+    else hi = mid;
+  }
+  return linearRgbToHex(gamutMappedLinear((lo + hi) / 2, chroma, hue));
+}
+function blendHue(from, to, amount) {
+  const delta = ((to - from + 540) % 360) - 180;
+  return (from + delta * amount + 360) % 360;
+}
+
+const themePaletteCache = new Map();
+
+/** Derive ten highlight colors for a theme in OKLCH: keep the familiar ten
+ *  hue identities, pull hues slightly toward the theme accent, adapt chroma to
+ *  the accent, and solve lightness to a relative luminance that keeps text on
+ *  highlights readable while staying distinct from the theme background. */
+export function themeHighlightPalette(generalId) {
+  const scheme = generalScheme(generalId);
+  if (themePaletteCache.has(scheme.id)) return themePaletteCache.get(scheme.id);
+  const accent = hexToOklch(scheme.accent);
+  const targetY = scheme.dark ? 0.50 : 0.27;
+  const chromaScale = 0.88 + Math.min(0.32, Math.max(0, (accent.C - 0.06) * 2));
+  const palette = DEFAULT_HIGHLIGHT_COLORS.map((entry) => {
+    const base = hexToOklch(entry.hex);
+    let hue = blendHue(base.h, accent.h, entry.id === "gray" ? 0.35 : 0.22);
+    let chroma = base.C * chromaScale;
+    if (entry.id === "gray") chroma = Math.max(0.008, base.C * 0.45);
+    else if (entry.id === "brown") chroma = base.C * 0.85 * chromaScale;
+    chroma = Math.min(chroma, 0.16);
+    return { ...entry, hex: oklchAtLuminance(hue, chroma, targetY) };
+  });
+  themePaletteCache.set(scheme.id, palette);
+  return palette;
+}
+
+/** Active highlight palette for a theme (resolves `theme` from the general scheme). */
+export function highlightPaletteFor(rawTheme, fontOptions = null) {
+  const s = normalizeThemeSettings(rawTheme, fontOptions);
+  if (s.highlightPalette === "theme") return themeHighlightPalette(s.general);
+  return HIGHLIGHT_PALETTES[s.highlightPalette] || THEME_HIGHLIGHT_COLORS;
+}
 
 export const FONT_OPTIONS = {
   mono: [
@@ -328,7 +644,10 @@ export const FONT_OPTIONS = {
 
 export const DEFAULT_THEME_SETTINGS = Object.freeze({
   general: "baseless",
-  code: "baseless",
+  generalRandom: "",
+  code: "same",
+  drawingTheme: "same",
+  graphTheme: "same",
   highlightColor: "yellow",
   highlightPalette: "default",
   monoFont: "system",
@@ -433,15 +752,27 @@ export function normalizeFontOptions(raw) {
   return out;
 }
 
+const GENERAL_IDS = GENERAL_SCHEMES.map((s) => s.id);
+const CODE_IDS = CODE_SCHEMES.map((s) => s.id);
+const RANDOM_MODES = ["all", "light", "dark"];
+
+function pickSlotScheme(value, ids, fallback = "same") {
+  if (value === "same") return value;
+  return ids.includes(value) ? value : fallback;
+}
+
 export function normalizeThemeSettings(raw, fontOptions = null) {
   const r = raw && typeof raw === "object" ? raw : {};
   const fonts = fontOptions || FONT_OPTIONS;
   const allowUnknownSystem = !fontOptions;
   return {
     general: pickId(GENERAL_SCHEMES, r.general, DEFAULT_THEME_SETTINGS.general),
-    code: pickId(CODE_SCHEMES, r.code, DEFAULT_THEME_SETTINGS.code),
+    generalRandom: RANDOM_MODES.includes(r.generalRandom) ? r.generalRandom : "",
+    code: pickSlotScheme(r.code, CODE_IDS, DEFAULT_THEME_SETTINGS.code),
+    drawingTheme: pickSlotScheme(r.drawingTheme, GENERAL_IDS, DEFAULT_THEME_SETTINGS.drawingTheme),
+    graphTheme: pickSlotScheme(r.graphTheme, GENERAL_IDS, DEFAULT_THEME_SETTINGS.graphTheme),
     highlightColor: pickId(THEME_HIGHLIGHT_COLORS, r.highlightColor, DEFAULT_THEME_SETTINGS.highlightColor),
-    highlightPalette: Object.prototype.hasOwnProperty.call(HIGHLIGHT_PALETTES, r.highlightPalette) ? r.highlightPalette : DEFAULT_THEME_SETTINGS.highlightPalette,
+    highlightPalette: HIGHLIGHT_PALETTE_IDS.includes(r.highlightPalette) ? r.highlightPalette : DEFAULT_THEME_SETTINGS.highlightPalette,
     monoFont: pickFontId(fonts.mono, r.monoFont, DEFAULT_THEME_SETTINGS.monoFont, allowUnknownSystem),
     monoSize: clampSize(r.monoSize, DEFAULT_THEME_SETTINGS.monoSize),
     serifFont: pickFontId(fonts.serif, r.serifFont, DEFAULT_THEME_SETTINGS.serifFont, allowUnknownSystem),
@@ -450,6 +781,30 @@ export function normalizeThemeSettings(raw, fontOptions = null) {
     sansSize: clampSize(r.sansSize, DEFAULT_THEME_SETTINGS.sansSize),
     contrast: clampContrast(r.contrast, DEFAULT_THEME_SETTINGS.contrast),
   };
+}
+
+/** Roll a stored random main-theme choice for this app start. */
+export function resolveRandomTheme(rawTheme, random = Math.random) {
+  const s = normalizeThemeSettings(rawTheme);
+  if (!s.generalRandom) return s;
+  const pool = s.generalRandom === "dark"
+    ? GENERAL_SCHEMES.filter((x) => x.dark)
+    : s.generalRandom === "light"
+      ? GENERAL_SCHEMES.filter((x) => !x.dark)
+      : GENERAL_SCHEMES;
+  if (!pool.length) return s;
+  const r = Number(random());
+  const idx = Math.max(0, Math.min(pool.length - 1, Math.floor((Number.isFinite(r) ? r : 0) * pool.length)));
+  return { ...s, general: pool[idx].id };
+}
+
+/** Theme settings for a separate slot (drawings/graphs) with "same" following main. */
+export function themeForSlot(rawTheme, slot, fontOptions = null) {
+  const s = normalizeThemeSettings(rawTheme, fontOptions);
+  let general = s.general;
+  if (slot === "drawing" && s.drawingTheme !== "same") general = s.drawingTheme;
+  else if (slot === "graph" && s.graphTheme !== "same") general = s.graphTheme;
+  return { ...s, general };
 }
 
 export function generalScheme(id) {
@@ -470,8 +825,8 @@ export function themeCssVars(raw, fontOptions = FONT_OPTIONS) {
   const s = normalizeThemeSettings(raw, fontOptions);
   const baseG = generalScheme(s.general);
   const g = contrastGeneral(baseG, s.contrast);
-  const c = contrastCode(codeScheme(s.code), s.contrast, baseG.dark);
-  const palette = HIGHLIGHT_PALETTES[s.highlightPalette] || THEME_HIGHLIGHT_COLORS;
+  const c = contrastCode(codeScheme(s.code === "same" ? s.general : s.code), s.contrast, baseG.dark);
+  const palette = highlightPaletteFor(s, fontOptions);
   const hl = (palette.find((h) => h.id === s.highlightColor) || palette[0]).hex;
   const highlightVars = Object.fromEntries(palette.map((h) => [`--hl-${h.id}`, h.hex]));
   // Semantic status text colours that meet WCAG AA contrast on both the

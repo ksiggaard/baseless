@@ -34,7 +34,9 @@ import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, save
 import { callProvider, claudeCliAvailable } from "./ai-providers.js";
 import { buildSystemPrompt } from "./ai-prompt.js";
 import { AI_TOOLS } from "./ai-tools.js";
+import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
 import { applySystemPath } from "./system-path.js";
+import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
 
 // GUI launches (especially macOS Finder/Dock) lack the login shell PATH.
 // BASELESS_SYSTEM_PATH lets the user supply it for Baseless' child tools
@@ -688,6 +690,8 @@ app.whenReady().then(async () => {
     try {
       const wsAi = readWorkspaceAi(currentRoot);
       const meta = readWorkspaceMeta(currentRoot);
+      const mode = normalizeAiMode(payload.mode);
+      const tools = aiModeTools(mode);
       const systemPrompt = buildSystemPrompt({
         workspaceName: meta.name,
         platform: process.platform,
@@ -696,13 +700,14 @@ app.whenReady().then(async () => {
         memory: wsAi.memory,
         skills: wsAi.skills,
         clientMemory: readClientMemory(aiClientMemoryFile()),
-        tools: AI_TOOLS,
+        tools,
         includeToolSchemas: prefs.provider === "claude-cli",
+        mode,
       });
       const result = await callProvider(prefs, {
         systemPrompt,
         messages: Array.isArray(payload.messages) ? payload.messages : [],
-        tools: AI_TOOLS,
+        tools,
         cwd: currentRoot,
       }, { claudeCliAvailable: aiHasClaudeCli() });
       return { ok: true, content: result.content || "", toolCalls: result.toolCalls || [] };
@@ -954,6 +959,38 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("workspace:check", (_e, root) => simpleCheck(root));
   ipcMain.handle("workspace:stats", () => core.request("workspace_stats", {}));
+  ipcMain.handle("spreadsheet:import", async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: "Import spreadsheet",
+      properties: ["openFile"],
+      filters: [{ name: "Spreadsheets (Excel / OpenDocument)", extensions: ["xlsx", "ods", "xls"] }],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return { canceled: true };
+    const filePath = res.filePaths[0];
+    try {
+      const parsed = readSpreadsheetFile(filePath);
+      return { ok: true, path: filePath, fileName: basename(filePath), sheets: parsed.sheets };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("spreadsheet:export", async (_e, payload = {}) => {
+    const format = payload.format === "ods" ? "ods" : "xlsx";
+    const baseName = String(payload.fileName || "Database").replace(/[\\/:*?"<>|]+/g, " ").trim() || "Database";
+    const defaultPath = join(app.getPath("documents"), `${baseName}.${format}`);
+    const res = await dialog.showSaveDialog(win, {
+      title: format === "ods" ? "Export as OpenDocument spreadsheet" : "Export as Excel workbook",
+      defaultPath,
+      filters: [{ name: format === "ods" ? "OpenDocument spreadsheet" : "Excel workbook", extensions: [format] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    try {
+      const out = writeSpreadsheetFile(res.filePath, { format, sheets: payload.sheets || [] });
+      return { ok: true, path: out.path, format: out.format };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("workspace:rename", async (_e, name) => {
     const r = await core.request("workspace_set_name", { name });
     if (currentRoot) touchRecent(recentsFile(), { root: currentRoot, name: r.name });

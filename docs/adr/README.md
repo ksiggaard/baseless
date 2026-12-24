@@ -72,3 +72,7 @@ status line.
 | [0039](0039-workspace-content-settings.md) | Workspace-level content settings, file-format enforcement and Git file-format default | accepted |
 | [0040](0040-inline-drawing-full-width-and-size.md) | Inline drawing opt-in full-width toggle and compact smaller-size layout | accepted |
 | [0041](0041-custom-window-top-bar.md) | Optional custom window top bar replacing the OS title bar | accepted |
+| [0042](0042-spoiler-block.md) | Spoiler block: hidden-by-default text revealed with an eye button and copied when shown | accepted |
+| [0043](0043-spreadsheet-import-export.md) | Excel (.xlsx) / OpenDocument (.ods) database import wizard with dry run, and export | accepted |
+| [0044](0044-configurable-row-open-mode.md) | Configurable row/card opening: page, centered modal or right side panel for every view layout | accepted |
+| [0045](0045-resizable-ai-sidebar-and-docked-page-panel.md) | Resizable right AI sidebar and page side panel docked beside it | accepted |

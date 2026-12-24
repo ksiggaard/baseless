@@ -68,19 +68,37 @@ test("preload exposes safe window control and relaunch calls", () => {
   }
 });
 
-test("renderer shows a themed custom top bar with workspace name and window controls when active", () => {
+test("renderer shows a themed custom top bar with window controls and no workspace name when active", () => {
   assert.match(app, /function renderCustomTopBar\(/);
   assert.match(app, /state\.uiPrefs\.customTopBarActive === true/);
   assert.match(app, /classList\.toggle\("has-custom-topbar", customTopBarActive\)/);
   assert.match(app, /customTopBarActive \? \[renderCustomTopBar\(\)\]/);
   const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
-  for (const token of ["custom-topbar-brand", "custom-topbar-workspace", "custom-topbar-controls", "custom-topbar-close", "minimizeWindow", "toggleMaximizeWindow", "closeWindow", "filter_none", "crop_square", "is-mac"]) {
+  for (const token of ["custom-topbar-brand", "custom-topbar-controls", "custom-topbar-close", "minimizeWindow", "toggleMaximizeWindow", "closeWindow", "filter_none", "crop_square", "is-mac"]) {
     assert.ok(bar.includes(token), `custom top bar uses ${token}`);
   }
+  assert.doesNotMatch(bar, /custom-topbar-workspace|displayWorkspaceName|workspaceName/);
   assert.match(app, /onWindowMaximized\?\./);
   assert.match(app, /windowIsMaximized\?\./);
   assert.match(app, /updateCustomTopBarMaxButton/);
+});
+
+test("custom top bar orders brand, sidebar toggle, refresh and search", () => {
+  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(bar, "found renderCustomTopBar");
+  const actions = /const actions = el\("div", \{ class: "custom-topbar-actions" \},([\s\S]*?)\n  \);/.exec(bar)?.[0] ?? "";
+  assert.ok(actions, "found custom top bar actions");
+  assert.ok(actions.indexOf("renderWorkspaceReloadButton()") >= 0, "refresh button in actions");
+  assert.ok(actions.indexOf("renderSidebarSearchButton()") >= 0, "search button in actions");
+  assert.ok(actions.indexOf("renderWorkspaceReloadButton()") < actions.indexOf("renderSidebarSearchButton()"), "refresh before search");
+  const headerCall = /return el\("header",[\s\S]*?\n  \}, ([^\n]*)\);/.exec(bar)?.[1] ?? "";
+  assert.equal(headerCall, "brand, renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), controls");
+  const stripNav = /function renderStripNav\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(stripNav.includes("sidebar-toggle"), "sidebar toggle stays in strip nav");
+  assert.ok(!stripNav.includes("nav-back") && !stripNav.includes("nav-forward"), "history buttons are separate");
+  const historyNav = /function renderHistoryNav\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(historyNav.includes("nav-back") && historyNav.includes("nav-forward"), "history nav renders back/forward");
 });
 
 test("custom top bar takes over tabs, search, refresh, navigation and the AI toggle", () => {
