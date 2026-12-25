@@ -48,7 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
-import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
+import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
 import { AI_MODES, normalizeAiMode, aiModeInfo, aiModeAllowsTool, isReadOnlyAiTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
@@ -290,6 +290,7 @@ const state = {
   uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   windowMaximized: false, // custom top bar maximize/restore button state
   theme: resolveRandomTheme(normalizeThemeSettings(readStoredJson("baseless.theme", null))), // install-wide theme settings
+  omarchy: { available: false, name: "" }, // detected Omarchy desktop palette (only shown when present)
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
   fontSource: null, // "fc-list" when installed fonts were loaded
@@ -449,10 +450,40 @@ function applyTheme() {
     }
   });
 }
+function normalizeThemeForApp(raw) {
+  const n = normalizeThemeSettings(raw, state.fontOptions);
+  if (n.general === SYSTEM_THEME_ID && !state.omarchy.available) {
+    return normalizeThemeSettings({ ...n, general: DEFAULT_THEME_SETTINGS.general, generalRandom: "" }, state.fontOptions);
+  }
+  return n;
+}
 function updateTheme(next) {
-  state.theme = normalizeThemeSettings(next, state.fontOptions);
+  state.theme = normalizeThemeForApp(next);
   try { localStorage.setItem("baseless.theme", JSON.stringify(state.theme)); } catch { /* ignore */ }
   applyTheme();
+}
+/** Adopt the current Omarchy palette from main (or hide the option when absent). */
+function adoptOmarchyTheme(info, { initial = false } = {}) {
+  const available = !!(info && info.available && info.general && info.code);
+  state.omarchy = { available, name: available && info.name ? String(info.name) : "" };
+  setSystemThemeSchemes(available ? { general: info.general, code: info.code } : null);
+  let fallback = false;
+  if (state.theme.general === SYSTEM_THEME_ID && !available) {
+    state.theme = normalizeThemeSettings({ ...state.theme, general: DEFAULT_THEME_SETTINGS.general, generalRandom: "" }, state.fontOptions);
+    try { localStorage.setItem("baseless.theme", JSON.stringify(state.theme)); } catch { /* ignore */ }
+    fallback = true;
+  }
+  if (!initial) {
+    applyTheme();
+    if (fallback || state.selection?.kind === "settings") render();
+  }
+  return fallback;
+}
+/** Theme list for pickers; System (Omarchy) is only included when detected. */
+function themeSchemeList(includeSystem = false) {
+  const list = GENERAL_SCHEMES.slice();
+  if (includeSystem && state.omarchy.available) list.unshift(generalScheme(SYSTEM_THEME_ID));
+  return list;
 }
 function persistThemePresets() {
   try { localStorage.setItem("baseless.themePresets", JSON.stringify(state.themePresets)); } catch { /* ignore */ }
@@ -21466,7 +21497,7 @@ function renderThemeSettingsPanel() {
   const colorDots = (scheme) => el("span", { class: "theme-scheme-swatches", title: scheme.name },
     ...[scheme.bg, scheme.panel, scheme.line, scheme.accent, scheme.text, scheme.chip].map((c) =>
       el("span", { class: "theme-scheme-swatch", style: `background:${c}` })));
-  const schemeSelect = (schemes, value, onChange, { random = false, same = false } = {}) => {
+  const schemeSelect = (schemes, value, onChange, { random = false, same = false, system = false } = {}) => {
     const s = el("select", { class: "form-input settings-select" });
     if (random) {
       s.append(
@@ -21475,6 +21506,7 @@ function renderThemeSettingsPanel() {
         el("option", { value: "random-dark" }, "Random dark theme"),
       );
     }
+    if (system) s.append(el("option", { value: SYSTEM_THEME_ID }, "System (Omarchy)"));
     if (same) s.append(el("option", { value: "same" }, "Same as main theme"));
     const dark = schemes.filter((sc) => generalScheme(sc.id).dark);
     const light = schemes.filter((sc) => !generalScheme(sc.id).dark);
@@ -21490,9 +21522,12 @@ function renderThemeSettingsPanel() {
     : theme.generalRandom === "light" ? "random-light"
       : theme.generalRandom === "dark" ? "random-dark"
         : theme.general;
+  const omarchyHint = state.omarchy.available
+    ? ` System (Omarchy) follows the active Omarchy theme${state.omarchy.name ? ` (${state.omarchy.name})` : ""} and updates live.`
+    : "";
   const generalRow = el("label", { class: "settings-regional-row" },
     el("span", { class: "settings-regional-label" }, "General color scheme",
-      el("span", { class: "settings-regional-hint" }, "App background, panels, borders, text and accent. Random options reroll on every app start within their grouping.")),
+      el("span", { class: "settings-regional-hint" }, `App background, panels, borders, text and accent. Random options reroll on every app start within their grouping.${omarchyHint}`)),
     el("span", { class: "settings-select-wrap" },
       colorDots(generalScheme(theme.general)),
       schemeSelect(GENERAL_SCHEMES, generalModeValue, (v) => {
@@ -21504,7 +21539,7 @@ function renderThemeSettingsPanel() {
           updateTheme({ ...state.theme, general: v, generalRandom: "" });
         }
         render();
-      }, { random: true }),
+      }, { random: true, system: state.omarchy.available }),
     ),
   );
   const codeRow = el("label", { class: "settings-regional-row" },
@@ -22086,7 +22121,7 @@ function closeSuperMenu(opts = {}) {
 }
 
 function currentSuperMenuItems() {
-  if (superMenu?.mode === "theme") return themeMenuItems(GENERAL_SCHEMES, superMenu.previewBaseTheme?.general || state.theme.general);
+  if (superMenu?.mode === "theme") return themeMenuItems(themeSchemeList(state.omarchy.available), superMenu.previewBaseTheme?.general || state.theme.general);
   return superMenuItems({
     selection: state.selection,
     gitStatus: state.gitStatus,
@@ -24769,15 +24804,17 @@ function openFuzzyFinder(opts = {}) {
 }
 
 (async () => {
-  try {
-    const installed = await api.systemFonts?.();
-    if (installed && installed.groups) {
-      state.fontOptions = normalizeFontOptions(installed.groups);
-      state.fontSource = installed.source || "system";
-    }
-  } catch { /* fall back to curated font stacks */ }
-  state.theme = normalizeThemeSettings(state.theme, state.fontOptions);
+  const loadFonts = async () => { try { return await api.systemFonts?.(); } catch { return null; } };
+  const loadOmarchy = async () => { try { return await api.omarchyTheme?.(); } catch { return null; } };
+  const [installed, omarchy] = await Promise.all([loadFonts(), loadOmarchy()]);
+  if (installed && installed.groups) {
+    state.fontOptions = normalizeFontOptions(installed.groups);
+    state.fontSource = installed.source || "system";
+  }
+  adoptOmarchyTheme(omarchy, { initial: true });
+  state.theme = normalizeThemeForApp(state.theme);
   applyTheme();
+  api.onOmarchyThemeChanged?.((info) => adoptOmarchyTheme(info));
   api.onMenuNewPage?.(() => {
     if (document.activeElement?.matches?.("input, textarea") || workspaceReadonly()) return;
     openNewPageMenu();

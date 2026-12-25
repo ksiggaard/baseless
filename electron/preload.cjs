@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld("baseless", {
   request: (cmd, args) => ipcRenderer.invoke("core:request", cmd, args),
   workspaceInfo: () => ipcRenderer.invoke("workspace:info"),
   systemFonts: () => ipcRenderer.invoke("fonts:list"),
+  omarchyTheme: () => ipcRenderer.invoke("omarchy:theme"),
+  onOmarchyThemeChanged: (cb) => ipcRenderer.on("omarchy:theme-changed", (_e, info) => cb(info)),
   uiPrefs: () => ipcRenderer.invoke("ui:prefs"),
   setUiPrefs: (patch) => ipcRenderer.invoke("ui:set-prefs", patch || {}),
   mcpConfig: () => ipcRenderer.invoke("mcp:config"),

@@ -42,7 +42,7 @@ test("theme picker live-previews arrow/hover selection, commits on Enter, and re
   assert.match(keydownBlock, /Escape[\s\S]{0,300}restoreSuperThemePreview\(\)/);
   assert.match(keydownBlock, /Enter[\s\S]{0,160}runSuperItem\(item\)/);
   assert.match(app, /onmouseenter:[\s\S]{0,220}previewSelectedSuperTheme\(\)/, "hover also previews theme items");
-  assert.match(app, /themeMenuItems\(GENERAL_SCHEMES,\s*superMenu\.previewBaseTheme\?\.general \|\| state\.theme\.general\)/);
+  assert.match(app, /themeMenuItems\(themeSchemeList\([^)]*\),\s*superMenu\.previewBaseTheme\?\.general \|\| state\.theme\.general\)/);
 
   assert.match(guide, /Super tool menu/);
   assert.match(guide, /theme/i);
