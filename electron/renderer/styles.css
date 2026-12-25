@@ -3215,7 +3215,13 @@ html.theme-previewing body *::after {
 .db-calendar-day-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 20px; }
 .db-calendar-day-num { font-size: 12px; font-weight: 600; color: var(--text); width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; flex: none; }
 .db-calendar-day.today .db-calendar-day-num { background: var(--accent); color: contrast-color(var(--accent)); }
+.db-calendar-day.can-add { cursor: pointer; }
+.db-calendar-day.can-add:hover { border-color: var(--line-strong); background: var(--panel); }
+.db-calendar-day-tools { display: inline-flex; align-items: center; gap: 3px; }
 .db-calendar-day-count { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.db-calendar-day-add { width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; padding: 0; opacity: 0; transition: opacity .1s, background .1s, color .1s; }
+.db-calendar-day:hover .db-calendar-day-add, .db-calendar-day:focus-within .db-calendar-day-add { opacity: 1; }
+.db-calendar-day-add:hover { background: var(--accent); color: contrast-color(var(--accent)); }
 .db-calendar-events { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow-y: auto; flex: 1 1 auto; }
 .db-calendar-event { --cal-color: var(--accent); display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; min-width: 0; text-align: left; border: 0; border-left: 3px solid var(--cal-color); border-radius: 4px; background: color-mix(in srgb, var(--cal-color) 24%, var(--panel)); color: var(--text); padding: 3px 5px; font: inherit; font-size: 11.5px; line-height: 1.35; cursor: pointer; overflow: hidden; white-space: normal; }
 .db-calendar-event:hover { background: color-mix(in srgb, var(--cal-color) 36%, var(--panel)); }
@@ -3244,6 +3250,12 @@ html.theme-previewing body *::after {
 .calendar-goto-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 4px; }
 .calendar-goto-fields .form-label { display: flex; flex-direction: column; gap: 4px; margin: 0; }
 .calendar-goto-fields .form-input { width: 100%; }
+.calendar-add-dialog { width: min(380px, calc(100vw - 40px)); }
+.calendar-add-props { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 240px; overflow-y: auto; }
+.calendar-add-prop { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 7px; background: var(--input); color: var(--text); padding: 7px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.calendar-add-prop:hover { border-color: var(--accent); background: var(--hover); }
+.calendar-add-prop-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-add-prop-type { flex: none; font-size: 11px; color: var(--muted); }
 .calendar-options-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; margin: 2px 0; }
 .calendar-options-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; color: var(--text); }
 .calendar-options-row:hover { background: var(--hover); }

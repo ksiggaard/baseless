@@ -141,6 +141,17 @@ export function todayIso(now = new Date()) {
   return formatIsoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
 }
 
+/** Stored value for a date property when adding a page on an ISO day:
+ *  date -> day, datetime -> day at 00:00, range -> same-day range. */
+export function calendarDateValueForDay(iso, format = "date") {
+  const p = isoDateParts(iso);
+  if (!p) return null;
+  const day = formatIsoDate(p.year, p.month, p.day);
+  if (format === "datetime") return `${day}T00:00`;
+  if (format === "range") return `${day}/${day}`;
+  return day;
+}
+
 export function calendarMonthLabel(year, month) {
   const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const y = Math.trunc(Number(year));

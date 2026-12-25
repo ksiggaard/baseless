@@ -15,6 +15,7 @@ import {
   monthGrid,
   shiftCalendarMonth,
   normalizeCalendarMonthInput,
+  calendarDateValueForDay,
   buildCalendarEvents,
   eventsForDay,
 } from "../electron/renderer/calendar-model.js";
@@ -26,6 +27,7 @@ const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0060-calendar-view.md", import.meta.url), "utf8");
 const adrCards = readFileSync(new URL("../docs/adr/0061-calendar-card-properties.md", import.meta.url), "utf8");
+const adrAdd = readFileSync(new URL("../docs/adr/0062-calendar-add-page-on-date.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
 
 const defs = [
@@ -103,6 +105,14 @@ test("calendar month grid honors week start, leading/trailing days and navigatio
   assert.equal(normalizeCalendarMonthInput("2026", "0"), null);
 });
 
+test("calendar add-page date values follow each date property format", () => {
+  assert.equal(calendarDateValueForDay("2026-12-19", "date"), "2026-12-19");
+  assert.equal(calendarDateValueForDay("2026-12-19", "datetime"), "2026-12-19T00:00");
+  assert.equal(calendarDateValueForDay("2026-12-19", "range"), "2026-12-19/2026-12-19");
+  assert.equal(calendarDateValueForDay("2026-12-19", "bogus"), "2026-12-19");
+  assert.equal(calendarDateValueForDay("not-a-day", "date"), null);
+});
+
 test("rows map to calendar events across date, datetime and range fields", () => {
   const rows = [
     { id: "r1", page: "DOC-1", Name: "Launch", Start: "2026-12-19", Due: "2026-12-20/2026-12-22", At: "2026-12-19T14:30" },
@@ -177,6 +187,9 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
     "openCalendarCardOptionsDialog", "calendarCardProperties", "calendarShowPropertyNames",
     "openCalendarGotoDialog", "normalizeCalendarMonthInput", "db-calendar-goto-btn", "calendar-goto-overlay",
     "Go to date", "Go to month and year",
+    "openCalendarAddPropertyDialog", "addCalendarPage", "calendarDateValueForDay",
+    "db-calendar-day-add", "calendar-add-overlay", "Add page on",
+    "Which date property should be set",
     "calendarCardConfig", "show_property_names", "db-calendar-event-prop", "db-calendar-event-field",
     "Visible properties (above the line: shown · below: hidden)",
   ]) {
@@ -185,7 +198,7 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
   assert.match(app, /layout === "calendar"/);
   assert.match(app, /optBtn\("Calendar"/);
   assert.match(app, /calendar:\s*\{\s*dates/);
-  for (const sel of [".db-calendar", ".db-calendar-day", ".db-calendar-event", ".db-calendar-day.today", ".calendar-options-popover", ".db-calendar-event-prop", ".db-calendar-event-field"]) {
+  for (const sel of [".db-calendar", ".db-calendar-day", ".db-calendar-event", ".db-calendar-day.today", ".calendar-options-popover", ".db-calendar-event-prop", ".db-calendar-event-field", ".db-calendar-day-add", ".db-calendar-day.can-add"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
   assert.match(guide, /Calendar/i);
@@ -198,6 +211,8 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
   assert.match(guide, /Show property names/i);
   assert.match(guide, /Go to/i);
   assert.match(guide, /year and month/i);
+  assert.match(guide, /Add page/i);
+  assert.match(guide, /multiple date|Which date property|asks which date/i);
   assert.match(adr, /calendar/i);
   assert.match(adr, /date field/i);
   assert.match(adr, /range/i);
@@ -205,6 +220,10 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
   assert.match(adrCards, /properties/i);
   assert.match(adrCards, /show_property_names/);
   assert.match(adrCards, /key/i);
+  assert.match(adrAdd, /add page/i);
+  assert.match(adrAdd, /date fields/i);
+  assert.match(adrAdd, /multiple/i);
   assert.match(adrIndex, /0060-calendar-view\.md/);
   assert.match(adrIndex, /0061-calendar-card-properties\.md/);
+  assert.match(adrIndex, /0062-calendar-add-page-on-date\.md/);
 });
