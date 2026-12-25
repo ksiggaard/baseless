@@ -3031,6 +3031,10 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-endpoint-handle, .drawing-endpoint-hit, .drawing-svg [data-endpoint] { cursor: crosshair; pointer-events: all; }
 .drawing-endpoint-handle:hover { fill: var(--accent); }
 .drawing-endpoint-halo { pointer-events: none; }
+.drawing-elbow-handle, .drawing-elbow-hit, .drawing-svg [data-elbow] { cursor: move; pointer-events: all; }
+.drawing-elbow-handle:hover { fill: var(--accent); }
+.drawing-elbow-add, .drawing-elbow-add-hit, .drawing-svg [data-add-elbow] { cursor: copy; pointer-events: all; }
+.drawing-elbow-add:hover { fill: var(--accent); fill-opacity: 1; }
 .drawing-rotate-handle { cursor: grab; pointer-events: all; }
 .drawing-rotate-handle:active { cursor: grabbing; }
 .drawing-rotate-stem, .drawing-rotate-icon { pointer-events: none; }

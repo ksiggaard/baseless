@@ -271,6 +271,15 @@ Tools and shortcuts (when the drawing is focused):
   endpoint to a shape to link/bind it, or drag it to empty canvas to detach it
   into a free endpoint. Bound arrows and lines follow their shapes as they
   move, resize or rotate.
+- **Elbow arrows and lines** (routing set to **Elbow**) can have as many elbows
+  as you need. Select one to see a draggable **elbow handle** at every corner
+  plus a small **add-elbow handle** at the midpoint of every segment: drag an
+  elbow handle to reshape the route around it (extra bends are added
+  automatically to keep segments horizontal/vertical), or drag a segment's
+  midpoint handle to insert another elbow and move it wherever you want. Use
+  **Reset elbows** in the properties panel to return to automatic routing;
+  elbow positions are saved with the drawing and still follow bound shapes
+  when they move.
 - **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
   a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
 - **Pen** (`P`) — freehand drawing stroke.

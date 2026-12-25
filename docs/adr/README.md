@@ -88,3 +88,4 @@ status line.
 | [0055](0055-ai-page-tables.md) | AI page writes convert GitHub-flavored Markdown pipe tables into proper Baseless table blocks | accepted |
 | [0056](0056-ai-database-schemas.md) | AI database creation with typed properties, normalized rows and Web-mode new-database support | accepted |
 | [0057](0057-ai-inline-drawings.md) | AI assistant creates editable inline drawing blocks from grouped nodes, connections and auto-layout | accepted |
+| [0058](0058-multi-elbow-connectors.md) | Multi-elbow orthogonal connectors with persisted waypoints and draggable elbow/add-elbow handles | accepted |

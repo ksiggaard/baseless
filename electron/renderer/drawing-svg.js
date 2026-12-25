@@ -373,7 +373,23 @@ function renderSelection(el, scene) {
       `<circle class="drawing-endpoint-halo" cx="${px(x)}" cy="${px(y)}" r="14" fill="#6f8cff" fill-opacity="0.18" pointer-events="none"/>` +
       `<circle class="drawing-handle drawing-endpoint-hit" data-endpoint="${name}" cx="${px(x)}" cy="${px(y)}" r="16" fill="transparent" stroke="none"/>` +
       `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="${name}" cx="${px(x)}" cy="${px(y)}" r="8" fill="#ffffff" stroke="#6f8cff" stroke-width="2.5"/>`;
-    return endpoint("start", r.x1, r.y1) + endpoint("end", r.x2, r.y2);
+    let out = endpoint("start", r.x1, r.y1) + endpoint("end", r.x2, r.y2);
+    if ((el.route || "straight") === "orthogonal") {
+      const pts = connectorPoints(scene, el);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [x, y] = pts[i];
+        out += `<circle class="drawing-handle drawing-elbow-hit" data-elbow="${i - 1}" cx="${px(x)}" cy="${px(y)}" r="14" fill="transparent" stroke="none"/>` +
+          `<circle class="drawing-handle drawing-elbow-handle" data-elbow="${i - 1}" cx="${px(x)}" cy="${px(y)}" r="6" fill="#ffffff" stroke="#6f8cff" stroke-width="2"/>`;
+      }
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 18) continue;
+        const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+        out += `<circle class="drawing-handle drawing-elbow-add-hit" data-add-elbow="${i}" cx="${px(x)}" cy="${px(y)}" r="12" fill="transparent" stroke="none"/>` +
+          `<circle class="drawing-handle drawing-elbow-add" data-add-elbow="${i}" cx="${px(x)}" cy="${px(y)}" r="4.5" fill="#6f8cff" fill-opacity="0.18" stroke="#6f8cff" stroke-width="1.5"/>`;
+      }
+    }
+    return out;
   }
   const b = elementBounds(scene, el);
   const pad = 5;

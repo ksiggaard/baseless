@@ -1,6 +1,6 @@
 # ADR-0037: Own SVG drawing blocks with compact compressed markdown payload
 
-- **Status:** accepted
+- **Status:** accepted (custom multi-elbow connector waypoints added by ADR-0058)
 - **Date:** 2026-12-23
 - **Deciders:** Kasper (project owner)
 
