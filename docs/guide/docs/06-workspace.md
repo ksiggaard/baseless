@@ -47,7 +47,7 @@ open the workspace menu:
 
 In the Workspace view you can:
 
-- rename the workspace and choose an emoji, Material icon or uploaded image
+- rename the workspace and choose an emoji, Tabler icon or uploaded image
   icon with an optional colour;
 - toggle **Read-only** to block all edits in this workspace;
 - set **Content settings** for what this workspace allows (see below);
@@ -73,7 +73,7 @@ to this workspace (saved in `workspace.json` and synced with Git):
   **Images**, **Audio**, **Video**, **Documents** or **Other files** and blocked
   when its category is off.
 
-Icons are always supported: Material icons remain available even when emojis,
+Icons are always supported: Tabler icons remain available even when emojis,
 image icons and colours are disabled. Turning an option off stops new content
 of that kind and renders existing coloured icons in the theme default; existing
 pages, covers and images are not deleted.

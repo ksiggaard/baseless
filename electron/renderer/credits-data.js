@@ -18,11 +18,12 @@ export const CREDITS_SECTIONS = [
         note: "Syntax highlighting in code blocks.",
       },
       {
-        name: "material-symbols",
-        version: "0.51.0",
-        license: "Apache-2.0",
-        url: "https://github.com/google/material-design-icons",
-        note: "Monochrome icon font (Material Symbols Rounded).",
+        name: "Tabler Icons",
+        version: "3.62.0",
+        license: "MIT",
+        url: "https://tabler.io/icons",
+        copyright: "Copyright © 2020-2026 Paweł Kuna",
+        note: "Monochrome icon font (@tabler/icons-webfont) used across the interface.",
       },
       {
         name: "emojilib",

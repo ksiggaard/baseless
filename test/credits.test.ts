@@ -19,7 +19,7 @@ test("credits catalog has libraries and services sections, each item linked and 
 test("credits catalog attributes the licence-sensitive libraries and external services", () => {
   const byName = new Map(creditItems().map((i) => [i.name, i]));
   assert.equal(byName.get("highlight.js")?.license, "BSD-3-Clause");
-  assert.equal(byName.get("material-symbols")?.license, "Apache-2.0");
+  assert.equal(byName.get("Tabler Icons")?.license, "MIT");
   assert.equal(byName.get("emojilib")?.license, "MIT");
   assert.equal(byName.get("mermaid")?.license, "MIT");
   assert.equal(byName.get("lz-string")?.license, "WTFPL-2.0");

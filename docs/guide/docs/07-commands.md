@@ -144,7 +144,7 @@ rejected with `locked`.
 | `library` | flat list of every page and database with parent (Source) and `parentless` / `unreferenced` flags |
 | `duplicate_element` | duplicate a page/database with descendants |
 | `move_element` | set parent and sibling order |
-| `set_icon` | emoji/material icon, uploaded image icon, or color; `kind: "workspace"` sets the workspace icon in `workspace.json` |
+| `set_icon` | emoji/icon, uploaded image icon, or color; `kind: "workspace"` sets the workspace icon in `workspace.json` |
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |
 | `set_locked` | toggle the lock on a page or database |

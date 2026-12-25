@@ -11,7 +11,7 @@ Keep this file and `electron/renderer/credits-data.js` in sync.
 | Library | Version | Licence | Copyright | Used for |
 | --- | --- | --- | --- | --- |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause | Copyright © 2006, Ivan Sagalaev | Syntax highlighting in code blocks |
-| [material-symbols](https://github.com/google/material-design-icons) | 0.51.0 | Apache-2.0 | Google LLC / Material Design Icons contributors | Monochrome icon font (Material Symbols Rounded) |
+| [Tabler Icons](https://tabler.io/icons) | 3.62.0 | MIT | Copyright © 2020-2026 Paweł Kuna | Monochrome icon font (`@tabler/icons-webfont`) used across the interface |
 | [emojilib](https://github.com/muan/emojilib) | 4.0.3 | MIT | Copyright © 2014 Mu-An Chiou | Emoji search keywords and data |
 | [mermaid](https://github.com/mermaid-js/mermaid) | 13.0.0 | MIT | Copyright © 2014 - 2026 Knut Sveidqvist | Diagram rendering for Mermaid code blocks (bundled locally) |
 | [Architects Daughter](https://fonts.google.com/specimen/Architects+Daughter) | v20 (latin + latin-ext woff2) | SIL OFL 1.1 | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | Hand-drawn drawing text font (embedded; license: `electron/assets/fonts/ArchitectsDaughter-OFL.txt`) and inlined into exported SVGs |
