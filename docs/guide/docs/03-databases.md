@@ -55,6 +55,9 @@ item.
 
 ## Creating a database
 
+The database's top bar `⋯` menu includes **Delete database**. Deleting asks
+for confirmation and permanently removes the database together with its pages.
+
 1. Press `Ctrl/Cmd + N` and choose **Database**.
 2. Click **+ Add column** in the header row to add columns. Start with a
    **Name** column and add the columns you need.
