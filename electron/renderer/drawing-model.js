@@ -640,6 +640,48 @@ export function resizeElement(scene, id, box) {
   return true;
 }
 
+/** Reorder elements on the z-axis. Later elements paint on top. */
+export function arrangeElements(scene, ids, action) {
+  const els = Array.isArray(scene?.elements) ? scene.elements : null;
+  if (!els || !els.length) return false;
+  const list = Array.isArray(ids) ? ids : [ids];
+  const selected = new Set(list.filter((id) => id != null).map((id) => String(id)));
+  if (!selected.size) return false;
+  const isSelected = (el) => selected.has(String(el.id));
+  if (!els.some(isSelected)) return false;
+  const before = els.map((el) => el.id).join("\u0000");
+  let next;
+  if (action === "front" || action === "back") {
+    const picked = els.filter(isSelected);
+    const rest = els.filter((el) => !isSelected(el));
+    next = action === "front" ? [...rest, ...picked] : [...picked, ...rest];
+  } else if (action === "forward") {
+    next = els.slice();
+    for (let i = next.length - 2; i >= 0; i--) {
+      if (isSelected(next[i]) && !isSelected(next[i + 1])) {
+        [next[i], next[i + 1]] = [next[i + 1], next[i]];
+      }
+    }
+  } else if (action === "backward") {
+    next = els.slice();
+    for (let i = 1; i < next.length; i++) {
+      if (isSelected(next[i]) && !isSelected(next[i - 1])) {
+        [next[i], next[i - 1]] = [next[i - 1], next[i]];
+      }
+    }
+  } else {
+    return false;
+  }
+  if (next.map((el) => el.id).join("\u0000") === before) return false;
+  scene.elements = next;
+  return true;
+}
+
+export function bringToFront(scene, ids) { return arrangeElements(scene, ids, "front"); }
+export function bringForward(scene, ids) { return arrangeElements(scene, ids, "forward"); }
+export function sendBackward(scene, ids) { return arrangeElements(scene, ids, "backward"); }
+export function sendToBack(scene, ids) { return arrangeElements(scene, ids, "back"); }
+
 export function deleteElement(scene, id) {
   const before = scene.elements.length;
   scene.elements = scene.elements.filter((e) => {

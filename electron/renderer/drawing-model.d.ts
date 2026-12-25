@@ -72,6 +72,11 @@ export declare function setRotation(scene: DrawingScene, id: string, rotation: n
 export declare function resizeElementFromHandle(scene: DrawingScene, id: string, handle: string, point: { x: number; y: number }, start?: Record<string, any> | null): boolean;
 export declare function moveElement(scene: DrawingScene, id: string, dx: number, dy: number): boolean;
 export declare function resizeElement(scene: DrawingScene, id: string, box: { x: number; y: number; w: number; h: number }): boolean;
+export declare function arrangeElements(scene: DrawingScene, ids: string | string[], action: string): boolean;
+export declare function bringToFront(scene: DrawingScene, ids: string | string[]): boolean;
+export declare function bringForward(scene: DrawingScene, ids: string | string[]): boolean;
+export declare function sendBackward(scene: DrawingScene, ids: string | string[]): boolean;
+export declare function sendToBack(scene: DrawingScene, ids: string | string[]): boolean;
 export declare function deleteElement(scene: DrawingScene, id: string): boolean;
 export declare function hitTest(scene: DrawingScene, x: number, y: number, tolerance?: number): DrawingElement | null;
 export declare function elementsInRect(scene: DrawingScene, rect: { x: number; y: number; w: number; h: number }): string[];

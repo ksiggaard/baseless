@@ -89,7 +89,11 @@ inline block (`/inline-drawing`).
   **two-finger trackpad scrolling** to pan (pinch/ctrl-wheel zooms around the
   pointer), multi-selection with a
   **marquee selection square** and `Shift`-click toggling of selected elements
-  (group move/delete), and a left-side contextual **properties panel**
+  (group move/delete), a right-click **Arrange** context menu
+  (**Bring to Front**, **Bring Forward**, **Send Backward**, **Send to Back**)
+  that reorders shapes, lines, arrows, text and other elements on the z-axis
+  (scene-array paint order; multi-selection preserves relative order), and a
+  left-side contextual **properties panel**
   for the selected element (palette stroke/fill swatches, transparent fill,
   three line widths, solid/dashed/dotted line style, three sloppiness levels,
   hard/rounded corners, arrowhead modes, routing modes, edge label, S/M/L text
@@ -135,4 +139,6 @@ inline block (`/inline-drawing`).
   standalone drawing creation, toolbar/tool wiring, link picker and CSS;
   `test/drawing-style.test.ts` pins palette-linked colors, styles, routes,
   edge labels, three widths/sloppiness levels, opacity, shape text alignment,
-  the tools-only top bar and left properties panel.
+  the tools-only top bar and left properties panel; `test/drawing-arrange.test.ts`
+  pins z-order arrangement model operations, right-click Arrange menu wiring and
+  SVG paint order.
