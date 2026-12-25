@@ -76,11 +76,11 @@ export function mermaidPanView(view, dx, dy) {
   };
 }
 
-/** Resolve the selected diagram background mode (`white`/`black`) to a CSS
+/** Resolve the selected diagram background mode (`light`/`dark`) to a CSS
  *  colour, falling back to the caller's normal background (e.g. the theme). */
 export function mermaidBackgroundColor(mode, fallback = "") {
-  if (mode === "white") return "#ffffff";
-  if (mode === "black") return "#000000";
+  if (mode === "light") return "#ffffff";
+  if (mode === "dark") return "#000000";
   return fallback;
 }
 

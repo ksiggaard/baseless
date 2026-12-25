@@ -11501,6 +11501,77 @@ function mermaidDiagramTitle() {
   return "diagram";
 }
 
+let mermaidBgMenuClose = null;
+let mermaidBgMenuAnchor = null;
+
+/** Close the open Mermaid background dropdown (if any). */
+function closeMermaidBgMenu() {
+  const close = mermaidBgMenuClose;
+  mermaidBgMenuClose = null;
+  mermaidBgMenuAnchor = null;
+  if (close) close();
+}
+
+/** Open (or toggle) the Mermaid background dropdown: Light, Dark, Default,
+ *  with a checkmark on the current setting. Anchored to `anchor`. */
+function openMermaidBgMenu(anchor, currentMode, onPick) {
+  const sameAnchor = mermaidBgMenuAnchor === anchor;
+  closeMermaidBgMenu();
+  if (sameAnchor) return;
+  const current = currentMode === "light" || currentMode === "dark" ? currentMode : "default";
+  const menu = el("div", { class: "mermaid-bg-menu", role: "menu", "aria-label": "Diagram background" });
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("mousedown", onOutside, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", close);
+    anchor.setAttribute("aria-expanded", "false");
+    if (mermaidBgMenuClose === close) mermaidBgMenuClose = null;
+    if (mermaidBgMenuAnchor === anchor) mermaidBgMenuAnchor = null;
+  };
+  const onOutside = (e) => {
+    if (!menu.contains(e.target) && !anchor.contains?.(e.target)) close();
+  };
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    anchor.focus?.({ preventScroll: true });
+  };
+  for (const [mode, label] of [["light", "Light"], ["dark", "Dark"], ["default", "Default"]]) {
+    const selected = current === mode;
+    menu.append(el("button", {
+      class: "mermaid-bg-menu-item", type: "button", role: "menuitemradio",
+      "aria-checked": selected ? "true" : "false", "data-bg-mode": mode,
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        onPick(mode === "default" ? "" : mode);
+      },
+    },
+      el("span", { class: "mermaid-bg-menu-label" }, label),
+      el("span", { class: "mermaid-bg-menu-check", "aria-hidden": "true" }, selected ? "✓" : ""),
+    ));
+  }
+  document.body.append(menu);
+  const rect = anchor.getBoundingClientRect();
+  const mw = menu.offsetWidth || 150;
+  const mh = menu.offsetHeight || 104;
+  const left = Math.max(8, Math.min(window.innerWidth - mw - 8, rect.left));
+  let top = rect.bottom + 4;
+  if (top + mh > window.innerHeight - 8) top = Math.max(8, rect.top - mh - 4);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  anchor.setAttribute("aria-expanded", "true");
+  document.addEventListener("mousedown", onOutside, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", close);
+  mermaidBgMenuClose = close;
+  mermaidBgMenuAnchor = anchor;
+}
+
 /** Save a rendered Mermaid SVG (host element or raw SVG markup) as a file. */
 async function exportMermaidSvg(source, title = "", backgroundOverride = "") {
   const svgEl = typeof source === "string" ? null : source?.querySelector?.(".mermaid-diagram svg");
@@ -11543,7 +11614,7 @@ function openMermaidFullscreen(host, title = "") {
   const diagramTitle = title || mermaidDiagramTitle();
   const previousActive = document.activeElement;
   const initialBg = host?.dataset?.mermaidBg;
-  let backgroundMode = initialBg === "white" || initialBg === "black" ? initialBg : "";
+  let backgroundMode = initialBg === "light" || initialBg === "dark" ? initialBg : "";
 
   let view = { scale: 1, tx: 0, ty: 0 };
   const overlay = el("div", {
@@ -11597,6 +11668,7 @@ function openMermaidFullscreen(host, title = "") {
     applyView();
   };
   const close = () => {
+    closeMermaidBgMenu();
     overlay.remove();
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", onResize);
@@ -11610,16 +11682,12 @@ function openMermaidFullscreen(host, title = "") {
     onclick: (e) => { e.preventDefault(); action(); },
   }, glyph);
 
-  const bgWhiteBtn = btn("light_mode", "White background", () => setBackground("white"), "mermaid-fullscreen-bg-white");
-  const bgBlackBtn = btn("dark_mode", "Black background", () => setBackground("black"), "mermaid-fullscreen-bg-black");
-  function syncBgButtons() {
-    bgWhiteBtn.classList.toggle("active", backgroundMode === "white");
-    bgBlackBtn.classList.toggle("active", backgroundMode === "black");
-    bgWhiteBtn.setAttribute("aria-pressed", backgroundMode === "white" ? "true" : "false");
-    bgBlackBtn.setAttribute("aria-pressed", backgroundMode === "black" ? "true" : "false");
-  }
+  const bgBtn = btn("format_color_fill", "Background color", () => openMermaidBgMenu(bgBtn, backgroundMode, (mode) => setBackground(mode)), "mermaid-fullscreen-bg");
+  bgBtn.setAttribute("aria-haspopup", "menu");
+  bgBtn.setAttribute("aria-expanded", "false");
+  bgBtn.classList.toggle("active", backgroundMode !== "");
   function setBackground(mode) {
-    backgroundMode = mode === "white" || mode === "black" ? mode : "";
+    backgroundMode = mode === "light" || mode === "dark" ? mode : "";
     if (backgroundMode) viewport.dataset.mermaidBg = backgroundMode;
     else delete viewport.dataset.mermaidBg;
     if (host?.__setMermaidBg) host.__setMermaidBg(backgroundMode);
@@ -11627,10 +11695,10 @@ function openMermaidFullscreen(host, title = "") {
       if (backgroundMode) host.dataset.mermaidBg = backgroundMode;
       else delete host.dataset.mermaidBg;
     }
-    syncBgButtons();
+    bgBtn.classList.toggle("active", backgroundMode !== "");
+    bgBtn.setAttribute("aria-pressed", backgroundMode !== "" ? "true" : "false");
   }
   if (backgroundMode) viewport.dataset.mermaidBg = backgroundMode;
-  syncBgButtons();
 
   controls.append(
     btn("zoom_out", "Zoom out", () => zoomBy(1 / 1.25)),
@@ -11638,8 +11706,7 @@ function openMermaidFullscreen(host, title = "") {
     btn("zoom_in", "Zoom in", () => zoomBy(1.25)),
     btn("fit_screen", "Fit diagram to window", fit),
     btn("view_real_size", "Reset zoom to 100%", actualSize),
-    bgWhiteBtn,
-    bgBlackBtn,
+    bgBtn,
     btn("download", "Save diagram as SVG", () => { void exportMermaidSvg(markup, diagramTitle, backgroundMode); }, "mermaid-fullscreen-save"),
     btn("close", "Close full screen (Esc)", close, "mermaid-fullscreen-close"),
   );
@@ -11788,24 +11855,17 @@ function renderCodeBlock(block, uid, blocks) {
       if (!block.preview_only) codeInput.focus();
     },
   }, "code_off");
-  const bgWhiteBtn = el("button", {
-    class: "code-mermaid-btn mi code-mermaid-bg-white", type: "button",
-    title: "White background", "aria-label": "White background", "aria-pressed": "false",
+  const bgBtn = el("button", {
+    class: "code-mermaid-btn mi code-mermaid-bg", type: "button",
+    title: "Background color", "aria-label": "Background color",
+    "aria-haspopup": "menu", "aria-expanded": "false",
     onmousedown: (e) => {
       e.preventDefault();
+      e.stopPropagation();
       if (!isMermaidLang(block.lang)) return;
-      setMermaidBg("white");
+      openMermaidBgMenu(e.currentTarget, block.__mermaidBg || "default", (mode) => setMermaidBg(mode));
     },
-  }, "light_mode");
-  const bgBlackBtn = el("button", {
-    class: "code-mermaid-btn mi code-mermaid-bg-black", type: "button",
-    title: "Black background", "aria-label": "Black background", "aria-pressed": "false",
-    onmousedown: (e) => {
-      e.preventDefault();
-      if (!isMermaidLang(block.lang)) return;
-      setMermaidBg("black");
-    },
-  }, "dark_mode");
+  }, "format_color_fill");
   const saveSvgBtn = el("button", {
     class: "code-mermaid-btn mi code-mermaid-save", type: "button",
     title: "Save diagram as SVG", "aria-label": "Save diagram as SVG",
@@ -11825,7 +11885,7 @@ function renderCodeBlock(block, uid, blocks) {
   }, "fullscreen");
 
   const toolbar = el("div", { class: "code-toolbar" },
-    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgWhiteBtn, bgBlackBtn, saveSvgBtn, fullBtn, copyBtn);
+    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, copyBtn);
 
   // Gutter (line numbers) — shown when block.line_numbers is set.
   const lineCount = text.split("\n").length;
@@ -11876,7 +11936,7 @@ function renderCodeBlock(block, uid, blocks) {
   codeBlockEl.append(toolbar, body, mermaidHost);
 
   function setMermaidBg(mode) {
-    const clean = mode === "white" || mode === "black" ? mode : "";
+    const clean = mode === "light" || mode === "dark" ? mode : "";
     if (clean) block.__mermaidBg = clean;
     else delete block.__mermaidBg;
     syncMermaidControls();
@@ -11886,8 +11946,7 @@ function renderCodeBlock(block, uid, blocks) {
   function syncMermaidControls() {
     const active = isMermaidLang(block.lang);
     toggleCodeBtn.hidden = !active;
-    bgWhiteBtn.hidden = !active;
-    bgBlackBtn.hidden = !active;
+    bgBtn.hidden = !active;
     saveSvgBtn.hidden = !active;
     fullBtn.hidden = !active;
     const hidden = active && block.preview_only === true;
@@ -11896,13 +11955,11 @@ function renderCodeBlock(block, uid, blocks) {
     toggleCodeBtn.title = hidden ? "Show diagram code" : "Hide code and show only the diagram";
     toggleCodeBtn.setAttribute("aria-label", toggleCodeBtn.title);
     toggleCodeBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
-    const bgMode = block.__mermaidBg === "white" || block.__mermaidBg === "black" ? block.__mermaidBg : "";
-    bgWhiteBtn.classList.toggle("active", active && bgMode === "white");
-    bgBlackBtn.classList.toggle("active", active && bgMode === "black");
-    bgWhiteBtn.setAttribute("aria-pressed", active && bgMode === "white" ? "true" : "false");
-    bgBlackBtn.setAttribute("aria-pressed", active && bgMode === "black" ? "true" : "false");
+    const bgMode = block.__mermaidBg === "light" || block.__mermaidBg === "dark" ? block.__mermaidBg : "";
+    bgBtn.classList.toggle("active", active && bgMode !== "");
     if (active && bgMode) mermaidHost.dataset.mermaidBg = bgMode;
     else delete mermaidHost.dataset.mermaidBg;
+    if (!active) closeMermaidBgMenu();
   }
   syncMermaidControls();
   if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
