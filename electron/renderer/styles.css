@@ -3180,8 +3180,11 @@ html.theme-previewing body *::after {
 .audio-scrub { flex: 1; min-width: 80px; height: 4px; appearance: none; -webkit-appearance: none; border-radius: 3px; background: linear-gradient(to right, var(--accent) 0, var(--accent) var(--audio-progress, 0%), var(--line-strong) var(--audio-progress, 0%), var(--line-strong) 100%); cursor: pointer; outline: none; }
 .audio-scrub::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: 2px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
 .audio-scrub::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: 2px solid var(--accent); }
-.audio-spectrogram { flex: 0 1 144px; width: 144px; min-width: 84px; height: 30px; display: block; border: 1px solid var(--line); border-radius: 6px; background: #06101c; transition: border-color .15s ease, box-shadow .15s ease; }
-.audio-spectrogram.playing { border-color: color-mix(in srgb, var(--accent) 75%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent); }
+.audio-progress { position: relative; flex: 1 1 auto; min-width: 80px; height: 32px; display: flex; align-items: flex-end; padding: 0 4px 5px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: color-mix(in srgb, var(--bg-deep) 78%, transparent); transition: border-color .15s ease, box-shadow .15s ease; }
+.audio-progress.playing { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 30%, transparent); }
+.audio-spectrum { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; display: block; pointer-events: none; opacity: .75; transition: opacity .15s ease; }
+.audio-progress.playing .audio-spectrum { opacity: 1; }
+.audio-progress .audio-scrub { position: relative; z-index: 1; flex: 1 1 auto; width: 100%; min-width: 0; margin: 0; }
 .audio-error { flex: 0 1 auto; color: var(--danger); font-size: 11px; }
 
 .audio-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 26; width: min(760px, calc(100% - 32px)); min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
@@ -3201,7 +3204,6 @@ html.theme-previewing body *::after {
 .audio-bar.recording .audio-bar-btn:hover:not(:disabled) { background: rgba(255,255,255,0.16); }
 .audio-bar-stop { background: #fff; color: #b91c1c; border-color: #fff; }
 .audio-bar.recording .audio-bar-stop { background: #fff; color: #b91c1c; }
-.audio-bar-scrub-wrap { flex: 1; min-width: 80px; display: flex; align-items: center; }
 .audio-bar-scrub { width: 100%; }
 .audio-bar-source { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
 .audio-bar-source:hover { background: var(--chip); }
