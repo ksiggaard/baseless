@@ -23177,10 +23177,7 @@ async function runAiAgent(chat) {
   state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
 }
 
-      let allowed = true;
-      if (toolRequiresConfirmation(tc.name, tc.arguments)) {
-        allowed = await requestAiConfirmation(tc);
-      }/** Every request made on behalf of the built-in assistant excludes private items. */
+/** Every request made on behalf of the built-in assistant excludes private items. */
 function aiRequest(cmd, args = {}) {
   return api.request(cmd, { ...(args && typeof args === "object" ? args : {}), exclude_private: true });
 }

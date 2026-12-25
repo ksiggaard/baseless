@@ -72,6 +72,16 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(toggle, /auto_awesome/);
 });
 
+test("runAiAgent keeps confirmation gating inside the tool loop exactly once", () => {
+  const start = app.indexOf("async function runAiAgent(chat) {");
+  const end = app.indexOf("/** Every request made on behalf of the built-in assistant", start);
+  assert.ok(start > 0 && end > start, "found runAiAgent body");
+  const body = app.slice(start, end);
+  assert.equal((app.match(/let allowed = true;/g) || []).length, 1, "no orphaned confirmation block outside runAiAgent");
+  assert.equal((app.match(/requestAiConfirmation\(tc\)/g) || []).length, 1, "confirmation request appears once");
+  assert.match(body, /let allowed = true;[\s\S]{0,160}toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation\(tc\)/);
+});
+
 test("AI panel fills the height below the tabs and pushes the page topbar left", () => {
   const content = /const contentBody = el\("div", \{ class: "content-body" \},[\s\S]{0,500}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/.exec(app)?.[0] ?? "";
   assert.ok(content, "found content layout");
