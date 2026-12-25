@@ -435,10 +435,11 @@ changes show a marker in the view bar until you save or clear them in the
 
 ### View tabs and view options
 
-- Open the **View** popover to edit the **View name**, **Sort** and
-  **Group by**, choose the **View layout** (Table, List or Board), configure
-  the options for that layout (Table options, List layout or Board layout),
-  and set **Open pages as**.
+- Open the **View** popover to change the view icon (the button before the
+  view name), edit the **View name**, **Sort** and **Group by**, choose the
+  **View layout** (Table, List or Board), configure the options for that
+  layout (Table options, List layout or Board layout), and set **Open pages
+  as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
 - Open the database `⋯` menu → **Layout** and use **View list position** to

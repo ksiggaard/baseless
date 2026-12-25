@@ -1,6 +1,6 @@
 # ADR-0048: Filter popover vs View settings ownership
 
-- **Status:** accepted
+- **Status:** accepted (name-row icon selector refined by ADR-0051)
 - **Date:** 2026-12-25
 - **Deciders:** Kasper (project owner)
 

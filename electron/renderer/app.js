@@ -7188,20 +7188,29 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         nameInput.addEventListener("keydown", (e) => {
           if (e.key === "Enter") { e.preventDefault(); nameInput.blur(); }
         });
+        const iconBtn = el("button", {
+          class: "views-settings-icon-btn", type: "button", title: "Change view icon", "aria-label": "Change view icon",
+          onmousedown: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+            openViewIconPicker(activeView, tableId, iconBtn);
+          },
+        }, viewIconEl(activeView));
         nameRow = el("div", { class: "views-settings-name" },
           el("div", { class: "filter-sec-title" }, "View name"),
           el("div", { class: "views-settings-name-edit" },
+            iconBtn,
             nameInput,
-            el("button", {
-              class: "views-settings-name-save mi", type: "button", title: "Rename view", "aria-label": "Rename view",
-              onmousedown: (e) => { e.preventDefault(); void commitName(); },
-            }, "check"),
           ),
         );
       } else {
         nameRow = el("div", { class: "views-settings-name" },
           el("div", { class: "filter-sec-title" }, "View name"),
-          el("div", { class: "filter-name-hint" }, activeView.name || ""),
+          el("div", { class: "views-settings-name-edit" },
+            el("span", { class: "views-settings-icon-static" }, viewIconEl(activeView)),
+            el("div", { class: "filter-name-hint" }, activeView.name || ""),
+          ),
         );
       }
     }
@@ -7325,9 +7334,9 @@ function openViewRenameDialog(view, tableId) {
 /** Icon picker for a view tab: searchable Material icons, an emoji/short
  *  text input, and a Default button (clears to the table icon). Saves via
  *  upsert_view icon. */
-function openViewIconPicker(view, tableId) {
+function openViewIconPicker(view, tableId, anchorEl = null) {
   document.querySelectorAll(".view-icon-popover").forEach((n) => n.remove());
-  const anchor = document.querySelector(`.db-view-tab[data-view-id="${CSS.escape(view.id)}"]`);
+  const anchor = anchorEl || document.querySelector(`.db-view-tab[data-view-id="${CSS.escape(view.id)}"]`);
   const r = anchor ? anchor.getBoundingClientRect() : { left: 200, top: 200, right: 220 };
   const pop = el("div", { class: "prop-popover view-icon-popover", style: `left:${Math.round(r.right + 6)}px; top:${Math.round(r.top)}px` });
   const current = view.icon || "";
