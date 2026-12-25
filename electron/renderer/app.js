@@ -6169,7 +6169,7 @@ function renderDbViewTabs(tableId, data) {
 /** "New view" dialog: name, layout (Table/List/Board + board base property),
  *  grouping and filters all in the first dialog. Sort/current group display
  *  come from the current view; the new view is created and selected. */
-function openNewViewDialog(tableId, data) {
+function openNewViewDialog(tableId, data, opts = {}) {
   const st = tableViewState(tableId);
   const views = data.views || [];
   const defs = (data.column_defs || []).slice();
@@ -6181,7 +6181,7 @@ function openNewViewDialog(tableId, data) {
   let layoutDraft = normalizeViewLayout(data.layout);
   const boardChoices = boardBaseColumns(defs);
   let boardBy = (currentBoard && currentBoard.by) || boardChoices[0]?.key || "";
-  const filterDraft = normalizeFilter(structuredClone(effectiveFilter(st, views)));
+  const filterDraft = normalizeFilter(structuredClone(opts.filter || effectiveFilter(st, views)));
   if (filterIsEmpty(filterDraft)) filterDraft.children = [];
   let groupDraft = normalizeGroupBy(structuredClone(currentGroup));
   const sorts = effectiveSorts(tableId, data);
@@ -6901,6 +6901,15 @@ function openBoardColumnsDialog(tableId, data, opts = {}) {
 function openViewsSettingsPopover(anchor, tableId, data) {
   document.querySelectorAll(".views-settings-popover").forEach((n) => n.remove());
   let currentData = data;
+  const initialViewState = tableViewState(tableId);
+  const initialActiveView = initialViewState.activeViewId
+    ? (data.views || []).find((v) => v.id === initialViewState.activeViewId)
+    : null;
+  let draftSorts = structuredClone(initialViewState.tempSort || (initialActiveView && initialActiveView.sort) || []);
+  let draftGroupBy = normalizeGroupBy(initialViewState.tempGroupBy || (initialActiveView && initialActiveView.group_by) || null);
+  const cleanDraftSorts = () => draftSorts
+    .filter((s) => s.field && s.field.trim())
+    .map((s) => ({ field: s.field, direction: s.direction === "desc" ? "desc" : "asc" }));
   const pop = el("div", { class: "prop-popover views-settings-popover" });
   const viewButton = () => document.querySelector(".db-views-btn") || anchor;
   const setButtonOpen = (on) => {
@@ -6931,6 +6940,142 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       if (r.result.open_mode !== undefined) targetData.open_mode = r.result.open_mode;
     }
     return true;
+  };
+  const persistViewQuery = async (patch) => {
+    const d = currentData;
+    if (!!d.locked || currentReadonly()) return false;
+    const st = tableViewState(tableId);
+    const active = st.activeViewId ? (d.views || []).find((v) => v.id === st.activeViewId) : null;
+    if (active) {
+      const res = await dbRequest("upsert_view", { id: active.id, name: active.name, ...patch });
+      if (!res) return false;
+      st.tempSort = null;
+      st.tempGroupBy = null;
+    } else {
+      if (Object.prototype.hasOwnProperty.call(patch, "sort")) st.tempSort = patch.sort;
+      if (Object.prototype.hasOwnProperty.call(patch, "group_by")) st.tempGroupBy = patch.group_by;
+    }
+    delete state.tablePage[tableId];
+    await reloadTable(tableId);
+    currentData = currentTableData(tableId) || currentData;
+    redraw();
+    positionPop();
+    setButtonOpen(true);
+    return true;
+  };
+  const renderViewSorts = () => {
+    const defs = (currentData.column_defs || []).slice();
+    const locked = !!currentData.locked || currentReadonly();
+    const rows = draftSorts.map((s, i) => {
+      const colSel = el("select", { class: "filter-field", disabled: locked ? "disabled" : null },
+        el("option", { value: "" }, "Choose column"),
+        ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
+      );
+      colSel.value = s.field || "";
+      if (s.field && !defs.some((d) => d.key === s.field)) {
+        colSel.append(el("option", { value: s.field }, `Missing column (${s.field})`));
+        colSel.value = s.field;
+      }
+      const dirSel = el("select", { class: "filter-op", disabled: locked ? "disabled" : null },
+        el("option", { value: "asc" }, "Ascending"),
+        el("option", { value: "desc" }, "Descending"),
+      );
+      dirSel.value = s.direction === "desc" ? "desc" : "asc";
+      const saveSort = () => {
+        const list = cleanDraftSorts();
+        void persistViewQuery({ sort: list.length ? list : null });
+      };
+      colSel.addEventListener("change", () => { s.field = colSel.value; saveSort(); });
+      dirSel.addEventListener("change", () => { s.direction = dirSel.value; saveSort(); });
+      return el("div", { class: "filter-rule" }, colSel, dirSel,
+        el("button", { class: "filter-remove mi", type: "button", title: "Move up", disabled: locked || i === 0 ? "disabled" : null, onmousedown: (e) => {
+          e.preventDefault();
+          if (locked || i === 0) return;
+          const [x] = draftSorts.splice(i, 1);
+          draftSorts.splice(i - 1, 0, x);
+          saveSort();
+        } }, "arrow_upward"),
+        el("button", { class: "filter-remove mi", type: "button", title: "Remove sort", disabled: locked ? "disabled" : null, onmousedown: (e) => {
+          e.preventDefault();
+          if (locked) return;
+          draftSorts.splice(i, 1);
+          saveSort();
+        } }, "close"),
+      );
+    });
+    return el("div", { class: "filter-settings-sec" },
+      ...rows,
+      rows.length === 0 ? el("div", { class: "filter-empty-hint" }, "No sort — custom page order.") : null,
+      el("div", { class: "filter-settings-actions" },
+        el("button", { class: "small-btn", type: "button", disabled: locked ? "disabled" : null, onmousedown: (e) => {
+          e.preventDefault();
+          if (locked) return;
+          draftSorts.push({ field: defs[0]?.key || "", direction: "asc" });
+          const list = cleanDraftSorts();
+          void persistViewQuery({ sort: list.length ? list : null });
+        } }, "+ Sort column"),
+      ),
+    );
+  };
+  const renderViewGroupBy = () => {
+    const defs = (currentData.column_defs || []).slice();
+    const locked = !!currentData.locked || currentReadonly();
+    const fieldSel = el("select", { class: "filter-field", disabled: locked ? "disabled" : null },
+      el("option", { value: "" }, "No grouping"),
+      ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
+    );
+    fieldSel.value = draftGroupBy ? draftGroupBy.field : "";
+    const def = draftGroupBy ? defs.find((d) => d.key === draftGroupBy.field) || null : null;
+    const pt = def ? propTypeForColumn(def) : "";
+    fieldSel.addEventListener("change", () => {
+      const key = fieldSel.value;
+      if (!key) draftGroupBy = null;
+      else {
+        const d = defs.find((x) => x.key === key);
+        const t = d ? propTypeForColumn(d) : "";
+        const dateDefault = t === "date" || t === "created_time" || t === "last_edited_time" ? "day" : null;
+        draftGroupBy = { field: key, date: dateDefault, number: t === "number" ? { mode: "distinct" } : null };
+      }
+      void persistViewQuery({ group_by: draftGroupBy ? structuredClone(draftGroupBy) : null });
+    });
+    const extras = [];
+    if (draftGroupBy && pt === "number") {
+      const modeSel = el("select", { class: "filter-op", title: "Number grouping", disabled: locked ? "disabled" : null },
+        el("option", { value: "distinct" }, "Each number"),
+        el("option", { value: "range" }, "Range of"),
+      );
+      modeSel.value = draftGroupBy.number && draftGroupBy.number.mode === "range" ? "range" : "distinct";
+      extras.push(el("span", { class: "filter-inline-label" }, "Numbers:"), modeSel);
+      if (modeSel.value === "range") {
+        const intervalInp = el("input", { class: "filter-value", type: "number", min: "1", step: "any", value: String(draftGroupBy.number?.interval ?? 10), title: "Range size", disabled: locked ? "disabled" : null });
+        intervalInp.addEventListener("change", () => {
+          const n = Number(intervalInp.value);
+          draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: Number.isFinite(n) && n > 0 ? n : 10 } };
+          void persistViewQuery({ group_by: structuredClone(draftGroupBy) });
+        });
+        extras.push(intervalInp);
+      }
+      modeSel.addEventListener("change", () => {
+        if (modeSel.value === "range") draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: draftGroupBy.number?.interval || 10 } };
+        else draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "distinct" } };
+        void persistViewQuery({ group_by: draftGroupBy ? structuredClone(draftGroupBy) : null });
+      });
+    }
+    if (draftGroupBy && draftGroupBy.date) {
+      const dateSel = el("select", { class: "filter-op", title: "Date bucket", disabled: locked ? "disabled" : null },
+        ...DATE_BUCKETS.map((b) => el("option", { value: b.id }, b.label)),
+      );
+      dateSel.value = draftGroupBy.date;
+      dateSel.addEventListener("change", () => {
+        draftGroupBy = { ...draftGroupBy, date: dateSel.value };
+        void persistViewQuery({ group_by: structuredClone(draftGroupBy) });
+      });
+      extras.push(el("span", { class: "filter-inline-label" }, "By:"), dateSel);
+    }
+    return el("div", { class: "filter-settings-sec" },
+      el("div", { class: "filter-rule" }, fieldSel, ...extras),
+      el("div", { class: "filter-empty-hint" }, "One sub-table per distinct value, with the value as the headline."),
+    );
   };
   const redraw = () => {
     const d = currentData;
@@ -7019,7 +7164,48 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column options"),
         ]
       : [];
+    let nameRow = null;
+    if (activeView) {
+      if (!locked) {
+        const nameInput = el("input", {
+          class: "filter-name-input views-view-name-input", type: "text", value: activeView.name || "",
+          placeholder: "View name", spellcheck: "false", autocomplete: "off",
+        });
+        const commitName = async () => {
+          const name = nameInput.value.trim();
+          if (!name) { nameInput.value = activeView.name || ""; return; }
+          if (name === activeView.name) return;
+          const res = await dbRequest("upsert_view", { id: activeView.id, name });
+          if (!res) return;
+          await reloadTable(tableId);
+          currentData = currentTableData(tableId) || currentData;
+          redraw();
+          positionPop();
+          setButtonOpen(true);
+        };
+        nameInput.addEventListener("change", () => { void commitName(); });
+        nameInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); nameInput.blur(); }
+        });
+        nameRow = el("div", { class: "views-settings-name" },
+          el("div", { class: "filter-sec-title" }, "View name"),
+          el("div", { class: "views-settings-name-edit" },
+            nameInput,
+            el("button", {
+              class: "views-settings-name-save mi", type: "button", title: "Rename view", "aria-label": "Rename view",
+              onmousedown: (e) => { e.preventDefault(); void commitName(); },
+            }, "check"),
+          ),
+        );
+      } else {
+        nameRow = el("div", { class: "views-settings-name" },
+          el("div", { class: "filter-sec-title" }, "View name"),
+          el("div", { class: "filter-name-hint" }, activeView.name || ""),
+        );
+      }
+    }
     pop.replaceChildren(
+      ...(nameRow ? [nameRow] : []),
       el("div", { class: "filter-sec-title" }, "View layout"),
       el("div", { class: "views-settings-row" },
         optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
@@ -7038,6 +7224,10 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         el("div", { class: "filter-sec-title" }, "Board layout"),
         el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
       ] : []),
+      el("div", { class: "filter-sec-title" }, "Sort"),
+      renderViewSorts(),
+      el("div", { class: "filter-sec-title" }, "Group by"),
+      renderViewGroupBy(),
       el("div", { class: "filter-sec-title" }, "Open pages as"),
       el("div", { class: "views-settings-row" },
         optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),
@@ -7210,7 +7400,7 @@ function renderDbViewBar(tableId, data, addRow = null) {
 
   const filterBtn = el("button", {
     class: `small-btn db-filter-btn${filtered ? " active" : ""}`,
-    title: filtered ? describeFilter(filter, defs) : "Filter, sort and group pages",
+    title: filtered ? describeFilter(filter, defs) : "Filter pages",
     onmousedown: (e) => {
       e.preventDefault();
       openFilterPopover(filterBtn, tableId, data);
@@ -7866,18 +8056,10 @@ function openFilterPopover(anchor, tableId, data) {
   const editingView = !!active;
   let draft = normalizeFilter(structuredClone(effectiveFilter(st, views)));
   if (filterIsEmpty(draft) && draft.children.length === 0) draft = emptyGroup();
-  const draftSorts = structuredClone(st.tempSort || (active && active.sort) || []);
-  let draftGroupBy = normalizeGroupBy(st.tempGroupBy || (active && active.group_by) || null);
 
   const pop = el("div", { class: "prop-popover filter-popover" });
   let countTimer = 0;
   const body = el("div", { class: "filter-pop-body" });
-  const settingsBody = el("div", { class: "filter-settings-body" });
-  const nameRow = el("div", { class: "filter-pop-name" },
-    el("input", { class: "filter-name-input", type: "text", placeholder: "View name", value: active ? active.name : "", spellcheck: "false", autocomplete: "off" }),
-    el("span", { class: "filter-name-hint" }, locked ? "Locked — temporary filters only" : (editingView ? "Saving updates this view" : "Apply saves a new view")),
-  );
-  const nameInput = nameRow.querySelector("input");
   const err = el("div", { class: "filter-pop-error" });
   const countEl = el("span", { class: "filter-pop-count" });
 
@@ -7906,106 +8088,8 @@ function openFilterPopover(anchor, tableId, data) {
     }, 80);
   };
 
-  const defFor = (key) => defs.find((d) => d.key === key) || null;
-
-  // ---- Sort list (multi-column) ------------------------------------------
-  const renderSorts = () => {
-    const rows = draftSorts.map((s, i) => {
-      const colSel = el("select", { class: "filter-field" },
-        el("option", { value: "" }, "Choose column"),
-        ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
-      );
-      colSel.value = s.field || "";
-      if (s.field && !defFor(s.field)) {
-        colSel.append(el("option", { value: s.field }, `Missing column (${s.field})`));
-        colSel.value = s.field;
-      }
-      const dirSel = el("select", { class: "filter-op" },
-        el("option", { value: "asc" }, "Ascending"),
-        el("option", { value: "desc" }, "Descending"),
-      );
-      dirSel.value = s.direction === "desc" ? "desc" : "asc";
-      colSel.addEventListener("change", () => { s.field = colSel.value; });
-      dirSel.addEventListener("change", () => { s.direction = dirSel.value; });
-      return el("div", { class: "filter-rule" }, colSel, dirSel,
-        el("button", { class: "filter-remove mi", title: "Move up", disabled: i === 0, onmousedown: (e) => { e.preventDefault(); if (i > 0) { const [x] = draftSorts.splice(i, 1); draftSorts.splice(i - 1, 0, x); renderSettings(); } } }, "arrow_upward"),
-        el("button", { class: "filter-remove mi", title: "Remove sort", onmousedown: (e) => { e.preventDefault(); draftSorts.splice(i, 1); renderSettings(); } }, "close"),
-      );
-    });
-    return el("div", { class: "filter-settings-sec" },
-      el("div", { class: "filter-sec-title" }, "Sort"),
-      ...rows,
-      rows.length === 0 ? el("div", { class: "filter-empty-hint" }, "No sort — custom page order.") : null,
-      el("div", { class: "filter-settings-actions" },
-        el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); draftSorts.push({ field: defs[0]?.key || "", direction: "asc" }); renderSettings(); } }, "+ Sort column"),
-      ),
-    );
-  };
-
-  // ---- Group by -----------------------------------------------------------
-  const renderGroupBy = () => {
-    const fieldSel = el("select", { class: "filter-field" },
-      el("option", { value: "" }, "No grouping"),
-      ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
-    );
-    fieldSel.value = draftGroupBy ? draftGroupBy.field : "";
-    const def = draftGroupBy ? defFor(draftGroupBy.field) : null;
-    const pt = def ? propTypeForColumn(def) : "";
-    fieldSel.addEventListener("change", () => {
-      const key = fieldSel.value;
-      if (!key) draftGroupBy = null;
-      else {
-        const d = defFor(key);
-        const t = d ? propTypeForColumn(d) : "";
-        const dateDefault = t === "date" || t === "created_time" || t === "last_edited_time" ? "day" : null;
-        draftGroupBy = { field: key, date: dateDefault, number: t === "number" ? { mode: "distinct" } : null };
-      }
-      renderSettings();
-    });
-    const extras = [];
-    if (draftGroupBy && pt === "number") {
-      const modeSel = el("select", { class: "filter-op", title: "Number grouping" },
-        el("option", { value: "distinct" }, "Each number"),
-        el("option", { value: "range" }, "Range of"),
-      );
-      modeSel.value = draftGroupBy.number && draftGroupBy.number.mode === "range" ? "range" : "distinct";
-      extras.push(el("span", { class: "filter-inline-label" }, "Numbers:"), modeSel);
-      if (modeSel.value === "range") {
-        const intervalInp = el("input", { class: "filter-value", type: "number", min: "1", step: "any", value: String(draftGroupBy.number?.interval ?? 10), title: "Range size" });
-        intervalInp.addEventListener("input", () => {
-          const n = Number(intervalInp.value);
-          draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: Number.isFinite(n) && n > 0 ? n : 10 } };
-        });
-        extras.push(intervalInp);
-      }
-      modeSel.addEventListener("change", () => {
-        if (modeSel.value === "range") draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: draftGroupBy.number?.interval || 10 } };
-        else draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "distinct" } };
-        renderSettings();
-      });
-    }
-    if (draftGroupBy && draftGroupBy.date) {
-      const dateSel = el("select", { class: "filter-op", title: "Date bucket" },
-        ...DATE_BUCKETS.map((b) => el("option", { value: b.id }, b.label)),
-      );
-      dateSel.value = draftGroupBy.date;
-      dateSel.addEventListener("change", () => { draftGroupBy = { ...draftGroupBy, date: dateSel.value }; });
-      extras.push(el("span", { class: "filter-inline-label" }, "By:"), dateSel);
-    }
-    return el("div", { class: "filter-settings-sec" },
-      el("div", { class: "filter-sec-title" }, "Group by"),
-      el("div", { class: "filter-rule" }, fieldSel, ...extras),
-      el("div", { class: "filter-empty-hint" }, "One sub-table per distinct value, with the value as the headline."),
-    );
-  };
-
-  const renderSettings = () => {
-    settingsBody.replaceChildren(renderSorts(), renderGroupBy());
-  };
-
   const redraw = () => {
     body.replaceChildren(renderFilterEditor(defs, draft, scheduleCount));
-    renderSettings();
     updateCount();
   };
 
@@ -8023,12 +8107,8 @@ function openFilterPopover(anchor, tableId, data) {
 
   const setError = (msg) => { err.textContent = msg || ""; };
 
-  const cleanSorts = () => draftSorts.filter((s) => s.field && s.field.trim()).map((s) => ({ field: s.field, direction: s.direction === "desc" ? "desc" : "asc" }));
-
   const applyTemp = async () => {
     st.tempFilter = filterIsEmpty(draft) ? null : structuredClone(draft);
-    st.tempSort = cleanSorts().length ? cleanSorts() : null;
-    st.tempGroupBy = draftGroupBy ? structuredClone(draftGroupBy) : null;
     st.draft = null;
     st.dirty = false;
     close();
@@ -8044,27 +8124,16 @@ function openFilterPopover(anchor, tableId, data) {
     // Strip empty placeholder rules, then normalize.
     const strip = (g) => ({ combinator: g.combinator === "or" ? "or" : "and", children: g.children.filter((c) => Array.isArray(c.children) || (c.field && c.field.trim())).map((c) => (Array.isArray(c.children) ? strip(c) : c)) });
     const filter = filterIsEmpty(clean) ? emptyGroup() : strip(clean);
-    const sorts = cleanSorts();
-    const groupBy = draftGroupBy ? structuredClone(draftGroupBy) : null;
-    const payload = { filter, sort: sorts.length ? sorts : null, group_by: groupBy };
     if (editingView) {
-      const res = await dbRequest("upsert_view", { id: active.id, name: active.name, ...payload });
+      const res = await dbRequest("upsert_view", { id: active.id, name: active.name, filter });
       if (!res) return;
-      st.tempFilter = null; st.tempSort = null; st.tempGroupBy = null; st.draft = null; st.dirty = false;
+      st.tempFilter = null; st.draft = null; st.dirty = false;
       close();
       await reloadTable(tableId);
       return;
     }
-    const name = (nameInput.value || "").trim();
-    if (!name) { setError("Give the view a name to save it (or use Apply temporarily)."); nameInput.focus(); return; }
-    const res = await dbRequest("upsert_view", { tableId, name, ...payload });
-    if (!res) return;
-    const sel = await dbRequest("set_view", { tableId, viewId: res.id });
-    if (!sel) return;
-    st.activeViewId = res.id;
-    st.tempFilter = null; st.tempSort = null; st.tempGroupBy = null; st.draft = null; st.dirty = false;
     close();
-    await reloadTable(tableId);
+    openNewViewDialog(tableId, data, { filter });
   };
 
   const footer = el("div", { class: "filter-pop-footer" },
@@ -8072,11 +8141,11 @@ function openFilterPopover(anchor, tableId, data) {
     el("div", { class: "filter-pop-buttons" },
       el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
       el("button", { class: "small-btn", title: "Use this filter for this session only", onmousedown: (e) => { e.preventDefault(); applyTemp(); } }, "Apply temporarily"),
-      el("button", { class: "small-btn primary-btn filter-apply", disabled: locked, onmousedown: (e) => { e.preventDefault(); applySave(); } }, editingView ? "Save view" : "Apply"),
+      el("button", { class: "small-btn primary-btn filter-apply", disabled: locked, onmousedown: (e) => { e.preventDefault(); applySave(); } }, editingView ? "Save view" : "New view…"),
     ),
   );
 
-  pop.append(el("div", { class: "filter-pop-title" }, active ? `Edit view: ${active.name}` : "View settings"), ...(locked && !editingView ? [] : [nameRow]), el("div", { class: "filter-sec-title" }, "Filter"), body, settingsBody, err, footer);
+  pop.append(el("div", { class: "filter-pop-title" }, active ? `Filter: ${active.name}` : "Filter"), el("div", { class: "filter-sec-title" }, "Filter"), body, err, footer);
   redraw();
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();

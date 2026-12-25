@@ -331,11 +331,13 @@ The dialog lets you choose:
   range;
 - **filters** — show only pages matching conditions.
 
-You can apply a filter temporarily with **Apply temporarily** to preview it
-without changing anything; on **All pages** that is session-only unless you
-save it as a new view. If you apply a temporary filter while an existing saved
-view is selected, open the view settings again and choose **Save view** to add
-those changes to that view.
+The **Filter** button opens a popover for filter rules only. You can apply a
+filter temporarily with **Apply temporarily** to preview it without changing
+anything; on **All pages** **New view…** opens the new-view dialog with those
+rules so you can name and save the view. If you apply a temporary filter while
+an existing saved view is selected, open **Filter** and choose **Save view**
+to add those changes to that view. View name, **Sort** and **Group by** live
+in the **View** popover, not in **Filter**.
 
 The same pages appear in every view; changing a cell in one view changes it
 everywhere.
@@ -403,27 +405,35 @@ example Status: Planned, Active, Done).
 
 ### Sorting, grouping and filtering
 
-- **Sort** — click a column menu → **Sort**, or use the view's sort control.
-  You can sort by multiple columns; sorted views show a hint when drag
-  ordering is disabled.
-- **Group** — group pages into sections by a Select column, by date buckets
-  (hour, day, month, year, decade, century) or by number ranges. Groups can
-  be collapsed, hidden or reordered; an empty *No value* group appears last
-  when some pages have no value.
-- **Filter** — build rules with **Match all** (AND) or **Match any** (OR)
-  and nest groups for more complex logic. Operators include equals, not
-  equals, contains, starts/ends with, greater/less than, is empty, is not
-  empty, in and not in. Filters work on select options, numbers, dates,
-  checkboxes, relations and formulas too.
+- **View name** — open the **View** popover and edit **View name** (or use the
+  view tab menu's **Rename**) to rename the current saved view.
+- **Sort** — click a column menu → **Sort**, or use the **Sort** section in
+  the **View** popover. Add, remove or reorder multiple sort columns; sorted
+  views show a hint when drag ordering is disabled. Sort changes in the
+  **View** popover are saved to the active saved view immediately (on
+  **All pages** they are temporary for the session).
+- **Group by** — use **Group by** in the **View** popover to group pages into
+  sections by a Select column, by date buckets (hour, day, month, year,
+  decade, century) or by number ranges. Groups can be collapsed, hidden or
+  reordered; an empty *No value* group appears last when some pages have no
+  value. Grouping changes are saved to the active saved view immediately (on
+  **All pages** they are temporary).
+- **Filter** — open **Filter** and build rules with **Match all** (AND) or
+  **Match any** (OR) and nest groups for more complex logic. Operators include
+  equals, not equals, contains, starts/ends with, greater/less than, is empty,
+  is not empty, in and not in. Filters work on select options, numbers, dates,
+  checkboxes, relations and formulas too. **Save view** updates the active
+  saved view; **Apply temporarily** previews for the session; **New view…**
+  opens the new-view dialog with the current rules.
 
-Edits to filters, sorts and groups can be saved with the view; temporary
-changes are shown with a marker until you save or discard them.
+Temporary changes show a marker in the view bar until you save or clear them.
 
 ### View tabs and view options
 
-- Open the **View** popover to choose the **View layout** (Table, List or
-  Board) and the options for that layout (Table options, List layout or
-  Board layout) plus **Open pages as**.
+- Open the **View** popover to edit the **View name**, **Sort** and
+  **Group by**, choose the **View layout** (Table, List or Board), configure
+  the options for that layout (Table options, List layout or Board layout),
+  and set **Open pages as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
 - Open the database `⋯` menu → **Layout** and use **View list position** to
