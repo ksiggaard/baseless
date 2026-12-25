@@ -43,10 +43,29 @@ export function buildOverallCalendarEvents(sources) {
   return out;
 }
 
-/** Drop events whose source database id is hidden in the calendar filters. */
-export function filterOverallCalendarEvents(events, hiddenSourceIds) {
+/** Drop events whose source database id or date-property key is hidden.
+ *  `hiddenDateFields` may be a Map sourceId -> Set/array of field keys (or
+ *  a plain object with the same shape). */
+export function filterOverallCalendarEvents(events, hiddenSourceIds, hiddenDateFields = null) {
   const hidden = hiddenSourceIds && typeof hiddenSourceIds.has === "function"
     ? hiddenSourceIds
     : new Set(Array.isArray(hiddenSourceIds) ? hiddenSourceIds.map(String) : []);
-  return (Array.isArray(events) ? events : []).filter((ev) => ev && !hidden.has(String(ev.sourceTableId || "")));
+  const fieldMap = new Map();
+  const source = hiddenDateFields instanceof Map
+    ? hiddenDateFields
+    : hiddenDateFields && typeof hiddenDateFields === "object"
+      ? new Map(Object.entries(hiddenDateFields))
+      : new Map();
+  for (const [sourceId, keys] of source) {
+    if (!keys) continue;
+    const set = keys instanceof Set ? keys : new Set(Array.isArray(keys) ? keys.map(String) : [...keys].map(String));
+    if (set.size) fieldMap.set(String(sourceId), new Set([...set].map(String)));
+  }
+  return (Array.isArray(events) ? events : []).filter((ev) => {
+    if (!ev) return false;
+    const sourceId = String(ev.sourceTableId || "");
+    if (hidden.has(sourceId)) return false;
+    const fields = fieldMap.get(sourceId);
+    return !(fields && fields.has(String(ev.fieldKey || "")));
+  });
 }

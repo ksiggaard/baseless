@@ -43,6 +43,13 @@ test("overall calendar discovers date-bearing databases and combines date/dateti
   const visible = filterOverallCalendarEvents(events, new Set(["T1"]));
   assert.deepEqual(visible.map((e: any) => e.sourceTableId), ["T3"]);
   assert.equal(filterOverallCalendarEvents(events, []).length, 3);
+  // Per-database date-property selection: hide only the range field on T1.
+  const hiddenFields = new Map([["T1", new Set(["window"])]]);
+  const dueOnly = filterOverallCalendarEvents(events, new Set(), hiddenFields);
+  assert.equal(dueOnly.length, 2);
+  assert.ok(dueOnly.some((e: any) => e.sourceTableId === "T1" && e.fieldKey === "due"));
+  assert.ok(!dueOnly.some((e: any) => e.sourceTableId === "T1" && e.fieldKey === "window"));
+  assert.equal(filterOverallCalendarEvents(events, new Set(), new Map([["T3", new Set(["when"])]])).length, 2);
 });
 
 test("Overall calendar is wired near Library with multi-database loading, month grid and filters", () => {
@@ -57,15 +64,31 @@ test("Overall calendar is wired near Library with multi-database loading, month 
   assert.match(app, /overall-calendar-sources|overall-calendar-source/);
   assert.match(app, /raw: true/);
   assert.match(app, /calendarMonth\["overall"\]|calendarMonth\['overall'\]|const calKey = "overall"/);
+  for (const token of [
+    "fieldHidden", "overall-calendar-source-drawer", "overall-calendar-sources-btn",
+    "overall-calendar-source-group", "overall-calendar-field-row", "overall-calendar-field-label",
+    "Choose events", "Select all", "Clear all", "Date properties",
+  ]) {
+    assert.ok(app.includes(token), `overall calendar source picker includes ${token}`);
+  }
+  const viewFn = /function renderOverallCalendarView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(viewFn, /filterOverallCalendarEvents\(allEvents, new Set\(\), fieldHidden\)|filterOverallCalendarEvents\(allEvents,/, "uses hidden date fields when building events");
+  assert.match(viewFn, /src\.dateFields/, "renders nested date-property checkboxes per database");
+  assert.match(viewFn, /indeterminate/, "database checkbox shows partial date selection");
   const sidebarFn = /function renderSidebarContent\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(sidebarFn, "found sidebar content");
   assert.match(sidebarFn, /openOverallCalendar\(/);
   assert.match(sidebarFn, /calendar_month/);
   assert.match(app, /"Calendar"/);
   assert.match(css, /\.overall-calendar-sources\s*\{/);
+  assert.match(css, /\.overall-calendar-source-drawer\s*\{[^}]*position:\s*absolute/);
+  assert.match(css, /\.overall-calendar-field-row\s*\{/);
   assert.match(css, /\.overall-calendar-event-source\s*\{/);
   assert.match(guide, /Overall calendar/i);
   assert.match(guide, /all databases/i);
+  assert.match(guide, /Choose events/i);
+  assert.match(guide, /date propert/i);
   assert.match(adr, /all databases/i);
+  assert.match(adr, /date propert/i);
   assert.match(adrIndex, /0066/);
 });

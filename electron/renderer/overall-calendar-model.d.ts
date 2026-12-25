@@ -18,4 +18,4 @@ export interface OverallCalendarEvent {
 }
 export declare function overallCalendarSources(tables: OverallCalendarTable[]): OverallCalendarSource[];
 export declare function buildOverallCalendarEvents(sources: OverallCalendarSource[]): OverallCalendarEvent[];
-export declare function filterOverallCalendarEvents(events: OverallCalendarEvent[], hiddenSourceIds: Set<string> | Iterable<string>): OverallCalendarEvent[];
+export declare function filterOverallCalendarEvents(events: OverallCalendarEvent[], hiddenSourceIds: Set<string> | Iterable<string>, hiddenDateFields?: Map<string, Set<string>> | Record<string, string[] | Set<string>> | null): OverallCalendarEvent[];

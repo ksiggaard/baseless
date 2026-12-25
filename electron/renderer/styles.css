@@ -2262,8 +2262,25 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .sidebar-library-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
 .overall-calendar-page { padding-top: 8px; }
 .overall-calendar-sub { margin: -6px 0 12px; }
-.overall-calendar-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
-.overall-calendar-source-count { opacity: .65; font-variant-numeric: tabular-nums; }
+.overall-calendar-sources { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.overall-calendar-sources-btn { display: inline-flex; align-items: center; gap: 6px; }
+.overall-calendar-sources-btn .mi { font-size: 15px; }
+.overall-calendar-sources-summary { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.overall-calendar-sources-chevron { font-size: 16px; color: var(--muted); margin-left: 2px; }
+.overall-calendar-source-drawer { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: min(430px, calc(100vw - 48px)); max-height: min(520px, 70vh); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 14px 36px rgba(0, 0, 0, .45); }
+.overall-calendar-source-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 2px 2px 4px; }
+.overall-calendar-source-title { font-size: 12px; font-weight: 650; color: var(--text); }
+.overall-calendar-source-actions { display: flex; gap: 4px; flex: none; }
+.overall-calendar-source-group { display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.overall-calendar-source-row { display: flex; align-items: center; gap: 7px; padding: 2px; font-size: 12.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+.overall-calendar-source-row input, .overall-calendar-field-row input { flex: none; accent-color: var(--accent); }
+.overall-calendar-source-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overall-calendar-source-count { flex: none; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.overall-calendar-source-fields { display: flex; flex-direction: column; gap: 2px; padding-left: 20px; }
+.overall-calendar-field-row { display: flex; align-items: center; gap: 7px; padding: 2px 4px; border-radius: 5px; font-size: 12px; color: var(--text); cursor: pointer; }
+.overall-calendar-field-row:hover { background: var(--hover); }
+.overall-calendar-field-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overall-calendar-field-type { flex: none; color: var(--muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; }
 .overall-calendar-event-source { color: var(--muted); }
 .overall-calendar .db-calendar-day:not(.can-add) { cursor: default; }
 

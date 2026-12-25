@@ -113,11 +113,15 @@ untouched.
 
 **Calendar** sits in the sidebar next to **Library** and shows one month grid
 containing dates, datetimes and timespans from **all databases** in the
-workspace. Use the database chips above the grid to include or exclude
-individual databases (All shows every database again). The month navigation,
-Go to… dialog, Today button, non-empty month jumps, regional week start and
-multi-day range bars match the per-database calendar view. Click an event to
-open its database page; event chips show the source database and date property.
+workspace. Use **Choose events** above the grid to open a picker listing each
+database with a checkbox and, nested inside it, checkboxes for every date
+property (marked as date, datetime or range). A database checkbox toggles all
+its date properties and shows a partial state when only some are selected;
+**Select all** and **Clear all** reset the whole selection. The picker closes
+on Escape or clicking outside. The month navigation, Go to… dialog, Today
+button, non-empty month jumps, regional week start and multi-day range bars
+match the per-database calendar view. Click an event to open its database page;
+event chips show the source database and date property.
 
 ## Finding your way back
 
