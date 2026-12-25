@@ -629,10 +629,10 @@ pub const VIEW_TABS_VISIBILITIES: [&str; 3] = ["visible", "auto", "hidden"];
 pub const VIEW_OPEN_MODES: [&str; 3] = ["page", "modal", "panel"];
 
 pub fn table_view(conn: &Connection, table_id: &str) -> Value {
-    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
-        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?)))
+    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
+        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?)))
         .ok();
-    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None, None, None));
+    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None, None, None, None));
     let layout = layout.as_deref().filter(|l| VIEW_LAYOUTS.contains(l)).unwrap_or("table");
     let list_items: Value = list_items_json
         .as_deref()
@@ -654,6 +654,11 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         .and_then(|t| serde_json::from_str::<Value>(t).ok())
         .filter(|v| v.is_object())
         .unwrap_or(Value::Null);
+    let timeline: Value = timeline_json
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null);
     let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
     let max_width = max_width.filter(|w| *w >= MIN_MAX_WIDTH);
@@ -671,6 +676,7 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         "board": board,
         "calendar": calendar,
         "dashboard": dashboard,
+        "timeline": timeline,
         "open_mode": open_mode,
     })
 }
@@ -821,11 +827,63 @@ pub fn validate_list_items(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Validate a timeline layout config (ADR-0069): `{ v?, start?, end?,
+/// zoom?, color_by?, properties?, show_property_names? }`. Structural and
+/// forward-compatible: unknown keys are accepted/preserved, optional fields
+/// may be null, zoom is restricted to the known zoom ids.
+pub fn validate_timeline_config(v: &Value) -> Result<(), String> {
+    let Some(o) = v.as_object() else {
+        return Err("timeline config must be an object".into());
+    };
+    for key in ["start", "end", "color_by"] {
+        if let Some(val) = o.get(key) {
+            if !val.is_null() {
+                match val.as_str() {
+                    Some(s) if !s.trim().is_empty() => {}
+                    _ => return Err(format!("timeline.{key} must be a non-empty column key")),
+                }
+            }
+        }
+    }
+    if let Some(z) = o.get("zoom") {
+        if !z.is_null() {
+            let Some(s) = z.as_str() else {
+                return Err("timeline.zoom must be day|week|month|quarter|year".into());
+            };
+            if !["day", "week", "month", "quarter", "year"].contains(&s) {
+                return Err(format!("unknown timeline.zoom '{s}' (expected day|week|month|quarter|year)"));
+            }
+        }
+    }
+    if let Some(props) = o.get("properties") {
+        if !props.is_null() {
+            let Some(arr) = props.as_array() else {
+                return Err("timeline.properties must be an array of column keys".into());
+            };
+            if arr.len() > 64 {
+                return Err("timeline.properties supports at most 64 keys".into());
+            }
+            for x in arr {
+                match x.as_str() {
+                    Some(s) if !s.trim().is_empty() => {}
+                    _ => return Err("timeline.properties must be an array of column keys".into()),
+                }
+            }
+        }
+    }
+    if let Some(show) = o.get("show_property_names") {
+        if !show.is_null() && !show.is_boolean() {
+            return Err("timeline.show_property_names must be a boolean".into());
+        }
+    }
+    Ok(())
+}
+
 /// Create or update a saved view of a database (ADR-0017). The view's filter
 /// tree, visible columns and sort live in `views.query_json.ast` (plus
 /// `visible_columns_json`, which `view` projects). Persisted as a `view`
 /// upsert op through the op-log; respects locks/readonly.
-pub const VIEW_LAYOUTS: [&str; 5] = ["table", "list", "board", "calendar", "dashboard"];
+pub const VIEW_LAYOUTS: [&str; 6] = ["table", "list", "board", "calendar", "dashboard", "timeline"];
 
 /// Validate a board layout config (ADR-0018): `{ by?: column key,
 /// card_size?: "small"|"medium"|"large", properties?: [column keys],
@@ -1018,7 +1076,7 @@ pub fn validate_dashboard_config(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
+pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     let existing: Option<(String, String, String, String)> = id.and_then(|vid| {
         conn.query_row("SELECT table_id, name, query_json, layout FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| {
             Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
@@ -1067,6 +1125,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     let prev_board = prev_query.as_ref().and_then(|q| q.pointer("/ast/board")).cloned();
     let prev_calendar = prev_query.as_ref().and_then(|q| q.pointer("/ast/calendar")).cloned();
     let prev_dashboard = prev_query.as_ref().and_then(|q| q.pointer("/ast/dashboard")).cloned();
+    let prev_timeline = prev_query.as_ref().and_then(|q| q.pointer("/ast/timeline")).cloned();
     let prev_open_mode = prev_query.as_ref().and_then(|q| q.pointer("/ast/open_mode")).and_then(|v| v.as_str()).map(|s| s.to_string());
 
     let name_final = match name {
@@ -1182,7 +1241,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     let layout_final: String = match layout {
         Some(l) => {
             if !VIEW_LAYOUTS.contains(&l) {
-                return Err(format!("unknown view layout '{l}' (expected table|list|board|calendar|dashboard)"));
+                return Err(format!("unknown view layout '{l}' (expected table|list|board|calendar|dashboard|timeline)"));
             }
             l.to_string()
         }
@@ -1212,6 +1271,14 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
             Some(v.clone())
         }
         None => prev_dashboard.filter(|v| v.is_object()),
+    };
+    let timeline_final: Option<Value> = match timeline {
+        Some(Value::Null) => None,
+        Some(v) => {
+            validate_timeline_config(v)?;
+            Some(v.clone())
+        }
+        None => prev_timeline.filter(|v| v.is_object()),
     };
     let list_items_final: Option<Value> = match list_items {
         Some(Value::Null) => None,
@@ -1267,6 +1334,9 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     if let Some(d) = &dashboard_final {
         ast.insert("dashboard".into(), d.clone());
     }
+    if let Some(t) = &timeline_final {
+        ast.insert("timeline".into(), t.clone());
+    }
     if let Some(m) = &open_mode_final {
         ast.insert("open_mode".into(), json!(m));
     }
@@ -1307,6 +1377,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         "board": board_final.unwrap_or(Value::Null),
         "calendar": calendar_final.unwrap_or(Value::Null),
         "dashboard": dashboard_final.unwrap_or(Value::Null),
+        "timeline": timeline_final.unwrap_or(Value::Null),
         "open_mode": match &open_mode_final { Some(m) => json!(m), None => Value::Null },
     }))
 }
@@ -1390,10 +1461,10 @@ pub const MIN_MAX_WIDTH: i64 = 320;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
-pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     if let Some(l) = layout {
         if !VIEW_LAYOUTS.contains(&l) {
-            return Err(format!("unknown layout '{l}' (expected table|list|board|calendar|dashboard)"));
+            return Err(format!("unknown layout '{l}' (expected table|list|board|calendar|dashboard|timeline)"));
         }
     }
     if let Some(b) = board {
@@ -1409,6 +1480,11 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
     if let Some(d) = dashboard {
         if !d.is_null() {
             validate_dashboard_config(d)?;
+        }
+    }
+    if let Some(tl) = timeline {
+        if !tl.is_null() {
+            validate_timeline_config(tl)?;
         }
     }
     if let Some(li) = list_items {
@@ -1489,6 +1565,7 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(bd) = board { fields.insert("board".into(), if bd.is_null() { Value::Null } else { bd.clone() }); }
             if let Some(cal) = calendar { fields.insert("calendar".into(), if cal.is_null() { Value::Null } else { cal.clone() }); }
             if let Some(d) = dashboard { fields.insert("dashboard".into(), if d.is_null() { Value::Null } else { d.clone() }); }
+            if let Some(tl) = timeline { fields.insert("timeline".into(), if tl.is_null() { Value::Null } else { tl.clone() }); }
             if let Some(om) = open_mode { fields.insert("open_mode".into(), match om { Some(m) => json!(m), None => Value::Null }); }
             if !fields.is_empty() {
                 write_table_fields_segment(sync_root, id, Value::Object(fields))?;
