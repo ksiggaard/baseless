@@ -76,6 +76,16 @@ Write normally, then use these blocks:
   follow the active theme and use its highlight colours from Settings →
   Themes. Mermaid blocks also
   render in revision history.
+- **Charts** — type `/chart` to insert a database-backed chart block and open
+  **Chart settings**. Choose a database, chart type, **Category / X property**,
+  **Value / Y property**, aggregation (sum, average, median, count, minimum,
+  maximum), optional **Group by** series, filters, palette, legend visibility
+  and position, and optional title. Supported chart types are **bar**, **line**,
+  **stacked bar**, **pie**, **donut**, **radar**, **scatter**, **bubble** and
+  **mixed** (bar + line with an optional comparison value). The settings are
+  stored as JSON in the `chart` code fence and update live as the chart block
+  re-renders; use the chart button on the code block toolbar to reopen
+  **Chart settings** later.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a

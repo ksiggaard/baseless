@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  CHART_TYPES, CHART_AGGREGATIONS, CHART_PALETTES, isChartLang,
+  defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig,
+  chartPaletteColors, aggregateChartValues, buildChartData,
+} from "../electron/renderer/chart-model.js";
+import { renderChartSvg } from "../electron/renderer/chart-svg.js";
+
+const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
+const adr = readFileSync(new URL("../docs/adr/0067-chart-blocks.md", import.meta.url), "utf8");
+const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
+
+const table = {
+  column_defs: [
+    { key: "title", label: "Name", field_type: "scalar" },
+    { key: "cat", label: "Category", field_type: "scalar" },
+    { key: "amount", label: "Amount", field_type: "scalar", config: { prop_type: "number" } },
+    { key: "region", label: "Region", field_type: "scalar" },
+    { key: "size", label: "Size", field_type: "scalar", config: { prop_type: "number" } },
+    { key: "compare", label: "Compare", field_type: "scalar", config: { prop_type: "number" } },
+  ],
+  rows: [
+    { id: "r1", Name: "One", Category: "A", Amount: 10, Region: "North", Size: 2, Compare: 4 },
+    { id: "r2", Name: "Two", Category: "A", Amount: 30, Region: "South", Size: 4, Compare: 8 },
+    { id: "r3", Name: "Three", Category: "B", Amount: 20, Region: "North", Size: 6, Compare: 6 },
+    { id: "r4", Name: "Four", Category: "B", Amount: 40, Region: "South", Size: 8, Compare: 2 },
+    { id: "r5", Name: "Five", Category: "C", Amount: 15, Region: "North", Size: 3, Compare: 5 },
+  ],
+};
+
+test("chart config normalizes types, aggregations, palettes, legend and filters", () => {
+  const d = defaultChartConfig();
+  assert.equal(d.type, "bar");
+  assert.equal(d.aggregation, "sum");
+  assert.equal(d.palette, "default");
+  assert.equal(d.legend, true);
+  assert.equal(d.legendPosition, "bottom");
+  assert.ok(CHART_TYPES.length >= 9);
+  assert.ok(CHART_AGGREGATIONS.some((a: any) => a.id === "median"));
+  assert.ok(Object.keys(CHART_PALETTES).length >= 6);
+  assert.equal(isChartLang("Chart"), true);
+  assert.equal(isChartLang("json"), false);
+  const n = normalizeChartConfig({ type: "nope", aggregation: "nope", palette: "nope", legendPosition: "nope", legend: false, stacked: true });
+  assert.equal(n.type, "bar");
+  assert.equal(n.aggregation, "sum");
+  assert.equal(n.palette, "default");
+  assert.equal(n.legendPosition, "bottom");
+  assert.equal(n.legend, false);
+  assert.equal(parseChartConfig("{bad").ok, false);
+  assert.equal(parseChartConfig("[1,2]").ok, false);
+  const parsed = parseChartConfig(serializeChartConfig({ ...d, type: "line", title: "Trend" }));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) { assert.equal(parsed.config.type, "line"); assert.equal(parsed.config.title, "Trend"); }
+  assert.notDeepEqual(chartPaletteColors("warm"), chartPaletteColors("cool"));
+  assert.deepEqual(chartPaletteColors("theme", ["#111111", "#222222"]), ["#111111", "#222222"]);
+});
+
+test("chart data aggregates groups and supports filters and mixed XY/bubble datasets", () => {
+  assert.equal(aggregateChartValues([10, 20, 40], "sum"), 70);
+  assert.equal(aggregateChartValues([10, 20, 40], "avg"), 70 / 3);
+  assert.equal(aggregateChartValues([10, 20, 40], "median"), 20);
+  assert.equal(aggregateChartValues([10, 20, 40], "count"), 3);
+  assert.equal(aggregateChartValues([10, 20, 40], "min"), 10);
+  assert.equal(aggregateChartValues([10, 20, 40], "max"), 40);
+  const cfg = { ...defaultChartConfig(), tableId: "T1", type: "bar", x: "cat", y: "amount", groupBy: "region", aggregation: "sum" };
+  const data = buildChartData(cfg, table);
+  assert.equal(data.ok, true);
+  assert.deepEqual(data.categories, ["A", "B", "C"]);
+  assert.deepEqual(data.series.map((s: any) => s.name), ["North", "South"]);
+  assert.deepEqual(data.series[0].values, [10, 20, 15]);
+  assert.deepEqual(data.series[1].values, [30, 40, 0]);
+  const filtered = buildChartData({ ...cfg, filter: { combinator: "and", children: [{ field: "cat", op: "=", value: "A" }] } }, table);
+  assert.deepEqual(filtered.categories, ["A"]);
+  assert.deepEqual(filtered.series[1].values, [30]);
+  const mixed = buildChartData({ ...cfg, type: "mixed", groupBy: "", y: "amount", value2: "compare" }, table);
+  assert.equal(mixed.series.length, 2);
+  assert.deepEqual(mixed.series.map((s: any) => s.type), ["bar", "line"]);
+  assert.deepEqual(mixed.series[1].values, [12, 8, 5]);
+  const scatter = buildChartData({ ...cfg, type: "scatter", x: "amount", y: "compare", groupBy: "" }, table);
+  assert.equal(scatter.kind, "xy");
+  assert.equal(scatter.series[0].points.length, 5);
+  const bubble = buildChartData({ ...cfg, type: "bubble", x: "amount", y: "compare", size: "size", groupBy: "" }, table);
+  assert.equal(bubble.series[0].points[0].size, 2);
+  assert.match(buildChartData({ ...cfg, tableId: "" }, table).error, /database/i);
+});
+
+test("chart SVG renderer produces all supported chart types, legends and palettes", () => {
+  const base = { ...defaultChartConfig(), tableId: "T1", x: "cat", y: "amount", groupBy: "region" };
+  const opts = { colors: chartPaletteColors("default"), text: "#eee", muted: "#999", grid: "#333", axis: "#555", panel: "#111" };
+  const expect = (type: string, extra: any = {}) => {
+    const cfg = { ...base, ...extra, type };
+    const data = buildChartData(cfg, table);
+    assert.equal(data.ok, true, `${type} data`);
+    return renderChartSvg(data, cfg, opts);
+  };
+  const bar = expect("bar");
+  assert.match(bar, /class="chart-svg"/);
+  assert.match(bar, /class="chart-bar/);
+  assert.match(bar, /class="chart-legend" data-position="bottom"/);
+  assert.match(bar, /<title>A · North: 10<\/title>/);
+  const line = expect("line");
+  assert.match(line, /class="chart-line/);
+  assert.match(line, /class="chart-point/);
+  const stacked = expect("stacked");
+  assert.match(stacked, /class="chart-bar/);
+  const pie = expect("pie");
+  assert.match(pie, /class="chart-slice/);
+  const donut = expect("donut");
+  assert.match(donut, /class="chart-slice/);
+  assert.match(donut, /<circle[^>]*fill="#111"/);
+  const radar = expect("radar");
+  assert.match(radar, /class="chart-radar-ring/);
+  assert.match(radar, /class="chart-radar-area/);
+  const mixed = expect("mixed", { groupBy: "", y: "amount", value2: "compare" });
+  assert.match(mixed, /class="chart-bar/);
+  assert.match(mixed, /class="chart-line/);
+  const scatter = expect("scatter", { groupBy: "", x: "amount", y: "compare" });
+  assert.match(scatter, /class="chart-point/);
+  const bubble = expect("bubble", { groupBy: "", x: "amount", y: "compare", size: "size" });
+  assert.match(bubble, /class="chart-point/);
+  const legendOff = renderChartSvg(buildChartData({ ...base, legend: false }, table), { ...base, legend: false }, opts);
+  assert.doesNotMatch(legendOff, /class="chart-legend"/);
+  const legendRight = renderChartSvg(buildChartData({ ...base, legendPosition: "right" }, table), { ...base, legendPosition: "right" }, opts);
+  assert.match(legendRight, /class="chart-legend" data-position="right"/);
+});
+
+test("chart block UI, /chart command, settings dialog, preview, guide and ADR are wired", () => {
+  for (const token of [
+    "__chart", '"chart"', "isChartLang", "parseChartConfig", "serializeChartConfig", "buildChartData",
+    "renderChartSvg", "scheduleChartRender", "renderChartPreview", "openChartConfigDialog",
+    "chart-preview", "data-chart-preview", "Configure chart", "Chart settings",
+  ]) {
+    assert.ok(app.includes(token), `app includes ${token}`);
+  }
+  for (const label of ["Chart type", "Database", "Category", "Value", "Aggregation", "Group by", "Palette", "Legend", "Legend position", "Add filter"]) {
+    assert.ok(app.includes(label), `chart settings UI includes ${label}`);
+  }
+  assert.match(css, /\.chart-preview\s*\{/);
+  assert.match(css, /\.chart-svg\s*\{/);
+  assert.match(css, /\.chart-config-dialog\s*\{/);
+  assert.match(guide, /\/chart/);
+  assert.match(guide, /Chart/);
+  assert.match(guide, /bar\W+line|line,?\s+bar/i);
+  assert.match(adr, /chart/i);
+  assert.match(adrIndex, /0067/);
+});

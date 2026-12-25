@@ -96,3 +96,5 @@ status line.
 | [0063](0063-delete-row-page-deletes-row.md) | Deleting a database row page from the page menu deletes the row and returns to the originating view | accepted |
 | [0064](0064-tabler-icons.md) | Replace Material Symbols with Tabler Icons via central `.mi` mapping and legacy name fallback | accepted |
 | [0065](0065-curved-connector-arch-steering.md) | Draggable arch handle and persisted signed `arch` offset for curved arrows/lines | accepted |
+| [0066](0066-overall-calendar.md) | Top-level Overall calendar combining date/datetime/range fields across all databases near Library | accepted |
+| [0067](0067-chart-blocks.md) | Database-backed chart blocks stored as `chart` code fences with SVG chart renderer and settings dialog | accepted |

@@ -109,6 +109,16 @@ Deleting an item with children lets you delete the children too, or keep
 them in the Library so they become parentless. Locked children are left
 untouched.
 
+## Overall calendar
+
+**Calendar** sits in the sidebar next to **Library** and shows one month grid
+containing dates, datetimes and timespans from **all databases** in the
+workspace. Use the database chips above the grid to include or exclude
+individual databases (All shows every database again). The month navigation,
+Go to… dialog, Today button, non-empty month jumps, regional week start and
+multi-day range bars match the per-database calendar view. Click an event to
+open its database page; event chips show the source database and date property.
+
 ## Finding your way back
 
 - Use the **breadcrumbs** at the top of a page or database to jump to a
