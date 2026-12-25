@@ -283,7 +283,7 @@ const state = {
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
-  overallCalendar: { loading: false, error: "", sources: [], hidden: new Set() }, // top-level calendar across all databases
+  overallCalendar: { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false }, // top-level calendar across all databases
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
@@ -590,8 +590,16 @@ async function loadOverallCalendar() {
     } catch { return null; }
   }));
   const sources = overallCalendarSources(tables.filter(Boolean));
-  const hidden = new Set([...state.overallCalendar.hidden].filter((id) => sources.some((s) => s.id === id)));
-  state.overallCalendar = { loading: false, error: "", sources, hidden };
+  const prevHidden = state.overallCalendar?.fieldHidden instanceof Map ? state.overallCalendar.fieldHidden : new Map();
+  const fieldHidden = new Map();
+  for (const src of sources) {
+    const valid = new Set((src.dateFields || []).map((d) => d.key));
+    const prev = prevHidden.get(src.id);
+    if (!(prev instanceof Set)) continue;
+    const next = new Set([...prev].filter((key) => valid.has(key)));
+    if (next.size) fieldHidden.set(src.id, next);
+  }
+  state.overallCalendar = { loading: false, error: "", sources, fieldHidden, sourcesOpen: false };
   render();
 }
 
@@ -26226,7 +26234,7 @@ function renderLibraryAiWorkspace() {
 
 /** Top-level calendar combining date/datetime/range fields across all databases. */
 function renderOverallCalendarView() {
-  const oc = state.overallCalendar || { loading: false, sources: [], hidden: new Set() };
+  const oc = state.overallCalendar || { loading: false, sources: [], fieldHidden: new Map(), sourcesOpen: false };
   const header = [
     el("h1", { class: "library-heading" }, "Calendar"),
     el("p", { class: "form-hint overall-calendar-sub" }, "Dates and timespans from every database in this workspace."),
@@ -26240,31 +26248,104 @@ function renderOverallCalendarView() {
     return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
       el("div", { class: "placeholder" }, "No databases with date properties yet. Add a Date column to a database and its dates will appear here.")));
   }
-  const hidden = oc.hidden instanceof Set ? oc.hidden : new Set();
+  const fieldHidden = oc.fieldHidden instanceof Map ? oc.fieldHidden : new Map();
   const allEvents = buildOverallCalendarEvents(sources);
-  const events = filterOverallCalendarEvents(allEvents, hidden);
-  const counts = new Map();
-  for (const ev of allEvents) counts.set(ev.sourceTableId, (counts.get(ev.sourceTableId) || 0) + 1);
-  const sourceChips = el("div", { class: "overall-calendar-sources", role: "group", "aria-label": "Calendar databases" },
+  const events = filterOverallCalendarEvents(allEvents, new Set(), fieldHidden);
+  let totalFields = 0;
+  let visibleFields = 0;
+  let activeSources = 0;
+  for (const src of sources) {
+    const fields = Array.isArray(src.dateFields) ? src.dateFields : [];
+    const hiddenForSource = fieldHidden.get(src.id) instanceof Set ? fieldHidden.get(src.id) : new Set();
+    const shown = fields.filter((d) => !hiddenForSource.has(d.key)).length;
+    totalFields += fields.length;
+    visibleFields += shown;
+    if (shown > 0) activeSources += 1;
+  }
+  const setFieldHidden = (sourceId, fieldKey, hidden) => {
+    const next = new Map(oc.fieldHidden instanceof Map ? oc.fieldHidden : []);
+    const set = new Set(next.get(sourceId) instanceof Set ? next.get(sourceId) : []);
+    if (hidden) set.add(fieldKey); else set.delete(fieldKey);
+    if (set.size) next.set(sourceId, set); else next.delete(sourceId);
+    oc.fieldHidden = next;
+    oc.sourcesOpen = true;
+    render();
+  };
+  const setSourceHidden = (src, hidden) => {
+    const next = new Map(oc.fieldHidden instanceof Map ? oc.fieldHidden : []);
+    if (hidden) next.set(src.id, new Set((src.dateFields || []).map((d) => d.key)));
+    else next.delete(src.id);
+    oc.fieldHidden = next;
+    oc.sourcesOpen = true;
+    render();
+  };
+  const sourceGroups = sources.map((src) => {
+    const fields = Array.isArray(src.dateFields) ? src.dateFields : [];
+    const hiddenForSource = fieldHidden.get(src.id) instanceof Set ? fieldHidden.get(src.id) : new Set();
+    const shown = fields.filter((d) => !hiddenForSource.has(d.key)).length;
+    const dbCheck = el("input", {
+      type: "checkbox", "aria-label": `Show all dates in ${src.name}`,
+      onchange: (e) => setSourceHidden(src, !e.target.checked),
+    });
+    dbCheck.checked = shown === fields.length && fields.length > 0;
+    dbCheck.indeterminate = shown > 0 && shown < fields.length;
+    return el("div", { class: "overall-calendar-source-group", "data-source-id": src.id },
+      el("label", { class: "overall-calendar-source-row" },
+        dbCheck,
+        el("span", { class: "overall-calendar-source-name" }, src.name),
+        el("span", { class: "overall-calendar-source-count" }, `${shown}/${fields.length}`),
+      ),
+      el("div", { class: "overall-calendar-source-fields" },
+        ...fields.map((def) => {
+          const key = def.key;
+          const label = def.label || key;
+          const cb = el("input", {
+            type: "checkbox", "aria-label": `Show ${label} in ${src.name}`,
+            onchange: (e) => setFieldHidden(src.id, key, !e.target.checked),
+          });
+          cb.checked = !hiddenForSource.has(key);
+          const dateFmt = dateConfigForColumn(def).format;
+          const fmtLabel = dateFmt === "range" ? "range" : dateFmt === "datetime" ? "datetime" : "date";
+          return el("label", { class: "overall-calendar-field-row", "data-date-key": key },
+            cb,
+            el("span", { class: "overall-calendar-field-label" }, label),
+            el("span", { class: "overall-calendar-field-type" }, fmtLabel),
+          );
+        }),
+      ),
+    );
+  });
+  const sourcePicker = el("div", { class: "overall-calendar-sources", role: "group", "aria-label": "Calendar events to display" },
     el("button", {
-      class: `library-chip${hidden.size === 0 ? " active" : ""}`, type: "button",
-      onclick: () => { oc.hidden = new Set(); render(); },
-    }, "All"),
-    ...sources.map((src) => {
-      const visible = !hidden.has(src.id);
-      return el("button", {
-        class: `library-chip overall-calendar-source${visible ? " active" : ""}`, type: "button",
-        "aria-pressed": visible ? "true" : "false", "data-source-id": src.id,
-        title: visible ? `Hide ${src.name}` : `Show ${src.name}`,
-        onclick: () => {
-          const next = new Set(hidden);
-          if (next.has(src.id)) next.delete(src.id); else next.add(src.id);
-          oc.hidden = next;
-          render();
-        },
-      }, src.name, el("span", { class: "overall-calendar-source-count" }, ` ${counts.get(src.id) || 0}`));
-    }),
+      class: "small-btn overall-calendar-sources-btn", type: "button", "aria-expanded": oc.sourcesOpen ? "true" : "false",
+      "aria-haspopup": "dialog",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); oc.sourcesOpen = !oc.sourcesOpen; render(); },
+    },
+      el("span", { class: "mi", "aria-hidden": "true" }, "filter"),
+      "Choose events",
+      el("span", { class: "overall-calendar-sources-summary" }, `${activeSources}/${sources.length} databases · ${visibleFields}/${totalFields} date properties`),
+      el("span", { class: "mi overall-calendar-sources-chevron", "aria-hidden": "true" }, oc.sourcesOpen ? "chevron_up" : "chevron_down"),
+    ),
+    oc.sourcesOpen ? el("div", { class: "overall-calendar-source-drawer", role: "dialog", "aria-label": "Choose calendar events" },
+      el("div", { class: "overall-calendar-source-head" },
+        el("div", {},
+          el("div", { class: "overall-calendar-source-title" }, "Databases & Date properties"),
+          el("div", { class: "form-hint" }, "Choose databases and the date properties inside each one."),
+        ),
+        el("div", { class: "overall-calendar-source-actions" },
+          el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); oc.fieldHidden = new Map(); oc.sourcesOpen = true; render(); } }, "Select all"),
+          el("button", { class: "small-btn", type: "button", onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            const next = new Map();
+            for (const src of sources) next.set(src.id, new Set((src.dateFields || []).map((d) => d.key)));
+            oc.fieldHidden = next; oc.sourcesOpen = true; render();
+          } }, "Clear all"),
+        ),
+      ),
+      ...sourceGroups,
+    ) : null,
   );
+  const sourceChips = sourcePicker;
   const today = todayIso();
   const [todayY, todayM] = (today || "2000-01-01").split("-").map(Number);
   const calKey = "overall";
@@ -26831,6 +26912,10 @@ document.addEventListener("mousedown", (e) => {
   if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
   if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
   if (workspaceMenuEl && !workspaceMenuEl.contains(e.target) && !e.target.closest?.(".workspace-btn")) closeWorkspaceMenu();
+  if (state.overallCalendar.sourcesOpen && !e.target.closest?.(".overall-calendar-source-drawer, .overall-calendar-sources-btn")) {
+    state.overallCalendar.sourcesOpen = false;
+    if (state.selection.kind === "calendar") render();
+  }
   if (tableCtxMenuEl && !tableCtxMenuEl.contains(e.target)) closeTableCtxMenu();
   if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
@@ -26953,7 +27038,13 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true }); }
+  if (e.key === "Escape") {
+    if (state.overallCalendar.sourcesOpen) {
+      state.overallCalendar.sourcesOpen = false;
+      if (state.selection.kind === "calendar") render();
+    }
+    closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true });
+  }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;
