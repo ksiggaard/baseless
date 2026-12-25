@@ -8,6 +8,8 @@ import {
   chooseAudioRecordingFormat,
   audioRecordingFilename,
   audioWaveformBars,
+  audioSpectrogramColumn,
+  audioSpectrogramColor,
   AUDIO_RECORDING_BITS_PER_SECOND,
 } from "../electron/renderer/audio-block.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "../electron/renderer/md-blocks.js";
@@ -65,6 +67,52 @@ test("recording waveform sampling produces bounded bars", () => {
   assert.equal(loud.length, 16);
   assert.ok(loud.every((v: number) => v > 0.5 && v <= 1));
   assert.deepEqual(audioWaveformBars([], 8), new Array(8).fill(0));
+});
+
+test("audio spectrogram maps frequency bins into low-to-high heat rows", () => {
+  const low = new Array(128).fill(0);
+  low[0] = 255;
+  low[1] = 200;
+  const high = new Array(128).fill(0);
+  high[120] = 255;
+  high[118] = 220;
+  const lowRows = audioSpectrogramColumn(low, 24);
+  const highRows = audioSpectrogramColumn(high, 24);
+  assert.equal(lowRows.length, 24);
+  assert.equal(highRows.length, 24);
+  assert.ok(lowRows[0]! > lowRows[23]!, "low frequencies are at the bottom");
+  assert.ok(highRows[23]! > highRows[0]!, "high frequencies are at the top");
+  assert.ok(lowRows.every((v: number) => v >= 0 && v <= 1));
+  assert.deepEqual(audioSpectrogramColumn([], 24), new Array(24).fill(0));
+  assert.deepEqual(audioSpectrogramColumn(new Array(8).fill(255), 24).every((v: number) => v > 0.5), true);
+  const dark = audioSpectrogramColor(0);
+  const bright = audioSpectrogramColor(1);
+  assert.equal(dark.length, 3);
+  assert.equal(bright.length, 3);
+  assert.ok(dark[0]! + dark[1]! + dark[2]! < bright[0]! + bright[1]! + bright[2]!, "heat ramp brightens with energy");
+  assert.deepEqual(audioSpectrogramColor(-5), audioSpectrogramColor(0));
+  assert.deepEqual(audioSpectrogramColor(5), audioSpectrogramColor(1));
+});
+
+test("audio players render a live spectrogram canvas while playing", () => {
+  for (const token of [
+    "audio-spectrogram", "data-audio-spectrogram", "audioSpectrogramColumn", "audioSpectrogramColor",
+    "ensureAudioSpectrogramGraph", "createMediaElementSource", "createAnalyser", "getByteFrequencyData",
+    "drawAudioSpectrograms", "startAudioSpectrogram", "stopAudioSpectrogram",
+  ]) {
+    assert.ok(app.includes(token), `app includes ${token}`);
+  }
+  const blockFn = app.slice(app.indexOf("function renderAudioBlock("), app.indexOf("\nfunction activePageId", app.indexOf("function renderAudioBlock(")));
+  assert.match(blockFn, /class: "audio-spectrogram"/, "inline audio block includes spectrogram canvas");
+  const barFn = app.slice(app.indexOf("function renderAudioBar("), app.indexOf("\nfunction syncAudioUi", app.indexOf("function renderAudioBar(")));
+  assert.match(barFn, /class: "audio-spectrogram"/, "persistent bottom bar includes spectrogram canvas");
+  assert.match(app, /ensureAudioSpectrogramGraph\(\)/, "playback initializes the audio analyser graph");
+  assert.match(app, /switchAudioSpectrogram|startAudioSpectrogram\(\)/, "playback drives the spectrogram animation loop");
+  assert.match(css, /\.audio-spectrogram\s*\{[^}]*height:/);
+  assert.match(css, /\.audio-spectrogram\s*\{[^}]*background:/);
+  assert.match(css, /\.audio-spectrogram\.playing/);
+  assert.match(guide, /spectrogram/i);
+  assert.match(adr, /spectrogram/i);
 });
 
 test("audio recordings use the audio file category and 128 kbps WebM Opus compression", () => {
