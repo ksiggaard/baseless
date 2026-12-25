@@ -7,6 +7,7 @@ import {
   MERMAID_LANG, isMermaidLang, mermaidThemeVariables, mermaidErrorText, MERMAID_TEMPLATE,
   MERMAID_MIN_ZOOM, MERMAID_MAX_ZOOM, clampMermaidZoom, mermaidSvgIntrinsicSize,
   mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport,
+  mermaidBackgroundColor,
 } from "../electron/renderer/mermaid-block.js";
 import { themeCssVars } from "../electron/renderer/themes.js";
 
@@ -215,4 +216,33 @@ test("code-block and Mermaid actions use icon buttons with accessible titles, no
   assert.doesNotMatch(full, /btn\("(?:−|\+|Fit|100%|Save SVG|Close)"/, "fullscreen controls are icon buttons, not text buttons");
   assert.match(css, /\.code-copy[^{]*\.mi|code-copy[^}]*\.mi/s);
   assert.match(css, /\.mermaid-fullscreen-btn[^{]*\.mi|mermaid-fullscreen-btn[^}]*\.mi/s);
+});
+
+test("Mermaid charts can toggle a white or black background in the block and fullscreen toolbars", () => {
+  assert.equal(mermaidBackgroundColor("white"), "#ffffff");
+  assert.equal(mermaidBackgroundColor("black"), "#000000");
+  assert.equal(mermaidBackgroundColor("", "#123456"), "#123456");
+  assert.equal(mermaidBackgroundColor("purple", "#abcdef"), "#abcdef");
+  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(render, "found renderCodeBlock");
+  for (const glyph of ["light_mode", "dark_mode"]) assert.ok(render.includes(`"${glyph}"`), `block toolbar uses ${glyph}`);
+  assert.match(render, /White background/);
+  assert.match(render, /Black background/);
+  assert.match(render, /dataset\.mermaidBg/);
+  const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(full, "found openMermaidFullscreen");
+  for (const glyph of ["light_mode", "dark_mode"]) assert.ok(full.includes(`"${glyph}"`), `fullscreen toolbar uses ${glyph}`);
+  assert.match(full, /White background/);
+  assert.match(full, /Black background/);
+  assert.match(full, /backgroundMode|setBackground/);
+  const exp = /async function exportMermaidSvg\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(exp, "found exportMermaidSvg");
+  assert.match(exp, /mermaidBackgroundColor\(/);
+  assert.match(css, /\[data-mermaid-bg="white"\]/);
+  assert.match(css, /\[data-mermaid-bg="black"\]/);
+  assert.match(css, /\.code-mermaid-btn\.active/);
+  assert.match(css, /\.mermaid-fullscreen-btn\.active/);
+  assert.match(guidePages, /white/i);
+  assert.match(guidePages, /black/i);
+  assert.match(guidePages, /background/i);
 });

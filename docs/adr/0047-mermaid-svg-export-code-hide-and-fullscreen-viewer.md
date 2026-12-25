@@ -26,17 +26,25 @@ plain-text markdown and the on-disk format must stay backward compatible.
   flag is ignored for non-Mermaid blocks; changing the language away from
   Mermaid clears it. Clipboard snapshots/markdown copy preserve the flag and
   the renderer paste parser reads `linenos` / `preview` tokens.
+- **Background toggle:** Mermaid blocks and the fullscreen viewer have
+  icon-only **White background** (`light_mode`) and **Black background**
+  (`dark_mode`) buttons. The selected mode is runtime per-block state
+  (`__mermaidBg`, intentionally not written to markdown) that sets
+  `data-mermaid-bg` on the preview/fullscreen viewport (CSS paints `#ffffff`
+  or `#000000`) and is reflected in `aria-pressed`/active styling. The
+  fullscreen toggle also updates the inline preview behind it.
 - **SVG export:** the rendered Mermaid SVG is made standalone by
   `mermaidSvgForExport` (XML declaration, `xmlns`, explicit pixel width/height
-  from the viewBox, themed background rect) and saved through a native save
-  dialog handled by `diagram:export-svg` in `electron/main.js` (exposed as
-  `exportDiagramSvg` in `preload.cjs`). Filenames come from the page title via
-  `mermaidExportFileName`. A blob-download fallback is kept for non-Electron
-  contexts.
+  from the viewBox, background rect from `mermaidBackgroundColor`) and saved
+  through a native save dialog handled by `diagram:export-svg` in
+  `electron/main.js` (exposed as `exportDiagramSvg` in `preload.cjs`).
+  Filenames come from the page title via `mermaidExportFileName`. A
+  blob-download fallback is kept for non-Electron contexts.
 - **Fullscreen viewer:** the **Full screen** button (`fullscreen` icon) opens a fixed
   overlay (`openMermaidFullscreen`) with a toolbar of icon-only buttons with
   tooltips/`aria-label`s holding zoom out, a live percentage readout, zoom in,
-  **Fit**, **100%**, **Save SVG** and **Close**. The chart is shown
+  **Fit**, **100%**, white/black background toggles, **Save SVG** and
+  **Close**. The chart is shown
   in a transformable stage inside a clipped viewport: dragging pans,
   scrolling without Ctrl pans, `Ctrl/Cmd` + wheel zooms around the pointer,
   keyboard `+`/`-`/`0` zooms/fits, and `Esc` closes and restores prior focus.

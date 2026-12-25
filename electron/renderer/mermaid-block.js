@@ -76,6 +76,14 @@ export function mermaidPanView(view, dx, dy) {
   };
 }
 
+/** Resolve the selected diagram background mode (`white`/`black`) to a CSS
+ *  colour, falling back to the caller's normal background (e.g. the theme). */
+export function mermaidBackgroundColor(mode, fallback = "") {
+  if (mode === "white") return "#ffffff";
+  if (mode === "black") return "#000000";
+  return fallback;
+}
+
 /** Safe filename for a saved Mermaid SVG. */
 export function mermaidExportFileName(title) {
   const safe = String(title ?? "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "diagram";

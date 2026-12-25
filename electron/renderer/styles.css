@@ -539,11 +539,14 @@ body.marquee-active * { user-select: none !important; }
 .code-block:hover .code-mermaid-btn, .code-mermaid-btn:focus, .code-block.code-hidden .code-mermaid-btn { opacity: 1; }
 .code-mermaid-btn:hover { color: var(--code-text); border-color: color-mix(in srgb, var(--code-text) 45%, transparent); background: color-mix(in srgb, var(--code-text) 8%, var(--code-panel)); }
 .code-mermaid-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.code-mermaid-btn.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--code-panel)); color: var(--code-text); opacity: 1; }
 .code-block.code-hidden .code-body { display: none; }
 .code-block.code-hidden .code-lang, .code-block.code-hidden .code-copy { display: none; }
 .code-block.code-hidden .mermaid-preview { padding-top: 34px; }
 .mermaid-preview { padding: 12px; overflow-x: auto; background: var(--bg); color: var(--text); font-size: 13px; }
 .mermaid-preview[hidden] { display: none; }
+.mermaid-preview[data-mermaid-bg="white"], .mermaid-fullscreen-viewport[data-mermaid-bg="white"] { background: #ffffff; }
+.mermaid-preview[data-mermaid-bg="black"], .mermaid-fullscreen-viewport[data-mermaid-bg="black"] { background: #000000; }
 .mermaid-loading { color: var(--muted); font-size: 12px; padding: 4px 2px; }
 .mermaid-diagram { display: flex; justify-content: center; min-width: 0; }
 .mermaid-diagram svg { max-width: 100%; height: auto; }
@@ -559,6 +562,7 @@ body.marquee-active * { user-select: none !important; }
 .mermaid-fullscreen-btn.mi { font-size: 18px; line-height: 1; }
 .mermaid-fullscreen-btn:hover { background: var(--chip); border-color: var(--accent); }
 .mermaid-fullscreen-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mermaid-fullscreen-btn.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel-alt)); color: var(--text); }
 .mermaid-fullscreen-zoom { min-width: 46px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mermaid-fullscreen-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bg); }
 .mermaid-fullscreen-viewport.panning { cursor: grabbing; }
