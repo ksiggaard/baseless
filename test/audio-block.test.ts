@@ -98,6 +98,7 @@ test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
   assert.match(css, /\.audio-bar\.recording[\s\S]{0,400}(#d32f2f|#c62828|#b91c1c|var\(--danger\))/);
+  assert.match(css, /#app\[data-ai-placement="bottom"\][^{]*\.audio-bar[^{]*\{[^}]*(50% - 28px|100% - 88px)/, "bottom audio bar leaves room for the AI assistant button");
   assert.match(guide, /\/audio/);
   assert.match(guide, /microphone/i);
   assert.match(guide, /bottom bar/i);
