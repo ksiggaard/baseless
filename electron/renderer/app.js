@@ -22,7 +22,7 @@ import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlo
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
-import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText } from "./mermaid-block.js";
+import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport } from "./mermaid-block.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
@@ -1702,6 +1702,7 @@ function applyCommand(type) {
     b.text = MERMAID_TEMPLATE;
     b.lang = "mermaid";
     delete b.line_numbers;
+    delete b.preview_only;
     const at = blocks.indexOf(b);
     if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
       const after = newBlock("paragraph", "");
@@ -10785,7 +10786,10 @@ function blockMarkdownForClipboard(b) {
     case "todo": return `${"  ".repeat(b.depth || 0)}- [${b.checked ? "x" : " "}] ${t}`;
     case "quote": return `> ${t}`;
     case "spoiler": return "```spoiler\n" + t + "\n```";
-    case "code": return "```" + (b.lang || "") + "\n" + t + "\n```";
+    case "code": {
+      const info = [b.lang || "", b.line_numbers ? "linenos" : "", b.preview_only ? "preview" : ""].filter(Boolean).join(" ");
+      return "```" + info + "\n" + t + "\n```";
+    }
     case "divider": return "---";
     case "raw": return t;
     case "table": return "```table\n" + t + "\n```";
@@ -10822,6 +10826,7 @@ function snapshotBlocks(blocks) {
     if (b.type === "code") {
       if (b.lang) c.lang = b.lang;
       if (b.line_numbers) c.line_numbers = true;
+      if (b.preview_only) c.preview_only = true;
     }
     return c;
   });
@@ -10880,6 +10885,7 @@ function pasteCopiedBlocks(afterUid) {
     if (b.type === "code") {
       if (b.lang) nb.lang = b.lang;
       if (b.line_numbers) nb.line_numbers = true;
+      if (b.preview_only) nb.preview_only = true;
     }
     nb.__uid = data.__uid.next++;
     return nb;
@@ -11129,6 +11135,15 @@ function renderBlockMenu() {
         rerenderMain();
       }),
     );
+    if (isMermaidLang(block.lang)) {
+      menu.append(item(`${block.preview_only ? "✓ " : ""}Hide code`, () => {
+        if (block.preview_only) delete block.preview_only;
+        else block.preview_only = true;
+        closeBlockMenu();
+        blocksCommit();
+        rerenderMain();
+      }));
+    }
   }
   if (!multi && block.type === "link") {
     const info = parseLinkLine(block.text || "");
@@ -11478,6 +11493,180 @@ async function renderMermaidPreview(host, text) {
   }
 }
 
+/** Best title for naming/saving the current page's diagram. */
+function mermaidDiagramTitle() {
+  const sel = state.selection;
+  if (sel?.kind === "page" && sel.data?.title) return sel.data.title;
+  if (sel?.kind === "database" && sel.data?.name) return sel.data.name;
+  return "diagram";
+}
+
+/** Save a rendered Mermaid SVG (host element or raw SVG markup) as a file. */
+async function exportMermaidSvg(source, title = "") {
+  const svgEl = typeof source === "string" ? null : source?.querySelector?.(".mermaid-diagram svg");
+  const markup = typeof source === "string" ? source : svgEl?.outerHTML || "";
+  if (!markup) { showToast("Diagram is not ready yet"); return; }
+  const background = mermaidThemeVariables(themeForSlot(state.theme, "graph"), state.fontOptions).background;
+  const svg = mermaidSvgForExport(markup, { background });
+  const fileName = mermaidExportFileName(title || mermaidDiagramTitle());
+  try {
+    if (api?.exportDiagramSvg) {
+      const res = await api.exportDiagramSvg({ svg, fileName });
+      if (res?.canceled) return;
+      if (res?.ok) { showToast("SVG saved"); return; }
+      showToast(`Could not save SVG${res?.error ? `: ${res.error}` : ""}`);
+      return;
+    }
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: fileName });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast("SVG exported");
+  } catch {
+    showToast("Could not save SVG");
+  }
+}
+
+/** Open a Mermaid diagram in a fullscreen viewer with buttons for zoom/fit,
+ *  SVG save, drag-to-pan and Ctrl+wheel zoom around the pointer. */
+function openMermaidFullscreen(host, title = "") {
+  document.querySelector(".mermaid-fullscreen-overlay")?.remove();
+  const sourceSvg = host?.querySelector?.(".mermaid-diagram svg");
+  if (!sourceSvg) { showToast("Diagram is not ready yet"); return; }
+  const markup = sourceSvg.outerHTML;
+  const { width: contentWidth, height: contentHeight } = mermaidSvgIntrinsicSize(markup);
+  const diagramTitle = title || mermaidDiagramTitle();
+  const previousActive = document.activeElement;
+
+  let view = { scale: 1, tx: 0, ty: 0 };
+  const overlay = el("div", {
+    class: "mermaid-fullscreen-overlay", role: "dialog", "aria-modal": "true",
+    "aria-label": "Mermaid diagram full screen", tabindex: "-1",
+  });
+  const toolbar = el("div", { class: "mermaid-fullscreen-toolbar" });
+  const titleEl = el("div", { class: "mermaid-fullscreen-title" }, diagramTitle);
+  const controls = el("div", { class: "mermaid-fullscreen-controls" });
+  const viewport = el("div", { class: "mermaid-fullscreen-viewport", title: "Drag to pan · Ctrl+wheel to zoom" });
+  const stage = el("div", {
+    class: "mermaid-fullscreen-stage",
+    style: `width:${contentWidth}px;height:${contentHeight}px`,
+  });
+  const clone = sourceSvg.cloneNode(true);
+  clone.setAttribute("width", String(contentWidth));
+  clone.setAttribute("height", String(contentHeight));
+  clone.style.display = "block";
+  clone.style.width = "100%";
+  clone.style.height = "100%";
+  clone.style.maxWidth = "none";
+  stage.append(clone);
+  viewport.append(stage);
+
+  const zoomLabel = el("span", { class: "mermaid-fullscreen-zoom", "aria-live": "polite" }, "100%");
+  const applyView = () => {
+    stage.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`;
+    zoomLabel.textContent = `${Math.round(view.scale * 100)}%`;
+  };
+  const viewportSize = () => ({
+    width: viewport.clientWidth || window.innerWidth || 1,
+    height: viewport.clientHeight || window.innerHeight || 1,
+  });
+  const fit = () => {
+    const { width, height } = viewportSize();
+    view = mermaidFitView({
+      contentWidth, contentHeight, viewportWidth: width, viewportHeight: height, padding: 40,
+    });
+    applyView();
+  };
+  const actualSize = () => {
+    const { width, height } = viewportSize();
+    view = { scale: 1, tx: (width - contentWidth) / 2, ty: (height - contentHeight) / 2 };
+    applyView();
+  };
+  const zoomBy = (factor, clientX = null, clientY = null) => {
+    const r = viewport.getBoundingClientRect();
+    const cx = clientX == null ? (r.width || viewportSize().width) / 2 : clientX - r.left;
+    const cy = clientY == null ? (r.height || viewportSize().height) / 2 : clientY - r.top;
+    view = mermaidZoomView(view, factor, { x: cx, y: cy });
+    applyView();
+  };
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", onResize);
+    if (previousActive && previousActive.isConnected && typeof previousActive.focus === "function") {
+      previousActive.focus({ preventScroll: true });
+    }
+  };
+  const btn = (label, titleText, action, extraClass = "") => el("button", {
+    class: `mermaid-fullscreen-btn${extraClass ? ` ${extraClass}` : ""}`,
+    type: "button", title: titleText, "aria-label": titleText,
+    onclick: (e) => { e.preventDefault(); action(); },
+  }, label);
+
+  controls.append(
+    btn("−", "Zoom out", () => zoomBy(1 / 1.25)),
+    zoomLabel,
+    btn("+", "Zoom in", () => zoomBy(1.25)),
+    btn("Fit", "Fit diagram to window", fit),
+    btn("100%", "Reset zoom to 100%", actualSize),
+    btn("Save SVG", "Save diagram as SVG", () => { void exportMermaidSvg(markup, diagramTitle); }, "mermaid-fullscreen-save"),
+    btn("Close", "Close full screen (Esc)", close, "mermaid-fullscreen-close"),
+  );
+  toolbar.append(titleEl, controls);
+  overlay.append(toolbar, viewport);
+
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomBy(1.25); return; }
+    if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomBy(1 / 1.25); return; }
+    if (e.key === "0") { e.preventDefault(); fit(); }
+  };
+  const onResize = () => fit();
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", onResize);
+
+  let drag = null;
+  viewport.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    drag = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+    viewport.classList.add("panning");
+    try { viewport.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    e.preventDefault();
+  });
+  viewport.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    view = mermaidPanView(
+      { scale: view.scale, tx: drag.tx, ty: drag.ty },
+      e.clientX - drag.x,
+      e.clientY - drag.y,
+    );
+    applyView();
+  });
+  const endDrag = (e) => {
+    if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+    drag = null;
+    viewport.classList.remove("panning");
+  };
+  viewport.addEventListener("pointerup", endDrag);
+  viewport.addEventListener("pointercancel", endDrag);
+  viewport.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+    } else {
+      view = mermaidPanView(view, -e.deltaX, -e.deltaY);
+      applyView();
+    }
+  }, { passive: false });
+
+  document.body.append(overlay);
+  overlay.focus({ preventScroll: true });
+  fit();
+}
+
 /** Highlight code with hljs (falls back to escaped plain text). */
 function highlightCode(text, lang) {
   const safeLang = lang && hljs.getLanguage(lang) ? lang : null;
@@ -11512,12 +11701,16 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
 }
 
 /** Render the code block component: language picker (top-left), copy (top-right),
- *  optional line-number gutter, highlighted <pre> behind a transparent textarea. */
+ *  optional line-number gutter, highlighted <pre> behind a transparent textarea,
+ *  and Mermaid actions (hide code, save SVG, fullscreen viewer). */
 function renderCodeBlock(block, uid, blocks) {
   const text = block.text || "";
   const lang = block.lang || "";
   const isMermaid = isMermaidLang(lang);
-  const codeBlockEl = el("div", { class: `code-block${isMermaid ? " is-mermaid" : ""}` });
+  const previewOnly = isMermaid && block.preview_only === true;
+  const codeBlockEl = el("div", {
+    class: `code-block${isMermaid ? " is-mermaid" : ""}${previewOnly ? " code-hidden" : ""}`,
+  });
 
   // Top-left: language selector.
   const select = el("select", { class: "code-lang", title: "Language" },
@@ -11526,12 +11719,17 @@ function renderCodeBlock(block, uid, blocks) {
   select.addEventListener("change", () => {
     block.lang = select.value || undefined;
     if (!block.lang) delete block.lang;
+    if (!isMermaidLang(block.lang)) {
+      delete block.preview_only;
+      delete block.line_numbers;
+    }
     updateCodeHighlight(codeBlockEl, block.text || "", block.lang);
     if (isMermaidLang(block.lang)) {
       codeBlockEl.classList.add("is-mermaid");
       const host = codeBlockEl.querySelector(".mermaid-preview");
       if (host) { host.hidden = false; scheduleMermaidRender(host, block.text || "", true); }
     }
+    syncMermaidControls();
     blocksCommit();
     codeInput.focus();
   });
@@ -11546,7 +11744,41 @@ function renderCodeBlock(block, uid, blocks) {
     },
   }, "⧉ Copy");
 
-  const toolbar = el("div", { class: "code-toolbar" }, select, el("span", { class: "code-spacer" }), copyBtn);
+  // Mermaid-only buttons: hide source, save SVG, fullscreen viewer.
+  const toggleCodeBtn = el("button", {
+    class: "code-mermaid-btn code-mermaid-toggle", type: "button",
+    title: "Hide code and show only the diagram", "aria-label": "Hide code and show only the diagram",
+    "aria-pressed": "false",
+    onmousedown: (e) => {
+      e.preventDefault();
+      if (!isMermaidLang(block.lang)) return;
+      if (block.preview_only) delete block.preview_only;
+      else block.preview_only = true;
+      syncMermaidControls();
+      blocksCommit();
+      if (!block.preview_only) codeInput.focus();
+    },
+  }, "Hide code");
+  const saveSvgBtn = el("button", {
+    class: "code-mermaid-btn code-mermaid-save", type: "button",
+    title: "Save diagram as SVG", "aria-label": "Save diagram as SVG",
+    onmousedown: (e) => {
+      e.preventDefault();
+      const host = codeBlockEl.querySelector(".mermaid-preview");
+      void exportMermaidSvg(host, mermaidDiagramTitle());
+    },
+  }, "Save SVG");
+  const fullBtn = el("button", {
+    class: "code-mermaid-btn code-mermaid-fullscreen", type: "button",
+    title: "View diagram full screen", "aria-label": "View diagram full screen",
+    onmousedown: (e) => {
+      e.preventDefault();
+      openMermaidFullscreen(codeBlockEl.querySelector(".mermaid-preview"));
+    },
+  }, "Full screen");
+
+  const toolbar = el("div", { class: "code-toolbar" },
+    select, el("span", { class: "code-spacer" }), toggleCodeBtn, saveSvgBtn, fullBtn, copyBtn);
 
   // Gutter (line numbers) — shown when block.line_numbers is set.
   const lineCount = text.split("\n").length;
@@ -11595,6 +11827,20 @@ function renderCodeBlock(block, uid, blocks) {
   mermaidHost.hidden = !isMermaid;
   const body = el("div", { class: "code-body" }, gutter, el("div", { class: "code-layers" }, pre, codeInput));
   codeBlockEl.append(toolbar, body, mermaidHost);
+
+  function syncMermaidControls() {
+    const active = isMermaidLang(block.lang);
+    toggleCodeBtn.hidden = !active;
+    saveSvgBtn.hidden = !active;
+    fullBtn.hidden = !active;
+    const hidden = active && block.preview_only === true;
+    codeBlockEl.classList.toggle("code-hidden", hidden);
+    toggleCodeBtn.textContent = hidden ? "Show code" : "Hide code";
+    toggleCodeBtn.title = hidden ? "Show diagram code" : "Hide code and show only the diagram";
+    toggleCodeBtn.setAttribute("aria-label", toggleCodeBtn.title);
+    toggleCodeBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
+  }
+  syncMermaidControls();
   if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
   requestAnimationFrame(autoSize);
   return codeBlockEl;

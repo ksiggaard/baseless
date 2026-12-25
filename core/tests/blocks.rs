@@ -174,3 +174,30 @@ fn legacy_and_case_variant_empty_paragraph_markers_still_parse() {
         assert_eq!(blocks[1].text, "");
     }
 }
+
+#[test]
+fn code_block_preview_only_fence_token_and_json_roundtrip() {
+    // `preview` hides the source and shows only the rendered preview; it can
+    // combine with `linenos` and round-trips through markdown and JSON.
+    let md = "```mermaid preview\ngraph TD\n  A --> B\n```\n\n```mermaid linenos preview\ngraph LR\n  A --> B\n```\n";
+    let blocks = markdown_to_blocks(md);
+    assert_eq!(blocks.len(), 2, "{blocks:?}");
+    assert_eq!(blocks[0].ty, BlockType::Code);
+    assert_eq!(blocks[0].lang.as_deref(), Some("mermaid"));
+    let j0 = block_to_json(&blocks[0]);
+    assert_eq!(j0["preview_only"], true);
+    assert!(j0.get("line_numbers").is_none());
+    assert_eq!(blocks[1].ty, BlockType::Code);
+    let j1 = block_to_json(&blocks[1]);
+    assert_eq!(j1["preview_only"], true);
+    assert_eq!(j1["line_numbers"], true);
+    let back = block_from_json(&j0).unwrap();
+    assert_eq!(block_to_json(&back)["preview_only"], true);
+    let back1 = block_from_json(&j1).unwrap();
+    assert_eq!(block_to_json(&back1)["line_numbers"], true);
+    assert_eq!(block_to_json(&back1)["preview_only"], true);
+    assert_eq!(blocks_to_markdown(&blocks), md);
+    // Non-code blocks don't emit preview_only.
+    let p = Block::new(BlockType::Paragraph, "x");
+    assert!(block_to_json(&p).get("preview_only").is_none());
+}

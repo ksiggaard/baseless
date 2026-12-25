@@ -991,6 +991,24 @@ app.whenReady().then(async () => {
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
+  ipcMain.handle("diagram:export-svg", async (_e, payload = {}) => {
+    const rawName = String(payload.fileName || "diagram.svg").replace(/[\\/:*?"<>|]+/g, " ").trim() || "diagram.svg";
+    const fileName = /\.svg$/i.test(rawName) ? rawName : `${rawName}.svg`;
+    const defaultPath = join(app.getPath("documents"), fileName);
+    const res = await dialog.showSaveDialog(win, {
+      title: "Save diagram as SVG",
+      defaultPath,
+      filters: [{ name: "SVG image", extensions: ["svg"] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    try {
+      const outPath = /\.svg$/i.test(res.filePath) ? res.filePath : `${res.filePath}.svg`;
+      writeFileSync(outPath, String(payload.svg || ""), "utf8");
+      return { ok: true, path: outPath };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("workspace:rename", async (_e, name) => {
     const r = await core.request("workspace_set_name", { name });
     if (currentRoot) touchRecent(recentsFile(), { root: currentRoot, name: r.name });
