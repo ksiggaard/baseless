@@ -46,10 +46,11 @@ test("side-panel pages are flush with no rounded corners and a floating transpar
   assert.match(css, /\.card-modal-body > main\.main:not\(:has\(\.view-cover\)\)\s*\{[^}]*padding-top:\s*\d+px/);
 });
 
-test("centered modal pages also have square corners, a floating transparent toolbar and a top-aligned cover", () => {
+test("centered modal pages keep rounded corners while sharing the floating transparent toolbar and a top-aligned cover", () => {
   const panel = /^\.card-modal-panel\s*\{[^}]*\}/m.exec(css)?.[0] ?? "";
   assert.ok(panel, "found centered modal panel rule");
-  assert.match(panel, /border-radius:\s*0/);
+  assert.match(panel, /border-radius:\s*12px/);
+  assert.doesNotMatch(panel, /border-radius:\s*0/);
   assert.match(panel, /border-top:\s*0/);
   assert.match(panel, /border-bottom:\s*0/);
   const toolbar = /^\.card-modal-toolbar\s*\{[^}]*\}/m.exec(css)?.[0] ?? "";
