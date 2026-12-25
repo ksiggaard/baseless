@@ -87,3 +87,4 @@ status line.
 | [0054](0054-ai-web-mode-current-page-writes.md) | Web mode may update the currently open page with Baseless blocks and safely downloads remote images into workspace assets | accepted |
 | [0055](0055-ai-page-tables.md) | AI page writes convert GitHub-flavored Markdown pipe tables into proper Baseless table blocks | accepted |
 | [0056](0056-ai-database-schemas.md) | AI database creation with typed properties, normalized rows and Web-mode new-database support | accepted |
+| [0057](0057-ai-inline-drawings.md) | AI assistant creates editable inline drawing blocks from grouped nodes, connections and auto-layout | accepted |

@@ -59,6 +59,7 @@ import { renderAiMarkdown } from "./ai-markdown.js";
 import { extractRemoteImageLines, replaceRemoteImageLines } from "./ai-page-images.js";
 import { convertMarkdownTables } from "./ai-page-tables.js";
 import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../ai-database.js";
+import { buildAiDrawing } from "../ai-drawing.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -23170,6 +23171,8 @@ async function runAiAgent(chat) {
         blocked = "Web mode can only update the currently open page. Open the target page first, or switch to Build mode (Shift+Tab) for other changes.";
       } else if (mode === "web" && ["create_database", "add_column", "add_row"].includes(tc.name) && !aiWebDatabaseWriteAllowed(tc.name, tc.arguments)) {
         blocked = "Web mode can only add columns and rows to a database it just created in this chat. Use create_database with columns and rows for a new database, or switch to Build mode (Shift+Tab) for existing databases.";
+      } else if (mode === "web" && tc.name === "create_drawing" && !aiWebDrawingAllowed(tc.arguments, context)) {
+        blocked = "Web mode can only add a drawing to the currently open page. Open the target page first, or switch to Build mode (Shift+Tab) for other pages.";
       }
       if (blocked) {
         chat.messages.push({
@@ -23234,6 +23237,15 @@ function rememberAiWebDatabase(id) {
   if (!id) return;
   if (aiWebCreatedDatabaseKeys.size >= 200) aiWebCreatedDatabaseKeys.clear();
   aiWebCreatedDatabaseKeys.add(aiWebDatabaseKey(id));
+}
+
+/** Web mode may add an inline drawing only to the page that is open right now. */
+function aiWebDrawingAllowed(args = {}, context = null) {
+  const a = args && typeof args === "object" ? args : {};
+  const cur = (context || aiContextSnapshot())?.current;
+  if (!cur || cur.kind !== "page" || !cur.id) return false;
+  const pageId = String(a.pageId || cur.id);
+  return pageId === String(cur.id);
 }
 
 /** Web mode may create a new database and then add columns/rows to that new database only. */
@@ -23413,6 +23425,41 @@ async function executeAiTool(name, args = {}, mode = "") {
       return {
         ok: true, id: a.id, title, mode: updateMode,
         ...(imageResult ? { images: { saved: imageResult.saved, failed: imageResult.failed } } : {}),
+      };
+    }
+    case "create_drawing": {
+      const context = aiContextSnapshot();
+      const pageId = String(a.pageId || (context?.current?.kind === "page" ? context.current.id : "")).trim();
+      if (!pageId) return { ok: false, error: "pageId is required (or open a page to draw on)" };
+      const pr = await aiRequest("page", { id: pageId });
+      if (!pr.ok) return { ok: false, error: pr.error };
+      const cur = pr.result;
+      const built = buildAiDrawing({
+        title: a.title,
+        nodes: a.nodes,
+        connections: a.connections,
+        fullWidth: a.fullWidth,
+        grid: a.grid,
+      });
+      if (!built.nodeCount) return { ok: false, error: "at least one node is required" };
+      const block = "```baseless-drawing\n" + serializeDrawingBlock(built.scene) + "\n```";
+      const existing = String(cur.body || "").replace(/\s+$/, "");
+      const body = existing ? `${existing}\n\n${block}\n` : `${block}\n`;
+      const sp = await aiRequest("save_page", { id: pageId, title: String(cur.title || ""), body });
+      if (!sp.ok) return { ok: false, error: sp.error };
+      await reload();
+      return {
+        ok: true,
+        id: pageId,
+        pageId,
+        title: cur.title || "",
+        drawing: {
+          nodes: built.nodeCount,
+          connections: built.connectionCount,
+          elements: built.scene.elements.length,
+          fullWidth: built.scene.full_width === true,
+        },
+        ...(built.skippedConnections.length ? { skipped_connections: built.skippedConnections } : {}),
       };
     }
     case "create_database": {

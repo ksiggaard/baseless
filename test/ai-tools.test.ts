@@ -4,7 +4,7 @@ import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall, toolSpecs
 
 test("AI tools cover reading, navigation, pages, databases and AI workspace, with valid schemas", () => {
   const names = AI_TOOLS.map((t: any) => t.name);
-  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
+  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_drawing", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
     assert.ok(names.includes(required), `missing AI tool ${required}`);
   }
   assert.equal(new Set(names).size, names.length, "tool names are unique");
@@ -22,6 +22,11 @@ test("AI tools cover reading, navigation, pages, databases and AI workspace, wit
   assert.ok(createDb?.inputSchema?.properties?.columns, "create_database accepts typed columns");
   assert.ok(createDb?.inputSchema?.properties?.rows, "create_database accepts initial rows");
   assert.ok(createDb?.inputSchema?.properties?.titleColumnLabel, "create_database accepts titleColumnLabel");
+  const createDrawing = aiTool("create_drawing") as any;
+  assert.match(createDrawing?.description || "", /drawing|diagram/i);
+  assert.ok(createDrawing?.inputSchema?.properties?.nodes, "create_drawing accepts nodes");
+  assert.ok(createDrawing?.inputSchema?.properties?.connections, "create_drawing accepts connections");
+  assert.ok(createDrawing?.inputSchema?.properties?.pageId, "create_drawing accepts pageId");
   const addCol = aiTool("add_column") as any;
   assert.match(addCol?.description || "", /select|url|number/i);
   assert.equal(aiTool("read_page")?.name, "read_page");
