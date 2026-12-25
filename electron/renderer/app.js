@@ -2202,6 +2202,89 @@ async function confirmAndDeleteElement(kind, id, element = null) {
   await deleteElement(kind, id, "cascade");
 }
 
+/** Confirm deleting a database row page from the page menu. A row page is
+ *  the page representation of a database row, so deleting it removes the row
+ *  (and its calendar/board/table entry) as well as the page file. */
+async function confirmAndDeleteRowPage(row, pageId, title = "") {
+  if (!row || !row.row_id) return false;
+  const name = title || "Untitled";
+  const ok = await confirmDialog({
+    title: `Delete “${name}”?`,
+    message: "This page and its entry in the database will be permanently removed. This can't be undone.",
+    confirmLabel: "Delete page",
+  });
+  if (!ok) return false;
+  return deleteRowPage(row, pageId);
+}
+
+/** Delete a row page together with its database row and return to the view
+ *  the page was opened from (for example the calendar). */
+async function deleteRowPage(row, pageId = null) {
+  const rowId = row && row.row_id ? String(row.row_id) : "";
+  if (!rowId) return false;
+  const deletedPageId = pageId || (state.selection && state.selection.kind === "page" ? state.selection.id : "");
+  const gone = new Set([rowId, deletedPageId].filter(Boolean));
+  // Drop any debounced save for the page that is about to be deleted.
+  if (bodySaveTimer) { clearTimeout(bodySaveTimer); bodySaveTimer = null; }
+  const r = await api.request("delete_row", { rowId });
+  if (!r || !r.ok) { showToast((r && r.error) || "Could not delete page"); return false; }
+  // Modal / side-panel row page: close it without saving and reload the view
+  // underneath (the calendar, board, table or originating page).
+  const modal = state.cardModal;
+  if (modal && gone.has(modal.pageId)) {
+    const prev = modal.previous || {};
+    document.querySelector(".card-modal-overlay")?.remove();
+    state.cardModal = null;
+    state.selection = prev.selection || { kind: "welcome" };
+    await refresh();
+    const sel = state.selection;
+    if (sel.kind === "database") {
+      const target = sel.inlineKey || sel.id;
+      await loadTable(target);
+      syncActiveTabTitle();
+    } else if (sel.kind === "page") {
+      await loadPage(sel.id);
+      syncActiveTabTitle();
+    }
+    render();
+    return true;
+  }
+  // Full-page row page: drop its tab/history entry and go back to the view we
+  // came from (history stores the calendar/database view before the page).
+  const priorHistory = state.history.slice(0, Math.max(0, state.historyIndex)).filter((h) => !gone.has(h.id));
+  state.history = priorHistory;
+  state.historyIndex = priorHistory.length - 1;
+  const prevEntry = priorHistory.length ? priorHistory[priorHistory.length - 1] : null;
+  state.tabs = state.tabs.filter((t) => !gone.has(t.id));
+  if (state.activeTab >= state.tabs.length) state.activeTab = state.tabs.length - 1;
+  await refresh();
+  if (prevEntry) {
+    const tab = { kind: prevEntry.kind, id: prevEntry.id, title: "", ...(prevEntry.inlineKey ? { inlineKey: prevEntry.inlineKey } : {}) };
+    if (state.activeTab < 0 || !state.tabs[state.activeTab]) {
+      state.tabs.push(tab);
+      state.activeTab = state.tabs.length - 1;
+    } else {
+      state.tabs[state.activeTab] = tab;
+    }
+    if (prevEntry.kind === "database" && prevEntry.inlineKey) await loadInlineDatabaseSelection(prevEntry.inlineKey);
+    else await loadElement(prevEntry.kind, prevEntry.id);
+    syncActiveTabTitle();
+    render();
+    return true;
+  }
+  if (state.activeTab >= 0 && state.tabs[state.activeTab]) {
+    const t = state.tabs[state.activeTab];
+    if (t.kind === "database" && t.inlineKey) await loadInlineDatabaseSelection(t.inlineKey);
+    else await loadElement(t.kind, t.id);
+    syncActiveTabTitle();
+  } else {
+    state.selection = { kind: "welcome" };
+  }
+  await refresh();
+  render();
+  return true;
+}
+
 async function sidebarAction(action, kind, id, element) {
   closeSidebarMenu();
   if (action === "private") {
@@ -10134,7 +10217,14 @@ function renderPageMenu() {
         }).catch((err) => showToast(`Couldn't open file: ${err?.message || err}`));
       }, false, false, null, PAGE_ICONS.openFile),
       el("div", { class: "menu-sep" }),
-      item("Delete page", () => { closePageMenu(); confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
+      item("Delete page", () => {
+        closePageMenu();
+        if (kind === "page" && onCurrent && sel.data?.row?.row_id) {
+          void confirmAndDeleteRowPage(sel.data.row, id, sel.data.title || "");
+          return;
+        }
+        confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null));
+      }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
     );
   } else if (kind === "database") {
     const dataItems = [
