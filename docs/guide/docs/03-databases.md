@@ -302,8 +302,8 @@ Pages can embed a database directly: type `/inline-database` on an empty line
 and choose whether to **use an existing database** or **create a new one** as
 a child of the page.
 
-- An inline database supports the same **Table**, **List** and **Board**
-  layouts and editing as a full database.
+- An inline database supports the same **Table**, **List**, **Board** and
+  **Calendar** layouts and editing as a full database.
 - Its **views belong to that page only** — creating, renaming or changing an
   inline view does not add it to the actual database. The pages and columns are
   still the database's real data, so edits show up everywhere.
@@ -317,7 +317,7 @@ a child of the page.
   Clicking the database or one of those view links opens the database and
   view outside the page.
 
-## View types: table, list and board
+## View types: table, list, board and calendar
 
 A database can have several **views** — different ways of looking at the
 same pages. The tabs at the top of a database show the saved views, starting
@@ -329,7 +329,7 @@ Click **+** next to the view tabs (or the new-view action) to create a view.
 The dialog lets you choose:
 
 - a **name**;
-- a **layout**: **Table**, **List** or **Board**;
+- a **layout**: **Table**, **List**, **Board** or **Calendar**;
 - **grouping** — group pages by a Select column, a date bucket or a number
   range;
 - **filters** — show only pages matching conditions.
@@ -409,6 +409,30 @@ example Status: Planned, Active, Done).
 - The **Projects** database has a **Board** view you can click to see
   this in action.
 
+### Calendar view
+
+A month calendar that places each page on day cells according to its date
+properties. **Every date format and range is supported**:
+
+- **Date** values appear on that day.
+- **Date & time** values appear on their day with their time shown on the event.
+- **Date range** values span every day from the start date to the end date
+  (an open-ended range appears on its start date). Multi-day events show
+  continuation styling across the days they cover.
+
+Open **Calendar options** under **Calendar layout** in the **View** popover to
+choose **which date fields appear in the calendar**. All date properties
+(Date, Date & time, date ranges, and any created/edited time date properties)
+are shown by default; tick or untick them to control the events. The choice is
+saved on the active view, or on the database for the All pages tab, and
+inline databases support the same calendar layout and options.
+
+Use the previous/next month arrows and **Today** to navigate; the first day of
+the week follows the workspace's regional setting. Click an event to open its
+page using the view's **Open pages as** setting. Filters, sorts and row limits
+still apply to the pages included in the calendar. If a database has no date
+properties, the calendar shows a hint to add a Date column.
+
 ### Sorting, grouping and filtering
 
 - **View name** — open the **View** popover and edit **View name** (or use the
@@ -443,9 +467,9 @@ changes show a marker in the view bar until you save or clear them in the
 
 - Open the **View** popover to change the view icon (the button before the
   view name), edit the **View name**, **Sort** and **Group by**, choose the
-  **View layout** (Table, List or Board), configure the options for that
-  layout (Table options, List layout or Board layout), and set **Open pages
-  as**.
+  **View layout** (Table, List, Board or Calendar), configure the options for
+  that layout (Table options, List layout, Board layout or Calendar options),
+  and set **Open pages as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
 - Open the database `⋯` menu → **Layout** and use **View list position** to
@@ -458,7 +482,7 @@ changes show a marker in the view bar until you save or clear them in the
   card presents its page: **Page** (normal full page), **Modal** (centered
   over the current view) or **Side panel** (slides in from the right, locked
   to the right edge at roughly half the window width). This works for every
-  view layout — Table, List and Board, including inline databases — and is
+  view layout — Table, List, Board and Calendar, including inline databases — and is
   saved per view (or on the database for the All pages tab). When a view has no
   explicit mode it inherits the database setting; Table and List default to
   Page and Board defaults to Modal.
