@@ -54,7 +54,19 @@ export function parseMarkdownBlocks(md) {
       const block = info === "table" ? { type: "table", text: body.join("\n") }
         : info === "spoiler" ? { type: "spoiler", text: body.join("\n") }
         : { type: "code", text: body.join("\n") };
-      if (block.type === "code" && info && info.split(/\s+/)[0]) block.lang = info.split(/\s+/)[0];
+      if (block.type === "code" && info) {
+        const tokens = info.split(/\s+/).filter(Boolean);
+        let lineNumbers = false;
+        let previewOnly = false;
+        while (tokens.length) {
+          if (tokens[tokens.length - 1] === "linenos" && !lineNumbers) { lineNumbers = true; tokens.pop(); }
+          else if (tokens[tokens.length - 1] === "preview" && !previewOnly) { previewOnly = true; tokens.pop(); }
+          else break;
+        }
+        if (tokens[0]) block.lang = tokens[0];
+        if (lineNumbers) block.line_numbers = true;
+        if (previewOnly) block.preview_only = true;
+      }
       blocks.push(block);
       i = j < lines.length ? j + 1 : lines.length;
       continue;

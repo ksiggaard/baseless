@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
   MERMAID_LANG, isMermaidLang, mermaidThemeVariables, mermaidErrorText, MERMAID_TEMPLATE,
+  MERMAID_MIN_ZOOM, MERMAID_MAX_ZOOM, clampMermaidZoom, mermaidSvgIntrinsicSize,
+  mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport,
 } from "../electron/renderer/mermaid-block.js";
 import { themeCssVars } from "../electron/renderer/themes.js";
 
@@ -17,6 +19,10 @@ const creditsMd = readFileSync(join(root, "CREDITS.md"), "utf8");
 const guidePages = readFileSync(join(root, "docs/guide/docs/02-pages.md"), "utf8");
 const guideCommands = readFileSync(join(root, "docs/guide/docs/07-commands.md"), "utf8");
 const adrIndex = readFileSync(join(root, "docs/adr/README.md"), "utf8");
+const adrMermaid = readFileSync(join(root, "docs/adr/0038-mermaid-diagram-blocks.md"), "utf8");
+const adrViewer = join(root, "docs/adr/0047-mermaid-svg-export-code-hide-and-fullscreen-viewer.md");
+const main = readFileSync(join(root, "electron/main.js"), "utf8");
+const preload = readFileSync(join(root, "electron/preload.cjs"), "utf8");
 
 test("mermaid block helpers identify the language, theme and friendly errors", () => {
   assert.equal(MERMAID_LANG, "mermaid");
@@ -119,4 +125,77 @@ test("guide, credits and ADR document Mermaid support and the bundled dependency
   assert.match(credits, /mermaid/i);
   assert.match(creditsMd, /mermaid/i);
   assert.match(adrIndex, /Mermaid/i);
+});
+
+test("Mermaid SVG export is standalone, themed, named safely and sized from its viewBox", () => {
+  const raw = '<svg id="mermaid-diagram-1" width="100%" viewBox="0 0 200 100"><style>.x{}</style><g/></svg>';
+  const out = mermaidSvgForExport(raw, { background: "#12141a" });
+  assert.match(out, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(out, /<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(out, /<svg[^>]*width="200"[^>]*height="100"/);
+  assert.match(out, /<rect[^>]*data-mermaid-export-bg="true"[^>]*fill="#12141a"/);
+  assert.match(out, /<style>\.x\{\}<\/style><g\/>/);
+  assert.deepEqual(mermaidSvgIntrinsicSize(raw), { width: 200, height: 100 });
+  assert.equal(mermaidExportFileName("My Chart / 2026"), "My-Chart-2026.svg");
+  assert.equal(mermaidExportFileName("  "), "diagram.svg");
+  assert.equal(mermaidSvgForExport("", { background: "#000" }), "");
+});
+
+test("Mermaid fullscreen view helpers fit, zoom around a point and pan with clamped zoom", () => {
+  assert.equal(MERMAID_MIN_ZOOM, 0.1);
+  assert.equal(MERMAID_MAX_ZOOM, 8);
+  assert.equal(clampMermaidZoom(0.001), MERMAID_MIN_ZOOM);
+  assert.equal(clampMermaidZoom(100), MERMAID_MAX_ZOOM);
+  assert.equal(clampMermaidZoom("nope"), 1);
+  const fit = mermaidFitView({ contentWidth: 800, contentHeight: 400, viewportWidth: 1000, viewportHeight: 600, padding: 50 });
+  assert.equal(fit.scale, 1.125);
+  assert.equal(fit.tx, 50);
+  assert.equal(fit.ty, 75);
+  const zoomed = mermaidZoomView({ scale: 1, tx: 0, ty: 0 }, 2, { x: 100, y: 50 });
+  assert.deepEqual(zoomed, { scale: 2, tx: -100, ty: -50 });
+  assert.equal(mermaidZoomView({ scale: MERMAID_MAX_ZOOM, tx: 0, ty: 0 }, 2, { x: 0, y: 0 }).scale, MERMAID_MAX_ZOOM);
+  assert.deepEqual(mermaidPanView(zoomed, 12, -7), { scale: 2, tx: -88, ty: -57 });
+});
+
+test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus a zoom/pan viewer", () => {
+  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(render, "found renderCodeBlock");
+  assert.match(render, /preview_only/);
+  assert.match(render, /code-hidden/);
+  assert.match(render, /mermaid-toggle-code|Hide code/);
+  assert.match(render, /Save SVG/);
+  assert.match(render, /Full screen/);
+  assert.match(render, /exportMermaidSvg\(/);
+  assert.match(render, /openMermaidFullscreen\(/);
+  const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(full, "found openMermaidFullscreen");
+  assert.match(full, /mermaid-fullscreen-overlay/);
+  assert.match(full, /mermaid-fullscreen-viewport/);
+  assert.match(full, /mermaidZoomView\(/);
+  assert.match(full, /mermaidPanView\(/);
+  assert.match(full, /pointerdown/);
+  assert.match(full, /pointermove/);
+  assert.match(full, /wheel/);
+  assert.match(full, /Escape/);
+  assert.match(full, /exportMermaidSvg\(/);
+  assert.match(app, /function exportMermaidSvg\(/);
+  assert.match(app, /mermaidSvgForExport\(/);
+  assert.match(app, /api\.exportDiagramSvg/);
+  const clip = /function blockMarkdownForClipboard\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(clip, /preview/);
+  const snap = /function snapshotBlocks\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(snap, /preview_only/);
+  assert.ok(main.includes("diagram:export-svg"), "main has SVG save dialog IPC");
+  assert.ok(preload.includes("exportDiagramSvg"), "preload exposes exportDiagramSvg");
+  for (const sel of [".code-block.code-hidden", ".mermaid-fullscreen-overlay", ".mermaid-fullscreen-viewport", ".mermaid-fullscreen-stage", ".mermaid-fullscreen-toolbar"]) {
+    assert.ok(css.includes(sel), `styles.css defines ${sel}`);
+  }
+  assert.match(guidePages, /Hide code/);
+  assert.match(guidePages, /Save SVG/);
+  assert.match(guidePages, /full screen/i);
+  assert.match(guidePages, /zoom/i);
+  assert.match(guidePages, /pan/i);
+  assert.ok(existsSync(adrViewer), "ADR for Mermaid export/hide/fullscreen exists");
+  assert.match(adrIndex, /0047/);
+  assert.match(adrMermaid, /preview/i);
 });

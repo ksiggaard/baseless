@@ -54,7 +54,13 @@ Write normally, then use these blocks:
   language (or type `/mermaid` for a starter diagram), then write a fenced
   Mermaid diagram such as `graph TD` → `A[Start] --> B[End]`. A rendered
   preview appears under the code and updates as you type, with a clear error
-  message for invalid syntax. Diagrams render locally and offline through
+  message for invalid syntax. Use the Mermaid block's buttons to **Hide code**
+  (show only the chart; the choice is saved in the page with the `preview`
+  fence flag) or **Show code**, **Save SVG** to export the chart as a
+  standalone SVG file, and **Full screen** to open the chart in a viewer with
+  zoom in/out, **Fit** and **100%** buttons. In full screen, drag to pan,
+  scroll to pan and use `Ctrl/Cmd` + wheel (or the +/− keys) to zoom; press
+  `Esc` or **Close** to leave. Diagrams render locally and offline through
   Mermaid in strict security mode (click handlers and HTML in labels are
   disabled, so untrusted diagram text cannot run scripts). Diagram colours
   follow the active theme and use its highlight colours from Settings →

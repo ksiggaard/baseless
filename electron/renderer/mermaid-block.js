@@ -4,6 +4,122 @@ import { generalScheme, normalizeThemeSettings, themeCssVars, highlightPaletteFo
 
 export const MERMAID_LANG = "mermaid";
 
+/** Zoom limits for the fullscreen diagram viewer. */
+export const MERMAID_MIN_ZOOM = 0.1;
+export const MERMAID_MAX_ZOOM = 8;
+
+/** Clamp a fullscreen diagram zoom factor to a usable range. */
+export function clampMermaidZoom(scale) {
+  const n = Number(scale);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  return Math.max(MERMAID_MIN_ZOOM, Math.min(MERMAID_MAX_ZOOM, n));
+}
+
+/** Read intrinsic width/height from an SVG's viewBox (or width/height attrs). */
+export function mermaidSvgIntrinsicSize(svgMarkup) {
+  const s = String(svgMarkup ?? "");
+  const open = /<svg\b[^>]*>/i.exec(s)?.[0] ?? "";
+  const vb = /\bviewBox\s*=\s*["']\s*([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)\s*["']/i.exec(open);
+  if (vb) {
+    const width = Number(vb[3]);
+    const height = Number(vb[4]);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  const wm = /\bwidth\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i.exec(open);
+  const hm = /\bheight\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i.exec(open);
+  const width = wm ? Number(wm[1]) : 0;
+  const height = hm ? Number(hm[1]) : 0;
+  return {
+    width: width > 0 ? width : 640,
+    height: height > 0 ? height : 480,
+  };
+}
+
+/** Fit a diagram into the viewport with padding and center it. */
+export function mermaidFitView({ contentWidth, contentHeight, viewportWidth, viewportHeight, padding = 32 }) {
+  const cw = Math.max(1, Number(contentWidth) || 1);
+  const ch = Math.max(1, Number(contentHeight) || 1);
+  const vw = Math.max(1, Number(viewportWidth) || 1);
+  const vh = Math.max(1, Number(viewportHeight) || 1);
+  const pad = Math.max(0, Number(padding) || 0);
+  const scale = clampMermaidZoom(Math.min(Math.max(1, vw - pad * 2) / cw, Math.max(1, vh - pad * 2) / ch));
+  return {
+    scale,
+    tx: (vw - cw * scale) / 2,
+    ty: (vh - ch * scale) / 2,
+  };
+}
+
+/** Zoom around a viewport point (usually the pointer or the viewport center). */
+export function mermaidZoomView(view, factor, center = { x: 0, y: 0 }) {
+  const oldScale = clampMermaidZoom(view?.scale ?? 1);
+  const f = Number(factor);
+  const scale = clampMermaidZoom(oldScale * (Number.isFinite(f) && f > 0 ? f : 1));
+  const k = scale / oldScale;
+  const cx = Number.isFinite(center?.x) ? center.x : 0;
+  const cy = Number.isFinite(center?.y) ? center.y : 0;
+  const tx = Number.isFinite(view?.tx) ? view.tx : 0;
+  const ty = Number.isFinite(view?.ty) ? view.ty : 0;
+  return {
+    scale,
+    tx: cx - (cx - tx) * k,
+    ty: cy - (cy - ty) * k,
+  };
+}
+
+/** Translate the diagram view by a pan delta. */
+export function mermaidPanView(view, dx, dy) {
+  return {
+    scale: clampMermaidZoom(view?.scale ?? 1),
+    tx: (Number.isFinite(view?.tx) ? view.tx : 0) + (Number(dx) || 0),
+    ty: (Number.isFinite(view?.ty) ? view.ty : 0) + (Number(dy) || 0),
+  };
+}
+
+/** Safe filename for a saved Mermaid SVG. */
+export function mermaidExportFileName(title) {
+  const safe = String(title ?? "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "diagram";
+  return `${safe}.svg`;
+}
+
+function escapeSvgAttr(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function roundSvgDimension(n) {
+  return String(Math.max(1, Math.round(n * 100) / 100));
+}
+
+/** Make a rendered Mermaid SVG standalone/export-ready: XML declaration,
+ *  explicit namespace, explicit pixel size from its viewBox and a background
+ *  rect (so dark-theme charts stay legible on any viewer/page background). */
+export function mermaidSvgForExport(svgMarkup, options = {}) {
+  let svg = String(svgMarkup ?? "").trim().replace(/^<\?xml[^>]*\?>\s*/i, "");
+  const openMatch = /^<svg\b[^>]*>/i.exec(svg);
+  if (!openMatch) return "";
+  let open = openMatch[0];
+  if (!/\bxmlns\s*=/i.test(open)) {
+    open = open.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  if (!/\bxmlns:xlink\s*=/i.test(open) && /\bxlink:href/i.test(svg)) {
+    open = open.replace(/^<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+  }
+  const vb = /\bviewBox\s*=\s*["']\s*([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)\s*["']/i.exec(open);
+  if (vb) {
+    const w = Number(vb[3]);
+    const h = Number(vb[4]);
+    if (w > 0 && h > 0) {
+      open = open.replace(/\swidth\s*=\s*["'][^"']*["']/i, "").replace(/\sheight\s*=\s*["'][^"']*["']/i, "");
+      open = open.replace(/^<svg\b/i, `<svg width="${roundSvgDimension(w)}" height="${roundSvgDimension(h)}"`);
+    }
+  }
+  const background = options && options.background
+    ? `<rect data-mermaid-export-bg="true" width="100%" height="100%" fill="${escapeSvgAttr(options.background)}"/>`
+    : "";
+  svg = open + background + svg.slice(openMatch[0].length);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`;
+}
+
 /** True when a code block language (case-insensitive) requests a Mermaid diagram. */
 export function isMermaidLang(lang) {
   return String(lang ?? "").trim().toLowerCase() === MERMAID_LANG;
