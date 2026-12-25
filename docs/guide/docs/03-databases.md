@@ -383,9 +383,11 @@ example Status: Planned, Active, Done).
   stays stuck to the AI sidebar's side, so both sidebars remain visible
   beside each other. With the custom window top bar enabled, side panels and
   the AI sidebar start below the top bar so its tabs and controls stay clear.
-  Modal and side panel share the same toolbar in the upper right: favourite
-  star, page `⋯` menu, **Open as full page** (the open-in-full icon) and
-  close. The page keeps its cover and icon
+  Modal and side panel share the same toolbar controls in the upper right:
+  favourite star, page `⋯` menu, **Open as full page** (the open-in-full
+  icon) and close. In the side panel the controls float transparently over the
+  top of the page, so a cover image starts flush at the very top with no
+  rounded panel corners. The page keeps its cover and icon
   controls (also available from the page `⋯` menu), and clicking outside the
   overlay dismisses it. **Open as full page** leaves the overlay and opens the
   page in the normal full page view (with sidebar and tabs).
