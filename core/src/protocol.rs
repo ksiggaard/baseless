@@ -260,6 +260,16 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                         collect_dashboard_field_keys(dash, &mut keys);
                         for key in keys { add_key(&key); }
                     }
+                    if let Some(tl) = v.get("timeline").filter(|t| t.is_object()) {
+                        let mut keys = Vec::new();
+                        collect_timeline_field_keys(tl, &mut keys);
+                        for key in keys { add_key(&key); }
+                        if v.get("layout").and_then(|l| l.as_str()) == Some("timeline") {
+                            if let Some(field) = v.pointer("/group_by/field").and_then(|f| f.as_str()) {
+                                add_key(field);
+                            }
+                        }
+                    }
                     ast["select"] = Value::Array(projection);
                 }
                 if let Some(sort) = v.get("sort").filter(|s| s.is_array()) {
@@ -427,6 +437,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 None => tv.get("dashboard").filter(|d| d.is_object()).cloned().unwrap_or(Value::Null),
             };
             out.insert("dashboard".into(), dashboard);
+            // Timeline config: selected view's own config when a view is
+            // active (never the database's All rows config), else the
+            // database's own (All rows).
+            let timeline = match selected_view.as_ref() {
+                Some(v) => v.get("timeline").filter(|t| t.is_object()).cloned().unwrap_or(Value::Null),
+                None => tv.get("timeline").filter(|t| t.is_object()).cloned().unwrap_or(Value::Null),
+            };
+            out.insert("timeline".into(), timeline);
             // Open mode: the selected view's own mode when set, else the
             // database-level (All rows) setting, else unset (renderer default).
             let open_mode = selected_view
@@ -828,13 +846,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let board = args.get("board");
             let calendar = args.get("calendar");
             let dashboard = args.get("dashboard");
+            let timeline = args.get("timeline");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, dashboard, open_mode)
+            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, dashboard, timeline, open_mode)
         }
         "reorder_views" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_views requires args.tableId")?;
@@ -877,13 +896,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let board = args.get("board");
             let calendar = args.get("calendar");
             let dashboard = args.get("dashboard");
+            let timeline = args.get("timeline");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, dashboard, open_mode)
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, dashboard, timeline, open_mode)
         }
         "add_section" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_section requires args.name")?;
@@ -1133,6 +1153,23 @@ fn collect_dashboard_field_keys(dashboard: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// Collect column keys referenced by a timeline config (start, end, color_by,
+/// properties).
+fn collect_timeline_field_keys(timeline: &Value, out: &mut Vec<String>) {
+    for key in ["start", "end", "color_by"] {
+        if let Some(v) = timeline.get(key).and_then(|v| v.as_str()) {
+            if !v.is_empty() { out.push(v.to_string()); }
+        }
+    }
+    if let Some(props) = timeline.get("properties").and_then(|v| v.as_array()) {
+        for p in props {
+            if let Some(v) = p.as_str() {
+                if !v.is_empty() { out.push(v.to_string()); }
+            }
+        }
+    }
+}
+
 /// Live views in the normalized shape used by `views` and `table.views`:
 /// `{id, table_id, name, layout, filter, visible_columns, sort, dashboard, query}`.
 fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, String> {
@@ -1173,6 +1210,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
         let board = ast.and_then(|a| a.get("board")).filter(|v| v.is_object()).cloned();
         let calendar = ast.and_then(|a| a.get("calendar")).filter(|v| v.is_object()).cloned();
         let dashboard = ast.and_then(|a| a.get("dashboard")).filter(|v| v.is_object()).cloned();
+        let timeline = ast.and_then(|a| a.get("timeline")).filter(|v| v.is_object()).cloned();
         let open_mode = ast
             .and_then(|a| a.get("open_mode").and_then(|v| v.as_str()))
             .filter(|m| crate::create::VIEW_OPEN_MODES.contains(m))
@@ -1189,6 +1227,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
             "board": board,
             "calendar": calendar,
             "dashboard": dashboard,
+            "timeline": timeline,
             "open_mode": open_mode,
             "query": query,
         }));

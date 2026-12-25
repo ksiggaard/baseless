@@ -99,3 +99,4 @@ status line.
 | [0066](0066-overall-calendar.md) | Top-level Overall calendar combining date/datetime/range fields across all databases near Library | accepted |
 | [0067](0067-chart-blocks.md) | Database-backed chart blocks stored as `chart` code fences with SVG chart renderer and settings dialog | accepted |
 | [0068](0068-dashboard-view.md) | Database Dashboard view layout with live chart/metric widgets dynamically bound to live schema and rows | accepted |
+| [0069](0069-timeline-view.md) | Database Timeline view layout with live date bars, milestones, zoom levels, grouping lanes and No date handling | accepted |

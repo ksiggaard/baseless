@@ -53,6 +53,7 @@ import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalend
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
 import { renderChartSvg } from "./chart-svg.js";
 import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, createMetricWidget, updateDashboardWidget, removeDashboardWidget, moveDashboardWidget, duplicateDashboardWidget, resolveDashboardWidgets, suggestDashboardWidgets, resolveWidgetSpan, formatMetricValue } from "./dashboard-model.js";
+import { TIMELINE_ZOOMS, TIMELINE_DEFAULT_ZOOM, normalizeTimelineConfig, resolveTimelineBindings, buildTimelineItems, timelineRange, timelineAxis, timelineBarGeometry, timelineTodayX, buildTimelineLanes, formatTimelineSpan } from "./timeline-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -285,6 +286,7 @@ const state = {
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
   dashboardEdit: {},     // `${tableId}:${viewId|all}` -> bool (dashboard edit-mode session state)
+  timelineZoom: {},      // `${tableId}:${viewId|all}` -> zoom id (session-only override for locked/read-only views)
   overallCalendar: { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false }, // top-level calendar across all databases
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
@@ -2840,7 +2842,7 @@ function renderSidebarItems() {
             const icon = view && view.icon ? String(view.icon) : "";
             if (icon.startsWith("material:")) return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
             if (icon) return el("span", { class: "sidebar-icon sidebar-view-emoji" }, icon);
-            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : "table_chart";
+            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : view && view.layout === "timeline" ? "timeline" : "table_chart";
             return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": def }, def);
           })(),
         ),
@@ -5821,7 +5823,7 @@ function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
   const paged = isTablePaged(data);
-  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : data.layout === "calendar" ? "calendar" : data.layout === "dashboard" ? "dashboard" : "table";
+  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : data.layout === "calendar" ? "calendar" : data.layout === "dashboard" ? "dashboard" : data.layout === "timeline" ? "timeline" : "table";
   const boardMode = layout === "board";
   const columns = displayTableColumns(tableId, data);
   const rows = displayTableRows(tableId, data);
@@ -5982,7 +5984,7 @@ function renderEditableTable(tableId, data) {
             if (it.kind === "flex") return el("span", { class: "db-list-flex", "aria-hidden": "true" });
             if (it.kind === "separator") return el("span", { class: "db-list-separator", "aria-hidden": "true" });
             const def = listDefByKey(it.key);
-            return def ? el("span", { class: "db-list-prop", "data-key": it.key }, listValueNode(row, def)) : null;
+            return def ? el("span", { class: "db-list-prop", "data-key": it.key }, timelineValueNode(row, def)) : null;
           }),
         );
       }),
@@ -6076,7 +6078,7 @@ function renderEditableTable(tableId, data) {
     const card = (row, tone = "gray") => {
       const title = row[titleLabel] == null ? "" : String(row[titleLabel]);
       const props = boardProps.map((def) => {
-        const node = listValueNode(row, def);
+        const node = timelineValueNode(row, def);
         return el("div", { class: "db-board-card-prop", "data-key": def.key }, el("span", { class: "db-board-card-prop-label" }, def.label || def.key), node);
       });
       const cover = boardShowCover && row.page_cover ? row.page_cover : null;
@@ -6301,7 +6303,7 @@ function renderEditableTable(tableId, data) {
         const label = def.label || def.key;
         return el("span", { class: "db-calendar-event-prop", "data-key": def.key },
           showPropertyNames ? el("span", { class: "db-calendar-event-prop-name" }, label) : null,
-          el("span", { class: "db-calendar-event-prop-value" }, listValueNode(row, def)),
+          el("span", { class: "db-calendar-event-prop-value" }, timelineValueNode(row, def)),
         );
       });
       return el("button", {
@@ -6356,12 +6358,21 @@ function renderEditableTable(tableId, data) {
     if (layout === "board") return dbScrollArea(el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group)));
     if (layout === "calendar") return dbScrollArea(el("div", { class: "tablewrap db-calendar-wrap" }, buildCalendar(viewRows, group)));
     if (layout === "dashboard") return el("div", { class: "tablewrap db-dashboard-wrap" }, renderDashboard(tableId, data, viewRows));
+    if (layout === "timeline") return renderTimeline(tableId, data, viewRows);
     return dbScrollArea(el("div", { class: "tablewrap" }, buildGrid(viewRows)));
   };
 
   const wraps = [];
   if (layout === "dashboard") {
     wraps.push(buildView(displayRows));
+  } else if (layout === "timeline") {
+    const timelineGroups = groups
+      ? (paged ? groups : applyGroupDisplay(groups, effectiveGroupDisplay(tableId, data)).groups)
+      : null;
+    const timelineRows = timelineGroups
+      ? timelineGroups.filter((g) => g && g.hidden !== true).flatMap((g) => Array.isArray(g.rows) ? g.rows : [])
+      : displayRows;
+    wraps.push(renderTimeline(tableId, data, timelineRows, { groups: timelineGroups }));
   } else if (groups) {
     if (groups.length === 0 && !paged) {
       wraps.push(el("div", { class: "tablewrap" }, el("div", { class: "placeholder" }, "No pages.")));
@@ -6436,7 +6447,7 @@ function renderEditableTable(tableId, data) {
     : null;
   const editor = el("div", { class: "db-table-editor" }, viewBar, sortBar, selBar, ...wraps,
     loadMore,
-    displayRows.length === 0 && !groups && !paged && layout !== "dashboard" ? el("div", { class: "placeholder" }, "No pages.") : null);
+    displayRows.length === 0 && !groups && !paged && layout !== "dashboard" && layout !== "timeline" ? el("div", { class: "placeholder" }, "No pages.") : null);
   requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
@@ -6532,7 +6543,7 @@ function viewIconEl(view) {
   const icon = view && view.icon ? String(view.icon) : "";
   if (icon.startsWith("material:")) return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
   if (icon) return el("span", { class: "db-view-icon db-view-icon-emoji" }, icon);
-  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : "table_chart";
+  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : view && view.layout === "timeline" ? "timeline" : "table_chart";
   return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": def }, def);
 }
 
@@ -6747,6 +6758,7 @@ function openNewViewDialog(tableId, data, opts = {}) {
       el("option", { value: "board" }, "Board"),
       el("option", { value: "calendar" }, "Calendar"),
       el("option", { value: "dashboard" }, "Dashboard"),
+      el("option", { value: "timeline" }, "Timeline"),
     );
     layoutSel.value = layoutDraft;
     layoutSel.addEventListener("change", () => { layoutDraft = normalizeViewLayout(layoutSel.value); drawLayout(); });
@@ -6776,6 +6788,9 @@ function openNewViewDialog(tableId, data, opts = {}) {
     }
     if (layoutDraft === "dashboard") {
       fields.push(el("div", { class: "form-hint" }, "Dashboard shows live charts and metrics of this view's rows. Choose Edit dashboard to add widgets."));
+    }
+    if (layoutDraft === "timeline") {
+      fields.push(el("div", { class: "form-hint" }, "Timeline plots this view's rows as bars on a time axis. Choose Timeline options to pick start/end dates, zoom and colour."));
     }
     layoutHost.replaceChildren(el("div", { class: "new-view-section-title" }, "Layout"), el("div", { class: "new-view-fields" }, ...fields));
   };
@@ -7987,6 +8002,18 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "calculate"), "Add metric"),
         ]
       : [];
+    const timelineSettingsBtn = layoutNow === "timeline"
+      ? el("button", {
+          class: "views-settings-opt views-timeline-options-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Timeline options: start/end dates, zoom, colour and properties",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            close();
+            openTimelineOptionsDialog(tableId, d);
+          },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "timeline"), "Timeline options")
+      : null;
     const boardSettingsBtns = layoutNow === "board"
       ? [
           el("button", {
@@ -8059,6 +8086,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
         optBtn("Calendar", layoutNow === "calendar", () => setLayout("calendar"), "calendar_month"),
         optBtn("Dashboard", layoutNow === "dashboard", () => setLayout("dashboard"), "dashboard"),
+        optBtn("Timeline", layoutNow === "timeline", () => setLayout("timeline"), "timeline"),
       ),
       ...(layoutNow === "table" ? [
         el("div", { class: "filter-sec-title" }, "Table options"),
@@ -8081,6 +8109,11 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         el("div", { class: "filter-sec-title" }, "Dashboard layout"),
         el("div", { class: "views-settings-row" }, ...dashboardSettingsBtns),
         el("div", { class: "filter-name-hint" }, `${normalizeDashboardConfig(activeView ? activeView.dashboard : d.dashboard).widgets.length} widget(s) — widgets compute live from this view's rows and update as the schema changes.`),
+      ] : []),
+      ...(layoutNow === "timeline" ? [
+        el("div", { class: "filter-sec-title" }, "Timeline layout"),
+        el("div", { class: "views-settings-row" }, timelineSettingsBtn),
+        el("div", { class: "filter-name-hint" }, "Timeline options picks the start/end date properties, zoom, bar colour and row properties."),
       ] : []),
       el("div", { class: "filter-sec-title" }, "Sort"),
       renderViewSorts(),
@@ -13315,6 +13348,536 @@ function openDashboardWidgetDialog(tableId, data, opts = {}) {
   dialog.addEventListener("mousedown", (e) => e.stopPropagation());
   document.body.append(overlay);
 }
+
+// ---- Timeline layout: live Gantt-style date bars with zoom and lanes --------
+/** Compact display node for a timeline property value/tooltip row. */
+function timelineValueNode(row, def) {
+  if (!def || !row) return el("span", { class: "timeline-prop-empty" }, "—");
+  const label = def.label || def.key;
+  const val = Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row[def.key];
+  const ptype = propTypeForColumn(def);
+  if (val == null || val === "" || (Array.isArray(val) && val.length === 0)) return el("span", { class: "timeline-prop-empty" }, "—");
+  if (ptype === "checkbox") return el("span", {}, val === true ? "✓" : "—");
+  const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : [];
+  const colorMap = optionColorMap(cfgOptions);
+  if (Array.isArray(val)) {
+    return el("span", { class: "timeline-prop-list" },
+      ...val.slice(0, 4).map((x) => (ptype === "multi_select" || ptype === "select"
+        ? propertyPill(String(x), colorMap[String(x)])
+        : el("span", { class: "chip" }, String(x)))),
+      val.length > 4 ? el("span", { class: "timeline-prop-more" }, `+${val.length - 4}`) : null,
+    );
+  }
+  if (ptype === "select") return el("span", {}, propertyPill(String(val), colorMap[String(val)]));
+  if (ptype === "number") return el("span", {}, numberDisplayNode(val, def.config && def.config.number));
+  if (ptype === "date" || ptype === "created_time" || ptype === "last_edited_time") {
+    return el("span", {}, formatDateRegional(val, state.meta.regional));
+  }
+  if (ptype === "rollup") {
+    const rc = rollupConfig(def);
+    return el("span", {}, rc ? formatRollupValue(val, rc).text : String(val));
+  }
+  if (ptype === "formula") return el("span", { class: "formula-text" }, formulaValueNode(val, def));
+  return el("span", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
+}
+
+let timelineTooltipEl = null;
+
+function timelineScopeKey(tableId, data) {
+  const st = tableViewState(tableId);
+  return `${tableId}:${st.activeViewId || "all"}`;
+}
+
+async function saveTimelineConfig(tableId, data, timeline, layout = null) {
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  if (active) {
+    const payload = { id: active.id, name: active.name, timeline };
+    if (layout) payload.layout = layout;
+    const res = await dbRequest("upsert_view", payload);
+    if (!res) return false;
+    await reloadTable(tableId);
+    return true;
+  }
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), timeline });
+  if (!r.ok) { showToast(`Timeline setting failed: ${r.error}`); return false; }
+  await reloadTable(tableId);
+  return true;
+}
+
+function ensureTimelineTooltip() {
+  if (timelineTooltipEl && timelineTooltipEl.isConnected) return timelineTooltipEl;
+  timelineTooltipEl = el("div", { class: "timeline-tooltip", role: "tooltip", hidden: "" });
+  document.body.append(timelineTooltipEl);
+  return timelineTooltipEl;
+}
+
+function hideTimelineTooltip() {
+  if (!timelineTooltipEl) return;
+  timelineTooltipEl.remove();
+  timelineTooltipEl = null;
+}
+
+function timelineBarColor(item) {
+  return item && item.color ? `var(--opt-${item.color})` : "var(--accent)";
+}
+
+function showTimelineTooltip(item, built, clientX, clientY) {
+  const node = ensureTimelineTooltip();
+  const head = el("div", { class: "timeline-tooltip-head" },
+    el("span", { class: "timeline-tooltip-swatch", style: `background:${timelineBarColor(item)}` }),
+    el("div", { class: "timeline-tooltip-heading" },
+      el("div", { class: "timeline-tooltip-title" }, item.title),
+      el("div", { class: "timeline-tooltip-span" }, formatTimelineSpan(item)),
+    ),
+  );
+  const showNames = built.config.show_property_names !== false;
+  const rows = (built.propertyDefs || []).map((def) => el("div", { class: "timeline-tooltip-row" },
+    showNames ? el("span", { class: "timeline-tooltip-key" }, def.label || def.key) : null,
+    el("span", { class: "timeline-tooltip-val" }, timelineValueNode(item.row, def)),
+  ));
+  const notes = [];
+  if (item.isMilestone && built.endDef) notes.push("No end date — showing as a milestone");
+  if (item.openEnded) notes.push("Ongoing — no end date set");
+  const rowsNode = rows.length ? el("div", { class: "timeline-tooltip-rows" }, ...rows) : null;
+  const notesNode = notes.length ? el("div", { class: "timeline-tooltip-note" }, notes.join(" · ")) : null;
+  node.replaceChildren(head, rowsNode, notesNode);
+  node.hidden = false;
+  const rect = node.getBoundingClientRect();
+  const pad = 8;
+  let left = clientX + 16;
+  if (left + rect.width > window.innerWidth - pad) left = clientX - rect.width - 16;
+  let top = clientY - rect.height - 14;
+  if (top < pad) top = clientY + 18;
+  if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+  node.style.left = `${Math.round(Math.max(pad, left))}px`;
+  node.style.top = `${Math.round(Math.max(pad, top))}px`;
+}
+
+function timelineBindTooltip(node, item, built) {
+  node.addEventListener("pointermove", (e) => { showTimelineTooltip(item, built, e.clientX, e.clientY); });
+  node.addEventListener("pointerenter", (e) => { showTimelineTooltip(item, built, e.clientX, e.clientY); });
+  node.addEventListener("pointerleave", hideTimelineTooltip);
+  node.addEventListener("focus", () => {
+    const r = node.getBoundingClientRect();
+    showTimelineTooltip(item, built, r.left + r.width / 2, r.top + r.height / 2);
+  });
+  node.addEventListener("blur", hideTimelineTooltip);
+}
+
+/** Timeline options dialog (per view, or the database for All pages). */
+function openTimelineOptionsDialog(tableId, data) {
+  document.querySelectorAll(".timeline-options-overlay").forEach((n) => n.remove());
+  const ro = currentReadonly();
+  const locked = !!data.locked || ro;
+  const defs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const dateDefs = calendarDateFields(defs);
+  const selectDefs = defs.filter((d) => d && ["select", "multi_select"].includes(propTypeForColumn(d)));
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  const cur = normalizeTimelineConfig(active ? active.timeline : data.timeline);
+  const scope = timelineScopeKey(tableId, data);
+
+  const selectWithMissing = (label, options, value, placeholder = null) => {
+    const list = options.slice();
+    if (value && !list.some((o) => String(o.value) === String(value))) {
+      list.push({ value, label: `Missing (${value})` });
+    }
+    const sel = el("select", { class: "form-input" },
+      ...(placeholder != null ? [el("option", { value: "" }, placeholder)] : []),
+      ...list.map((o) => el("option", { value: String(o.value), selected: String(o.value) === String(value) ? "selected" : null }, o.label)),
+    );
+    sel.value = String(value ?? "");
+    const field = el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, label), sel);
+    field.__select = sel;
+    return field;
+  };
+  const dateOpts = (current) => dateDefs.map((d) => ({ value: d.key, label: d.label || d.key })).concat(
+    current && !dateDefs.some((d) => d.key === current) ? [] : [],
+  );
+  const startSel = selectWithMissing("Start date property", dateOpts(cur.start), cur.start, "Auto (first date property)");
+  const endSel = selectWithMissing("End date property", [], cur.end, "None");
+  const drawEndOptions = (selected) => {
+    const opts = dateDefs.filter((d) => d.key !== startSel.__select.value).map((d) => ({ value: d.key, label: d.label || d.key }));
+    if (selected && !opts.some((o) => o.value === selected) && selected !== startSel.__select.value) {
+      opts.push({ value: selected, label: `Missing (${selected})` });
+    }
+    endSel.__select.replaceChildren(
+      el("option", { value: "" }, "None"),
+      ...opts.map((o) => el("option", { value: String(o.value) }, o.label)),
+    );
+    endSel.__select.value = selected && selected !== startSel.__select.value ? String(selected) : "";
+  };
+  drawEndOptions(cur.end);
+  startSel.__select.addEventListener("change", () => drawEndOptions(endSel.__select.value));
+  const zoomSel = selectWithMissing("Zoom", TIMELINE_ZOOMS.map((z) => ({ value: z.id, label: z.label })), cur.zoom);
+  const colorSel = selectWithMissing("Colour by", selectDefs.map((d) => ({ value: d.key, label: d.label || d.key })), cur.color_by, "None (theme accent)");
+  const showNamesBox = el("input", { type: "checkbox", checked: cur.show_property_names !== false ? "checked" : null });
+
+  const propChoices = () => defs.filter((d) => d && !isTitleColumnDef(d));
+  const chosen = [];
+  for (const key of cur.properties) {
+    if (propChoices().some((d) => d.key === key) && !chosen.includes(key)) chosen.push(key);
+  }
+  let propKeys = [...chosen, ...propChoices().map((d) => d.key).filter((k) => !chosen.includes(k))];
+  let propVisibleCount = chosen.length;
+  const propsHost = el("div", { class: "board-options-props timeline-options-props columns-menu-list" });
+  let dragProps = null;
+  const clearPropsDrop = () => propsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
+  const dropPropsRow = (e, idx) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps || dragProps.kind !== "item") return;
+    const from = dragProps.from; dragProps = null;
+    if (from === idx) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    const target = idx - (from < idx ? 1 : 0) + (after ? 1 : 0);
+    const moved = moveAcrossDivider(propKeys, from, target, propVisibleCount);
+    propKeys = moved.order; propVisibleCount = moved.visibleCount;
+    drawProps();
+  };
+  const dropOnPropsDivider = (e) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps) return;
+    if (dragProps.kind === "divider") {
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      dragProps = null;
+      propVisibleCount = Math.max(0, Math.min(propKeys.length, propVisibleCount + (after ? 1 : -1)));
+      drawProps();
+      return;
+    }
+    const from = dragProps.from;
+    dragProps = null;
+    const wasVisible = from < propVisibleCount;
+    const order = propKeys.slice();
+    const [moved] = order.splice(from, 1);
+    let nextVc = propVisibleCount;
+    if (wasVisible) { nextVc = Math.max(0, propVisibleCount - 1); order.splice(nextVc, 0, moved); }
+    else { order.splice(propVisibleCount, 0, moved); nextVc = Math.min(order.length, propVisibleCount + 1); }
+    propKeys = order; propVisibleCount = nextVc;
+    drawProps();
+  };
+  const propsDivider = (visibleCount, total) => dividerRowEl(visibleCount, total, "board-options-divider props-divider", false,
+    (e) => { dragProps = { kind: "divider" }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider"); },
+    dropOnPropsDivider,
+    () => { dragProps = null; clearPropsDrop(); });
+  const drawProps = () => {
+    const rows = [];
+    const choicesNow = propChoices();
+    propKeys.forEach((key, idx) => {
+      if (idx === propVisibleCount) rows.push(propsDivider(propVisibleCount, propKeys.length));
+      const d = choicesNow.find((x) => x.key === key);
+      if (!d) return;
+      rows.push(el("div", {
+        class: `columns-menu-item menu-row board-options-row ${idx < propVisibleCount ? "visible" : "hidden"} board-options-prop-row`,
+        draggable: "true",
+        ondragstart: (e) => { dragProps = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+        ondragend: (e) => { e.currentTarget.classList.remove("dragging"); dragProps = null; clearPropsDrop(); },
+        ondragover: (e) => { if (!dragProps || dragProps.kind !== "item" || dragProps.from === idx) return; e.preventDefault(); clearPropsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
+        ondrop: (e) => dropPropsRow(e, idx),
+      },
+        el("span", { class: "columns-menu-handle mi", title: "Drag to reorder / show / hide" }, "drag_indicator"),
+        el("span", { class: "prop-menu-icon mi" }, columnIcon(d)),
+        el("span", { class: "prop-menu-label" }, d.label || d.key),
+      ));
+    });
+    if (propVisibleCount >= propKeys.length) rows.push(propsDivider(propVisibleCount, propKeys.length));
+    if (!propKeys.length) rows.push(el("div", { class: "filter-empty-hint" }, "No properties to show"));
+    propsHost.replaceChildren(...rows);
+  };
+  drawProps();
+
+  const overlay = el("div", { class: "confirm-overlay timeline-options-overlay" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const save = async () => {
+    if (locked) return;
+    const timeline = normalizeTimelineConfig({
+      ...cur,
+      start: startSel.__select.value.trim(),
+      end: endSel.__select.value.trim(),
+      zoom: zoomSel.__select.value,
+      color_by: colorSel.__select.value.trim(),
+      properties: propKeys.slice(0, propVisibleCount),
+      show_property_names: showNamesBox.checked,
+    });
+    close();
+    if (await saveTimelineConfig(tableId, data, timeline)) {
+      delete state.timelineZoom[scope];
+      rerenderMain();
+    }
+  };
+  if (locked) {
+    for (const s of [startSel.__select, endSel.__select, zoomSel.__select, colorSel.__select, showNamesBox]) s.disabled = true;
+  }
+
+  overlay.append(el("div", { class: "confirm-dialog timeline-options-dialog", role: "dialog", "aria-label": "Timeline options" },
+    el("h3", {}, "Timeline options"),
+    el("div", { class: "form-hint" }, "Choose how rows are placed on the time axis. Missing columns are flagged and can be repaired here."),
+    el("div", { class: "chart-config-grid" },
+      startSel, endSel,
+      zoomSel, colorSel,
+      el("label", { class: "form-check-row chart-wide" }, showNamesBox, el("span", {}, "Show property names as well as values on rows and tooltips")),
+    ),
+    el("div", { class: "form-label" }, "Visible properties (above the line: shown · below: hidden)"),
+    propsHost,
+    el("div", { class: "form-hint" }, locked ? "Locked — timeline settings are read-only" : (active ? "Saved on this view" : "Saved on the database (All pages)")),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", disabled: locked ? "disabled" : null, onclick: () => void save() }, "Save timeline"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  overlay.querySelector(".confirm-dialog")?.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
+
+function timelinePropsLine(row, built) {
+  if (!built.propertyDefs.length) return null;
+  const showNames = built.config.show_property_names !== false;
+  return el("div", { class: "timeline-row-props" },
+    ...built.propertyDefs.map((def) => el("span", { class: "timeline-row-prop" },
+      showNames ? el("span", { class: "timeline-row-prop-name" }, def.label || def.key) : null,
+      el("span", { class: "timeline-row-prop-value" }, timelineValueNode(row, def)),
+    )),
+  );
+}
+
+function renderTimeline(tableId, data, rowsInput, opts = {}) {
+  const ro = currentReadonly();
+  const editable = !ro && !data.locked;
+  const defs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const config = normalizeTimelineConfig(data.timeline);
+  const scope = timelineScopeKey(tableId, data);
+  if (!state.timelineZoom || typeof state.timelineZoom !== "object") state.timelineZoom = {};
+  const sessionZoom = state.timelineZoom[scope];
+  const zoomId = TIMELINE_ZOOMS.some((z) => z.id === sessionZoom)
+    ? sessionZoom
+    : (TIMELINE_ZOOMS.some((z) => z.id === config.zoom) ? config.zoom : TIMELINE_DEFAULT_ZOOM);
+  const rows = Array.isArray(rowsInput) ? rowsInput : [];
+  const built = buildTimelineItems(rows, defs, config);
+  const wrap = el("div", { class: "db-timeline-wrap" });
+  const openOptions = () => openTimelineOptionsDialog(tableId, data);
+  const openRow = (page) => { if (page) openDatabaseRow(page, data); };
+
+  if (!built.startDef) {
+    const hasDateFields = Array.isArray(built.dateFields) && built.dateFields.length > 0;
+    if (!hasDateFields && !config.start) {
+      wrap.append(el("div", { class: "timeline-empty" },
+        el("div", { class: "timeline-empty-title" }, "Timeline view needs a date property"),
+        el("div", { class: "form-hint" }, "Timeline view needs a date property — add a Date column in table view."),
+      ));
+    } else {
+      const missing = config.start ? `Start property “${config.start}” is missing or not a date.` : "";
+      wrap.append(el("div", { class: "timeline-empty" },
+        el("div", { class: "timeline-empty-title" }, "Timeline needs a start date"),
+        el("div", { class: "form-hint" }, `${missing} Choose a Start date in Timeline options.`),
+        editable ? el("button", { class: "small-btn timeline-options-btn timeline-options-open-btn", type: "button", onclick: openOptions }, "Timeline options") : null,
+      ));
+    }
+    return wrap;
+  }
+
+  const setZoom = async (nextZoom) => {
+    if (!TIMELINE_ZOOMS.some((z) => z.id === nextZoom)) return;
+    if (!editable) {
+      state.timelineZoom[scope] = nextZoom;
+      rerenderMain();
+      return;
+    }
+    delete state.timelineZoom[scope];
+    if (await saveTimelineConfig(tableId, data, normalizeTimelineConfig({ ...config, zoom: nextZoom }))) rerenderMain();
+  };
+
+  const items = built.items;
+  const undated = built.undated;
+  const warnings = (built.warnings || []).filter((w) => w.kind !== "missing-start");
+  const warningText = warnings.map((w) => {
+    if (w.kind === "missing-end") return `End property “${w.key}” is missing — showing range ends or milestones`;
+    if (w.kind === "missing-color") return `Colour property “${w.key}” is missing — using the default accent colour`;
+    if (w.kind === "missing-property") return `Property “${w.key}” is missing — skipped`;
+    return w.key ? `Property “${w.key}” needs attention` : "";
+  }).filter(Boolean).join(" · ");
+  if (warningText) {
+    wrap.append(el("div", { class: "timeline-notice" },
+      el("span", { class: "mi timeline-notice-icon", "aria-hidden": "true" }, "info_circle"),
+      el("span", { class: "timeline-notice-text" }, warningText),
+      editable ? el("button", { class: "small-btn timeline-options-btn", type: "button", onclick: openOptions }, "Timeline options") : null,
+    ));
+  }
+
+  let scrollEl = null;
+  let todayX = null;
+  const starts = items.map((it) => it.startIso).sort();
+  const ends = items.map((it) => it.endIso).sort();
+  const summary = items.length
+    ? `${starts[0]} → ${ends[ends.length - 1]} · ${items.length} dated row${items.length === 1 ? "" : "s"}${undated.length ? ` · ${undated.length} no date` : ""}`
+    : "No dated rows";
+  const todayBtn = el("button", {
+    class: "small-btn timeline-today-btn", type: "button", title: "Scroll today into view",
+    onclick: (e) => {
+      e.preventDefault();
+      if (!scrollEl) return;
+      if (todayX == null) { showToast("Today is outside this timeline range"); return; }
+      scrollEl.scrollTo({ left: Math.max(0, todayX - Math.max(180, scrollEl.clientWidth / 2)), behavior: "smooth" });
+    },
+  }, "Today");
+  const toolbar = el("div", { class: "timeline-toolbar" },
+    el("div", { class: "timeline-summary" }, summary),
+    el("div", { class: "timeline-tools" },
+      el("div", { class: "timeline-zoom", role: "group", "aria-label": "Timeline zoom" },
+        ...TIMELINE_ZOOMS.map((z) => el("button", {
+          class: `small-btn timeline-zoom-btn${z.id === zoomId ? " active" : ""}`, type: "button",
+          "aria-pressed": z.id === zoomId ? "true" : "false", title: `${z.label} zoom`,
+          onclick: (e) => { e.preventDefault(); void setZoom(z.id); },
+        }, z.label)),
+      ),
+      todayBtn,
+      editable ? el("button", { class: "small-btn timeline-options-btn", type: "button", onclick: (e) => { e.preventDefault(); openOptions(); } }, "Timeline options") : null,
+    ),
+  );
+  wrap.append(toolbar);
+
+  const undatedRowsList = (list) => {
+    if (!list.length) return null;
+    const box = el("div", { class: "timeline-undated-list" });
+    for (const u of list) {
+      const label = el("div", {
+        class: "timeline-undated-row", tabindex: "0", role: "button",
+        "aria-label": `${u.title}, no date`,
+        onclick: (e) => { e.preventDefault(); openRow(u.page); },
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(u.page); } },
+      },
+        el("span", { class: "timeline-row-title" }, u.title),
+        built.propertyDefs.length ? timelinePropsLine(u.row, built) : null,
+      );
+      box.append(label);
+    }
+    return box;
+  };
+
+  if (!items.length) {
+    wrap.append(el("div", { class: "timeline-empty" },
+      el("div", { class: "timeline-empty-title" }, "No dated rows match this view"),
+      el("div", { class: "form-hint" }, undated.length ? `${undated.length} row${undated.length === 1 ? "" : "s"} have no usable start date.` : "Add a start date to a row or adjust the view filter."),
+    ));
+    const list = undatedRowsList(undated);
+    if (list) wrap.append(el("div", { class: "timeline-no-date-lane" }, el("div", { class: "timeline-group-head" }, `No date (${undated.length})`), list));
+    return wrap;
+  }
+
+  const range = timelineRange(items, zoomId);
+  const axis = timelineAxis(range, zoomId);
+  todayX = timelineTodayX(todayIso(), axis);
+  const lanes = buildTimelineLanes(items, undated, opts.groups || null);
+  const timeline = el("div", {
+    class: "db-timeline",
+    style: `--timeline-width:${axis.widthPx}px;--timeline-label-width:220px`,
+    "data-timeline-zoom": zoomId,
+  });
+
+  timeline.append(el("div", { class: "timeline-row timeline-axis-row" },
+    el("div", { class: "timeline-row-label timeline-axis-corner" }, "Rows"),
+    el("div", { class: "timeline-row-track timeline-axis", style: `width:${axis.widthPx}px` },
+      todayX != null ? el("div", { class: "timeline-today-line", style: `left:${todayX}px` }) : null,
+      ...axis.majors.map((m) => el("div", { class: "timeline-major", style: `left:${m.leftPx}px;width:${m.widthPx}px` }, m.label)),
+      ...axis.ticks.map((t) => el("div", {
+        class: `timeline-tick${t.isWeekend ? " is-weekend" : ""}`,
+        style: `left:${t.leftPx}px;width:${t.widthPx}px`,
+      }, t.label)),
+    ),
+  ));
+
+  const makeBar = (item) => {
+    const geo = timelineBarGeometry(item, axis);
+    const color = timelineBarColor(item);
+    const style = item.isMilestone
+      ? `left:${geo.left + geo.width / 2}px;--timeline-bar-color:${color}`
+      : `left:${geo.left}px;width:${Math.max(3, geo.width)}px;--timeline-bar-color:${color}`;
+    const node = el("button", {
+      class: `timeline-bar${item.isMilestone ? " timeline-milestone" : ""}${item.openEnded ? " timeline-open-ended" : ""}`,
+      type: "button", style, tabindex: "0",
+      "data-row-id": item.rowId, "data-timeline-milestone": item.isMilestone ? "true" : null,
+      "aria-label": `${item.title}, ${formatTimelineSpan(item)}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); openRow(item.page); },
+    },
+      !item.isMilestone && geo.width >= 64 ? el("span", { class: "timeline-bar-label" }, item.title) : null,
+    );
+    timelineBindTooltip(node, item, built);
+    return node;
+  };
+  const makeRowLabel = (item) => {
+    const node = el("div", {
+      class: "timeline-row-label", tabindex: "0", role: "button",
+      "aria-label": `${item.title}, ${formatTimelineSpan(item)}`,
+      onclick: (e) => { e.preventDefault(); openRow(item.page); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(item.page); } },
+    },
+      el("div", { class: "timeline-row-title" }, item.title),
+      timelinePropsLine(item.row, built),
+    );
+    timelineBindTooltip(node, item, built);
+    return node;
+  };
+
+  for (const lane of lanes.lanes) {
+    if (lane.label) {
+      timeline.append(el("div", { class: "timeline-row timeline-group-row" },
+        el("div", { class: "timeline-row-label timeline-group-cell" },
+          el("div", { class: "timeline-group-head" },
+            el("span", { class: "timeline-group-title" }, lane.label),
+            el("span", { class: "timeline-group-count" }, String(lane.items.length)),
+          ),
+        ),
+        el("div", { class: "timeline-row-track timeline-group-track", style: `width:${axis.widthPx}px` }),
+      ));
+    }
+    for (const item of lane.items) {
+      const track = el("div", { class: "timeline-row-track", style: `width:${axis.widthPx}px` });
+      if (todayX != null) track.append(el("div", { class: "timeline-today-line", style: `left:${todayX}px` }));
+      track.append(makeBar(item));
+      timeline.append(el("div", { class: "timeline-row", "data-row-id": item.rowId }, makeRowLabel(item), track));
+    }
+  }
+
+  if (lanes.undated.length) {
+    timeline.append(el("div", { class: "timeline-row timeline-no-date-head" },
+      el("div", { class: "timeline-row-label timeline-group-cell" },
+        el("div", { class: "timeline-group-head" },
+          el("span", { class: "timeline-group-title" }, `No date (${lanes.undated.length})`),
+        ),
+      ),
+      el("div", { class: "timeline-row-track timeline-group-track", style: `width:${axis.widthPx}px` }),
+    ));
+    for (const u of lanes.undated) {
+      const label = el("div", {
+        class: "timeline-row-label timeline-undated-label", tabindex: "0", role: "button",
+        "aria-label": `${u.title}, no date`,
+        onclick: (e) => { e.preventDefault(); openRow(u.page); },
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(u.page); } },
+      },
+        el("div", { class: "timeline-row-title" }, u.title),
+        timelinePropsLine(u.row, built),
+      );
+      timeline.append(el("div", { class: "timeline-row timeline-undated" },
+        label,
+        el("div", { class: "timeline-row-track timeline-undated-track", style: `width:${axis.widthPx}px` },
+          el("span", { class: "timeline-undated-note" }, u.reason === "invalid" ? "Invalid date" : "No start date"),
+        ),
+      ));
+    }
+  }
+
+  scrollEl = el("div", { class: "timeline-scroll db-timeline-scroll" }, timeline);
+  wrap.append(scrollEl);
+  return wrap;
+}
+
+window.addEventListener("scroll", hideTimelineTooltip, true);
+window.addEventListener("resize", hideTimelineTooltip);
 
 // ---- Mermaid diagram previews (bundled locally, lazy-loaded) ---------------
 let mermaidLibPromise = null;

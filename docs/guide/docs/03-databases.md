@@ -317,7 +317,7 @@ a child of the page.
   Clicking the database or one of those view links opens the database and
   view outside the page.
 
-## View types: table, list, board, calendar and dashboard
+## View types: table, list, board, calendar, dashboard and timeline
 
 A database can have several **views** — different ways of looking at the
 same pages. The tabs at the top of a database show the saved views, starting
@@ -329,7 +329,7 @@ Click **+** next to the view tabs (or the new-view action) to create a view.
 The dialog lets you choose:
 
 - a **name**;
-- a **layout**: **Table**, **List**, **Board**, **Calendar** or **Dashboard**;
+- a **layout**: **Table**, **List**, **Board**, **Calendar**, **Dashboard** or **Timeline**;
 - **grouping** — group pages by a Select column, a date bucket or a number
   range;
 - **filters** — show only pages matching conditions.
@@ -503,6 +503,52 @@ immediately.
   dashboards render normally (hover tooltips and drag-to-zoom still work) but
   all edit controls are hidden.
 
+### Timeline view
+
+A **Timeline** view plots each row as a horizontal bar on a continuous time
+axis — useful for roadmaps, project schedules, milestones and date ranges.
+
+- **Start date property** is the column placing rows on the axis; when unset,
+  the timeline uses the first date-like property in the database. An optional
+  **End date property** extends single-date rows into spans. A date-range
+  value on the start property supplies its own end, even if an end property is
+  also configured. Date formats work as in the calendar: dates, date & times
+  (times appear in tooltips) and ranges, including open-ended (`start/`) and
+  reversed ranges (normalized).
+- A row with a start date but no usable end date renders as a **milestone**
+  diamond at its start day. Open-ended ranges show an ongoing cap on their
+  right edge.
+- Rows with a missing or invalid start date are never dropped: they appear in
+  the **No date** lane at the bottom with their title and properties, and open
+  their page on click.
+- Use the toolbar **Day / Week / Month / Quarter / Year** zoom buttons to change
+  the axis scale. Zoom is saved on the active view (or the database for All
+  pages); in a locked or read-only workspace it is a temporary session change.
+  **Today** scrolls the accent today line into view; the axis header shows
+  period and tick labels, with weekend shading at day/week zoom.
+- **View Group by** turns visible groups into lanes sharing one time axis
+  (group order and hidden groups follow the view's existing grouping settings).
+- **Timeline options** under **Timeline layout** in the **View** popover (or
+  the toolbar) opens the settings: start/end date properties, zoom, **Colour
+  by** (an optional Select or Multi-select property whose option colours tint
+  bars), and the **properties** shown under row labels and in tooltips (drag
+  across the divider to show/hide and reorder, plus **Show property names**).
+  Settings are saved per view (or per database for All pages) and inline
+  databases support the same timeline layout and options.
+- Hover or focus a bar, milestone or row label for a detail tooltip with the
+  title, formatted date span/duration and properties; click or press Enter to
+  open the database page using the view's **Open pages as** mode.
+- **Dynamic behaviour:** timeline bindings use column keys, so renaming a
+  property updates labels immediately. A missing or retyped start property
+  shows a configuration notice with a **Timeline options** action instead of
+  silently plotting wrong dates. A deleted optional end property falls back to
+  range ends/milestones, a missing colour property uses the theme accent and
+  missing display properties are skipped — each with a subtle notice. Filters,
+  sorts, grouping and the view's page limit apply to the underlying rows; use
+  **Load more** when the database is paged.
+- In a locked database or read-only workspace the timeline still renders,
+  scrolls, shows tooltips and opens pages, but options cannot be saved.
+
 ### Sorting, grouping and filtering
 
 - **View name** — open the **View** popover and edit **View name** (or use the
@@ -537,8 +583,8 @@ changes show a marker in the view bar until you save or clear them in the
 
 - Open the **View** popover to change the view icon (the button before the
   view name), edit the **View name**, **Sort** and **Group by**, choose the
-  **View layout** (Table, List, Board, Calendar or Dashboard), configure the options for
-  that layout (Table options, List layout, Board layout, Calendar options or Dashboard layout),
+  **View layout** (Table, List, Board, Calendar, Dashboard or Timeline), configure the options for
+  that layout (Table options, List layout, Board layout, Calendar options, Dashboard layout or Timeline options),
   and set **Open pages as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
@@ -552,7 +598,7 @@ changes show a marker in the view bar until you save or clear them in the
   card presents its page: **Page** (normal full page), **Modal** (centered
   over the current view) or **Side panel** (slides in from the right, locked
   to the right edge at roughly half the window width). This works for every
-  view layout — Table, List, Board, Calendar and Dashboard, including inline databases — and is
+  view layout — Table, List, Board, Calendar, Dashboard and Timeline, including inline databases — and is
   saved per view (or on the database for the All pages tab). When a view has no
   explicit mode it inherits the database setting; Table and List default to
   Page and Board defaults to Modal.

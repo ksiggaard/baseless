@@ -1,0 +1,16 @@
+export declare const TIMELINE_DEFAULT_ZOOM: string;
+export declare const TIMELINE_ZOOMS: Array<{ id: string; label: string; pxPerDay: number; tickUnit: string; majorUnit: string; minLabelPx: number; padDays: number; minDays: number }>;
+export declare function normalizeTimelineConfig(raw: unknown): any;
+export declare function defaultTimelineConfig(patch?: Record<string, any>): any;
+export declare function isoToDay(iso: unknown): number | null;
+export declare function dayToIso(day: number): string;
+export declare function addDays(iso: unknown, delta: number): string;
+export declare function daysBetween(startIso: unknown, endIso: unknown): number;
+export declare function resolveTimelineBindings(rawConfig: unknown, defs: any): any;
+export declare function buildTimelineItems(rows: any[], defs: any, rawConfig: unknown): any;
+export declare function timelineRange(items: any[], zoomId?: string, opts?: { today?: string }): { startDay: number; endDay: number };
+export declare function timelineAxis(range: any, zoomId?: string): any;
+export declare function timelineBarGeometry(item: any, axis: any): { left: number; width: number; milestone: boolean };
+export declare function timelineTodayX(iso: string, axis: any): number | null;
+export declare function buildTimelineLanes(items: any[], undated: any[], groups: any): { lanes: any[]; undated: any[] };
+export declare function formatTimelineSpan(item: any): string;
