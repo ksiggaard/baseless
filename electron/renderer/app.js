@@ -2153,6 +2153,33 @@ async function deleteElement(kind, id, mode = "cascade") {
   render();
 }
 
+async function confirmAndDeleteElement(kind, id, element = null) {
+  const el = element || state.elements.find((e) => e.kind === kind && e.id === id)
+    || (state.selection.kind === kind && state.selection.id === id
+      ? { kind, id, title: kind === "page" ? state.selection.data?.title : state.selection.data?.name }
+      : null);
+  const name = el?.title || el?.name || id;
+  const descendants = descendantIds(id);
+  if (descendants.length > 0) {
+    const mode = await confirmDeleteDialog({
+      title: `Delete “${name}”?`,
+      message: `It has ${descendants.length} child element${descendants.length === 1 ? "" : "s"} (pages and databases inside it). Delete them too, or keep them in the Library as parentless pages/databases? This can't be undone.`,
+    });
+    if (!mode) return;
+    await deleteElement(kind, id, mode);
+    return;
+  }
+  const ok = await confirmDialog({
+    title: `Delete “${name}”?`,
+    message: kind === "database"
+      ? "This database and all of its pages will be permanently removed. This can't be undone."
+      : "This page and everything in it will be permanently removed. This can't be undone.",
+    confirmLabel: kind === "database" ? "Delete database" : "Delete page",
+  });
+  if (!ok) return;
+  await deleteElement(kind, id, "cascade");
+}
+
 async function sidebarAction(action, kind, id, element) {
   closeSidebarMenu();
   if (action === "private") {
@@ -9244,6 +9271,7 @@ const PAGE_ICONS = {
   panel: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M9.5 3v10"/></svg>',
   clean: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h10M4.5 13 9.8 4l1.8 1.1L6.3 13M11.6 2.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
   openFile: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h3"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/></svg>',
   fullWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3"/></svg>',
   maxWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3v10M12.5 3v10M3.5 8h9M6 6 4 8l2 2M10 6l2 2-2 2"/></svg>',
   toc: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h7M3 11.5h9"/></svg>',
@@ -9578,6 +9606,8 @@ function renderPageMenu() {
           if (r && !r.ok) showToast(`Couldn't open file: ${r.error || "unknown error"}`);
         }).catch((err) => showToast(`Couldn't open file: ${err?.message || err}`));
       }, false, false, null, PAGE_ICONS.openFile),
+      el("div", { class: "menu-sep" }),
+      item("Delete page", () => { closePageMenu(); confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
     );
   } else if (kind === "database") {
     const dataItems = [
@@ -9616,6 +9646,8 @@ function renderPageMenu() {
         const n = (r.result?.removed || []).length;
         showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
       }, false, false, null, PAGE_ICONS.clean),
+      el("div", { class: "menu-sep" }),
+      item("Delete database", () => { closePageMenu(); confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
     );
   }
   document.body.append(menu);

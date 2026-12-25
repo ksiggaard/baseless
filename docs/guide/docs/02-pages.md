@@ -21,8 +21,11 @@ remember.
 - Pages live in a tree in the sidebar. Drag a page onto another page to make
   it a child page, or drag it between siblings to reorder it.
 - Click the star in the top bar to add a page to **Favourites**.
-- Right-click a page or use the `⋯` menu for actions such as **Duplicate**,
-  **Add to favourite**, **Open in new tab**, **Lock** and **Delete**.
+- Right-click a page or use the sidebar `⋯` menu for actions such as
+  **Duplicate**, **Add to favourite**, **Open in new tab**, **Lock** and
+  **Delete**. The page's top bar `⋯` menu also includes **Delete page** (and
+  **Delete database** on a database page); it asks for confirmation, and if the
+  item has child pages you can delete them too or keep them in the Library.
 - **Duplicate** copies a page together with its child pages and updates the
   links inside the copy to point at the new pages.
 
