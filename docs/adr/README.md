@@ -78,3 +78,4 @@ status line.
 | [0045](0045-resizable-ai-sidebar-and-docked-page-panel.md) | Resizable right AI sidebar and page side panel docked beside it | accepted |
 | [0046](0046-empty-paragraph-marker.md) | Empty paragraph marker in page markdown | accepted |
 | [0047](0047-mermaid-svg-export-code-hide-and-fullscreen-viewer.md) | Mermaid SVG export, hidden source (`preview` fence token) and fullscreen zoom/pan viewer | accepted |
+| [0048](0048-filter-popover-and-view-settings-separation.md) | Filter popover owns filter rules only; view name, sort and group-by live in the View popover | accepted |

@@ -4,15 +4,34 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 
-test("a temporary filter on an existing view can be saved to that view", () => {
+test("a temporary filter on an existing view can be saved to that view without owning view metadata", () => {
   const pop = /function openFilterPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(pop, "found openFilterPopover");
   assert.match(pop, /const editingView = !!active;/, "active view remains the save target even with temporary overrides");
   assert.doesNotMatch(pop, /editingView = !!\(active && !st\.tempFilter/);
-  assert.match(pop, /st\.tempSort \|\| \(active && active\.sort\)/, "temporary sort falls back to the view's saved sort");
-  assert.match(pop, /st\.tempGroupBy \|\| \(active && active\.group_by\)/, "temporary grouping falls back to the saved grouping");
-  assert.match(pop, /value: active \? active\.name : ""/, "editing keeps the existing view name");
-  assert.match(pop, /active \? `Edit view: \$\{active\.name\}` : "View settings"/);
+  assert.match(pop, /dbRequest\("upsert_view", \{ id: active\.id, name: active\.name, filter \}\)/);
+  assert.match(pop, /openNewViewDialog\(tableId, data, \{ filter \}\)/);
+  assert.match(pop, /active \? `Filter: \$\{active\.name\}` : "Filter"/);
+  for (const forbidden of ["filter-name-input", "draftSorts", "draftGroupBy", "renderSorts", "renderGroupBy", "Sort column", "Group by"]) {
+    assert.ok(!pop.includes(forbidden), `filter popover must not contain ${forbidden}`);
+  }
+});
+
+test("view name, sort column and group by live in the View popover", () => {
+  const view = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(view, "found openViewsSettingsPopover");
+  assert.match(view, /"View name"/);
+  assert.match(view, /views-view-name-input/);
+  assert.match(view, /"Sort"/);
+  assert.match(view, /\+ Sort column/);
+  assert.match(view, /"Group by"/);
+  assert.match(view, /No grouping/);
+  assert.match(view, /dbRequest\("upsert_view"/);
+  assert.match(app, /function openNewViewDialog\(tableId, data, opts = \{\}\)/);
+  assert.match(app, /opts\.filter \|\| effectiveFilter/);
+  const viewBar = /function renderDbViewBar\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(viewBar, "found renderDbViewBar");
+  assert.match(viewBar, /title: filtered \? describeFilter\(filter, defs\) : "Filter pages"/);
 });
 
 test("the guide explains saving a temporary filter into an existing view", () => {
@@ -32,11 +51,6 @@ test("filter popover is single-instance and coalesces count updates while typing
 });
 
 test("filter inputs disable spellcheck and autocomplete on the hot typing path", () => {
-  const nameInput = /el\("input", \{ class: "filter-name-input"[^}]*\}/.exec(app)?.[0] ?? "";
-  assert.match(nameInput, /spellcheck: "false"/);
-  assert.match(nameInput, /autocomplete: "off"/);
-  const inInput = /el\("input", \{ class: "filter-value", type: "text", placeholder: "Comma-separated values"[^}]*\}/.exec(app)?.[0] ?? "";
-  assert.match(inInput, /spellcheck: "false"/);
   const valInput = /const inp = el\("input", \{\s*class: "filter-value"[\s\S]*?oninput:/ .exec(app)?.[0] ?? "";
   assert.match(valInput, /spellcheck: "false"/);
   assert.match(valInput, /autocomplete: "off"/);

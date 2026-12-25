@@ -1635,7 +1635,15 @@ th.th-sortable.sorted { color: var(--text); }
 .db-side-group-icon { font-size: 15px; line-height: 1; flex: 0 0 auto; }
 .db-side-group-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font-weight: 500; }
 
-.views-settings-popover { width: 320px; gap: 6px; }
+.views-settings-popover { width: 320px; gap: 6px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.views-settings-name { display: flex; flex-direction: column; gap: 4px; }
+.views-settings-name-edit { display: flex; align-items: center; gap: 6px; }
+.views-settings-name-edit .filter-name-input { flex: 1 1 auto; min-width: 0; }
+.views-settings-name-save { width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--input); color: var(--text); cursor: pointer; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; }
+.views-settings-name-save:hover { border-color: var(--accent); }
+.views-settings-popover .filter-rule { flex-wrap: wrap; padding-left: 0; }
+.views-settings-popover .filter-field { flex: 1 1 120px; }
+.views-settings-popover .filter-op { flex: 0 1 110px; }
 .views-settings-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
 .views-settings-opt { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: var(--input); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 9px; cursor: pointer; }
 .views-opt-icon { font-size: 15px; line-height: 1; flex: none; }
