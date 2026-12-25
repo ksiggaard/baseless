@@ -57,6 +57,7 @@ import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelectio
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import { renderAiMarkdown } from "./ai-markdown.js";
 import { extractRemoteImageLines, replaceRemoteImageLines } from "./ai-page-images.js";
+import { convertMarkdownTables } from "./ai-page-tables.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -23319,8 +23320,9 @@ async function executeAiTool(name, args = {}, mode = "") {
       if (!cr.ok) return { ok: false, error: cr.error };
       const id = cr.result.id;
       if (typeof a.markdown === "string" || (a.properties && typeof a.properties === "object")) {
+        const pageMarkdown = typeof a.markdown === "string" ? convertMarkdownTables(a.markdown).markdown : "";
         const save = await aiRequest("save_page", {
-          id, title: String(a.title || "Untitled"), body: typeof a.markdown === "string" ? a.markdown : "",
+          id, title: String(a.title || "Untitled"), body: pageMarkdown,
           ...(a.properties && typeof a.properties === "object" ? { properties: a.properties } : {}),
         });
         if (!save.ok) return { ok: false, error: save.error, id };
@@ -23335,6 +23337,7 @@ async function executeAiTool(name, args = {}, mode = "") {
       const cur = pr.result;
       const updateMode = a.mode === "replace" ? "replace" : "append";
       let markdown = typeof a.markdown === "string" ? a.markdown : null;
+      if (markdown !== null) markdown = convertMarkdownTables(markdown).markdown;
       let imageResult = null;
       if (markdown !== null && mode === "web") {
         imageResult = await materializeAiPageImages(markdown);

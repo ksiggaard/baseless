@@ -85,3 +85,4 @@ status line.
 | [0052](0052-omarchy-system-theme.md) | Optional System (Omarchy) theme following the live desktop palette via main-process watcher/IPC | accepted |
 | [0053](0053-ai-modes-and-web-research.md) | Compact Plan/Build/Web assistant modes cycled with Shift+Tab; keyless SSRF-safe web search/fetch with untrusted-content rules | accepted |
 | [0054](0054-ai-web-mode-current-page-writes.md) | Web mode may update the currently open page with Baseless blocks and safely downloads remote images into workspace assets | accepted |
+| [0055](0055-ai-page-tables.md) | AI page writes convert GitHub-flavored Markdown pipe tables into proper Baseless table blocks | accepted |

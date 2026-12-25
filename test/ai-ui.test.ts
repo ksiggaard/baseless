@@ -60,6 +60,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /api\.aiWebSearch\?\.\(/);
   assert.match(app, /api\.aiWebFetch\?\.\(/);
   assert.match(app, /api\.aiWebImage\?\.\(/);
+  assert.match(app, /convertMarkdownTables\(/);
   assert.match(app, /aiWebPageWriteAllowed\(tc\.arguments, context\)/);
   assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
