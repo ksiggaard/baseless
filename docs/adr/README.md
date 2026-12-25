@@ -95,3 +95,4 @@ status line.
 | [0062](0062-calendar-add-page-on-date.md) | Add a page on a calendar date by clicking a day cell, with date-property chooser when multiple are shown | accepted |
 | [0063](0063-delete-row-page-deletes-row.md) | Deleting a database row page from the page menu deletes the row and returns to the originating view | accepted |
 | [0064](0064-tabler-icons.md) | Replace Material Symbols with Tabler Icons via central `.mi` mapping and legacy name fallback | accepted |
+| [0065](0065-curved-connector-arch-steering.md) | Draggable arch handle and persisted signed `arch` offset for curved arrows/lines | accepted |

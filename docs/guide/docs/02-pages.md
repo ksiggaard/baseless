@@ -304,6 +304,11 @@ Tools and shortcuts (when the drawing is focused):
   **Reset elbows** in the properties panel to return to automatic routing;
   elbow positions are saved with the drawing and still follow bound shapes
   when they move.
+- **Arched arrows and lines** (routing set to **Arched**) have a draggable
+  **arch handle** at the middle of the curve. Drag it to make the arch taller
+  or shallower, or drag it across the chord to flip the arch to the other side.
+  **Reset arch** in the properties panel restores the default arch; the custom
+  arch is saved with the drawing and follows bound shapes when they move.
 - **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
   a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
 - **Pen** (`P`) — freehand drawing stroke.
@@ -367,7 +372,8 @@ Tools and shortcuts (when the drawing is focused):
 - **Corners** for rectangles can be hard or **rounded**.
 - **Arrowheads** on arrows can be None, End (one end) or Both ends.
 - **Routing** on arrows and lines can be Direct, **Arched** (curved) or
-  **Elbow** (orthogonal horizontal/vertical segments).
+  **Elbow** (orthogonal horizontal/vertical segments). Arched connectors get an
+  **Arch** section with a hint and **Reset arch** when a custom arch is set.
 - **Label** adds text to an arrow or line; double-click the connector to edit
   its edge label directly, and the label stays visible in the inline editor.
   The label sits on a canvas-colored mask so the arrow or line is hidden behind

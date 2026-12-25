@@ -90,12 +90,19 @@ test("drawing canvas right-click menu exposes Arrange actions and commits z-orde
   assert.match(app, /bringToFront.*bringForward.*sendBackward.*sendToBack|arrangeElements/, "drawing model arrangement helpers are imported");
   assert.match(drawingFn, /svgHost\.addEventListener\("contextmenu"/, "drawing canvas handles right-click");
   assert.match(drawingFn, /closeDrawingContextMenu|closeContextMenu|drawing-context-menu/);
-  for (const label of ["Arrange", "Bring to Front", "Bring Forward", "Send Backward", "Send to Back"]) {
+  for (const label of ["Arrange", "Bring to Front", "Bring Forward", "Send Backward", "Send to Back", "Delete"]) {
     assert.ok(drawingFn.includes(`"${label}"`) || drawingFn.includes(label), `context menu includes ${label}`);
   }
-  for (const icon of ["stack-front", "stack-forward", "stack-backward", "stack-back"]) {
+  for (const icon of ["stack-front", "stack-forward", "stack-backward", "stack-back", "trash"]) {
     assert.ok(drawingFn.includes(`"${icon}"`), `context menu uses Tabler icon ${icon}`);
   }
+  assert.match(drawingFn, /data-action": "delete"|data-arrange": "delete"/, "context menu has a Delete action");
+  assert.match(drawingFn, /deleteSelected\(\)/, "context menu Delete removes the selected elements");
+  assert.match(drawingFn, /drawing-context-backdrop/, "context menu renders a click-catching backdrop so outside clicks dismiss it");
+  assert.match(drawingFn, /window\.addEventListener\("(?:pointer|mouse)down", onDown, true\)/, "outside clicks are caught before app handlers");
+  assert.match(css, /\.drawing-context-backdrop\s*\{[^}]*position:\s*fixed/);
+  assert.match(css, /\.drawing-context-backdrop\s*\{[^}]*inset:\s*0/);
+  assert.match(css, /\.drawing-context-item\.drawing-context-danger/);
   assert.match(drawingFn, /selectOnly\(hitId\)|selectOnly\(hit\.id\)/, "right-click selects an unselected element");
   assert.match(drawingFn, /data-arrange|arrangeElements|bringToFront\(scene|bringForward\(scene|sendBackward\(scene|sendToBack\(scene/);
   assert.match(css, /\.drawing-context-menu\s*\{[^}]*position:\s*fixed/);
