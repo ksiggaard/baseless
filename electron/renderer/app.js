@@ -37,7 +37,7 @@ import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } fr
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorArchHandle, setConnectorArchFromPoint, resetConnectorArch, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "./drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "./drawing-view.js";
@@ -16871,7 +16871,10 @@ function renderDrawingBlock(block, uid, blocks) {
   function applyProp(patch) {
     const sel = selectedId ? getElement(scene, selectedId) : null;
     if (!sel || ro) return;
-    if ((sel.type === "arrow" || sel.type === "line") && patch.route && patch.route !== "orthogonal") delete sel.waypoints;
+    if ((sel.type === "arrow" || sel.type === "line") && patch.route) {
+      if (patch.route !== "orthogonal") delete sel.waypoints;
+      if (patch.route !== "curved") delete sel.arch;
+    }
     Object.assign(sel, patch);
     commit();
     updateSvg();
@@ -16990,7 +16993,7 @@ function renderDrawingBlock(block, uid, blocks) {
     }
     const sel = getElement(scene, ids[0]);
     if (!sel) { propsPanel.hidden = true; propsPanel.replaceChildren(); propsKey = ""; return; }
-    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.headStart, sel.headEnd, Array.isArray(sel.waypoints) ? sel.waypoints.length : 0, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
+    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.arch != null ? 1 : 0, sel.headStart, sel.headEnd, Array.isArray(sel.waypoints) ? sel.waypoints.length : 0, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
     if (skip && !propsPanel.hidden) return;
     if (!skip && !propsPanel.hidden && key === propsKey) return;
     propsKey = key;
@@ -17116,6 +17119,17 @@ function renderDrawingBlock(block, uid, blocks) {
           }, el("span", { class: "mi" }, "restart_alt"), "Reset elbows"));
         }
         sections.push(section("Elbows", ...elbowControls));
+      }
+      if (route === "curved") {
+        const archHandle = connectorArchHandle(scene, sel);
+        const archControls = [el("div", { class: "drawing-prop-hint", title: `Arch midpoint at ${Math.round(archHandle.x)}, ${Math.round(archHandle.y)}` }, "Drag the arch handle at the middle of the curve to raise, lower or flip the arch to the other side.")];
+        if (sel.arch != null) {
+          archControls.push(el("button", {
+            class: "small-btn drawing-prop-delete-btn", type: "button", title: "Reset arch",
+            onmousedown: act(() => { resetConnectorArch(scene, sel.id); commit(); updateSvg(); }),
+          }, el("span", { class: "mi" }, "restart_alt"), "Reset arch"));
+        }
+        sections.push(section("Arch", ...archControls));
       }
       const labelInput = el("input", {
         class: "form-input drawing-prop-label-input", type: "text", value: sel.text || "", placeholder: "Edge label…", "aria-label": "Edge label",
@@ -17252,6 +17266,7 @@ function renderDrawingBlock(block, uid, blocks) {
     if (!menu) return;
     drawingContextMenu = null;
     menu.remove();
+    menu.__backdrop?.remove();
     menu.__cleanup?.();
   }
 
@@ -17298,7 +17313,29 @@ function renderDrawingBlock(block, uid, blocks) {
     arrangeItem("Bring Forward", "stack-forward", "forward");
     arrangeItem("Send Backward", "stack-backward", "backward");
     arrangeItem("Send to Back", "stack-back", "back");
-    document.body.append(menu);
+    menu.append(
+      el("div", { class: "menu-sep" }),
+      el("button", {
+        class: "drawing-context-item drawing-context-danger",
+        type: "button", role: "menuitem", "data-action": "delete",
+        title: "Delete selected (Del)", "aria-label": "Delete selected",
+        onmousedown: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeDrawingContextMenu();
+          deleteSelected();
+          wrap.focus({ preventScroll: true });
+        },
+      }, el("span", { class: "mi" }, "trash"), el("span", {}, "Delete")),
+    );
+    const backdrop = el("div", {
+      class: "drawing-context-backdrop",
+      "aria-hidden": "true",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeDrawingContextMenu(); },
+      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); closeDrawingContextMenu(); },
+    });
+    menu.__backdrop = backdrop;
+    document.body.append(backdrop, menu);
     drawingContextMenu = menu;
     requestAnimationFrame(() => {
       if (!menu.isConnected) return;
@@ -17307,8 +17344,8 @@ function renderDrawingBlock(block, uid, blocks) {
       if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
     });
     const onDown = (e) => {
-      if (!menu.isConnected || !wrap.isConnected) { closeDrawingContextMenu(); return; }
-      if (e.target.closest?.(".drawing-context-menu") === menu) return;
+      if (!menu.isConnected || !wrap.isConnected || !backdrop.isConnected) { closeDrawingContextMenu(); return; }
+      if (e.target instanceof Node && menu.contains(e.target)) return;
       closeDrawingContextMenu();
     };
     const onKey = (e) => {
@@ -17322,14 +17359,18 @@ function renderDrawingBlock(block, uid, blocks) {
     const onScroll = () => closeDrawingContextMenu();
     setTimeout(() => {
       if (drawingContextMenu !== menu) return;
-      document.addEventListener("mousedown", onDown, true);
+      window.addEventListener("pointerdown", onDown, true);
+      window.addEventListener("mousedown", onDown, true);
       document.addEventListener("keydown", onKey, true);
+      window.addEventListener("blur", onResize);
       window.addEventListener("resize", onResize);
       window.addEventListener("scroll", onScroll, true);
     }, 0);
     menu.__cleanup = () => {
-      document.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onResize);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, true);
     };
@@ -17754,6 +17795,21 @@ function renderDrawingBlock(block, uid, blocks) {
           const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
           const targetEl = targetAt(raw, conn.id);
           setConnectorEndpoint(scene, conn.id, endpoint, targetEl ? { id: targetEl.id, side: "auto" } : { x: p.x, y: p.y });
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
+      return;
+    }
+    const archEl = target && target.closest ? target.closest("[data-arch]") : null;
+    if (archEl) {
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || (conn.route || "straight") !== "curved") return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const raw = worldPoint(me);
+          const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
+          setConnectorArchFromPoint(scene, conn.id, p);
           updateSvg();
         },
         end: () => { commit(); updateSvg(); },

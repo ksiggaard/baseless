@@ -1,5 +1,5 @@
 // Pure SVG renderer for drawing scenes. Shared by the editor and SVG export.
-import { elementBounds, elementWorldBounds, resolveArrow, shapeTextLayout, connectorPoints, connectorTextMidpoint, wrapDrawingText, DRAWING_GRID_SIZE } from "./drawing-model.js";
+import { elementBounds, elementWorldBounds, resolveArrow, shapeTextLayout, connectorPoints, connectorArchHandle, connectorTextMidpoint, wrapDrawingText, DRAWING_GRID_SIZE } from "./drawing-model.js";
 import { resolveDrawingStroke, resolveDrawingFill, resolveShapeTextStroke } from "./drawing-colors.js";
 import { DRAWING_FONT_CSS, DRAWING_FONT_FAMILY } from "./drawing-font.js";
 
@@ -374,6 +374,11 @@ function renderSelection(el, scene) {
       `<circle class="drawing-handle drawing-endpoint-hit" data-endpoint="${name}" cx="${px(x)}" cy="${px(y)}" r="16" fill="transparent" stroke="none"/>` +
       `<circle class="drawing-handle drawing-endpoint-handle" data-endpoint="${name}" cx="${px(x)}" cy="${px(y)}" r="8" fill="#ffffff" stroke="#6f8cff" stroke-width="2.5"/>`;
     let out = endpoint("start", r.x1, r.y1) + endpoint("end", r.x2, r.y2);
+    if ((el.route || "straight") === "curved") {
+      const arch = connectorArchHandle(scene, el);
+      out += `<circle class="drawing-handle drawing-arch-hit" data-arch="1" cx="${px(arch.x)}" cy="${px(arch.y)}" r="14" fill="transparent" stroke="none"/>` +
+        `<circle class="drawing-handle drawing-arch-handle" data-arch="1" cx="${px(arch.x)}" cy="${px(arch.y)}" r="6" fill="#ffffff" stroke="#6f8cff" stroke-width="2"/>`;
+    }
     if ((el.route || "straight") === "orthogonal") {
       const pts = connectorPoints(scene, el);
       for (let i = 1; i < pts.length - 1; i++) {

@@ -5,6 +5,7 @@ export interface DrawingElement {
   points?: number[][];
   from?: { id?: string; side?: string; x?: number; y?: number };
   waypoints?: number[][];
+  arch?: number;
   to?: { id?: string; side?: string; x?: number; y?: number };
   target?: string;
   kind?: string;
@@ -50,6 +51,9 @@ export declare function addLine(scene: DrawingScene, opts?: Record<string, any>)
 export declare function setConnectorText(scene: DrawingScene, id: string, text: string, opts?: { fontSize?: number; fontWeight?: string }): boolean;
 export declare function connectorPoints(scene: DrawingScene, el: DrawingElement): Array<[number, number]>;
 export declare function connectorTextMidpoint(scene: DrawingScene, el: DrawingElement): { x: number; y: number };
+export declare function connectorArchHandle(scene: DrawingScene, elOrId: DrawingElement | string): { x: number; y: number };
+export declare function setConnectorArchFromPoint(scene: DrawingScene, id: string, point: { x?: number; y?: number }): boolean;
+export declare function resetConnectorArch(scene: DrawingScene, id: string): boolean;
 export declare function setConnectorEndpoint(scene: DrawingScene, id: string, end: string, anchor: Record<string, any>): boolean;
 export declare function ensureConnectorWaypoints(scene: DrawingScene, id: string): Array<[number, number]> | null;
 export declare function setConnectorWaypoint(scene: DrawingScene, id: string, index: number, point: { x: number; y: number }): boolean;

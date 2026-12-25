@@ -233,6 +233,14 @@ function normalizeWaypoints(raw) {
   return out;
 }
 
+/** Signed perpendicular arch offset (px) for curved connectors; null = default arch. */
+function normalizeArch(v) {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(-2000, Math.min(2000, round1(n)));
+}
+
 export function addArrow(scene, opts = {}) {
   const from = normalizeAnchor(opts.from, { x: 0, y: 0 });
   const to = normalizeAnchor(opts.to, { x: 140, y: 0 });
@@ -249,6 +257,8 @@ export function addArrow(scene, opts = {}) {
   };
   const waypoints = normalizeWaypoints(opts.waypoints);
   if (waypoints.length) el.waypoints = waypoints;
+  const arch = normalizeArch(opts.arch);
+  if (arch != null && el.route === "curved") el.arch = arch;
   if (opts.opacity != null) el.opacity = normalizeOpacity(opts.opacity);
   setConnectorTextFields(el, opts);
   scene.elements.push(el);
@@ -269,6 +279,8 @@ export function addLine(scene, opts = {}) {
   };
   const waypoints = normalizeWaypoints(opts.waypoints);
   if (waypoints.length) el.waypoints = waypoints;
+  const arch = normalizeArch(opts.arch);
+  if (arch != null && el.route === "curved") el.arch = arch;
   if (opts.opacity != null) el.opacity = normalizeOpacity(opts.opacity);
   setConnectorTextFields(el, opts);
   scene.elements.push(el);
@@ -467,7 +479,8 @@ export function connectorPoints(scene, el) {
   const dx = r.x2 - r.x1, dy = r.y2 - r.y1;
   const len = Math.hypot(dx, dy);
   if (route === "curved" && len >= 2) {
-    const off = Math.min(120, len * 0.35);
+    const stored = normalizeArch(el?.arch);
+    const off = stored != null ? stored : Math.min(120, len * 0.35);
     const nx = dy / len, ny = -dx / len;
     const cx = (r.x1 + r.x2) / 2 + nx * off;
     const cy = (r.y1 + r.y2) / 2 + ny * off;
@@ -491,6 +504,46 @@ export function connectorPoints(scene, el) {
     return [[r.x1, r.y1], [r.x1, my], [r.x2, my], [r.x2, r.y2]];
   }
   return [[r.x1, r.y1], [r.x2, r.y2]];
+}
+
+/** Point on the rendered arch midpoint used by the draggable arch handle. */
+export function connectorArchHandle(scene, elOrId) {
+  const el = typeof elOrId === "string" ? getElement(scene, elOrId) : elOrId;
+  if (!el) return { x: 0, y: 0 };
+  const r = resolveArrow(scene || { elements: [el] }, el);
+  const dx = r.x2 - r.x1, dy = r.y2 - r.y1;
+  const len = Math.hypot(dx, dy);
+  const mx = (r.x1 + r.x2) / 2, my = (r.y1 + r.y2) / 2;
+  if (len < 1) return { x: mx, y: my };
+  const stored = normalizeArch(el.arch);
+  const off = stored != null ? stored : Math.min(120, len * 0.35);
+  const nx = dy / len, ny = -dx / len;
+  return { x: mx + nx * off * 0.5, y: my + ny * off * 0.5 };
+}
+
+/** Steer a curved connector's arch so its midpoint passes through a world point. */
+export function setConnectorArchFromPoint(scene, id, point) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line") || normalizeRoute(el.route) !== "curved") return false;
+  const px = num(point?.x, NaN), py = num(point?.y, NaN);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+  const r = resolveArrow(scene, el);
+  const dx = r.x2 - r.x1, dy = r.y2 - r.y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return false;
+  const mx = (r.x1 + r.x2) / 2, my = (r.y1 + r.y2) / 2;
+  const nx = dy / len, ny = -dx / len;
+  const offset = 2 * ((px - mx) * nx + (py - my) * ny);
+  el.arch = Math.max(-2000, Math.min(2000, round1(offset)));
+  return true;
+}
+
+export function resetConnectorArch(scene, id) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return false;
+  const had = normalizeArch(el.arch) != null;
+  delete el.arch;
+  return had;
 }
 
 export function connectorTextMidpoint(scene, el) {
@@ -899,6 +952,10 @@ function canonicalElement(el) {
       if (normalizeRoute(el.route) === "orthogonal") {
         const wp = normalizeWaypoints(el.waypoints);
         if (wp.length) obj.waypoints = wp;
+      }
+      if (normalizeRoute(el.route) === "curved") {
+        const arch = normalizeArch(el.arch);
+        if (arch != null) obj.arch = arch;
       }
       if (el.type === "arrow") {
         if (el.headStart === true) obj.headStart = true;
