@@ -250,6 +250,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             if let Some(key) = key.as_str() { add_key(key); }
                         }
                     }
+                    if let Some(props) = v.pointer("/calendar/properties").and_then(|x| x.as_array()) {
+                        for key in props {
+                            if let Some(key) = key.as_str() { add_key(key); }
+                        }
+                    }
                     ast["select"] = Value::Array(projection);
                 }
                 if let Some(sort) = v.get("sort").filter(|s| s.is_array()) {
