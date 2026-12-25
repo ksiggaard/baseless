@@ -112,10 +112,11 @@ Select text to open the formatting bar:
 - **Text colours** and **highlights**.
 
 Insert a **Spoiler** block from the `/` menu (or turn an existing block into
-one). Its text is hidden and blurred by default but keeps the same space on
-the page. Click the eye button to reveal it; while shown, use the copy button
-to copy the revealed text to the clipboard. Spoilers are a visual convenience,
-not encryption — the text is still stored in the page file.
+one). Its text is hidden behind redaction bars by default (varying widths in
+the same colour as the text) but keeps roughly the same space on the page.
+Click the eye button to reveal it; while shown, use the copy button to copy the
+revealed text to the clipboard. Spoilers are a visual convenience, not
+encryption — the text is still stored in the page file.
 
 The highlight button applies your default highlight colour; the small arrow
 next to it opens the full palette. Both the highlight and text colour palettes

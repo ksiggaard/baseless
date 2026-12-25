@@ -39,8 +39,8 @@ local/                temporary search cache (safe to delete; rebuilt automatica
   "mermaid"`) rendered locally in the app; they need no separate storage
   format.
 - **Spoiler blocks** are ordinary fenced `spoiler` blocks (` ```spoiler `)
-  whose body is kept verbatim in page markdown; the app hides it until the
-  eye button is clicked.
+  whose body is kept verbatim in page markdown; the app shows varying-length
+  redaction bars until the eye button is clicked.
 - **Drawing blocks** (`/inline-drawing` or standalone drawing pages) live in the
   page markdown as a fenced `baseless-drawing` block. The payload is compact,
   LZString-compressed JSON of the drawing scene (shapes, text, arrows,
