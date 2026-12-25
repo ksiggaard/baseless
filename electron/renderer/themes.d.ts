@@ -18,6 +18,8 @@ export interface SavedTheme {
   name: string;
   settings: ThemeSettings;
 }
+export declare const SYSTEM_THEME_ID: "system";
+export declare function setSystemThemeSchemes(schemes: { general: Record<string, any>; code: Record<string, any> } | null): void;
 export declare const GENERAL_SCHEMES: Array<Record<string, any> & { id: string; name: string; dark: boolean }>;
 export declare const CODE_SCHEMES: Array<Record<string, any> & { id: string; name: string }>;
 export declare const THEME_HIGHLIGHT_COLORS: Array<{ id: string; label: string; hex: string }>;

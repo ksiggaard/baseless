@@ -82,3 +82,4 @@ status line.
 | [0049](0049-spoiler-redaction-bars.md) | Spoiler blocks render deterministic varying-width redaction bars in `ch` instead of blur | accepted |
 | [0050](0050-active-filter-well-and-clear-behaviour.md) | Active filter shown in a well with inline clear (instant for temporary, confirm for saved view filters) | accepted |
 | [0051](0051-view-icon-selector-in-view-popover.md) | View popover puts the view icon selector before the name input instead of a checkmark save button | accepted |
+| [0052](0052-omarchy-system-theme.md) | Optional System (Omarchy) theme following the live desktop palette via main-process watcher/IPC | accepted |

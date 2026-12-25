@@ -2,6 +2,18 @@
 // font families/sizes and named saved presets. Pure data + helpers (no DOM),
 // consumed by app.js which writes themeCssVars() onto :root.
 
+export const SYSTEM_THEME_ID = "system";
+
+let systemThemeSchemes = null;
+const themePaletteCache = new Map();
+
+/** Register (or clear) the palette derived from the active Omarchy theme.
+ *  Only exposed in the UI when Omarchy is actually present. */
+export function setSystemThemeSchemes(schemes) {
+  systemThemeSchemes = schemes && schemes.general && schemes.code ? schemes : null;
+  themePaletteCache.clear();
+}
+
 export const GENERAL_SCHEMES = [
   {
     id: "baseless", name: "Baseless", dark: true,
@@ -561,7 +573,6 @@ function blendHue(from, to, amount) {
   return (from + delta * amount + 360) % 360;
 }
 
-const themePaletteCache = new Map();
 
 /** Derive ten highlight colors for a theme in OKLCH: keep the familiar ten
  *  hue identities, pull hues slightly toward the theme accent, adapt chroma to
@@ -569,7 +580,8 @@ const themePaletteCache = new Map();
  *  highlights readable while staying distinct from the theme background. */
 export function themeHighlightPalette(generalId) {
   const scheme = generalScheme(generalId);
-  if (themePaletteCache.has(scheme.id)) return themePaletteCache.get(scheme.id);
+  const cacheKey = `${scheme.id}|${scheme.accent}|${scheme.dark ? "dark" : "light"}`;
+  if (themePaletteCache.has(cacheKey)) return themePaletteCache.get(cacheKey);
   const accent = hexToOklch(scheme.accent);
   const targetY = scheme.dark ? 0.50 : 0.27;
   const chromaScale = 0.88 + Math.min(0.32, Math.max(0, (accent.C - 0.06) * 2));
@@ -582,7 +594,7 @@ export function themeHighlightPalette(generalId) {
     chroma = Math.min(chroma, 0.16);
     return { ...entry, hex: oklchAtLuminance(hue, chroma, targetY) };
   });
-  themePaletteCache.set(scheme.id, palette);
+  themePaletteCache.set(cacheKey, palette);
   return palette;
 }
 
@@ -766,7 +778,7 @@ export function normalizeThemeSettings(raw, fontOptions = null) {
   const fonts = fontOptions || FONT_OPTIONS;
   const allowUnknownSystem = !fontOptions;
   return {
-    general: pickId(GENERAL_SCHEMES, r.general, DEFAULT_THEME_SETTINGS.general),
+    general: r.general === SYSTEM_THEME_ID ? SYSTEM_THEME_ID : pickId(GENERAL_SCHEMES, r.general, DEFAULT_THEME_SETTINGS.general),
     generalRandom: RANDOM_MODES.includes(r.generalRandom) ? r.generalRandom : "",
     code: pickSlotScheme(r.code, CODE_IDS, DEFAULT_THEME_SETTINGS.code),
     drawingTheme: pickSlotScheme(r.drawingTheme, GENERAL_IDS, DEFAULT_THEME_SETTINGS.drawingTheme),
@@ -808,9 +820,11 @@ export function themeForSlot(rawTheme, slot, fontOptions = null) {
 }
 
 export function generalScheme(id) {
+  if (id === SYSTEM_THEME_ID && systemThemeSchemes) return systemThemeSchemes.general;
   return GENERAL_SCHEMES.find((s) => s.id === id) || GENERAL_SCHEMES[0];
 }
 export function codeScheme(id) {
+  if (id === SYSTEM_THEME_ID && systemThemeSchemes) return systemThemeSchemes.code;
   return CODE_SCHEMES.find((s) => s.id === id) || CODE_SCHEMES[0];
 }
 
