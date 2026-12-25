@@ -23,6 +23,10 @@ function truncate(s, max = 12) {
   const t = String(s ?? "");
   return t.length > max ? `${t.slice(0, Math.max(1, max - 1))}…` : t;
 }
+function tipAttrs(tip) {
+  const label = [tip.title, tip.subtitle, ...(tip.rows || []).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ");
+  return `data-chart-tip="${esc(JSON.stringify(tip))}" aria-label="${esc(label)}"`;
+}
 
 function legendLayout(config, seriesNames, W, H) {
   const on = config.legend !== false && seriesNames.length > 0;
@@ -44,7 +48,7 @@ function renderLegend(names, colors, layout, W, H, textColor, mutedColor) {
     names.forEach((name, i) => {
       const y = y0 + 18 + i * 20;
       if (y > H - 16) return;
-      parts.push(`<g class="chart-legend-item"><rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${colors[i % colors.length]}"/><text x="${x + 16}" y="${y}" font-size="11" fill="${textColor}">${esc(truncate(name, 16))}</text></g>`);
+      parts.push(`<g class="chart-legend-item" data-chart-series="${i}"><rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${colors[i % colors.length]}"/><text x="${x + 16}" y="${y}" font-size="11" fill="${textColor}">${esc(truncate(name, 16))}</text></g>`);
     });
   } else {
     const y = layout.pos === "top" ? 22 : H - 16;
@@ -53,7 +57,7 @@ function renderLegend(names, colors, layout, W, H, textColor, mutedColor) {
       const label = truncate(name, 16);
       const w = 20 + label.length * 6.2 + 12;
       if (x + w > W - 20 && x > layout.plot.left) { x = layout.plot.left; }
-      parts.push(`<g class="chart-legend-item"><rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${colors[i % colors.length]}"/><text x="${x + 15}" y="${y}" font-size="11" fill="${textColor}">${esc(label)}</text></g>`);
+      parts.push(`<g class="chart-legend-item" data-chart-series="${i}"><rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${colors[i % colors.length]}"/><text x="${x + 15}" y="${y}" font-size="11" fill="${textColor}">${esc(label)}</text></g>`);
       x += w + 8;
     });
   }
@@ -115,7 +119,7 @@ function renderCategoryChart(model, config, opts, W, H) {
         pos += v;
         const topY = yFor(pos);
         const h = Math.abs(topY - baseY);
-        out.push(`<rect class="chart-bar chart-series-${si}" data-category="${esc(model.categories[ci])}" x="${x.toFixed(1)}" y="${Math.min(baseY, topY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${colors[si % colors.length]}"><title>${esc(`${model.categories[ci]} · ${s.name}: ${fmt(v)}`)}</title></rect>`);
+        out.push(`<rect class="chart-bar chart-series-${si}" data-chart-series="${si}" data-category="${esc(model.categories[ci])}" x="${x.toFixed(1)}" y="${Math.min(baseY, topY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${colors[si % colors.length]}" ${tipAttrs({ title: model.categories[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(v)], ["Stack total", fmt(stackTotals[ci])]] })}/>`);
       });
     });
   } else {
@@ -130,7 +134,7 @@ function renderCategoryChart(model, config, opts, W, H) {
           const v = Number(s.values[ci]) || 0;
           const y = yFor(v);
           const x = startX + bi * (barW + innerGap);
-          out.push(`<rect class="chart-bar chart-series-${si}" data-category="${esc(cat)}" x="${x.toFixed(1)}" y="${Math.min(y, zeroY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, Math.abs(zeroY - y)).toFixed(1)}" rx="2" fill="${colors[si % colors.length]}"><title>${esc(`${cat} · ${s.name}: ${fmt(v)}`)}</title></rect>`);
+          out.push(`<rect class="chart-bar chart-series-${si}" data-chart-series="${si}" data-category="${esc(cat)}" x="${x.toFixed(1)}" y="${Math.min(y, zeroY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, Math.abs(zeroY - y)).toFixed(1)}" rx="2" fill="${colors[si % colors.length]}" ${tipAttrs({ title: cat, subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(v)]] })}/>`);
         });
       });
     }
@@ -140,8 +144,8 @@ function renderCategoryChart(model, config, opts, W, H) {
     if (types[si] !== "line") return;
     const pts = s.values.map((v, ci) => [plot.left + step * (ci + 0.5), yFor(Number(v) || 0)]);
     const d = pts.map((p, i) => `${i ? "L" : "M"} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
-    out.push(`<path class="chart-line chart-series-${si}" d="${d}" fill="none" stroke="${colors[si % colors.length]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`);
-    pts.forEach((p, ci) => out.push(`<circle class="chart-point chart-series-${si}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.8" fill="${colors[si % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.2"><title>${esc(`${model.categories[ci]} · ${s.name}: ${fmt(s.values[ci])}`)}</title></circle>`));
+    out.push(`<path class="chart-line chart-series-${si}" data-chart-series="${si}" d="${d}" fill="none" stroke="${colors[si % colors.length]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`);
+    pts.forEach((p, ci) => out.push(`<circle class="chart-point chart-series-${si}" data-chart-series="${si}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.8" fill="${colors[si % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.2" ${tipAttrs({ title: model.categories[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(s.values[ci])]] })}/>`));
   });
   // Axis labels.
   if (model.xLabel) out.push(`<text x="${plot.left + plot.width / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="${muted}">${esc(model.xLabel)}</text>`);
@@ -171,7 +175,8 @@ function renderPie(model, config, opts, W, H) {
     const x1 = cx + Math.cos(a1) * r, y1 = cy + Math.sin(a1) * r;
     const large = slice > Math.PI ? 1 : 0;
     const d = `M ${cx.toFixed(1)} ${cy.toFixed(1)} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z`;
-    out.push(`<path class="chart-slice chart-series-${i}" d="${d}" fill="${colors[i % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.5"><title>${esc(`${names[i]}: ${fmt(v)} (${Math.round((v / total) * 100)}%)`)}</title></path>`);
+    const pct = Math.round((v / total) * 100);
+    out.push(`<path class="chart-slice chart-series-${i}" data-chart-series="${i}" d="${d}" fill="${colors[i % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.5" ${tipAttrs({ title: names[i], subtitle: model.series[0]?.name || "Share", color: colors[i % colors.length], rows: [["Value", fmt(v)], ["Share", `${pct}%`]] })}/>`);
   });
   if (model.type === "donut") {
     out.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.58).toFixed(1)}" fill="${opts.panel || "#fff"}"/>`);
@@ -208,12 +213,14 @@ function renderRadar(model, config, opts, W, H) {
     out.push(`<text x="${(cx + Math.cos(a) * (r + 18)).toFixed(1)}" y="${(cy + Math.sin(a) * (r + 18) + 3).toFixed(1)}" text-anchor="middle" font-size="10" fill="${muted}">${esc(truncate(cat, 10))}</text>`);
   });
   model.series.forEach((s, si) => {
-    const pts = cats.map((_, i) => {
+    const vertices = cats.map((_, i) => {
       const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
       const rr = r * clamp((Number(s.values[i]) || 0) / maxVal, 0, 1);
-      return `${(cx + Math.cos(a) * rr).toFixed(1)},${(cy + Math.sin(a) * rr).toFixed(1)}`;
-    }).join(" ");
-    out.push(`<polygon class="chart-radar-area chart-series-${si}" points="${pts}" fill="${colors[si % colors.length]}" fill-opacity="0.25" stroke="${colors[si % colors.length]}" stroke-width="2"/>`);
+      return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
+    });
+    const pts = vertices.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    out.push(`<polygon class="chart-radar-area chart-series-${si}" data-chart-series="${si}" points="${pts}" fill="${colors[si % colors.length]}" fill-opacity="0.25" stroke="${colors[si % colors.length]}" stroke-width="2"/>`);
+    vertices.forEach(([x, y], ci) => out.push(`<circle class="chart-point chart-series-${si}" data-chart-series="${si}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" fill="${colors[si % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.2" ${tipAttrs({ title: cats[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(s.values[ci])]] })}/>`));
   });
   return out.join("");
 }
@@ -251,7 +258,9 @@ function renderXY(model, config, opts, W, H) {
   model.series.forEach((s, si) => {
     for (const p of s.points) {
       const r = config.type === "bubble" ? 4 + 14 * Math.sqrt(clamp((p.size || 0) / maxSize, 0, 1)) : 5.5;
-      out.push(`<circle class="chart-point chart-series-${si}" cx="${xFor(p.x).toFixed(1)}" cy="${yFor(p.y).toFixed(1)}" r="${r.toFixed(1)}" fill="${colors[si % colors.length]}" fill-opacity="${config.type === "bubble" ? 0.55 : 0.85}" stroke="${colors[si % colors.length]}" stroke-width="1.3"><title>${esc(`${p.label ? `${p.label} · ` : ""}${s.name}: (${fmt(p.x)}, ${fmt(p.y)})`)}</title></circle>`);
+      const rows = [["X", fmt(p.x)], ["Y", fmt(p.y)]];
+      if (config.type === "bubble") rows.push(["Size", fmt(p.size)]);
+      out.push(`<circle class="chart-point chart-series-${si}" data-chart-series="${si}" cx="${xFor(p.x).toFixed(1)}" cy="${yFor(p.y).toFixed(1)}" r="${r.toFixed(1)}" fill="${colors[si % colors.length]}" fill-opacity="${config.type === "bubble" ? 0.55 : 0.85}" stroke="${colors[si % colors.length]}" stroke-width="1.3" ${tipAttrs({ title: p.label || s.name, subtitle: s.name, color: colors[si % colors.length], rows })}/>`);
     }
   });
   if (model.xLabel) out.push(`<text x="${plot.left + plot.width / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="${muted}">${esc(model.xLabel)}</text>`);

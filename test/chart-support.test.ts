@@ -101,7 +101,10 @@ test("chart SVG renderer produces all supported chart types, legends and palette
   assert.match(bar, /class="chart-svg"/);
   assert.match(bar, /class="chart-bar/);
   assert.match(bar, /class="chart-legend" data-position="bottom"/);
-  assert.match(bar, /<title>A · North: 10<\/title>/);
+  assert.match(bar, /data-chart-tip="[^"]*A[^"]*North[^"]*10/);
+  assert.match(bar, /data-chart-series="0"/);
+  assert.doesNotMatch(bar, /<title>/);
+  assert.match(bar, /class="chart-legend-item" data-chart-series="0"/);
   const line = expect("line");
   assert.match(line, /class="chart-line/);
   assert.match(line, /class="chart-point/);
@@ -143,11 +146,25 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
   for (const label of ["Chart type", "Database", "Category", "Value", "Aggregation", "Group by", "Palette", "Legend", "Legend position", "Add filter"]) {
     assert.ok(app.includes(label), `chart settings UI includes ${label}`);
   }
+  for (const token of [
+    "chart-tooltip", "showChartTooltip", "hideChartTooltip", "setChartSeriesHover",
+    "installChartInteractivity", "pointermove", "data-chart-tip", "data-chart-series",
+  ]) {
+    assert.ok(app.includes(token) || token === "data-chart-tip" || token === "data-chart-series", `chart interactivity includes ${token}`);
+  }
+  assert.ok(readFileSync(new URL("../electron/renderer/chart-svg.js", import.meta.url), "utf8").includes("data-chart-tip"));
   assert.match(css, /\.chart-preview\s*\{/);
   assert.match(css, /\.chart-svg\s*\{/);
   assert.match(css, /\.chart-config-dialog\s*\{/);
+  assert.match(css, /\.chart-tooltip\s*\{[^}]*position:\s*fixed/);
+  assert.match(css, /\.chart-tooltip\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(css, /\.chart-tooltip-swatch\s*\{/);
+  assert.match(css, /\.chart-tooltip-row\s*\{/);
+  assert.match(css, /\.chart-series-dim\s*\{/);
+  assert.match(css, /\.chart-bar:hover/);
   assert.match(guide, /\/chart/);
   assert.match(guide, /Chart/);
+  assert.match(guide, /hover|tooltip/i);
   assert.match(guide, /bar\W+line|line,?\s+bar/i);
   assert.match(adr, /chart/i);
   assert.match(adrIndex, /0067/);

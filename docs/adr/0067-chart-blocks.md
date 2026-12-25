@@ -36,9 +36,10 @@ stacked and mixed charts.
     graph theme highlight hues).
 - **Pure renderer (`electron/renderer/chart-svg.js`):** `renderChartSvg`
   draws responsive standalone SVG with axes/grid, bar/line/stacked bars,
-  pie/donut slices, radar rings/areas, scatter/bubble points, mixed bar+line,
-  titles and a legend (top/right/bottom/left or hidden). Palette/theme colors
-  are passed in by the renderer.
+  pie/donut slices, radar rings/areas/vertices, scatter/bubble points, mixed
+  bar+line, titles and a legend (top/right/bottom/left or hidden). Marks carry
+  escaped JSON `data-chart-tip` metadata and `data-chart-series` index (no bare
+  native `<title>` popups); palette/theme colors are passed in by the renderer.
 - **Renderer UI:** `/chart` inserts a `chart` code block with default settings
   and opens **Chart settings**: database picker, chart type, title, category/X
   and value/Y properties, aggregation, group-by series, comparison value
@@ -48,7 +49,11 @@ stacked and mixed charts.
   blocks default to showing the graph only), and a `.chart-preview` host loads the
   referenced table with `table { raw: true }`, builds data and renders SVG
   live as JSON changes (ignoring stale renders). Database responses are cached
-  until workspace reload.
+  until workspace reload. Chart previews install delegated pointer
+  interactivity: hovering/tapping a mark shows a styled fixed `.chart-tooltip`
+  popover with a color swatch, title/subtitle and key/value rows; hovering a
+  mark or legend entry highlights that series (`.chart-series-active`) and dims
+  the others (`.chart-series-dim`).
 - **Docs:** `docs/guide/docs/02-pages.md` documents `/chart`, settings and
   chart types; `07-commands.md` notes the fenced storage format.
 
