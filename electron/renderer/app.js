@@ -23,6 +23,7 @@ import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode,
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
 import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport, mermaidBackgroundColor } from "./mermaid-block.js";
+import { spoilerRedactionLines } from "./spoiler-block.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
@@ -17006,7 +17007,14 @@ function renderBlockRow(block, index, blocks) {
     },
   });
   if (isCode) editable.textContent = block.text || "";
-  else editable.innerHTML = renderInlineHtml(block.text || "");
+  else if (isSpoiler && !revealed) {
+    const lines = spoilerRedactionLines(block.text || "");
+    editable.replaceChildren(el("div", { class: "spoiler-redacted", "aria-label": "Hidden spoiler" },
+      ...lines.map((bars) => el("div", { class: "spoiler-redact-line" },
+        ...bars.map((width) => el("span", { class: "spoiler-redact-bar", style: `width:${width}ch` })),
+      )),
+    ));
+  } else editable.innerHTML = renderInlineHtml(block.text || "");
 
   if (isSpoiler) return el("div", selectableAttrs(), controls(), marker(), editable, spoilerActions);
   return el("div", rowAttrs(), controls(), marker(), editable);

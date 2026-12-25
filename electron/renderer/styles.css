@@ -442,7 +442,10 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .block-h3 .block-editable { font-size: 1.286em; font-weight: 600; margin-top: 6px; }
 .block-quote .block-editable { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--muted); font-style: italic; }
 .block-spoiler .block-editable { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: var(--panel); }
-.block-spoiler .block-editable:not(.spoiler-revealed) { filter: blur(6px); opacity: .55; user-select: none; pointer-events: none; }
+.block-spoiler .block-editable:not(.spoiler-revealed) { user-select: none; pointer-events: none; }
+.spoiler-redacted { display: flex; flex-direction: column; width: 100%; color: currentColor; }
+.spoiler-redact-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7ch 0.65ch; min-height: 1.7em; }
+.spoiler-redact-bar { display: inline-block; height: 0.9em; border-radius: 2px; background: currentColor; flex: none; }
 .spoiler-actions { display: flex; align-items: center; gap: 2px; flex: none; padding-top: 4px; }
 .spoiler-btn { background: transparent; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); cursor: pointer; width: 26px; height: 26px; font-size: 16px; }
 .spoiler-btn:hover { color: var(--text); background: var(--chip); border-color: var(--line-strong); }
