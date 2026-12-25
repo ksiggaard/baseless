@@ -87,6 +87,9 @@ Write normally, then use these blocks:
   re-renders; chart blocks show only the graph by default, with **Show JSON** /
   **Hide JSON** on the block toolbar when you want to edit the settings as
   text. Use the chart button on the toolbar to reopen **Chart settings** later.
+  Hover (or tap) bars, points, slices and radar vertices to see a styled detail
+  tooltip with the series and values; hovering a series or legend entry also
+  highlights its marks and dims the others.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a

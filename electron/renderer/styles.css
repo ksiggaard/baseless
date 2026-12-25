@@ -3235,6 +3235,24 @@ html.theme-previewing body *::after {
 .chart-svg { display: block; width: 100%; height: auto; max-height: 420px; }
 .chart-empty { padding: 22px 12px; text-align: center; color: var(--muted); font-size: 12px; }
 .chart-error { color: var(--danger); }
+.chart-svg .chart-bar, .chart-svg .chart-point, .chart-svg .chart-slice, .chart-legend-item { transition: opacity .12s ease, filter .12s ease; }
+.chart-svg .chart-bar:hover, .chart-svg .chart-point:hover, .chart-svg .chart-slice:hover { filter: brightness(1.14) drop-shadow(0 0 4px rgba(255, 255, 255, .16)); }
+.chart-svg .chart-series-dim { opacity: .2; }
+.chart-svg .chart-series-active { filter: brightness(1.1); }
+.chart-legend-item { cursor: default; }
+.chart-legend-item:hover text { fill: var(--text); }
+.chart-tooltip { position: fixed; z-index: 240; min-width: 132px; max-width: 260px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 10px; background: color-mix(in srgb, var(--panel) 96%, transparent); color: var(--text); box-shadow: 0 12px 30px rgba(0, 0, 0, .4); backdrop-filter: blur(8px); pointer-events: none; font-size: 12px; line-height: 1.35; animation: chart-tooltip-in .12s ease-out; }
+.chart-tooltip[hidden] { display: none; }
+@keyframes chart-tooltip-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+.chart-tooltip-head { display: flex; align-items: flex-start; gap: 7px; }
+.chart-tooltip-swatch { flex: none; width: 10px; height: 10px; margin-top: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); }
+.chart-tooltip-heading { min-width: 0; }
+.chart-tooltip-title { font-weight: 650; color: var(--text); overflow-wrap: anywhere; }
+.chart-tooltip-subtitle { color: var(--muted); font-size: 11px; }
+.chart-tooltip-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.chart-tooltip-row { display: flex; justify-content: space-between; gap: 12px; }
+.chart-tooltip-key { color: var(--muted); }
+.chart-tooltip-val { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart-config-dialog { width: min(680px, calc(100vw - 32px)); max-height: 88vh; overflow-y: auto; }
 .chart-config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 8px 0 10px; }
 .chart-field { display: flex; flex-direction: column; gap: 3px; margin: 0; min-width: 0; }

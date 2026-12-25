@@ -12330,6 +12330,102 @@ const CODE_LANGUAGES = [
 
 // ---- Chart blocks: database-backed SVG charts stored as ```chart fences ---
 const chartTableCache = new Map();
+let chartTooltipEl = null;
+
+function ensureChartTooltip() {
+  if (chartTooltipEl && chartTooltipEl.isConnected) return chartTooltipEl;
+  chartTooltipEl = el("div", { class: "chart-tooltip", role: "tooltip", hidden: "" });
+  document.body.append(chartTooltipEl);
+  return chartTooltipEl;
+}
+
+function hideChartTooltip() {
+  if (!chartTooltipEl) return;
+  chartTooltipEl.remove();
+  chartTooltipEl = null;
+}
+
+function showChartTooltip(mark, clientX, clientY) {
+  let tip = null;
+  try { tip = JSON.parse(mark.getAttribute("data-chart-tip") || "null"); } catch { tip = null; }
+  if (!tip || typeof tip !== "object") return;
+  const node = ensureChartTooltip();
+  const heading = el("div", { class: "chart-tooltip-heading" },
+    tip.title ? el("div", { class: "chart-tooltip-title" }, String(tip.title)) : null,
+    tip.subtitle ? el("div", { class: "chart-tooltip-subtitle" }, String(tip.subtitle)) : null,
+  );
+  const head = el("div", { class: "chart-tooltip-head" },
+    tip.color ? el("span", { class: "chart-tooltip-swatch", style: `background:${tip.color}` }) : null,
+    heading,
+  );
+  const rows = Array.isArray(tip.rows) ? tip.rows.filter((r) => Array.isArray(r) && r.length >= 2) : [];
+  const rowsNode = rows.length
+    ? el("div", { class: "chart-tooltip-rows" },
+        ...rows.map(([key, value]) => el("div", { class: "chart-tooltip-row" },
+          el("span", { class: "chart-tooltip-key" }, String(key)),
+          el("span", { class: "chart-tooltip-val" }, String(value)),
+        )))
+    : null;
+  node.replaceChildren(head, rowsNode);
+  node.hidden = false;
+  const rect = node.getBoundingClientRect();
+  const pad = 8;
+  let left = clientX + 16;
+  if (left + rect.width > window.innerWidth - pad) left = clientX - rect.width - 16;
+  let top = clientY - rect.height - 14;
+  if (top < pad) top = clientY + 18;
+  if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+  node.style.left = `${Math.round(Math.max(pad, left))}px`;
+  node.style.top = `${Math.round(Math.max(pad, top))}px`;
+}
+
+function setChartSeriesHover(host, series) {
+  const diagram = host?.querySelector?.(".chart-diagram");
+  if (!diagram) return;
+  const key = series == null || series === "" ? null : String(series);
+  for (const node of diagram.querySelectorAll("[data-chart-series]")) {
+    const active = key != null && node.getAttribute("data-chart-series") === key;
+    node.classList.toggle("chart-series-active", active);
+    node.classList.toggle("chart-series-dim", key != null && !active);
+  }
+}
+
+function chartMarkFromEvent(host, target) {
+  if (!(target instanceof Element)) return null;
+  const mark = target.closest("[data-chart-tip], [data-chart-series]");
+  return mark && host.contains(mark) ? mark : null;
+}
+
+function installChartInteractivity(host) {
+  if (!host || host.__chartHoverBound) return;
+  host.__chartHoverBound = true;
+  host.addEventListener("pointermove", (e) => {
+    const mark = chartMarkFromEvent(host, e.target);
+    if (!mark) {
+      hideChartTooltip();
+      setChartSeriesHover(host, null);
+      return;
+    }
+    const series = mark.getAttribute("data-chart-series");
+    setChartSeriesHover(host, series);
+    if (mark.hasAttribute("data-chart-tip")) showChartTooltip(mark, e.clientX, e.clientY);
+    else hideChartTooltip();
+  });
+  host.addEventListener("pointerdown", (e) => {
+    const mark = chartMarkFromEvent(host, e.target);
+    if (!mark) return;
+    setChartSeriesHover(host, mark.getAttribute("data-chart-series"));
+    if (mark.hasAttribute("data-chart-tip")) showChartTooltip(mark, e.clientX, e.clientY);
+  });
+  const hide = () => {
+    hideChartTooltip();
+    setChartSeriesHover(host, null);
+  };
+  host.addEventListener("pointerleave", hide);
+  host.addEventListener("pointercancel", hide);
+}
+window.addEventListener("scroll", hideChartTooltip, true);
+window.addEventListener("resize", hideChartTooltip);
 
 async function fetchChartTable(tableId) {
   if (!tableId) return null;
@@ -12358,6 +12454,7 @@ function scheduleChartRender(host, text, immediate = false) {
 
 async function renderChartPreview(host, text) {
   if (!host || !host.isConnected) return;
+  hideChartTooltip();
   const seq = (host.__chartSeq || 0) + 1;
   host.__chartSeq = seq;
   const parsed = parseChartConfig(text);
@@ -12392,6 +12489,7 @@ async function renderChartPreview(host, text) {
   const diagram = el("div", { class: "chart-diagram" });
   diagram.innerHTML = svg;
   host.replaceChildren(diagram);
+  installChartInteractivity(host);
 }
 
 async function openChartConfigDialog(sourceText, onSave) {
@@ -26431,6 +26529,7 @@ function renderCardModal() {
 }
 
 function render() {
+  hideChartTooltip();
   closeDbRowMenu();
   const modal = state.cardModal;
   const modalSelection = modal ? state.selection : null;
