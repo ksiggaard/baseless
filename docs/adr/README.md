@@ -98,3 +98,4 @@ status line.
 | [0065](0065-curved-connector-arch-steering.md) | Draggable arch handle and persisted signed `arch` offset for curved arrows/lines | accepted |
 | [0066](0066-overall-calendar.md) | Top-level Overall calendar combining date/datetime/range fields across all databases near Library | accepted |
 | [0067](0067-chart-blocks.md) | Database-backed chart blocks stored as `chart` code fences with SVG chart renderer and settings dialog | accepted |
+| [0068](0068-dashboard-view.md) | Database Dashboard view layout with live chart/metric widgets dynamically bound to live schema and rows | accepted |

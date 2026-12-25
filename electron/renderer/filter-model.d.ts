@@ -11,7 +11,7 @@ export declare function emptyGroup(): FilterGroup;
 export declare function emptyRule(): FilterRule;
 export declare function opsForColumn(def: ColumnDef | null | undefined): FilterOp[];
 export declare function normalizeFilter(f: any): FilterGroup;
-export declare function normalizeViewLayout(layout: unknown): "table" | "list" | "board" | "calendar";
+export declare function normalizeViewLayout(layout: unknown): "table" | "list" | "board" | "calendar" | "dashboard";
 export declare function cleanFilterDraft(group: any): FilterGroup;
 export declare function filterIsEmpty(f: any): boolean;
 export declare function countRules(f: any): number;

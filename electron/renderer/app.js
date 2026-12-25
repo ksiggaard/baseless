@@ -52,6 +52,7 @@ import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, cal
 import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalendarEvents } from "./overall-calendar-model.js";
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
 import { renderChartSvg } from "./chart-svg.js";
+import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, createMetricWidget, updateDashboardWidget, removeDashboardWidget, moveDashboardWidget, duplicateDashboardWidget, resolveDashboardWidgets, suggestDashboardWidgets, resolveWidgetSpan, formatMetricValue } from "./dashboard-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -283,6 +284,7 @@ const state = {
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
+  dashboardEdit: {},     // `${tableId}:${viewId|all}` -> bool (dashboard edit-mode session state)
   overallCalendar: { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false }, // top-level calendar across all databases
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
@@ -948,7 +950,16 @@ async function loadTable(id) {
     params.group_order = st.tempGroupDisplay.order || [];
   }
   if (prevPage && prevPage.limit != null) params.limit = prevPage.limit;
-  const r = await api.request("table", params);
+  let r = await api.request("table", params);
+  // Dashboards aggregate the full filtered result set, so bypass the database
+  // row_limit when the loaded view is a dashboard layout (explicit page size
+  // from Load more is still cleared for the dashboard's own request).
+  if (r.ok && r.result && r.result.layout === "dashboard" && r.result.has_more) {
+    const fullParams = { ...params, ignore_row_limit: true };
+    delete fullParams.limit;
+    const full = await api.request("table", fullParams);
+    if (full.ok && full.result) r = full;
+  }
   state.selection = { kind: "database", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
   if (r.ok && r.result) {
     const sessionView = !!(st && st.sessionView);
@@ -2829,7 +2840,7 @@ function renderSidebarItems() {
             const icon = view && view.icon ? String(view.icon) : "";
             if (icon.startsWith("material:")) return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
             if (icon) return el("span", { class: "sidebar-icon sidebar-view-emoji" }, icon);
-            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : "table_chart";
+            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : "table_chart";
             return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": def }, def);
           })(),
         ),
@@ -5810,7 +5821,7 @@ function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
   const paged = isTablePaged(data);
-  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : data.layout === "calendar" ? "calendar" : "table";
+  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : data.layout === "calendar" ? "calendar" : data.layout === "dashboard" ? "dashboard" : "table";
   const boardMode = layout === "board";
   const columns = displayTableColumns(tableId, data);
   const rows = displayTableRows(tableId, data);
@@ -6344,11 +6355,14 @@ function renderEditableTable(tableId, data) {
     if (layout === "list") return dbScrollArea(el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows)));
     if (layout === "board") return dbScrollArea(el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group)));
     if (layout === "calendar") return dbScrollArea(el("div", { class: "tablewrap db-calendar-wrap" }, buildCalendar(viewRows, group)));
+    if (layout === "dashboard") return el("div", { class: "tablewrap db-dashboard-wrap" }, renderDashboard(tableId, data, viewRows));
     return dbScrollArea(el("div", { class: "tablewrap" }, buildGrid(viewRows)));
   };
 
   const wraps = [];
-  if (groups) {
+  if (layout === "dashboard") {
+    wraps.push(buildView(displayRows));
+  } else if (groups) {
     if (groups.length === 0 && !paged) {
       wraps.push(el("div", { class: "tablewrap" }, el("div", { class: "placeholder" }, "No pages.")));
     }
@@ -6422,7 +6436,7 @@ function renderEditableTable(tableId, data) {
     : null;
   const editor = el("div", { class: "db-table-editor" }, viewBar, sortBar, selBar, ...wraps,
     loadMore,
-    displayRows.length === 0 && !groups && !paged ? el("div", { class: "placeholder" }, "No pages.") : null);
+    displayRows.length === 0 && !groups && !paged && layout !== "dashboard" ? el("div", { class: "placeholder" }, "No pages.") : null);
   requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
@@ -6518,7 +6532,7 @@ function viewIconEl(view) {
   const icon = view && view.icon ? String(view.icon) : "";
   if (icon.startsWith("material:")) return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
   if (icon) return el("span", { class: "db-view-icon db-view-icon-emoji" }, icon);
-  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : "table_chart";
+  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : "table_chart";
   return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": def }, def);
 }
 
@@ -6732,6 +6746,7 @@ function openNewViewDialog(tableId, data, opts = {}) {
       el("option", { value: "list" }, "List"),
       el("option", { value: "board" }, "Board"),
       el("option", { value: "calendar" }, "Calendar"),
+      el("option", { value: "dashboard" }, "Dashboard"),
     );
     layoutSel.value = layoutDraft;
     layoutSel.addEventListener("change", () => { layoutDraft = normalizeViewLayout(layoutSel.value); drawLayout(); });
@@ -6758,6 +6773,9 @@ function openNewViewDialog(tableId, data, opts = {}) {
     }
     if (layoutDraft === "calendar") {
       fields.push(el("div", { class: "form-hint" }, "Calendar shows the date fields chosen in View → Calendar options (date, date & time and date ranges). By default all date fields are shown."));
+    }
+    if (layoutDraft === "dashboard") {
+      fields.push(el("div", { class: "form-hint" }, "Dashboard shows live charts and metrics of this view's rows. Choose Edit dashboard to add widgets."));
     }
     layoutHost.replaceChildren(el("div", { class: "new-view-section-title" }, "Layout"), el("div", { class: "new-view-fields" }, ...fields));
   };
@@ -7836,7 +7854,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     // (upsert_view); the "All pages" tab's layout lives on the database.
     const st = tableViewState(tableId);
     const activeView = st.activeViewId ? (d.views || []).find((v) => v.id === st.activeViewId) : null;
-    const layoutNow = d.layout === "list" ? "list" : d.layout === "board" ? "board" : d.layout === "calendar" ? "calendar" : "table";
+    const layoutNow = normalizeViewLayout(d.layout);
     const setLayout = async (layout) => {
       if (locked || layout === layoutNow) return;
       if (activeView) {
@@ -7918,6 +7936,57 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openCalendarCardOptionsDialog(tableId, d); },
         }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Card options")
       : null;
+    const dashboardSettingsBtns = layoutNow === "dashboard"
+      ? [
+          el("button", {
+            class: "views-settings-opt views-dashboard-edit-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Edit dashboard widgets",
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              state.dashboardEdit[dashboardEditScope(tableId, d)] = true;
+              close();
+              rerenderMain();
+            },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "dashboard"), "Edit dashboard"),
+          el("button", {
+            class: "views-settings-opt views-dashboard-add-chart-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Add a chart widget",
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              close();
+              const widget = createChartWidget();
+              openDashboardWidgetDialog(tableId, d, {
+                widget, isNew: true,
+                onSave: async (nextWidget) => {
+                  const cur = normalizeDashboardConfig(d.dashboard);
+                  const next = normalizeDashboardConfig({ ...cur, widgets: [...cur.widgets, nextWidget] });
+                  if (await saveDashboardConfig(tableId, d, next)) rerenderMain();
+                },
+              });
+            },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "insert_chart"), "Add chart"),
+          el("button", {
+            class: "views-settings-opt views-dashboard-add-metric-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Add a metric widget",
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              close();
+              const widget = createMetricWidget();
+              openDashboardWidgetDialog(tableId, d, {
+                widget, isNew: true,
+                onSave: async (nextWidget) => {
+                  const cur = normalizeDashboardConfig(d.dashboard);
+                  const next = normalizeDashboardConfig({ ...cur, widgets: [...cur.widgets, nextWidget] });
+                  if (await saveDashboardConfig(tableId, d, next)) rerenderMain();
+                },
+              });
+            },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "calculate"), "Add metric"),
+        ]
+      : [];
     const boardSettingsBtns = layoutNow === "board"
       ? [
           el("button", {
@@ -7989,6 +8058,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
         optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
         optBtn("Calendar", layoutNow === "calendar", () => setLayout("calendar"), "calendar_month"),
+        optBtn("Dashboard", layoutNow === "dashboard", () => setLayout("dashboard"), "dashboard"),
       ),
       ...(layoutNow === "table" ? [
         el("div", { class: "filter-sec-title" }, "Table options"),
@@ -8006,6 +8076,11 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         el("div", { class: "filter-sec-title" }, "Calendar layout"),
         el("div", { class: "views-settings-row" }, calendarSettingsBtn, calendarCardSettingsBtn),
         el("div", { class: "filter-name-hint" }, "Calendar options picks the date fields shown as events; Card options picks the properties shown on date cards."),
+      ] : []),
+      ...(layoutNow === "dashboard" ? [
+        el("div", { class: "filter-sec-title" }, "Dashboard layout"),
+        el("div", { class: "views-settings-row" }, ...dashboardSettingsBtns),
+        el("div", { class: "filter-name-hint" }, `${normalizeDashboardConfig(activeView ? activeView.dashboard : d.dashboard).widgets.length} widget(s) — widgets compute live from this view's rows and update as the schema changes.`),
       ] : []),
       el("div", { class: "filter-sec-title" }, "Sort"),
       renderViewSorts(),
@@ -12798,6 +12873,440 @@ async function openChartConfigDialog(sourceText, onSave) {
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
       el("button", { class: "small-btn primary-btn", type: "button", onclick: save }, "Save chart settings"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  dialog.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
+
+// ---- Dashboard layout: live chart/metric widgets on a database view --------
+function dashboardEditScope(tableId, data) {
+  const st = tableViewState(tableId);
+  return `${tableId}:${st.activeViewId || "all"}`;
+}
+
+/** Save a dashboard config on the active view or, on All pages, on the
+ *  database (inline databases use their page-local config paths). */
+async function saveDashboardConfig(tableId, data, dashboard, layout = null) {
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  if (active) {
+    const payload = { id: active.id, name: active.name, dashboard };
+    if (layout) payload.layout = layout;
+    const res = await dbRequest("upsert_view", payload);
+    if (!res) return false;
+    await reloadTable(tableId);
+    return true;
+  }
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), dashboard });
+  if (!r.ok) { showToast(`Dashboard setting failed: ${r.error}`); return false; }
+  await reloadTable(tableId);
+  return true;
+}
+
+function dashboardChartRenderOpts(palette) {
+  const graphTheme = themeForSlot(state.theme, "graph");
+  const scheme = generalScheme(graphTheme.general);
+  const themeColors = highlightPaletteFor({ ...graphTheme, highlightPalette: "theme" }).map((c) => c.hex);
+  return {
+    colors: chartPaletteColors(palette, themeColors),
+    text: scheme.text, muted: scheme.muted, grid: scheme.line, axis: scheme.lineStrong, panel: scheme.panel,
+  };
+}
+
+/** One resolved dashboard widget card. Reuses the chart host paint/interactivity
+ *  helpers so chart widgets get tooltips, series highlighting and drag-to-zoom. */
+function renderDashboardWidget(resolved, opts) {
+  const widget = resolved.widget;
+  const columns = opts.columns || 3;
+  const span = resolveWidgetSpan(widget, columns);
+  const fullClass = widget.span === "full" || span >= columns ? " dashboard-span-full" : "";
+  const card = el("div", {
+    class: `dashboard-widget dashboard-widget-${widget.kind} dashboard-span-${span}${fullClass}${opts.editing ? " dashboard-widget-editing" : ""}`,
+    "data-widget-id": widget.id,
+    "data-widget-kind": widget.kind,
+  });
+  const defaultTitle = widget.kind === "metric" ? "Metric" : widget.kind === "chart" ? "Chart" : "Widget";
+  const head = el("div", { class: "dashboard-widget-head" },
+    el("div", { class: "dashboard-widget-title" }, widget.title || defaultTitle),
+    opts.editable && opts.editing
+      ? el("div", { class: "dashboard-widget-actions" },
+          el("button", {
+            class: "dashboard-widget-action mi dashboard-widget-configure", type: "button", title: "Configure", "aria-label": "Configure widget",
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+          }, "tune"),
+          el("button", {
+            class: "dashboard-widget-action mi dashboard-widget-earlier", type: "button", title: "Move earlier", "aria-label": "Move earlier",
+            disabled: opts.index === 0 ? "disabled" : null,
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, -1); },
+          }, "chevron_left"),
+          el("button", {
+            class: "dashboard-widget-action mi dashboard-widget-later", type: "button", title: "Move later", "aria-label": "Move later",
+            disabled: opts.index >= opts.total - 1 ? "disabled" : null,
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, 1); },
+          }, "chevron_right"),
+          el("button", {
+            class: "dashboard-widget-action mi dashboard-widget-duplicate", type: "button", title: "Duplicate", "aria-label": "Duplicate widget",
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onDuplicate(widget.id); },
+          }, "content_copy"),
+          el("button", {
+            class: "dashboard-widget-action mi dashboard-widget-remove", type: "button", title: "Remove", "aria-label": "Remove widget",
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onRemove(widget.id); },
+          }, "close"),
+        )
+      : null,
+  );
+  card.append(head);
+
+  const warning = (heading, message) => el("div", { class: "dashboard-widget-warning" },
+    el("div", { class: "dashboard-widget-warning-title" }, heading),
+    message ? el("div", { class: "dashboard-widget-warning-msg" }, message) : null,
+    opts.editable ? el("button", {
+      class: "small-btn dashboard-widget-configure dashboard-widget-fix", type: "button",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+    }, "Configure") : null,
+  );
+
+  if (resolved.status === "unsupported") {
+    card.append(el("div", { class: "dashboard-widget-unsupported" },
+      el("div", { class: "dashboard-widget-unsupported-title" }, "Unsupported widget"),
+      el("div", { class: "form-hint" }, resolved.message || `Widget type “${widget.kind}” is not supported by this version.`),
+    ));
+    return card;
+  }
+  if (resolved.status === "needs-attention" || resolved.status === "needs-setup") {
+    const heading = resolved.status === "needs-attention" ? "Needs attention" : "Needs setup";
+    card.append(warning(heading, resolved.message || ""));
+    return card;
+  }
+  if (resolved.metric) {
+    card.append(el("div", { class: "dashboard-metric" },
+      el("div", { class: "dashboard-metric-value" }, resolved.metric.display),
+      el("div", { class: "dashboard-metric-subtitle" }, resolved.metric.subtitle),
+      resolved.metric.hint ? el("div", { class: "dashboard-metric-hint" }, resolved.metric.hint) : null,
+      resolved.status === "empty" && opts.editable ? el("button", {
+        class: "small-btn dashboard-widget-configure dashboard-widget-fix", type: "button",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+      }, "Configure") : null,
+    ));
+    return card;
+  }
+  if (resolved.chart) {
+    const host = el("div", { class: "dashboard-chart-host chart-preview" });
+    const diagram = el("div", { class: "chart-diagram" });
+    const controls = el("div", { class: "chart-zoom-controls", hidden: "" });
+    host.__chartState = {
+      model: resolved.chart.model,
+      config: resolved.chart.config,
+      opts: dashboardChartRenderOpts(resolved.chart.config.palette),
+    };
+    host.__chartZoom = null;
+    host.replaceChildren(diagram, controls);
+    paintChartHost(host);
+    installChartInteractivity(host);
+    card.append(host);
+    return card;
+  }
+  if (resolved.status === "empty" && widget.kind === "chart") {
+    card.append(warning("No data", resolved.message || "No rows match this view"));
+    return card;
+  }
+  card.append(el("div", { class: "chart-empty chart-error dashboard-widget-warning", role: "status" }, resolved.message || "No data."));
+  return card;
+}
+
+function renderDashboard(tableId, data, viewRows) {
+  const ro = currentReadonly();
+  const editable = !ro && !data.locked;
+  const defs = data.column_defs || [];
+  const config = normalizeDashboardConfig(data.dashboard);
+  const columns = config.columns || 3;
+  const scope = dashboardEditScope(tableId, data);
+  if (!state.dashboardEdit || typeof state.dashboardEdit !== "object") state.dashboardEdit = {};
+  const editing = editable && state.dashboardEdit[scope] === true;
+  const table = {
+    id: realTableId(tableId),
+    table_id: realTableId(tableId),
+    column_defs: defs,
+    rows: Array.isArray(viewRows) ? viewRows : [],
+  };
+  const resolved = resolveDashboardWidgets(config, table);
+  const persist = async (nextConfig) => {
+    const ok = await saveDashboardConfig(tableId, data, normalizeDashboardConfig(nextConfig));
+    if (ok) rerenderMain();
+    return ok;
+  };
+  const openNewWidget = (kind) => {
+    const widget = kind === "metric" ? createMetricWidget() : createChartWidget();
+    openDashboardWidgetDialog(tableId, data, {
+      widget, isNew: true,
+      onSave: async (nextWidget) => {
+        const cur = normalizeDashboardConfig(data.dashboard);
+        const next = normalizeDashboardConfig({ ...cur, widgets: [...cur.widgets, nextWidget] });
+        await persist(next);
+      },
+    });
+  };
+  const addSuggested = () => {
+    const suggestions = suggestDashboardWidgets({ column_defs: defs, rows: table.rows });
+    if (!suggestions.length) { showToast("No widgets to suggest for this database yet"); return; }
+    const next = normalizeDashboardConfig({ ...config, widgets: [...config.widgets, ...suggestions] });
+    void persist(next);
+  };
+  const configureWidget = (widget) => {
+    openDashboardWidgetDialog(tableId, data, {
+      widget, isNew: false,
+      onSave: async (nextWidget) => {
+        const next = updateDashboardWidget(normalizeDashboardConfig(data.dashboard), widget.id, nextWidget);
+        await persist(next);
+      },
+    });
+  };
+  const addButtons = (extraClass = "") => el("div", { class: `dashboard-add-actions${extraClass ? ` ${extraClass}` : ""}` },
+    el("button", { class: "small-btn dashboard-add-chart", type: "button", onclick: (e) => { e.preventDefault(); openNewWidget("chart"); } }, "Add chart"),
+    el("button", { class: "small-btn dashboard-add-metric", type: "button", onclick: (e) => { e.preventDefault(); openNewWidget("metric"); } }, "Add metric"),
+    el("button", { class: "small-btn dashboard-add-suggested", type: "button", onclick: (e) => { e.preventDefault(); addSuggested(); } }, "Add suggested widgets"),
+  );
+
+  const wrap = el("div", { class: "db-dashboard-wrap" });
+  if (config.widgets.length === 0) {
+    wrap.append(el("div", { class: "dashboard-empty" },
+      el("div", { class: "dashboard-empty-title" }, editable ? "Build a live dashboard" : "No dashboard widgets yet"),
+      el("div", { class: "form-hint" }, editable
+        ? "Widgets compute from this database's live rows and columns. Add a chart or metric to get started."
+        : "This dashboard has no widgets configured."),
+      editable ? addButtons("dashboard-empty-actions") : null,
+    ));
+    return wrap;
+  }
+
+  const toolbar = el("div", { class: "dashboard-edit-bar" },
+    el("div", { class: "dashboard-edit-info" },
+      el("span", { class: "dashboard-edit-count" }, `${config.widgets.length} widget${config.widgets.length === 1 ? "" : "s"}`),
+      el("span", { class: "form-hint" }, editing ? "Edit widgets, reorder or remove them — changes save immediately." : "Live from this view's rows"),
+    ),
+    el("div", { class: "dashboard-edit-tools" },
+      editing && editable ? el("label", { class: "dashboard-columns-field" },
+        el("span", { class: "form-hint" }, "Columns"),
+        (() => {
+          const sel = el("select", { class: "form-input dashboard-columns-select", "aria-label": "Dashboard columns" },
+            ...[2, 3, 4].map((n) => el("option", { value: String(n), selected: n === columns ? "selected" : null }, String(n))));
+          sel.value = String(columns);
+          sel.addEventListener("change", () => { void persist({ ...config, columns: Number(sel.value) }); });
+          return sel;
+        })(),
+      ) : null,
+      editable ? el("button", {
+        class: `small-btn dashboard-edit-toggle${editing ? " primary-btn" : ""}`, type: "button",
+        "aria-pressed": editing ? "true" : "false",
+        onmousedown: (e) => {
+          e.preventDefault();
+          state.dashboardEdit[scope] = !editing;
+          rerenderMain();
+        },
+      }, editing ? "Done" : "Edit dashboard") : el("span", { class: "form-hint" }, "Read-only"),
+    ),
+  );
+  wrap.append(toolbar);
+
+  const grid = el("div", {
+    class: "db-dashboard",
+    style: `--dashboard-cols:${columns}`,
+    "data-dashboard-columns": String(columns),
+  });
+  const widgetOpts = {
+    columns, editable, editing,
+    total: resolved.length,
+    onConfigure: configureWidget,
+    onRemove: (id) => { void persist(removeDashboardWidget(normalizeDashboardConfig(data.dashboard), id)); },
+    onMove: (id, delta) => { void persist(moveDashboardWidget(normalizeDashboardConfig(data.dashboard), id, delta)); },
+    onDuplicate: (id) => { void persist(duplicateDashboardWidget(normalizeDashboardConfig(data.dashboard), id)); },
+  };
+  resolved.forEach((res, index) => {
+    grid.append(renderDashboardWidget(res, { ...widgetOpts, index }));
+  });
+  if (editing && editable) {
+    grid.append(el("div", { class: "dashboard-widget dashboard-add-widget" },
+      el("div", { class: "dashboard-add-widget-title" }, "Add widget"),
+      addButtons("dashboard-add-widget-actions"),
+    ));
+  }
+  wrap.append(grid);
+  return wrap;
+}
+
+/** Widget settings dialog for dashboard chart and metric widgets. The database
+ *  is fixed to the dashboard's database; pickers list live column_defs and
+ *  surface currently-missing bindings for repair. */
+function openDashboardWidgetDialog(tableId, data, opts = {}) {
+  document.querySelectorAll(".dashboard-widget-overlay").forEach((n) => n.remove());
+  const widget = opts.widget || createChartWidget();
+  const isNew = opts.isNew === true;
+  const kind = widget.kind === "metric" ? "metric" : "chart";
+  const defs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const optsFromDefs = (cols, currentKey = "") => {
+    const list = cols.map((d) => ({ id: d.key, label: d.label || d.key }));
+    if (currentKey && !list.some((o) => o.id === currentKey)) list.push({ id: currentKey, label: `Missing (${currentKey})` });
+    return list;
+  };
+  const fieldSelect = (label, options, value = "", placeholder = null) => {
+    const list = options.slice();
+    if (value && !list.some((o) => String(o.id) === String(value))) list.push({ id: value, label: `Missing (${value})` });
+    const sel = el("select", { class: "form-input" },
+      ...(placeholder != null ? [el("option", { value: "" }, placeholder)] : []),
+      ...list.map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(value) ? "selected" : null }, o.label)),
+    );
+    sel.value = String(value ?? "");
+    const f = el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, label), sel);
+    f.__select = sel;
+    return f;
+  };
+  const titleInput = el("input", {
+    class: "form-input", type: "text", value: widget.title || "",
+    placeholder: kind === "metric" ? "Optional metric title" : "Optional chart title", "aria-label": "Widget title",
+  });
+  const rawSpan = widget.span === "full" ? "full" : String(Number.isInteger(widget.span) ? widget.span : (kind === "chart" ? 2 : 1));
+  const spanSel = fieldSelect("Span (columns)", [
+    { id: "1", label: "1 column" }, { id: "2", label: "2 columns" },
+    { id: "3", label: "3 columns" }, { id: "4", label: "4 columns" },
+    { id: "full", label: "Full width" },
+  ], rawSpan);
+
+  const filterOps = [
+    ["=", "="], ["!=", "≠"], ["contains", "contains"], ["not_contains", "not contains"],
+    [">", ">"], [">=", "≥"], ["<", "<"], ["<=", "≤"], ["is_empty", "is empty"], ["is_not_empty", "is not empty"],
+  ];
+  const filterRows = Array.isArray(widget.filter?.children) ? widget.filter.children.filter((r) => r && !Array.isArray(r.children)).map((r) => ({ ...r })) : [];
+  const renderFilterRows = (host) => {
+    host.replaceChildren(...filterRows.map((rule, idx) => {
+      const fSel = el("select", { class: "form-input filter-field" },
+        ...optsFromDefs(defs, rule.field).map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(rule.field) ? "selected" : null }, o.label)));
+      fSel.value = rule.field || (defs[0]?.key || "");
+      const opSel = el("select", { class: "form-input filter-op" },
+        ...filterOps.map(([v, l]) => el("option", { value: v, selected: v === (rule.op || "=") ? "selected" : null }, l)));
+      opSel.value = rule.op || "=";
+      const vInput = el("input", { class: "form-input filter-value", type: "text", value: rule.value == null ? "" : String(rule.value), placeholder: "Value" });
+      const row = el("div", { class: "chart-filter-row" }, fSel, opSel, vInput,
+        el("button", { class: "small-btn", type: "button", title: "Remove filter", onmousedown: (e) => { e.preventDefault(); filterRows.splice(idx, 1); renderFilterRows(host); } }, "×"));
+      rule.__els = { fSel, opSel, vInput };
+      return row;
+    }));
+    if (!filterRows.length) host.append(el("div", { class: "form-hint", style: "margin:0 0 4px" }, "No filters — all rows in this view are used."));
+  };
+  const filterHost = el("div", { class: "chart-filters" });
+  renderFilterRows(filterHost);
+  const filterSection = el("div", { class: "chart-config-section" },
+    el("div", { class: "chart-section-head" },
+      el("span", { class: "form-label-text" }, "Filters"),
+      el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); filterRows.push({ field: defs[0]?.key || "", op: "=", value: "" }); renderFilterRows(filterHost); } }, "Add filter"),
+    ),
+    filterHost,
+  );
+
+  const overlay = el("div", { class: "confirm-overlay chart-config-overlay dashboard-widget-overlay" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  let gridFields = [];
+  let readChart = null;
+  let readMetric = null;
+
+  if (kind === "chart") {
+    const titleDef = defs.find((d) => d.key === "title" || d.key === "name") || defs[0] || null;
+    const numericDef = defs.find((d) => d !== titleDef && ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || defs.find((d) => d !== titleDef) || null;
+    const initX = widget.x || (isNew ? (titleDef?.key || "") : "");
+    const initY = widget.y || (isNew ? (numericDef?.key || "") : "");
+    const typeSel = fieldSelect("Chart type", CHART_TYPES, widget.type || "bar");
+    const xSel = fieldSelect("Category / X property", optsFromDefs(defs, initX), initX, "Choose property…");
+    const ySel = fieldSelect("Value / Y property", optsFromDefs(defs, initY), initY, "Choose property…");
+    const aggSel = fieldSelect("Aggregation", CHART_AGGREGATIONS, widget.aggregation || "sum");
+    const groupSel = fieldSelect("Group by (series)", optsFromDefs(defs, widget.groupBy), widget.groupBy || "", "None");
+    const value2Sel = fieldSelect("Compare value (mixed)", optsFromDefs(defs, widget.value2), widget.value2 || "", "None");
+    const sizeSel = fieldSelect("Size property (bubble)", optsFromDefs(defs, widget.size), widget.size || "", "None");
+    const paletteSel = fieldSelect("Palette", Object.entries(CHART_PALETTES).map(([id, p]) => ({ id, label: p.name })), widget.palette || "theme");
+    const legendPosSel = fieldSelect("Legend position", CHART_LEGEND_POSITIONS.map((p) => ({ id: p, label: p[0].toUpperCase() + p.slice(1) })), widget.legendPosition || "bottom");
+    const legendCheck = el("input", { type: "checkbox", checked: widget.legend !== false ? "checked" : null });
+    const stackedCheck = el("input", { type: "checkbox", checked: widget.stacked ? "checked" : null });
+    gridFields = [
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      typeSel, spanSel,
+      xSel, ySel,
+      aggSel, groupSel,
+      value2Sel, sizeSel,
+      paletteSel, legendPosSel,
+      el("label", { class: "chart-check-row" }, legendCheck, "Show legend"),
+      el("label", { class: "chart-check-row" }, stackedCheck, "Stack bars"),
+    ];
+    readChart = () => ({
+      type: typeSel.__select.value,
+      x: xSel.__select.value,
+      y: ySel.__select.value,
+      aggregation: aggSel.__select.value,
+      groupBy: groupSel.__select.value,
+      value2: value2Sel.__select.value,
+      size: sizeSel.__select.value,
+      palette: paletteSel.__select.value,
+      legend: legendCheck.checked,
+      legendPosition: legendPosSel.__select.value,
+      stacked: stackedCheck.checked,
+    });
+  } else {
+    const numericDef = defs.find((d) => ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || null;
+    const aggSel = fieldSelect("Aggregation", CHART_AGGREGATIONS, widget.aggregation || "count");
+    const fieldSel = fieldSelect("Value property", optsFromDefs(defs, widget.field), widget.field || "", "None (count only)");
+    aggSel.__select.addEventListener("change", () => {
+      if (aggSel.__select.value !== "count" && !fieldSel.__select.value && numericDef) fieldSel.__select.value = numericDef.key;
+    });
+    gridFields = [
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      aggSel, spanSel,
+      fieldSel,
+    ];
+    readMetric = () => ({
+      aggregation: aggSel.__select.value,
+      field: fieldSel.__select.value,
+    });
+  }
+
+  const collectFilter = () => {
+    const children = [];
+    for (const rule of filterRows) {
+      const els = rule.__els;
+      if (!els) continue;
+      const field = els.fSel.value;
+      const op = els.opSel.value;
+      const value = els.vInput.value;
+      if (!field || !op) continue;
+      if (!["is_empty", "is_not_empty"].includes(op) && value === "") continue;
+      children.push({ field, op, value: ["is_empty", "is_not_empty"].includes(op) ? null : value });
+    }
+    return children.length ? { combinator: "and", children } : null;
+  };
+
+  const save = () => {
+    const spanValue = spanSel.__select.value === "full" ? "full" : Number(spanSel.__select.value);
+    const patch = {
+      title: titleInput.value.trim(),
+      span: spanValue,
+      filter: collectFilter(),
+      ...(kind === "metric" ? readMetric() : readChart()),
+    };
+    const normalized = normalizeDashboardConfig({ widgets: [{ ...widget, ...patch, id: widget.id || undefined }] });
+    const nextWidget = normalized.widgets[0];
+    close();
+    if (nextWidget && typeof opts.onSave === "function") opts.onSave(nextWidget);
+  };
+
+  const dialog = el("div", { class: "confirm-dialog chart-config-dialog dashboard-widget-dialog", role: "dialog", "aria-label": kind === "metric" ? "Metric widget settings" : "Chart widget settings" },
+    el("h3", { class: "confirm-title" }, kind === "metric" ? "Metric widget" : "Chart widget"),
+    el("div", { class: "form-hint" }, `Shows live rows from ${data?.name || "this database"}. Missing properties are flagged on the widget.`),
+    el("div", { class: "chart-config-grid" }, ...gridFields),
+    filterSection,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: save }, "Save widget"),
     ),
   );
   overlay.append(dialog);
