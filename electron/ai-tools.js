@@ -88,19 +88,43 @@ export const AI_TOOLS = [
   },
   {
     name: "create_database",
-    description: "Create a new database with a required title column. Add columns with add_column and pages with add_row.",
-    inputSchema: schema({ title: str("Database name"), parentId: str("Optional parent page id") }, ["title"]),
+    description: "Create a new database with sensible typed properties and optional initial rows in one call. The required title column is the primary page name; use titleColumnLabel (for example 'Phone name') instead of adding a duplicate name column. Choose property types that fit the data: select for brands/categories/status (with options), url for links, number for prices/quantities (with number formatting such as prefix '$' or suffix, decimals and thousands), date, checkbox, multi_select, long_text, email, phone, person, files or place. Avoid making every property text. Include rows keyed by the column keys (use 'title' for the primary title column; numbers as numbers, multi-select as arrays). Add more columns/rows later with add_column/add_row if needed.",
+    inputSchema: schema({
+      title: str("Database name"),
+      parentId: str("Optional parent page id"),
+      titleColumnLabel: str("Label for the required primary title column, e.g. 'Phone name'"),
+      columns: arr("Typed properties to create after the title column", {
+        type: "object",
+        description: "Column definition: {key?, label, type, options?, number?, config?}",
+        properties: {
+          key: str("Stable lowercase snake_case column key (derived from label when omitted)"),
+          label: str("Display label"),
+          type: str("Property type: text, long_text, number, select, multi_select, date, checkbox, url, email, phone, person, files, place, relation, formula, rollup"),
+          options: arr("Select/multi-select option names or {name,color} objects", { description: "Option name string or {name, color}" }),
+          number: obj("Number format {decimals?, thousands?, style?, prefix?, suffix?}"),
+          config: obj("Optional raw Baseless property config override"),
+        },
+        additionalProperties: true,
+      }),
+      rows: arr("Initial rows keyed by column key (use 'title' for the primary title column)", {
+        type: "object",
+        description: "Row values keyed by column key",
+        additionalProperties: true,
+      }),
+    }, ["title"]),
   },
   {
     name: "add_column",
-    description: "Add a column to a database. field_type is scalar|set|edge_ref|ordered_list. config carries property settings, for example {prop_type:'select', options:[{name:'Todo',color:'blue'}]}, {prop_type:'number', number:{decimals:0}}, {prop_type:'formula', formula:{expr:'prop(\"price\") * 2'}} or {prop_type:'relation', relation:{target_table:'TBL-...', cardinality:'many'}}.",
+    description: "Add a column to a database. Prefer a typed property: prop_type select/multi_select/url/email/phone/date/checkbox/text/long_text/number (number config supports {decimals,thousands,style,prefix,suffix}), or relation/formula/rollup. field_type is scalar|set|edge_ref|ordered_list; config carries property settings, for example {prop_type:'select', options:[{name:'Todo',color:'blue'}]}, {prop_type:'number', number:{decimals:0, prefix:'$'}} or {prop_type:'relation', relation:{target_table:'TBL-...', cardinality:'many'}}.",
     inputSchema: schema({
       tableId: str("Database id"),
       key: str("Stable column key (lowercase snake_case)"),
       label: str("Display label"),
-      field_type: str("scalar, set, edge_ref or ordered_list (default scalar)"),
+      field_type: str("scalar, set, edge_ref or ordered_list (default inferred from prop_type)"),
       config: obj("Optional property config (prop_type, options, relation, rollup, formula, date, number...)"),
-      prop_type: str("Optional property type hint"),
+      prop_type: str("Property type hint: text, long_text, number, select, multi_select, date, checkbox, url, email, phone, person, files, place..."),
+      options: arr("Select/multi-select options (names or {name,color})", { description: "Option name string or {name, color}" }),
+      number: obj("Number format {decimals?, thousands?, style?, prefix?, suffix?}"),
       create_reverse_column: bool("Create a paired reverse relation column"),
       reverse_label: str("Label for the reverse column"),
       reverse_key: str("Key for the reverse column"),
@@ -134,7 +158,7 @@ export const AI_TOOLS = [
   },
   {
     name: "add_row",
-    description: "Add a page to a database. fields maps column keys to values (e.g. {title:'New task', status:'Todo'}); relation/set values are arrays of ids or names.",
+    description: "Add a page to a database. fields maps column keys to values matching each property type (e.g. {title:'New task', status:'Todo', price:999, url:'https://...'}); numbers as numbers, checkboxes as booleans, relation/multi-select values as arrays of ids or names.",
     inputSchema: schema({ tableId: str("Database id"), fields: obj("Initial cell values keyed by column key") }, ["tableId"]),
   },
   {

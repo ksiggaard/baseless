@@ -86,3 +86,4 @@ status line.
 | [0053](0053-ai-modes-and-web-research.md) | Compact Plan/Build/Web assistant modes cycled with Shift+Tab; keyless SSRF-safe web search/fetch with untrusted-content rules | accepted |
 | [0054](0054-ai-web-mode-current-page-writes.md) | Web mode may update the currently open page with Baseless blocks and safely downloads remote images into workspace assets | accepted |
 | [0055](0055-ai-page-tables.md) | AI page writes convert GitHub-flavored Markdown pipe tables into proper Baseless table blocks | accepted |
+| [0056](0056-ai-database-schemas.md) | AI database creation with typed properties, normalized rows and Web-mode new-database support | accepted |

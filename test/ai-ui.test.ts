@@ -42,6 +42,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     "sendAiMessage", "runAiAgent", "executeAiTool", "requestAiConfirmation", "resolveAiConfirmation",
     "persistAiChats", "aiContextSnapshot", "ensureActiveAiChat", "renderAiConfirmCard",
     "cycleAiMode", "aiModeCycleFromKeyboard", "materializeAiPageImages", "aiWebPageWriteAllowed",
+    "aiWebDatabaseWriteAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs",
   ]) {
     assert.ok(app.includes(token), `app.js should include ${token}`);
   }
@@ -61,7 +62,11 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /api\.aiWebFetch\?\.\(/);
   assert.match(app, /api\.aiWebImage\?\.\(/);
   assert.match(app, /convertMarkdownTables\(/);
+  assert.match(app, /normalizeDatabasePlan\(/);
+  assert.match(app, /normalizeAddColumnArgs\(/);
+  assert.match(app, /rememberAiWebDatabase\(/);
   assert.match(app, /aiWebPageWriteAllowed\(tc\.arguments, context\)/);
+  assert.match(app, /aiWebDatabaseWriteAllowed\(tc\.name, tc\.arguments\)/);
   assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
@@ -74,6 +79,17 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.doesNotMatch(toggle, /AI assistant/, "top bar button avoids AI wording");
   assert.match(toggle, /"aria-label": "Assistant"/);
   assert.match(toggle, /auto_awesome/);
+});
+
+test("AI create_database ingests the new database before adding its columns and rows", () => {
+  const start = app.indexOf('case "create_database": {');
+  const end = app.indexOf('case "update_workspace": {', start);
+  assert.ok(start > 0 && end > start, "found create_database tool case");
+  const body = app.slice(start, end);
+  const ingestAt = body.indexOf('aiRequest("ingest"');
+  assert.ok(ingestAt > 0, "create_database ingests the new database");
+  assert.ok(ingestAt < body.indexOf('aiRequest("add_column"'), "ingest happens before add_column");
+  assert.ok(ingestAt < body.indexOf('aiRequest("add_row"'), "ingest happens before add_row");
 });
 
 test("runAiAgent keeps confirmation gating inside the tool loop exactly once", () => {

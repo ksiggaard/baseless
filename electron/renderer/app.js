@@ -58,6 +58,7 @@ import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shor
 import { renderAiMarkdown } from "./ai-markdown.js";
 import { extractRemoteImageLines, replaceRemoteImageLines } from "./ai-page-images.js";
 import { convertMarkdownTables } from "./ai-page-tables.js";
+import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../ai-database.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -23135,6 +23136,8 @@ async function runAiAgent(chat) {
         }
       } else if (mode === "web" && tc.name === "update_page" && !aiWebPageWriteAllowed(tc.arguments, context)) {
         blocked = "Web mode can only update the currently open page. Open the target page first, or switch to Build mode (Shift+Tab) for other changes.";
+      } else if (mode === "web" && ["create_database", "add_column", "add_row"].includes(tc.name) && !aiWebDatabaseWriteAllowed(tc.name, tc.arguments)) {
+        blocked = "Web mode can only add columns and rows to a database it just created in this chat. Use create_database with columns and rows for a new database, or switch to Build mode (Shift+Tab) for existing databases.";
       }
       if (blocked) {
         chat.messages.push({
@@ -23189,6 +23192,26 @@ function aiWebPageWriteAllowed(args = {}, context = null) {
 }
 
 const aiWebImageCache = new Map();
+const aiWebCreatedDatabaseKeys = new Set();
+
+function aiWebDatabaseKey(id) {
+  return `${state.root || ""}::${String(id || "")}`;
+}
+
+function rememberAiWebDatabase(id) {
+  if (!id) return;
+  if (aiWebCreatedDatabaseKeys.size >= 200) aiWebCreatedDatabaseKeys.clear();
+  aiWebCreatedDatabaseKeys.add(aiWebDatabaseKey(id));
+}
+
+/** Web mode may create a new database and then add columns/rows to that new database only. */
+function aiWebDatabaseWriteAllowed(name, args = {}) {
+  if (name === "create_database") return true;
+  if (name !== "add_column" && name !== "add_row") return false;
+  const a = args && typeof args === "object" ? args : {};
+  const tableId = String(a.tableId || "");
+  return !!tableId && aiWebCreatedDatabaseKeys.has(aiWebDatabaseKey(tableId));
+}
 
 /** Download remote markdown image lines into workspace assets for Web mode page writes. */
 async function materializeAiPageImages(markdown, { max = 12 } = {}) {
@@ -23361,10 +23384,67 @@ async function executeAiTool(name, args = {}, mode = "") {
       };
     }
     case "create_database": {
-      const cr = await aiRequest("create", { kind: "database", title: String(a.title || "Untitled database"), parent_id: a.parentId || null });
+      const plan = normalizeDatabasePlan({
+        titleColumnLabel: a.titleColumnLabel,
+        columns: a.columns,
+        rows: a.rows,
+      });
+      const dbTitle = String(a.title || "Untitled database");
+      const cr = await aiRequest("create", { kind: "database", title: dbTitle, parent_id: a.parentId || null });
       if (!cr.ok) return { ok: false, error: cr.error };
+      const tableId = cr.result.id;
+      if (mode === "web") rememberAiWebDatabase(tableId);
+      // `create` writes the table segment; ingest it before querying the title
+      // column and adding columns/rows through the live read model.
+      await aiRequest("ingest", {});
+      const warnings = [];
+      if (plan.titleColumnLabel) {
+        const t = await aiRequest("table", { tableId, raw: true, limit: 1 });
+        const defs = t.ok && t.result ? (t.result.column_defs || []) : [];
+        const titleCol = defs.find((c) => c.key === "title");
+        if (titleCol && titleCol.id) {
+          const ur = await aiRequest("update_column", { columnId: titleCol.id, label: plan.titleColumnLabel });
+          if (!ur.ok) warnings.push(`title column label: ${ur.error}`);
+        } else {
+          warnings.push("could not find title column");
+        }
+      }
+      const createdColumns = [];
+      const failedColumns = [];
+      for (const col of plan.columns) {
+        const r = await aiRequest("add_column", {
+          tableId, key: col.key, label: col.label, field_type: col.field_type, config: col.config,
+        });
+        if (!r.ok) {
+          failedColumns.push({ key: col.key, label: col.label, error: r.error });
+          continue;
+        }
+        createdColumns.push({ id: r.result?.id || null, key: col.key, label: col.label, type: col.type, config: col.config });
+      }
+      const createdRows = [];
+      const failedRows = [];
+      for (const fields of plan.rows) {
+        const r = await aiRequest("add_row", { tableId, fields });
+        if (!r.ok) {
+          failedRows.push({ title: fields.title || "", error: r.error });
+          continue;
+        }
+        createdRows.push({ id: r.result?.id || null, page: r.result?.page || null, title: fields.title || "" });
+      }
       await reload();
-      return { ok: true, id: cr.result.id, title: a.title, path: cr.result.path };
+      return {
+        ok: true,
+        id: tableId,
+        tableId,
+        title: dbTitle,
+        path: cr.result.path,
+        titleColumnLabel: plan.titleColumnLabel || "Name",
+        columns: [{ key: "title", label: plan.titleColumnLabel || "Name", type: "text" }, ...createdColumns],
+        rows: createdRows,
+        ...(warnings.length ? { warnings } : {}),
+        ...(failedColumns.length ? { failed_columns: failedColumns } : {}),
+        ...(failedRows.length ? { failed_rows: failedRows } : {}),
+      };
     }
     case "update_workspace": {
       if (typeof a.name === "string" && a.name.trim()) {
@@ -23413,6 +23493,7 @@ async function executeAiTool(name, args = {}, mode = "") {
       return { ok: true };
     }
     case "add_column":
+      return aiCoreMutate(name, normalizeAddColumnArgs(a));
     case "update_column":
     case "add_column_option":
     case "rename_column_option":

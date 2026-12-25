@@ -17,6 +17,13 @@ test("AI tools cover reading, navigation, pages, databases and AI workspace, wit
   assert.match(aiTool("update_page")?.description || "", /markdown|blocks|image/i);
   assert.match(aiTool("update_page")?.description || "", /pipe table|table block/i);
   assert.match(aiTool("create_page")?.description || "", /pipe table|table block/i);
+  const createDb = aiTool("create_database") as any;
+  assert.match(createDb?.description || "", /typed|properties|columns/i);
+  assert.ok(createDb?.inputSchema?.properties?.columns, "create_database accepts typed columns");
+  assert.ok(createDb?.inputSchema?.properties?.rows, "create_database accepts initial rows");
+  assert.ok(createDb?.inputSchema?.properties?.titleColumnLabel, "create_database accepts titleColumnLabel");
+  const addCol = aiTool("add_column") as any;
+  assert.match(addCol?.description || "", /select|url|number/i);
   assert.equal(aiTool("read_page")?.name, "read_page");
   assert.equal(aiTool("nope"), null);
   const specs = toolSpecsForProvider();
