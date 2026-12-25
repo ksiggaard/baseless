@@ -385,8 +385,8 @@ example Status: Planned, Active, Done).
   the AI sidebar start below the top bar so its tabs and controls stay clear.
   Modal and side panel share the same toolbar controls in the upper right:
   favourite star, page `⋯` menu, **Open as full page** (the open-in-full
-  icon) and close. In the side panel the controls float transparently over the
-  top of the page, so a cover image starts flush at the very top with no
+  icon) and close. In both presentations the controls float transparently over
+  the top of the page, so a cover image starts flush at the very top with no
   rounded panel corners. The page keeps its cover and icon
   controls (also available from the page `⋯` menu), and clicking outside the
   overlay dismisses it. **Open as full page** leaves the overlay and opens the
