@@ -12626,9 +12626,40 @@ function renderAudioBlock(block, uid, blocks) {
   return wrap;
 }
 
+function onRecordingPage(rec = audioRecorder) {
+  if (!rec) return false;
+  return state.selection.kind === "page" && state.selection.id === rec.pageId && !state.revision;
+}
+
+function renderAudioRecordingBlock(rec = audioRecorder) {
+  if (!rec) return null;
+  const stopBtn = el("button", {
+    class: "audio-bar-btn audio-bar-stop", type: "button", title: "Stop and save recording", "aria-label": "Stop and save recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopAudioRecording(true); },
+  }, el("span", { class: "mi" }, "stop"));
+  const discardBtn = el("button", {
+    class: "audio-bar-btn", type: "button", title: "Discard recording", "aria-label": "Discard recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopAudioRecording(false); },
+  }, el("span", { class: "mi" }, "close"));
+  const elapsed = (Date.now() - rec.startedAt) / 1000;
+  return el("div", { class: "audio-block audio-recording-card", "data-audio-recording": "true", "data-audio-recording-inline": "true" },
+    el("span", { class: "audio-rec-label" }, el("span", { class: "audio-rec-dot", "aria-hidden": "true" }), rec.saving ? "Saving…" : "Recording"),
+    el("canvas", { class: "audio-wave", "data-audio-wave": "", width: "144", height: "26", "aria-label": "Microphone waveform" }),
+    el("span", { class: "audio-bar-time", "data-recording-time": "" }, formatAudioTime(elapsed)),
+    el("div", { class: "audio-bar-spacer" }),
+    discardBtn,
+    stopBtn,
+  );
+}
+
 function renderAudioBar() {
   if (audioRecorder) {
     const rec = audioRecorder;
+    // While the recording's page is active the recorder lives inline in the
+    // page; the bottom bar only appears after navigating away from that page.
+    if (onRecordingPage(rec)) return null;
     const pageEl = state.elements.find((e) => e.id === rec.pageId);
     const srcTitle = pageEl?.title || rec.pageTitle || "Page";
     const sourceBtn = el("button", {
@@ -12906,8 +12937,7 @@ function recordingTick() {
   const rec = audioRecorder;
   if (!rec) return;
   const elapsed = (Date.now() - rec.startedAt) / 1000;
-  const timer = document.querySelector("[data-recording-time]");
-  if (timer) timer.textContent = formatAudioTime(elapsed);
+  for (const timer of document.querySelectorAll("[data-recording-time]")) timer.textContent = formatAudioTime(elapsed);
   if (rec.analyser && rec.waveData) {
     try {
       rec.analyser.getByteTimeDomainData(rec.waveData);
@@ -17549,6 +17579,11 @@ function renderBlockRow(block, index, blocks) {
     },
     onfocus: () => setActiveBlock(uid),
   });
+  if (audioRecorder && audioRecorder.insertUid != null && String(audioRecorder.insertUid) === String(uid) && onRecordingPage(audioRecorder)) {
+    const attrs = rowAttrs();
+    attrs.class = `${attrs.class} block-audio audio-recording-row`;
+    return el("div", attrs, renderAudioRecordingBlock(audioRecorder));
+  }
   if (type === "divider") {
     return el("div", rowAttrs(), controls(), marker(), el("hr", { class: "block-divider" }));
   }
