@@ -252,7 +252,7 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .tab:hover::before, .tab:hover + .tab::before { opacity: 0; }
 .tab.active { color: var(--text); background: var(--selected); }
 .tab.active::before, .tab.active + .tab::before { opacity: 0; }
-.tab.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: var(--accent); border-radius: 2px 2px 0 0; }
+.tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
 .tab .tab-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-close { border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; line-height: 1; padding: 0 2px; border-radius: 3px; opacity: 0; transition: opacity .12s; flex-shrink: 0; }
 .tab:hover .tab-close, .tab:focus-within .tab-close { opacity: 1; }
