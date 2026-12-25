@@ -92,7 +92,7 @@ test("drawing blocks have a full-app focused view with icons and rotation/resize
   assert.match(app, /data-rotate/);
   assert.match(app, /resizeElementFromHandle/);
   assert.match(app, /setRotation/);
-  for (const icon of ["near_me", "rectangle", "circle", "diamond", "arrow_forward", "title", "gesture", "link", "delete", "download"]) {
+  for (const icon of ["near_me", "rectangle", "circle", "diamond", "arrow_forward", "title", "ballpen", "link", "delete", "download"]) {
     assert.ok(app.includes(`"${icon}"`), `toolbar uses icon ${icon}`);
   }
   assert.match(app, /class: "mi"/);

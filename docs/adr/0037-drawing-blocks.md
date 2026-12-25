@@ -98,6 +98,9 @@ inline block (`/inline-drawing`).
   three line widths, solid/dashed/dotted line style, three sloppiness levels,
   hard/rounded corners, arrowhead modes, routing modes, edge label, S/M/L text
   size + bold, shape text alignment, 0–100% opacity range slider, delete).
+  The Pen tool uses a Tabler **ballpen** icon, and freehand strokes are not
+  auto-selected while the Pen tool remains active so no bounding box appears
+  during drawing — select them with the Select tool.
   Embedded drawings outside drawing mode are read-only previews (no
   pan/zoom/edit; links still navigate and double-click opens drawing mode).
   Drawing mode shows bottom-left **zoom controls**: the current percentage
