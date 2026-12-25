@@ -77,7 +77,7 @@ export const AI_TOOLS = [
   },
   {
     name: "update_page",
-    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). properties patches page properties (null removes a property).",
+    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, `[label](url)` links, and standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks). properties patches page properties (null removes a property).",
     inputSchema: schema({
       id: str("Page id"),
       title: str("Optional new title"),

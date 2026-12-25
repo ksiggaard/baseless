@@ -19,7 +19,7 @@ test("main wires AI prefs, chat, workspace files and local chat storage behind I
   ]) {
     assert.ok(main.includes(token), `main.js should include ${token}`);
   }
-  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch"]) {
+  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch", "ai:web-image"]) {
     assert.ok(main.includes(`ipcMain.handle("${channel}"`), `missing IPC handler ${channel}`);
   }
   assert.match(aiPrefsSrc, /enabled: false/, "AI defaults off");
@@ -28,10 +28,10 @@ test("main wires AI prefs, chat, workspace files and local chat storage behind I
 });
 
 test("preload exposes only renderer-safe AI calls", () => {
-  for (const api of ["aiPrefs", "setAiPrefs", "aiTest", "aiChat", "aiWorkspaceRead", "aiWorkspaceSave", "aiWorkspaceDeleteSkill", "aiChats", "aiChatsSave", "aiWebSearch", "aiWebFetch"]) {
+  for (const api of ["aiPrefs", "setAiPrefs", "aiTest", "aiChat", "aiWorkspaceRead", "aiWorkspaceSave", "aiWorkspaceDeleteSkill", "aiChats", "aiChatsSave", "aiWebSearch", "aiWebFetch", "aiWebImage"]) {
     assert.match(preload, new RegExp(`${api}:`), `preload should expose ${api}`);
   }
-  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch"]) {
+  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch", "ai:web-image"]) {
     assert.ok(preload.includes(`"${channel}"`), `preload should invoke ${channel}`);
   }
 });
@@ -41,7 +41,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     "renderAiPanel", "renderAiSettingsCard", "renderLibraryAiWorkspace", "renderAiToggleButton",
     "sendAiMessage", "runAiAgent", "executeAiTool", "requestAiConfirmation", "resolveAiConfirmation",
     "persistAiChats", "aiContextSnapshot", "ensureActiveAiChat", "renderAiConfirmCard",
-    "cycleAiMode", "aiModeCycleFromKeyboard",
+    "cycleAiMode", "aiModeCycleFromKeyboard", "materializeAiPageImages", "aiWebPageWriteAllowed",
   ]) {
     assert.ok(app.includes(token), `app.js should include ${token}`);
   }
@@ -59,6 +59,9 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /case "web_fetch":/);
   assert.match(app, /api\.aiWebSearch\?\.\(/);
   assert.match(app, /api\.aiWebFetch\?\.\(/);
+  assert.match(app, /api\.aiWebImage\?\.\(/);
+  assert.match(app, /aiWebPageWriteAllowed\(tc\.arguments, context\)/);
+  assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
     assert.ok(app.includes(phrase), `UI should mention ${phrase}`);
@@ -146,6 +149,7 @@ test("assistant has shortcuts to open chat and start a new chat", () => {
   assert.match(app, /isAiModeCycleShortcut\(e\)[\s\S]{0,160}cycleAiMode\(\)/, "renderer cycles modes on Shift+Tab");
   assert.match(preload, /aiWebSearch:\s*\(/, "preload exposes web search");
   assert.match(preload, /aiWebFetch:\s*\(/, "preload exposes web fetch");
+  assert.match(preload, /aiWebImage:\s*\(/, "preload exposes web image fetch");
 });
 
 test("assistant context captures selected text, blocks and database pages", () => {

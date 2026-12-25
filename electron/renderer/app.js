@@ -56,6 +56,7 @@ import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-con
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import { renderAiMarkdown } from "./ai-markdown.js";
+import { extractRemoteImageLines, replaceRemoteImageLines } from "./ai-page-images.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -23092,7 +23093,7 @@ async function sendAiMessage(raw) {
 }
 
 async function runAiAgent(chat) {
-  const maxSteps = 12;
+  const maxSteps = 24;
   const mode = normalizeAiMode(state.ai.mode);
   for (let step = 0; step < maxSteps; step++) {
     const context = aiContextSnapshot();
@@ -23131,6 +23132,8 @@ async function runAiAgent(chat) {
         } else {
           blocked = `Tool ${tc.name} is not allowed in ${aiModeInfo(mode).label} mode.`;
         }
+      } else if (mode === "web" && tc.name === "update_page" && !aiWebPageWriteAllowed(tc.arguments, context)) {
+        blocked = "Web mode can only update the currently open page. Open the target page first, or switch to Build mode (Shift+Tab) for other changes.";
       }
       if (blocked) {
         chat.messages.push({
@@ -23160,7 +23163,7 @@ async function runAiAgent(chat) {
       }
       let result;
       try {
-        result = await executeAiTool(tc.name, tc.arguments);
+        result = await executeAiTool(tc.name, tc.arguments, mode);
       } catch (e) {
         result = { ok: false, error: String((e && e.message) || e) };
       }
@@ -23174,7 +23177,56 @@ async function runAiAgent(chat) {
       render();
     }
   }
-  state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
+  state.ai.error = `Stopped after ${maxSteps} assistant steps to avoid an endless loop.`;
+}
+
+/** Web mode: update_page is limited to the page that is open right now. */
+function aiWebPageWriteAllowed(args = {}, context = null) {
+  const a = args && typeof args === "object" ? args : {};
+  const cur = (context || aiContextSnapshot())?.current;
+  return !!cur && cur.kind === "page" && !!cur.id && String(a.id || "") === String(cur.id);
+}
+
+const aiWebImageCache = new Map();
+
+/** Download remote markdown image lines into workspace assets for Web mode page writes. */
+async function materializeAiPageImages(markdown, { max = 12 } = {}) {
+  const source = String(markdown ?? "");
+  const images = extractRemoteImageLines(source, { max });
+  if (!images.length) return { markdown: source, saved: [], failed: [] };
+  const replacements = [];
+  const saved = [];
+  const failed = [];
+  const imagesAllowed = canAddImages();
+  for (const image of images) {
+    const alt = String(image.alt || "image").replace(/[\[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim() || "image";
+    try {
+      if (!imagesAllowed) throw new Error("Images are disabled in this workspace");
+      const cacheKey = `${state.root || ""}::${image.url}`;
+      const cached = aiWebImageCache.get(cacheKey);
+      if (cached) {
+        replacements.push({ line: image.line, markdown: formatImageLine({ alt, path: cached.path }) });
+        saved.push({ line: image.line, alt, url: image.url, path: cached.path, cached: true });
+        continue;
+      }
+      let r = null;
+      try { r = await api.aiWebImage?.({ url: image.url }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) throw new Error((r && r.error) || "Image download failed");
+      const img = r.image || r;
+      if (!img || !img.base64) throw new Error("Image download returned no data");
+      const processed = await compressImageForStorage(img.name || "image.png", img.base64, img.contentType || "");
+      const st = await aiRequest("store_asset", { filename: processed.name || "image.webp", data_base64: processed.base64 });
+      if (!st.ok) throw new Error(st.error || "Could not store image");
+      if (aiWebImageCache.size >= 120) aiWebImageCache.clear();
+      aiWebImageCache.set(cacheKey, { path: st.result.path });
+      replacements.push({ line: image.line, markdown: formatImageLine({ alt, path: st.result.path }) });
+      saved.push({ line: image.line, alt, url: image.url, path: st.result.path });
+    } catch (e) {
+      failed.push({ url: image.url, error: String((e && e.message) || e) });
+      replacements.push({ line: image.line, markdown: `[${alt}](${image.url})` });
+    }
+  }
+  return { markdown: replaceRemoteImageLines(source, replacements), saved, failed };
 }
 
 /** Every request made on behalf of the built-in assistant excludes private items. */
@@ -23189,7 +23241,7 @@ async function aiCoreMutate(cmd, args = {}) {
   return { ok: true, result: r.result };
 }
 
-async function executeAiTool(name, args = {}) {
+async function executeAiTool(name, args = {}, mode = "") {
   const a = args && typeof args === "object" ? args : {};
   switch (name) {
     case "list_workspace": {
@@ -23281,11 +23333,17 @@ async function executeAiTool(name, args = {}) {
       const pr = await aiRequest("page", { id: a.id });
       if (!pr.ok) return { ok: false, error: pr.error };
       const cur = pr.result;
-      const mode = a.mode === "replace" ? "replace" : "append";
+      const updateMode = a.mode === "replace" ? "replace" : "append";
+      let markdown = typeof a.markdown === "string" ? a.markdown : null;
+      let imageResult = null;
+      if (markdown !== null && mode === "web") {
+        imageResult = await materializeAiPageImages(markdown);
+        markdown = imageResult.markdown;
+      }
       let body = String(cur.body || "");
-      if (typeof a.markdown === "string") {
-        if (mode === "replace") body = a.markdown;
-        else if (a.markdown.trim()) body = body.trim() ? `${body.replace(/\s+$/, "")}\n\n${a.markdown.replace(/^\s+/, "")}` : a.markdown;
+      if (markdown !== null) {
+        if (updateMode === "replace") body = markdown;
+        else if (markdown.trim()) body = body.trim() ? `${body.replace(/\s+$/, "")}\n\n${markdown.replace(/^\s+/, "")}` : markdown;
       }
       const title = a.title != null ? String(a.title) : String(cur.title || "");
       const sp = await aiRequest("save_page", {
@@ -23294,7 +23352,10 @@ async function executeAiTool(name, args = {}) {
       });
       if (!sp.ok) return { ok: false, error: sp.error };
       await reload();
-      return { ok: true, id: a.id, title, mode };
+      return {
+        ok: true, id: a.id, title, mode: updateMode,
+        ...(imageResult ? { images: { saved: imageResult.saved, failed: imageResult.failed } } : {}),
+      };
     }
     case "create_database": {
       const cr = await aiRequest("create", { kind: "database", title: String(a.title || "Untitled database"), parent_id: a.parentId || null });

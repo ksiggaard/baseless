@@ -14,6 +14,7 @@ test("AI tools cover reading, navigation, pages, databases and AI workspace, wit
     assert.equal(t.inputSchema.type, "object");
     assert.equal(typeof t.inputSchema.properties, "object");
   }
+  assert.match(aiTool("update_page")?.description || "", /markdown|blocks|image/i);
   assert.equal(aiTool("read_page")?.name, "read_page");
   assert.equal(aiTool("nope"), null);
   const specs = toolSpecsForProvider();
