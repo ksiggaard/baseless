@@ -317,7 +317,7 @@ a child of the page.
   Clicking the database or one of those view links opens the database and
   view outside the page.
 
-## View types: table, list, board and calendar
+## View types: table, list, board, calendar and dashboard
 
 A database can have several **views** — different ways of looking at the
 same pages. The tabs at the top of a database show the saved views, starting
@@ -329,7 +329,7 @@ Click **+** next to the view tabs (or the new-view action) to create a view.
 The dialog lets you choose:
 
 - a **name**;
-- a **layout**: **Table**, **List**, **Board** or **Calendar**;
+- a **layout**: **Table**, **List**, **Board**, **Calendar** or **Dashboard**;
 - **grouping** — group pages by a Select column, a date bucket or a number
   range;
 - **filters** — show only pages matching conditions.
@@ -461,6 +461,48 @@ Filters, sorts and row limits still apply to the pages included in the
 calendar. If a database has no date properties, the calendar shows a hint to
 add a Date column.
 
+### Dashboard view
+
+A **Dashboard** view shows a responsive grid of live **widgets** — charts and
+single-value **metrics** — computed from the rows of its database. Widgets are
+not snapshots: every render resolves them against the database's current
+columns and rows, so edits to cells, filters and schema changes are reflected
+immediately.
+
+- Open **Edit dashboard** (in the dashboard toolbar, or under **Dashboard
+  layout** in the **View** popover) to add, configure, reorder, duplicate or
+  remove widgets and to choose a 2-, 3- or 4-column grid. **Done** leaves edit
+  mode. Save actions apply immediately to the active saved view (or to the
+  database for the All pages tab); inline databases support the same
+  dashboard layout and editing in their page-local config.
+- **Chart widgets** reuse the chart block types and settings: bar, line,
+  stacked bar, pie, donut, radar, scatter, bubble and mixed, with aggregation,
+  grouping (series), comparison/size properties, palette, legend, stacking and
+  their own AND filters. Charts support hover tooltips, series highlighting
+  and drag-to-zoom like chart blocks.
+- **Metric widgets** show a single aggregate (count, sum, average, median,
+  minimum or maximum) of a property, or a row count when no property is
+  needed, with an optional title, span and filter.
+- Each widget can have its own **filter** which is combined with the view's
+  filter for that widget. Dashboard widgets always reflect the view's filtered
+  rows; the view's page limit is bypassed for the dashboard so summaries cover
+  the whole filtered result.
+- **Dynamic behaviour:** widgets bind to column keys, not labels or stored
+  types. Renaming a property updates widget titles, axes and tooltips
+  immediately. A deleted optional chart role (grouping, comparison, size) is
+  dropped with a warning; a deleted required property shows a **Needs
+  attention** card with a **Configure** button instead of disappearing (the
+  widget recovers if the property returns). Changing a number column to text
+  shows “No numeric values” rather than a wrong number. Widgets saved by a
+  newer version with an unknown kind appear as **Unsupported widget** cards
+  and are preserved untouched.
+- An empty dashboard offers **Add chart**, **Add metric** and **Add suggested
+  widgets** (a starter set derived from the current schema: row count, the
+  first numeric total, and charts by the first select property). Nothing is
+  saved until you add a widget. In a locked database or read-only workspace,
+  dashboards render normally (hover tooltips and drag-to-zoom still work) but
+  all edit controls are hidden.
+
 ### Sorting, grouping and filtering
 
 - **View name** — open the **View** popover and edit **View name** (or use the
@@ -495,8 +537,8 @@ changes show a marker in the view bar until you save or clear them in the
 
 - Open the **View** popover to change the view icon (the button before the
   view name), edit the **View name**, **Sort** and **Group by**, choose the
-  **View layout** (Table, List, Board or Calendar), configure the options for
-  that layout (Table options, List layout, Board layout or Calendar options),
+  **View layout** (Table, List, Board, Calendar or Dashboard), configure the options for
+  that layout (Table options, List layout, Board layout, Calendar options or Dashboard layout),
   and set **Open pages as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
@@ -510,7 +552,7 @@ changes show a marker in the view bar until you save or clear them in the
   card presents its page: **Page** (normal full page), **Modal** (centered
   over the current view) or **Side panel** (slides in from the right, locked
   to the right edge at roughly half the window width). This works for every
-  view layout — Table, List, Board and Calendar, including inline databases — and is
+  view layout — Table, List, Board, Calendar and Dashboard, including inline databases — and is
   saved per view (or on the database for the All pages tab). When a view has no
   explicit mode it inherits the database setting; Table and List default to
   Page and Board defaults to Modal.

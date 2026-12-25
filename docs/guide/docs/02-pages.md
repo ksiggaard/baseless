@@ -33,7 +33,7 @@ When you delete a page that has child pages, Baseless asks what you want to
 do: delete the children too, or keep them in the **Library** as parentless
 pages. Deleting a page also removes links to it from other pages. If the page
 is a database row's page, **Delete page** also deletes that database row (so
-it disappears from table, list, board and calendar views) and returns you to
+it disappears from table, list, board, calendar and dashboard views) and returns you to
 the view you came from — for example the calendar you opened it from.
 
 ## The block editor

@@ -255,6 +255,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             if let Some(key) = key.as_str() { add_key(key); }
                         }
                     }
+                    if let Some(dash) = v.get("dashboard").filter(|d| d.is_object()) {
+                        let mut keys = Vec::new();
+                        collect_dashboard_field_keys(dash, &mut keys);
+                        for key in keys { add_key(&key); }
+                    }
                     ast["select"] = Value::Array(projection);
                 }
                 if let Some(sort) = v.get("sort").filter(|s| s.is_array()) {
@@ -298,7 +303,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 if n < 0 { return Err(format!("invalid table offset '{n}' (expected a non-negative integer)")); }
             }
             let offset: usize = args.get("offset").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
-            let effective_limit: Option<i64> = if raw { arg_limit } else { arg_limit.or(db_limit) };
+            let ignore_row_limit = args.get("ignore_row_limit").and_then(|v| v.as_bool()).unwrap_or(false);
+            let effective_limit: Option<i64> = if raw || ignore_row_limit { arg_limit } else { arg_limit.or(db_limit) };
             let _ = raw;
             let all_rows: Vec<Value> = out.get("rows").and_then(|r| r.as_array()).cloned().unwrap_or_default();
             let total = all_rows.len();
@@ -413,6 +419,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 None => tv.get("calendar").filter(|c| c.is_object()).cloned().unwrap_or(Value::Null),
             };
             out.insert("calendar".into(), calendar);
+            // Dashboard config: selected view's own config when a view is
+            // active (never the database's All rows config), else the
+            // database's own (All rows).
+            let dashboard = match selected_view.as_ref() {
+                Some(v) => v.get("dashboard").filter(|d| d.is_object()).cloned().unwrap_or(Value::Null),
+                None => tv.get("dashboard").filter(|d| d.is_object()).cloned().unwrap_or(Value::Null),
+            };
+            out.insert("dashboard".into(), dashboard);
             // Open mode: the selected view's own mode when set, else the
             // database-level (All rows) setting, else unset (renderer default).
             let open_mode = selected_view
@@ -813,13 +827,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let hidden_columns = args.get("hidden_columns");
             let board = args.get("board");
             let calendar = args.get("calendar");
+            let dashboard = args.get("dashboard");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, open_mode)
+            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, dashboard, open_mode)
         }
         "reorder_views" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_views requires args.tableId")?;
@@ -861,13 +876,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let list_items = args.get("list_items");
             let board = args.get("board");
             let calendar = args.get("calendar");
+            let dashboard = args.get("dashboard");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, open_mode)
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, dashboard, open_mode)
         }
         "add_section" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_section requires args.name")?;
@@ -1082,8 +1098,43 @@ fn view_row_counts(conn: &Connection, table_id: &str, views: &[Value], exclude_p
     Ok(counts)
 }
 
+/// Collect field-key strings referenced by a filter group tree (nested
+/// `children` included). Non-string/missing fields are ignored.
+fn collect_filter_field_keys(filter: &Value, out: &mut Vec<String>) {
+    if let Some(field) = filter.get("field").and_then(|v| v.as_str()) {
+        if !field.is_empty() { out.push(field.to_string()); }
+    }
+    if let Some(children) = filter.get("children").and_then(|v| v.as_array()) {
+        for child in children { collect_filter_field_keys(child, out); }
+    }
+}
+
+/// Collect column keys referenced by a dashboard config: chart roles, metric
+/// fields, and widget filter fields.
+fn collect_dashboard_field_keys(dashboard: &Value, out: &mut Vec<String>) {
+    let Some(widgets) = dashboard.get("widgets").and_then(|v| v.as_array()) else { return; };
+    for w in widgets {
+        if let Some(filter) = w.get("filter") { collect_filter_field_keys(filter, out); }
+        match w.get("kind").and_then(|k| k.as_str()) {
+            Some("chart") => {
+                for key in ["x", "y", "value2", "size", "groupBy"] {
+                    if let Some(v) = w.get(key).and_then(|v| v.as_str()) {
+                        if !v.is_empty() { out.push(v.to_string()); }
+                    }
+                }
+            }
+            Some("metric") => {
+                if let Some(v) = w.get("field").and_then(|v| v.as_str()) {
+                    if !v.is_empty() { out.push(v.to_string()); }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Live views in the normalized shape used by `views` and `table.views`:
-/// `{id, table_id, name, layout, filter, visible_columns, sort, query}`.
+/// `{id, table_id, name, layout, filter, visible_columns, sort, dashboard, query}`.
 fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, String> {
     let mut stmt = conn
         .prepare("SELECT id, name, layout, query_json, visible_columns_json, table_id, icon FROM views WHERE deleted = 0 AND overlay = '' ORDER BY name, id")
@@ -1121,6 +1172,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
         let list_items = ast.and_then(|a| a.get("list_items")).filter(|v| v.is_array()).cloned();
         let board = ast.and_then(|a| a.get("board")).filter(|v| v.is_object()).cloned();
         let calendar = ast.and_then(|a| a.get("calendar")).filter(|v| v.is_object()).cloned();
+        let dashboard = ast.and_then(|a| a.get("dashboard")).filter(|v| v.is_object()).cloned();
         let open_mode = ast
             .and_then(|a| a.get("open_mode").and_then(|v| v.as_str()))
             .filter(|m| crate::create::VIEW_OPEN_MODES.contains(m))
@@ -1136,6 +1188,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
             "list_items": list_items,
             "board": board,
             "calendar": calendar,
+            "dashboard": dashboard,
             "open_mode": open_mode,
             "query": query,
         }));
