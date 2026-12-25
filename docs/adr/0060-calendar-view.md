@@ -4,6 +4,7 @@
 - **Date:** 2026-12-25
 - **Deciders:** Kasper (project owner)
 - **Extends:** ADR-0017 (saved views), ADR-0018 (board layout pattern)
+- **Extended by:** ADR-0061 (calendar date-card properties and property-name toggle)
 
 ## Context
 

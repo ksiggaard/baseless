@@ -875,23 +875,34 @@ pub fn validate_board_config(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Validate a calendar layout config (ADR-0060): `{ dates?: [column keys] }`.
-/// `dates` absent/null means all date fields; an explicit array selects them.
+/// Validate a calendar layout config (ADR-0060, ADR-0061):
+/// `{ dates?: [column keys], properties?: [column keys],
+/// show_property_names?: bool }`. `dates` absent/null means all date fields;
+/// an explicit array selects them. `properties` are the columns shown on date
+/// cards and `show_property_names` controls whether their names (and the date
+/// field name) are shown alongside values.
 pub fn validate_calendar_config(v: &Value) -> Result<(), String> {
     let Some(o) = v.as_object() else {
         return Err("calendar config must be an object".into());
     };
-    if let Some(dates) = o.get("dates") {
-        if !dates.is_null() {
-            let Some(arr) = dates.as_array() else {
-                return Err("calendar.dates must be an array of column keys".into());
-            };
-            for x in arr {
-                match x.as_str() {
-                    Some(s) if !s.trim().is_empty() => {}
-                    _ => return Err("calendar.dates must be an array of column keys".into()),
+    for key in ["dates", "properties"] {
+        if let Some(list) = o.get(key) {
+            if !list.is_null() {
+                let Some(arr) = list.as_array() else {
+                    return Err(format!("calendar.{key} must be an array of column keys"));
+                };
+                for x in arr {
+                    match x.as_str() {
+                        Some(s) if !s.trim().is_empty() => {}
+                        _ => return Err(format!("calendar.{key} must be an array of column keys")),
+                    }
                 }
             }
+        }
+    }
+    if let Some(show) = o.get("show_property_names") {
+        if !show.is_null() && !show.is_boolean() {
+            return Err("calendar.show_property_names must be a boolean".into());
         }
     }
     Ok(())

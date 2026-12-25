@@ -14,18 +14,27 @@ export function calendarDateFields(defs) {
   return (Array.isArray(defs) ? defs : []).filter((d) => d && isCalendarDateType(propTypeForColumn(d)));
 }
 
-/** Normalize a persisted calendar config: null when absent, `{dates:[...]}`
- *  when present; `dates: null` means "use all date fields". */
-export function normalizeCalendarConfig(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  if (!Array.isArray(raw.dates)) return { dates: null };
-  const dates = [];
-  for (const x of raw.dates) {
+function normalizeKeyList(raw, allowNull) {
+  if (!Array.isArray(raw)) return allowNull ? null : [];
+  const out = [];
+  for (const x of raw) {
     if (typeof x !== "string") continue;
     const key = x.trim();
-    if (key && !dates.includes(key)) dates.push(key);
+    if (key && !out.includes(key)) out.push(key);
   }
-  return { dates };
+  return out;
+}
+
+/** Normalize a persisted calendar config: null when absent. `dates: null`
+ *  means "use all date fields"; `properties` lists the extra columns shown on
+ *  date cards; `show_property_names` toggles property names next to values. */
+export function normalizeCalendarConfig(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  return {
+    dates: normalizeKeyList(raw.dates, true),
+    properties: normalizeKeyList(raw.properties, false),
+    show_property_names: typeof raw.show_property_names === "boolean" ? raw.show_property_names : true,
+  };
 }
 
 /** Selected date-field keys for a view, in database column order. Absent or
@@ -36,6 +45,30 @@ export function effectiveCalendarDates(raw, defs) {
   if (!cfg || cfg.dates === null) return fields.map((d) => d.key);
   const wanted = new Set(cfg.dates);
   return fields.filter((d) => wanted.has(d.key)).map((d) => d.key);
+}
+
+/** Column defs for the extra properties shown on calendar date cards, in the
+ *  configured order (title is always shown separately; unknown keys ignored). */
+export function calendarCardProperties(raw, defs) {
+  const cfg = normalizeCalendarConfig(raw);
+  if (!cfg || !cfg.properties.length) return [];
+  const byKey = new Map();
+  for (const d of Array.isArray(defs) ? defs : []) {
+    if (!d || d.key === "title" || d.key === "name") continue;
+    if (!byKey.has(d.key)) byKey.set(d.key, d);
+  }
+  const out = [];
+  for (const key of cfg.properties) {
+    const def = byKey.get(key);
+    if (def) out.push(def);
+  }
+  return out;
+}
+
+/** Whether card/date-field property names (keys) are shown alongside values. */
+export function calendarShowPropertyNames(raw) {
+  const cfg = normalizeCalendarConfig(raw);
+  return cfg ? cfg.show_property_names : true;
 }
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -161,6 +194,7 @@ export function calendarEventsFromRow(row, def, fieldIndex = 0, titleLabel = "ti
   const title = row[titleLabel] ?? row[titleLabel === "title" ? "name" : "title"] ?? "";
   return {
     rowId: row.id == null ? "" : String(row.id),
+    row,
     page: row.page || null,
     title: String(title || "").trim() || "Untitled",
     fieldKey: def.key,

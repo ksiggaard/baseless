@@ -3217,12 +3217,20 @@ html.theme-previewing body *::after {
 .db-calendar-day.today .db-calendar-day-num { background: var(--accent); color: contrast-color(var(--accent)); }
 .db-calendar-day-count { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .db-calendar-events { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow-y: auto; flex: 1 1 auto; }
-.db-calendar-event { --cal-color: var(--accent); display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; text-align: left; border: 0; border-left: 3px solid var(--cal-color); border-radius: 4px; background: color-mix(in srgb, var(--cal-color) 24%, var(--panel)); color: var(--text); padding: 2px 5px; font: inherit; font-size: 11.5px; line-height: 1.35; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.db-calendar-event { --cal-color: var(--accent); display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; min-width: 0; text-align: left; border: 0; border-left: 3px solid var(--cal-color); border-radius: 4px; background: color-mix(in srgb, var(--cal-color) 24%, var(--panel)); color: var(--text); padding: 3px 5px; font: inherit; font-size: 11.5px; line-height: 1.35; cursor: pointer; overflow: hidden; white-space: normal; }
 .db-calendar-event:hover { background: color-mix(in srgb, var(--cal-color) 36%, var(--panel)); }
 .db-calendar-event.continues-before { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -3px; }
 .db-calendar-event.continues-after { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.db-calendar-event-head { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
 .db-calendar-event-time { flex: none; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.db-calendar-event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.db-calendar-event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.db-calendar-event-field { font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-calendar-event-prop { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 10.5px; color: var(--text); }
+.db-calendar-event-prop-name { flex: none; max-width: 46%; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-calendar-event-prop-name::after { content: ":"; }
+.db-calendar-event-prop-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; }
+.db-calendar-event-prop-value .db-list-value { font-size: 10.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.db-calendar-event-prop-value .prop-pill, .db-calendar-event-prop-value .chip { font-size: 10px; padding: 0 5px; }
 .db-calendar-tone-0 { --cal-color: var(--opt-blue); }
 .db-calendar-tone-1 { --cal-color: var(--opt-green); }
 .db-calendar-tone-2 { --cal-color: var(--opt-orange); }
@@ -3231,6 +3239,7 @@ html.theme-previewing body *::after {
 .db-calendar-tone-5 { --cal-color: var(--opt-yellow); }
 .db-calendar-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 16px; text-align: center; }
 .calendar-options-popover { width: 300px; gap: 6px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.calendar-card-options-dialog { width: min(520px, calc(100vw - 40px)); }
 .calendar-options-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; margin: 2px 0; }
 .calendar-options-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; color: var(--text); }
 .calendar-options-row:hover { background: var(--hover); }

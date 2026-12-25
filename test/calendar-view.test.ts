@@ -8,6 +8,8 @@ import {
   normalizeCalendarConfig,
   effectiveCalendarDates,
   parseCalendarDateValue,
+  calendarCardProperties,
+  calendarShowPropertyNames,
   calendarMonthLabel,
   calendarWeekdayLabels,
   monthGrid,
@@ -22,6 +24,7 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0060-calendar-view.md", import.meta.url), "utf8");
+const adrCards = readFileSync(new URL("../docs/adr/0061-calendar-card-properties.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
 
 const defs = [
@@ -40,12 +43,21 @@ test("calendar date fields and selected-field configuration normalize predictabl
   assert.equal(isCalendarDateType("text"), false);
   assert.deepEqual(calendarDateFields(defs).map((d: any) => d.key), ["start", "due", "at", "edited"]);
   assert.equal(normalizeCalendarConfig(null), null);
-  assert.deepEqual(normalizeCalendarConfig({}), { dates: null });
-  assert.deepEqual(normalizeCalendarConfig({ dates: ["start", "start", " due ", 3, ""] }), { dates: ["start", "due"] });
+  assert.deepEqual(normalizeCalendarConfig({}), { dates: null, properties: [], show_property_names: true });
+  assert.deepEqual(
+    normalizeCalendarConfig({ dates: ["start", "start", " due ", 3, ""], properties: ["notes", "notes", 3, "start"], show_property_names: false }),
+    { dates: ["start", "due"], properties: ["notes", "start"], show_property_names: false },
+  );
   assert.deepEqual(effectiveCalendarDates(null, defs), ["start", "due", "at", "edited"]);
   assert.deepEqual(effectiveCalendarDates({}, defs), ["start", "due", "at", "edited"]);
   assert.deepEqual(effectiveCalendarDates({ dates: ["due", "notes", "missing"] }, defs), ["due"]);
   assert.deepEqual(effectiveCalendarDates({ dates: [] }, defs), []);
+  assert.deepEqual(calendarCardProperties(null, defs), []);
+  assert.deepEqual(calendarCardProperties({ properties: ["notes", "missing", "start", "notes", "title"] }, defs).map((d: any) => d.key), ["notes", "start"]);
+  assert.equal(calendarShowPropertyNames(null), true);
+  assert.equal(calendarShowPropertyNames({}), true);
+  assert.equal(calendarShowPropertyNames({ show_property_names: false }), false);
+  assert.equal(calendarShowPropertyNames({ show_property_names: "yes" }), true);
 });
 
 test("calendar parses every date format and ranges, including open and reversed ranges", () => {
@@ -116,6 +128,15 @@ test("rows map to calendar events across date, datetime and range fields", () =>
   assert.deepEqual(buildCalendarEvents(rows, defs, ["notes"]), []);
 });
 
+test("calendar card configuration preserves properties and display option in inline databases", () => {
+  const cfg = normalizeInlineConfig({
+    table_id: "TBL-1",
+    layout: "calendar",
+    calendar: { dates: ["start"], properties: ["notes"], show_property_names: false },
+  });
+  assert.deepEqual(cfg.calendar, { dates: ["start"], properties: ["notes"], show_property_names: false });
+});
+
 test("calendar layout is a first-class view layout in models and inline databases", () => {
   assert.equal(normalizeViewLayout("calendar"), "calendar");
   const cfg = normalizeInlineConfig({
@@ -144,13 +165,16 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
     "db-calendar", "openCalendarOptionsPopover", "calendarDateFields", "effectiveCalendarDates",
     "buildCalendarEvents", "eventsForDay", "monthGrid", "calendarMonthLabel", "calendarWeekdayLabels",
     "shiftCalendarMonth", "todayIso", "Calendar options", "data-calendar-day", "data-calendar-field",
+    "openCalendarCardOptionsDialog", "calendarCardProperties", "calendarShowPropertyNames",
+    "calendarCardConfig", "show_property_names", "db-calendar-event-prop", "db-calendar-event-field",
+    "Visible properties (above the line: shown · below: hidden)",
   ]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
   assert.match(app, /layout === "calendar"/);
   assert.match(app, /optBtn\("Calendar"/);
   assert.match(app, /calendar:\s*\{\s*dates/);
-  for (const sel of [".db-calendar", ".db-calendar-day", ".db-calendar-event", ".db-calendar-day.today", ".calendar-options-popover"]) {
+  for (const sel of [".db-calendar", ".db-calendar-day", ".db-calendar-event", ".db-calendar-day.today", ".calendar-options-popover", ".db-calendar-event-prop", ".db-calendar-event-field"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
   assert.match(guide, /Calendar/i);
@@ -158,8 +182,16 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
   assert.match(guide, /date field/i);
   assert.match(guide, /range/i);
   assert.match(guide, /month/i);
+  assert.match(guide, /Card options/i);
+  assert.match(guide, /Card options.*date cards|date cards.*Card options/is);
+  assert.match(guide, /Show property names/i);
   assert.match(adr, /calendar/i);
   assert.match(adr, /date field/i);
   assert.match(adr, /range/i);
+  assert.match(adrCards, /calendar/i);
+  assert.match(adrCards, /properties/i);
+  assert.match(adrCards, /show_property_names/);
+  assert.match(adrCards, /key/i);
   assert.match(adrIndex, /0060-calendar-view\.md/);
+  assert.match(adrIndex, /0061-calendar-card-properties\.md/);
 });

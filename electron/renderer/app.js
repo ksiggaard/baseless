@@ -48,7 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
-import { calendarDateFields, effectiveCalendarDates, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, todayIso } from "./calendar-model.js";
+import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, todayIso } from "./calendar-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -5965,18 +5965,33 @@ function renderEditableTable(tableId, data) {
     );
     const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },
       ...calendarWeekdayLabels(weekStart).map((label) => el("div", { class: "db-calendar-weekday", role: "columnheader" }, label)));
+    const calendarCardConfig = data.calendar && typeof data.calendar === "object" ? data.calendar : null;
+    const cardPropertyDefs = calendarCardProperties(calendarCardConfig, defs);
+    const showPropertyNames = calendarShowPropertyNames(calendarCardConfig);
     const eventChip = (ev, iso) => {
       const before = ev.isRange && iso > ev.start;
       const after = ev.isRange && iso < ev.end;
       const cls = `db-calendar-event db-calendar-tone-${ev.fieldIndex % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
       const title = `${ev.title} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+      const row = ev.row && typeof ev.row === "object" ? ev.row : {};
+      const props = cardPropertyDefs.map((def) => {
+        const label = def.label || def.key;
+        return el("span", { class: "db-calendar-event-prop", "data-key": def.key },
+          showPropertyNames ? el("span", { class: "db-calendar-event-prop-name" }, label) : null,
+          el("span", { class: "db-calendar-event-prop-value" }, listValueNode(row, def)),
+        );
+      });
       return el("button", {
         class: cls, type: "button", title,
         onmousedown: (e) => e.stopPropagation(),
         onclick: (e) => { e.stopPropagation(); if (ev.page) openDatabaseRow(ev.page, data); },
       },
-        ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
-        el("span", { class: "db-calendar-event-title" }, ev.title),
+        el("span", { class: "db-calendar-event-head" },
+          ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+          el("span", { class: "db-calendar-event-title" }, ev.title),
+        ),
+        showPropertyNames ? el("span", { class: "db-calendar-event-field" }, ev.fieldLabel) : null,
+        ...props,
       );
     };
     const grid = el("div", { class: "db-calendar-grid", role: "grid" },
@@ -6854,6 +6869,146 @@ function openCalendarOptionsPopover(anchor, tableId, data) {
   pop.addEventListener("mousedown", (e) => e.stopPropagation());
 }
 
+/** Save a calendar config (date fields, card properties and property-name
+ *  toggle) on the active view or, on "All pages", on the database. */
+async function saveCalendarConfig(tableId, data, calendar, layout = null) {
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  if (active) {
+    const payload = { id: active.id, name: active.name, calendar };
+    if (layout) payload.layout = layout;
+    const res = await dbRequest("upsert_view", payload);
+    if (!res) return false;
+    await reloadTable(tableId);
+    return true;
+  }
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), calendar });
+  if (!r.ok) { showToast(`Calendar setting failed: ${r.error}`); return false; }
+  await reloadTable(tableId);
+  return true;
+}
+
+/** Calendar card options dialog, mirroring Board "Card options": choose the
+ *  properties shown on date cards (divider drag list) and whether property
+ *  names/keys (and the date-field name) are shown alongside their values. */
+function openCalendarCardOptionsDialog(tableId, data, opts = {}) {
+  const { layout = false, onDone = null } = opts;
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const defs = data.column_defs || [];
+  const st0 = tableViewState(tableId);
+  const activeV = st0.activeViewId ? (data.views || []).find((v) => v.id === st0.activeViewId) : null;
+  const cur = activeV
+    ? (activeV.calendar && typeof activeV.calendar === "object" ? activeV.calendar : {})
+    : (data.calendar && typeof data.calendar === "object" ? data.calendar : {});
+  const propChoices = () => defs.filter((d) => d && !isTitleColumnDef(d));
+  let propKeys = boardPropertyOrder(cur.properties, propChoices());
+  const selectedProps = (Array.isArray(cur.properties) ? cur.properties : []).filter((k) => propChoices().some((d) => d.key === k));
+  let propVisibleCount = Math.min(propKeys.length, new Set(selectedProps).size);
+  const showNamesBox = el("input", { type: "checkbox", checked: cur.show_property_names !== false });
+
+  const propsHost = el("div", { class: "board-options-props calendar-card-props columns-menu-list" });
+  let dragProps = null;
+  const clearPropsDrop = () => propsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
+  const dropPropsRow = (e, idx) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps || dragProps.kind !== "item") return;
+    const from = dragProps.from; dragProps = null;
+    if (from === idx) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    const target = idx - (from < idx ? 1 : 0) + (after ? 1 : 0);
+    const moved = moveAcrossDivider(propKeys, from, target, propVisibleCount);
+    propKeys = moved.order; propVisibleCount = moved.visibleCount;
+    drawProps();
+  };
+  const dropOnPropsDivider = (e) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps) return;
+    if (dragProps.kind === "divider") {
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      dragProps = null;
+      propVisibleCount = Math.max(0, Math.min(propKeys.length, propVisibleCount + (after ? 1 : -1)));
+      drawProps();
+      return;
+    }
+    const from = dragProps.from;
+    dragProps = null;
+    const wasVisible = from < propVisibleCount;
+    const order = propKeys.slice();
+    const [moved] = order.splice(from, 1);
+    let nextVc = propVisibleCount;
+    if (wasVisible) { nextVc = Math.max(0, propVisibleCount - 1); order.splice(nextVc, 0, moved); }
+    else { order.splice(propVisibleCount, 0, moved); nextVc = Math.min(order.length, propVisibleCount + 1); }
+    propKeys = order; propVisibleCount = nextVc;
+    drawProps();
+  };
+  const propsDivider = (visibleCount, total) => dividerRowEl(visibleCount, total, "board-options-divider props-divider", false,
+    (e) => { dragProps = { kind: "divider" }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider"); },
+    dropOnPropsDivider,
+    () => { dragProps = null; clearPropsDrop(); });
+
+  const drawProps = () => {
+    const rows = [];
+    const choicesNow = propChoices();
+    propKeys.forEach((key, idx) => {
+      if (idx === propVisibleCount) rows.push(propsDivider(propVisibleCount, propKeys.length));
+      const d = choicesNow.find((x) => x.key === key);
+      if (!d) return;
+      rows.push(el("div", {
+        class: `columns-menu-item menu-row board-options-row ${idx < propVisibleCount ? "visible" : "hidden"} board-options-prop-row`,
+        draggable: "true",
+        ondragstart: (e) => { dragProps = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+        ondragend: (e) => { e.currentTarget.classList.remove("dragging"); dragProps = null; clearPropsDrop(); },
+        ondragover: (e) => { if (!dragProps || dragProps.kind !== "item" || dragProps.from === idx) return; e.preventDefault(); clearPropsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
+        ondrop: (e) => dropPropsRow(e, idx),
+      },
+        el("span", { class: "columns-menu-handle mi", title: "Drag to reorder / show / hide" }, "drag_indicator"),
+        el("span", { class: "prop-menu-icon mi" }, columnIcon(d)),
+        el("span", { class: "prop-menu-label" }, d.label || d.key),
+      ));
+    });
+    if (propVisibleCount >= propKeys.length) rows.push(propsDivider(propVisibleCount, propKeys.length));
+    if (!propKeys.length) rows.push(el("div", { class: "filter-empty-hint" }, "No properties to show"));
+    propsHost.replaceChildren(...rows);
+  };
+  drawProps();
+
+  const backToViewMenu = () => {
+    close();
+    const btn = document.querySelector(".db-views-btn");
+    if (btn) openViewsSettingsPopover(btn, tableId, currentTableData(tableId) || data);
+  };
+  const save = async () => {
+    const calendar = {
+      ...cur,
+      properties: propKeys.slice(0, propVisibleCount),
+      show_property_names: showNamesBox.checked,
+    };
+    close();
+    const ok = await saveCalendarConfig(tableId, data, calendar, layout ? "calendar" : null);
+    if (ok && onDone) await onDone();
+  };
+
+  overlay.append(el("div", { class: "confirm-dialog board-cards-dialog calendar-card-options-dialog" },
+    el("h3", {}, "Card options"),
+    el("div", { class: "form-hint" }, "Choose which properties are shown on date cards. Date fields used as calendar events are configured in Calendar options."),
+    el("label", { class: "form-check-row" }, showNamesBox, el("span", {}, "Show property names (keys) as well as values, including the date field name on each card")),
+    el("div", { class: "form-label" }, "Visible properties (above the line: shown · below: hidden)"),
+    propsHost,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: backToViewMenu }, "Back"),
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: save }, "Save"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
+}
+
 /** Save a board config on the active view (upsert_view) or on the database
  *  ("All pages", set_view_options). Optionally also sets the layout. */
 async function saveBoardConfig(tableId, data, board, layout = null) {
@@ -7430,6 +7585,13 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           },
         }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "event"), "Calendar options")
       : null;
+    const calendarCardSettingsBtn = layoutNow === "calendar"
+      ? el("button", {
+          class: "views-settings-opt views-calendar-card-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Card options: properties shown on date cards and property-name display",
+          onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openCalendarCardOptionsDialog(tableId, d); },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Card options")
+      : null;
     const boardSettingsBtns = layoutNow === "board"
       ? [
           el("button", {
@@ -7516,8 +7678,8 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       ] : []),
       ...(layoutNow === "calendar" ? [
         el("div", { class: "filter-sec-title" }, "Calendar layout"),
-        el("div", { class: "views-settings-row" }, calendarSettingsBtn),
-        el("div", { class: "filter-name-hint" }, "Date fields shown here are chosen under Calendar options."),
+        el("div", { class: "views-settings-row" }, calendarSettingsBtn, calendarCardSettingsBtn),
+        el("div", { class: "filter-name-hint" }, "Calendar options picks the date fields shown as events; Card options picks the properties shown on date cards."),
       ] : []),
       el("div", { class: "filter-sec-title" }, "Sort"),
       renderViewSorts(),

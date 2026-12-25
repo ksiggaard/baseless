@@ -91,3 +91,4 @@ status line.
 | [0058](0058-multi-elbow-connectors.md) | Multi-elbow orthogonal connectors with persisted waypoints and draggable elbow/add-elbow handles | accepted |
 | [0059](0059-audio-blocks.md) | Audio blocks: `[audio](assets/...)` markdown, microphone recording (WebM/Opus 128 kbps), scrubbable player and persistent bottom bar | accepted |
 | [0060](0060-calendar-view.md) | Database calendar view layout with date/datetime/range events and per-view Calendar options date-field selection | accepted |
+| [0061](0061-calendar-card-properties.md) | Calendar date-card property selection (board-style Card options) and optional property-name/key display | accepted |

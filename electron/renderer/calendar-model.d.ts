@@ -1,6 +1,7 @@
-export interface CalendarDateConfig { dates: string[] | null; }
+export interface CalendarDateConfig { dates: string[] | null; properties: string[]; show_property_names: boolean; }
 export interface CalendarEvent {
   rowId: string;
+  row: any;
   page: string | null;
   title: string;
   fieldKey: string;
@@ -18,6 +19,8 @@ export declare function isCalendarDateType(type: unknown): boolean;
 export declare function calendarDateFields(defs: any[]): any[];
 export declare function normalizeCalendarConfig(raw: any): CalendarDateConfig | null;
 export declare function effectiveCalendarDates(raw: any, defs: any[]): string[];
+export declare function calendarCardProperties(raw: any, defs: any[]): any[];
+export declare function calendarShowPropertyNames(raw: any): boolean;
 export declare function parseCalendarDateValue(value: unknown): { start: string; end: string; time: string; isRange: boolean } | null;
 export declare function isoDateParts(iso: unknown): { year: number; month: number; day: number } | null;
 export declare function formatIsoDate(year: number, month: number, day: number): string;

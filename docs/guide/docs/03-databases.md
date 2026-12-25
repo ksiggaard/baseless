@@ -427,11 +427,23 @@ are shown by default; tick or untick them to control the events. The choice is
 saved on the active view, or on the database for the All pages tab, and
 inline databases support the same calendar layout and options.
 
+Open **Card options** in the same **Calendar layout** section to choose
+**which properties are shown on the date cards**. It uses the same divider
+drag list as **Board → Card options**: drag properties above the line to show
+them on cards and below the line to hide them, and drag to reorder. The
+checkbox **Show property names (keys) as well as values, including the date
+field name on each card** controls whether each card property shows its
+property name/key beside the value and whether the event's source date field
+name appears on the card. Turn it off for compact value-only cards. This is
+useful when a database has many date properties and one row produces several
+calendar cards. Card options are saved per view (or per database for the All
+pages tab) just like the date-field selection.
+
 Use the previous/next month arrows and **Today** to navigate; the first day of
-the week follows the workspace's regional setting. Click an event to open its
-page using the view's **Open pages as** setting. Filters, sorts and row limits
-still apply to the pages included in the calendar. If a database has no date
-properties, the calendar shows a hint to add a Date column.
+the week follows the workspace's regional setting. Click an event card to
+open its page using the view's **Open pages as** setting. Filters, sorts and
+row limits still apply to the pages included in the calendar. If a database
+has no date properties, the calendar shows a hint to add a Date column.
 
 ### Sorting, grouping and filtering
 
