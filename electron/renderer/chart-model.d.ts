@@ -1,0 +1,31 @@
+export declare const CHART_TYPES: Array<{ id: string; label: string }>;
+export declare const CHART_TYPE_IDS: string[];
+export declare const CHART_AGGREGATIONS: Array<{ id: string; label: string }>;
+export declare const CHART_AGGREGATION_IDS: string[];
+export declare const CHART_LEGEND_POSITIONS: string[];
+export declare const CHART_PALETTES: Record<string, { name: string; colors: string[] }>;
+export interface ChartConfig {
+  v: number;
+  type: string;
+  tableId: string;
+  x: string;
+  y: string;
+  value2: string;
+  size: string;
+  aggregation: string;
+  groupBy: string;
+  filter: any;
+  palette: string;
+  legend: boolean;
+  legendPosition: string;
+  stacked: boolean;
+  title: string;
+}
+export declare function isChartLang(lang: unknown): boolean;
+export declare function defaultChartConfig(patch?: Partial<ChartConfig>): ChartConfig;
+export declare function normalizeChartConfig(raw: unknown): ChartConfig;
+export declare function parseChartConfig(text: unknown): { ok: true; config: ChartConfig } | { ok: false; error: string };
+export declare function serializeChartConfig(config: unknown): string;
+export declare function chartPaletteColors(name: string, themeColors?: string[] | null): string[];
+export declare function aggregateChartValues(values: unknown[], aggregation?: string): number;
+export declare function buildChartData(config: unknown, table: any): any;

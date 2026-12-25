@@ -38,6 +38,10 @@ local/                temporary search cache (safe to delete; rebuilt automatica
 - **Mermaid diagrams** are ordinary fenced `mermaid` code blocks (`lang:
   "mermaid"`) rendered locally in the app; they need no separate storage
   format.
+- **Charts** are ordinary fenced `chart` code blocks (`lang: "chart"`) whose
+  body is JSON chart settings (database id, properties, aggregation, filters,
+  palette, legend, type). The renderer queries the referenced database and
+  renders the chart as SVG; no extra database tables or files are created.
 - **Spoiler blocks** are ordinary fenced `spoiler` blocks (` ```spoiler `)
   whose body is kept verbatim in page markdown; the app shows varying-length
   redaction bars until the eye button is clicked.

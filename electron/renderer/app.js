@@ -49,6 +49,9 @@ import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-bl
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
 import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
+import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalendarEvents } from "./overall-calendar-model.js";
+import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
+import { renderChartSvg } from "./chart-svg.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -280,6 +283,7 @@ const state = {
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
+  overallCalendar: { loading: false, error: "", sources: [], hidden: new Set() }, // top-level calendar across all databases
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
@@ -530,6 +534,7 @@ async function loadElement(kind, id) {
   aiCapturedText = "";
   if (state.drawingFocus && (kind !== "page" || id !== state.drawingFocus.pageId)) state.drawingFocus = null;
   if (kind === "library") { await loadLibrary(); return; }
+  if (kind === "calendar") { await loadOverallCalendar(); return; }
   if (kind === "settings") { state.selection = { kind: "settings" }; return; }
   if (kind === "workspace") { state.selection = { kind: "workspace" }; return; }
   if (kind === "page") await loadPage(id);
@@ -568,6 +573,33 @@ async function openLibrary({ newTab = false } = {}) {
   await loadLibrary();
 }
 
+/** Re-fetch every database's rows/columns for the top-level Overall calendar. */
+async function loadOverallCalendar() {
+  state.drawingFocus = null;
+  state.overallCalendar.loading = true;
+  state.overallCalendar.error = "";
+  state.selection = { kind: "calendar" };
+  render();
+  const databases = state.elements.filter((e) => e.kind === "database");
+  const tables = await Promise.all(databases.map(async (db) => {
+    try {
+      const r = await api.request("table", { tableId: db.id, raw: true });
+      if (!r || !r.ok || !r.result) return null;
+      const res = r.result;
+      return { id: db.id, name: res.name || db.title || db.id, defs: res.column_defs || [], rows: res.rows || [] };
+    } catch { return null; }
+  }));
+  const sources = overallCalendarSources(tables.filter(Boolean));
+  const hidden = new Set([...state.overallCalendar.hidden].filter((id) => sources.some((s) => s.id === id)));
+  state.overallCalendar = { loading: false, error: "", sources, hidden };
+  render();
+}
+
+/** Open the top-level calendar across all databases in the current or new tab. */
+async function openOverallCalendar({ newTab = false } = {}) {
+  await openElement("calendar", "calendar", { newTab });
+}
+
 /** Open Settings as its own tab (reusing an existing Settings tab). */
 function openSettings({ tab = null } = {}) {
   if (tab) state.settingsTab = String(tab);
@@ -601,7 +633,7 @@ function openWorkspaceView() {
 
 function syncActiveTabTitle() {
   const t = state.tabs[state.activeTab];
-  if (!t || t.kind === "library" || t.kind === "settings" || t.kind === "workspace") return;
+  if (!t || t.kind === "library" || t.kind === "calendar" || t.kind === "settings" || t.kind === "workspace") return;
   if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
   const d = state.selection.data;
   if (!d) return;
@@ -762,6 +794,7 @@ async function refreshAiChats() {
 
 async function reload() {
   state.drawingRefs = {};
+  chartTableCache.clear();
   const r = await api.request("ingest");
   if (!r.ok) {
     state.queryError = r.error;
@@ -778,6 +811,7 @@ async function reload() {
 async function reopenSelection() {
   const sel = state.selection;
   if (sel.kind === "library") { const r = await api.request("library"); state.library.elements = r.ok ? (r.result.elements || []) : []; return; }
+  if (sel.kind === "calendar") { await loadOverallCalendar(); return; }
   if (sel.kind === "page") await loadPage(sel.id);
   else if (sel.kind === "database" && sel.inlineKey) await loadInlineDatabaseSelection(sel.inlineKey);
   else if (sel.kind === "database") await loadTable(sel.id);
@@ -1303,6 +1337,7 @@ const BLOCK_COMMANDS = [
   { type: "quote", keywords: ["quote", "blockquote"], label: "Quote", hint: "Capture a quote" },
   { type: "spoiler", keywords: ["spoiler", "secret", "hidden", "hide", "reveal"], label: "Spoiler", hint: "Hidden text revealed with an eye button" },
   { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
+  { type: "__chart", keywords: ["chart", "graph", "plot", "bar", "line", "pie", "donut", "radar", "scatter", "bubble", "visualization"], label: "Chart", hint: "Create a chart from database rows" },
   { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
@@ -1779,6 +1814,33 @@ function applyCommand(type) {
     }
     closeSlash();
     openAudioChooser(uid);
+    return;
+  }
+  if (type === "__chart") {
+    const uid = slash.blockUid;
+    const blocks = editorBlocks();
+    const b = blocks.find((x) => x.__uid === uid);
+    closeSlash();
+    if (!b) return;
+    b.type = "code";
+    b.text = serializeChartConfig(defaultChartConfig());
+    b.lang = "chart";
+    delete b.line_numbers;
+    delete b.preview_only;
+    const at = blocks.indexOf(b);
+    if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
+      const after = newBlock("paragraph", "");
+      after.__uid = blockEditorData().__uid.next++;
+      blocks.splice(at + 1, 0, after);
+    }
+    blocksCommit();
+    rerenderMain();
+    openChartConfigDialog(b.text, (jsonText) => {
+      const cur = editorBlocks().find((x) => String(x.__uid) === String(uid));
+      if (cur) cur.text = jsonText;
+      blocksCommit();
+      rerenderMain();
+    });
     return;
   }
   if (type === "__mermaid") {
@@ -9079,6 +9141,8 @@ function renderCompactSidebar() {
   }, el("span", { class: "mi" }, "edit_square"));
   const libraryBtn = iconBtn(el("span", { class: "mi" }, "library_books"), "Library — all pages and databases",
     () => openLibrary(), { active: state.selection.kind === "library" });
+  const calendarBtn = iconBtn(el("span", { class: "mi" }, "calendar_month"), "Calendar — dates across all databases",
+    () => openOverallCalendar(), { active: state.selection.kind === "calendar" });
 
   const recentAll = compactRecentEntries();
   const recentBtns = recentAll.map((r, i) => {
@@ -9129,7 +9193,7 @@ function renderCompactSidebar() {
     el("div", { class: "compact-rail" },
       el("div", { class: "compact-top" },
         brandBtn,
-        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn),
+        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn, calendarBtn),
       ),
       recentBtns.length ? el("div", { class: "compact-sep", role: "separator", "aria-hidden": "true" }) : null,
       el("div", { class: "compact-recents" }, ...recentBtns, overlayBtn),
@@ -9251,6 +9315,12 @@ function renderSidebarContent() {
         el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
           el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "library_books")),
           el("span", { class: "item-label" }, "Library"),
+        ),
+      ),
+      el("div", { class: `sidebar-row${state.selection.kind === "calendar" ? " active" : ""}` },
+        el("button", { class: "item", title: "Calendar — dates across all databases", onclick: () => openOverallCalendar() },
+          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "calendar_month")),
+          el("span", { class: "item-label" }, "Calendar"),
         ),
       ),
     ),
@@ -12255,8 +12325,234 @@ const CODE_LANGUAGES = [
   ["c", "C"], ["cpp", "C++"], ["java", "Java"], ["kotlin", "Kotlin"], ["php", "PHP"], ["ruby", "Ruby"],
   ["swift", "Swift"], ["csharp", "C#"], ["dockerfile", "Dockerfile"], ["ini", "TOML / INI"],
   ["powershell", "PowerShell"], ["lua", "Lua"], ["r", "R"], ["scala", "Scala"], ["dart", "Dart"],
-  ["graphql", "GraphQL"], ["mermaid", "Mermaid"],
+  ["graphql", "GraphQL"], ["mermaid", "Mermaid"], ["chart", "Chart"],
 ];
+
+// ---- Chart blocks: database-backed SVG charts stored as ```chart fences ---
+const chartTableCache = new Map();
+
+async function fetchChartTable(tableId) {
+  if (!tableId) return null;
+  if (chartTableCache.has(tableId)) return chartTableCache.get(tableId);
+  const r = await api.request("table", { tableId, raw: true });
+  if (!r || !r.ok || !r.result) return null;
+  const table = {
+    id: tableId,
+    name: r.result.name || tableId,
+    column_defs: r.result.column_defs || [],
+    rows: r.result.rows || [],
+  };
+  chartTableCache.set(tableId, table);
+  return table;
+}
+
+function scheduleChartRender(host, text, immediate = false) {
+  if (!host) return;
+  host.__chartText = text;
+  if (host.__chartTimer) clearTimeout(host.__chartTimer);
+  host.__chartTimer = setTimeout(() => {
+    host.__chartTimer = null;
+    void renderChartPreview(host, text);
+  }, immediate ? 0 : 180);
+}
+
+async function renderChartPreview(host, text) {
+  if (!host || !host.isConnected) return;
+  const seq = (host.__chartSeq || 0) + 1;
+  host.__chartSeq = seq;
+  const parsed = parseChartConfig(text);
+  if (!parsed.ok) {
+    host.replaceChildren(el("div", { class: "chart-empty chart-error", role: "status" }, parsed.error));
+    return;
+  }
+  const cfg = parsed.config;
+  if (!cfg.tableId) {
+    host.replaceChildren(el("div", { class: "chart-empty" }, "Choose a database and properties in Chart settings."));
+    return;
+  }
+  host.replaceChildren(el("div", { class: "chart-empty" }, "Loading chart…"));
+  const table = await fetchChartTable(cfg.tableId);
+  if (!host.isConnected || host.__chartSeq !== seq) return;
+  if (!table) {
+    host.replaceChildren(el("div", { class: "chart-empty chart-error", role: "status" }, "Could not load that database."));
+    return;
+  }
+  const model = buildChartData(cfg, table);
+  if (!model.ok) {
+    host.replaceChildren(el("div", { class: "chart-empty chart-error", role: "status" }, model.error || "No chart data."));
+    return;
+  }
+  const graphTheme = themeForSlot(state.theme, "graph");
+  const scheme = generalScheme(graphTheme.general);
+  const themeColors = highlightPaletteFor({ ...graphTheme, highlightPalette: "theme" }).map((c) => c.hex);
+  const svg = renderChartSvg(model, cfg, {
+    colors: chartPaletteColors(cfg.palette, themeColors),
+    text: scheme.text, muted: scheme.muted, grid: scheme.line, axis: scheme.lineStrong, panel: scheme.panel,
+  });
+  const diagram = el("div", { class: "chart-diagram" });
+  diagram.innerHTML = svg;
+  host.replaceChildren(diagram);
+}
+
+async function openChartConfigDialog(sourceText, onSave) {
+  document.querySelectorAll(".chart-config-overlay").forEach((n) => n.remove());
+  const parsed = parseChartConfig(sourceText);
+  const cfg = parsed.ok ? parsed.config : defaultChartConfig();
+  let defs = [];
+  if (cfg.tableId) {
+    const t = await fetchChartTable(cfg.tableId);
+    defs = t?.column_defs || [];
+  }
+  const fieldSelect = (label, options, value = "", placeholder = null) => {
+    const sel = el("select", { class: "form-input" },
+      ...(placeholder != null ? [el("option", { value: "" }, placeholder)] : []),
+      ...options.map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(value) ? "selected" : null }, o.label))
+    );
+    sel.value = String(value ?? "");
+    const field = el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, label), sel);
+    field.__select = sel;
+    return field;
+  };
+  const optsFromDefs = (cols) => cols.map((d) => ({ id: d.key, label: d.label || d.key }));
+  const titleDef = defs.find((d) => d.key === "title" || d.key === "name") || defs[0] || null;
+  const numericDef = defs.find((d) => d !== titleDef && ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || defs.find((d) => d !== titleDef) || null;
+  const initX = cfg.x || titleDef?.key || "";
+  const initY = cfg.y || numericDef?.key || "";
+  const titleInput = el("input", { class: "form-input", type: "text", value: cfg.title, placeholder: "Optional chart title", "aria-label": "Chart title" });
+  const dbSelect = el("select", { class: "form-input", "aria-label": "Database" },
+    el("option", { value: "" }, "Choose database…"),
+    ...state.elements.filter((e) => e.kind === "database").map((e) => el("option", { value: e.id, selected: e.id === cfg.tableId ? "selected" : null }, e.title || e.id))
+  );
+  dbSelect.value = cfg.tableId || "";
+  const typeSel = fieldSelect("Chart type", CHART_TYPES, cfg.type);
+  const xSel = fieldSelect("Category / X property", optsFromDefs(defs), initX, "Choose property…");
+  const ySel = fieldSelect("Value / Y property", optsFromDefs(defs), initY, "Choose property…");
+  const aggSel = fieldSelect("Aggregation", CHART_AGGREGATIONS, cfg.aggregation);
+  const groupSel = fieldSelect("Group by (series)", optsFromDefs(defs), cfg.groupBy, "None");
+  const value2Sel = fieldSelect("Compare value (mixed)", optsFromDefs(defs), cfg.value2, "None");
+  const sizeSel = fieldSelect("Size property (bubble)", optsFromDefs(defs), cfg.size, "None");
+  const paletteSel = fieldSelect("Palette", Object.entries(CHART_PALETTES).map(([id, p]) => ({ id, label: p.name })), cfg.palette);
+  const legendPosSel = fieldSelect("Legend position", CHART_LEGEND_POSITIONS.map((p) => ({ id: p, label: p[0].toUpperCase() + p.slice(1) })), cfg.legendPosition);
+  const legendCheck = el("input", { type: "checkbox", checked: cfg.legend ? "checked" : null });
+  const stackedCheck = el("input", { type: "checkbox", checked: cfg.stacked ? "checked" : null });
+  const legendRow = el("label", { class: "chart-check-row" }, legendCheck, "Show legend");
+  const stackedRow = el("label", { class: "chart-check-row" }, stackedCheck, "Stack bars");
+  const refreshColumnSelects = (nextDefs) => {
+    defs = nextDefs;
+    const opts = optsFromDefs(defs);
+    const tDef = defs.find((d) => d.key === "title" || d.key === "name") || defs[0] || null;
+    const nDef = defs.find((d) => d !== tDef && ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || defs.find((d) => d !== tDef) || null;
+    const fill = (sel, list, fallback = "") => {
+      const prev = sel.value;
+      sel.replaceChildren(el("option", { value: "" }, "None"), ...list.map((o) => el("option", { value: String(o.id) }, o.label)));
+      sel.value = list.some((o) => String(o.id) === prev) ? prev : (list.some((o) => String(o.id) === fallback) ? String(fallback) : "");
+    };
+    const fillRequired = (sel, list, fallback = "") => {
+      const prev = sel.value;
+      sel.replaceChildren(...list.map((o) => el("option", { value: String(o.id) }, o.label)));
+      sel.value = list.some((o) => String(o.id) === prev) ? prev : (list.some((o) => String(o.id) === fallback) ? String(fallback) : (list[0] ? String(list[0].id) : ""));
+    };
+    fillRequired(xSel.__select, opts, tDef?.key || "");
+    fillRequired(ySel.__select, opts, nDef?.key || "");
+    fill(groupSel.__select, opts, "");
+    fill(value2Sel.__select, opts, "");
+    fill(sizeSel.__select, opts, "");
+  };
+  const filterOps = [
+    ["=", "="], ["!=", "≠"], ["contains", "contains"], ["not_contains", "not contains"],
+    [">", ">"], [">=", "≥"], ["<", "<"], ["<=", "≤"], ["is_empty", "is empty"], ["is_not_empty", "is not empty"],
+  ];
+  const filterRows = Array.isArray(cfg.filter?.children) ? cfg.filter.children.map((r) => ({ ...r })) : [];
+  const filterHost = el("div", { class: "chart-filters" });
+  const renderFilterRows = () => {
+    filterHost.replaceChildren(...filterRows.map((rule, idx) => {
+      const fSel = el("select", { class: "form-input filter-field" },
+        ...optsFromDefs(defs).map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(rule.field) ? "selected" : null }, o.label)));
+      fSel.value = rule.field || (defs[0]?.key || "");
+      const opSel = el("select", { class: "form-input filter-op" },
+        ...filterOps.map(([v, l]) => el("option", { value: v, selected: v === (rule.op || "=") ? "selected" : null }, l)));
+      opSel.value = rule.op || "=";
+      const vInput = el("input", { class: "form-input filter-value", type: "text", value: rule.value == null ? "" : String(rule.value), placeholder: "Value" });
+      const row = el("div", { class: "chart-filter-row" }, fSel, opSel, vInput,
+        el("button", { class: "small-btn", type: "button", title: "Remove filter", onmousedown: (e) => { e.preventDefault(); filterRows.splice(idx, 1); renderFilterRows(); } }, "×"));
+      rule.__els = { fSel, opSel, vInput };
+      return row;
+    }));
+    if (!filterRows.length) filterHost.append(el("div", { class: "form-hint", style: "margin:0 0 4px" }, "No filters — all rows are used."));
+  };
+  renderFilterRows();
+  dbSelect.addEventListener("change", async () => {
+    dbSelect.disabled = true;
+    const t = dbSelect.value ? await fetchChartTable(dbSelect.value) : null;
+    dbSelect.disabled = false;
+    refreshColumnSelects(t?.column_defs || []);
+    renderFilterRows();
+  });
+  const overlay = el("div", { class: "confirm-overlay chart-config-overlay" });
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const save = () => {
+    const children = [];
+    for (const rule of filterRows) {
+      const els = rule.__els;
+      if (!els) continue;
+      const field = els.fSel.value;
+      const op = els.opSel.value;
+      const value = els.vInput.value;
+      if (!field || !op) continue;
+      if (!["is_empty", "is_not_empty"].includes(op) && value === "") continue;
+      children.push({ field, op, value: ["is_empty", "is_not_empty"].includes(op) ? null : value });
+    }
+    const cfgOut = normalizeChartConfig({
+      ...cfg,
+      type: typeSel.__select.value,
+      tableId: dbSelect.value,
+      title: titleInput.value,
+      x: xSel.__select.value,
+      y: ySel.__select.value,
+      aggregation: aggSel.__select.value,
+      groupBy: groupSel.__select.value,
+      value2: value2Sel.__select.value,
+      size: sizeSel.__select.value,
+      palette: paletteSel.__select.value,
+      legend: legendCheck.checked,
+      legendPosition: legendPosSel.__select.value,
+      stacked: stackedCheck.checked,
+      filter: children.length ? { combinator: "and", children } : null,
+    });
+    close();
+    onSave(serializeChartConfig(cfgOut));
+  };
+  const dialog = el("div", { class: "confirm-dialog chart-config-dialog", role: "dialog", "aria-label": "Chart settings" },
+    el("h3", { class: "confirm-title" }, "Chart settings"),
+    el("div", { class: "chart-config-grid" },
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Database"), dbSelect),
+      typeSel, paletteSel,
+      xSel, ySel,
+      aggSel, groupSel,
+      value2Sel, sizeSel,
+      legendPosSel, legendRow,
+      stackedRow,
+    ),
+    el("div", { class: "chart-config-section" },
+      el("div", { class: "chart-section-head" },
+        el("span", { class: "form-label-text" }, "Filters"),
+        el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); filterRows.push({ field: defs[0]?.key || "", op: "=", value: "" }); renderFilterRows(); } }, "Add filter"),
+      ),
+      filterHost,
+    ),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: save }, "Save chart settings"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  dialog.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
 
 // ---- Mermaid diagram previews (bundled locally, lazy-loaded) ---------------
 let mermaidLibPromise = null;
@@ -12618,6 +12914,19 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
       codeBlockEl.classList.remove("is-mermaid");
     }
   }
+  const chartHost = codeBlockEl.querySelector("[data-chart-preview]");
+  if (chartHost) {
+    if (isChartLang(lang)) {
+      chartHost.hidden = false;
+      codeBlockEl.classList.add("is-chart");
+      scheduleChartRender(chartHost, text);
+    } else {
+      if (chartHost.__chartTimer) clearTimeout(chartHost.__chartTimer);
+      chartHost.hidden = true;
+      chartHost.replaceChildren();
+      codeBlockEl.classList.remove("is-chart");
+    }
+  }
 }
 
 /** Render the code block component: language picker (top-left), copy (top-right),
@@ -12627,10 +12936,13 @@ function renderCodeBlock(block, uid, blocks) {
   const text = block.text || "";
   const lang = block.lang || "";
   const isMermaid = isMermaidLang(lang);
+  const isChart = isChartLang(lang);
   const previewOnly = isMermaid && block.preview_only === true;
   const codeBlockEl = el("div", {
-    class: `code-block${isMermaid ? " is-mermaid" : ""}${previewOnly ? " code-hidden" : ""}`,
+    class: `code-block${isMermaid ? " is-mermaid" : ""}${isChart ? " is-chart" : ""}${previewOnly ? " code-hidden" : ""}`,
   });
+  const chartHost = el("div", { class: "chart-preview", "data-chart-preview": "", "aria-label": "Chart preview" });
+  chartHost.hidden = !isChart;
 
   // Top-left: language selector.
   const select = el("select", { class: "code-lang", title: "Language" },
@@ -12651,6 +12963,8 @@ function renderCodeBlock(block, uid, blocks) {
       if (host) { host.hidden = false; scheduleMermaidRender(host, block.text || "", true); }
     }
     syncMermaidControls();
+    if (isChartLang(block.lang)) scheduleChartRender(chartHost, block.text || "", true);
+    syncChartControls();
     blocksCommit();
     codeInput.focus();
   });
@@ -12709,8 +13023,27 @@ function renderCodeBlock(block, uid, blocks) {
     },
   }, "fullscreen");
 
+  const chartBtn = el("button", {
+    class: "code-mermaid-btn mi code-chart-settings", type: "button",
+    title: "Configure chart", "aria-label": "Configure chart", hidden: !isChart ? "" : null,
+    onmousedown: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isChartLang(block.lang)) return;
+      void openChartConfigDialog(block.text || "", (newText) => {
+        block.text = newText;
+        const input = codeBlockEl.querySelector("textarea.code-input");
+        if (input) input.value = newText;
+        updateCodeHighlight(codeBlockEl, newText, block.lang);
+        scheduleChartRender(chartHost, newText, true);
+        syncChartControls();
+        blocksCommit();
+      });
+    },
+  }, "chart-bar");
+
   const toolbar = el("div", { class: "code-toolbar" },
-    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, copyBtn);
+    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, chartBtn, copyBtn);
 
   // Gutter (line numbers) — shown when block.line_numbers is set.
   const lineCount = text.split("\n").length;
@@ -12740,6 +13073,7 @@ function renderCodeBlock(block, uid, blocks) {
       const mermaidHost = codeBlockEl.querySelector(".mermaid-preview");
       if (mermaidHost) scheduleMermaidRender(mermaidHost, newText);
     }
+    if (isChartLang(block.lang)) scheduleChartRender(chartHost, newText);
     autoSize();
     blocksCommit();
   });
@@ -12758,7 +13092,13 @@ function renderCodeBlock(block, uid, blocks) {
   const mermaidHost = el("div", { class: "mermaid-preview", "aria-label": "Mermaid diagram preview" });
   mermaidHost.hidden = !isMermaid;
   const body = el("div", { class: "code-body" }, gutter, el("div", { class: "code-layers" }, pre, codeInput));
-  codeBlockEl.append(toolbar, body, mermaidHost);
+  codeBlockEl.append(toolbar, chartHost, body, mermaidHost);
+  function syncChartControls() {
+    const active = isChartLang(block.lang);
+    chartBtn.hidden = !active;
+    chartHost.hidden = !active;
+    codeBlockEl.classList.toggle("is-chart", active);
+  }
 
   function setMermaidBg(mode) {
     const clean = mode === "light" || mode === "dark" ? mode : "";
@@ -12787,7 +13127,9 @@ function renderCodeBlock(block, uid, blocks) {
     if (!active) closeMermaidBgMenu();
   }
   syncMermaidControls();
+  syncChartControls();
   if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
+  if (isChart) scheduleChartRender(chartHost, text, true);
   requestAnimationFrame(autoSize);
   return codeBlockEl;
 }
@@ -22196,6 +22538,10 @@ function renderMainContent(opts = {}) {
     return renderLibraryView();
   }
 
+  if (sel.kind === "calendar") {
+    return renderOverallCalendarView();
+  }
+
   if (sel.kind === "workspace") {
     return renderWorkspaceView();
   }
@@ -25603,6 +25949,137 @@ function renderLibraryAiWorkspace() {
         } }, "+ New skill"),
       ),
       skillCards.length ? el("div", { class: "ai-skills-list" }, ...skillCards) : el("div", { class: "form-hint" }, "No skills yet. Add reusable instructions for specific workflows."),
+    ),
+  );
+}
+
+/** Top-level calendar combining date/datetime/range fields across all databases. */
+function renderOverallCalendarView() {
+  const oc = state.overallCalendar || { loading: false, sources: [], hidden: new Set() };
+  const header = [
+    el("h1", { class: "library-heading" }, "Calendar"),
+    el("p", { class: "form-hint overall-calendar-sub" }, "Dates and timespans from every database in this workspace."),
+  ];
+  if (oc.loading) {
+    return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
+      el("div", { class: "placeholder" }, "Loading calendar…")));
+  }
+  const sources = Array.isArray(oc.sources) ? oc.sources : [];
+  if (!sources.length) {
+    return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
+      el("div", { class: "placeholder" }, "No databases with date properties yet. Add a Date column to a database and its dates will appear here.")));
+  }
+  const hidden = oc.hidden instanceof Set ? oc.hidden : new Set();
+  const allEvents = buildOverallCalendarEvents(sources);
+  const events = filterOverallCalendarEvents(allEvents, hidden);
+  const counts = new Map();
+  for (const ev of allEvents) counts.set(ev.sourceTableId, (counts.get(ev.sourceTableId) || 0) + 1);
+  const sourceChips = el("div", { class: "overall-calendar-sources", role: "group", "aria-label": "Calendar databases" },
+    el("button", {
+      class: `library-chip${hidden.size === 0 ? " active" : ""}`, type: "button",
+      onclick: () => { oc.hidden = new Set(); render(); },
+    }, "All"),
+    ...sources.map((src) => {
+      const visible = !hidden.has(src.id);
+      return el("button", {
+        class: `library-chip overall-calendar-source${visible ? " active" : ""}`, type: "button",
+        "aria-pressed": visible ? "true" : "false", "data-source-id": src.id,
+        title: visible ? `Hide ${src.name}` : `Show ${src.name}`,
+        onclick: () => {
+          const next = new Set(hidden);
+          if (next.has(src.id)) next.delete(src.id); else next.add(src.id);
+          oc.hidden = next;
+          render();
+        },
+      }, src.name, el("span", { class: "overall-calendar-source-count" }, ` ${counts.get(src.id) || 0}`));
+    }),
+  );
+  const today = todayIso();
+  const [todayY, todayM] = (today || "2000-01-01").split("-").map(Number);
+  const calKey = "overall";
+  const savedMonth = state.calendarMonth[calKey];
+  const viewYM = savedMonth && Number.isFinite(savedMonth.year) && Number.isFinite(savedMonth.month)
+    ? savedMonth
+    : { year: todayY, month: todayM };
+  const goYM = (ym) => {
+    if (!ym) return;
+    state.calendarMonth[calKey] = ym;
+    render();
+  };
+  const goMonth = (delta) => goYM(shiftCalendarMonth(viewYM.year, viewYM.month, delta));
+  const goToday = () => goYM({ year: todayY, month: todayM });
+  const weekStart = normalizeRegional(state.meta.regional).week_start;
+  const weeks = monthGrid(viewYM.year, viewYM.month, weekStart);
+  const prevEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, -1);
+  const nextEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, 1);
+  const navBtn = (icon, title, fn, disabled = false, extraClass = "") => el("button", {
+    class: `db-calendar-nav-btn mi${extraClass ? ` ${extraClass}` : ""}`, type: "button", title, "aria-label": title,
+    disabled: disabled ? "disabled" : null,
+    onmousedown: (e) => { e.preventDefault(); if (!disabled) fn(); },
+  }, icon);
+  const head = el("div", { class: "db-calendar-head" },
+    el("div", { class: "db-calendar-month" },
+      el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
+      el("span", { class: "db-calendar-month-label" }, calendarMonthLabel(viewYM.year, viewYM.month)),
+    ),
+    el("div", { class: "db-calendar-nav" },
+      navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
+      navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+      el("button", {
+        class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
+        onmousedown: (e) => { e.preventDefault(); openCalendarGotoDialog(viewYM, (next) => goYM(next)); },
+      }, "Go to…"),
+      el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
+      navBtn("chevron_right", "Next month", () => goMonth(1)),
+      navBtn("last_page", "Next month with events", () => goYM(nextEventYM), !nextEventYM, "db-calendar-jump-btn db-calendar-jump-next"),
+    ),
+  );
+  const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },
+    ...calendarWeekdayLabels(weekStart).map((label) => el("div", { class: "db-calendar-weekday", role: "columnheader" }, label)));
+  const eventChip = (ev, iso) => {
+    const before = ev.isRange && iso > ev.start;
+    const after = ev.isRange && iso < ev.end;
+    const cls = `db-calendar-event overall-calendar-event db-calendar-tone-${(ev.sourceIndex + ev.fieldIndex) % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
+    const title = `${ev.title} · ${ev.sourceTableName} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+    return el("button", {
+      class: cls, type: "button", title,
+      onmousedown: (e) => e.stopPropagation(),
+      onclick: (e) => { e.stopPropagation(); if (ev.page) void openElement("page", ev.page); },
+    },
+      el("span", { class: "db-calendar-event-head" },
+        ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+        el("span", { class: "db-calendar-event-title" }, ev.title),
+      ),
+      el("span", { class: "db-calendar-event-field overall-calendar-event-source" }, `${ev.sourceTableName} · ${ev.fieldLabel}`),
+    );
+  };
+  const grid = el("div", { class: "db-calendar-grid", role: "grid" },
+    weekdayRow,
+    ...weeks.map((days, wi) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
+      ...days.map((day) => {
+        const dayEvents = eventsForDay(events, day.iso);
+        return el("div", {
+          class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}`,
+          role: "gridcell", "data-calendar-day": day.iso,
+        },
+          el("div", { class: "db-calendar-day-head" },
+            el("span", { class: "db-calendar-day-num" }, String(day.day)),
+            el("span", { class: "db-calendar-day-tools" },
+              dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
+            ),
+          ),
+          el("div", { class: "db-calendar-events" }, ...dayEvents.map((ev) => eventChip(ev, day.iso))),
+        );
+      }),
+    )),
+  );
+  return el("main", { class: "main" },
+    el("div", { class: "page-container library-page overall-calendar-page", style: "max-width:none" },
+      ...header,
+      sourceChips,
+      el("div", { class: "tablewrap db-calendar-wrap overall-calendar-wrap" },
+        el("div", { class: "db-calendar overall-calendar", "data-overall-calendar": "1" }, head, grid),
+      ),
     ),
   );
 }
