@@ -3165,6 +3165,7 @@ html.theme-previewing body *::after {
 .audio-error { flex: 0 1 auto; color: var(--danger); font-size: 11px; }
 
 .audio-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 26; width: min(760px, calc(100% - 32px)); min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+#app[data-ai-placement="bottom"]:has(.ai-toggle-btn) .audio-bar { left: calc(50% - 28px); width: min(760px, calc(100% - 88px)); }
 .audio-bar.recording { border-color: #b91c1c; background: #b91c1c; color: #fff; }
 .audio-bar.recording .audio-bar-time, .audio-bar.recording .audio-bar-source-title { color: #fff; }
 .audio-rec-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; letter-spacing: .02em; flex: none; }

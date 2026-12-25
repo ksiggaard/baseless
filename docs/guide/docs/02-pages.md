@@ -110,7 +110,8 @@ Write normally, then use these blocks:
   audio is playing or recording, the controls move into a thin bottom bar:
   the recording bar is red with waveform and timer, and the playback bar has
   the player controls, a scrubber and a button to jump back to the page the
-  audio came from. Return to that page and the controls move back inline.
+  audio came from. The bar leaves room for the floating AI assistant button.
+  Return to that page and the controls move back inline.
   Use the stop button to finish and save a recording (it is added to the page
   where you started), or discard it. Audio respects the workspace's allowed
   file formats in Settings → Content.
