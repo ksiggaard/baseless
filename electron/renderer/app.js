@@ -37,7 +37,7 @@ import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } fr
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorTextMidpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "./drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "./drawing-view.js";
@@ -15541,6 +15541,7 @@ function renderDrawingBlock(block, uid, blocks) {
   function applyProp(patch) {
     const sel = selectedId ? getElement(scene, selectedId) : null;
     if (!sel || ro) return;
+    if ((sel.type === "arrow" || sel.type === "line") && patch.route && patch.route !== "orthogonal") delete sel.waypoints;
     Object.assign(sel, patch);
     commit();
     updateSvg();
@@ -15659,7 +15660,7 @@ function renderDrawingBlock(block, uid, blocks) {
     }
     const sel = getElement(scene, ids[0]);
     if (!sel) { propsPanel.hidden = true; propsPanel.replaceChildren(); propsKey = ""; return; }
-    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.headStart, sel.headEnd, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
+    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.headStart, sel.headEnd, Array.isArray(sel.waypoints) ? sel.waypoints.length : 0, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
     if (skip && !propsPanel.hidden) return;
     if (!skip && !propsPanel.hidden && key === propsKey) return;
     propsKey = key;
@@ -15775,6 +15776,17 @@ function renderDrawingBlock(block, uid, blocks) {
         segBtn("Arched", route === "curved", () => applyProp({ route: "curved" }), { "data-route": "curved" }),
         segBtn("Elbow", route === "orthogonal", () => applyProp({ route: "orthogonal" }), { "data-route": "orthogonal" }),
       )));
+      if (route === "orthogonal") {
+        const wpCount = Array.isArray(sel.waypoints) ? sel.waypoints.length : 0;
+        const elbowControls = [el("div", { class: "drawing-prop-hint" }, "Drag the elbow handles to reshape the route — add more elbows by dragging a segment's midpoint handle.")];
+        if (wpCount) {
+          elbowControls.push(el("button", {
+            class: "small-btn drawing-prop-delete-btn", type: "button", title: "Return to automatic elbow routing",
+            onmousedown: act(() => { clearConnectorWaypoints(scene, sel.id); commit(); updateSvg(); }),
+          }, el("span", { class: "mi" }, "restart_alt"), "Reset elbows"));
+        }
+        sections.push(section("Elbows", ...elbowControls));
+      }
       const labelInput = el("input", {
         class: "form-input drawing-prop-label-input", type: "text", value: sel.text || "", placeholder: "Edge label…", "aria-label": "Edge label",
         oninput: (ev) => {
@@ -16323,6 +16335,47 @@ function renderDrawingBlock(block, uid, blocks) {
           const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
           const targetEl = targetAt(raw, conn.id);
           setConnectorEndpoint(scene, conn.id, endpoint, targetEl ? { id: targetEl.id, side: "auto" } : { x: p.x, y: p.y });
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
+      return;
+    }
+    const elbowEl = target && target.closest ? target.closest("[data-elbow]") : null;
+    if (elbowEl) {
+      const idx = Number(elbowEl.getAttribute("data-elbow"));
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || !Number.isInteger(idx)) return;
+      const wp = ensureConnectorWaypoints(scene, conn.id);
+      if (!wp || idx < 0 || idx >= wp.length) return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const raw = worldPoint(me);
+          const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
+          setConnectorWaypoint(scene, conn.id, idx, { x: p.x, y: p.y });
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
+      return;
+    }
+    const addElbowEl = target && target.closest ? target.closest("[data-add-elbow]") : null;
+    if (addElbowEl) {
+      const segIdx = Number(addElbowEl.getAttribute("data-add-elbow"));
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || !Number.isInteger(segIdx)) return;
+      const pts = connectorPoints(scene, conn);
+      const a = pts[segIdx], b = pts[segIdx + 1];
+      if (!a || !b) return;
+      ensureConnectorWaypoints(scene, conn.id);
+      const mid = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
+      const inserted = insertConnectorWaypoint(scene, conn.id, segIdx, mid);
+      if (inserted < 0) return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const raw = worldPoint(me);
+          const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
+          setConnectorWaypoint(scene, conn.id, inserted, { x: p.x, y: p.y });
           updateSvg();
         },
         end: () => { commit(); updateSvg(); },
