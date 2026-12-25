@@ -67,7 +67,7 @@ export const AI_TOOLS = [
   },
   {
     name: "create_page",
-    description: "Create a new page with markdown content and optional parent/section. Safe: does not overwrite anything.",
+    description: "Create a new page with markdown content and optional parent/section. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block.",
     inputSchema: schema({
       title: str("Page title"),
       markdown: str("Initial page body as markdown"),
@@ -77,7 +77,7 @@ export const AI_TOOLS = [
   },
   {
     name: "update_page",
-    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, `[label](url)` links, and standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks). properties patches page properties (null removes a property).",
+    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, `[label](url)` links, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property).",
     inputSchema: schema({
       id: str("Page id"),
       title: str("Optional new title"),
