@@ -9255,7 +9255,6 @@ function renderSidebarContent() {
       ),
     ),
     renderSidebarItems(),
-    el("div", { class: "spacer" }),
     el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
       el("span", { class: "page-menu-icon", html: PAGE_ICONS.layout }), el("span", {}, "Customize sidebar")),
     renderSidebarFoot(),

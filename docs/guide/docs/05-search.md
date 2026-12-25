@@ -50,6 +50,11 @@ modes with `Ctrl/Cmd + Shift + B` (or `Ctrl/Cmd + \` where available):
 3. **Hidden** — the sidebar disappears and the main area uses the full
    window width.
 
+When the workspace has more pages or sections than fit, the expanded
+sidebar's navigation list scrolls on its own; the brand header, Library row,
+**Customize sidebar** button and workspace footer stay visible. The compact
+mode's full sidebar overlay uses the same independently scrollable list.
+
 ### Favourites
 
 Click the star in the top bar of a page or database to add it to
