@@ -34,6 +34,18 @@ test("view name, sort column and group by live in the View popover", () => {
   assert.match(viewBar, /title: filtered \? describeFilter\(filter, defs\) : "Filter pages"/);
 });
 
+test("View popover puts the view icon selector before the name input instead of a checkmark button", () => {
+  const view = /function openViewsSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(view, "found openViewsSettingsPopover");
+  assert.match(view, /views-settings-icon-btn/);
+  assert.match(view, /viewIconEl\(activeView\)/);
+  assert.match(view, /openViewIconPicker\(activeView, tableId, /);
+  const editRow = view.slice(view.indexOf('class: "views-settings-name-edit"'), view.indexOf('class: "views-settings-name-edit"') + 400);
+  assert.match(editRow, /iconBtn,\s*nameInput/, "icon selector appears before the view name input");
+  assert.doesNotMatch(view, /views-settings-name-save|title: "Rename view"/, "checkmark rename button is replaced by the icon selector");
+  assert.match(app, /function openViewIconPicker\(view, tableId, anchorEl = null\)/);
+});
+
 test("the guide explains saving a temporary filter into an existing view", () => {
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   assert.match(guide, /temporary filter/i);

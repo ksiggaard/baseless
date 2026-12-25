@@ -1642,8 +1642,10 @@ th.th-sortable.sorted { color: var(--text); }
 .views-settings-name { display: flex; flex-direction: column; gap: 4px; }
 .views-settings-name-edit { display: flex; align-items: center; gap: 6px; }
 .views-settings-name-edit .filter-name-input { flex: 1 1 auto; min-width: 0; }
-.views-settings-name-save { width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--input); color: var(--text); cursor: pointer; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; }
-.views-settings-name-save:hover { border-color: var(--accent); }
+.views-settings-icon-btn { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--input); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; }
+.views-settings-icon-btn:hover { border-color: var(--accent); background: var(--hover); }
+.views-settings-icon-btn .db-view-icon { font-size: 17px; }
+.views-settings-icon-static { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--input); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .views-settings-popover .filter-rule { flex-wrap: wrap; padding-left: 0; }
 .views-settings-popover .filter-field { flex: 1 1 120px; }
 .views-settings-popover .filter-op { flex: 0 1 110px; }
