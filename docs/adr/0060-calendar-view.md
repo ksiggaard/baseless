@@ -46,9 +46,12 @@ regional first day of week (minimum five weeks), navigation helpers and event
 sorting (all-day first, then time/title/field).
 
 **Renderer UI.** The view layout buttons and new-view dialog include
-**Calendar**. A calendar layout renders a month grid with previous/next/Today
-navigation and a month label; each day cell lists every event covering it
-across all selected date fields. Date ranges cover each inclusive day with
+**Calendar**. A calendar layout renders a month grid with month navigation
+(**|<** previous non-empty month, **<** previous month, **Go to…**, **Today**,
+**>** next month, **>|** next non-empty month; the jump buttons use
+`adjacentEventMonth` over event-covered months and disable when none exists)
+and a month label; each day cell lists every event covering it across all
+selected date fields. Date ranges cover each inclusive day with
 continuation styling; datetime events show their time. Event chips open the
 row page via the view's configured open mode. Grouping, filters, sorts and
 paging apply to the underlying rows. **Calendar options** under **Calendar

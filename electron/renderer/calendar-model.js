@@ -165,6 +165,44 @@ export function calendarWeekdayLabels(weekStart = 1) {
   return [...sun.slice(start), ...sun.slice(0, start)];
 }
 
+/** Unique month indices (`year*12 + month-1`) covered by any event,
+ *  including every month spanned by a multi-day/multi-month range. */
+export function calendarEventMonthKeys(events) {
+  const out = new Set();
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev) continue;
+    const a = isoDateParts(ev.start);
+    const b = isoDateParts(ev.end || ev.start);
+    if (!a) continue;
+    const startIdx = a.year * 12 + (a.month - 1);
+    const endIdx = b ? b.year * 12 + (b.month - 1) : startIdx;
+    const lo = Math.min(startIdx, endIdx);
+    const hi = Math.max(startIdx, endIdx);
+    for (let i = lo; i <= hi; i++) out.add(i);
+  }
+  return out;
+}
+
+/** Previous/next month (direction -1/+1) that has at least one event; null
+ *  when there is no such month in that direction. */
+export function adjacentEventMonth(events, year, month, direction) {
+  const dir = Number(direction) < 0 ? -1 : 1;
+  const y = Math.trunc(Number(year));
+  const m = Math.max(1, Math.min(12, Math.trunc(Number(month)) || 1));
+  const current = y * 12 + (m - 1);
+  const months = [...calendarEventMonthKeys(events)].sort((a, b) => a - b);
+  if (dir < 0) {
+    for (let i = months.length - 1; i >= 0; i--) {
+      if (months[i] < current) return { year: Math.floor(months[i] / 12), month: (months[i] % 12) + 1 };
+    }
+    return null;
+  }
+  for (const idx of months) {
+    if (idx > current) return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
+  }
+  return null;
+}
+
 export function shiftCalendarMonth(year, month, delta) {
   const base = (Math.trunc(Number(year)) || 0) * 12 + ((Math.trunc(Number(month)) || 1) - 1) + (Math.trunc(Number(delta)) || 0);
   const y = Math.floor(base / 12);

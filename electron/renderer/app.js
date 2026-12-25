@@ -48,7 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
-import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
+import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -6048,9 +6048,17 @@ function renderEditableTable(tableId, data) {
     const weekStart = normalizeRegional(state.meta.regional).week_start;
     const weeks = monthGrid(viewYM.year, viewYM.month, weekStart);
     const events = buildCalendarEvents(calRows, defs, selected);
-    const navBtn = (icon, title, fn) => el("button", {
-      class: "db-calendar-nav-btn mi", type: "button", title, "aria-label": title,
-      onmousedown: (e) => { e.preventDefault(); fn(); },
+    const prevEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, -1);
+    const nextEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, 1);
+    const goYM = (ym) => {
+      if (!ym) return;
+      state.calendarMonth[calKey] = ym;
+      rerenderMain();
+    };
+    const navBtn = (icon, title, fn, disabled = false, extraClass = "") => el("button", {
+      class: `db-calendar-nav-btn mi${extraClass ? ` ${extraClass}` : ""}`, type: "button", title, "aria-label": title,
+      disabled: disabled ? "disabled" : null,
+      onmousedown: (e) => { e.preventDefault(); if (!disabled) fn(); },
     }, icon);
     const head = el("div", { class: "db-calendar-head" },
       el("div", { class: "db-calendar-month" },
@@ -6058,19 +6066,18 @@ function renderEditableTable(tableId, data) {
         el("span", { class: "db-calendar-month-label" }, calendarMonthLabel(viewYM.year, viewYM.month)),
       ),
       el("div", { class: "db-calendar-nav" },
+        navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
         navBtn("chevron_left", "Previous month", () => goMonth(-1)),
         el("button", {
           class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
           onmousedown: (e) => {
             e.preventDefault();
-            openCalendarGotoDialog(viewYM, (next) => {
-              state.calendarMonth[calKey] = next;
-              rerenderMain();
-            });
+            openCalendarGotoDialog(viewYM, (next) => goYM(next));
           },
         }, "Go to…"),
         el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
         navBtn("chevron_right", "Next month", () => goMonth(1)),
+        navBtn("last_page", "Next month with events", () => goYM(nextEventYM), !nextEventYM, "db-calendar-jump-btn db-calendar-jump-next"),
       ),
     );
     const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },

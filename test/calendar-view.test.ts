@@ -16,6 +16,8 @@ import {
   shiftCalendarMonth,
   normalizeCalendarMonthInput,
   calendarDateValueForDay,
+  calendarEventMonthKeys,
+  adjacentEventMonth,
   buildCalendarEvents,
   eventsForDay,
 } from "../electron/renderer/calendar-model.js";
@@ -113,6 +115,28 @@ test("calendar add-page date values follow each date property format", () => {
   assert.equal(calendarDateValueForDay("not-a-day", "date"), null);
 });
 
+test("calendar jump arrows find the previous/next month that has events", () => {
+  const events = [
+    { start: "2026-10-05", end: "2026-10-05" },
+    { start: "2026-12-20", end: "2027-01-05" },
+    { start: "2027-02-14", end: "2027-02-14" },
+  ];
+  const keys = [...calendarEventMonthKeys(events)].sort((a, b) => a - b);
+  assert.deepEqual(keys, [2026 * 12 + 9, 2026 * 12 + 11, 2027 * 12, 2027 * 12 + 1]);
+  assert.deepEqual(adjacentEventMonth(events, 2026, 12, -1), { year: 2026, month: 10 });
+  assert.deepEqual(adjacentEventMonth(events, 2026, 12, 1), { year: 2027, month: 1 });
+  assert.deepEqual(adjacentEventMonth(events, 2027, 1, 1), { year: 2027, month: 2 });
+  assert.deepEqual(adjacentEventMonth(events, 2027, 1, -1), { year: 2026, month: 12 });
+  assert.deepEqual(adjacentEventMonth(events, 2026, 11, -1), { year: 2026, month: 10 });
+  assert.deepEqual(adjacentEventMonth(events, 2026, 11, 1), { year: 2026, month: 12 });
+  assert.deepEqual(adjacentEventMonth(events, 2026, 1, 1), { year: 2026, month: 10 });
+  assert.equal(adjacentEventMonth(events, 2026, 1, -1), null);
+  assert.deepEqual(adjacentEventMonth(events, 2027, 3, -1), { year: 2027, month: 2 });
+  assert.equal(adjacentEventMonth(events, 2027, 3, 1), null);
+  assert.equal(adjacentEventMonth([], 2026, 12, 1), null);
+  assert.equal(adjacentEventMonth([], 2026, 12, -1), null);
+});
+
 test("rows map to calendar events across date, datetime and range fields", () => {
   const rows = [
     { id: "r1", page: "DOC-1", Name: "Launch", Start: "2026-12-19", Due: "2026-12-20/2026-12-22", At: "2026-12-19T14:30" },
@@ -190,6 +214,8 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
     "openCalendarAddPropertyDialog", "addCalendarPage", "calendarDateValueForDay",
     "db-calendar-day-add", "calendar-add-overlay", "Add page on",
     "Which date property should be set",
+    "adjacentEventMonth", "db-calendar-jump-btn",
+    "first_page", "last_page", "Previous month with events", "Next month with events",
     "calendarCardConfig", "show_property_names", "db-calendar-event-prop", "db-calendar-event-field",
     "Visible properties (above the line: shown · below: hidden)",
   ]) {
@@ -213,9 +239,12 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
   assert.match(guide, /year and month/i);
   assert.match(guide, /Add page/i);
   assert.match(guide, /multiple date|Which date property|asks which date/i);
+  assert.match(guide, /non-empty|month with events|month that has events/i);
+  assert.match(guide, /\|<|previous.*events/i);
   assert.match(adr, /calendar/i);
   assert.match(adr, /date field/i);
   assert.match(adr, /range/i);
+  assert.match(adr, /non-empty|month with events|event_month/i);
   assert.match(adrCards, /calendar/i);
   assert.match(adrCards, /properties/i);
   assert.match(adrCards, /show_property_names/);

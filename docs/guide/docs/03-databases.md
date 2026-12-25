@@ -450,13 +450,16 @@ properties — or no date fields are selected for the calendar — the calendar 
 empty and does **not** allow adding rows through day clicks; use the normal
 **+ New page** button instead.
 
-Use the previous/next month arrows and **Today** to navigate, or click
-**Go to…** to open the **Go to date** overlay and enter a year and month to
-jump straight there. The first day of the week follows the workspace's
-regional setting. Click an event card to
-open its page using the view's **Open pages as** setting. Filters, sorts and
-row limits still apply to the pages included in the calendar. If a database
-has no date properties, the calendar shows a hint to add a Date column.
+Use the calendar navigation arrows and **Today** to move around: **|<** and
+**>|** jump to the previous/next non-empty month (the next month that has
+events), while **<** and **>** move one month at a time; they are disabled
+when there is no earlier/later month with events. Click **Go to…** to open
+the **Go to date** overlay and enter a year and month to jump straight there.
+The first day of the week follows the workspace's regional setting. Click an
+event card to open its page using the view's **Open pages as** setting.
+Filters, sorts and row limits still apply to the pages included in the
+calendar. If a database has no date properties, the calendar shows a hint to
+add a Date column.
 
 ### Sorting, grouping and filtering
 
