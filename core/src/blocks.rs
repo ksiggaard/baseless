@@ -97,6 +97,9 @@ pub struct Block {
     pub lang: Option<String>,
     /// Code block: show line numbers (fence info token `linenos`).
     pub line_numbers: bool,
+    /// Code block: hide the source and show only a rendered preview
+    /// (fence info token `preview`, used by Mermaid blocks).
+    pub preview_only: bool,
     /// Column layout: total number of equal-width columns in the row (0 =
     /// not in a column row; 2..=4 when in one), this block's column index,
     /// and an id shared by the blocks of the same column row.
@@ -107,7 +110,7 @@ pub struct Block {
 
 impl Block {
     pub fn new(ty: BlockType, text: &str) -> Block {
-        Block { ty, text: text.to_string(), checked: false, depth: 0, lang: None, line_numbers: false, columns: 0, column: 0, column_group: None }
+        Block { ty, text: text.to_string(), checked: false, depth: 0, lang: None, line_numbers: false, preview_only: false, columns: 0, column: 0, column_group: None }
     }
 }
 
@@ -131,6 +134,9 @@ pub fn block_to_json(b: &Block) -> serde_json::Value {
         if b.line_numbers {
             obj.insert("line_numbers".into(), serde_json::Value::Bool(true));
         }
+        if b.preview_only {
+            obj.insert("preview_only".into(), serde_json::Value::Bool(true));
+        }
     }
     if b.columns >= 2 {
         obj.insert("columns".into(), serde_json::Value::Number(b.columns.into()));
@@ -149,10 +155,11 @@ pub fn block_from_json(v: &serde_json::Value) -> Option<Block> {
     let depth = v.get("depth").and_then(|d| d.as_u64()).unwrap_or(0).min(8) as u8;
     let lang = v.get("lang").and_then(|l| l.as_str()).map(|x| x.to_string());
     let line_numbers = v.get("line_numbers").and_then(|c| c.as_bool()).unwrap_or(false);
+    let preview_only = v.get("preview_only").and_then(|c| c.as_bool()).unwrap_or(false);
     let columns = v.get("columns").and_then(|c| c.as_u64()).unwrap_or(0).min(4) as u8;
     let column = v.get("column").and_then(|c| c.as_u64()).unwrap_or(0).min(3) as u8;
     let column_group = v.get("column_group").and_then(|g| g.as_str()).map(|x| x.to_string());
-    Some(Block { ty, text, checked, depth, lang, line_numbers, columns, column, column_group })
+    Some(Block { ty, text, checked, depth, lang, line_numbers, preview_only, columns, column, column_group })
 }
 
 /// Placeholder line used in page markdown for an empty paragraph block.
@@ -280,8 +287,8 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             }
             let end = if j < lines.len() { j } else { lines.len() - 1 };
             // Fence info: optional language tag (e.g. `rust`) and/or the
-            // `linenos` token. Any other info string (e.g. `db-view VIEW-1`)
-            // is a directive-like custom block we keep verbatim.
+            // `linenos` / `preview` tokens. Any other info string (e.g.
+            // `db-view VIEW-1`) is a directive-like custom block we keep verbatim.
             if info == "table" {
                 blocks.push(Block::new(BlockType::Table, &body.join("\n")));
                 i = if j < lines.len() { j + 1 } else { lines.len() };
@@ -304,15 +311,23 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             }
             let tokens: Vec<&str> = info.split_whitespace().collect();
             let valid_lang = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '_' || c == '#');
-            // Code when info is: "", a language, `<lang> linenos`, or `linenos`.
-            let (rest, linenos) = match tokens.last() {
-                Some(&"linenos") => (&tokens[..tokens.len() - 1], true),
-                _ => (&tokens[..], false),
-            };
+            // Code when info is empty, a language, and/or flag tokens
+            // `linenos` and `preview` in any order.
+            let mut rest = tokens.as_slice();
+            let mut linenos = false;
+            let mut preview_only = false;
+            loop {
+                match rest.last() {
+                    Some(&"linenos") if !linenos => { linenos = true; rest = &rest[..rest.len() - 1]; }
+                    Some(&"preview") if !preview_only => { preview_only = true; rest = &rest[..rest.len() - 1]; }
+                    _ => break,
+                }
+            }
             let is_code = rest.len() <= 1 && rest.iter().all(|t| valid_lang(t));
             if is_code {
                 let mut blk = Block::new(BlockType::Code, &body.join("\n"));
                 blk.line_numbers = linenos;
+                blk.preview_only = preview_only;
                 blk.lang = rest.first().map(|t| t.to_string()).filter(|t| !t.is_empty());
                 blocks.push(blk);
             } else {
@@ -433,7 +448,7 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
         }
         if let Some(rest) = t.strip_prefix("- [x] ").or_else(|| t.strip_prefix("* [x] ")) {
             flush(&mut para, &mut blocks);
-            blocks.push(Block { ty: BlockType::Todo, text: rest.to_string(), checked: true, depth: list_depth, lang: None, line_numbers: false, columns: 0, column: 0, column_group: None });
+            blocks.push(Block { ty: BlockType::Todo, text: rest.to_string(), checked: true, depth: list_depth, lang: None, line_numbers: false, preview_only: false, columns: 0, column: 0, column_group: None });
             i += 1;
             continue;
         }
@@ -576,13 +591,13 @@ fn render_single(b: &Block) -> String {
         BlockType::Heading4 => format!("#### {}", b.text),
         BlockType::Quote => format!("> {}", b.text),
         BlockType::Code => {
-            let info = match (&b.lang, b.line_numbers) {
-                (Some(l), true) if !l.is_empty() => format!("{l} linenos"),
-                (Some(l), false) if !l.is_empty() => l.clone(),
-                (_, true) => "linenos".to_string(),
-                _ => String::new(),
-            };
-            format!("```{info}\n{}\n```", b.text)
+            let mut info: Vec<&str> = Vec::new();
+            if let Some(l) = b.lang.as_deref() {
+                if !l.is_empty() { info.push(l); }
+            }
+            if b.line_numbers { info.push("linenos"); }
+            if b.preview_only { info.push("preview"); }
+            format!("```{}\n{}\n```", info.join(" "), b.text)
         }
         BlockType::Divider => "---".to_string(),
         BlockType::Image => b.text.clone(),

@@ -78,3 +78,12 @@ test("parseMarkdownBlocks restores empty spacing paragraphs from the marker", ()
     ], marker);
   }
 });
+
+test("parseMarkdownBlocks preserves code fence flags (linenos/preview) from fenced markdown", () => {
+  const md = "```mermaid preview\ngraph TD\n  A --> B\n```\n\n```mermaid linenos preview\ngraph LR\n  A --> B\n```\n";
+  const blocks = parseMarkdownBlocks(md);
+  assert.deepEqual(blocks, [
+    { type: "code", text: "graph TD\n  A --> B", lang: "mermaid", preview_only: true },
+    { type: "code", text: "graph LR\n  A --> B", lang: "mermaid", line_numbers: true, preview_only: true },
+  ]);
+});

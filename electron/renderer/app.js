@@ -18,11 +18,12 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
+import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlockAt, deleteBlocksAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
-import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText } from "./mermaid-block.js";
+import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport, mermaidBackgroundColor } from "./mermaid-block.js";
+import { spoilerRedactionLines } from "./spoiler-block.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
@@ -47,7 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
-import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
+import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
 import { AI_MODES, normalizeAiMode, aiModeInfo, aiModeAllowsTool, isReadOnlyAiTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
@@ -289,6 +290,7 @@ const state = {
   uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   windowMaximized: false, // custom top bar maximize/restore button state
   theme: resolveRandomTheme(normalizeThemeSettings(readStoredJson("baseless.theme", null))), // install-wide theme settings
+  omarchy: { available: false, name: "" }, // detected Omarchy desktop palette (only shown when present)
   welcomeThemes: null, // random theme previews on the welcome page (stable while shown)
   fontOptions: FONT_OPTIONS, // static fallback until system fonts are enumerated
   fontSource: null, // "fc-list" when installed fonts were loaded
@@ -448,10 +450,40 @@ function applyTheme() {
     }
   });
 }
+function normalizeThemeForApp(raw) {
+  const n = normalizeThemeSettings(raw, state.fontOptions);
+  if (n.general === SYSTEM_THEME_ID && !state.omarchy.available) {
+    return normalizeThemeSettings({ ...n, general: DEFAULT_THEME_SETTINGS.general, generalRandom: "" }, state.fontOptions);
+  }
+  return n;
+}
 function updateTheme(next) {
-  state.theme = normalizeThemeSettings(next, state.fontOptions);
+  state.theme = normalizeThemeForApp(next);
   try { localStorage.setItem("baseless.theme", JSON.stringify(state.theme)); } catch { /* ignore */ }
   applyTheme();
+}
+/** Adopt the current Omarchy palette from main (or hide the option when absent). */
+function adoptOmarchyTheme(info, { initial = false } = {}) {
+  const available = !!(info && info.available && info.general && info.code);
+  state.omarchy = { available, name: available && info.name ? String(info.name) : "" };
+  setSystemThemeSchemes(available ? { general: info.general, code: info.code } : null);
+  let fallback = false;
+  if (state.theme.general === SYSTEM_THEME_ID && !available) {
+    state.theme = normalizeThemeSettings({ ...state.theme, general: DEFAULT_THEME_SETTINGS.general, generalRandom: "" }, state.fontOptions);
+    try { localStorage.setItem("baseless.theme", JSON.stringify(state.theme)); } catch { /* ignore */ }
+    fallback = true;
+  }
+  if (!initial) {
+    applyTheme();
+    if (fallback || state.selection?.kind === "settings") render();
+  }
+  return fallback;
+}
+/** Theme list for pickers; System (Omarchy) is only included when detected. */
+function themeSchemeList(includeSystem = false) {
+  const list = GENERAL_SCHEMES.slice();
+  if (includeSystem && state.omarchy.available) list.unshift(generalScheme(SYSTEM_THEME_ID));
+  return list;
 }
 function persistThemePresets() {
   try { localStorage.setItem("baseless.themePresets", JSON.stringify(state.themePresets)); } catch { /* ignore */ }
@@ -1702,6 +1734,7 @@ function applyCommand(type) {
     b.text = MERMAID_TEMPLATE;
     b.lang = "mermaid";
     delete b.line_numbers;
+    delete b.preview_only;
     const at = blocks.indexOf(b);
     if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
       const after = newBlock("paragraph", "");
@@ -1736,8 +1769,9 @@ function applyCommand(type) {
   focusBlock(uid, type === "divider" ? "none" : "end");
 }
 
-function focusBlock(uid, where = "end") {
-  requestAnimationFrame(() => {
+let pendingBlockFocusFrame = 0;
+function focusBlock(uid, where = "end", offset = null) {
+  const applyFocus = () => {
     const row = document.querySelector(`[data-block-uid="${uid}"]`);
     if (!row || !row.isConnected) return;
     // Code blocks are a textarea; everything else is a contenteditable div.
@@ -1745,7 +1779,9 @@ function focusBlock(uid, where = "end") {
     if (codeInput && codeInput.isConnected) {
       setActiveBlock(uid);
       codeInput.focus();
-      const pos = where === "start" ? 0 : codeInput.value.length;
+      const pos = typeof offset === "number"
+        ? Math.max(0, Math.min(codeInput.value.length, offset))
+        : (where === "start" ? 0 : codeInput.value.length);
       try { codeInput.setSelectionRange(pos, pos); } catch { /* ignore */ }
       return;
     }
@@ -1755,14 +1791,34 @@ function focusBlock(uid, where = "end") {
     try {
       editable.focus();
       const range = document.createRange();
-      if (where === "start") range.setStart(editable, 0);
-      else range.selectNodeContents(editable);
-      range.collapse(where !== "end" && where !== "none");
+      if (typeof offset === "number") {
+        const pt = pointAtTextOffset(editable, offset);
+        range.setStart(pt.node, pt.offset);
+        range.collapse(true);
+      } else if (where === "start") {
+        range.setStart(editable, 0);
+        range.collapse(true);
+      } else {
+        range.selectNodeContents(editable);
+        range.collapse(false);
+      }
       if (!editable.contains(range.startContainer)) return;
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
     } catch { /* the block may have been re-rendered between scheduling and now */ }
+  };
+  // Focus immediately when the rerendered DOM is already in place: waiting for
+  // a frame loses keystrokes and lets stale focus requests steal the caret.
+  if (pendingBlockFocusFrame) {
+    cancelAnimationFrame(pendingBlockFocusFrame);
+    pendingBlockFocusFrame = 0;
+  }
+  const row = document.querySelector(`[data-block-uid="${uid}"]`);
+  if (row && row.isConnected) { applyFocus(); return; }
+  pendingBlockFocusFrame = requestAnimationFrame(() => {
+    pendingBlockFocusFrame = 0;
+    applyFocus();
   });
 }
 
@@ -1800,6 +1856,23 @@ function textOffsetIn(root, node, offset) {
     pre.setEnd(node, offset);
     return pre.toString().length;
   } catch { return null; }
+}
+
+function editableTextLength(editable) {
+  if (!editable) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(editable);
+  return range.toString().length;
+}
+
+function caretOffsetInEditable(editable) {
+  if (!editable) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!range.collapsed) return null;
+  if (!editable.contains(range.startContainer)) return null;
+  return textOffsetIn(editable, range.startContainer, range.startOffset);
 }
 
 function pointAtTextOffset(root, offset) {
@@ -1923,9 +1996,8 @@ function extendSelectionAcrossBlocks(e, blocks, index, editable) {
   // then restore the anchored selection extended to the target boundary.
   try {
     if (targetEditable.classList?.contains("code-input")) {
-      targetEditable.focus();
-      const pos = dir === "down" ? 0 : targetEditable.value.length;
-      // textarea cannot be part of a DOM range selection: fall back to native.
+      // A textarea cannot be part of a DOM range selection; leave focus and
+      // let native Shift+Arrow continue inside the current block.
       return false;
     }
     targetEditable.focus();
@@ -6129,7 +6201,7 @@ function renderDbViewTabs(tableId, data) {
 /** "New view" dialog: name, layout (Table/List/Board + board base property),
  *  grouping and filters all in the first dialog. Sort/current group display
  *  come from the current view; the new view is created and selected. */
-function openNewViewDialog(tableId, data) {
+function openNewViewDialog(tableId, data, opts = {}) {
   const st = tableViewState(tableId);
   const views = data.views || [];
   const defs = (data.column_defs || []).slice();
@@ -6141,7 +6213,7 @@ function openNewViewDialog(tableId, data) {
   let layoutDraft = normalizeViewLayout(data.layout);
   const boardChoices = boardBaseColumns(defs);
   let boardBy = (currentBoard && currentBoard.by) || boardChoices[0]?.key || "";
-  const filterDraft = normalizeFilter(structuredClone(effectiveFilter(st, views)));
+  const filterDraft = normalizeFilter(structuredClone(opts.filter || effectiveFilter(st, views)));
   if (filterIsEmpty(filterDraft)) filterDraft.children = [];
   let groupDraft = normalizeGroupBy(structuredClone(currentGroup));
   const sorts = effectiveSorts(tableId, data);
@@ -6861,6 +6933,15 @@ function openBoardColumnsDialog(tableId, data, opts = {}) {
 function openViewsSettingsPopover(anchor, tableId, data) {
   document.querySelectorAll(".views-settings-popover").forEach((n) => n.remove());
   let currentData = data;
+  const initialViewState = tableViewState(tableId);
+  const initialActiveView = initialViewState.activeViewId
+    ? (data.views || []).find((v) => v.id === initialViewState.activeViewId)
+    : null;
+  let draftSorts = structuredClone(initialViewState.tempSort || (initialActiveView && initialActiveView.sort) || []);
+  let draftGroupBy = normalizeGroupBy(initialViewState.tempGroupBy || (initialActiveView && initialActiveView.group_by) || null);
+  const cleanDraftSorts = () => draftSorts
+    .filter((s) => s.field && s.field.trim())
+    .map((s) => ({ field: s.field, direction: s.direction === "desc" ? "desc" : "asc" }));
   const pop = el("div", { class: "prop-popover views-settings-popover" });
   const viewButton = () => document.querySelector(".db-views-btn") || anchor;
   const setButtonOpen = (on) => {
@@ -6891,6 +6972,142 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       if (r.result.open_mode !== undefined) targetData.open_mode = r.result.open_mode;
     }
     return true;
+  };
+  const persistViewQuery = async (patch) => {
+    const d = currentData;
+    if (!!d.locked || currentReadonly()) return false;
+    const st = tableViewState(tableId);
+    const active = st.activeViewId ? (d.views || []).find((v) => v.id === st.activeViewId) : null;
+    if (active) {
+      const res = await dbRequest("upsert_view", { id: active.id, name: active.name, ...patch });
+      if (!res) return false;
+      st.tempSort = null;
+      st.tempGroupBy = null;
+    } else {
+      if (Object.prototype.hasOwnProperty.call(patch, "sort")) st.tempSort = patch.sort;
+      if (Object.prototype.hasOwnProperty.call(patch, "group_by")) st.tempGroupBy = patch.group_by;
+    }
+    delete state.tablePage[tableId];
+    await reloadTable(tableId);
+    currentData = currentTableData(tableId) || currentData;
+    redraw();
+    positionPop();
+    setButtonOpen(true);
+    return true;
+  };
+  const renderViewSorts = () => {
+    const defs = (currentData.column_defs || []).slice();
+    const locked = !!currentData.locked || currentReadonly();
+    const rows = draftSorts.map((s, i) => {
+      const colSel = el("select", { class: "filter-field", disabled: locked ? "disabled" : null },
+        el("option", { value: "" }, "Choose column"),
+        ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
+      );
+      colSel.value = s.field || "";
+      if (s.field && !defs.some((d) => d.key === s.field)) {
+        colSel.append(el("option", { value: s.field }, `Missing column (${s.field})`));
+        colSel.value = s.field;
+      }
+      const dirSel = el("select", { class: "filter-op", disabled: locked ? "disabled" : null },
+        el("option", { value: "asc" }, "Ascending"),
+        el("option", { value: "desc" }, "Descending"),
+      );
+      dirSel.value = s.direction === "desc" ? "desc" : "asc";
+      const saveSort = () => {
+        const list = cleanDraftSorts();
+        void persistViewQuery({ sort: list.length ? list : null });
+      };
+      colSel.addEventListener("change", () => { s.field = colSel.value; saveSort(); });
+      dirSel.addEventListener("change", () => { s.direction = dirSel.value; saveSort(); });
+      return el("div", { class: "filter-rule" }, colSel, dirSel,
+        el("button", { class: "filter-remove mi", type: "button", title: "Move up", disabled: locked || i === 0 ? "disabled" : null, onmousedown: (e) => {
+          e.preventDefault();
+          if (locked || i === 0) return;
+          const [x] = draftSorts.splice(i, 1);
+          draftSorts.splice(i - 1, 0, x);
+          saveSort();
+        } }, "arrow_upward"),
+        el("button", { class: "filter-remove mi", type: "button", title: "Remove sort", disabled: locked ? "disabled" : null, onmousedown: (e) => {
+          e.preventDefault();
+          if (locked) return;
+          draftSorts.splice(i, 1);
+          saveSort();
+        } }, "close"),
+      );
+    });
+    return el("div", { class: "filter-settings-sec" },
+      ...rows,
+      rows.length === 0 ? el("div", { class: "filter-empty-hint" }, "No sort — custom page order.") : null,
+      el("div", { class: "filter-settings-actions" },
+        el("button", { class: "small-btn", type: "button", disabled: locked ? "disabled" : null, onmousedown: (e) => {
+          e.preventDefault();
+          if (locked) return;
+          draftSorts.push({ field: defs[0]?.key || "", direction: "asc" });
+          const list = cleanDraftSorts();
+          void persistViewQuery({ sort: list.length ? list : null });
+        } }, "+ Sort column"),
+      ),
+    );
+  };
+  const renderViewGroupBy = () => {
+    const defs = (currentData.column_defs || []).slice();
+    const locked = !!currentData.locked || currentReadonly();
+    const fieldSel = el("select", { class: "filter-field", disabled: locked ? "disabled" : null },
+      el("option", { value: "" }, "No grouping"),
+      ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
+    );
+    fieldSel.value = draftGroupBy ? draftGroupBy.field : "";
+    const def = draftGroupBy ? defs.find((d) => d.key === draftGroupBy.field) || null : null;
+    const pt = def ? propTypeForColumn(def) : "";
+    fieldSel.addEventListener("change", () => {
+      const key = fieldSel.value;
+      if (!key) draftGroupBy = null;
+      else {
+        const d = defs.find((x) => x.key === key);
+        const t = d ? propTypeForColumn(d) : "";
+        const dateDefault = t === "date" || t === "created_time" || t === "last_edited_time" ? "day" : null;
+        draftGroupBy = { field: key, date: dateDefault, number: t === "number" ? { mode: "distinct" } : null };
+      }
+      void persistViewQuery({ group_by: draftGroupBy ? structuredClone(draftGroupBy) : null });
+    });
+    const extras = [];
+    if (draftGroupBy && pt === "number") {
+      const modeSel = el("select", { class: "filter-op", title: "Number grouping", disabled: locked ? "disabled" : null },
+        el("option", { value: "distinct" }, "Each number"),
+        el("option", { value: "range" }, "Range of"),
+      );
+      modeSel.value = draftGroupBy.number && draftGroupBy.number.mode === "range" ? "range" : "distinct";
+      extras.push(el("span", { class: "filter-inline-label" }, "Numbers:"), modeSel);
+      if (modeSel.value === "range") {
+        const intervalInp = el("input", { class: "filter-value", type: "number", min: "1", step: "any", value: String(draftGroupBy.number?.interval ?? 10), title: "Range size", disabled: locked ? "disabled" : null });
+        intervalInp.addEventListener("change", () => {
+          const n = Number(intervalInp.value);
+          draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: Number.isFinite(n) && n > 0 ? n : 10 } };
+          void persistViewQuery({ group_by: structuredClone(draftGroupBy) });
+        });
+        extras.push(intervalInp);
+      }
+      modeSel.addEventListener("change", () => {
+        if (modeSel.value === "range") draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: draftGroupBy.number?.interval || 10 } };
+        else draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "distinct" } };
+        void persistViewQuery({ group_by: draftGroupBy ? structuredClone(draftGroupBy) : null });
+      });
+    }
+    if (draftGroupBy && draftGroupBy.date) {
+      const dateSel = el("select", { class: "filter-op", title: "Date bucket", disabled: locked ? "disabled" : null },
+        ...DATE_BUCKETS.map((b) => el("option", { value: b.id }, b.label)),
+      );
+      dateSel.value = draftGroupBy.date;
+      dateSel.addEventListener("change", () => {
+        draftGroupBy = { ...draftGroupBy, date: dateSel.value };
+        void persistViewQuery({ group_by: structuredClone(draftGroupBy) });
+      });
+      extras.push(el("span", { class: "filter-inline-label" }, "By:"), dateSel);
+    }
+    return el("div", { class: "filter-settings-sec" },
+      el("div", { class: "filter-rule" }, fieldSel, ...extras),
+      el("div", { class: "filter-empty-hint" }, "One sub-table per distinct value, with the value as the headline."),
+    );
   };
   const redraw = () => {
     const d = currentData;
@@ -6979,7 +7196,57 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "view_column"), "Column options"),
         ]
       : [];
+    let nameRow = null;
+    if (activeView) {
+      if (!locked) {
+        const nameInput = el("input", {
+          class: "filter-name-input views-view-name-input", type: "text", value: activeView.name || "",
+          placeholder: "View name", spellcheck: "false", autocomplete: "off",
+        });
+        const commitName = async () => {
+          const name = nameInput.value.trim();
+          if (!name) { nameInput.value = activeView.name || ""; return; }
+          if (name === activeView.name) return;
+          const res = await dbRequest("upsert_view", { id: activeView.id, name });
+          if (!res) return;
+          await reloadTable(tableId);
+          currentData = currentTableData(tableId) || currentData;
+          redraw();
+          positionPop();
+          setButtonOpen(true);
+        };
+        nameInput.addEventListener("change", () => { void commitName(); });
+        nameInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); nameInput.blur(); }
+        });
+        const iconBtn = el("button", {
+          class: "views-settings-icon-btn", type: "button", title: "Change view icon", "aria-label": "Change view icon",
+          onmousedown: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+            openViewIconPicker(activeView, tableId, iconBtn);
+          },
+        }, viewIconEl(activeView));
+        nameRow = el("div", { class: "views-settings-name" },
+          el("div", { class: "filter-sec-title" }, "View name"),
+          el("div", { class: "views-settings-name-edit" },
+            iconBtn,
+            nameInput,
+          ),
+        );
+      } else {
+        nameRow = el("div", { class: "views-settings-name" },
+          el("div", { class: "filter-sec-title" }, "View name"),
+          el("div", { class: "views-settings-name-edit" },
+            el("span", { class: "views-settings-icon-static" }, viewIconEl(activeView)),
+            el("div", { class: "filter-name-hint" }, activeView.name || ""),
+          ),
+        );
+      }
+    }
     pop.replaceChildren(
+      ...(nameRow ? [nameRow] : []),
       el("div", { class: "filter-sec-title" }, "View layout"),
       el("div", { class: "views-settings-row" },
         optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
@@ -6998,6 +7265,10 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         el("div", { class: "filter-sec-title" }, "Board layout"),
         el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
       ] : []),
+      el("div", { class: "filter-sec-title" }, "Sort"),
+      renderViewSorts(),
+      el("div", { class: "filter-sec-title" }, "Group by"),
+      renderViewGroupBy(),
       el("div", { class: "filter-sec-title" }, "Open pages as"),
       el("div", { class: "views-settings-row" },
         optBtn("Page", openModeNow === "page", () => setOpenMode("page"), "description"),
@@ -7094,9 +7365,9 @@ function openViewRenameDialog(view, tableId) {
 /** Icon picker for a view tab: searchable Material icons, an emoji/short
  *  text input, and a Default button (clears to the table icon). Saves via
  *  upsert_view icon. */
-function openViewIconPicker(view, tableId) {
+function openViewIconPicker(view, tableId, anchorEl = null) {
   document.querySelectorAll(".view-icon-popover").forEach((n) => n.remove());
-  const anchor = document.querySelector(`.db-view-tab[data-view-id="${CSS.escape(view.id)}"]`);
+  const anchor = anchorEl || document.querySelector(`.db-view-tab[data-view-id="${CSS.escape(view.id)}"]`);
   const r = anchor ? anchor.getBoundingClientRect() : { left: 200, top: 200, right: 220 };
   const pop = el("div", { class: "prop-popover view-icon-popover", style: `left:${Math.round(r.right + 6)}px; top:${Math.round(r.top)}px` });
   const current = view.icon || "";
@@ -7167,10 +7438,14 @@ function renderDbViewBar(tableId, data, addRow = null) {
   const filter = effectiveFilter(st, views);
   const ruleCount = countRules(filter);
   const filtered = !filterIsEmpty(filter);
+  const active = st.activeViewId ? views.find((v) => v.id === st.activeViewId) : null;
+  const tempFilterActive = !!(st.tempFilter && !filterIsEmpty(st.tempFilter));
+  const savedFilterActive = !!(active && !filterIsEmpty(active.filter || emptyGroup()));
+  const locked = !!data.locked || currentReadonly();
 
   const filterBtn = el("button", {
     class: `small-btn db-filter-btn${filtered ? " active" : ""}`,
-    title: filtered ? describeFilter(filter, defs) : "Filter, sort and group pages",
+    title: filtered ? describeFilter(filter, defs) : "Filter pages",
     onmousedown: (e) => {
       e.preventDefault();
       openFilterPopover(filterBtn, tableId, data);
@@ -7181,30 +7456,59 @@ function renderDbViewBar(tableId, data, addRow = null) {
     filtered ? el("span", { class: "db-filter-count" }, String(ruleCount)) : null,
   );
 
-  const clearBtn = (filtered || effectiveGroupBy(tableId, data) || effectiveSorts(tableId, data) || st.tempFilter || st.tempSort || st.tempGroupBy || st.tempGroupDisplay)
-    ? el("button", {
-        class: "small-btn db-filter-clear",
-        title: "Clear filters, sort and grouping",
-        "aria-label": "Clear filters, sort and grouping",
-        onmousedown: async (e) => {
-          e.preventDefault();
-          st.tempFilter = null;
-          st.draft = null;
-          st.dirty = false;
-          st.tempSort = null;
-          st.tempGroupBy = null;
-          st.tempGroupDisplay = null;
-          delete state.tablePage[tableId];
-          if (st.activeViewId) {
-            await selectTableView(tableId, null);
-          } else { await loadTable(tableId); rerenderMain(); }
+  const clearFilter = async () => {
+    if (st.tempFilter) {
+      st.tempFilter = null;
+      st.draft = null;
+      st.dirty = false;
+      delete state.tablePage[tableId];
+      await loadTable(tableId);
+      rerenderMain();
+      return;
+    }
+    if (!active || !savedFilterActive) return;
+    if (locked) { showToast("Locked — clear the filter after unlocking"); return; }
+    const ok = await confirmDialog({
+      title: "Clear filter from this view?",
+      message: `Remove the filter from the “${active.name}” view? Pages and other views stay unchanged.`,
+      confirmLabel: "Clear filter",
+    });
+    if (!ok) return;
+    const res = await dbRequest("upsert_view", { id: active.id, name: active.name, filter: emptyGroup() });
+    if (!res) return;
+    st.tempFilter = null;
+    st.draft = null;
+    st.dirty = false;
+    delete state.tablePage[tableId];
+    await reloadTable(tableId);
+  };
+
+  const filterWell = filtered
+    ? el("div", { class: "db-filter-well", role: "group", "aria-label": "Active filter" },
+        el("button", {
+          class: "db-filter-well-main", type: "button", title: "Edit filter",
+          onmousedown: (e) => {
+            e.preventDefault();
+            openFilterPopover(filterBtn, tableId, data);
+          },
         },
-      }, el("span", { class: "mi db-filter-icon", "aria-hidden": "true" }, "filter_alt_off"))
+          el("span", { class: "mi db-filter-well-icon", "aria-hidden": "true" }, "filter_alt"),
+          el("span", { class: "db-filter-well-text" }, describeFilter(filter, defs)),
+          tempFilterActive ? el("span", { class: "db-temp-badge", title: "Temporary filter — not saved" }, "Temporary") : null,
+        ),
+        el("button", {
+          class: "db-filter-well-clear db-filter-clear mi", type: "button",
+          title: tempFilterActive ? "Clear temporary filter" : "Clear filter from view",
+          "aria-label": tempFilterActive ? "Clear temporary filter" : "Clear filter from view",
+          disabled: !tempFilterActive && locked ? "disabled" : null,
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); void clearFilter(); },
+        }, "filter_alt_off"),
+      )
     : null;
 
-  const tempActive = !!(st.tempFilter || st.tempSort || st.tempGroupBy || st.tempGroupDisplay);
   const groupBy = effectiveGroupBy(tableId, data);
   const sorts = effectiveSorts(tableId, data);
+  const tempViewActive = !!(st.tempSort || st.tempGroupBy || st.tempGroupDisplay);
   // Group display (hide/unhide/reorder) button — only when grouping is active.
   let groupsBtn = null;
   let hiddenBadge = 0;
@@ -7228,12 +7532,11 @@ function renderDbViewBar(tableId, data, addRow = null) {
     );
   }
   const summaryParts = [];
-  if (filtered) summaryParts.push(describeFilter(filter, defs));
   if (groupBy) summaryParts.push(`Grouped by ${describeGroupBy(groupBy, defs)}`);
   if (sorts) summaryParts.push(`Sorted by ${sorts.map((x) => `${labelOfKey(defs, x.field)} ${x.direction === "desc" ? "↓" : "↑"}`).join(", ")}`);
   const summary = summaryParts.length
     ? el("span", { class: "db-filter-summary" },
-        tempActive ? el("span", { class: "db-temp-badge", title: "Temporary filter/sort/grouping — not saved" }, "Temporary") : null,
+        tempViewActive ? el("span", { class: "db-temp-badge", title: "Temporary sort/grouping — not saved" }, "Temporary") : null,
         summaryParts.join(" · "),
       )
     : null;
@@ -7251,11 +7554,11 @@ function renderDbViewBar(tableId, data, addRow = null) {
   );
 
   return el("div", { class: "db-view-bar" },
+    filterWell,
     summary,
     el("div", { class: "db-view-tools" },
       groupsBtn,
       filterBtn,
-      clearBtn,
       viewsBtn,
       ...(addRow ? [addRow] : []),
     ),
@@ -7826,18 +8129,10 @@ function openFilterPopover(anchor, tableId, data) {
   const editingView = !!active;
   let draft = normalizeFilter(structuredClone(effectiveFilter(st, views)));
   if (filterIsEmpty(draft) && draft.children.length === 0) draft = emptyGroup();
-  const draftSorts = structuredClone(st.tempSort || (active && active.sort) || []);
-  let draftGroupBy = normalizeGroupBy(st.tempGroupBy || (active && active.group_by) || null);
 
   const pop = el("div", { class: "prop-popover filter-popover" });
   let countTimer = 0;
   const body = el("div", { class: "filter-pop-body" });
-  const settingsBody = el("div", { class: "filter-settings-body" });
-  const nameRow = el("div", { class: "filter-pop-name" },
-    el("input", { class: "filter-name-input", type: "text", placeholder: "View name", value: active ? active.name : "", spellcheck: "false", autocomplete: "off" }),
-    el("span", { class: "filter-name-hint" }, locked ? "Locked — temporary filters only" : (editingView ? "Saving updates this view" : "Apply saves a new view")),
-  );
-  const nameInput = nameRow.querySelector("input");
   const err = el("div", { class: "filter-pop-error" });
   const countEl = el("span", { class: "filter-pop-count" });
 
@@ -7866,106 +8161,8 @@ function openFilterPopover(anchor, tableId, data) {
     }, 80);
   };
 
-  const defFor = (key) => defs.find((d) => d.key === key) || null;
-
-  // ---- Sort list (multi-column) ------------------------------------------
-  const renderSorts = () => {
-    const rows = draftSorts.map((s, i) => {
-      const colSel = el("select", { class: "filter-field" },
-        el("option", { value: "" }, "Choose column"),
-        ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
-      );
-      colSel.value = s.field || "";
-      if (s.field && !defFor(s.field)) {
-        colSel.append(el("option", { value: s.field }, `Missing column (${s.field})`));
-        colSel.value = s.field;
-      }
-      const dirSel = el("select", { class: "filter-op" },
-        el("option", { value: "asc" }, "Ascending"),
-        el("option", { value: "desc" }, "Descending"),
-      );
-      dirSel.value = s.direction === "desc" ? "desc" : "asc";
-      colSel.addEventListener("change", () => { s.field = colSel.value; });
-      dirSel.addEventListener("change", () => { s.direction = dirSel.value; });
-      return el("div", { class: "filter-rule" }, colSel, dirSel,
-        el("button", { class: "filter-remove mi", title: "Move up", disabled: i === 0, onmousedown: (e) => { e.preventDefault(); if (i > 0) { const [x] = draftSorts.splice(i, 1); draftSorts.splice(i - 1, 0, x); renderSettings(); } } }, "arrow_upward"),
-        el("button", { class: "filter-remove mi", title: "Remove sort", onmousedown: (e) => { e.preventDefault(); draftSorts.splice(i, 1); renderSettings(); } }, "close"),
-      );
-    });
-    return el("div", { class: "filter-settings-sec" },
-      el("div", { class: "filter-sec-title" }, "Sort"),
-      ...rows,
-      rows.length === 0 ? el("div", { class: "filter-empty-hint" }, "No sort — custom page order.") : null,
-      el("div", { class: "filter-settings-actions" },
-        el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); draftSorts.push({ field: defs[0]?.key || "", direction: "asc" }); renderSettings(); } }, "+ Sort column"),
-      ),
-    );
-  };
-
-  // ---- Group by -----------------------------------------------------------
-  const renderGroupBy = () => {
-    const fieldSel = el("select", { class: "filter-field" },
-      el("option", { value: "" }, "No grouping"),
-      ...defs.map((d) => el("option", { value: d.key }, d.label || d.key)),
-    );
-    fieldSel.value = draftGroupBy ? draftGroupBy.field : "";
-    const def = draftGroupBy ? defFor(draftGroupBy.field) : null;
-    const pt = def ? propTypeForColumn(def) : "";
-    fieldSel.addEventListener("change", () => {
-      const key = fieldSel.value;
-      if (!key) draftGroupBy = null;
-      else {
-        const d = defFor(key);
-        const t = d ? propTypeForColumn(d) : "";
-        const dateDefault = t === "date" || t === "created_time" || t === "last_edited_time" ? "day" : null;
-        draftGroupBy = { field: key, date: dateDefault, number: t === "number" ? { mode: "distinct" } : null };
-      }
-      renderSettings();
-    });
-    const extras = [];
-    if (draftGroupBy && pt === "number") {
-      const modeSel = el("select", { class: "filter-op", title: "Number grouping" },
-        el("option", { value: "distinct" }, "Each number"),
-        el("option", { value: "range" }, "Range of"),
-      );
-      modeSel.value = draftGroupBy.number && draftGroupBy.number.mode === "range" ? "range" : "distinct";
-      extras.push(el("span", { class: "filter-inline-label" }, "Numbers:"), modeSel);
-      if (modeSel.value === "range") {
-        const intervalInp = el("input", { class: "filter-value", type: "number", min: "1", step: "any", value: String(draftGroupBy.number?.interval ?? 10), title: "Range size" });
-        intervalInp.addEventListener("input", () => {
-          const n = Number(intervalInp.value);
-          draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: Number.isFinite(n) && n > 0 ? n : 10 } };
-        });
-        extras.push(intervalInp);
-      }
-      modeSel.addEventListener("change", () => {
-        if (modeSel.value === "range") draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "range", interval: draftGroupBy.number?.interval || 10 } };
-        else draftGroupBy = { field: draftGroupBy.field, date: null, number: { mode: "distinct" } };
-        renderSettings();
-      });
-    }
-    if (draftGroupBy && draftGroupBy.date) {
-      const dateSel = el("select", { class: "filter-op", title: "Date bucket" },
-        ...DATE_BUCKETS.map((b) => el("option", { value: b.id }, b.label)),
-      );
-      dateSel.value = draftGroupBy.date;
-      dateSel.addEventListener("change", () => { draftGroupBy = { ...draftGroupBy, date: dateSel.value }; });
-      extras.push(el("span", { class: "filter-inline-label" }, "By:"), dateSel);
-    }
-    return el("div", { class: "filter-settings-sec" },
-      el("div", { class: "filter-sec-title" }, "Group by"),
-      el("div", { class: "filter-rule" }, fieldSel, ...extras),
-      el("div", { class: "filter-empty-hint" }, "One sub-table per distinct value, with the value as the headline."),
-    );
-  };
-
-  const renderSettings = () => {
-    settingsBody.replaceChildren(renderSorts(), renderGroupBy());
-  };
-
   const redraw = () => {
     body.replaceChildren(renderFilterEditor(defs, draft, scheduleCount));
-    renderSettings();
     updateCount();
   };
 
@@ -7983,12 +8180,8 @@ function openFilterPopover(anchor, tableId, data) {
 
   const setError = (msg) => { err.textContent = msg || ""; };
 
-  const cleanSorts = () => draftSorts.filter((s) => s.field && s.field.trim()).map((s) => ({ field: s.field, direction: s.direction === "desc" ? "desc" : "asc" }));
-
   const applyTemp = async () => {
     st.tempFilter = filterIsEmpty(draft) ? null : structuredClone(draft);
-    st.tempSort = cleanSorts().length ? cleanSorts() : null;
-    st.tempGroupBy = draftGroupBy ? structuredClone(draftGroupBy) : null;
     st.draft = null;
     st.dirty = false;
     close();
@@ -8004,27 +8197,16 @@ function openFilterPopover(anchor, tableId, data) {
     // Strip empty placeholder rules, then normalize.
     const strip = (g) => ({ combinator: g.combinator === "or" ? "or" : "and", children: g.children.filter((c) => Array.isArray(c.children) || (c.field && c.field.trim())).map((c) => (Array.isArray(c.children) ? strip(c) : c)) });
     const filter = filterIsEmpty(clean) ? emptyGroup() : strip(clean);
-    const sorts = cleanSorts();
-    const groupBy = draftGroupBy ? structuredClone(draftGroupBy) : null;
-    const payload = { filter, sort: sorts.length ? sorts : null, group_by: groupBy };
     if (editingView) {
-      const res = await dbRequest("upsert_view", { id: active.id, name: active.name, ...payload });
+      const res = await dbRequest("upsert_view", { id: active.id, name: active.name, filter });
       if (!res) return;
-      st.tempFilter = null; st.tempSort = null; st.tempGroupBy = null; st.draft = null; st.dirty = false;
+      st.tempFilter = null; st.draft = null; st.dirty = false;
       close();
       await reloadTable(tableId);
       return;
     }
-    const name = (nameInput.value || "").trim();
-    if (!name) { setError("Give the view a name to save it (or use Apply temporarily)."); nameInput.focus(); return; }
-    const res = await dbRequest("upsert_view", { tableId, name, ...payload });
-    if (!res) return;
-    const sel = await dbRequest("set_view", { tableId, viewId: res.id });
-    if (!sel) return;
-    st.activeViewId = res.id;
-    st.tempFilter = null; st.tempSort = null; st.tempGroupBy = null; st.draft = null; st.dirty = false;
     close();
-    await reloadTable(tableId);
+    openNewViewDialog(tableId, data, { filter });
   };
 
   const footer = el("div", { class: "filter-pop-footer" },
@@ -8032,11 +8214,11 @@ function openFilterPopover(anchor, tableId, data) {
     el("div", { class: "filter-pop-buttons" },
       el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
       el("button", { class: "small-btn", title: "Use this filter for this session only", onmousedown: (e) => { e.preventDefault(); applyTemp(); } }, "Apply temporarily"),
-      el("button", { class: "small-btn primary-btn filter-apply", disabled: locked, onmousedown: (e) => { e.preventDefault(); applySave(); } }, editingView ? "Save view" : "Apply"),
+      el("button", { class: "small-btn primary-btn filter-apply", disabled: locked, onmousedown: (e) => { e.preventDefault(); applySave(); } }, editingView ? "Save view" : "New view…"),
     ),
   );
 
-  pop.append(el("div", { class: "filter-pop-title" }, active ? `Edit view: ${active.name}` : "View settings"), ...(locked && !editingView ? [] : [nameRow]), el("div", { class: "filter-sec-title" }, "Filter"), body, settingsBody, err, footer);
+  pop.append(el("div", { class: "filter-pop-title" }, active ? `Filter: ${active.name}` : "Filter"), el("div", { class: "filter-sec-title" }, "Filter"), body, err, footer);
   redraw();
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
@@ -10254,47 +10436,14 @@ function deleteMultiBlockSelection(insertText = "") {
 
   const startBlock = blocks[startIdx];
   const mergedText = `${prefix}${insertText}${suffix}`;
-  const isCode = startBlock.type === "code" || startBlock.type === "raw";
+  const caretOffset = before.toString().length + insertText.length;
   // Drop every block after the start block up to and including the end block.
   blocks.splice(startIdx + 1, endIdx - startIdx);
   startBlock.text = mergedText;
-  // Caret: if we inserted text, place it after the inserted text; otherwise at the junction.
-  // We re-render and put the caret in the start block (at the junction position).
-  const caretOffset = prefix.length + insertText.length;
   sel.removeAllRanges();
   blocksCommit();
   rerenderMain();
-  requestAnimationFrame(() => {
-    const row = document.querySelector(`[data-block-uid="${startBlock.__uid}"]`);
-    const ed = row?.querySelector('[contenteditable="true"]');
-    if (!ed) return;
-    ed.focus();
-    if (!isCode) {
-      // Place the caret inside the editable text at the junction where possible.
-      try {
-        const r = document.createRange();
-        r.selectNodeContents(ed);
-        // Walk text nodes to find the character offset in plain text.
-        const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
-        let remaining = caretOffset;
-        let placed = false;
-        let n;
-        while ((n = walker.nextNode())) {
-          const len = n.textContent.length;
-          if (remaining <= len) { r.setStart(n, remaining); r.collapse(true); placed = true; break; }
-          remaining -= len;
-        }
-        if (!placed) { r.selectNodeContents(ed); r.collapse(false); }
-        const s = window.getSelection();
-        s.removeAllRanges();
-        s.addRange(r);
-      } catch {
-        focusBlock(startBlock.__uid, "end");
-      }
-    } else {
-      focusBlock(startBlock.__uid, "end");
-    }
-  });
+  focusBlock(startBlock.__uid, "start", caretOffset);
 }
 
 /** Set the selection from plain-text character offsets inside two blocks. */
@@ -10749,17 +10898,18 @@ function deleteSelectedBlocks() {
   const uids = new Set(selectedBlockUidsInOrder());
   if (uids.size === 0) return;
   const all = editorBlocks();
-  const remaining = all.filter((b) => !uids.has(String(b.__uid)));
-  if (remaining.length === 0) {
-    const nb = newBlock("paragraph", "");
-    nb.__uid = blockEditorData().__uid.next++;
-    all.splice(0, all.length, nb);
-  } else {
-    all.splice(0, all.length, ...remaining);
-  }
+  const indices = [];
+  all.forEach((b, i) => { if (uids.has(String(b.__uid))) indices.push(i); });
+  const { blocks: next, focus } = deleteBlocksAt(all, indices);
+  all.splice(0, all.length, ...next);
   state.selectedBlocks.clear();
   blocksCommit();
   rerenderMain();
+  if (focus) {
+    const target = next[focus.index];
+    if (target && navKind(target.type) === "text") focusBlock(target.__uid, focus.caret);
+    else if (target) selectBlockForKeyboard(target.__uid);
+  }
 }
 
 // ---- Clipboard for block selections: copy / cut / paste -------------------
@@ -10778,7 +10928,10 @@ function blockMarkdownForClipboard(b) {
     case "todo": return `${"  ".repeat(b.depth || 0)}- [${b.checked ? "x" : " "}] ${t}`;
     case "quote": return `> ${t}`;
     case "spoiler": return "```spoiler\n" + t + "\n```";
-    case "code": return "```" + (b.lang || "") + "\n" + t + "\n```";
+    case "code": {
+      const info = [b.lang || "", b.line_numbers ? "linenos" : "", b.preview_only ? "preview" : ""].filter(Boolean).join(" ");
+      return "```" + info + "\n" + t + "\n```";
+    }
     case "divider": return "---";
     case "raw": return t;
     case "table": return "```table\n" + t + "\n```";
@@ -10815,6 +10968,7 @@ function snapshotBlocks(blocks) {
     if (b.type === "code") {
       if (b.lang) c.lang = b.lang;
       if (b.line_numbers) c.line_numbers = true;
+      if (b.preview_only) c.preview_only = true;
     }
     return c;
   });
@@ -10835,17 +10989,18 @@ function deleteBlocksByUids(uids) {
   const set = new Set(uids.map(String));
   if (set.size === 0) return;
   const all = editorBlocks();
-  const remaining = all.filter((b) => !set.has(String(b.__uid)));
-  if (remaining.length === 0) {
-    const nb = newBlock("paragraph", "");
-    nb.__uid = blockEditorData().__uid.next++;
-    all.splice(0, all.length, nb);
-  } else {
-    all.splice(0, all.length, ...remaining);
-  }
+  const indices = [];
+  all.forEach((b, i) => { if (set.has(String(b.__uid))) indices.push(i); });
+  const { blocks: next, focus } = deleteBlocksAt(all, indices);
+  all.splice(0, all.length, ...next);
   state.selectedBlocks.clear();
   blocksCommit();
   rerenderMain();
+  if (focus) {
+    const target = next[focus.index];
+    if (target && navKind(target.type) === "text") focusBlock(target.__uid, focus.caret);
+    else if (target) selectBlockForKeyboard(target.__uid);
+  }
 }
 
 function copySelectedBlocks() {
@@ -10872,6 +11027,7 @@ function pasteCopiedBlocks(afterUid) {
     if (b.type === "code") {
       if (b.lang) nb.lang = b.lang;
       if (b.line_numbers) nb.line_numbers = true;
+      if (b.preview_only) nb.preview_only = true;
     }
     nb.__uid = data.__uid.next++;
     return nb;
@@ -11121,6 +11277,15 @@ function renderBlockMenu() {
         rerenderMain();
       }),
     );
+    if (isMermaidLang(block.lang)) {
+      menu.append(item(`${block.preview_only ? "✓ " : ""}Hide code`, () => {
+        if (block.preview_only) delete block.preview_only;
+        else block.preview_only = true;
+        closeBlockMenu();
+        blocksCommit();
+        rerenderMain();
+      }));
+    }
   }
   if (!multi && block.type === "link") {
     const info = parseLinkLine(block.text || "");
@@ -11470,6 +11635,275 @@ async function renderMermaidPreview(host, text) {
   }
 }
 
+/** Best title for naming/saving the current page's diagram. */
+function mermaidDiagramTitle() {
+  const sel = state.selection;
+  if (sel?.kind === "page" && sel.data?.title) return sel.data.title;
+  if (sel?.kind === "database" && sel.data?.name) return sel.data.name;
+  return "diagram";
+}
+
+let mermaidBgMenuClose = null;
+let mermaidBgMenuAnchor = null;
+
+/** Close the open Mermaid background dropdown (if any). */
+function closeMermaidBgMenu() {
+  const close = mermaidBgMenuClose;
+  mermaidBgMenuClose = null;
+  mermaidBgMenuAnchor = null;
+  if (close) close();
+}
+
+/** Open (or toggle) the Mermaid background dropdown: Light, Dark, Default,
+ *  with a checkmark on the current setting. Anchored to `anchor`. */
+function openMermaidBgMenu(anchor, currentMode, onPick) {
+  const sameAnchor = mermaidBgMenuAnchor === anchor;
+  closeMermaidBgMenu();
+  if (sameAnchor) return;
+  const current = currentMode === "light" || currentMode === "dark" ? currentMode : "default";
+  const menu = el("div", { class: "mermaid-bg-menu", role: "menu", "aria-label": "Diagram background" });
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("mousedown", onOutside, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", close);
+    anchor.setAttribute("aria-expanded", "false");
+    if (mermaidBgMenuClose === close) mermaidBgMenuClose = null;
+    if (mermaidBgMenuAnchor === anchor) mermaidBgMenuAnchor = null;
+  };
+  const onOutside = (e) => {
+    if (!menu.contains(e.target) && !anchor.contains?.(e.target)) close();
+  };
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    anchor.focus?.({ preventScroll: true });
+  };
+  for (const [mode, label] of [["light", "Light"], ["dark", "Dark"], ["default", "Default"]]) {
+    const selected = current === mode;
+    menu.append(el("button", {
+      class: "mermaid-bg-menu-item", type: "button", role: "menuitemradio",
+      "aria-checked": selected ? "true" : "false", "data-bg-mode": mode,
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        onPick(mode === "default" ? "" : mode);
+      },
+    },
+      el("span", { class: "mermaid-bg-menu-label" }, label),
+      el("span", { class: "mermaid-bg-menu-check", "aria-hidden": "true" }, selected ? "✓" : ""),
+    ));
+  }
+  document.body.append(menu);
+  const rect = anchor.getBoundingClientRect();
+  const mw = menu.offsetWidth || 150;
+  const mh = menu.offsetHeight || 104;
+  const left = Math.max(8, Math.min(window.innerWidth - mw - 8, rect.left));
+  let top = rect.bottom + 4;
+  if (top + mh > window.innerHeight - 8) top = Math.max(8, rect.top - mh - 4);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  anchor.setAttribute("aria-expanded", "true");
+  document.addEventListener("mousedown", onOutside, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", close);
+  mermaidBgMenuClose = close;
+  mermaidBgMenuAnchor = anchor;
+}
+
+/** Save a rendered Mermaid SVG (host element or raw SVG markup) as a file. */
+async function exportMermaidSvg(source, title = "", backgroundOverride = "") {
+  const svgEl = typeof source === "string" ? null : source?.querySelector?.(".mermaid-diagram svg");
+  const markup = typeof source === "string" ? source : svgEl?.outerHTML || "";
+  if (!markup) { showToast("Diagram is not ready yet"); return; }
+  const mode = backgroundOverride || (typeof source === "string" ? "" : source?.dataset?.mermaidBg || "");
+  const themeBackground = mermaidThemeVariables(themeForSlot(state.theme, "graph"), state.fontOptions).background;
+  const background = mermaidBackgroundColor(mode, themeBackground);
+  const svg = mermaidSvgForExport(markup, { background });
+  const fileName = mermaidExportFileName(title || mermaidDiagramTitle());
+  try {
+    if (api?.exportDiagramSvg) {
+      const res = await api.exportDiagramSvg({ svg, fileName });
+      if (res?.canceled) return;
+      if (res?.ok) { showToast("SVG saved"); return; }
+      showToast(`Could not save SVG${res?.error ? `: ${res.error}` : ""}`);
+      return;
+    }
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: fileName });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast("SVG exported");
+  } catch {
+    showToast("Could not save SVG");
+  }
+}
+
+/** Open a Mermaid diagram in a fullscreen viewer with buttons for zoom/fit,
+ *  SVG save, drag-to-pan and Ctrl+wheel zoom around the pointer. */
+function openMermaidFullscreen(host, title = "") {
+  document.querySelector(".mermaid-fullscreen-overlay")?.remove();
+  const sourceSvg = host?.querySelector?.(".mermaid-diagram svg");
+  if (!sourceSvg) { showToast("Diagram is not ready yet"); return; }
+  const markup = sourceSvg.outerHTML;
+  const { width: contentWidth, height: contentHeight } = mermaidSvgIntrinsicSize(markup);
+  const diagramTitle = title || mermaidDiagramTitle();
+  const previousActive = document.activeElement;
+  const initialBg = host?.dataset?.mermaidBg;
+  let backgroundMode = initialBg === "light" || initialBg === "dark" ? initialBg : "";
+
+  let view = { scale: 1, tx: 0, ty: 0 };
+  const overlay = el("div", {
+    class: "mermaid-fullscreen-overlay", role: "dialog", "aria-modal": "true",
+    "aria-label": "Mermaid diagram full screen", tabindex: "-1",
+  });
+  const toolbar = el("div", { class: "mermaid-fullscreen-toolbar" });
+  const titleEl = el("div", { class: "mermaid-fullscreen-title" }, diagramTitle);
+  const controls = el("div", { class: "mermaid-fullscreen-controls" });
+  const viewport = el("div", { class: "mermaid-fullscreen-viewport", title: "Drag to pan · Ctrl+wheel to zoom" });
+  const stage = el("div", {
+    class: "mermaid-fullscreen-stage",
+    style: `width:${contentWidth}px;height:${contentHeight}px`,
+  });
+  const clone = sourceSvg.cloneNode(true);
+  clone.setAttribute("width", String(contentWidth));
+  clone.setAttribute("height", String(contentHeight));
+  clone.style.display = "block";
+  clone.style.width = "100%";
+  clone.style.height = "100%";
+  clone.style.maxWidth = "none";
+  stage.append(clone);
+  viewport.append(stage);
+
+  const zoomLabel = el("span", { class: "mermaid-fullscreen-zoom", "aria-live": "polite" }, "100%");
+  const applyView = () => {
+    stage.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`;
+    zoomLabel.textContent = `${Math.round(view.scale * 100)}%`;
+  };
+  const viewportSize = () => ({
+    width: viewport.clientWidth || window.innerWidth || 1,
+    height: viewport.clientHeight || window.innerHeight || 1,
+  });
+  const fit = () => {
+    const { width, height } = viewportSize();
+    view = mermaidFitView({
+      contentWidth, contentHeight, viewportWidth: width, viewportHeight: height, padding: 40,
+    });
+    applyView();
+  };
+  const actualSize = () => {
+    const { width, height } = viewportSize();
+    view = { scale: 1, tx: (width - contentWidth) / 2, ty: (height - contentHeight) / 2 };
+    applyView();
+  };
+  const zoomBy = (factor, clientX = null, clientY = null) => {
+    const r = viewport.getBoundingClientRect();
+    const cx = clientX == null ? (r.width || viewportSize().width) / 2 : clientX - r.left;
+    const cy = clientY == null ? (r.height || viewportSize().height) / 2 : clientY - r.top;
+    view = mermaidZoomView(view, factor, { x: cx, y: cy });
+    applyView();
+  };
+  const close = () => {
+    closeMermaidBgMenu();
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", onResize);
+    if (previousActive && previousActive.isConnected && typeof previousActive.focus === "function") {
+      previousActive.focus({ preventScroll: true });
+    }
+  };
+  const btn = (glyph, titleText, action, extraClass = "") => el("button", {
+    class: `mermaid-fullscreen-btn mi${extraClass ? ` ${extraClass}` : ""}`,
+    type: "button", title: titleText, "aria-label": titleText,
+    onclick: (e) => { e.preventDefault(); action(); },
+  }, glyph);
+
+  const bgBtn = btn("format_color_fill", "Background color", () => openMermaidBgMenu(bgBtn, backgroundMode, (mode) => setBackground(mode)), "mermaid-fullscreen-bg");
+  bgBtn.setAttribute("aria-haspopup", "menu");
+  bgBtn.setAttribute("aria-expanded", "false");
+  bgBtn.classList.toggle("active", backgroundMode !== "");
+  function setBackground(mode) {
+    backgroundMode = mode === "light" || mode === "dark" ? mode : "";
+    if (backgroundMode) viewport.dataset.mermaidBg = backgroundMode;
+    else delete viewport.dataset.mermaidBg;
+    if (host?.__setMermaidBg) host.__setMermaidBg(backgroundMode);
+    else if (host) {
+      if (backgroundMode) host.dataset.mermaidBg = backgroundMode;
+      else delete host.dataset.mermaidBg;
+    }
+    bgBtn.classList.toggle("active", backgroundMode !== "");
+    bgBtn.setAttribute("aria-pressed", backgroundMode !== "" ? "true" : "false");
+  }
+  if (backgroundMode) viewport.dataset.mermaidBg = backgroundMode;
+
+  controls.append(
+    btn("zoom_out", "Zoom out", () => zoomBy(1 / 1.25)),
+    zoomLabel,
+    btn("zoom_in", "Zoom in", () => zoomBy(1.25)),
+    btn("fit_screen", "Fit diagram to window", fit),
+    btn("view_real_size", "Reset zoom to 100%", actualSize),
+    bgBtn,
+    btn("download", "Save diagram as SVG", () => { void exportMermaidSvg(markup, diagramTitle, backgroundMode); }, "mermaid-fullscreen-save"),
+    btn("close", "Close full screen (Esc)", close, "mermaid-fullscreen-close"),
+  );
+  toolbar.append(titleEl, controls);
+  overlay.append(toolbar, viewport);
+
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomBy(1.25); return; }
+    if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomBy(1 / 1.25); return; }
+    if (e.key === "0") { e.preventDefault(); fit(); }
+  };
+  const onResize = () => fit();
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", onResize);
+
+  let drag = null;
+  viewport.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    drag = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+    viewport.classList.add("panning");
+    try { viewport.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    e.preventDefault();
+  });
+  viewport.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    view = mermaidPanView(
+      { scale: view.scale, tx: drag.tx, ty: drag.ty },
+      e.clientX - drag.x,
+      e.clientY - drag.y,
+    );
+    applyView();
+  });
+  const endDrag = (e) => {
+    if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+    drag = null;
+    viewport.classList.remove("panning");
+  };
+  viewport.addEventListener("pointerup", endDrag);
+  viewport.addEventListener("pointercancel", endDrag);
+  viewport.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+    } else {
+      view = mermaidPanView(view, -e.deltaX, -e.deltaY);
+      applyView();
+    }
+  }, { passive: false });
+
+  document.body.append(overlay);
+  overlay.focus({ preventScroll: true });
+  fit();
+}
+
 /** Highlight code with hljs (falls back to escaped plain text). */
 function highlightCode(text, lang) {
   const safeLang = lang && hljs.getLanguage(lang) ? lang : null;
@@ -11504,12 +11938,16 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
 }
 
 /** Render the code block component: language picker (top-left), copy (top-right),
- *  optional line-number gutter, highlighted <pre> behind a transparent textarea. */
+ *  optional line-number gutter, highlighted <pre> behind a transparent textarea,
+ *  and Mermaid actions (hide code, save SVG, fullscreen viewer). */
 function renderCodeBlock(block, uid, blocks) {
   const text = block.text || "";
   const lang = block.lang || "";
   const isMermaid = isMermaidLang(lang);
-  const codeBlockEl = el("div", { class: `code-block${isMermaid ? " is-mermaid" : ""}` });
+  const previewOnly = isMermaid && block.preview_only === true;
+  const codeBlockEl = el("div", {
+    class: `code-block${isMermaid ? " is-mermaid" : ""}${previewOnly ? " code-hidden" : ""}`,
+  });
 
   // Top-left: language selector.
   const select = el("select", { class: "code-lang", title: "Language" },
@@ -11518,27 +11956,78 @@ function renderCodeBlock(block, uid, blocks) {
   select.addEventListener("change", () => {
     block.lang = select.value || undefined;
     if (!block.lang) delete block.lang;
+    if (!isMermaidLang(block.lang)) {
+      delete block.preview_only;
+      delete block.line_numbers;
+      delete block.__mermaidBg;
+    }
     updateCodeHighlight(codeBlockEl, block.text || "", block.lang);
     if (isMermaidLang(block.lang)) {
       codeBlockEl.classList.add("is-mermaid");
       const host = codeBlockEl.querySelector(".mermaid-preview");
       if (host) { host.hidden = false; scheduleMermaidRender(host, block.text || "", true); }
     }
+    syncMermaidControls();
     blocksCommit();
     codeInput.focus();
   });
 
   // Top-right: copy to clipboard.
   const copyBtn = el("button", {
-    class: "code-copy", title: "Copy code",
+    class: "code-copy mi", type: "button", title: "Copy code", "aria-label": "Copy code",
     onmousedown: (e) => {
       e.preventDefault();
       try { navigator.clipboard.writeText(block.text || "").catch(() => {}); } catch { /* ignore */ }
       showToast("Copied code");
     },
-  }, "⧉ Copy");
+  }, "content_copy");
 
-  const toolbar = el("div", { class: "code-toolbar" }, select, el("span", { class: "code-spacer" }), copyBtn);
+  // Mermaid-only buttons: hide source, save SVG, fullscreen viewer.
+  const toggleCodeBtn = el("button", {
+    class: "code-mermaid-btn mi code-mermaid-toggle", type: "button",
+    title: "Hide code and show only the diagram", "aria-label": "Hide code and show only the diagram",
+    "aria-pressed": "false",
+    onmousedown: (e) => {
+      e.preventDefault();
+      if (!isMermaidLang(block.lang)) return;
+      if (block.preview_only) delete block.preview_only;
+      else block.preview_only = true;
+      syncMermaidControls();
+      blocksCommit();
+      if (!block.preview_only) codeInput.focus();
+    },
+  }, "code_off");
+  const bgBtn = el("button", {
+    class: "code-mermaid-btn mi code-mermaid-bg", type: "button",
+    title: "Background color", "aria-label": "Background color",
+    "aria-haspopup": "menu", "aria-expanded": "false",
+    onmousedown: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isMermaidLang(block.lang)) return;
+      openMermaidBgMenu(e.currentTarget, block.__mermaidBg || "default", (mode) => setMermaidBg(mode));
+    },
+  }, "format_color_fill");
+  const saveSvgBtn = el("button", {
+    class: "code-mermaid-btn mi code-mermaid-save", type: "button",
+    title: "Save diagram as SVG", "aria-label": "Save diagram as SVG",
+    onmousedown: (e) => {
+      e.preventDefault();
+      const host = codeBlockEl.querySelector(".mermaid-preview");
+      void exportMermaidSvg(host, mermaidDiagramTitle());
+    },
+  }, "download");
+  const fullBtn = el("button", {
+    class: "code-mermaid-btn mi code-mermaid-fullscreen", type: "button",
+    title: "View diagram full screen", "aria-label": "View diagram full screen",
+    onmousedown: (e) => {
+      e.preventDefault();
+      openMermaidFullscreen(codeBlockEl.querySelector(".mermaid-preview"));
+    },
+  }, "fullscreen");
+
+  const toolbar = el("div", { class: "code-toolbar" },
+    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, copyBtn);
 
   // Gutter (line numbers) — shown when block.line_numbers is set.
   const lineCount = text.split("\n").length;
@@ -11578,6 +12067,7 @@ function renderCodeBlock(block, uid, blocks) {
   codeInput.addEventListener("focus", () => setActiveBlock(uid));
   codeInput.addEventListener("keydown", (e) => onCodeKeydown(e, block, uid, blocks, codeInput));
   codeInput.addEventListener("blur", () => {
+    if (codeInput.__stale || !codeInput.isConnected) return;
     block.text = codeInput.value;
     blocksCommit();
   });
@@ -11586,6 +12076,34 @@ function renderCodeBlock(block, uid, blocks) {
   mermaidHost.hidden = !isMermaid;
   const body = el("div", { class: "code-body" }, gutter, el("div", { class: "code-layers" }, pre, codeInput));
   codeBlockEl.append(toolbar, body, mermaidHost);
+
+  function setMermaidBg(mode) {
+    const clean = mode === "light" || mode === "dark" ? mode : "";
+    if (clean) block.__mermaidBg = clean;
+    else delete block.__mermaidBg;
+    syncMermaidControls();
+  }
+  mermaidHost.__setMermaidBg = setMermaidBg;
+
+  function syncMermaidControls() {
+    const active = isMermaidLang(block.lang);
+    toggleCodeBtn.hidden = !active;
+    bgBtn.hidden = !active;
+    saveSvgBtn.hidden = !active;
+    fullBtn.hidden = !active;
+    const hidden = active && block.preview_only === true;
+    codeBlockEl.classList.toggle("code-hidden", hidden);
+    toggleCodeBtn.textContent = hidden ? "code" : "code_off";
+    toggleCodeBtn.title = hidden ? "Show diagram code" : "Hide code and show only the diagram";
+    toggleCodeBtn.setAttribute("aria-label", toggleCodeBtn.title);
+    toggleCodeBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
+    const bgMode = block.__mermaidBg === "light" || block.__mermaidBg === "dark" ? block.__mermaidBg : "";
+    bgBtn.classList.toggle("active", active && bgMode !== "");
+    if (active && bgMode) mermaidHost.dataset.mermaidBg = bgMode;
+    else delete mermaidHost.dataset.mermaidBg;
+    if (!active) closeMermaidBgMenu();
+  }
+  syncMermaidControls();
   if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
   requestAnimationFrame(autoSize);
   return codeBlockEl;
@@ -11653,15 +12171,15 @@ function onCodeKeydown(e, block, uid, blocks, input) {
     return;
   }
 
-  if (e.key === "ArrowUp" && start === 0 && input.selectionEnd === 0) {
-    const j = prevNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "end"); }
+  const idx = blocks.indexOf(block);
+  if (e.key === "ArrowUp" && start === 0 && end === 0) {
+    const r = moveBlock(blocks, idx, "up");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); }
     return;
   }
   if (e.key === "ArrowDown" && start === value.length && end === value.length) {
-    const idx = blocks.indexOf(block);
-    const j = nextNonDividerIndex(blocks, idx);
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); return; }
+    const r = moveBlock(blocks, idx, "down");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
     if (arrowDownCreatesBlock(blocks, idx)) {
       e.preventDefault();
       insertBlockBelow(block, blocks);
@@ -11669,40 +12187,32 @@ function onCodeKeydown(e, block, uid, blocks, input) {
     return;
   }
   if (e.key === "ArrowLeft" && start === 0 && end === 0) {
-    const j = prevNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "end"); }
+    const r = moveBlockSideways(blocks, idx, "left");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); }
     return;
   }
   if (e.key === "ArrowRight" && start === value.length && end === value.length) {
-    const j = nextNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); }
+    const r = moveBlockSideways(blocks, idx, "right");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); }
     return;
   }
   if (e.key === "Backspace" && start === 0 && end === 0) {
-    // At the very start of the code block: merge the code into the previous block.
-    const idx = blocks.indexOf(block);
-    if (idx > 0 && blocks[idx - 1].type !== "divider") {
+    // At the very start of the code block: merge the code into a previous text
+    // block, keeping the caret at the join point.
+    const prev = idx > 0 ? blocks[idx - 1] : null;
+    if (prev && navKind(prev.type) === "text") {
       e.preventDefault();
-      const prev = blocks[idx - 1];
+      const prevInput = document.querySelector(`[data-block-uid="${prev.__uid}"] .code-input`);
+      const prevEditable = prevInput || document.querySelector(`[data-block-uid="${prev.__uid}"] [contenteditable="true"]`);
+      const prevLen = prevInput ? prevInput.value.length : (prevEditable ? editableTextLength(prevEditable) : (prev.text || "").length);
       prev.text = (prev.text || "") + (block.text || "");
       delete block.text;
       blocks.splice(idx, 1);
       blocksCommit();
       rerenderMain();
-      focusBlock(prev.__uid, "end");
+      focusBlock(prev.__uid, "start", prevLen);
     }
   }
-}
-
-function prevNonDividerIndex(blocks, idx) {
-  let j = idx - 1;
-  while (j >= 0 && blocks[j].type === "divider") j--;
-  return j;
-}
-function nextNonDividerIndex(blocks, idx) {
-  let j = idx + 1;
-  while (j < blocks.length && blocks[j].type === "divider") j++;
-  return j >= blocks.length ? -1 : j;
 }
 
 // ---- Column layouts (up to 4 equal-width columns per row) -------------------
@@ -16365,14 +16875,21 @@ function renderBlockRow(block, index, blocks) {
       onBlockInput(block, text, e.target, blocks);
       // Instant inline formatting: when the markdown toggles formatting state
       // (e.g. the closing ** of **bold** was just typed), re-render the block
-      // HTML and keep the caret at the end.
+      // HTML while keeping the caret at the same plain-text offset.
       if (!isCode && block.type !== "divider" && e.target.isConnected) {
+        const caretOff = caretOffsetInEditable(e.target);
         const html = renderInlineHtml(block.text);
         if (html !== e.target.innerHTML) {
           e.target.innerHTML = html;
           const range = document.createRange();
-          range.selectNodeContents(e.target);
-          range.collapse(false);
+          if (caretOff != null) {
+            const pt = pointAtTextOffset(e.target, caretOff);
+            range.setStart(pt.node, pt.offset);
+            range.collapse(true);
+          } else {
+            range.selectNodeContents(e.target);
+            range.collapse(false);
+          }
           const sel = window.getSelection();
           sel.removeAllRanges();
           sel.addRange(range);
@@ -16418,9 +16935,11 @@ function renderBlockRow(block, index, blocks) {
     },
     onblur: (e) => {
       // If the block was converted/re-rendered meanwhile (e.g. the slash menu
-      // turned this block into a table/image/heading) or the editable was
-      // detached, its stale text must not overwrite the new block content.
-      if (!e.target.isConnected || block.type !== type) {
+      // turned this block into a table/image/heading), the editable was
+      // detached, or this is an older DOM node for the same block, its stale
+      // text must not overwrite the current block content.
+      const liveEditable = document.querySelector(`[data-block-uid="${uid}"] [contenteditable="true"]`);
+      if (e.target.__stale || !e.target.isConnected || e.target !== liveEditable || block.type !== type) {
         if (slash && slash.blockUid === uid) closeSlash();
         return;
       }
@@ -16560,7 +17079,14 @@ function renderBlockRow(block, index, blocks) {
     },
   });
   if (isCode) editable.textContent = block.text || "";
-  else editable.innerHTML = renderInlineHtml(block.text || "");
+  else if (isSpoiler && !revealed) {
+    const lines = spoilerRedactionLines(block.text || "");
+    editable.replaceChildren(el("div", { class: "spoiler-redacted", "aria-label": "Hidden spoiler" },
+      ...lines.map((bars) => el("div", { class: "spoiler-redact-line" },
+        ...bars.map((width) => el("span", { class: "spoiler-redact-bar", style: `width:${width}ch` })),
+      )),
+    ));
+  } else editable.innerHTML = renderInlineHtml(block.text || "");
 
   if (isSpoiler) return el("div", selectableAttrs(), controls(), marker(), editable, spoilerActions);
   return el("div", rowAttrs(), controls(), marker(), editable);
@@ -16718,24 +17244,10 @@ function onBlockKeydown(e, block, index, blocks) {
       return;
     }
   }
-  const caretAtStart = () => {
-    const sel = window.getSelection();
-    if (!sel.rangeCount) return false;
-    const range = sel.getRangeAt(0);
-    if (!range.collapsed) return false;
-    // At start if the caret's range starts at offset 0 of the editable's first text node.
-    if (range.startOffset !== 0) return false;
-    const pre = window.getSelection().anchorNode;
-    if (pre === editable) return true;
-    return pre && pre.textContent === "" || pre === editable.firstChild;
-  };
+  const caretAtStart = () => caretOffsetInEditable(editable) === 0;
   const caretAtEnd = () => {
-    const sel = window.getSelection();
-    if (!sel.rangeCount) return false;
-    const range = sel.getRangeAt(0);
-    if (!range.collapsed) return false;
-    const text = editable.innerText.replace(/\n$/, "");
-    return range.startOffset === (range.startContainer.textContent || "").length && (range.startContainer === editable ? range.startOffset === text.length : true);
+    const off = caretOffsetInEditable(editable);
+    return off != null && off === editableTextLength(editable);
   };
 
   // Slash menu navigation.
@@ -16747,14 +17259,18 @@ function onBlockKeydown(e, block, index, blocks) {
     if (e.key === "Escape") { e.preventDefault(); closeSlash(); return; }
   }
 
-  // Tab / Shift+Tab indent and outdent list items.
-  if (e.key === "Tab" && LIST_TYPES.has(block.type)) {
+  // Tab / Shift+Tab indent and outdent list items; never let Tab move focus
+  // out of the writing surface from a paragraph/heading block.
+  if (e.key === "Tab") {
     e.preventDefault();
+    if (!LIST_TYPES.has(block.type)) return;
+    const caretOff = caretOffsetInEditable(editable);
     const changed = e.shiftKey ? outdentBlock(block) : indentBlock(block, blocks);
     if (changed) {
       blocksCommit();
       rerenderMain();
-      focusBlock(block.__uid, "end");
+      if (caretOff != null) focusBlock(block.__uid, "start", caretOff);
+      else focusBlock(block.__uid, "end");
     }
     return;
   }
@@ -16774,22 +17290,12 @@ function onBlockKeydown(e, block, index, blocks) {
       const atStart = pre.toString() === "";
       const atEnd = post.toString() === "";
       if (e.key === "ArrowLeft" && atStart) {
-        let j = index - 1;
-        while (j >= 0 && blocks[j].type === "divider") j--;
-        if (j >= 0) {
-          e.preventDefault();
-          focusBlock(blocks[j].__uid, "end");
-          return;
-        }
+        const r = moveBlockSideways(blocks, index, "left");
+        if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
       }
       if (e.key === "ArrowRight" && atEnd) {
-        let j = index + 1;
-        while (j < blocks.length && blocks[j].type === "divider") j++;
-        if (j < blocks.length) {
-          e.preventDefault();
-          focusBlock(blocks[j].__uid, "start");
-          return;
-        }
+        const r = moveBlockSideways(blocks, index, "right");
+        if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
       }
     }
   }
@@ -16806,7 +17312,7 @@ function onBlockKeydown(e, block, index, blocks) {
   // move to the previous/next block (Notion-like).
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
     const sel = window.getSelection();
-    if (sel.rangeCount) {
+    if (sel.rangeCount && sel.isCollapsed) {
       const range = sel.getRangeAt(0);
       const caret = caretClientRect(editable, range);
       const box = editable.getBoundingClientRect();
@@ -16832,9 +17338,9 @@ function onBlockKeydown(e, block, index, blocks) {
   }
 
   if (e.key === "Enter" && !e.shiftKey) {
-    if (block.type === "code") return; // allow newlines inside code
+    if (block.type === "code" || block.type === "raw") return; // allow newlines inside code/raw blocks
     e.preventDefault();
-    const text = (block.text || "").replace(/\n/g, " ");
+    const text = block.text || "";
     // Enter on an empty list item: an indented item outdents first; a root item
     // turns back into a paragraph (Notion behaviour).
     if (LIST_TYPES.has(block.type) && text.trim() === "") {
@@ -16848,19 +17354,22 @@ function onBlockKeydown(e, block, index, blocks) {
       blocksCommit();
       return;
     }
-    // Split at caret: keep left side in this block, put the right side in a new block.
+    // Split at caret: keep left side in this block, put the right side in a new
+    // block, keeping inline markdown formatting on both sides.
     const sel = window.getSelection();
     let left = text, right = "";
-    if (sel.rangeCount) {
+    if (sel && sel.rangeCount) {
       const range = sel.getRangeAt(0);
-      const before = document.createRange();
-      before.selectNodeContents(editable);
-      before.setEnd(range.startContainer, range.startOffset);
-      left = before.toString();
-      const after = document.createRange();
-      after.selectNodeContents(editable);
-      after.setStart(range.endContainer, range.endOffset);
-      right = after.toString();
+      if (editable.contains(range.startContainer) && editable.contains(range.endContainer)) {
+        const before = document.createRange();
+        before.selectNodeContents(editable);
+        before.setEnd(range.startContainer, range.startOffset);
+        left = rangeFragmentMarkdown(before);
+        const after = document.createRange();
+        after.selectNodeContents(editable);
+        after.setStart(range.endContainer, range.endOffset);
+        right = rangeFragmentMarkdown(after);
+      }
     }
     block.text = left;
     const nextType = ["h1", "h2", "h3", "h4", "quote"].includes(block.type) ? "paragraph" : block.type;
@@ -16899,21 +17408,24 @@ function onBlockKeydown(e, block, index, blocks) {
     if (intent === "merge-prev") {
       e.preventDefault();
       const prev = blocks[index - 1];
+      const prevEditable = document.querySelector(`[data-block-uid="${prev.__uid}"] [contenteditable="true"]`);
+      const prevLen = prevEditable ? editableTextLength(prevEditable) : (prev.text || "").length;
       prev.text = (prev.text || "") + (block.text || "");
       blocks.splice(index, 1);
       blocksCommit();
       rerenderMain();
-      focusBlock(prev.__uid, "end");
+      focusBlock(prev.__uid, "start", prevLen);
       return;
     }
     if (intent === "merge-next") {
       e.preventDefault();
       const next = blocks[index + 1];
+      const junction = editableTextLength(editable);
       block.text = (block.text || "") + (next.text || "");
       blocks.splice(index + 1, 1);
       blocksCommit();
       rerenderMain();
-      focusBlock(block.__uid, "end");
+      focusBlock(block.__uid, "start", junction);
       return;
     }
   }
@@ -18949,7 +19461,15 @@ function renderPageEditor(d, sel) {
         saveTitle(sel.id, t);
       },
       onkeydown: (e) => {
-        if (e.key === "Enter") { e.target.blur(); return; }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.target.blur();
+          if (!ro) {
+            const blocks = editorBlocks();
+            applyBlockNav(blocks, moveBlock(blocks, -1, "down"));
+          }
+          return;
+        }
         if (e.key === "ArrowDown" && !ro) {
           // ArrowDown from the title moves into the first block: caret at the
           // start of a text block, or selects a non-text block (page-link).
@@ -20977,7 +21497,7 @@ function renderThemeSettingsPanel() {
   const colorDots = (scheme) => el("span", { class: "theme-scheme-swatches", title: scheme.name },
     ...[scheme.bg, scheme.panel, scheme.line, scheme.accent, scheme.text, scheme.chip].map((c) =>
       el("span", { class: "theme-scheme-swatch", style: `background:${c}` })));
-  const schemeSelect = (schemes, value, onChange, { random = false, same = false } = {}) => {
+  const schemeSelect = (schemes, value, onChange, { random = false, same = false, system = false } = {}) => {
     const s = el("select", { class: "form-input settings-select" });
     if (random) {
       s.append(
@@ -20986,6 +21506,7 @@ function renderThemeSettingsPanel() {
         el("option", { value: "random-dark" }, "Random dark theme"),
       );
     }
+    if (system) s.append(el("option", { value: SYSTEM_THEME_ID }, "System (Omarchy)"));
     if (same) s.append(el("option", { value: "same" }, "Same as main theme"));
     const dark = schemes.filter((sc) => generalScheme(sc.id).dark);
     const light = schemes.filter((sc) => !generalScheme(sc.id).dark);
@@ -21001,9 +21522,12 @@ function renderThemeSettingsPanel() {
     : theme.generalRandom === "light" ? "random-light"
       : theme.generalRandom === "dark" ? "random-dark"
         : theme.general;
+  const omarchyHint = state.omarchy.available
+    ? ` System (Omarchy) follows the active Omarchy theme${state.omarchy.name ? ` (${state.omarchy.name})` : ""} and updates live.`
+    : "";
   const generalRow = el("label", { class: "settings-regional-row" },
     el("span", { class: "settings-regional-label" }, "General color scheme",
-      el("span", { class: "settings-regional-hint" }, "App background, panels, borders, text and accent. Random options reroll on every app start within their grouping.")),
+      el("span", { class: "settings-regional-hint" }, `App background, panels, borders, text and accent. Random options reroll on every app start within their grouping.${omarchyHint}`)),
     el("span", { class: "settings-select-wrap" },
       colorDots(generalScheme(theme.general)),
       schemeSelect(GENERAL_SCHEMES, generalModeValue, (v) => {
@@ -21015,7 +21539,7 @@ function renderThemeSettingsPanel() {
           updateTheme({ ...state.theme, general: v, generalRandom: "" });
         }
         render();
-      }, { random: true }),
+      }, { random: true, system: state.omarchy.available }),
     ),
   );
   const codeRow = el("label", { class: "settings-regional-row" },
@@ -21597,7 +22121,7 @@ function closeSuperMenu(opts = {}) {
 }
 
 function currentSuperMenuItems() {
-  if (superMenu?.mode === "theme") return themeMenuItems(GENERAL_SCHEMES, superMenu.previewBaseTheme?.general || state.theme.general);
+  if (superMenu?.mode === "theme") return themeMenuItems(themeSchemeList(state.omarchy.available), superMenu.previewBaseTheme?.general || state.theme.general);
   return superMenuItems({
     selection: state.selection,
     gitStatus: state.gitStatus,
@@ -23377,6 +23901,7 @@ function render() {
       el("div", { class: "main-row" }, renderMain()),
     ),
   );
+  markMainStale(app);
   app.replaceChildren(
     ...(customTopBarActive ? [renderCustomTopBar()] : []),
     ...(sidebar ? [sidebar] : []),
@@ -23937,6 +24462,12 @@ document.addEventListener("selectionchange", () => {
   showFormatBar(editable);
 });
 
+/** Mark editables in a DOM tree that is about to be replaced so their blur
+ *  handlers cannot write stale text back into the block model. */
+function markMainStale(root) {
+  root?.querySelectorAll('[contenteditable="true"], .code-input').forEach((node) => { node.__stale = true; });
+}
+
 /** Replace only the <main> panel (editor interactions keep the sidebar intact). */
 function rerenderMain() {
   teardownPageToc();
@@ -23946,6 +24477,7 @@ function rerenderMain() {
     if (!oldModalMain) { render(); return; }
     const scrollModal = oldModalMain.scrollTop;
     const freshModal = renderMain();
+    markMainStale(oldModalMain);
     oldModalMain.replaceWith(freshModal);
     freshModal.scrollTop = scrollModal;
     const oldToolbar = document.querySelector(".card-modal-toolbar");
@@ -23958,6 +24490,7 @@ function rerenderMain() {
   // Keep the database tables' horizontal scroll positions across the rebuild.
   const hscroll = [...old.querySelectorAll(".db-table-editor .tablewrap")].map((w) => w.scrollLeft);
   const fresh = renderMain();
+  markMainStale(old);
   old.replaceWith(fresh);
   fresh.scrollTop = scroll;
   const restoreH = () => {
@@ -24271,15 +24804,17 @@ function openFuzzyFinder(opts = {}) {
 }
 
 (async () => {
-  try {
-    const installed = await api.systemFonts?.();
-    if (installed && installed.groups) {
-      state.fontOptions = normalizeFontOptions(installed.groups);
-      state.fontSource = installed.source || "system";
-    }
-  } catch { /* fall back to curated font stacks */ }
-  state.theme = normalizeThemeSettings(state.theme, state.fontOptions);
+  const loadFonts = async () => { try { return await api.systemFonts?.(); } catch { return null; } };
+  const loadOmarchy = async () => { try { return await api.omarchyTheme?.(); } catch { return null; } };
+  const [installed, omarchy] = await Promise.all([loadFonts(), loadOmarchy()]);
+  if (installed && installed.groups) {
+    state.fontOptions = normalizeFontOptions(installed.groups);
+    state.fontSource = installed.source || "system";
+  }
+  adoptOmarchyTheme(omarchy, { initial: true });
+  state.theme = normalizeThemeForApp(state.theme);
   applyTheme();
+  api.onOmarchyThemeChanged?.((info) => adoptOmarchyTheme(info));
   api.onMenuNewPage?.(() => {
     if (document.activeElement?.matches?.("input, textarea") || workspaceReadonly()) return;
     openNewPageMenu();
