@@ -13,6 +13,7 @@ const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0031-optional-ai-assistant.md", import.meta.url), "utf8");
 const modesAdr = readFileSync(new URL("../docs/adr/0053-ai-modes-and-web-research.md", import.meta.url), "utf8");
+const webWriteAdr = readFileSync(new URL("../docs/adr/0054-ai-web-mode-current-page-writes.md", import.meta.url), "utf8");
 
 test("AI modes are Plan, Build and Web with Plan as the safe default and Shift+Tab cycling", () => {
   assert.equal(DEFAULT_AI_MODE, "plan");
@@ -35,7 +36,7 @@ test("AI modes are Plan, Build and Web with Plan as the safe default and Shift+T
   assert.equal(nextAiMode("plan", -1), "web");
 });
 
-test("Plan and Web modes are strictly read-only; Build authors the workspace without web tools", () => {
+test("Plan is read-only, Web can update only the current page with web tools, and Build authors without web access", () => {
   const workspaceReads = ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item"];
   const webTools = ["web_search", "web_fetch"];
   for (const tool of workspaceReads) {
@@ -49,7 +50,10 @@ test("Plan and Web modes are strictly read-only; Build authors the workspace wit
     assert.equal(aiModeAllowsTool("build", tool), false, `build blocks ${tool}`);
     assert.equal(isReadOnlyAiTool(tool), true, `${tool} is read-only`);
   }
-  for (const tool of ["create_page", "update_page", "create_database", "add_column", "set_cell", "add_row", "delete_element", "update_workspace_memory", "save_skill"]) {
+  assert.equal(aiModeAllowsTool("web", "update_page"), true, "web can write findings to the current page");
+  assert.equal(aiModeAllowsTool("plan", "update_page"), false, "plan blocks update_page");
+  assert.equal(isReadOnlyAiTool("update_page"), false, "update_page mutates");
+  for (const tool of ["create_page", "create_database", "add_column", "set_cell", "add_row", "delete_element", "update_workspace_memory", "save_skill"]) {
     assert.equal(aiModeAllowsTool("plan", tool), false, `plan blocks ${tool}`);
     assert.equal(aiModeAllowsTool("web", tool), false, `web blocks ${tool}`);
     assert.equal(aiModeAllowsTool("build", tool), true, `build allows ${tool}`);
@@ -58,7 +62,7 @@ test("Plan and Web modes are strictly read-only; Build authors the workspace wit
   const allNames = AI_TOOLS.map((t: any) => t.name);
   const buildNames = aiModeTools("build").map((t: any) => t.name);
   assert.deepEqual(buildNames, allNames.filter((name: string) => !webTools.includes(name)));
-  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools]);
+  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools, "update_page"]);
   assert.equal(aiModeTools("plan").length, workspaceReads.length);
 });
 
@@ -75,10 +79,14 @@ test("mode prompts describe safety rules, workspace link tables, web sources and
   assert.match(aiModePrompt("web"), /web_fetch/);
   assert.match(aiModePrompt("web"), /source|citation|cite/i);
   assert.match(aiModePrompt("web"), /untrusted/i);
+  assert.match(aiModePrompt("web"), /current(?:ly open)? page/i);
+  assert.match(aiModePrompt("web"), /update_page/);
+  assert.match(aiModePrompt("web"), /image/i);
+  assert.match(aiModePrompt("web"), /numbered list|heading=/i);
 });
 
 test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mode buttons", () => {
-  for (const token of ["aiModeAllowsTool", "nextAiMode", "normalizeAiMode", "ai.mode", "ai-mode-select", "ai-mode-trigger", "ai-mode-menu", "ai-mode-option", "AI_MODES.map", "isAiModeCycleShortcut"]) {
+  for (const token of ["aiModeAllowsTool", "nextAiMode", "normalizeAiMode", "ai.mode", "ai-mode-select", "ai-mode-trigger", "ai-mode-menu", "ai-mode-option", "AI_MODES.map", "isAiModeCycleShortcut", "aiWebPageWriteAllowed", "materializeAiPageImages", "extractRemoteImageLines", "api.aiWebImage"]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
   assert.doesNotMatch(app, /ai-mode-bar|ai-mode-btn/, "old tab-like mode bar is gone");
@@ -104,7 +112,12 @@ test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mo
   assert.match(guide, /web_fetch|fetch/i);
   assert.match(guide, /tables?\s+of\s+links/i);
   assert.match(guide, /untrusted/i);
+  assert.match(guide, /current(?:ly open)? page/i);
+  assert.match(guide, /image/i);
+  assert.match(guide, /heading|numbered list/i);
   assert.match(adr, /superseded by ADR-0053|ADR-0053/);
   assert.match(modesAdr, /Shift\+Tab|Shift \+ Tab/);
   assert.match(modesAdr, /web_search/);
+  assert.match(webWriteAdr, /current page/i);
+  assert.match(webWriteAdr, /update_page/);
 });

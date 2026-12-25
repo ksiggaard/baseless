@@ -35,7 +35,7 @@ import { callProvider, claudeCliAvailable } from "./ai-providers.js";
 import { buildSystemPrompt } from "./ai-prompt.js";
 import { AI_TOOLS } from "./ai-tools.js";
 import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
-import { searchWeb, fetchWebPage } from "./ai-web.js";
+import { searchWeb, fetchWebPage, fetchWebImage } from "./ai-web.js";
 import { applySystemPath } from "./system-path.js";
 import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
 import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
@@ -825,6 +825,18 @@ app.whenReady().then(async () => {
       if (!url) return { ok: false, error: "A URL is required." };
       const page = await fetchWebPage(url, { maxChars: payload && payload.maxChars });
       return { ok: true, page };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("ai:web-image", async (_e, payload = {}) => {
+    const prefs = getAiPrefs();
+    if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
+    try {
+      const url = String(payload && payload.url != null ? payload.url : "").trim();
+      if (!url) return { ok: false, error: "A URL is required." };
+      const image = await fetchWebImage(url);
+      return { ok: true, image };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }

@@ -1,6 +1,6 @@
 # ADR-0053: OpenCode/Claude-Code-style assistant modes with web research and Shift+Tab cycling
 
-- **Status:** accepted
+- **Status:** accepted (Web mode write scope updated by ADR-0054)
 - **Date:** 2026-12-25
 - **Deciders:** Kasper (project owner)
 - **Supersedes:** the mode definitions in ADR-0031 (the rest of ADR-0031 stays in force)

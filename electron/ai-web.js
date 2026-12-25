@@ -12,6 +12,9 @@ const MAX_FETCH_BYTES = 1_500_000;
 const MAX_CONTENT_CHARS = 50000;
 const DEFAULT_FETCH_CHARS = 20000;
 const DEFAULT_TIMEOUT_MS = 15000;
+const MAX_PAGE_IMAGES = 20;
+const MAX_PAGE_LINKS = 40;
+const MAX_IMAGE_BYTES = 8_000_000;
 
 const NAMED_ENTITIES = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
@@ -60,6 +63,41 @@ export function parseBingRss(xml) {
     results.push({ title: title || url, url, snippet });
   }
   return results;
+}
+
+function unwrapBingNewsUrl(raw) {
+  try {
+    const u = new URL(String(raw || ""));
+    if (/(^|\.)bing\.com$/i.test(u.hostname) && /apiclick/i.test(u.pathname)) {
+      const target = u.searchParams.get("url");
+      if (target && /^https?:\/\//i.test(target)) return target;
+    }
+  } catch { /* keep original */ }
+  return raw;
+}
+
+export function parseBingNewsRss(xml) {
+  return parseBingRss(xml).map((r) => ({ ...r, url: unwrapBingNewsUrl(r.url) }));
+}
+
+const SEARCH_STOPWORDS = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "what", "which", "how", "are", "was", "were",
+  "of", "to", "in", "on", "at", "by", "a", "an", "is", "or", "best", "top",
+]);
+
+function queryTokens(query) {
+  const raw = String(query || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+  return [...new Set(raw.filter((t) => t.length >= 2 && !SEARCH_STOPWORDS.has(t)))];
+}
+
+function resultScore(result, tokens) {
+  const text = `${result.title || ""} ${result.snippet || ""}`.toLowerCase();
+  let score = 0;
+  for (const token of tokens) {
+    const stem = token.length > 3 && token.endsWith("s") ? token.slice(0, -1) : token;
+    if (text.includes(token) || (stem.length >= 2 && text.includes(stem))) score++;
+  }
+  return score;
 }
 
 function clampInt(value, min, max, fallback) {
@@ -117,6 +155,75 @@ export function extractReadableText(html, { maxChars = DEFAULT_FETCH_CHARS } = {
     content: truncated ? body.slice(0, limit).trimEnd() : body,
     truncated,
   };
+}
+
+function attrValue(attrs, names) {
+  for (const name of names) {
+    const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i");
+    const m = re.exec(attrs);
+    if (m) return decodeHtmlEntities(m[1] ?? m[2] ?? m[3] ?? "").trim();
+  }
+  return "";
+}
+
+function resolveHttpUrl(raw, baseUrl) {
+  const value = decodeHtmlEntities(String(raw ?? "").trim());
+  if (!value || value.startsWith("#") || /^(mailto:|tel:|javascript:|data:)/i.test(value)) return "";
+  try {
+    const u = new URL(value, baseUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.toString();
+  } catch { return ""; }
+}
+
+/** Extract absolute image and link candidates from a page for Web mode research. */
+export function extractPageAssets(html, baseUrl) {
+  const source = String(html ?? "");
+  const images = [];
+  const seenImages = new Set();
+  const pushImage = (rawUrl, rawAlt = "") => {
+    if (images.length >= MAX_PAGE_IMAGES) return;
+    const url = resolveHttpUrl(rawUrl, baseUrl);
+    if (!url || seenImages.has(url)) return;
+    seenImages.add(url);
+    images.push({ url, alt: stripTags(rawAlt) });
+  };
+  const ogImage = metaContent(source, "og:image") || metaContent(source, "twitter:image");
+  if (ogImage) {
+    const ogAlt = metaContent(source, "og:image:alt") || metaContent(source, "twitter:image:alt");
+    pushImage(ogImage, ogAlt);
+  }
+  const content = source
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|template|canvas|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(nav|header|footer|aside|form)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  let m;
+  const imgRe = /<img\b([^>]*)>/gi;
+  while ((m = imgRe.exec(content)) && images.length < MAX_PAGE_IMAGES) {
+    const attrs = m[1];
+    const alt = attrValue(attrs, ["alt"]);
+    const width = Number(attrValue(attrs, ["width"]));
+    const height = Number(attrValue(attrs, ["height"]));
+    if (Number.isFinite(width) && width > 0 && width < 100) continue;
+    if (Number.isFinite(height) && height > 0 && height < 80) continue;
+    // Prefer lazy-load data attributes over placeholder src values.
+    let src = attrValue(attrs, ["data-src", "data-lazy-src", "data-original", "src"]);
+    if (!src || /^data:/i.test(src)) {
+      const srcset = attrValue(attrs, ["srcset", "data-srcset"]);
+      if (srcset) src = srcset.split(",")[0].trim().split(/\s+/)[0] || "";
+    }
+    if (src && !/^data:/i.test(src) && !/gravatar\.com|\/favicon|\/avatar/i.test(src)) pushImage(src, alt);
+  }
+  const links = [];
+  const seenLinks = new Set();
+  const linkRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  while ((m = linkRe.exec(content)) && links.length < MAX_PAGE_LINKS) {
+    const url = resolveHttpUrl(attrValue(m[1], ["href"]), baseUrl);
+    if (!url || seenLinks.has(url)) continue;
+    seenLinks.add(url);
+    links.push({ url, text: stripTags(m[2]) || url });
+  }
+  return { images: images.slice(0, MAX_PAGE_IMAGES), links: links.slice(0, MAX_PAGE_LINKS) };
 }
 
 export function isPrivateAddress(address) {
@@ -214,24 +321,62 @@ export async function searchWeb(query, { limit = 6, fetchImpl = globalThis.fetch
   const q = String(query ?? "").trim();
   if (!q) throw new Error("Search query is required.");
   const count = clampInt(limit, 1, MAX_SEARCH_LIMIT, 6);
-  const url = `${SEARCH_ENDPOINT}?format=rss&count=${count}&q=${encodeURIComponent(q)}`;
-  let res;
+  const tokens = queryTokens(q);
+  const fetchRss = async (url) => {
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        signal: fetchSignal(timeoutMs),
+        headers: {
+          "user-agent": USER_AGENT,
+          accept: "application/rss+xml, application/xml, text/xml, */*",
+          "accept-language": "en-US,en;q=0.8",
+        },
+      });
+    } catch (e) {
+      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new Error("Web search timed out.");
+      throw new Error(`Web search failed: ${String((e && e.message) || e)}`);
+    }
+    if (!res || !res.ok) throw new Error(`Web search failed: HTTP ${res ? res.status : "error"}`);
+    return res.text();
+  };
+  const webUrl = `${SEARCH_ENDPOINT}?format=rss&setlang=en-US&cc=US&count=${count}&q=${encodeURIComponent(q)}`;
+  let webError = null;
+  let webOk = false;
+  let webResults = [];
   try {
-    res = await fetchImpl(url, {
-      signal: fetchSignal(timeoutMs),
-      headers: {
-        "user-agent": USER_AGENT,
-        accept: "application/rss+xml, application/xml, text/xml, */*",
-        "accept-language": "en-US,en;q=0.8",
-      },
-    });
-  } catch (e) {
-    if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new Error("Web search timed out.");
-    throw new Error(`Web search failed: ${String((e && e.message) || e)}`);
+    const xml = await fetchRss(webUrl);
+    webResults = parseBingRss(xml);
+    webOk = true;
+  } catch (e) { webError = e; }
+  const minScore = Math.min(2, tokens.length);
+  const webRelevant = tokens.length
+    ? webResults.filter((r) => resultScore(r, tokens) >= minScore)
+    : webResults;
+  if (webRelevant.length) {
+    return { query: q, results: webRelevant.slice(0, count) };
   }
-  if (!res || !res.ok) throw new Error(`Web search failed: HTTP ${res ? res.status : "error"}`);
-  const xml = await res.text();
-  return { query: q, results: parseBingRss(xml).slice(0, count) };
+  // Bing's web RSS is flaky for some queries; fall back to its news RSS feed,
+  // which returns directly usable article URLs (unwrapped from apiclick links).
+  const newsUrl = `https://www.bing.com/news/search?format=rss&setlang=en-US&cc=US&q=${encodeURIComponent(q)}`;
+  let newsError = null;
+  let newsOk = false;
+  let newsResults = [];
+  try {
+    const xml = await fetchRss(newsUrl);
+    newsResults = parseBingNewsRss(xml);
+    newsOk = true;
+  } catch (e) { newsError = e; }
+  if (newsResults.length) {
+    const relevant = tokens.length
+      ? newsResults.filter((r) => resultScore(r, tokens) >= minScore)
+      : newsResults;
+    const chosen = relevant.length ? relevant : newsResults;
+    return { query: q, results: chosen.slice(0, count) };
+  }
+  if (webResults.length) return { query: q, results: webResults.slice(0, count) };
+  if (webOk || newsOk) return { query: q, results: [] };
+  throw newsError || webError || new Error("Web search failed.");
 }
 
 export async function fetchWebPage(rawUrl, {
@@ -298,6 +443,8 @@ export async function fetchWebPage(rawUrl, {
         content,
         truncated: byteTruncated || text.length > limit,
         contentType,
+        images: [],
+        links: [],
       };
     }
     if (isText) {
@@ -309,9 +456,12 @@ export async function fetchWebPage(rawUrl, {
         content,
         truncated: byteTruncated || text.length > limit,
         contentType,
+        images: [],
+        links: [],
       };
     }
     const extracted = extractReadableText(text, { maxChars: limit });
+    const assets = extractPageAssets(text, u.toString());
     return {
       url: u.toString(),
       title: extracted.title,
@@ -319,6 +469,79 @@ export async function fetchWebPage(rawUrl, {
       content: extracted.content,
       truncated: extracted.truncated || byteTruncated,
       contentType,
+      images: assets.images,
+      links: assets.links,
+    };
+  }
+  throw new Error("Too many redirects.");
+}
+
+function imageNameFromResponse(u, contentType) {
+  let base = "";
+  try {
+    base = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "");
+  } catch { base = ""; }
+  base = base.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80) || "image";
+  const ext = ({
+    "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp",
+    "image/gif": "gif", "image/svg+xml": "svg", "image/bmp": "bmp", "image/avif": "avif",
+  })[contentType] || "img";
+  if (!/\.[A-Za-z0-9]+$/.test(base)) base = `${base}.${ext}`;
+  return base;
+}
+
+/** Securely download a public image URL for embedding via the Web tools. */
+export async function fetchWebImage(rawUrl, {
+  fetchImpl = globalThis.fetch,
+  lookup = defaultLookup,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  maxBytes = MAX_IMAGE_BYTES,
+} = {}) {
+  const byteLimit = clampInt(maxBytes, 1, 20_000_000, MAX_IMAGE_BYTES);
+  let current = String(rawUrl ?? "").trim();
+  const signal = fetchSignal(timeoutMs);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const u = await validatePublicUrl(current, { lookup });
+    let res;
+    try {
+      res = await fetchImpl(u.toString(), {
+        redirect: "manual",
+        signal,
+        headers: {
+          "user-agent": USER_AGENT,
+          accept: "image/avif,image/webp,image/apng,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.1",
+          "accept-language": "en-US,en;q=0.8",
+        },
+      });
+    } catch (e) {
+      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new Error("Image fetch timed out.");
+      throw new Error(`Image fetch failed: ${String((e && e.message) || e)}`);
+    }
+    const status = Number(res && res.status) || 0;
+    if ([301, 302, 303, 307, 308].includes(status)) {
+      const location = res.headers && res.headers.get ? res.headers.get("location") : "";
+      if (!location) throw new Error(`HTTP ${status} redirect without location.`);
+      if (hop === MAX_REDIRECTS) throw new Error("Too many redirects.");
+      current = new URL(location, u).toString();
+      continue;
+    }
+    if (!res || !res.ok) throw new Error(`HTTP ${status || "error"}${res && res.statusText ? ` ${res.statusText}` : ""}`);
+    const rawType = (res.headers && res.headers.get ? res.headers.get("content-type") : "") || "";
+    const contentType = String(rawType).split(";")[0].trim().toLowerCase();
+    if (!contentType.startsWith("image/")) {
+      throw new Error(`Unsupported content type: ${contentType || "unknown"}. Only images can be saved.`);
+    }
+    const declared = Number(res.headers && res.headers.get ? res.headers.get("content-length") : 0);
+    if (Number.isFinite(declared) && declared > byteLimit) throw new Error("Image is too large.");
+    const bytes = typeof res.arrayBuffer === "function"
+      ? new Uint8Array(await res.arrayBuffer())
+      : new TextEncoder().encode(await res.text());
+    if (bytes.length > byteLimit) throw new Error("Image is too large.");
+    return {
+      url: u.toString(),
+      name: imageNameFromResponse(u, contentType),
+      contentType,
+      base64: Buffer.from(bytes).toString("base64"),
     };
   }
   throw new Error("Too many redirects.");
