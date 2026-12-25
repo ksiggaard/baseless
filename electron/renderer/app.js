@@ -47,7 +47,7 @@ import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInline
 import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
-import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
+import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrogramColumn, audioSpectrogramColor, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
 import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
@@ -13051,7 +13051,19 @@ const audioPlayer = {
   track: null, // { path, url, pageId, pageTitle, duration, currentTime, playing, error, pendingRatio }
   durations: new Map(),
   loadingMeta: new Set(),
+  audioContext: null,
+  mediaSource: null,
+  analyser: null,
+  freqData: null,
+  spectrogram: [],
+  spectrogramPath: "",
+  spectrogramRaf: 0,
+  spectrogramLastAt: 0,
 };
+const AUDIO_SPECTROGRAM_ROWS = 24;
+const AUDIO_SPECTROGRAM_COLS = 192;
+const AUDIO_SPECTROGRAM_INTERVAL_MS = 70;
+const AUDIO_SPECTROGRAM_LUT = Array.from({ length: 256 }, (_, i) => audioSpectrogramColor(i / 255));
 let audioRecorder = null;
 
 function ensureAudioElement() {
@@ -13059,12 +13071,24 @@ function ensureAudioElement() {
   const a = new Audio();
   a.preload = "metadata";
   a.addEventListener("play", () => {
-    if (audioPlayer.track) { audioPlayer.track.playing = true; audioPlayer.track.error = ""; syncAudioUi(); }
+    if (audioPlayer.track) {
+      audioPlayer.track.playing = true;
+      audioPlayer.track.error = "";
+      if (audioPlayer.spectrogramPath !== audioPlayer.track.path) {
+        audioPlayer.spectrogramPath = audioPlayer.track.path;
+        audioPlayer.spectrogram = [];
+      }
+      ensureAudioSpectrogramGraph();
+      startAudioSpectrogram();
+      syncAudioUi();
+    }
   });
   a.addEventListener("pause", () => {
+    stopAudioSpectrogram();
     if (audioPlayer.track) { audioPlayer.track.playing = false; syncAudioUi(); }
   });
   a.addEventListener("ended", () => {
+    stopAudioSpectrogram();
     if (audioPlayer.track) {
       audioPlayer.track.playing = false;
       audioPlayer.track.currentTime = Number.isFinite(a.duration) ? a.duration : audioPlayer.track.currentTime;
@@ -13100,6 +13124,7 @@ function ensureAudioElement() {
     syncAudioUi();
   });
   a.addEventListener("error", () => {
+    stopAudioSpectrogram();
     if (!audioPlayer.track) return;
     audioPlayer.track.playing = false;
     audioPlayer.track.error = "Could not play this audio file";
@@ -13172,6 +13197,132 @@ function ensureAudioDuration(path) {
   }
 }
 
+function ensureAudioSpectrogramGraph() {
+  const a = ensureAudioElement();
+  if (!audioPlayer.audioContext) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    let ctx = null;
+    let source = null;
+    try {
+      ctx = new Ctx();
+      source = ctx.createMediaElementSource(a);
+    } catch {
+      try { if (ctx && ctx.state !== "closed") ctx.close?.().catch?.(() => {}); } catch { /* ignore */ }
+      return false;
+    }
+    try {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.minDecibels = -90;
+      analyser.maxDecibels = -25;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      audioPlayer.analyser = analyser;
+      audioPlayer.freqData = new Uint8Array(analyser.frequencyBinCount);
+    } catch {
+      try { source.connect(ctx.destination); } catch { /* ignore */ }
+      audioPlayer.analyser = null;
+      audioPlayer.freqData = null;
+    }
+    audioPlayer.audioContext = ctx;
+    audioPlayer.mediaSource = source;
+  }
+  if (audioPlayer.audioContext.state === "suspended") {
+    try { audioPlayer.audioContext.resume?.().catch(() => {}); } catch { /* ignore */ }
+  }
+  return !!audioPlayer.analyser;
+}
+
+function stopAudioSpectrogram() {
+  if (audioPlayer.spectrogramRaf) {
+    cancelAnimationFrame(audioPlayer.spectrogramRaf);
+    audioPlayer.spectrogramRaf = 0;
+  }
+}
+
+function resetAudioSpectrogram(path = "") {
+  audioPlayer.spectrogram = [];
+  audioPlayer.spectrogramPath = path || "";
+  audioPlayer.spectrogramLastAt = 0;
+  drawAudioSpectrograms();
+}
+
+function startAudioSpectrogram() {
+  if (audioPlayer.spectrogramRaf) return;
+  const tick = () => {
+    audioPlayer.spectrogramRaf = 0;
+    const a = audioPlayer.el;
+    if (!a || a.paused || a.ended) return;
+    const now = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+    if (!audioPlayer.spectrogramLastAt || now - audioPlayer.spectrogramLastAt >= AUDIO_SPECTROGRAM_INTERVAL_MS) {
+      audioPlayer.spectrogramLastAt = now;
+      const analyser = audioPlayer.analyser;
+      const data = audioPlayer.freqData;
+      const track = audioPlayer.track;
+      if (track && analyser && data) {
+        try {
+          analyser.getByteFrequencyData(data);
+          if (audioPlayer.spectrogramPath !== track.path) {
+            audioPlayer.spectrogramPath = track.path;
+            audioPlayer.spectrogram = [];
+          }
+          audioPlayer.spectrogram.push(audioSpectrogramColumn(data, AUDIO_SPECTROGRAM_ROWS));
+          if (audioPlayer.spectrogram.length > AUDIO_SPECTROGRAM_COLS) {
+            audioPlayer.spectrogram.splice(0, audioPlayer.spectrogram.length - AUDIO_SPECTROGRAM_COLS);
+          }
+        } catch { /* ignore analyser errors */ }
+      }
+      drawAudioSpectrograms();
+    }
+    audioPlayer.spectrogramRaf = requestAnimationFrame(tick);
+  };
+  audioPlayer.spectrogramRaf = requestAnimationFrame(tick);
+}
+
+function drawAudioSpectrogramCanvas(canvas, columns) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width || AUDIO_SPECTROGRAM_COLS;
+  const h = canvas.height || 36;
+  let cache = canvas.__audioSpec;
+  if (!cache || cache.w !== w || cache.h !== h) {
+    const image = ctx.createImageData(w, h);
+    for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
+    cache = { w, h, image };
+    canvas.__audioSpec = cache;
+  }
+  const data = cache.image.data;
+  const rows = AUDIO_SPECTROGRAM_ROWS;
+  const startX = Math.max(0, w - columns.length);
+  for (let x = 0; x < w; x++) {
+    const col = x >= startX ? columns[x - startX] : null;
+    for (let y = 0; y < h; y++) {
+      let v = 0;
+      if (col) {
+        const row = Math.min(rows - 1, Math.max(0, Math.floor(((h - 1 - y) / h) * rows)));
+        v = col[row] || 0;
+      }
+      const c = AUDIO_SPECTROGRAM_LUT[Math.max(0, Math.min(255, Math.round(v * 255)))];
+      const idx = (y * w + x) * 4;
+      data[idx] = c[0];
+      data[idx + 1] = c[1];
+      data[idx + 2] = c[2];
+    }
+  }
+  ctx.putImageData(cache.image, 0, 0);
+}
+
+function drawAudioSpectrograms() {
+  for (const canvas of document.querySelectorAll("[data-audio-spectrogram]")) {
+    const path = canvas.getAttribute("data-audio-spectrogram-path") || "";
+    const active = audioPlayer.track && audioPlayer.track.path === path;
+    const columns = active && audioPlayer.spectrogramPath === path ? audioPlayer.spectrogram : [];
+    drawAudioSpectrogramCanvas(canvas, columns);
+  }
+}
+
 function audioMetaForCurrentPage() {
   if (state.selection.kind !== "page") return {};
   const d = state.selection.data || {};
@@ -13183,6 +13334,7 @@ function activateAudioTrack(path, meta = {}) {
   const url = attachmentUrl(path);
   if (!audioPlayer.track || audioPlayer.track.path !== path) {
     try { a.pause(); } catch { /* ignore */ }
+    stopAudioSpectrogram();
     audioPlayer.track = {
       path,
       url,
@@ -13194,6 +13346,9 @@ function activateAudioTrack(path, meta = {}) {
       error: "",
       pendingRatio: null,
     };
+    audioPlayer.spectrogram = [];
+    audioPlayer.spectrogramPath = path;
+    audioPlayer.spectrogramLastAt = 0;
     a.src = url;
     try { a.load(); } catch { /* ignore */ }
   } else if (meta.pageId && !audioPlayer.track.pageId) {
@@ -13209,14 +13364,25 @@ function toggleAudioPlayback(path, meta = {}) {
   const a = ensureAudioElement();
   if (a.paused) {
     t.error = "";
+    ensureAudioSpectrogramGraph();
+    if (a.ended || (Number(a.currentTime) || 0) < 0.05) {
+      audioPlayer.spectrogram = [];
+      audioPlayer.spectrogramPath = t.path;
+      audioPlayer.spectrogramLastAt = 0;
+    }
     let p = null;
     try { p = a.play(); } catch (e) { t.error = "Could not play this audio file"; t.playing = false; syncAudioUi(); return; }
-    if (p && typeof p.catch === "function") {
+    if (p && typeof p.then === "function") {
+      p.then(() => { if (audioPlayer.track === t) startAudioSpectrogram(); }).catch(() => {
+        if (audioPlayer.track === t) { t.playing = false; t.error = "Could not play this audio file"; syncAudioUi(); }
+      });
+    } else if (p && typeof p.catch === "function") {
       p.catch(() => { if (audioPlayer.track === t) { t.playing = false; t.error = "Could not play this audio file"; syncAudioUi(); } });
     }
     t.playing = true;
   } else {
     a.pause();
+    stopAudioSpectrogram();
     t.playing = false;
   }
   syncAudioUi();
@@ -13226,16 +13392,21 @@ function pauseAudioPlayback() {
   if (audioPlayer.el && !audioPlayer.el.paused) {
     try { audioPlayer.el.pause(); } catch { /* ignore */ }
   }
+  stopAudioSpectrogram();
   if (audioPlayer.track) audioPlayer.track.playing = false;
   syncAudioUi();
 }
 
 function closeAudioPlayer() {
+  stopAudioSpectrogram();
   if (audioPlayer.el) {
     try { audioPlayer.el.pause(); } catch { /* ignore */ }
     try { audioPlayer.el.removeAttribute("src"); audioPlayer.el.load(); } catch { /* ignore */ }
   }
   audioPlayer.track = null;
+  audioPlayer.spectrogram = [];
+  audioPlayer.spectrogramPath = "";
+  audioPlayer.spectrogramLastAt = 0;
   render();
 }
 
@@ -13253,6 +13424,7 @@ function seekAudioRatio(path, ratio, meta = {}) {
     t.pendingRatio = r;
     t.currentTime = r * (dur || 0);
   }
+  resetAudioSpectrogram(t.path);
   syncAudioUi();
 }
 
@@ -13291,8 +13463,15 @@ function renderAudioBlock(block, uid, blocks) {
   scrub.addEventListener("pointercancel", endScrub);
   scrub.addEventListener("change", endScrub);
   const err = el("span", { class: "audio-error", "data-audio-error": "", hidden: "" }, active && audioPlayer.track?.error ? audioPlayer.track.error : "");
-  wrap.append(playBtn, title, scrub, err);
+  const spectrum = el("canvas", {
+    class: "audio-spectrogram", "data-audio-spectrogram": "",
+    "data-audio-spectrogram-path": info.path,
+    width: String(AUDIO_SPECTROGRAM_COLS), height: "36",
+    role: "img", "aria-label": "Live audio spectrogram", title: "Live audio spectrogram",
+  });
+  wrap.append(playBtn, title, spectrum, scrub, err);
   ensureAudioDuration(info.path);
+  drawAudioSpectrogramCanvas(spectrum, active && audioPlayer.spectrogramPath === info.path ? audioPlayer.spectrogram : []);
   return wrap;
 }
 
@@ -13382,9 +13561,16 @@ function renderAudioBar() {
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleAudioPlayback(track.path, { pageId: track.pageId, pageTitle: track.pageTitle }); },
   }, el("span", { class: "mi" }, playing ? "pause" : "play_arrow"));
   const time = el("span", { class: "audio-bar-time", "data-bar-audio-time": "" }, `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`);
+  const spectrum = el("canvas", {
+    class: "audio-spectrogram", "data-audio-spectrogram": "",
+    "data-audio-spectrogram-path": track.path,
+    width: String(AUDIO_SPECTROGRAM_COLS), height: "36",
+    role: "img", "aria-label": "Live audio spectrogram", title: "Live audio spectrogram",
+  });
   const bar = el("div", { class: "audio-bar playback", "data-audio-bar": "playback" },
     playBtn,
     time,
+    spectrum,
     el("div", { class: "audio-bar-scrub-wrap" },
       el("input", {
         class: "audio-scrub audio-bar-scrub", type: "range", min: "0", max: "1000", step: "1", value: String(pct),
@@ -13440,6 +13626,11 @@ function syncAudioUi() {
     }
     const time = node.querySelector("[data-audio-time]");
     if (time) time.textContent = `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`;
+    const spectrum = node.querySelector("[data-audio-spectrogram]");
+    if (spectrum) {
+      spectrum.classList.toggle("playing", playing);
+      spectrum.setAttribute("data-playing", playing ? "true" : "false");
+    }
     const scrub = node.querySelector("[data-audio-scrub]");
     if (scrub && node.dataset.audioScrubbing !== "true") {
       const pct = duration > 0 ? Math.max(0, Math.min(1000, Math.round(cur / duration * 1000))) : 0;
@@ -13467,6 +13658,11 @@ function syncAudioUi() {
     }
     const time = bar.querySelector("[data-bar-audio-time]");
     if (time) time.textContent = `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`;
+    const spectrum = bar.querySelector("[data-audio-spectrogram]");
+    if (spectrum) {
+      spectrum.classList.toggle("playing", playing);
+      spectrum.setAttribute("data-playing", playing ? "true" : "false");
+    }
     const scrub = bar.querySelector("[data-bar-audio-scrub]");
     if (scrub && bar.dataset.audioScrubbing !== "true") {
       const pct = duration > 0 ? Math.max(0, Math.min(1000, Math.round(cur / duration * 1000))) : 0;
@@ -13480,6 +13676,7 @@ function syncAudioUi() {
       err.hidden = !msg;
     }
   }
+  drawAudioSpectrograms();
 }
 
 function openAudioChooser(uid) {
