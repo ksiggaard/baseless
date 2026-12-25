@@ -131,6 +131,34 @@ test("chart SVG renderer produces all supported chart types, legends and palette
   assert.match(legendRight, /class="chart-legend" data-position="right"/);
 });
 
+test("chart zoom narrows category and XY views with plot metadata for drag selection", () => {
+  const opts = { colors: chartPaletteColors("default"), text: "#eee", muted: "#999", grid: "#333", axis: "#555", panel: "#111" };
+  const base = { ...defaultChartConfig(), tableId: "T1", x: "cat", y: "amount", groupBy: "region" };
+  const barModel = buildChartData({ ...base, type: "bar" }, table);
+  const zoomed = renderChartSvg(barModel, { ...base, type: "bar" }, { ...opts, zoom: { kind: "category", i0: 1, i1: 2, yMin: 0, yMax: 60 } });
+  assert.match(zoomed, /class="chart-zoom-meta" data-zoom-kind="category"/);
+  assert.match(zoomed, /data-zoom-cat-start="1"/);
+  assert.match(zoomed, /data-zoom-cat-count="2"/);
+  assert.match(zoomed, /data-zoom-y-max="60"/);
+  assert.doesNotMatch(zoomed, /data-category="A"/);
+  assert.match(zoomed, /data-category="B"/);
+  assert.match(zoomed, /data-category="C"/);
+  assert.match(zoomed, /clip-path="url\(#chart-clip-/);
+  const scatterModel = buildChartData({ ...base, type: "scatter", groupBy: "", x: "amount", y: "compare" }, table);
+  const xyZoom = renderChartSvg(scatterModel, { ...base, type: "scatter", groupBy: "", x: "amount", y: "compare" }, {
+    ...opts, zoom: { kind: "xy", xMin: 15, xMax: 30, yMin: 4, yMax: 8 },
+  });
+  assert.match(xyZoom, /class="chart-zoom-meta" data-zoom-kind="xy"/);
+  assert.match(xyZoom, /data-zoom-x-min="15"/);
+  assert.match(xyZoom, /data-zoom-y-max="8"/);
+  assert.equal((xyZoom.match(/class="chart-point/g) || []).length, 3);
+  assert.doesNotMatch(xyZoom, /\(40, 2\)/);
+  const empty = renderChartSvg(scatterModel, { ...base, type: "scatter", groupBy: "", x: "amount", y: "compare" }, {
+    ...opts, zoom: { kind: "xy", xMin: 100, xMax: 110, yMin: 100, yMax: 110 },
+  });
+  assert.match(empty, /No points in this region/);
+});
+
 test("chart block UI, /chart command, settings dialog, preview, guide and ADR are wired", () => {
   for (const token of [
     "__chart", '"chart"', "isChartLang", "parseChartConfig", "serializeChartConfig", "buildChartData",
@@ -149,9 +177,12 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
   for (const token of [
     "chart-tooltip", "showChartTooltip", "hideChartTooltip", "setChartSeriesHover",
     "installChartInteractivity", "pointermove", "data-chart-tip", "data-chart-series",
+    "chart-zoom-controls", "chart-zoom-meta", "chart-zoom-selection", "paintChartHost",
+    "startChartZoomDrag", "__chartZoom", "Reset zoom", "Drag over the plot to zoom",
   ]) {
     assert.ok(app.includes(token) || token === "data-chart-tip" || token === "data-chart-series", `chart interactivity includes ${token}`);
   }
+  assert.ok(readFileSync(new URL("../electron/renderer/chart-svg.js", import.meta.url), "utf8").includes("chart-zoom-meta"));
   assert.ok(readFileSync(new URL("../electron/renderer/chart-svg.js", import.meta.url), "utf8").includes("data-chart-tip"));
   assert.match(css, /\.chart-preview\s*\{/);
   assert.match(css, /\.chart-svg\s*\{/);
@@ -162,6 +193,11 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
   assert.match(css, /\.chart-tooltip-row\s*\{/);
   assert.match(css, /\.chart-series-dim\s*\{/);
   assert.match(css, /\.chart-bar:hover/);
+  assert.match(css, /\.chart-zoom-controls\s*\{/);
+  assert.match(css, /\.chart-zoom-selection\s*\{/);
+  const syncChart = /function syncChartControls\(\)[\s\S]*?\n  \}/.exec(app)?.[0] ?? "";
+  assert.ok(syncChart, "found syncChartControls");
+  assert.match(syncChart, /autoSize\(\)/, "showing chart JSON resizes the code editor to show the full config");
   assert.match(guide, /\/chart/);
   assert.match(guide, /Chart/);
   assert.match(guide, /hover|tooltip/i);

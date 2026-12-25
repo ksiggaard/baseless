@@ -12396,10 +12396,148 @@ function chartMarkFromEvent(host, target) {
   return mark && host.contains(mark) ? mark : null;
 }
 
+function paintChartHost(host) {
+  const state = host?.__chartState;
+  const diagram = host?.querySelector?.(".chart-diagram");
+  if (!state || !diagram) return;
+  hideChartTooltip();
+  const svg = renderChartSvg(state.model, state.config, { ...state.opts, zoom: host.__chartZoom || null });
+  diagram.innerHTML = svg;
+  updateChartZoomControls(host);
+}
+
+function updateChartZoomControls(host) {
+  const controls = host?.querySelector?.(".chart-zoom-controls");
+  if (!controls) return;
+  const state = host.__chartState;
+  const zoomable = !!(state && state.model && state.model.ok && (state.model.kind === "category" || state.model.kind === "xy"));
+  controls.hidden = !zoomable;
+  if (!zoomable) { controls.replaceChildren(); return; }
+  const zoomed = !!host.__chartZoom;
+  controls.replaceChildren(
+    el("span", { class: "chart-zoom-hint" }, zoomed ? "Zoomed in" : "Drag over the plot to zoom"),
+    el("button", {
+      class: "small-btn chart-zoom-reset", type: "button", disabled: zoomed ? null : "disabled",
+      title: "Reset zoom",
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!host.__chartZoom) return;
+        host.__chartZoom = null;
+        paintChartHost(host);
+      },
+    }, "Reset zoom"),
+  );
+}
+
+function svgClientToViewBox(svg, clientX, clientY) {
+  try {
+    if (svg.createSVGPoint && svg.getScreenCTM) {
+      const pt = svg.createSVGPoint();
+      pt.x = clientX; pt.y = clientY;
+      const m = svg.getScreenCTM();
+      if (m) { const p = pt.matrixTransform(m.inverse()); return { x: p.x, y: p.y }; }
+    }
+  } catch { /* fall through */ }
+  const r = svg.getBoundingClientRect();
+  const vb = svg.viewBox && svg.viewBox.baseVal;
+  if (!vb) return null;
+  return {
+    x: vb.x + ((clientX - r.left) / Math.max(1, r.width)) * vb.width,
+    y: vb.y + ((clientY - r.top) / Math.max(1, r.height)) * vb.height,
+  };
+}
+
+function startChartZoomDrag(host, svg, e) {
+  const meta = svg.querySelector(".chart-zoom-meta");
+  if (!meta) return;
+  const plot = String(meta.getAttribute("data-zoom-plot") || "").split(/\s+/).map(Number);
+  if (plot.length !== 4 || !plot.every(Number.isFinite)) return;
+  const [px, py, pw, ph] = plot;
+  const rawStart = svgClientToViewBox(svg, e.clientX, e.clientY);
+  if (!rawStart || rawStart.x < px || rawStart.x > px + pw || rawStart.y < py || rawStart.y > py + ph) return;
+  const clip = (p) => ({
+    x: Math.max(px, Math.min(px + pw, p.x)),
+    y: Math.max(py, Math.min(py + ph, p.y)),
+  });
+  const start = clip(rawStart);
+  const selection = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  selection.setAttribute("class", "chart-zoom-selection");
+  selection.setAttribute("rx", "2");
+  selection.setAttribute("pointer-events", "none");
+  selection.setAttribute("x", start.x.toFixed(1));
+  selection.setAttribute("y", start.y.toFixed(1));
+  selection.setAttribute("width", "0");
+  selection.setAttribute("height", "0");
+  svg.append(selection);
+  let moved = false;
+  host.__chartZoomDragging = true;
+  const onMove = (me) => {
+    const raw = svgClientToViewBox(svg, me.clientX, me.clientY);
+    if (!raw) return;
+    const cur = clip(raw);
+    const x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y);
+    const w = Math.abs(cur.x - start.x), h = Math.abs(cur.y - start.y);
+    if (!moved && (w > 6 || h > 6)) { moved = true; hideChartTooltip(); }
+    if (w > 6 || h > 6) moved = true;
+    selection.setAttribute("x", x.toFixed(1));
+    selection.setAttribute("y", y.toFixed(1));
+    selection.setAttribute("width", w.toFixed(1));
+    selection.setAttribute("height", h.toFixed(1));
+  };
+  const onUp = (ue) => {
+    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("pointerup", onUp, true);
+    window.removeEventListener("pointercancel", onUp, true);
+    host.__chartZoomDragging = false;
+    const rawCur = svgClientToViewBox(svg, ue.clientX, ue.clientY) || start;
+    const cur = clip(rawCur);
+    const x0 = Math.min(start.x, cur.x), x1 = Math.max(start.x, cur.x);
+    const y0 = Math.min(start.y, cur.y), y1 = Math.max(start.y, cur.y);
+    selection.remove();
+    if (!moved || x1 - x0 < 8 || y1 - y0 < 8) return;
+    const fx0 = Math.max(0, Math.min(1, (x0 - px) / pw));
+    const fx1 = Math.max(0, Math.min(1, (x1 - px) / pw));
+    const fy0 = Math.max(0, Math.min(1, (y0 - py) / ph));
+    const fy1 = Math.max(0, Math.min(1, (y1 - py) / ph));
+    const kind = meta.getAttribute("data-zoom-kind");
+    if (kind === "category") {
+      const startCat = Number(meta.getAttribute("data-zoom-cat-start")) || 0;
+      const count = Number(meta.getAttribute("data-zoom-cat-count")) || 0;
+      if (!count) return;
+      const rel0 = Math.min(count - 1, Math.max(0, Math.floor(fx0 * count)));
+      const rel1 = Math.min(count - 1, Math.max(0, Math.floor(fx1 * count)));
+      const i0 = startCat + Math.min(rel0, rel1);
+      const i1 = startCat + Math.max(rel0, rel1);
+      const yMin = Number(meta.getAttribute("data-zoom-y-min"));
+      const yMax = Number(meta.getAttribute("data-zoom-y-max"));
+      if (!Number.isFinite(yMin) || !Number.isFinite(yMax) || yMax === yMin) return;
+      const span = yMax - yMin;
+      const high = yMax - fy0 * span, low = yMax - fy1 * span;
+      host.__chartZoom = { kind: "category", i0, i1, yMin: Math.min(high, low), yMax: Math.max(high, low) };
+    } else if (kind === "xy") {
+      const xMin = Number(meta.getAttribute("data-zoom-x-min")), xMax = Number(meta.getAttribute("data-zoom-x-max"));
+      const yMin = Number(meta.getAttribute("data-zoom-y-min")), yMax = Number(meta.getAttribute("data-zoom-y-max"));
+      if (![xMin, xMax, yMin, yMax].every(Number.isFinite)) return;
+      const newX0 = xMin + (xMax - xMin) * fx0, newX1 = xMin + (xMax - xMin) * fx1;
+      const span = yMax - yMin;
+      const high = yMax - fy0 * span, low = yMax - fy1 * span;
+      host.__chartZoom = { kind: "xy", xMin: newX0, xMax: newX1, yMin: Math.min(high, low), yMax: Math.max(high, low) };
+    } else {
+      return;
+    }
+    paintChartHost(host);
+  };
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("pointerup", onUp, true);
+  window.addEventListener("pointercancel", onUp, true);
+}
+
 function installChartInteractivity(host) {
   if (!host || host.__chartHoverBound) return;
   host.__chartHoverBound = true;
   host.addEventListener("pointermove", (e) => {
+    if (host.__chartZoomDragging) return;
     const mark = chartMarkFromEvent(host, e.target);
     if (!mark) {
       hideChartTooltip();
@@ -12413,9 +12551,13 @@ function installChartInteractivity(host) {
   });
   host.addEventListener("pointerdown", (e) => {
     const mark = chartMarkFromEvent(host, e.target);
-    if (!mark) return;
-    setChartSeriesHover(host, mark.getAttribute("data-chart-series"));
-    if (mark.hasAttribute("data-chart-tip")) showChartTooltip(mark, e.clientX, e.clientY);
+    if (mark) {
+      setChartSeriesHover(host, mark.getAttribute("data-chart-series"));
+      if (mark.hasAttribute("data-chart-tip")) showChartTooltip(mark, e.clientX, e.clientY);
+    }
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    const svg = e.target instanceof Element ? e.target.closest("svg.chart-svg") : null;
+    if (svg && host.contains(svg) && svg.querySelector(".chart-zoom-meta")) startChartZoomDrag(host, svg, e);
   });
   const hide = () => {
     hideChartTooltip();
@@ -12482,13 +12624,18 @@ async function renderChartPreview(host, text) {
   const graphTheme = themeForSlot(state.theme, "graph");
   const scheme = generalScheme(graphTheme.general);
   const themeColors = highlightPaletteFor({ ...graphTheme, highlightPalette: "theme" }).map((c) => c.hex);
-  const svg = renderChartSvg(model, cfg, {
-    colors: chartPaletteColors(cfg.palette, themeColors),
-    text: scheme.text, muted: scheme.muted, grid: scheme.line, axis: scheme.lineStrong, panel: scheme.panel,
-  });
+  host.__chartState = {
+    model, config: cfg,
+    opts: {
+      colors: chartPaletteColors(cfg.palette, themeColors),
+      text: scheme.text, muted: scheme.muted, grid: scheme.line, axis: scheme.lineStrong, panel: scheme.panel,
+    },
+  };
+  host.__chartZoom = null;
   const diagram = el("div", { class: "chart-diagram" });
-  diagram.innerHTML = svg;
-  host.replaceChildren(diagram);
+  const controls = el("div", { class: "chart-zoom-controls", hidden: "" });
+  host.replaceChildren(diagram, controls);
+  paintChartHost(host);
   installChartInteractivity(host);
 }
 
@@ -13218,6 +13365,7 @@ function renderCodeBlock(block, uid, blocks) {
       chartJsonBtn.title = showCode ? "Hide JSON" : "Show JSON";
       chartJsonBtn.setAttribute("aria-label", chartJsonBtn.title);
       chartJsonBtn.setAttribute("aria-pressed", showCode ? "true" : "false");
+      if (showCode) { autoSize(); requestAnimationFrame(autoSize); }
     } else {
       codeBlockEl.classList.remove("chart-code-visible");
     }

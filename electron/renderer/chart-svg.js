@@ -27,6 +27,7 @@ function tipAttrs(tip) {
   const label = [tip.title, tip.subtitle, ...(tip.rows || []).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ");
   return `data-chart-tip="${esc(JSON.stringify(tip))}" aria-label="${esc(label)}"`;
 }
+let chartClipSeq = 0;
 
 function legendLayout(config, seriesNames, W, H) {
   const on = config.legend !== false && seriesNames.length > 0;
@@ -99,9 +100,15 @@ function renderCategoryChart(model, config, opts, W, H) {
   const maxVal = Math.max(0, ...allValues);
   const stacked = config.type === "stacked" || config.stacked === true;
   const stackTotals = model.categories.map((_, ci) => model.series.reduce((sum, s) => sum + (Number(s.values[ci]) || 0), 0));
-  const yMax = niceMax(stacked ? Math.max(0, ...stackTotals) : maxVal);
-  const yMin = minVal < 0 ? -niceMax(Math.abs(minVal)) : 0;
-  const out = [axesAndGrid(plot, opts, yMin, yMax, model.categories)];
+  const explicitY = model.zoom && Number.isFinite(model.zoom.yMin) && Number.isFinite(model.zoom.yMax);
+  const yMaxRaw = explicitY ? model.zoom.yMax : niceMax(stacked ? Math.max(0, ...stackTotals) : maxVal);
+  const yMinRaw = explicitY ? model.zoom.yMin : (minVal < 0 ? -niceMax(Math.abs(minVal)) : 0);
+  const yMax = yMaxRaw > yMinRaw + 1e-9 ? yMaxRaw : yMinRaw + 1;
+  const yMin = yMinRaw;
+  const out = [];
+  const marks = [];
+  out.push(`<g class="chart-zoom-meta" data-zoom-kind="category" data-zoom-plot="${plot.left} ${plot.top} ${plot.width} ${plot.height}" data-zoom-cat-start="${Number(model.zoom?.i0) || 0}" data-zoom-cat-count="${model.categories.length}" data-zoom-y-min="${yMin}" data-zoom-y-max="${yMax}"></g>`);
+  out.push(axesAndGrid(plot, opts, yMin, yMax, model.categories));
   const zeroY = plot.top + plot.height - ((0 - yMin) / Math.max(1e-9, yMax - yMin)) * plot.height;
   const yFor = (v) => plot.top + plot.height - ((v - yMin) / Math.max(1e-9, yMax - yMin)) * plot.height;
   const step = plot.width / model.categories.length;
@@ -111,7 +118,7 @@ function renderCategoryChart(model, config, opts, W, H) {
   if (stacked) {
     const barW = Math.min(42, step * 0.56);
     model.categories.forEach((_, ci) => {
-      let pos = 0, neg = 0;
+      let pos = 0;
       const x = plot.left + step * ci + (step - barW) / 2;
       model.series.forEach((s, si) => {
         const v = Number(s.values[ci]) || 0;
@@ -119,7 +126,7 @@ function renderCategoryChart(model, config, opts, W, H) {
         pos += v;
         const topY = yFor(pos);
         const h = Math.abs(topY - baseY);
-        out.push(`<rect class="chart-bar chart-series-${si}" data-chart-series="${si}" data-category="${esc(model.categories[ci])}" x="${x.toFixed(1)}" y="${Math.min(baseY, topY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${colors[si % colors.length]}" ${tipAttrs({ title: model.categories[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(v)], ["Stack total", fmt(stackTotals[ci])]] })}/>`);
+        marks.push(`<rect class="chart-bar chart-series-${si}" data-chart-series="${si}" data-category="${esc(model.categories[ci])}" x="${x.toFixed(1)}" y="${Math.min(baseY, topY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${colors[si % colors.length]}" ${tipAttrs({ title: model.categories[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(v)], ["Stack total", fmt(stackTotals[ci])]] })}/>`);
       });
     });
   } else {
@@ -134,7 +141,7 @@ function renderCategoryChart(model, config, opts, W, H) {
           const v = Number(s.values[ci]) || 0;
           const y = yFor(v);
           const x = startX + bi * (barW + innerGap);
-          out.push(`<rect class="chart-bar chart-series-${si}" data-chart-series="${si}" data-category="${esc(cat)}" x="${x.toFixed(1)}" y="${Math.min(y, zeroY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, Math.abs(zeroY - y)).toFixed(1)}" rx="2" fill="${colors[si % colors.length]}" ${tipAttrs({ title: cat, subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(v)]] })}/>`);
+          marks.push(`<rect class="chart-bar chart-series-${si}" data-chart-series="${si}" data-category="${esc(cat)}" x="${x.toFixed(1)}" y="${Math.min(y, zeroY).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, Math.abs(zeroY - y)).toFixed(1)}" rx="2" fill="${colors[si % colors.length]}" ${tipAttrs({ title: cat, subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(v)]] })}/>`);
         });
       });
     }
@@ -144,9 +151,11 @@ function renderCategoryChart(model, config, opts, W, H) {
     if (types[si] !== "line") return;
     const pts = s.values.map((v, ci) => [plot.left + step * (ci + 0.5), yFor(Number(v) || 0)]);
     const d = pts.map((p, i) => `${i ? "L" : "M"} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
-    out.push(`<path class="chart-line chart-series-${si}" data-chart-series="${si}" d="${d}" fill="none" stroke="${colors[si % colors.length]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`);
-    pts.forEach((p, ci) => out.push(`<circle class="chart-point chart-series-${si}" data-chart-series="${si}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.8" fill="${colors[si % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.2" ${tipAttrs({ title: model.categories[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(s.values[ci])]] })}/>`));
+    marks.push(`<path class="chart-line chart-series-${si}" data-chart-series="${si}" d="${d}" fill="none" stroke="${colors[si % colors.length]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`);
+    pts.forEach((p, ci) => marks.push(`<circle class="chart-point chart-series-${si}" data-chart-series="${si}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.8" fill="${colors[si % colors.length]}" stroke="${opts.panel || "#fff"}" stroke-width="1.2" ${tipAttrs({ title: model.categories[ci], subtitle: s.name, color: colors[si % colors.length], rows: [["Value", fmt(s.values[ci])]] })}/>`));
   });
+  const clipId = `chart-clip-${++chartClipSeq}`;
+  out.push(`<defs><clipPath id="${clipId}"><rect x="${plot.left}" y="${plot.top}" width="${plot.width}" height="${plot.height}"/></clipPath></defs><g clip-path="url(#${clipId})">${marks.join("")}</g>`);
   // Axis labels.
   if (model.xLabel) out.push(`<text x="${plot.left + plot.width / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="${muted}">${esc(model.xLabel)}</text>`);
   if (model.yLabel) out.push(`<text x="12" y="${plot.top + plot.height / 2}" transform="rotate(-90 12 ${plot.top + plot.height / 2})" text-anchor="middle" font-size="10" fill="${muted}">${esc(model.yLabel)}</text>`);
@@ -233,16 +242,25 @@ function renderXY(model, config, opts, W, H) {
   const plot = layout.plot;
   const points = model.series.flatMap((s) => s.points);
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-  let xMin = Math.min(...xs), xMax = Math.max(...xs), yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const zoomed = model.zoom && model.zoom.kind === "xy" && Number.isFinite(model.zoom.xMin) && Number.isFinite(model.zoom.xMax) && Number.isFinite(model.zoom.yMin) && Number.isFinite(model.zoom.yMax);
+  let xMin, xMax, yMin, yMax;
+  if (zoomed) {
+    xMin = model.zoom.xMin; xMax = model.zoom.xMax; yMin = model.zoom.yMin; yMax = model.zoom.yMax;
+  } else {
+    xMin = Math.min(...xs); xMax = Math.max(...xs); yMin = Math.min(...ys); yMax = Math.max(...ys);
+    if (xMin === xMax) { xMin -= 1; xMax += 1; }
+    if (yMin === yMax) { yMin -= 1; yMax += 1; }
+    const padX = (xMax - xMin) * 0.05, padY = (yMax - yMin) * 0.08;
+    xMin -= padX; xMax += padX; yMin -= padY; yMax += padY;
+  }
   if (xMin === xMax) { xMin -= 1; xMax += 1; }
   if (yMin === yMax) { yMin -= 1; yMax += 1; }
   const sizes = points.map((p) => p.size || 1);
   const maxSize = Math.max(1, ...sizes);
-  const padX = (xMax - xMin) * 0.05, padY = (yMax - yMin) * 0.08;
-  xMin -= padX; xMax += padX; yMin -= padY; yMax += padY;
   const xFor = (v) => plot.left + ((v - xMin) / (xMax - xMin)) * plot.width;
   const yFor = (v) => plot.top + plot.height - ((v - yMin) / (yMax - yMin)) * plot.height;
   const out = [];
+  out.push(`<g class="chart-zoom-meta" data-zoom-kind="xy" data-zoom-plot="${plot.left} ${plot.top} ${plot.width} ${plot.height}" data-zoom-x-min="${xMin}" data-zoom-x-max="${xMax}" data-zoom-y-min="${yMin}" data-zoom-y-max="${yMax}"></g>`);
   for (let i = 0; i <= 4; i++) {
     const t = i / 4;
     const y = plot.top + plot.height - t * plot.height;
@@ -275,6 +293,32 @@ export function renderChartSvg(model, configInput, opts = {}) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" class="chart-svg" role="img"><rect width="640" height="360" fill="none"/><text x="320" y="184" text-anchor="middle" font-size="13" fill="${esc(opts.muted || "#888")}">${esc(msg)}</text></svg>`;
   }
   const config = model.config || configInput || {};
+  let viewModel = model;
+  const zoom = opts.zoom && typeof opts.zoom === "object" ? opts.zoom : null;
+  if (model.ok && zoom) {
+    if (model.kind === "category" && zoom.kind === "category" && Array.isArray(model.categories) && model.categories.length) {
+      const last = model.categories.length - 1;
+      const i0 = Math.max(0, Math.min(last, Math.floor(Number(zoom.i0) || 0)));
+      const i1 = Math.max(i0, Math.min(last, Math.floor(Number.isFinite(Number(zoom.i1)) ? Number(zoom.i1) : last)));
+      viewModel = {
+        ...model,
+        categories: model.categories.slice(i0, i1 + 1),
+        series: model.series.map((s) => ({ ...s, values: s.values.slice(i0, i1 + 1) })),
+        zoom: { ...zoom, kind: "category", i0, i1 },
+      };
+    } else if (model.kind === "xy" && zoom.kind === "xy") {
+      const xMin = Number(zoom.xMin), xMax = Number(zoom.xMax), yMin = Number(zoom.yMin), yMax = Number(zoom.yMax);
+      if ([xMin, xMax, yMin, yMax].every(Number.isFinite) && xMin !== xMax && yMin !== yMax) {
+        const series = model.series
+          .map((s) => ({ ...s, points: (s.points || []).filter((p) => p.x >= xMin && p.x <= xMax && p.y >= yMin && p.y <= yMax) }))
+          .filter((s) => s.points.length);
+        if (!series.length) {
+          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" class="chart-svg" role="img" aria-label="Zoomed chart"><text x="320" y="184" text-anchor="middle" font-size="13" fill="${esc(opts.muted || "#888")}">No points in this region — reset zoom to start over</text></svg>`;
+        }
+        viewModel = { ...model, series, zoom: { kind: "xy", xMin, xMax, yMin, yMax } };
+      }
+    }
+  }
   const W = 640, H = 360;
   const colors = Array.isArray(opts.colors) && opts.colors.length ? opts.colors : chartPaletteColors(config.palette, null);
   const theme = {
@@ -285,17 +329,17 @@ export function renderChartSvg(model, configInput, opts = {}) {
     panel: opts.panel || "var(--panel)",
   };
   const drawOpts = { ...theme, colors };
-  const legendNames = model.kind === "xy"
-    ? model.series.map((s) => s.name)
+  const legendNames = viewModel.kind === "xy"
+    ? viewModel.series.map((s) => s.name)
     : config.type === "pie" || config.type === "donut" || config.type === "radar"
-      ? (config.type === "radar" ? model.series.map((s) => s.name) : model.categories)
-      : model.series.map((s) => s.name);
+      ? (config.type === "radar" ? viewModel.series.map((s) => s.name) : viewModel.categories)
+      : viewModel.series.map((s) => s.name);
   const layout = legendLayout(config, legendNames, W, H);
   let body = "";
-  if (model.kind === "xy") body = renderXY(model, config, drawOpts, W, H);
-  else if (config.type === "pie" || config.type === "donut") body = renderPie(model, config, drawOpts, W, H);
-  else if (config.type === "radar") body = renderRadar(model, config, drawOpts, W, H);
-  else body = renderCategoryChart(model, config, drawOpts, W, H);
+  if (viewModel.kind === "xy") body = renderXY(viewModel, config, drawOpts, W, H);
+  else if (config.type === "pie" || config.type === "donut") body = renderPie(viewModel, config, drawOpts, W, H);
+  else if (config.type === "radar") body = renderRadar(viewModel, config, drawOpts, W, H);
+  else body = renderCategoryChart(viewModel, config, drawOpts, W, H);
   const legend = renderLegend(legendNames, colors, layout, W, H, theme.text, theme.muted);
   const title = config.title
     ? `<text x="${W / 2}" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="${theme.text}">${esc(config.title)}</text>`
