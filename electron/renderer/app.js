@@ -7398,6 +7398,10 @@ function renderDbViewBar(tableId, data, addRow = null) {
   const filter = effectiveFilter(st, views);
   const ruleCount = countRules(filter);
   const filtered = !filterIsEmpty(filter);
+  const active = st.activeViewId ? views.find((v) => v.id === st.activeViewId) : null;
+  const tempFilterActive = !!(st.tempFilter && !filterIsEmpty(st.tempFilter));
+  const savedFilterActive = !!(active && !filterIsEmpty(active.filter || emptyGroup()));
+  const locked = !!data.locked || currentReadonly();
 
   const filterBtn = el("button", {
     class: `small-btn db-filter-btn${filtered ? " active" : ""}`,
@@ -7412,30 +7416,59 @@ function renderDbViewBar(tableId, data, addRow = null) {
     filtered ? el("span", { class: "db-filter-count" }, String(ruleCount)) : null,
   );
 
-  const clearBtn = (filtered || effectiveGroupBy(tableId, data) || effectiveSorts(tableId, data) || st.tempFilter || st.tempSort || st.tempGroupBy || st.tempGroupDisplay)
-    ? el("button", {
-        class: "small-btn db-filter-clear",
-        title: "Clear filters, sort and grouping",
-        "aria-label": "Clear filters, sort and grouping",
-        onmousedown: async (e) => {
-          e.preventDefault();
-          st.tempFilter = null;
-          st.draft = null;
-          st.dirty = false;
-          st.tempSort = null;
-          st.tempGroupBy = null;
-          st.tempGroupDisplay = null;
-          delete state.tablePage[tableId];
-          if (st.activeViewId) {
-            await selectTableView(tableId, null);
-          } else { await loadTable(tableId); rerenderMain(); }
+  const clearFilter = async () => {
+    if (st.tempFilter) {
+      st.tempFilter = null;
+      st.draft = null;
+      st.dirty = false;
+      delete state.tablePage[tableId];
+      await loadTable(tableId);
+      rerenderMain();
+      return;
+    }
+    if (!active || !savedFilterActive) return;
+    if (locked) { showToast("Locked — clear the filter after unlocking"); return; }
+    const ok = await confirmDialog({
+      title: "Clear filter from this view?",
+      message: `Remove the filter from the “${active.name}” view? Pages and other views stay unchanged.`,
+      confirmLabel: "Clear filter",
+    });
+    if (!ok) return;
+    const res = await dbRequest("upsert_view", { id: active.id, name: active.name, filter: emptyGroup() });
+    if (!res) return;
+    st.tempFilter = null;
+    st.draft = null;
+    st.dirty = false;
+    delete state.tablePage[tableId];
+    await reloadTable(tableId);
+  };
+
+  const filterWell = filtered
+    ? el("div", { class: "db-filter-well", role: "group", "aria-label": "Active filter" },
+        el("button", {
+          class: "db-filter-well-main", type: "button", title: "Edit filter",
+          onmousedown: (e) => {
+            e.preventDefault();
+            openFilterPopover(filterBtn, tableId, data);
+          },
         },
-      }, el("span", { class: "mi db-filter-icon", "aria-hidden": "true" }, "filter_alt_off"))
+          el("span", { class: "mi db-filter-well-icon", "aria-hidden": "true" }, "filter_alt"),
+          el("span", { class: "db-filter-well-text" }, describeFilter(filter, defs)),
+          tempFilterActive ? el("span", { class: "db-temp-badge", title: "Temporary filter — not saved" }, "Temporary") : null,
+        ),
+        el("button", {
+          class: "db-filter-well-clear db-filter-clear mi", type: "button",
+          title: tempFilterActive ? "Clear temporary filter" : "Clear filter from view",
+          "aria-label": tempFilterActive ? "Clear temporary filter" : "Clear filter from view",
+          disabled: !tempFilterActive && locked ? "disabled" : null,
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); void clearFilter(); },
+        }, "filter_alt_off"),
+      )
     : null;
 
-  const tempActive = !!(st.tempFilter || st.tempSort || st.tempGroupBy || st.tempGroupDisplay);
   const groupBy = effectiveGroupBy(tableId, data);
   const sorts = effectiveSorts(tableId, data);
+  const tempViewActive = !!(st.tempSort || st.tempGroupBy || st.tempGroupDisplay);
   // Group display (hide/unhide/reorder) button — only when grouping is active.
   let groupsBtn = null;
   let hiddenBadge = 0;
@@ -7459,12 +7492,11 @@ function renderDbViewBar(tableId, data, addRow = null) {
     );
   }
   const summaryParts = [];
-  if (filtered) summaryParts.push(describeFilter(filter, defs));
   if (groupBy) summaryParts.push(`Grouped by ${describeGroupBy(groupBy, defs)}`);
   if (sorts) summaryParts.push(`Sorted by ${sorts.map((x) => `${labelOfKey(defs, x.field)} ${x.direction === "desc" ? "↓" : "↑"}`).join(", ")}`);
   const summary = summaryParts.length
     ? el("span", { class: "db-filter-summary" },
-        tempActive ? el("span", { class: "db-temp-badge", title: "Temporary filter/sort/grouping — not saved" }, "Temporary") : null,
+        tempViewActive ? el("span", { class: "db-temp-badge", title: "Temporary sort/grouping — not saved" }, "Temporary") : null,
         summaryParts.join(" · "),
       )
     : null;
@@ -7482,11 +7514,11 @@ function renderDbViewBar(tableId, data, addRow = null) {
   );
 
   return el("div", { class: "db-view-bar" },
+    filterWell,
     summary,
     el("div", { class: "db-view-tools" },
       groupsBtn,
       filterBtn,
-      clearBtn,
       viewsBtn,
       ...(addRow ? [addRow] : []),
     ),
