@@ -162,9 +162,9 @@ test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus
   assert.ok(render, "found renderCodeBlock");
   assert.match(render, /preview_only/);
   assert.match(render, /code-hidden/);
-  assert.match(render, /mermaid-toggle-code|Hide code/);
-  assert.match(render, /Save SVG/);
-  assert.match(render, /Full screen/);
+  assert.match(render, /mermaid-toggle-code|Hide code and show only the diagram/);
+  assert.match(render, /Save diagram as SVG/);
+  assert.match(render, /View diagram full screen/);
   assert.match(render, /exportMermaidSvg\(/);
   assert.match(render, /openMermaidFullscreen\(/);
   const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
@@ -198,4 +198,21 @@ test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus
   assert.ok(existsSync(adrViewer), "ADR for Mermaid export/hide/fullscreen exists");
   assert.match(adrIndex, /0047/);
   assert.match(adrMermaid, /preview/i);
+});
+
+test("code-block and Mermaid actions use icon buttons with accessible titles, not text labels", () => {
+  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(render, "found renderCodeBlock");
+  for (const glyph of ["content_copy", "code_off", "code", "download", "fullscreen"]) {
+    assert.ok(render.includes(`"${glyph}"`), `code toolbar uses the ${glyph} icon glyph`);
+  }
+  assert.doesNotMatch(render, /"⧉ Copy"|\)\s*,\s*"Hide code"\)|\)\s*,\s*"Show code"\)/);
+  const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(full, "found openMermaidFullscreen");
+  for (const glyph of ["zoom_out", "zoom_in", "fit_screen", "view_real_size", "download", "close"]) {
+    assert.ok(full.includes(`"${glyph}"`), `fullscreen toolbar uses the ${glyph} icon glyph`);
+  }
+  assert.doesNotMatch(full, /btn\("(?:−|\+|Fit|100%|Save SVG|Close)"/, "fullscreen controls are icon buttons, not text buttons");
+  assert.match(css, /\.code-copy[^{]*\.mi|code-copy[^}]*\.mi/s);
+  assert.match(css, /\.mermaid-fullscreen-btn[^{]*\.mi|mermaid-fullscreen-btn[^}]*\.mi/s);
 });

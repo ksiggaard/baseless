@@ -11600,20 +11600,20 @@ function openMermaidFullscreen(host, title = "") {
       previousActive.focus({ preventScroll: true });
     }
   };
-  const btn = (label, titleText, action, extraClass = "") => el("button", {
-    class: `mermaid-fullscreen-btn${extraClass ? ` ${extraClass}` : ""}`,
+  const btn = (glyph, titleText, action, extraClass = "") => el("button", {
+    class: `mermaid-fullscreen-btn mi${extraClass ? ` ${extraClass}` : ""}`,
     type: "button", title: titleText, "aria-label": titleText,
     onclick: (e) => { e.preventDefault(); action(); },
-  }, label);
+  }, glyph);
 
   controls.append(
-    btn("−", "Zoom out", () => zoomBy(1 / 1.25)),
+    btn("zoom_out", "Zoom out", () => zoomBy(1 / 1.25)),
     zoomLabel,
-    btn("+", "Zoom in", () => zoomBy(1.25)),
-    btn("Fit", "Fit diagram to window", fit),
-    btn("100%", "Reset zoom to 100%", actualSize),
-    btn("Save SVG", "Save diagram as SVG", () => { void exportMermaidSvg(markup, diagramTitle); }, "mermaid-fullscreen-save"),
-    btn("Close", "Close full screen (Esc)", close, "mermaid-fullscreen-close"),
+    btn("zoom_in", "Zoom in", () => zoomBy(1.25)),
+    btn("fit_screen", "Fit diagram to window", fit),
+    btn("view_real_size", "Reset zoom to 100%", actualSize),
+    btn("download", "Save diagram as SVG", () => { void exportMermaidSvg(markup, diagramTitle); }, "mermaid-fullscreen-save"),
+    btn("close", "Close full screen (Esc)", close, "mermaid-fullscreen-close"),
   );
   toolbar.append(titleEl, controls);
   overlay.append(toolbar, viewport);
@@ -11736,17 +11736,17 @@ function renderCodeBlock(block, uid, blocks) {
 
   // Top-right: copy to clipboard.
   const copyBtn = el("button", {
-    class: "code-copy", title: "Copy code",
+    class: "code-copy mi", type: "button", title: "Copy code", "aria-label": "Copy code",
     onmousedown: (e) => {
       e.preventDefault();
       try { navigator.clipboard.writeText(block.text || "").catch(() => {}); } catch { /* ignore */ }
       showToast("Copied code");
     },
-  }, "⧉ Copy");
+  }, "content_copy");
 
   // Mermaid-only buttons: hide source, save SVG, fullscreen viewer.
   const toggleCodeBtn = el("button", {
-    class: "code-mermaid-btn code-mermaid-toggle", type: "button",
+    class: "code-mermaid-btn mi code-mermaid-toggle", type: "button",
     title: "Hide code and show only the diagram", "aria-label": "Hide code and show only the diagram",
     "aria-pressed": "false",
     onmousedown: (e) => {
@@ -11758,24 +11758,24 @@ function renderCodeBlock(block, uid, blocks) {
       blocksCommit();
       if (!block.preview_only) codeInput.focus();
     },
-  }, "Hide code");
+  }, "code_off");
   const saveSvgBtn = el("button", {
-    class: "code-mermaid-btn code-mermaid-save", type: "button",
+    class: "code-mermaid-btn mi code-mermaid-save", type: "button",
     title: "Save diagram as SVG", "aria-label": "Save diagram as SVG",
     onmousedown: (e) => {
       e.preventDefault();
       const host = codeBlockEl.querySelector(".mermaid-preview");
       void exportMermaidSvg(host, mermaidDiagramTitle());
     },
-  }, "Save SVG");
+  }, "download");
   const fullBtn = el("button", {
-    class: "code-mermaid-btn code-mermaid-fullscreen", type: "button",
+    class: "code-mermaid-btn mi code-mermaid-fullscreen", type: "button",
     title: "View diagram full screen", "aria-label": "View diagram full screen",
     onmousedown: (e) => {
       e.preventDefault();
       openMermaidFullscreen(codeBlockEl.querySelector(".mermaid-preview"));
     },
-  }, "Full screen");
+  }, "fullscreen");
 
   const toolbar = el("div", { class: "code-toolbar" },
     select, el("span", { class: "code-spacer" }), toggleCodeBtn, saveSvgBtn, fullBtn, copyBtn);
@@ -11835,7 +11835,7 @@ function renderCodeBlock(block, uid, blocks) {
     fullBtn.hidden = !active;
     const hidden = active && block.preview_only === true;
     codeBlockEl.classList.toggle("code-hidden", hidden);
-    toggleCodeBtn.textContent = hidden ? "Show code" : "Hide code";
+    toggleCodeBtn.textContent = hidden ? "code" : "code_off";
     toggleCodeBtn.title = hidden ? "Show diagram code" : "Hide code and show only the diagram";
     toggleCodeBtn.setAttribute("aria-label", toggleCodeBtn.title);
     toggleCodeBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
