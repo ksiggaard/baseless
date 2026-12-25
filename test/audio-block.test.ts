@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  parseAudioLine,
+  formatAudioLine,
+  formatAudioTime,
+  chooseAudioRecordingFormat,
+  audioRecordingFilename,
+  audioWaveformBars,
+  AUDIO_RECORDING_BITS_PER_SECOND,
+} from "../electron/renderer/audio-block.js";
+import { parseMarkdownBlocks, looksLikeMarkdown } from "../electron/renderer/md-blocks.js";
+import { navKind } from "../electron/renderer/block-nav.js";
+import { fileFormatForName, canStoreFile, normalizeContentSettings } from "../electron/renderer/content-settings.js";
+
+const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
+const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
+const adr = readFileSync(new URL("../docs/adr/0059-audio-blocks.md", import.meta.url), "utf8");
+
+test("audio block markdown line parses/formats and becomes an audio block", () => {
+  const path = "assets/ab/abcdef123456.weba";
+  assert.deepEqual(parseAudioLine(`[audio](${path})`), { path });
+  assert.equal(parseAudioLine(`[audio](https://example.com/a.mp3)`), null);
+  assert.equal(parseAudioLine(`[audio](assets/ab/with space.weba)`), null);
+  assert.equal(parseAudioLine("just text"), null);
+  assert.equal(formatAudioLine(path), `[audio](${path})`);
+  assert.throws(() => formatAudioLine("https://example.com/a.mp3"));
+  const blocks = parseMarkdownBlocks(`Before\n\n[audio](${path})\n\nAfter`);
+  assert.deepEqual(blocks.map((b: any) => b.type), ["paragraph", "audio", "paragraph"]);
+  assert.equal(blocks[1]!.text, `[audio](${path})`);
+  assert.equal(looksLikeMarkdown(`[audio](${path})`), true);
+  assert.equal(navKind("audio"), "select");
+});
+
+test("audio time formatting and recording format selection are deterministic", () => {
+  assert.equal(formatAudioTime(0), "0:00");
+  assert.equal(formatAudioTime(5.9), "0:05");
+  assert.equal(formatAudioTime(65), "1:05");
+  assert.equal(formatAudioTime(3600), "1:00:00");
+  assert.equal(formatAudioTime(3725), "1:02:05");
+  assert.equal(formatAudioTime(NaN), "0:00");
+  assert.equal(formatAudioTime(-4), "0:00");
+
+  const webm = chooseAudioRecordingFormat((mime: string) => mime.startsWith("audio/webm"));
+  assert.deepEqual(webm, { mime: "audio/webm;codecs=opus", extension: "weba" });
+  const ogg = chooseAudioRecordingFormat((mime: string) => mime.startsWith("audio/ogg"));
+  assert.deepEqual(ogg, { mime: "audio/ogg;codecs=opus", extension: "ogg" });
+  const mp4 = chooseAudioRecordingFormat((mime: string) => mime.startsWith("audio/mp4"));
+  assert.deepEqual(mp4, { mime: "audio/mp4;codecs=mp4a.40.2", extension: "m4a" });
+  const fallback = chooseAudioRecordingFormat(() => false);
+  assert.equal(fallback.extension, "weba");
+  assert.equal(audioRecordingFilename(webm, 1234), "recording-1234.weba");
+  assert.equal(AUDIO_RECORDING_BITS_PER_SECOND, 128000);
+});
+
+test("recording waveform sampling produces bounded bars", () => {
+  const silence = audioWaveformBars(new Array(64).fill(128), 32);
+  assert.equal(silence.length, 32);
+  assert.ok(silence.every((v: number) => v === 0));
+  const loud = audioWaveformBars(Array.from({ length: 64 }, (_, i) => (i % 2 ? 255 : 0)), 16);
+  assert.equal(loud.length, 16);
+  assert.ok(loud.every((v: number) => v > 0.5 && v <= 1));
+  assert.deepEqual(audioWaveformBars([], 8), new Array(8).fill(0));
+});
+
+test("audio recordings use the audio file category and 128 kbps WebM Opus compression", () => {
+  assert.equal(fileFormatForName("recording.weba"), "audio");
+  assert.equal(canStoreFile(normalizeContentSettings({ allowed_file_formats: ["audio"] }), "recording.weba"), true);
+  assert.equal(canStoreFile(normalizeContentSettings({ allowed_file_formats: ["images"] }), "recording.weba"), false);
+  assert.match(app, /AUDIO_RECORDING_BITS_PER_SECOND/);
+  assert.match(app, /audioBitsPerSecond:\s*AUDIO_RECORDING_BITS_PER_SECOND/);
+});
+
+test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker", () => {
+  for (const token of [
+    "__audio", "renderAudioBlock", "renderAudioBar", "startAudioRecording", "stopAudioRecording",
+    "getUserMedia", "MediaRecorder", "parseAudioLine", "formatAudioLine", "formatAudioTime",
+    "audio-block", "audio-bar", "data-audio-path", "data-recording-time", "audio-wave",
+    '"data-tool": "audio"',
+  ]) {
+    assert.ok(app.includes(token), `app includes ${token}`);
+  }
+  assert.match(app, /class: "audio-bar (playback|recording)"/);
+  assert.match(app, /audio\.play\(\)|play\(\)/);
+  assert.match(app, /setConnectorEndpoint|currentTime/);
+  assert.match(app, /stopAudioRecording\(true\)|stopAudioRecording\(\)/);
+  assert.match(main, /ipcMain\.handle\("assets:pick-audio"/);
+  assert.match(main, /setPermissionRequestHandler/);
+  assert.match(main, /media/);
+  assert.match(preload, /pickAudio:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("assets:pick-audio"\)/);
+  for (const sel of [".audio-block", ".audio-bar", ".audio-bar.recording", ".audio-wave", ".audio-scrub"]) {
+    assert.ok(css.includes(sel), `styles.css defines ${sel}`);
+  }
+  assert.match(css, /\.audio-bar\.recording[\s\S]{0,400}(#d32f2f|#c62828|#b91c1c|var\(--danger\))/);
+  assert.match(guide, /\/audio/);
+  assert.match(guide, /microphone/i);
+  assert.match(guide, /bottom bar/i);
+  assert.match(guide, /waveform|wave graph/i);
+  assert.match(guide, /scrub/i);
+  assert.match(adr, /audio/i);
+  assert.match(adr, /MediaRecorder/);
+  assert.match(adr, /weba|webm/i);
+});

@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld("baseless", {
   syncGuide: () => ipcRenderer.invoke("workspace:sync-guide"),
   openPath: (rel) => ipcRenderer.invoke("workspace:open-path", rel),
   pickImage: () => ipcRenderer.invoke("assets:pick-image"),
+  pickAudio: () => ipcRenderer.invoke("assets:pick-audio"),
   onMenuNewPage: (cb) => ipcRenderer.on("menu:new-page", () => cb()),
   onMenuFuzzyFinder: (cb) => ipcRenderer.on("menu:fuzzy-finder", () => cb()),
   onMenuCloseTab: (cb) => ipcRenderer.on("menu:close-tab", () => cb()),

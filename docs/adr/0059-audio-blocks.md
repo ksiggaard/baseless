@@ -1,0 +1,75 @@
+# ADR-0059: Audio blocks with file import, microphone recording and persistent bar
+
+- **Status:** accepted
+- **Date:** 2026-12-25
+- **Deciders:** Kasper (project owner)
+- **Extends:** ADR-0004 (refs & edges), ADR-0039 (workspace content settings)
+
+## Context
+
+Pages need audio: a user should be able to attach an audio file or record from
+the microphone, play it on the page, scrub the progress, and keep playback or
+recording active while navigating between pages. Recordings must stay compact
+and use a broadly playable format, and everything must work offline in the
+local workspace.
+
+## Decision
+
+- **Block format:** a new first-class `audio` block stored in page markdown as
+  a standalone `[audio](assets/...)` line. Only standalone workspace-relative
+  `assets/...` paths become audio blocks; remote URLs or inline occurrences stay
+  paragraph text. Core parses/serializes `BlockType::Audio` identically to other
+  non-text blocks; the renderer mirrors it in `md-blocks.js` and treats it as a
+  selectable non-editable block (`block-nav.js`).
+- **Storage and formats:** files are stored through the existing
+  `store_asset` protocol command in `assets/`. The `audio` format category
+  (`AUDIO_EXTS` in core and `content-settings.js`) includes `weba` for
+  recordings. Import uses a native Electron open dialog (`assets:pick-audio`
+  IPC, exposed as `window.baseless.pickAudio()`) filtered to audio extensions;
+  content settings can disable audio.
+- **Recording:** uses the browser `MediaRecorder` API with microphone capture
+  (`navigator.mediaDevices.getUserMedia({ audio: true })`). The renderer selects
+  the best supported compact Opus format (`audio/webm;codecs=opus` preferred,
+  `.weba`), falling back to Ogg/Opus, MP4/AAC or the platform default. Audio is
+  recorded at 128 kbps (`AUDIO_RECORDING_BITS_PER_SECOND`), with a
+  `AnalyserNode` driving a live waveform canvas and an elapsed-time timer.
+  Electron grants media permission only to the local app renderer for audio
+  (never video).
+- **Persistence and UI:** a renderer-global audio controller owns a single
+  `Audio` element and recording state, so playback/recording survives page
+  changes. On-page blocks render play/pause, elapsed/total time and a scrub range
+  input. While playing elsewhere (or recording), a thin bottom bar renders in
+  the app shell: the recording bar is red with waveform, timer, source-page
+  shortcut, discard and stop/save buttons; the playback bar shows controls,
+  elapsed time, scrubber and a source-page button. Stopping a recording stores
+  the blob and appends the audio block to the originating page (even if the
+  user navigated away).
+- **Docs:** `docs/guide/docs/02-pages.md` documents `/audio`, recording,
+  playback, scrubbing, waveform and the bottom bar.
+
+## Consequences
+
+- Positive: audio files and recordings are first-class page content stored as
+  ordinary workspace assets; playback/recording survives navigation; no schema
+  change or new protocol command is required; recordings are compact and
+  seekable in Chromium-based Electron.
+- Negative / costs: WebM/Opus (`.weba`) is not playable outside Chromium/Safari
+  on some older players; microphone permission depends on the host OS; live
+  waveform is visual only and not persisted; recordings longer than memory
+  limits are buffered in the renderer before upload.
+- Invariants/tests: `core/tests/audio_blocks.rs` pins parsing/round-trip and
+  format classification; `test/audio-block.test.ts` pins markdown helpers,
+  time formatting, format selection, waveform sampling, content settings,
+  Electron IPC/permission wiring, styles, guide and ADR references.
+
+## Alternatives considered
+
+- **Store audio as generic attachments/links only:** rejected; no inline
+  player, scrubbing, timer or record flow.
+- **Compress recordings to MP3 in the renderer:** rejected; no native encoder
+  without a large dependency, while MediaRecorder Opus is built in, compact and
+  high quality at 128 kbps.
+- **Server-side/core audio conversion:** rejected; adds heavy codec
+  dependencies and ffmpeg to the Rust core for little benefit.
+- **Keep the player only inside the page:** rejected; navigating away would
+  stop playback/recording, contrary to the persistent-bar requirement.

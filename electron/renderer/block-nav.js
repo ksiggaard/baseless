@@ -10,7 +10,7 @@
 const TEXT_TYPES = new Set(["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "raw"]);
 // Every non-text block can be selected with the keyboard so Delete/Backspace
 // removes images, tables, inline databases, links, page links and dividers.
-const SELECT_TYPES = new Set(["pagelink", "image", "link", "table", "inlinedb", "divider", "spoiler"]);
+const SELECT_TYPES = new Set(["pagelink", "image", "audio", "link", "table", "inlinedb", "divider", "spoiler"]);
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
 
 export function navKind(type) {
