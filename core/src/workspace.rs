@@ -220,8 +220,8 @@ const IMAGE_EXTS: [&str; 14] = [
     "png", "jpg", "jpeg", "jfif", "gif", "webp", "bmp", "svg", "avif", "ico",
     "tif", "tiff", "heic", "heif",
 ];
-const AUDIO_EXTS: [&str; 13] = [
-    "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "wma", "mid",
+const AUDIO_EXTS: [&str; 14] = [
+    "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba", "wma", "mid",
     "midi", "aiff", "aif",
 ];
 const VIDEO_EXTS: [&str; 12] = [

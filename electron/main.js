@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
@@ -1139,6 +1139,36 @@ app.whenReady().then(async () => {
     const r = await core.request("workspace_set_name", { name });
     if (currentRoot) touchRecent(recentsFile(), { root: currentRoot, name: r.name });
     return workspaceInfo();
+  });
+  // Allow microphone capture only for the local app renderer (audio recording
+  // blocks); deny camera and other media requests.
+  const isAppRenderer = (url) => String(url || "").startsWith("file://" + join(__dirname, "renderer"));
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const url = details && details.requestingUrl ? details.requestingUrl : (webContents && webContents.getURL ? webContents.getURL() : "");
+    const types = details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+    const audioOnly = types.length ? types.includes("audio") && !types.includes("video") : true;
+    callback(permission === "media" && audioOnly && isAppRenderer(url));
+  });
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    if (permission !== "media") return false;
+    const type = details && details.mediaType ? details.mediaType : "audio";
+    const url = webContents && webContents.getURL ? webContents.getURL() : "";
+    return type === "audio" && (isAppRenderer(url) || isAppRenderer(requestingOrigin));
+  });
+  ipcMain.handle("assets:pick-audio", async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose an audio file",
+      properties: ["openFile"],
+      filters: [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const p = res.filePaths[0];
+    try {
+      const buf = await readFile(p);
+      return { name: basename(p), base64: buf.toString("base64") };
+    } catch (e) {
+      return { error: String(e.message || e) };
+    }
   });
   ipcMain.handle("assets:pick-image", async () => {
     const res = await dialog.showOpenDialog(win, {

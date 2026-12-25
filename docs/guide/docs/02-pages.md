@@ -100,6 +100,17 @@ Write normally, then use these blocks:
   change **Image quality** in **Settings → Application → Images** if you
   want smaller files or more detail. You can crop, resize or open the image
   annotator to add pen strokes, arrows and text.
+- **Audio** — type `/audio` (or choose **Audio** from the `/` menu) to import
+  an audio file or record from the microphone. Recordings are compressed to compact WebM/Opus
+  (128 kbps) files and stored in the workspace alongside your pages. Each
+  audio block has a player with play/pause, an elapsed-time timer and a
+  progress bar you can scrub. While audio is playing or recording, a thin
+  bottom bar stays visible even when you change pages: the recording bar is
+  red and shows a live incoming waveform and timer; the playback bar has the
+  player controls, a scrubber and a button to jump back to the page the audio
+  came from. Use the stop button to finish and save a recording (it is added
+  to the page where you started), or discard it. Audio respects the
+  workspace's allowed file formats in Settings → Content.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
   right in the page.
