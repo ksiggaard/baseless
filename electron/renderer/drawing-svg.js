@@ -85,14 +85,6 @@ function shapePoints(el, rng, jitter) {
       jitterPoint(x + w / 2, y, rng, jitter),
     ];
   }
-  if (el.rounded) {
-    const r = Math.min(18, Math.min(w, h) * 0.22);
-    const pts = [
-      [x + r, y], [x + w - r, y], [x + w, y + r], [x + w, y + h - r],
-      [x + w - r, y + h], [x + r, y + h], [x, y + h - r], [x, y + r], [x + r, y],
-    ];
-    return pts.map(([a, b]) => jitterPoint(a, b, rng, jitter));
-  }
   return [
     jitterPoint(x, y, rng, jitter),
     jitterPoint(x + w, y, rng, jitter),
@@ -128,6 +120,58 @@ function sketchPath(points) {
   return `M ${points[0][0]} ${points[0][1]}` + points.slice(1).map((p) => ` L ${p[0]} ${p[1]}`).join("");
 }
 
+function closedSmoothPath(points) {
+  if (!points.length) return "";
+  if (points.length < 3) return sketchPath(points);
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const start = mid(points[points.length - 1], points[0]);
+  let d = `M ${px(start[0])} ${px(start[1])}`;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i], next = points[(i + 1) % points.length], m = mid(p, next);
+    d += ` Q ${px(p[0])} ${px(p[1])} ${px(m[0])} ${px(m[1])}`;
+  }
+  return `${d} Z`;
+}
+
+/** Rounded rectangle outline sampled along real quarter-circle corner arcs. */
+function roundedRectPath(el, rng, jitter) {
+  const { x, y, w, h } = el;
+  const r = Math.min(18, Math.min(w, h) * 0.22);
+  if (r < 0.5) {
+    return sketchPath(roughPolyline([
+      jitterPoint(x, y, rng, jitter), jitterPoint(x + w, y, rng, jitter),
+      jitterPoint(x + w, y + h, rng, jitter), jitterPoint(x, y + h, rng, jitter),
+      jitterPoint(x, y, rng, jitter),
+    ], rng, jitter));
+  }
+  const base = [];
+  const addLine = (x1, y1, x2, y2) => {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const steps = Math.max(2, Math.round(len / 45));
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      base.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]);
+    }
+  };
+  const addArc = (cx, cy, a0, a1) => {
+    const steps = 5;
+    for (let i = 0; i < steps; i++) {
+      const a = a0 + (a1 - a0) * (i / steps);
+      base.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+  };
+  addLine(x + r, y, x + w - r, y);
+  addArc(x + w - r, y + r, -Math.PI / 2, 0);
+  addLine(x + w, y + r, x + w, y + h - r);
+  addArc(x + w - r, y + h - r, 0, Math.PI / 2);
+  addLine(x + w - r, y + h, x + r, y + h);
+  addArc(x + r, y + h - r, Math.PI / 2, Math.PI);
+  addLine(x, y + h - r, x, y + r);
+  addArc(x + r, y + r, Math.PI, Math.PI * 1.5);
+  const pts = base.map(([a, b]) => jitterPoint(a, b, rng, jitter * 0.7));
+  return closedSmoothPath(pts);
+}
+
 function renderShapeText(el, palette, ink) {
   const layout = shapeTextLayout(el);
   if (!layout.lines.length) return "";
@@ -147,6 +191,7 @@ function renderShape(el, palette, ink) {
   const rng = mulberry32(hashString(el.id || "shape"));
   const jitter = Math.min(3.0, Math.max(0.9, Math.min(el.w, el.h) / 45)) * slopScale(el);
   const pass = (j) => {
+    if (el.type === "rect" && el.rounded) return roundedRectPath(el, rng, j);
     const pts = shapePoints(el, rng, j);
     if (el.type === "ellipse") return smoothPath(pts);
     return sketchPath(roughPolyline(pts, rng, j));

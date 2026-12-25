@@ -66,7 +66,8 @@ inline block (`/inline-drawing`).
   hand-drawn sketch style (subtle wobbly subdivided double strokes for shapes, arrows
   and connector lines (Excalidraw-like mid-ground roughness), hand-drawn
   double-stroke arrowheads configurable as none/end/both, dashed/dotted line
-  styles, three sloppiness levels, rounded rectangle corners, direct/arched/
+  styles, three sloppiness levels, rounded rectangle corners (real curved arc
+  strokes sampled along quarter circles to match the rounded fill), direct/arched/
   elbow connector geometry with midpoint edge labels, per-element opacity, and
   smooth freehand paths), rotated element groups, palette-resolved colors with
   lighter fill tints rendered at 55% opacity (`fill-opacity="0.55"`) so grid and
