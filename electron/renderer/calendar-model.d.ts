@@ -26,6 +26,7 @@ export declare function isoDateParts(iso: unknown): { year: number; month: numbe
 export declare function formatIsoDate(year: number, month: number, day: number): string;
 export declare function addCalendarDays(iso: string, delta: number): string;
 export declare function todayIso(now?: Date | number): string;
+export declare function calendarDateValueForDay(iso: unknown, format?: string): string | null;
 export declare function calendarMonthLabel(year: number, month: number): string;
 export declare function calendarWeekdayLabels(weekStart?: number): string[];
 export declare function shiftCalendarMonth(year: number, month: number, delta: number): { year: number; month: number };

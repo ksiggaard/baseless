@@ -48,7 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
-import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, normalizeCalendarMonthInput, todayIso } from "./calendar-model.js";
+import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -5574,6 +5574,53 @@ function openCalendarGotoDialog(current, onGo) {
   requestAnimationFrame(() => { yearInput.focus(); yearInput.select?.(); });
 }
 
+/** Add a page (database row) on an ISO day using the chosen date property.
+ *  Existing new-row/template/filter/group defaults are preserved. */
+async function addCalendarPage(tableId, data, iso, def, group = null) {
+  if (!data || data.locked || currentReadonly() || !def) return null;
+  const value = calendarDateValueForDay(iso, dateConfigForColumn(def).format);
+  if (!value) return null;
+  const fields = rowDefaultsFields(tableId, data, { [def.key]: value }, group);
+  const res = await addRowFromTemplate(tableId, fields);
+  if (!res) return null;
+  return res;
+}
+
+/** Ask which shown date property to set when adding a page from a calendar
+ *  day and multiple date fields are displayed. */
+function openCalendarAddPropertyDialog(tableId, data, iso, dateDefs, opts = {}) {
+  document.querySelectorAll(".calendar-add-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay calendar-add-overlay" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const choose = el("div", { class: "calendar-add-props" },
+    ...dateDefs.map((def) => {
+      const dcfg = dateConfigForColumn(def);
+      const fmt = dcfg.format === "range" ? "Date range" : dcfg.format === "datetime" ? "Date & time" : "Date";
+      return el("button", {
+        class: "calendar-add-prop", type: "button", "data-date-key": def.key,
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+        onclick: () => { close(); void addCalendarPage(tableId, data, iso, def, opts.group || null); },
+      },
+        el("span", { class: "prop-type-icon mi", "aria-hidden": "true" }, columnIcon(def)),
+        el("span", { class: "calendar-add-prop-label" }, def.label || def.key),
+        el("span", { class: "calendar-add-prop-type" }, fmt),
+      );
+    }),
+  );
+  overlay.append(el("div", { class: "confirm-dialog calendar-add-dialog", role: "dialog", "aria-label": "Add page on date" },
+    el("div", { class: "confirm-title" }, `Add page on ${iso}`),
+    el("div", { class: "confirm-msg" }, "Which date property should be set to this date?"),
+    choose,
+    el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
@@ -5962,7 +6009,7 @@ function renderEditableTable(tableId, data) {
   // ---- Calendar layout ---------------------------------------------------
   // Month grid of the view's filtered rows: date, datetime and date-range
   // fields selected in Calendar options are placed on every covered day.
-  const buildCalendar = (calRows) => {
+  const buildCalendar = (calRows, group = null) => {
     const dateDefs = calendarDateFields(defs);
     if (!dateDefs.length) {
       return el("div", { class: "db-calendar-empty placeholder" },
@@ -6031,6 +6078,16 @@ function renderEditableTable(tableId, data) {
     const calendarCardConfig = data.calendar && typeof data.calendar === "object" ? data.calendar : null;
     const cardPropertyDefs = calendarCardProperties(calendarCardConfig, defs);
     const showPropertyNames = calendarShowPropertyNames(calendarCardConfig);
+    const selectedDateDefs = dateDefs.filter((d) => selected.includes(d.key));
+    const canAddToDate = !ro && !data.locked && selectedDateDefs.length > 0;
+    const requestCalendarAdd = (iso) => {
+      if (!canAddToDate) return;
+      if (selectedDateDefs.length === 1) {
+        void addCalendarPage(tableId, data, iso, selectedDateDefs[0], group);
+        return;
+      }
+      openCalendarAddPropertyDialog(tableId, data, iso, selectedDateDefs, { group });
+    };
     const eventChip = (ev, iso) => {
       const before = ev.isRange && iso > ev.start;
       const after = ev.isRange && iso < ev.end;
@@ -6062,16 +6119,30 @@ function renderEditableTable(tableId, data) {
       ...weeks.map((days, wi) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
         ...days.map((day) => {
           const dayEvents = eventsForDay(events, day.iso);
-          return el("div", {
-            class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}`,
+          const addBtn = canAddToDate ? el("button", {
+            class: "db-calendar-day-add mi", type: "button",
+            title: `Add page on ${day.iso}`, "aria-label": `Add page on ${day.iso}`,
+            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); requestCalendarAdd(day.iso); },
+          }, "add") : null;
+          const dayEl = el("div", {
+            class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}${canAddToDate ? " can-add" : ""}`,
             role: "gridcell", "data-calendar-day": day.iso,
+            onclick: canAddToDate ? (e) => {
+              if (e.target.closest?.(".db-calendar-event, .db-calendar-day-add")) return;
+              requestCalendarAdd(day.iso);
+            } : null,
           },
             el("div", { class: "db-calendar-day-head" },
               el("span", { class: "db-calendar-day-num" }, String(day.day)),
-              dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
+              el("span", { class: "db-calendar-day-tools" },
+                dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
+                addBtn,
+              ),
             ),
             el("div", { class: "db-calendar-events" }, ...dayEvents.map((ev) => eventChip(ev, day.iso))),
           );
+          return dayEl;
         }),
       )),
     );
@@ -6080,7 +6151,7 @@ function renderEditableTable(tableId, data) {
   const buildView = (viewRows, group = null) => {
     if (layout === "list") return dbScrollArea(el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows)));
     if (layout === "board") return dbScrollArea(el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group)));
-    if (layout === "calendar") return dbScrollArea(el("div", { class: "tablewrap db-calendar-wrap" }, buildCalendar(viewRows)));
+    if (layout === "calendar") return dbScrollArea(el("div", { class: "tablewrap db-calendar-wrap" }, buildCalendar(viewRows, group)));
     return dbScrollArea(el("div", { class: "tablewrap" }, buildGrid(viewRows)));
   };
 

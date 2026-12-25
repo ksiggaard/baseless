@@ -439,6 +439,17 @@ useful when a database has many date properties and one row produces several
 calendar cards. Card options are saved per view (or per database for the All
 pages tab) just like the date-field selection.
 
+Hover a day cell and click its **+** button (or click the day cell itself) to
+**add a page on that date**. If multiple date fields are shown as calendar
+events, a chooser asks **which date property** should be set; if only one date
+field is shown, that field is set automatically. The date value follows the
+property's format: **Date** gets the day, **Date & time** gets that day at
+00:00, and **Date range** becomes a single-day range. New pages also use the
+normal template, filter and group defaults. When the database has no date
+properties — or no date fields are selected for the calendar — the calendar is
+empty and does **not** allow adding rows through day clicks; use the normal
+**+ New page** button instead.
+
 Use the previous/next month arrows and **Today** to navigate, or click
 **Go to…** to open the **Go to date** overlay and enter a year and month to
 jump straight there. The first day of the week follows the workspace's

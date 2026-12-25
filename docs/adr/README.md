@@ -92,3 +92,4 @@ status line.
 | [0059](0059-audio-blocks.md) | Audio blocks: `[audio](assets/...)` markdown, microphone recording (WebM/Opus 128 kbps), scrubbable player and persistent bottom bar | accepted |
 | [0060](0060-calendar-view.md) | Database calendar view layout with date/datetime/range events and per-view Calendar options date-field selection | accepted |
 | [0061](0061-calendar-card-properties.md) | Calendar date-card property selection (board-style Card options) and optional property-name/key display | accepted |
+| [0062](0062-calendar-add-page-on-date.md) | Add a page on a calendar date by clicking a day cell, with date-property chooser when multiple are shown | accepted |
