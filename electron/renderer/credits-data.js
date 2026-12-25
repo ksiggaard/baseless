@@ -42,6 +42,14 @@ export const CREDITS_SECTIONS = [
         note: "Diagram rendering for Mermaid code blocks (bundled locally).",
       },
       {
+        name: "xlsx",
+        version: "0.18.5",
+        license: "Apache-2.0",
+        url: "https://github.com/SheetJS/sheetjs",
+        copyright: "Copyright © SheetJS LLC and contributors",
+        note: "Excel (.xlsx) and OpenDocument (.ods) spreadsheet import/export.",
+      },
+      {
         name: "Architects Daughter",
         version: "v20 (latin + latin-ext woff2)",
         license: "SIL OFL 1.1",
@@ -63,6 +71,14 @@ export const CREDITS_SECTIONS = [
         license: "MIT",
         url: "https://github.com/rusqlite/rusqlite",
         note: "SQLite bindings for Rust; the local index is SQLite (SQLite itself is public domain).",
+      },
+      {
+        name: "regex",
+        version: "1.13.2",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/rust-lang/regex",
+        copyright: "The Rust Project Developers",
+        note: "Regular expressions in core/ (frontmatter, templates, search and formulas).",
       },
       {
         name: "yaml-rust2",
