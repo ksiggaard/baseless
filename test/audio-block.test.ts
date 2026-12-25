@@ -77,7 +77,7 @@ test("audio recordings use the audio file category and 128 kbps WebM Opus compre
 
 test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker", () => {
   for (const token of [
-    "__audio", "renderAudioBlock", "renderAudioBar", "startAudioRecording", "stopAudioRecording",
+    "__audio", "renderAudioBlock", "renderAudioBar", "renderAudioRecordingBlock", "startAudioRecording", "stopAudioRecording",
     "getUserMedia", "MediaRecorder", "parseAudioLine", "formatAudioLine", "formatAudioTime",
     "audio-block", "audio-bar", "data-audio-path", "data-recording-time", "audio-wave",
     '"data-tool": "audio"',
@@ -85,6 +85,8 @@ test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker
     assert.ok(app.includes(token), `app includes ${token}`);
   }
   assert.match(app, /class: "audio-bar (playback|recording)"/);
+  assert.match(app, /audio-recording-card/);
+  assert.match(app, /function onRecordingPage|onRecordingPage\(/);
   assert.match(app, /audio\.play\(\)|play\(\)/);
   assert.match(app, /setConnectorEndpoint|currentTime/);
   assert.match(app, /stopAudioRecording\(true\)|stopAudioRecording\(\)/);
@@ -92,7 +94,7 @@ test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker
   assert.match(main, /setPermissionRequestHandler/);
   assert.match(main, /media/);
   assert.match(preload, /pickAudio:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("assets:pick-audio"\)/);
-  for (const sel of [".audio-block", ".audio-bar", ".audio-bar.recording", ".audio-wave", ".audio-scrub"]) {
+  for (const sel of [".audio-block", ".audio-bar", ".audio-bar.recording", ".audio-wave", ".audio-scrub", ".audio-recording-card"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
   assert.match(css, /\.audio-bar\.recording[\s\S]{0,400}(#d32f2f|#c62828|#b91c1c|var\(--danger\))/);

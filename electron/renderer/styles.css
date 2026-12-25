@@ -3187,5 +3187,10 @@ html.theme-previewing body *::after {
 .audio-bar.recording .audio-bar-source { border-color: rgba(255,255,255,0.35); color: #fff; }
 .audio-bar.recording .audio-bar-source:hover { background: rgba(255,255,255,0.16); }
 .audio-bar-source-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.audio-recording-card { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+.audio-recording-card .audio-bar-time { color: #fff; }
+.audio-recording-card .audio-bar-btn { border-color: rgba(255,255,255,0.35); color: #fff; }
+.audio-recording-card .audio-bar-btn:hover:not(:disabled) { background: rgba(255,255,255,0.16); }
+.audio-recording-card .audio-bar-stop { background: #fff; color: #b91c1c; border-color: #fff; }
 .audio-choose-dialog .confirm-actions { flex-wrap: wrap; gap: 6px; }
 .audio-choose-dialog .small-btn { display: inline-flex; align-items: center; gap: 6px; }

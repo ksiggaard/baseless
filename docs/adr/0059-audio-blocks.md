@@ -38,12 +38,15 @@ local workspace.
 - **Persistence and UI:** a renderer-global audio controller owns a single
   `Audio` element and recording state, so playback/recording survives page
   changes. On-page blocks render play/pause, elapsed/total time and a scrub range
-  input. While playing elsewhere (or recording), a thin bottom bar renders in
-  the app shell: the recording bar is red with waveform, timer, source-page
-  shortcut, discard and stop/save buttons; the playback bar shows controls,
-  elapsed time, scrubber and a source-page button. Stopping a recording stores
-  the blob and appends the audio block to the originating page (even if the
-  user navigated away).
+  input. While the source page is active, recording controls render inline in
+  the page as a red recording card with waveform, timer, discard and stop/save
+  buttons. Only when the user leaves the source page do the controls move into
+  a thin bottom bar in the app shell: the recording bar is red with waveform,
+  timer, source-page shortcut, discard and stop/save buttons; the playback bar
+  shows controls, elapsed time, scrubber and a source-page button. Returning to
+  the source page moves the controls back inline and hides the bottom bar.
+  Stopping a recording stores the blob and appends the audio block to the
+  originating page (even if the user navigated away).
 - **Docs:** `docs/guide/docs/02-pages.md` documents `/audio`, recording,
   playback, scrubbing, waveform and the bottom bar.
 

@@ -104,13 +104,16 @@ Write normally, then use these blocks:
   an audio file or record from the microphone. Recordings are compressed to compact WebM/Opus
   (128 kbps) files and stored in the workspace alongside your pages. Each
   audio block has a player with play/pause, an elapsed-time timer and a
-  progress bar you can scrub. While audio is playing or recording, a thin
-  bottom bar stays visible even when you change pages: the recording bar is
-  red and shows a live incoming waveform and timer; the playback bar has the
-  player controls, a scrubber and a button to jump back to the page the audio
-  came from. Use the stop button to finish and save a recording (it is added
-  to the page where you started), or discard it. Audio respects the
-  workspace's allowed file formats in Settings → Content.
+  progress bar you can scrub. While you stay on the page, the player and
+  recorder controls stay inside the page itself (the recording card is red
+  and shows a live incoming waveform and timer). If you change pages while
+  audio is playing or recording, the controls move into a thin bottom bar:
+  the recording bar is red with waveform and timer, and the playback bar has
+  the player controls, a scrubber and a button to jump back to the page the
+  audio came from. Return to that page and the controls move back inline.
+  Use the stop button to finish and save a recording (it is added to the page
+  where you started), or discard it. Audio respects the workspace's allowed
+  file formats in Settings → Content.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
   right in the page.
