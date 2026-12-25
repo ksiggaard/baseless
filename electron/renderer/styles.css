@@ -2735,7 +2735,12 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .card-modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 28px; background: rgba(8,10,14,0.62); }
 .card-modal-panel { width: min(1060px, 86vw); height: min(88vh, 920px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.52); }
 .card-modal-overlay.panel { align-items: stretch; justify-content: flex-end; padding: 0; background: rgba(8,10,14,0.42); }
-.card-modal-overlay.panel .card-modal-panel { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: clamp(440px, 50vw, 960px); max-width: 94vw; height: 100vh; max-height: 100vh; border-radius: 12px 0 0 12px; border-right: 0; transition: right .24s cubic-bezier(.2,.8,.2,1); }
+.card-modal-overlay.panel .card-modal-panel { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: clamp(440px, 50vw, 960px); max-width: 94vw; height: 100vh; max-height: 100vh; border-radius: 0; border-top: 0; border-right: 0; border-bottom: 0; transition: right .24s cubic-bezier(.2,.8,.2,1); }
+.card-modal-overlay.panel .card-modal-toolbar { position: absolute; top: 0; right: 0; z-index: 6; padding: 8px 10px; background: transparent; border-bottom: 0; }
+.card-modal-overlay.panel .card-modal-toolbar > * { background: color-mix(in srgb, var(--bg) 72%, transparent); border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.card-modal-overlay.panel .card-modal-toolbar > *:hover { background: color-mix(in srgb, var(--bg) 90%, transparent); border-color: var(--line-strong); }
+.card-modal-overlay.panel .card-modal-body > main.main { padding-top: 0; }
+.card-modal-overlay.panel .card-modal-body > main.main:not(:has(.view-cover)) { padding-top: 52px; }
 /* When a row page is open in a side panel and the assistant sidebar is open
    on the right, keep the assistant at the screen edge and dock the page side
    panel immediately beside it (the assistant pushes the page panel inward). */
