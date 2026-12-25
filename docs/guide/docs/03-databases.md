@@ -386,8 +386,9 @@ example Status: Planned, Active, Done).
   Modal and side panel share the same toolbar controls in the upper right:
   favourite star, page `⋯` menu, **Open as full page** (the open-in-full
   icon) and close. In both presentations the controls float transparently over
-  the top of the page, so a cover image starts flush at the very top with no
-  rounded panel corners. The page keeps its cover and icon
+  the top of the page, so a cover image starts flush at the very top; the side
+  panel has square corners while the centered modal keeps rounded corners. The
+  page keeps its cover and icon
   controls (also available from the page `⋯` menu), and clicking outside the
   overlay dismisses it. **Open as full page** leaves the overlay and opens the
   page in the normal full page view (with sidebar and tabs).
