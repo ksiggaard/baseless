@@ -34,7 +34,9 @@ existing `api.openExternal` (`links:open`) IPC; no new IPC, no new deps.
 Keep `CREDITS.md` and `credits-data.js` in sync (noted in both files).
 
 The bundled guide (`docs/guide/docs/06-workspace.md`, Settings bullet) mentions
-the Credits button; guide/app version bumped to 0.1.54 per ADR-0009.
+the Credits button; guide/app version bumped to 0.1.54 per ADR-0009. The icon
+font credit originally listed here (`material-symbols`, Apache-2.0) was
+replaced by `@tabler/icons-webfont` (MIT) in ADR-0064.
 
 ## Consequences
 

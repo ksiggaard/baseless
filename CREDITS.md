@@ -14,9 +14,11 @@ Keep this file and `electron/renderer/credits-data.js` in sync.
 | [Tabler Icons](https://tabler.io/icons) | 3.62.0 | MIT | Copyright © 2020-2026 Paweł Kuna | Monochrome icon font (`@tabler/icons-webfont`) used across the interface |
 | [emojilib](https://github.com/muan/emojilib) | 4.0.3 | MIT | Copyright © 2014 Mu-An Chiou | Emoji search keywords and data |
 | [mermaid](https://github.com/mermaid-js/mermaid) | 13.0.0 | MIT | Copyright © 2014 - 2026 Knut Sveidqvist | Diagram rendering for Mermaid code blocks (bundled locally) |
+| [xlsx](https://github.com/SheetJS/sheetjs) | 0.18.5 | Apache-2.0 | Copyright © SheetJS LLC and contributors | Excel (`.xlsx`) and OpenDocument (`.ods`) spreadsheet import/export |
 | [Architects Daughter](https://fonts.google.com/specimen/Architects+Daughter) | v20 (latin + latin-ext woff2) | SIL OFL 1.1 | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | Hand-drawn drawing text font (embedded; license: `electron/assets/fonts/ArchitectsDaughter-OFL.txt`) and inlined into exported SVGs |
 | [lz-string](https://github.com/pieroxy/lz-string) | 1.4.5 (adapted) | WTFPL-2.0 | Copyright © 2013 Pieroxy | Compact compressed drawing-block payloads |
 | [rusqlite](https://github.com/rusqlite/rusqlite) | 0.44.0 | MIT | The rusqlite developers | SQLite bindings for Rust (SQLite itself is public domain) |
+| [regex](https://github.com/rust-lang/regex) | 1.13.2 | MIT OR Apache-2.0 | The Rust Project Developers | Regular expressions in core (frontmatter, templates, search and formulas) |
 | [yaml-rust2](https://github.com/Ethiraric/yaml-rust2) | 0.13.2 | MIT OR Apache-2.0 | Ethiraric and contributors | YAML frontmatter parser |
 | [serde / serde_json](https://github.com/serde-rs/serde) | 1.0 | MIT OR Apache-2.0 | Serde developers | Protocol and data serialization |
 | [sha2](https://github.com/RustCrypto/hashes) | 0.10 | MIT OR Apache-2.0 | RustCrypto Developers | Content addressing and log checksums |
