@@ -16,6 +16,7 @@ const modesAdr = readFileSync(new URL("../docs/adr/0053-ai-modes-and-web-researc
 const webWriteAdr = readFileSync(new URL("../docs/adr/0054-ai-web-mode-current-page-writes.md", import.meta.url), "utf8");
 const tablesAdr = readFileSync(new URL("../docs/adr/0055-ai-page-tables.md", import.meta.url), "utf8");
 const databasesAdr = readFileSync(new URL("../docs/adr/0056-ai-database-schemas.md", import.meta.url), "utf8");
+const drawingsAdr = readFileSync(new URL("../docs/adr/0057-ai-inline-drawings.md", import.meta.url), "utf8");
 
 test("AI modes are Plan, Build and Web with Plan as the safe default and Shift+Tab cycling", () => {
   assert.equal(DEFAULT_AI_MODE, "plan");
@@ -55,9 +56,9 @@ test("Plan is read-only, Web can write the current page and create new typed dat
   assert.equal(aiModeAllowsTool("web", "update_page"), true, "web can write findings to the current page");
   assert.equal(aiModeAllowsTool("plan", "update_page"), false, "plan blocks update_page");
   assert.equal(isReadOnlyAiTool("update_page"), false, "update_page mutates");
-  for (const tool of ["create_database", "add_column", "add_row"]) {
+  for (const tool of ["create_database", "add_column", "add_row", "create_drawing"]) {
     assert.equal(aiModeAllowsTool("plan", tool), false, `plan blocks ${tool}`);
-    assert.equal(aiModeAllowsTool("web", tool), true, `web can create and populate a new database with ${tool}`);
+    assert.equal(aiModeAllowsTool("web", tool), true, `web can create and populate new content with ${tool}`);
     assert.equal(aiModeAllowsTool("build", tool), true, `build allows ${tool}`);
     assert.equal(isReadOnlyAiTool(tool), false, `${tool} mutates`);
   }
@@ -70,7 +71,7 @@ test("Plan is read-only, Web can write the current page and create new typed dat
   const allNames = AI_TOOLS.map((t: any) => t.name);
   const buildNames = aiModeTools("build").map((t: any) => t.name);
   assert.deepEqual(buildNames, allNames.filter((name: string) => !webTools.includes(name)));
-  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools, "update_page", "create_database", "add_column", "add_row"]);
+  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools, "update_page", "create_drawing", "create_database", "add_column", "add_row"]);
   assert.equal(aiModeTools("plan").length, workspaceReads.length);
 });
 
@@ -88,6 +89,8 @@ test("mode prompts describe safety rules, workspace link tables, web sources and
   assert.match(aiModePrompt("build"), /select/i);
   assert.match(aiModePrompt("build"), /\burl\b/i);
   assert.match(aiModePrompt("build"), /\bnumber\b/i);
+  assert.match(aiModePrompt("build"), /create_drawing/);
+  assert.match(aiModePrompt("build"), /drawing/i);
   assert.match(aiModePrompt("web"), /read-only/i);
   assert.match(aiModePrompt("web"), /web_search/);
   assert.match(aiModePrompt("web"), /web_fetch/);
@@ -102,10 +105,12 @@ test("mode prompts describe safety rules, workspace link tables, web sources and
   assert.match(aiModePrompt("web"), /create_database/);
   assert.match(aiModePrompt("web"), /typed propert|propert(?:y|ies) types/i);
   assert.match(aiModePrompt("web"), /database/i);
+  assert.match(aiModePrompt("web"), /create_drawing/);
+  assert.match(aiModePrompt("web"), /drawing/i);
 });
 
 test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mode buttons", () => {
-  for (const token of ["aiModeAllowsTool", "nextAiMode", "normalizeAiMode", "ai.mode", "ai-mode-select", "ai-mode-trigger", "ai-mode-menu", "ai-mode-option", "AI_MODES.map", "isAiModeCycleShortcut", "aiWebPageWriteAllowed", "aiWebDatabaseWriteAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs", "materializeAiPageImages", "extractRemoteImageLines", "convertMarkdownTables", "api.aiWebImage"]) {
+  for (const token of ["aiModeAllowsTool", "nextAiMode", "normalizeAiMode", "ai.mode", "ai-mode-select", "ai-mode-trigger", "ai-mode-menu", "ai-mode-option", "AI_MODES.map", "isAiModeCycleShortcut", "aiWebPageWriteAllowed", "aiWebDatabaseWriteAllowed", "aiWebDrawingAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs", "materializeAiPageImages", "extractRemoteImageLines", "convertMarkdownTables", "buildAiDrawing", "baseless-drawing", "api.aiWebImage"]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
   assert.doesNotMatch(app, /ai-mode-bar|ai-mode-btn/, "old tab-like mode bar is gone");
@@ -136,6 +141,7 @@ test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mo
   assert.match(guide, /heading|numbered list/i);
   assert.match(guide, /pipe table|table block/i);
   assert.match(guide, /create_database|databases? with .*propert|typed propert/i);
+  assert.match(guide, /create_drawing|inline drawing/i);
   assert.match(adr, /superseded by ADR-0053|ADR-0053/);
   assert.match(modesAdr, /Shift\+Tab|Shift \+ Tab/);
   assert.match(modesAdr, /web_search/);
@@ -145,4 +151,6 @@ test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mo
   assert.match(tablesAdr, /table block/i);
   assert.match(databasesAdr, /create_database/);
   assert.match(databasesAdr, /typed propert|properties/i);
+  assert.match(drawingsAdr, /create_drawing/);
+  assert.match(drawingsAdr, /drawing/i);
 });

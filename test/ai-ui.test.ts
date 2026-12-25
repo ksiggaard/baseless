@@ -42,7 +42,8 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     "sendAiMessage", "runAiAgent", "executeAiTool", "requestAiConfirmation", "resolveAiConfirmation",
     "persistAiChats", "aiContextSnapshot", "ensureActiveAiChat", "renderAiConfirmCard",
     "cycleAiMode", "aiModeCycleFromKeyboard", "materializeAiPageImages", "aiWebPageWriteAllowed",
-    "aiWebDatabaseWriteAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs",
+    "aiWebDatabaseWriteAllowed", "aiWebDrawingAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs",
+    "buildAiDrawing", "baseless-drawing",
   ]) {
     assert.ok(app.includes(token), `app.js should include ${token}`);
   }
@@ -67,6 +68,8 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /rememberAiWebDatabase\(/);
   assert.match(app, /aiWebPageWriteAllowed\(tc\.arguments, context\)/);
   assert.match(app, /aiWebDatabaseWriteAllowed\(tc\.name, tc\.arguments\)/);
+  assert.match(app, /aiWebDrawingAllowed\(tc\.arguments, context\)/);
+  assert.match(app, /case "create_drawing":/);
   assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
