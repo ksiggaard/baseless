@@ -14,6 +14,7 @@ import {
   calendarWeekdayLabels,
   monthGrid,
   shiftCalendarMonth,
+  normalizeCalendarMonthInput,
   buildCalendarEvents,
   eventsForDay,
 } from "../electron/renderer/calendar-model.js";
@@ -92,6 +93,14 @@ test("calendar month grid honors week start, leading/trailing days and navigatio
   assert.equal(feb[0]![0]!.iso, "2027-02-01");
   assert.deepEqual(shiftCalendarMonth(2026, 12, 1), { year: 2027, month: 1 });
   assert.deepEqual(shiftCalendarMonth(2026, 1, -1), { year: 2025, month: 12 });
+  assert.deepEqual(normalizeCalendarMonthInput("2027", "3"), { year: 2027, month: 3 });
+  assert.deepEqual(normalizeCalendarMonthInput(" 2026 ", 12), { year: 2026, month: 12 });
+  assert.equal(normalizeCalendarMonthInput("", "3"), null);
+  assert.equal(normalizeCalendarMonthInput("0", "3"), null);
+  assert.equal(normalizeCalendarMonthInput("10000", "3"), null);
+  assert.equal(normalizeCalendarMonthInput("2026.5", "3"), null);
+  assert.equal(normalizeCalendarMonthInput("2026", "13"), null);
+  assert.equal(normalizeCalendarMonthInput("2026", "0"), null);
 });
 
 test("rows map to calendar events across date, datetime and range fields", () => {
@@ -166,6 +175,8 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
     "buildCalendarEvents", "eventsForDay", "monthGrid", "calendarMonthLabel", "calendarWeekdayLabels",
     "shiftCalendarMonth", "todayIso", "Calendar options", "data-calendar-day", "data-calendar-field",
     "openCalendarCardOptionsDialog", "calendarCardProperties", "calendarShowPropertyNames",
+    "openCalendarGotoDialog", "normalizeCalendarMonthInput", "db-calendar-goto-btn", "calendar-goto-overlay",
+    "Go to date", "Go to month and year",
     "calendarCardConfig", "show_property_names", "db-calendar-event-prop", "db-calendar-event-field",
     "Visible properties (above the line: shown · below: hidden)",
   ]) {
@@ -185,6 +196,8 @@ test("renderer, CSS, guide and ADR wire the calendar view and its date-field set
   assert.match(guide, /Card options/i);
   assert.match(guide, /Card options.*date cards|date cards.*Card options/is);
   assert.match(guide, /Show property names/i);
+  assert.match(guide, /Go to/i);
+  assert.match(guide, /year and month/i);
   assert.match(adr, /calendar/i);
   assert.match(adr, /date field/i);
   assert.match(adr, /range/i);

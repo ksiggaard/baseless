@@ -48,7 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
-import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, todayIso } from "./calendar-model.js";
+import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, normalizeCalendarMonthInput, todayIso } from "./calendar-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -5521,6 +5521,59 @@ function renderAddRowSplit(tableId, data, fields) {
   return el("div", { class: "add-row-split" }, primary, caret);
 }
 
+/** "Go to date" overlay for calendar views: asks for a year and month and
+ *  jumps the calendar to that month. */
+function openCalendarGotoDialog(current, onGo) {
+  document.querySelectorAll(".calendar-goto-overlay").forEach((n) => n.remove());
+  const now = new Date();
+  const curY = current && Number.isFinite(current.year) ? current.year : now.getFullYear();
+  const curM = current && Number.isFinite(current.month) ? current.month : now.getMonth() + 1;
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const overlay = el("div", { class: "confirm-overlay calendar-goto-overlay" });
+  const yearInput = el("input", {
+    class: "form-input", type: "number", min: "1", max: "9999", step: "1",
+    value: String(curY), "aria-label": "Year", placeholder: "2026",
+  });
+  const monthSel = el("select", { class: "form-input", "aria-label": "Month" },
+    ...monthNames.map((name, i) => el("option", { value: String(i + 1), selected: i + 1 === curM ? "selected" : null }, name)));
+  monthSel.value = String(curM);
+  const error = el("div", { class: "form-warning", role: "alert" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const go = () => {
+    const next = normalizeCalendarMonthInput(yearInput.value, monthSel.value);
+    if (!next) {
+      error.textContent = "Enter a year (1–9999) and choose a month.";
+      yearInput.classList.add("invalid");
+      yearInput.focus();
+      return;
+    }
+    close();
+    if (typeof onGo === "function") onGo(next);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === "Enter" && overlay.contains(document.activeElement)) { e.preventDefault(); go(); }
+  };
+  yearInput.addEventListener("input", () => { error.textContent = ""; yearInput.classList.remove("invalid"); });
+  overlay.append(el("div", { class: "confirm-dialog calendar-goto-dialog", role: "dialog", "aria-label": "Go to date" },
+    el("div", { class: "confirm-title" }, "Go to date"),
+    el("div", { class: "confirm-msg" }, "Enter the year and choose the month to jump to."),
+    el("div", { class: "calendar-goto-fields" },
+      el("label", { class: "form-label" }, el("span", { class: "form-label-text" }, "Year"), yearInput),
+      el("label", { class: "form-label" }, el("span", { class: "form-label-text" }, "Month"), monthSel),
+    ),
+    error,
+    el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: go }, "Go to date"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  requestAnimationFrame(() => { yearInput.focus(); yearInput.select?.(); });
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
@@ -5959,6 +6012,16 @@ function renderEditableTable(tableId, data) {
       ),
       el("div", { class: "db-calendar-nav" },
         navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+        el("button", {
+          class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
+          onmousedown: (e) => {
+            e.preventDefault();
+            openCalendarGotoDialog(viewYM, (next) => {
+              state.calendarMonth[calKey] = next;
+              rerenderMain();
+            });
+          },
+        }, "Go to…"),
         el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
         navBtn("chevron_right", "Next month", () => goMonth(1)),
       ),

@@ -439,8 +439,10 @@ useful when a database has many date properties and one row produces several
 calendar cards. Card options are saved per view (or per database for the All
 pages tab) just like the date-field selection.
 
-Use the previous/next month arrows and **Today** to navigate; the first day of
-the week follows the workspace's regional setting. Click an event card to
+Use the previous/next month arrows and **Today** to navigate, or click
+**Go to…** to open the **Go to date** overlay and enter a year and month to
+jump straight there. The first day of the week follows the workspace's
+regional setting. Click an event card to
 open its page using the view's **Open pages as** setting. Filters, sorts and
 row limits still apply to the pages included in the calendar. If a database
 has no date properties, the calendar shows a hint to add a Date column.

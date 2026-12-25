@@ -29,6 +29,7 @@ export declare function todayIso(now?: Date | number): string;
 export declare function calendarMonthLabel(year: number, month: number): string;
 export declare function calendarWeekdayLabels(weekStart?: number): string[];
 export declare function shiftCalendarMonth(year: number, month: number, delta: number): { year: number; month: number };
+export declare function normalizeCalendarMonthInput(yearValue: unknown, monthValue: unknown): { year: number; month: number } | null;
 export declare function monthGrid(year: number, month: number, weekStart?: number): CalendarDay[][];
 export declare function calendarEventsFromRow(row: any, def: any, fieldIndex?: number, titleLabel?: string): CalendarEvent | null;
 export declare function buildCalendarEvents(rows: any[], defs: any[], selectedKeys: string[]): CalendarEvent[];
