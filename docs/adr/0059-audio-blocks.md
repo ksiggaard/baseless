@@ -37,44 +37,45 @@ local workspace.
   (never video).
 - **Persistence and UI:** a renderer-global audio controller owns a single
   `Audio` element and recording state, so playback/recording survives page
-  changes. On-page blocks render play/pause, elapsed/total time, a live
-  spectrogram canvas and a scrub range input. Each rendered block probes its
-  asset metadata before playback; when a file reports non-finite duration
-  (`Infinity`/`NaN`, as MediaRecorder WebM/Opus files do because they omit the
-  duration header), the probe seeks far past the end (`currentTime = 1e101`) and
-  listens for `durationchange`/`timeupdate`/`seeked` so Chromium scans the file
-  and caches the finite duration before play.
-- **Live spectrogram:** on first playback the renderer lazily creates a Web
-  Audio graph (`AudioContext` → `createMediaElementSource` → `AnalyserNode`
+  changes. On-page blocks render play/pause, elapsed/total time, an inline
+  spectrum analyser behind the scrub progress bar, and the scrub range input.
+  Each rendered block probes its asset metadata before playback; when a file
+  reports non-finite duration (`Infinity`/`NaN`, as MediaRecorder WebM/Opus
+  files do because they omit the duration header), the probe seeks far past the
+  end (`currentTime = 1e101`) and listens for `durationchange`/`timeupdate`/`seeked`
+  so Chromium scans the file and caches the finite duration before play.
+- **Live spectrum analyser:** on first playback the renderer lazily creates a
+  Web Audio graph (`AudioContext` → `createMediaElementSource` → `AnalyserNode`
   with `fftSize = 256` → destination) for the singleton audio element and
   resumes it inside the play gesture. While playing, a `requestAnimationFrame`
-  loop samples `getByteFrequencyData` every ~70 ms; `audioSpectrogramColumn`
-  maps the bins into 24 low-to-high logarithmic energy rows and
-  `audioSpectrogramColor` maps energy to a dark-to-bright heat ramp. Up to 192
-  columns are kept as scrolling history and drawn on `canvas.audio-spectrogram`
-  elements in both the inline audio block and the persistent bottom playback
-  bar (newest on the right, glowing border while playing). The history resets
-  on new tracks, restarts and scrubs; pause/ended/error stops the animation
-  loop and leaves the last frame visible. Recording continues to use its own
-  live waveform card. While the source page is active, recording controls render inline in
+  loop samples `getByteFrequencyData`; `audioSpectrumBars` maps the bins into 28
+  low-to-high logarithmic bars and `audioSpectrumSmooth` gives them fast attack
+  and smooth falloff. The bars are drawn on `canvas.audio-spectrum` positioned
+  behind the range input inside `.audio-progress` in both the inline audio
+  block and the persistent bottom playback bar, using the active theme's accent
+  for bars, a text-coloured cap on stronger bars, and a subtle glowing border
+  while playing. The visual is a compact "audio is coming out" indicator rather
+  than a scrolling spectrogram; it resets on new tracks, restarts, scrubs,
+  pause, ended and errors. Recording continues to use its own live waveform
+  card. While the source page is active, recording controls render inline in
   the page as a red recording card with waveform, timer, discard and stop/save
   buttons. Only when the user leaves the source page do the controls move into
   a thin bottom bar in the app shell: the recording bar is red with waveform,
   timer, source-page shortcut, discard and stop/save buttons; the playback bar
-  shows controls, elapsed time, scrubber and a source-page button. Returning to
-  the source page moves the controls back inline and hides the bottom bar.
-  Stopping a recording stores the blob and appends the audio block to the
-  originating page (even if the user navigated away).
+  shows controls, elapsed time, spectrum-backed scrubber and a source-page
+  button. Returning to the source page moves the controls back inline and hides
+  the bottom bar. Stopping a recording stores the blob and appends the audio
+  block to the originating page (even if the user navigated away).
 - **Docs:** `docs/guide/docs/02-pages.md` documents `/audio`, recording,
-  playback, scrubbing, waveform and the bottom bar.
+  playback, scrubbing, waveform, the spectrum analyser and the bottom bar.
 
 ## Consequences
 
 - Positive: audio files and recordings are first-class page content stored as
   ordinary workspace assets; playback/recording survives navigation; playback
-  shows a live spectrogram in both the inline player and bottom bar; no schema
-  change or new protocol command is required; recordings are compact and
-  seekable in Chromium-based Electron.
+  shows a live spectrum analyser behind the progress bar in both the inline
+  player and bottom bar; no schema change or new protocol command is required;
+  recordings are compact and seekable in Chromium-based Electron.
 - Negative / costs: WebM/Opus (`.weba`) is not playable outside Chromium/Safari
   on some older players; microphone permission depends on the host OS; live
   waveform is visual only and not persisted; recordings longer than memory
@@ -82,9 +83,9 @@ local workspace.
 - Invariants/tests: `core/tests/audio_blocks.rs` pins parsing/round-trip and
   format classification; `test/audio-block.test.ts` pins markdown helpers,
   time formatting, format selection, waveform sampling, content settings,
-  early WebM duration probing before playback, spectrogram frequency/heat
-  mapping and analyser/canvas wiring, Electron IPC/permission wiring, styles,
-  guide and ADR references.
+  early WebM duration probing before playback, spectrum bar/smoothing mapping
+  and analyser/canvas-behind-progress wiring, Electron IPC/permission wiring,
+  styles, guide and ADR references.
 
 ## Alternatives considered
 
