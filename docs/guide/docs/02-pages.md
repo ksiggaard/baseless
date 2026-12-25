@@ -279,6 +279,12 @@ Tools and shortcuts (when the drawing is focused):
   elements. With one element selected, the blue selection box has eight resize
   handles plus a rotate handle above it (hold `Shift` while rotating to snap to
   15°); arrows bound to a shape follow its move, resize and rotation.
+- **Arrange (right-click)** — right-click a shape, line, arrow, text, pen
+  stroke or link card to open the drawing context menu. Under **Arrange**,
+  **Bring to Front** and **Send to Back** move the selection to the top or
+  bottom of the z-axis, while **Bring Forward** and **Send Backward** move it
+  one layer up or down. Z-order is saved with the drawing; when several elements
+  are selected they move together and keep their relative stacking order.
 - **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
 - **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
   you move either shape the arrow endpoint follows it. Arrows can also be free.

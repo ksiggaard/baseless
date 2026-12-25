@@ -37,7 +37,7 @@ import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } fr
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "./drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "./drawing-view.js";
@@ -16601,6 +16601,7 @@ function renderDrawingBlock(block, uid, blocks) {
   let zoomMenuOpen = false;
   let optionsMenuOpen = false;
   let spaceHeld = false;
+  let drawingContextMenu = null;
 
   const wrap = el("div", { class: `drawing-block${ro ? " readonly" : ""}${preview ? " drawing-preview" : ""}`, tabindex: "0" });
   const toolbar = el("div", { class: "drawing-toolbar" });
@@ -17246,6 +17247,94 @@ function renderDrawingBlock(block, uid, blocks) {
     el.h = Math.max(fs * 1.25, lines.length * fs * 1.3 + 4);
   }
 
+  function closeDrawingContextMenu() {
+    const menu = drawingContextMenu;
+    if (!menu) return;
+    drawingContextMenu = null;
+    menu.remove();
+    menu.__cleanup?.();
+  }
+
+  function openDrawingContextMenu(ev) {
+    closeDrawingContextMenu();
+    const pt = worldPoint(ev);
+    let hitId = elementIdFromTarget(ev.target);
+    if (!hitId) {
+      const fallback = hitTest(scene, pt.x, pt.y, 11 / Math.max(0.05, svgScale()));
+      if (fallback) hitId = fallback.id;
+    }
+    if (!hitId) return;
+    if (!selectedIds.has(hitId)) {
+      selectOnly(hitId);
+      updateSvg();
+    }
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    wrap.focus({ preventScroll: true });
+    const menu = el("div", {
+      class: "drawing-context-menu",
+      role: "menu",
+      "aria-label": "Drawing element actions",
+      style: `left:${Math.round(ev.clientX)}px; top:${Math.round(ev.clientY)}px`,
+    }, el("div", { class: "drawing-context-head" }, ids.length > 1 ? "Arrange selection" : "Arrange"));
+    const arrangeItem = (label, icon, action) => menu.append(el("button", {
+      class: "drawing-context-item",
+      type: "button",
+      role: "menuitem",
+      "data-arrange": action,
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const moved = arrangeElements(scene, [...selectedIds], action);
+        closeDrawingContextMenu();
+        if (moved) {
+          commit();
+          updateSvg();
+        }
+        wrap.focus({ preventScroll: true });
+      },
+    }, el("span", { class: "mi" }, icon), el("span", {}, label)));
+    arrangeItem("Bring to Front", "stack-front", "front");
+    arrangeItem("Bring Forward", "stack-forward", "forward");
+    arrangeItem("Send Backward", "stack-backward", "backward");
+    arrangeItem("Send to Back", "stack-back", "back");
+    document.body.append(menu);
+    drawingContextMenu = menu;
+    requestAnimationFrame(() => {
+      if (!menu.isConnected) return;
+      const r = menu.getBoundingClientRect();
+      if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+      if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    });
+    const onDown = (e) => {
+      if (!menu.isConnected || !wrap.isConnected) { closeDrawingContextMenu(); return; }
+      if (e.target.closest?.(".drawing-context-menu") === menu) return;
+      closeDrawingContextMenu();
+    };
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeDrawingContextMenu();
+      wrap.focus({ preventScroll: true });
+    };
+    const onResize = () => closeDrawingContextMenu();
+    const onScroll = () => closeDrawingContextMenu();
+    setTimeout(() => {
+      if (drawingContextMenu !== menu) return;
+      document.addEventListener("mousedown", onDown, true);
+      document.addEventListener("keydown", onKey, true);
+      window.addEventListener("resize", onResize);
+      window.addEventListener("scroll", onScroll, true);
+    }, 0);
+    menu.__cleanup = () => {
+      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }
+
   function deleteSelected() {
     if (ro || !selectedIds.size) return;
     const ids = [...selectedIds];
@@ -17575,6 +17664,7 @@ function renderDrawingBlock(block, uid, blocks) {
       if (hitEl && hitEl.type === "link") openLinkElement(hitEl);
       return;
     }
+    if (ev.button === 2 || (ev.button === 0 && ev.ctrlKey && APP_PLATFORM === "darwin")) return;
     wrap.focus({ preventScroll: true });
     setZoomMenuOpen(false);
     setOptionsMenuOpen(false);
@@ -18093,6 +18183,12 @@ function renderDrawingBlock(block, uid, blocks) {
   svgHost.addEventListener("pointerdown", onCanvasPointerDown);
   svgHost.addEventListener("wheel", onCanvasWheel, { passive: false });
   svgHost.addEventListener("dblclick", onCanvasDblClick);
+  svgHost.addEventListener("contextmenu", (ev) => {
+    if (ro) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openDrawingContextMenu(ev);
+  });
 
   wrap.addEventListener("keydown", (ev) => {
     if (ev.target instanceof Element && ev.target.closest("textarea, input, select, button")) return;

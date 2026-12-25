@@ -2971,6 +2971,12 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 .drawing-zoom-item .mi { font-size: 16px; color: var(--muted); }
 .drawing-zoom-item:hover:not(:disabled) { background: var(--hover); }
 .drawing-zoom-item:disabled { opacity: .4; cursor: default; }
+.drawing-context-menu { position: fixed; z-index: 160; min-width: 188px; display: flex; flex-direction: column; gap: 1px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
+.drawing-context-head { padding: 4px 8px; font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.drawing-context-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.drawing-context-item .mi { flex: none; font-size: 16px; color: var(--muted); }
+.drawing-context-item:hover { background: var(--selected); }
+.drawing-context-item:hover .mi { color: var(--text); }
 .drawing-block.drawing-preview .drawing-svg [data-element-id] { cursor: default; }
 .drawing-block.drawing-preview .drawing-svg [data-link-kind] { cursor: pointer; }
 .drawing-marquee { position: absolute; z-index: 6; border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 2px; pointer-events: none; }
