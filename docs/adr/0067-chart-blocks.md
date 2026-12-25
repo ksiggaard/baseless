@@ -44,7 +44,8 @@ stacked and mixed charts.
   and value/Y properties, aggregation, group-by series, comparison value
   (mixed), size property (bubble), palette, legend on/off and position, stack
   bars, and an AND filter builder (Add filter rows). The code block toolbar
-  adds a **Configure chart** button, and a `.chart-preview` host loads the
+  adds **Configure chart** and **Show JSON** / **Hide JSON** buttons (chart
+  blocks default to showing the graph only), and a `.chart-preview` host loads the
   referenced table with `table { raw: true }`, builds data and renders SVG
   live as JSON changes (ignoring stale renders). Database responses are cached
   until workspace reload.

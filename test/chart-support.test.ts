@@ -133,9 +133,13 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
     "__chart", '"chart"', "isChartLang", "parseChartConfig", "serializeChartConfig", "buildChartData",
     "renderChartSvg", "scheduleChartRender", "renderChartPreview", "openChartConfigDialog",
     "chart-preview", "data-chart-preview", "Configure chart", "Chart settings",
+    "__chartShowCode", "chart-code-visible", "Show JSON", "Hide JSON",
   ]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
+  assert.match(app, /chartJsonBtn|chartJson|code-chart-json/, "chart toolbar has a show/hide JSON toggle");
+  assert.match(css, /\.code-block\.is-chart\s+\.chart-preview\s*\{[^}]*padding-top:/);
+  assert.match(css, /\.chart-code-visible/);
   for (const label of ["Chart type", "Database", "Category", "Value", "Aggregation", "Group by", "Palette", "Legend", "Legend position", "Add filter"]) {
     assert.ok(app.includes(label), `chart settings UI includes ${label}`);
   }
