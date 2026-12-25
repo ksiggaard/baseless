@@ -23,6 +23,13 @@ export const GENERAL_SCHEMES = [
     lineSoft: "#2c313c", bgDeep: "#14161c",
   },
   {
+    id: "retro-82", name: "Retro 82", dark: true,
+    bg: "#00172e", panel: "#0d2235", line: "#2c3a45", text: "#f6dcac", muted: "#57898a",
+    accent: "#faa968", chip: "#8a674e", hover: "#091e32", selected: "#9e7353",
+    topbar: "#081d32", panelAlt: "#001325", lineStrong: "#4a5254", input: "#0a1f33",
+    lineSoft: "#1e2f3d", bgDeep: "#001224",
+  },
+  {
     id: "one-dark", name: "One Dark", dark: true,
     bg: "#282c34", panel: "#21252b", line: "#3a3f4b", text: "#abb2bf", muted: "#7f848e",
     accent: "#61afef", chip: "#2c313a", hover: "#2f343f", selected: "#3a4150",
@@ -261,6 +268,12 @@ export const CODE_SCHEMES = [
     bg: "#191c24", gutter: "#161920", text: "#d7dae3", keyword: "#c792ea", string: "#a5d6a7",
     number: "#f78c6c", comment: "#6e7787", func: "#82aaff", type: "#ffcb6b", tag: "#f07178",
     attr: "#f07178", params: "#c3c7d3", operator: "#89ddff", meta: "#82aaff", property: "#80cbc4", deletion: "#ff7b7b",
+  },
+  {
+    id: "retro-82", name: "Retro 82",
+    bg: "#001327", gutter: "#000e1d", text: "#f6dcac", keyword: "#3f8f8a", string: "#028391",
+    number: "#e97b3c", comment: "#57898a", func: "#faa968", type: "#e97b3c", tag: "#f85525",
+    attr: "#e97b3c", params: "#f6dcac", operator: "#8cbfb8", meta: "#faa968", property: "#8cbfb8", deletion: "#f85525",
   },
   {
     id: "one-dark", name: "One Dark",

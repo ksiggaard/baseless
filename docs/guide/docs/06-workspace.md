@@ -145,7 +145,10 @@ Make Baseless comfortable to look at:
   GitHub, Rosé Pine, Everforest, Ayu, Night Owl and **Bleink**, plus Kanagawa
   Wave, One Light, Rosé Pine Dawn, Everforest Light, Ayu Light, SynthWave '84,
   Poimandres, Cobalt2, Moonfly, Andromeda, Palenightfall, Vitesse Dark, Light
-  Owl, Melange Light, PaperColor Light and Nord Light.
+  Owl, Melange Light, PaperColor Light, Nord Light and **Retro 82**.
+- **Retro 82** is a built-in dark navy/amber theme ported from the Omarchy
+  `retro-82` palette (with matching code syntax colours), so it remains
+  selectable even when Omarchy is not detected.
 - **System (Omarchy)** — shown only when Baseless detects an Omarchy desktop
   theme (`~/.local/state/omarchy/current/theme/colors.toml`). It follows the
   active Omarchy palette and updates automatically when you change Omarchy

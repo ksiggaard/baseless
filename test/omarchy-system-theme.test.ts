@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { parseOmarchyColors, omarchyThemeSchemes } from "../electron/omarchy-theme.js";
 import {
-  DEFAULT_THEME_SETTINGS, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings,
+  DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings,
   themeCssVars, generalScheme, codeScheme, themeForSlot, themeHighlightPalette,
 } from "../electron/renderer/themes.js";
 
@@ -93,6 +93,45 @@ test("the system theme id follows the registered Omarchy palette and falls back 
     setSystemThemeSchemes(null);
   }
   assert.equal(themeCssVars({ ...DEFAULT_THEME_SETTINGS, general: "system" })["--bg"], "#12141a", "falls back to Baseless when unavailable");
+});
+
+const retro82 = `
+mode = "dark"
+accent = "#faa968"
+selection_background = "#faa968"
+muted = "#57898a"
+background = "#00172e"
+foreground = "#f6dcac"
+red = "#f85525"
+yellow = "#e97b3c"
+orange = "#e97b3c"
+green = "#028391"
+cyan = "#8cbfb8"
+blue = "#faa968"
+magenta = "#3f8f8a"
+`;
+
+test("Retro 82 is a built-in theme with the mapped Omarchy retro-82 palette", () => {
+  const mapped = omarchyThemeSchemes(parseOmarchyColors(retro82));
+  assert.ok(mapped);
+  const general = GENERAL_SCHEMES.find((s: any) => s.id === "retro-82");
+  const code = CODE_SCHEMES.find((s: any) => s.id === "retro-82");
+  assert.ok(general, "general Retro 82 scheme exists");
+  assert.ok(code, "code Retro 82 scheme exists");
+  assert.equal(general.name, "Retro 82");
+  assert.equal(code.name, "Retro 82");
+  assert.equal(general.dark, true);
+  const generalKeys = ["bg", "panel", "line", "text", "muted", "accent", "chip", "hover", "selected", "topbar", "panelAlt", "lineStrong", "input", "lineSoft", "bgDeep"];
+  const codeKeys = ["bg", "gutter", "text", "keyword", "string", "number", "comment", "func", "type", "tag", "attr", "params", "operator", "meta", "property", "deletion"];
+  for (const k of generalKeys) assert.equal((general as any)[k], (mapped.general as any)[k], `Retro 82 general.${k}`);
+  for (const k of codeKeys) assert.equal((code as any)[k], (mapped.code as any)[k], `Retro 82 code.${k}`);
+  const normalized = normalizeThemeSettings({ ...DEFAULT_THEME_SETTINGS, general: "retro-82", code: "same" });
+  assert.equal(normalized.general, "retro-82");
+  const vars = themeCssVars(normalized);
+  assert.equal(vars["--bg"], "#00172e");
+  assert.equal(vars["--accent"], "#faa968");
+  assert.equal(vars["--code-keyword"], "#3f8f8a");
+  assert.match(guide, /Retro 82/);
 });
 
 test("Omarchy support is detected and watched in main, exposed to the renderer, and hidden when unavailable", () => {

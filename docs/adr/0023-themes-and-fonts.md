@@ -16,14 +16,16 @@ configurations.
 ## Decision
 
 - New pure module `electron/renderer/themes.js` (+ `.d.ts`, `test/themes.test.ts`):
-  - `GENERAL_SCHEMES` (34 palettes, including Baseless, One Dark, Dracula, Nord, Tokyo
-    Night, Catppuccin Mocha/Latte, Gruvbox Dark, Solarized Dark/Light,
-    Monokai, GitHub Dark/Light, Rosé Pine, Everforest Dark, Ayu Mirage, Night
-    Owl) each
+  - `GENERAL_SCHEMES` (35 palettes, including Baseless, **Retro 82** (the
+    built-in port of the Omarchy `retro-82` navy/amber palette), One Dark,
+    Dracula, Nord, Tokyo Night, Catppuccin Mocha/Latte, Gruvbox Dark,
+    Solarized Dark/Light, Monokai, GitHub Dark/Light, Rosé Pine, Everforest
+    Dark, Ayu Mirage, Night Owl) each
     with `bg/panel/line/text/muted/accent/chip/hover/selected/topbar/panelAlt/
     lineStrong/input/lineSoft/bgDeep` + `dark` flag.
-  - `CODE_SCHEMES` (34 matching syntax palettes with `bg/gutter/text/keyword/string/
-    number/comment/func/type/tag/attr/params/operator/meta/property/deletion`).
+  - `CODE_SCHEMES` (35 matching syntax palettes with `bg/gutter/text/keyword/string/
+    number/comment/func/type/tag/attr/params/operator/meta/property/deletion`),
+    including a Retro 82 code palette matching the mapped Omarchy scheme.
   - `THEME_HIGHLIGHT_COLORS` (the ten default highlight colors + hex),
     `HIGHLIGHT_PALETTES` (`default` and `colorblind` — same ten ids/names,
     Okabe–Ito/Dark2 inspired hues so existing mark classes keep working),

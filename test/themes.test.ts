@@ -52,6 +52,7 @@ test("additional editor themes are available in general and code palettes", () =
     ["Melange Light", "melange-light", false],
     ["PaperColor Light", "papercolor-light", false],
     ["Nord Light", "nord-light", false],
+    ["Retro 82", "retro-82", true],
   ];
   for (const [name, id, dark] of expected) {
     const general = GENERAL_SCHEMES.find((s: any) => s.id === id);
@@ -64,6 +65,7 @@ test("additional editor themes are available in general and code palettes", () =
   assert.match(guide, /Kanagawa\s+Wave/);
   assert.match(guide, /One Light/);
   assert.match(guide, /SynthWave '84/);
+  assert.match(guide, /Retro 82/);
 });
 
 test("normalizeThemeSettings validates ids, colors and clamps font sizes", () => {
