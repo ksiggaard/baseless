@@ -11,7 +11,7 @@ const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.ind
 test("drawing toolbar uses a diamond icon and shows keyboard shortcut letter badges on icons", () => {
   const defs = /const toolDefs = \[([\s\S]*?)\];/.exec(drawingFn)?.[1] ?? "";
   assert.ok(defs, "found drawing tool definitions");
-  assert.match(defs, /\["diamond", "Diamond", "D", "diamond"\]/, "diamond tool uses the diamond icon, not a triangle");
+  assert.match(defs, /\["diamond", "Diamond", "D", "diamonds"\]/, "diamond tool uses the Tabler diamonds icon, not a triangle");
   assert.doesNotMatch(drawingFn, /"change_history"/, "no triangle icon in drawing toolbar");
   for (const key of ["V", "H", "R", "O", "D", "A", "I", "T", "P", "L"]) {
     assert.match(defs, new RegExp(`"${key}"`), `tool definition includes shortcut ${key}`);

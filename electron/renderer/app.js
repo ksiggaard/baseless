@@ -16614,7 +16614,7 @@ function renderDrawingBlock(block, uid, blocks) {
     ["hand", "Hand", "H", "pan_tool"],
     ["rect", "Rect", "R", "crop_square"],
     ["ellipse", "Ellipse", "O", "circle"],
-    ["diamond", "Diamond", "D", "diamond"],
+    ["diamond", "Diamond", "D", "diamonds"],
     ["arrow", "Arrow", "A", "arrow_forward"],
     ["line", "Line", "I", "horizontal_rule"],
     ["text", "Text", "T", "title"],
