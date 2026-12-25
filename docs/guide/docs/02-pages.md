@@ -56,10 +56,12 @@ Write normally, then use these blocks:
   preview appears under the code and updates as you type, with a clear error
   message for invalid syntax. Use the Mermaid block's icon buttons (hover for
   tooltips): **Hide code** (show only the chart; the choice is saved in the
-  page with the `preview` fence flag) / **Show code**, **Save SVG** to export
-  the chart as a standalone SVG file, and **Full screen** to open the chart in
-  a viewer whose icon buttons zoom out/in, **Fit**, reset to **100%**, save
-  SVG or close. In full screen, drag to pan,
+  page with the `preview` fence flag) / **Show code**, toggle a **White
+  background** or **Black background** (also used when saving the SVG),
+  **Save SVG** to export the chart as a standalone SVG file, and **Full
+  screen** to open the chart in a viewer whose icon buttons zoom out/in,
+  **Fit**, reset to **100%**, switch the white/black background, save SVG or
+  close. In full screen, drag to pan,
   scroll to pan and use `Ctrl/Cmd` + wheel (or the +/− keys) to zoom; press
   `Esc` or **Close** to leave. Diagrams render locally and offline through
   Mermaid in strict security mode (click handlers and HTML in labels are

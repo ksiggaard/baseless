@@ -11,5 +11,6 @@ export declare function mermaidSvgIntrinsicSize(svgMarkup: string): { width: num
 export declare function mermaidFitView(input: { contentWidth: number; contentHeight: number; viewportWidth: number; viewportHeight: number; padding?: number }): { scale: number; tx: number; ty: number };
 export declare function mermaidZoomView(view: { scale: number; tx: number; ty: number }, factor: number, center?: { x: number; y: number }): { scale: number; tx: number; ty: number };
 export declare function mermaidPanView(view: { scale: number; tx: number; ty: number }, dx: number, dy: number): { scale: number; tx: number; ty: number };
+export declare function mermaidBackgroundColor(mode: string | null | undefined, fallback?: string): string;
 export declare function mermaidExportFileName(title: string): string;
 export declare function mermaidSvgForExport(svgMarkup: string, options?: { background?: string }): string;
