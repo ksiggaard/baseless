@@ -16612,7 +16612,7 @@ function renderDrawingBlock(block, uid, blocks) {
   const toolDefs = [
     ["select", "Select", "V", "near_me"],
     ["hand", "Hand", "H", "pan_tool"],
-    ["rect", "Rect", "R", "crop_square"],
+    ["rect", "Rect", "R", "rectangle"],
     ["ellipse", "Ellipse", "O", "circle"],
     ["diamond", "Diamond", "D", "diamonds"],
     ["arrow", "Arrow", "A", "arrow_forward"],

@@ -12,6 +12,7 @@ test("drawing toolbar uses a diamond icon and shows keyboard shortcut letter bad
   const defs = /const toolDefs = \[([\s\S]*?)\];/.exec(drawingFn)?.[1] ?? "";
   assert.ok(defs, "found drawing tool definitions");
   assert.match(defs, /\["diamond", "Diamond", "D", "diamonds"\]/, "diamond tool uses the Tabler diamonds icon, not a triangle");
+  assert.match(defs, /\["rect", "Rect", "R", "rectangle"\]/, "rect tool uses the Tabler rectangle icon, not the crop icon");
   assert.doesNotMatch(drawingFn, /"change_history"/, "no triangle icon in drawing toolbar");
   for (const key of ["V", "H", "R", "O", "D", "A", "I", "T", "P", "L"]) {
     assert.match(defs, new RegExp(`"${key}"`), `tool definition includes shortcut ${key}`);
