@@ -67,7 +67,9 @@ that had nothing to do with the table's columns, and rows had no page at all.
   source of truth. The page file is the row's body; cells stay in the op-log.
 - Deleting a row deletes its page (same `delete_row` op cascade: the page
   file is removed / its frontmatter `parent` cleared). Deleting a page that is
-  a row page clears the row's `page` field, the row keeps its cells.
+  a row page clears the row's `page` field, the row keeps its cells. (In the
+  editor, the page menu's **Delete page** on a row page calls `delete_row` so
+  the database entry disappears too; see ADR-0063.)
   `delete_element` now offers `mode: "cascade"` (default) or `mode: "orphan"`
   (keep descendants parentless in the Library) — see ADR-0011.
 - `rows` stays the owner of column values; frontmatter holds no copies of
