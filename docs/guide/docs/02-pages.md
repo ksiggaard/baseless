@@ -311,7 +311,9 @@ Tools and shortcuts (when the drawing is focused):
   arch is saved with the drawing and follows bound shapes when they move.
 - **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
   a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
-- **Pen** (`P`) — freehand drawing stroke.
+- **Pen** (`P`) — freehand drawing stroke. No selection bounding box is shown
+  while the Pen tool is active; switch to **Select** (`V`) and click the stroke
+  to move, resize or style it.
 - **Link** (`L`) — place a link card to any page or database; the card shows
   the target's live title and opens it when double-clicked (single click opens
   in read-only views). Links are navigational only.

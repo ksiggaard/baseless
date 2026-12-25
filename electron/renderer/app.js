@@ -16618,7 +16618,7 @@ function renderDrawingBlock(block, uid, blocks) {
     ["arrow", "Arrow", "A", "arrow_forward"],
     ["line", "Line", "I", "horizontal_rule"],
     ["text", "Text", "T", "title"],
-    ["freehand", "Pen", "P", "gesture"],
+    ["freehand", "Pen", "P", "ballpen"],
     ["link", "Link", "L", "link"],
     ["crop", "Crop", "C", "crop"],
   ];
@@ -17956,8 +17956,8 @@ function renderDrawingBlock(block, uid, blocks) {
       return;
     }
     if (tool === "freehand") {
+      clearSelection();
       const stroke = addFreehand(scene, { points: [[pt.x, pt.y]], strokeWidth: 2.5 });
-      selectOnly(stroke.id);
       updateSvg();
       startPointerDrag(ev, {
         move: (me) => {
