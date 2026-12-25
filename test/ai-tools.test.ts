@@ -4,7 +4,7 @@ import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall, toolSpecs
 
 test("AI tools cover reading, navigation, pages, databases and AI workspace, with valid schemas", () => {
   const names = AI_TOOLS.map((t: any) => t.name);
-  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "create_page", "update_page", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
+  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
     assert.ok(names.includes(required), `missing AI tool ${required}`);
   }
   assert.equal(new Set(names).size, names.length, "tool names are unique");
@@ -41,6 +41,8 @@ test("destructive AI actions require confirmation; reads and additive actions do
     ["read_page", { id: "P1" }],
     ["create_page", { title: "New" }],
     ["update_page", { id: "P1", mode: "append", markdown: "more" }],
+    ["web_search", { query: "OpenCode modes" }],
+    ["web_fetch", { url: "https://example.com" }],
     ["add_row", { tableId: "T1", fields: { title: "Row" } }],
     ["set_cell", { rowId: "R1", key: "done", value: true }],
     ["update_workspace_memory", { mode: "append", content: "Note" }],
@@ -55,5 +57,7 @@ test("describeToolCall gives a short human summary for confirmations and activit
   assert.match(describeToolCall("update_page", { id: "DOC-1", mode: "replace" }), /Replace page content.*DOC-1/);
   assert.match(describeToolCall("update_page", { id: "DOC-1", mode: "append" }), /Append to page.*DOC-1/);
   assert.match(describeToolCall("create_page", { title: "Project notes" }), /Create page.*Project notes/);
+  assert.match(describeToolCall("web_search", { query: "OpenCode modes" }), /Search the web.*OpenCode modes/);
+  assert.match(describeToolCall("web_fetch", { url: "https://example.com" }), /Read web page.*example\.com/);
   assert.ok(describeToolCall("list_workspace", {}).length > 3);
 });

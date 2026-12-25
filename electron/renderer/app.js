@@ -3,7 +3,7 @@ import { MATERIAL_ICONS } from "./material-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, isAiModeCycleShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
@@ -50,7 +50,7 @@ import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js"
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
-import { AI_MODES, normalizeAiMode, aiModeInfo, aiModeAllowsTool, isReadOnlyAiTool } from "../ai-modes.js";
+import { AI_MODES, normalizeAiMode, nextAiMode, aiModeInfo, aiModeAllowsTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
@@ -299,7 +299,7 @@ const state = {
   ai: {
     prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
-    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null,
+    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null, modeMenuOpen: false,
     mode: normalizeAiMode(localStorage.getItem("baseless.aiMode")),
     sheetHeight: AI_SHEET_DEFAULT_FRACTION,
     panelWidth: (() => {
@@ -22620,6 +22620,7 @@ function toggleAiPanel(next = !state.ai.open) {
     pending.resolve(false);
   }
   state.ai.open = !!next;
+  if (!next) state.ai.modeMenuOpen = false;
   render();
 }
 
@@ -22633,6 +22634,65 @@ function renderAiToggleButton() {
     "aria-pressed": state.ai.open ? "true" : "false",
     onclick: () => toggleAiPanel(),
   }, el("span", { class: "mi" }, "auto_awesome"));
+}
+
+function setAiMode(mode) {
+  state.ai.mode = normalizeAiMode(mode);
+  state.ai.modeMenuOpen = false;
+  try { localStorage.setItem("baseless.aiMode", state.ai.mode); } catch { /* ignore */ }
+  render();
+}
+
+function cycleAiMode() {
+  setAiMode(nextAiMode(state.ai.mode, 1));
+}
+
+function aiModeCycleFromKeyboard() {
+  if (!state.ai.prefs.enabled || !state.ai.open) return false;
+  const ae = document.activeElement;
+  if (ae && typeof ae.closest === "function" && ae.closest(".ai-panel")) return true;
+  if (ae && (ae.matches?.("input, textarea, select, [contenteditable=\"true\"]") || ae.isContentEditable)) return false;
+  return true;
+}
+
+function renderAiModeControl(modeInfo) {
+  const menuOpen = state.ai.modeMenuOpen === true;
+  const trigger = el("button", {
+    class: "ai-mode-trigger",
+    type: "button",
+    title: `${modeInfo.label} mode — ${modeInfo.hint} (Shift+Tab cycles modes)`,
+    "aria-haspopup": "menu",
+    "aria-expanded": menuOpen ? "true" : "false",
+    "aria-label": `Assistant mode: ${modeInfo.label}`,
+    onclick: (e) => {
+      e.stopPropagation();
+      state.ai.modeMenuOpen = !menuOpen;
+      render();
+    },
+  },
+    el("span", { class: "mi", "aria-hidden": "true" }, modeInfo.icon),
+    el("span", { class: "ai-mode-name" }, modeInfo.label),
+    el("span", { class: "mi ai-mode-caret", "aria-hidden": "true" }, "expand_more"),
+  );
+  const menu = menuOpen
+    ? el("div", { class: "ai-mode-menu", role: "menu", "aria-label": "Assistant mode" },
+        ...AI_MODES.map((m) => el("button", {
+          class: `ai-mode-option${modeInfo.id === m.id ? " active" : ""}`,
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": modeInfo.id === m.id ? "true" : "false",
+          onclick: (e) => { e.stopPropagation(); setAiMode(m.id); },
+        },
+          el("span", { class: "mi", "aria-hidden": "true" }, m.icon),
+          el("span", { class: "ai-mode-option-text" },
+            el("span", { class: "ai-mode-option-label" }, m.label),
+            el("span", { class: "ai-mode-option-hint" }, m.hint),
+          ),
+          modeInfo.id === m.id ? el("span", { class: "mi ai-mode-check", "aria-hidden": "true" }, "check") : null,
+        )),
+      )
+    : null;
+  return el("div", { class: "ai-mode-select" }, trigger, menu);
 }
 
 function renderAiMessage(msg) {
@@ -22682,17 +22742,14 @@ function renderAiConfirmCard() {
   const pending = state.ai.pendingConfirm;
   if (!pending) return null;
   const tc = pending.toolCall || {};
-  const editGate = pending.edit === true && !toolRequiresConfirmation(tc.name, tc.arguments || {});
-  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": editGate ? "Confirm AI change" : "Confirm destructive AI action" },
-    el("div", { class: "ai-confirm-title" }, editGate ? "Confirm change" : "Confirm action"),
+  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": "Confirm destructive AI action" },
+    el("div", { class: "ai-confirm-title" }, "Confirm action"),
     el("div", { class: "ai-confirm-desc" }, describeToolCall(tc.name, tc.arguments || {})),
     el("pre", { class: "ai-confirm-args" }, clipAiText(JSON.stringify(tc.arguments || {}, null, 2), 1000)),
-    el("div", { class: "ai-confirm-note" }, editGate
-      ? "Edit mode asks before making changes. The assistant will only run this change if you allow it."
-      : "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
+    el("div", { class: "ai-confirm-note" }, "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
     el("div", { class: "ai-confirm-actions" },
       el("button", { class: "small-btn", type: "button", onclick: () => resolveAiConfirmation(false) }, "Deny"),
-      el("button", { class: `small-btn${editGate ? " primary" : " confirm-danger"}`, type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
+      el("button", { class: "small-btn confirm-danger", type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
     ),
   );
 }
@@ -22705,9 +22762,9 @@ function resolveAiConfirmation(allow) {
   render();
 }
 
-function requestAiConfirmation(toolCall, opts = {}) {
+function requestAiConfirmation(toolCall) {
   return new Promise((resolve) => {
-    state.ai.pendingConfirm = { toolCall, resolve, edit: opts.edit === true };
+    state.ai.pendingConfirm = { toolCall, resolve };
     render();
   });
 }
@@ -22880,24 +22937,11 @@ function renderAiPanel() {
   }, "Delete") : null;
 
   const modeInfo = aiModeInfo(state.ai.mode);
-  const modeBar = el("div", { class: "ai-mode-bar", role: "group", "aria-label": "Assistant mode" },
-    ...AI_MODES.map((m) => el("button", {
-      class: `ai-mode-btn${modeInfo.id === m.id ? " active" : ""}`,
-      type: "button",
-      title: m.hint,
-      "aria-pressed": modeInfo.id === m.id ? "true" : "false",
-      onclick: () => {
-        state.ai.mode = normalizeAiMode(m.id);
-        try { localStorage.setItem("baseless.aiMode", state.ai.mode); } catch { /* ignore */ }
-        render();
-      },
-    }, m.label)),
-  );
   const msgHost = el("div", { class: "ai-messages", role: "log", "aria-live": "polite" });
   if (!messages.length && !state.ai.busy) {
     msgHost.append(el("div", { class: "ai-empty" },
       el("div", { class: "ai-empty-icon mi" }, "auto_awesome"),
-      el("p", {}, "Ask me to find, create or update anything in this workspace. I always see what you're looking at, and I'll ask before anything destructive."),
+      el("p", {}, "Ask me to find, create or update anything in this workspace. Use Plan to explore, Build to make changes, or Web to research the internet (Shift+Tab cycles modes)."),
       el("p", { class: "form-hint" }, "Chats stay on this computer and are never synced to Git."),
     ));
   }
@@ -22932,7 +22976,10 @@ function renderAiPanel() {
     ) : null,
     input,
     el("div", { class: "ai-composer-actions" },
-      el("span", { class: "form-hint" }, "Enter sends · Shift+Enter new line"),
+      el("div", { class: "ai-composer-left" },
+        renderAiModeControl(modeInfo),
+        el("span", { class: "form-hint ai-composer-hint" }, "Enter sends · Shift+Enter new line"),
+      ),
       sendBtn,
     ),
   );
@@ -22964,8 +23011,6 @@ function renderAiPanel() {
     dragHandle,
     header,
     el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
-    modeBar,
-    el("div", { class: "ai-mode-hint" }, modeInfo.hint),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
     isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
     msgHost,
@@ -23079,11 +23124,13 @@ async function runAiAgent(chat) {
     for (const tc of toolCalls) {
       let blocked = "";
       if (!aiModeAllowsTool(mode, tc.name)) {
-        blocked = mode === "chat" || mode === "lookup"
-          ? `${aiModeInfo(mode).label} mode is read-only; ${tc.name} is not allowed. Switch to Edit or Build mode to make changes.`
-          : `Tool ${tc.name} is not allowed in ${aiModeInfo(mode).label} mode.`;
-      } else if (mode === "edit" && !isReadOnlyAiTool(tc.name) && !(await aiEditToolAllowed(tc.name, tc.arguments, context))) {
-        blocked = "Edit mode only allows minor changes inside the current page, database or selection. Switch to Build mode for broader changes.";
+        if (tc.name === "web_search" || tc.name === "web_fetch") {
+          blocked = `${aiModeInfo(mode).label} mode does not include web access; ${tc.name} is not allowed. Switch to Web mode (Shift+Tab) for internet research.`;
+        } else if (mode === "plan" || mode === "web") {
+          blocked = `${aiModeInfo(mode).label} mode is read-only; ${tc.name} is not allowed. Switch to Build mode (Shift+Tab) to make changes.`;
+        } else {
+          blocked = `Tool ${tc.name} is not allowed in ${aiModeInfo(mode).label} mode.`;
+        }
       }
       if (blocked) {
         chat.messages.push({
@@ -23097,9 +23144,8 @@ async function runAiAgent(chat) {
         continue;
       }
       let allowed = true;
-      const editChange = mode === "edit" && !isReadOnlyAiTool(tc.name);
-      if (toolRequiresConfirmation(tc.name, tc.arguments) || editChange) {
-        allowed = await requestAiConfirmation(tc, { edit: editChange });
+      if (toolRequiresConfirmation(tc.name, tc.arguments)) {
+        allowed = await requestAiConfirmation(tc);
       }
       if (!allowed) {
         chat.messages.push({
@@ -23131,32 +23177,10 @@ async function runAiAgent(chat) {
   state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
 }
 
-/** Edit mode: only allow the few minor mutations that stay inside the current context. */
-async function aiEditToolAllowed(name, args = {}, context = null) {
-  const a = args && typeof args === "object" ? args : {};
-  const ctx = context || aiContextSnapshot();
-  const cur = ctx && ctx.current ? ctx.current : {};
-  if (name === "update_page") return cur.kind === "page" && !!cur.id && String(a.id || "") === String(cur.id);
-  if (name === "rename_element") return (cur.kind === "page" || cur.kind === "database") && String(a.id || "") === String(cur.id) && a.kind === cur.kind;
-  if (name === "add_row") return cur.kind === "database" && String(a.tableId || "") === String(cur.id);
-  if (name === "set_cell") {
-    if (cur.kind === "page" && cur.row) {
-      const rowId = String(cur.row.row_id ?? cur.row.id ?? "");
-      return !!rowId && String(a.rowId || "") === rowId;
-    }
-    if (cur.kind === "database") {
-      const rowId = String(a.rowId || "");
-      if (!/^[A-Za-z0-9_-]+$/.test(rowId)) return false;
-      const r = await aiRequest("query", { sql: `SELECT table_id FROM rows WHERE id = '${rowId}' AND deleted = 0 AND overlay = '' LIMIT 1` });
-      const rows = r && r.ok && r.result && Array.isArray(r.result.rows) ? r.result.rows : [];
-      return rows.some((row) => String(row.table_id ?? "") === String(cur.id || ""));
-    }
-    return false;
-  }
-  return false;
-}
-
-/** Every request made on behalf of the built-in assistant excludes private items. */
+      let allowed = true;
+      if (toolRequiresConfirmation(tc.name, tc.arguments)) {
+        allowed = await requestAiConfirmation(tc);
+      }/** Every request made on behalf of the built-in assistant excludes private items. */
 function aiRequest(cmd, args = {}) {
   return api.request(cmd, { ...(args && typeof args === "object" ? args : {}), exclude_private: true });
 }
@@ -23207,6 +23231,18 @@ async function executeAiTool(name, args = {}) {
       if (!/^(select|with|explain)\b/i.test(sql)) return { ok: false, error: "Only read-only SELECT, WITH or EXPLAIN queries are allowed." };
       const r = await aiRequest("query", { sql });
       return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error };
+    }
+    case "web_search": {
+      let r = null;
+      try { r = await api.aiWebSearch?.({ query: String(a.query || ""), limit: a.limit }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Web search failed" };
+      return { ok: true, query: r.query || String(a.query || ""), results: Array.isArray(r.results) ? r.results : [] };
+    }
+    case "web_fetch": {
+      let r = null;
+      try { r = await api.aiWebFetch?.({ url: String(a.url || ""), maxChars: a.maxChars }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not fetch page" };
+      return { ok: true, page: r.page || null };
     }
     case "open_item": {
       if (a.kind === "page" || a.kind === "database") {
@@ -24031,6 +24067,13 @@ document.addEventListener("mousedown", (e) => {
   if (tableCtxMenuEl && !tableCtxMenuEl.contains(e.target)) closeTableCtxMenu();
   if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
+  if (state.ai.modeMenuOpen && !e.target.closest?.(".ai-mode-select")) {
+    state.ai.modeMenuOpen = false;
+    const menu = document.querySelector(".ai-mode-menu");
+    if (menu) menu.remove();
+    const trigger = document.querySelector(".ai-mode-trigger");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  }
 });
 document.addEventListener("keydown", (e) => {
   if (shortcutsOverlay) {
@@ -24051,6 +24094,12 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  if (state.ai.modeMenuOpen && e.key === "Escape") {
+    e.preventDefault();
+    state.ai.modeMenuOpen = false;
+    render();
+    return;
+  }
   // Compact sidebar: Ctrl/Cmd+Shift+1..5 jumps to the visible recent page/database.
   const recentIdx = compactRecentShortcutIndex(e);
   if (recentIdx && state.sidebarMode === "compact") {
@@ -24073,6 +24122,12 @@ document.addEventListener("keydown", (e) => {
   if (isNewAiChatShortcut(e)) {
     e.preventDefault();
     startNewAiChat();
+    return;
+  }
+  // Shift+Tab cycles assistant modes while the assistant is open.
+  if (isAiModeCycleShortcut(e) && aiModeCycleFromKeyboard()) {
+    e.preventDefault();
+    cycleAiMode();
     return;
   }
   // Ctrl/Cmd+, opens Settings.

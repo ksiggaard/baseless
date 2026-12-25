@@ -3,82 +3,108 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { AI_TOOLS } from "../electron/ai-tools.js";
 import {
-  AI_MODES, AI_MODE_IDS, DEFAULT_AI_MODE, normalizeAiMode,
+  AI_MODES, AI_MODE_IDS, DEFAULT_AI_MODE, normalizeAiMode, nextAiMode,
   aiModeAllowsTool, aiModeTools, aiModePrompt, isReadOnlyAiTool,
 } from "../electron/ai-modes.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0031-optional-ai-assistant.md", import.meta.url), "utf8");
+const modesAdr = readFileSync(new URL("../docs/adr/0053-ai-modes-and-web-research.md", import.meta.url), "utf8");
 
-test("AI modes include chat, lookup, edit and build with chat as the safe default", () => {
-  assert.equal(DEFAULT_AI_MODE, "chat");
-  assert.deepEqual(AI_MODE_IDS, ["chat", "lookup", "edit", "build"]);
-  assert.deepEqual(AI_MODES.map((m: any) => m.label), ["Chat", "Lookup", "Edit", "Build"]);
-  assert.equal(normalizeAiMode("lookup"), "lookup");
-  assert.equal(normalizeAiMode("edit"), "edit");
+test("AI modes are Plan, Build and Web with Plan as the safe default and Shift+Tab cycling", () => {
+  assert.equal(DEFAULT_AI_MODE, "plan");
+  assert.deepEqual(AI_MODE_IDS, ["plan", "build", "web"]);
+  assert.deepEqual(AI_MODES.map((m: any) => m.label), ["Plan", "Build", "Web"]);
+  for (const mode of AI_MODES) assert.ok(mode.hint && mode.icon, `${mode.id} has hint and icon`);
+  assert.equal(normalizeAiMode("plan"), "plan");
   assert.equal(normalizeAiMode("build"), "build");
-  assert.equal(normalizeAiMode("nope"), "chat");
-  assert.equal(normalizeAiMode(null), "chat");
+  assert.equal(normalizeAiMode("web"), "web");
+  // Stored values from the old Chat/Lookup/Edit/Build tabs keep working.
+  assert.equal(normalizeAiMode("chat"), "plan");
+  assert.equal(normalizeAiMode("lookup"), "plan");
+  assert.equal(normalizeAiMode("edit"), "build");
+  assert.equal(normalizeAiMode("research"), "web");
+  assert.equal(normalizeAiMode("nope"), "plan");
+  assert.equal(normalizeAiMode(null), "plan");
+  assert.equal(nextAiMode("plan"), "build");
+  assert.equal(nextAiMode("build"), "web");
+  assert.equal(nextAiMode("web"), "plan");
+  assert.equal(nextAiMode("plan", -1), "web");
 });
 
-test("chat and lookup modes are strictly read-only", () => {
-  for (const mode of ["chat", "lookup"]) {
-    for (const tool of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item"]) {
-      assert.equal(aiModeAllowsTool(mode, tool), true, `${mode} allows ${tool}`);
-      assert.equal(isReadOnlyAiTool(tool), true);
-    }
-    for (const tool of ["create_page", "update_page", "create_database", "add_column", "set_cell", "add_row", "delete_element", "update_workspace_memory", "save_skill"]) {
-      assert.equal(aiModeAllowsTool(mode, tool), false, `${mode} blocks ${tool}`);
-      assert.equal(isReadOnlyAiTool(tool), false);
-    }
-    const names = aiModeTools(mode).map((t: any) => t.name);
-    assert.ok(!names.includes("create_page") && !names.includes("set_cell"));
+test("Plan and Web modes are strictly read-only; Build authors the workspace without web tools", () => {
+  const workspaceReads = ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item"];
+  const webTools = ["web_search", "web_fetch"];
+  for (const tool of workspaceReads) {
+    assert.equal(aiModeAllowsTool("plan", tool), true, `plan allows ${tool}`);
+    assert.equal(aiModeAllowsTool("web", tool), true, `web allows ${tool}`);
+    assert.equal(aiModeAllowsTool("build", tool), true, `build allows ${tool}`);
   }
+  for (const tool of webTools) {
+    assert.equal(aiModeAllowsTool("web", tool), true, `web allows ${tool}`);
+    assert.equal(aiModeAllowsTool("plan", tool), false, `plan blocks ${tool}`);
+    assert.equal(aiModeAllowsTool("build", tool), false, `build blocks ${tool}`);
+    assert.equal(isReadOnlyAiTool(tool), true, `${tool} is read-only`);
+  }
+  for (const tool of ["create_page", "update_page", "create_database", "add_column", "set_cell", "add_row", "delete_element", "update_workspace_memory", "save_skill"]) {
+    assert.equal(aiModeAllowsTool("plan", tool), false, `plan blocks ${tool}`);
+    assert.equal(aiModeAllowsTool("web", tool), false, `web blocks ${tool}`);
+    assert.equal(aiModeAllowsTool("build", tool), true, `build allows ${tool}`);
+    assert.equal(isReadOnlyAiTool(tool), false, `${tool} mutates`);
+  }
+  const allNames = AI_TOOLS.map((t: any) => t.name);
+  const buildNames = aiModeTools("build").map((t: any) => t.name);
+  assert.deepEqual(buildNames, allNames.filter((name: string) => !webTools.includes(name)));
+  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools]);
+  assert.equal(aiModeTools("plan").length, workspaceReads.length);
 });
 
-test("edit mode only allows minor edits inside context; build allows the full toolkit", () => {
-  for (const tool of ["update_page", "set_cell", "add_row", "rename_element", "read_page", "read_database"]) {
-    assert.equal(aiModeAllowsTool("edit", tool), true, `edit allows ${tool}`);
-  }
-  for (const tool of ["create_page", "create_database", "add_column", "delete_element", "delete_row", "delete_column", "delete_view", "upsert_view", "add_section", "update_workspace", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill", "clean_orphaned_assets"]) {
-    assert.equal(aiModeAllowsTool("edit", tool), false, `edit blocks ${tool}`);
-  }
-  const all = AI_TOOLS.map((t: any) => t.name);
-  assert.deepEqual(aiModeTools("build").map((t: any) => t.name), all);
-  assert.equal(aiModeTools("edit").length, 10);
-});
-
-test("mode prompts describe the safety rules and lookup link tables", () => {
-  assert.match(aiModePrompt("chat"), /read-only/i);
-  assert.match(aiModePrompt("chat"), /Do not change/i);
-  assert.match(aiModePrompt("lookup"), /read-only/i);
-  assert.match(aiModePrompt("lookup"), /table/i);
-  assert.match(aiModePrompt("lookup"), /baseless:\/\/page\//);
-  assert.match(aiModePrompt("lookup"), /baseless:\/\/database\//);
-  assert.match(aiModePrompt("edit"), /current context/i);
-  assert.match(aiModePrompt("edit"), /Tell the user|tell the user/i);
-  assert.match(aiModePrompt("edit"), /before changing/i);
+test("mode prompts describe safety rules, workspace link tables, web sources and untrusted content", () => {
+  assert.match(aiModePrompt("plan"), /read-only/i);
+  assert.match(aiModePrompt("plan"), /Do not change/i);
+  assert.match(aiModePrompt("plan"), /table/i);
+  assert.match(aiModePrompt("plan"), /baseless:\/\/page\//);
+  assert.match(aiModePrompt("plan"), /baseless:\/\/database\//);
   assert.match(aiModePrompt("build"), /create/i);
-  assert.match(aiModePrompt("build"), /broad/i);
+  assert.match(aiModePrompt("build"), /workspace authoring/i);
+  assert.match(aiModePrompt("web"), /read-only/i);
+  assert.match(aiModePrompt("web"), /web_search/);
+  assert.match(aiModePrompt("web"), /web_fetch/);
+  assert.match(aiModePrompt("web"), /source|citation|cite/i);
+  assert.match(aiModePrompt("web"), /untrusted/i);
 });
 
-test("renderer and main wire modes into the panel, chat requests and tool gating", () => {
-  for (const token of ["aiModeAllowsTool", "normalizeAiMode", "ai.mode", "ai-mode-bar", "AI_MODES.map"]) {
+test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mode buttons", () => {
+  for (const token of ["aiModeAllowsTool", "nextAiMode", "normalizeAiMode", "ai.mode", "ai-mode-select", "ai-mode-trigger", "ai-mode-menu", "ai-mode-option", "AI_MODES.map", "isAiModeCycleShortcut"]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
+  assert.doesNotMatch(app, /ai-mode-bar|ai-mode-btn/, "old tab-like mode bar is gone");
+  assert.doesNotMatch(css, /\.ai-mode-bar|\.ai-mode-btn/, "old tab-like mode styles are gone");
+  assert.match(css, /\.ai-mode-trigger\s*\{/);
+  assert.match(css, /\.ai-mode-menu\s*\{/);
+  assert.match(app, /role:\s*"menuitemradio"/);
+  assert.match(app, /"aria-checked"/);
+  assert.match(app, /"check"/);
+  assert.match(app, /function cycleAiMode\(/);
+  assert.match(app, /isAiModeCycleShortcut\(e\)/);
   assert.match(app, /api\.aiChat\?\.\(\{\s*messages:\s*aiProviderMessages\(chat\),\s*context,\s*mode\s*\}\)/);
-  assert.match(app, /function aiEditToolAllowed\(/);
   assert.match(app, /state\.ai\.mode/);
   assert.match(app, /baseless:\/\//);
   assert.match(main, /aiModeTools\(/);
   assert.match(main, /mode:\s*normalizeAiMode\(payload\.mode\)|normalizeAiMode\(payload\.mode\)/);
   assert.match(main, /mode,/);
-  assert.match(guide, /Chat mode|Chat\b/);
-  assert.match(guide, /Lookup\b/);
-  assert.match(guide, /Edit\b/);
+  assert.match(guide, /Plan\b/);
   assert.match(guide, /Build\b/);
+  assert.match(guide, /Web\b/);
+  assert.match(guide, /Shift\s*\+\s*Tab|Shift\+Tab/i);
+  assert.match(guide, /web_search|web search/i);
+  assert.match(guide, /web_fetch|fetch/i);
   assert.match(guide, /tables?\s+of\s+links/i);
-  assert.match(adr, /Chat mode|modes/i);
+  assert.match(guide, /untrusted/i);
+  assert.match(adr, /superseded by ADR-0053|ADR-0053/);
+  assert.match(modesAdr, /Shift\+Tab|Shift \+ Tab/);
+  assert.match(modesAdr, /web_search/);
 });
