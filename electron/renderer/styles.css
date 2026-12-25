@@ -3204,7 +3204,8 @@ html.theme-previewing body *::after {
 .db-calendar-month-icon { color: var(--muted); font-size: 19px; }
 .db-calendar-nav { display: inline-flex; align-items: center; gap: 4px; }
 .db-calendar-nav-btn { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--input); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
-.db-calendar-nav-btn:hover { background: var(--hover); border-color: var(--line-strong); }
+.db-calendar-nav-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
+.db-calendar-nav-btn:disabled { opacity: .35; cursor: default; }
 .db-calendar-today-btn { height: 28px; }
 .db-calendar-grid { display: flex; flex-direction: column; gap: 4px; }
 .db-calendar-weekdays, .db-calendar-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
