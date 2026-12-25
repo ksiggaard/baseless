@@ -1,6 +1,6 @@
 # ADR-0054: Web mode may write research findings (and downloadable images) to the currently open page
 
-- **Status:** accepted
+- **Status:** accepted (Web mode database creation extended by ADR-0056)
 - **Date:** 2026-12-25
 - **Deciders:** Kasper (project owner)
 - **Supersedes:** the read-only Web mode restriction in ADR-0053 (web tools, SSRF guards and mode cycling stay in force)
