@@ -161,6 +161,18 @@ export function shiftCalendarMonth(year, month, delta) {
   return { year: y, month: m };
 }
 
+/** Validate a "Go to date" year/month input into `{year, month}` or null. */
+export function normalizeCalendarMonthInput(yearValue, monthValue) {
+  const ys = String(yearValue ?? "").trim();
+  const ms = String(monthValue ?? "").trim();
+  if (!/^\d{1,4}$/.test(ys) || !/^\d{1,2}$/.test(ms)) return null;
+  const year = Number(ys);
+  const month = Number(ms);
+  if (!Number.isInteger(year) || year < 1 || year > 9999) return null;
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+  return { year, month };
+}
+
 /** Month grid: weeks (minimum five) of `{iso, day, inMonth}` day objects. */
 export function monthGrid(year, month, weekStart = 1) {
   const y = Math.trunc(Number(year));
