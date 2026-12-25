@@ -77,3 +77,9 @@ status line.
 | [0044](0044-configurable-row-open-mode.md) | Configurable row/card opening: page, centered modal or right side panel for every view layout | accepted |
 | [0045](0045-resizable-ai-sidebar-and-docked-page-panel.md) | Resizable right AI sidebar and page side panel docked beside it | accepted |
 | [0046](0046-empty-paragraph-marker.md) | Empty paragraph marker in page markdown | accepted |
+| [0047](0047-mermaid-svg-export-code-hide-and-fullscreen-viewer.md) | Mermaid SVG export, hidden source (`preview` fence token) and fullscreen zoom/pan viewer | accepted |
+| [0048](0048-filter-popover-and-view-settings-separation.md) | Filter popover owns filter rules only; view name, sort and group-by live in the View popover | accepted |
+| [0049](0049-spoiler-redaction-bars.md) | Spoiler blocks render deterministic varying-width redaction bars in `ch` instead of blur | accepted |
+| [0050](0050-active-filter-well-and-clear-behaviour.md) | Active filter shown in a well with inline clear (instant for temporary, confirm for saved view filters) | accepted |
+| [0051](0051-view-icon-selector-in-view-popover.md) | View popover puts the view icon selector before the name input instead of a checkmark save button | accepted |
+| [0052](0052-omarchy-system-theme.md) | Optional System (Omarchy) theme following the live desktop palette via main-process watcher/IPC | accepted |

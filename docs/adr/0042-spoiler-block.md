@@ -1,6 +1,6 @@
 # ADR-0042: Spoiler block
 
-- **Status:** accepted
+- **Status:** accepted (hidden visual superseded by ADR-0049)
 - **Date:** 2026-12-23
 - **Deciders:** Kasper (project owner)
 

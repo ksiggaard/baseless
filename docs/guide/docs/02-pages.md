@@ -54,7 +54,17 @@ Write normally, then use these blocks:
   language (or type `/mermaid` for a starter diagram), then write a fenced
   Mermaid diagram such as `graph TD` → `A[Start] --> B[End]`. A rendered
   preview appears under the code and updates as you type, with a clear error
-  message for invalid syntax. Diagrams render locally and offline through
+  message for invalid syntax. Use the Mermaid block's icon buttons (hover for
+  tooltips): **Hide code** (show only the chart; the choice is saved in the
+  page with the `preview` fence flag) / **Show code**, open the **Background
+  color** menu to choose **Light**, **Dark** or **Default** (a checkmark marks
+  the current setting; the choice is also used when saving the SVG),
+  **Save SVG** to export the chart as a standalone SVG file, and **Full
+  screen** to open the chart in a viewer whose icon buttons zoom out/in,
+  **Fit**, reset to **100%**, choose the background, save SVG or close. In
+  full screen, drag to pan,
+  scroll to pan and use `Ctrl/Cmd` + wheel (or the +/− keys) to zoom; press
+  `Esc` or **Close** to leave. Diagrams render locally and offline through
   Mermaid in strict security mode (click handlers and HTML in labels are
   disabled, so untrusted diagram text cannot run scripts). Diagram colours
   follow the active theme and use its highlight colours from Settings →
@@ -102,10 +112,11 @@ Select text to open the formatting bar:
 - **Text colours** and **highlights**.
 
 Insert a **Spoiler** block from the `/` menu (or turn an existing block into
-one). Its text is hidden and blurred by default but keeps the same space on
-the page. Click the eye button to reveal it; while shown, use the copy button
-to copy the revealed text to the clipboard. Spoilers are a visual convenience,
-not encryption — the text is still stored in the page file.
+one). Its text is hidden behind redaction bars by default (varying widths in
+the same colour as the text) but keeps roughly the same space on the page.
+Click the eye button to reveal it; while shown, use the copy button to copy the
+revealed text to the clipboard. Spoilers are a visual convenience, not
+encryption — the text is still stored in the page file.
 
 The highlight button applies your default highlight colour; the small arrow
 next to it opens the full palette. Both the highlight and text colour palettes
@@ -125,7 +136,8 @@ or action; press `Esc` or click outside to close it.
 
 ## Editing and deleting blocks with the keyboard
 
-Press `Enter` to add a block below. Arrow keys move between blocks; pressing
+Press `Enter` to add a block below; pressing `Enter` in the page title moves
+the caret into the first block. Arrow keys move between blocks; pressing
 `ArrowDown` on the last line of the last block adds a new empty paragraph below
 and moves the caret into it. Pressing `ArrowDown` again in that empty block
 does nothing — press `Enter` when you want another block. When the caret
@@ -136,7 +148,10 @@ Pressing `Esc` to clear a multi-block selection returns the caret to a block so
 you can keep navigating with the keyboard.
 `Backspace` on an empty block — including an empty list item or the first
 block — deletes it directly; `Delete` at the end of a text block merges the
-next text block into it. `Esc` clears a keyboard block selection.
+next text block into it. `Tab` / `Shift+Tab` indent and outdent list items
+without moving focus out of the editor. Merging blocks keeps the caret at the
+join point, and changing a list’s indent keeps the caret in place. `Esc`
+clears a keyboard block selection.
 
 ## Covers and icons
 

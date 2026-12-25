@@ -37,6 +37,7 @@ import { AI_TOOLS } from "./ai-tools.js";
 import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
 import { applySystemPath } from "./system-path.js";
 import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
+import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
 
 // GUI launches (especially macOS Finder/Dock) lack the login shell PATH.
 // BASELESS_SYSTEM_PATH lets the user supply it for Baseless' child tools
@@ -135,6 +136,91 @@ function persistUiPrefs(patch, sourceWindow = null) {
 function toggleAppMenuBar() {
   if (process.platform === "darwin") return;
   persistUiPrefs(toggleAppMenuPrefs(getUiPrefs()));
+}
+
+// ---- Optional Omarchy desktop theme following (Linux) --------------------
+let omarchyThemeCache = null;
+let omarchyThemeWatcher = null;
+let omarchyFileWatcher = null;
+let omarchyThemeWatchTimer = null;
+function omarchyThemeDir() {
+  return process.env.BASELESS_OMARCHY_DIR || join(app.getPath("home"), ".local", "state", "omarchy", "current", "theme");
+}
+function readOmarchyThemeInfo() {
+  const dir = omarchyThemeDir();
+  const colorsPath = join(dir, "colors.toml");
+  if (!existsSync(colorsPath)) return { available: false };
+  try {
+    const colors = parseOmarchyColors(readFileSync(colorsPath, "utf8"));
+    const schemes = omarchyThemeSchemes(colors);
+    if (!schemes) return { available: false };
+    let name = "";
+    try { name = readFileSync(join(dir, "..", "theme.name"), "utf8").trim(); } catch { /* optional */ }
+    return { available: true, name, colors, general: schemes.general, code: schemes.code };
+  } catch {
+    return { available: false };
+  }
+}
+function broadcastOmarchyTheme(info) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (typeof w.isDestroyed === "function" && w.isDestroyed()) continue;
+    w.webContents.send("omarchy:theme-changed", info);
+  }
+}
+function refreshOmarchyThemeInfo({ broadcast = true } = {}) {
+  const next = readOmarchyThemeInfo();
+  const changed = JSON.stringify(next) !== JSON.stringify(omarchyThemeCache);
+  omarchyThemeCache = next;
+  if (broadcast && changed) broadcastOmarchyTheme(next);
+  return next;
+}
+function scheduleOmarchyThemeRefresh({ rearm = false } = {}) {
+  clearTimeout(omarchyThemeWatchTimer);
+  omarchyThemeWatchTimer = setTimeout(() => {
+    refreshOmarchyThemeInfo();
+    if (rearm) watchOmarchyThemeDir(true);
+  }, 120);
+}
+function watchOmarchyThemeDir(force = false) {
+  const dir = omarchyThemeDir();
+  if (!force && omarchyFileWatcher) return;
+  try { omarchyFileWatcher?.close(); } catch { /* ignore */ }
+  omarchyFileWatcher = null;
+  if (!existsSync(dir)) return;
+  try {
+    omarchyFileWatcher = watch(dir, { persistent: false }, (_event, filename) => {
+      const name = filename ? String(filename) : "";
+      if (name && !name.startsWith("colors")) return;
+      scheduleOmarchyThemeRefresh();
+    });
+    omarchyFileWatcher.on("error", () => {
+      try { omarchyFileWatcher?.close(); } catch { /* ignore */ }
+      omarchyFileWatcher = null;
+    });
+  } catch {
+    omarchyFileWatcher = null;
+  }
+}
+function startOmarchyThemeWatch() {
+  if (!omarchyThemeWatcher) {
+    const parent = dirname(omarchyThemeDir());
+    if (existsSync(parent)) {
+      try {
+        omarchyThemeWatcher = watch(parent, { persistent: false }, (_event, filename) => {
+          const name = filename ? String(filename) : "";
+          if (name && !name.startsWith("theme")) return;
+          scheduleOmarchyThemeRefresh({ rearm: true });
+        });
+        omarchyThemeWatcher.on("error", () => {
+          try { omarchyThemeWatcher?.close(); } catch { /* ignore */ }
+          omarchyThemeWatcher = null;
+        });
+      } catch {
+        omarchyThemeWatcher = null;
+      }
+    }
+  }
+  watchOmarchyThemeDir();
 }
 
 // ---- Optional AI assistant (off by default, key kept in main process) ----
@@ -583,6 +669,8 @@ function debounce(fn, ms) {
 
 app.whenReady().then(async () => {
   ensureGuide();
+  omarchyThemeCache = readOmarchyThemeInfo();
+  startOmarchyThemeWatch();
   const defaultRoot = join(dataDir(), "workspace");
   const startRoot = startupWorkspaceRoot({
     envRoot: process.env.BASELESS_ROOT || "",
@@ -640,6 +728,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("workspace:info", () => workspaceInfo());
   ipcMain.handle("fonts:list", () => listSystemFonts());
+  ipcMain.handle("omarchy:theme", () => omarchyThemeCache || (omarchyThemeCache = readOmarchyThemeInfo()));
   ipcMain.handle("ui:prefs", (e) => uiPrefsInfo(windowForEvent(e)));
   ipcMain.handle("mcp:config", () => {
     try {
@@ -987,6 +1076,24 @@ app.whenReady().then(async () => {
     try {
       const out = writeSpreadsheetFile(res.filePath, { format, sheets: payload.sheets || [] });
       return { ok: true, path: out.path, format: out.format };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("diagram:export-svg", async (_e, payload = {}) => {
+    const rawName = String(payload.fileName || "diagram.svg").replace(/[\\/:*?"<>|]+/g, " ").trim() || "diagram.svg";
+    const fileName = /\.svg$/i.test(rawName) ? rawName : `${rawName}.svg`;
+    const defaultPath = join(app.getPath("documents"), fileName);
+    const res = await dialog.showSaveDialog(win, {
+      title: "Save diagram as SVG",
+      defaultPath,
+      filters: [{ name: "SVG image", extensions: ["svg"] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    try {
+      const outPath = /\.svg$/i.test(res.filePath) ? res.filePath : `${res.filePath}.svg`;
+      writeFileSync(outPath, String(payload.svg || ""), "utf8");
+      return { ok: true, path: outPath };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }

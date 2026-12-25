@@ -1,6 +1,6 @@
 # ADR-0023: Themes and typography settings
 
-- **Status:** accepted
+- **Status:** accepted (optional Omarchy system theme added by ADR-0052)
 - **Date:** 2026-12-21
 - **Deciders:** owner (product) + implementer
 

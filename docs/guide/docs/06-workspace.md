@@ -146,6 +146,11 @@ Make Baseless comfortable to look at:
   Wave, One Light, Rosé Pine Dawn, Everforest Light, Ayu Light, SynthWave '84,
   Poimandres, Cobalt2, Moonfly, Andromeda, Palenightfall, Vitesse Dark, Light
   Owl, Melange Light, PaperColor Light and Nord Light.
+- **System (Omarchy)** — shown only when Baseless detects an Omarchy desktop
+  theme (`~/.local/state/omarchy/current/theme/colors.toml`). It follows the
+  active Omarchy palette and updates automatically when you change Omarchy
+  themes; choose any other theme to use your own look again. The option is
+  hidden on systems without Omarchy.
 - **Bleink** is designed for monochrome and color e-ink tablets: bright white
   paper-like surfaces, crisp dark ink lines, high-contrast text, flat cards and
   no shadows, blur or animations (reducing ghosting and flicker). Colors remain
