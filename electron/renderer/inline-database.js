@@ -3,7 +3,7 @@
 // database rows/columns live in the core; views belong only to this block.
 import { normalizeFilter, filterIsEmpty, applyFilter } from "./filter-model.js";
 
-const LAYOUTS = new Set(["table", "list", "board"]);
+const LAYOUTS = new Set(["table", "list", "board", "calendar"]);
 const OPEN_MODES = new Set(["page", "modal", "panel"]);
 
 function randHex(bytes = 4) {
@@ -53,6 +53,7 @@ function normalizeView(v, tableId, index = 0) {
     icon: typeof v.icon === "string" && v.icon ? v.icon : null,
     list_items: Array.isArray(v.list_items) ? clone(v.list_items) : null,
     board: v.board && typeof v.board === "object" && !Array.isArray(v.board) ? clone(v.board) : null,
+    calendar: v.calendar && typeof v.calendar === "object" && !Array.isArray(v.calendar) ? clone(v.calendar) : null,
     open_mode: OPEN_MODES.has(v.open_mode) ? v.open_mode : null,
   };
 }
@@ -77,6 +78,7 @@ export function normalizeInlineConfig(raw) {
     layout: LAYOUTS.has(raw.layout) ? raw.layout : "table",
     list_items: Array.isArray(raw.list_items) ? clone(raw.list_items) : null,
     board: raw.board && typeof raw.board === "object" && !Array.isArray(raw.board) ? clone(raw.board) : null,
+    calendar: raw.calendar && typeof raw.calendar === "object" && !Array.isArray(raw.calendar) ? clone(raw.calendar) : null,
     open_mode: OPEN_MODES.has(raw.open_mode) ? raw.open_mode : null,
     view_tabs_position: raw.view_tabs_position === "top" ? "top" : "left",
     view_tabs_visibility: typeof raw.view_tabs_visibility === "string" ? raw.view_tabs_visibility : "visible",
@@ -124,6 +126,7 @@ function withViewPayload(view, payload) {
   if ("icon" in payload) next.icon = typeof payload.icon === "string" && payload.icon ? payload.icon : null;
   if ("list_items" in payload) next.list_items = Array.isArray(payload.list_items) ? clone(payload.list_items) : null;
   if ("board" in payload) next.board = payload.board && typeof payload.board === "object" && !Array.isArray(payload.board) ? clone(payload.board) : null;
+  if ("calendar" in payload) next.calendar = payload.calendar && typeof payload.calendar === "object" && !Array.isArray(payload.calendar) ? clone(payload.calendar) : null;
   if ("open_mode" in payload) next.open_mode = OPEN_MODES.has(payload.open_mode) ? payload.open_mode : null;
   return next;
 }
@@ -186,6 +189,7 @@ export function updateInlineViewOptions(config, patch = {}) {
   if ("open_mode" in patch) next.open_mode = OPEN_MODES.has(patch.open_mode) ? patch.open_mode : null;
   if ("list_items" in patch) next.list_items = Array.isArray(patch.list_items) ? clone(patch.list_items) : null;
   if ("board" in patch) next.board = patch.board && typeof patch.board === "object" && !Array.isArray(patch.board) ? clone(patch.board) : null;
+  if ("calendar" in patch) next.calendar = patch.calendar && typeof patch.calendar === "object" && !Array.isArray(patch.calendar) ? clone(patch.calendar) : null;
   if (patch.view_tabs_position === "left" || patch.view_tabs_position === "top") next.view_tabs_position = patch.view_tabs_position;
   if (typeof patch.view_tabs_visibility === "string") next.view_tabs_visibility = patch.view_tabs_visibility;
   if ("hide_all_rows" in patch) next.hide_all_rows = patch.hide_all_rows === true;
@@ -201,6 +205,7 @@ export function inlineViewOptions(config) {
     layout: base.layout,
     list_items: base.list_items,
     board: base.board,
+    calendar: base.calendar,
     open_mode: base.open_mode,
     row_limit: base.row_limit,
     view_tabs_position: base.view_tabs_position,
@@ -231,6 +236,7 @@ export function buildInlineTableData(raw, config) {
     layout: activeView ? activeView.layout : base.layout,
     list_items: activeView ? activeView.list_items : base.list_items,
     board: activeView ? activeView.board : base.board,
+    calendar: activeView ? activeView.calendar : base.calendar,
     open_mode: (activeView && activeView.open_mode) || base.open_mode,
     view_tabs_position: base.view_tabs_position,
     view_tabs_visibility: base.view_tabs_visibility,

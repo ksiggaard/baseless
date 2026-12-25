@@ -245,6 +245,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             if let Some(key) = key.as_str() { add_key(key); }
                         }
                     }
+                    if let Some(dates) = v.pointer("/calendar/dates").and_then(|x| x.as_array()) {
+                        for key in dates {
+                            if let Some(key) = key.as_str() { add_key(key); }
+                        }
+                    }
                     ast["select"] = Value::Array(projection);
                 }
                 if let Some(sort) = v.get("sort").filter(|s| s.is_array()) {
@@ -396,6 +401,13 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 None => tv.get("board").filter(|b| b.is_object()).cloned().unwrap_or(Value::Null),
             };
             out.insert("board".into(), board);
+            // Calendar config: selected view's own config when a view is
+            // active, else the database's All rows config.
+            let calendar = match selected_view.as_ref() {
+                Some(v) => v.get("calendar").filter(|c| c.is_object()).cloned().unwrap_or(Value::Null),
+                None => tv.get("calendar").filter(|c| c.is_object()).cloned().unwrap_or(Value::Null),
+            };
+            out.insert("calendar".into(), calendar);
             // Open mode: the selected view's own mode when set, else the
             // database-level (All rows) setting, else unset (renderer default).
             let open_mode = selected_view
@@ -795,13 +807,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let list_items = args.get("list_items");
             let hidden_columns = args.get("hidden_columns");
             let board = args.get("board");
+            let calendar = args.get("calendar");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, open_mode)
+            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, open_mode)
         }
         "reorder_views" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_views requires args.tableId")?;
@@ -842,13 +855,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let layout = args.get("layout").and_then(|v| v.as_str());
             let list_items = args.get("list_items");
             let board = args.get("board");
+            let calendar = args.get("calendar");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, open_mode)
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, open_mode)
         }
         "add_section" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_section requires args.name")?;
@@ -1101,6 +1115,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
         let group_order: Vec<Value> = ast.and_then(|a| a.get("group_order")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
         let list_items = ast.and_then(|a| a.get("list_items")).filter(|v| v.is_array()).cloned();
         let board = ast.and_then(|a| a.get("board")).filter(|v| v.is_object()).cloned();
+        let calendar = ast.and_then(|a| a.get("calendar")).filter(|v| v.is_object()).cloned();
         let open_mode = ast
             .and_then(|a| a.get("open_mode").and_then(|v| v.as_str()))
             .filter(|m| crate::create::VIEW_OPEN_MODES.contains(m))
@@ -1115,6 +1130,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
             "icon": icon,
             "list_items": list_items,
             "board": board,
+            "calendar": calendar,
             "open_mode": open_mode,
             "query": query,
         }));

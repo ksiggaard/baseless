@@ -90,7 +90,7 @@ function dropUnknownOps(f) {
   return { combinator: f.combinator === "or" ? "or" : "and", children };
 }
 
-const VIEW_LAYOUTS = ["table", "list", "board"];
+const VIEW_LAYOUTS = ["table", "list", "board", "calendar"];
 
 /** Normalize a saved-view layout choice; unknown/missing falls back to table. */
 export function normalizeViewLayout(layout) {

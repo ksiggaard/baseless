@@ -48,6 +48,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
+import { calendarDateFields, effectiveCalendarDates, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, todayIso } from "./calendar-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -277,6 +278,7 @@ const state = {
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
+  calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
@@ -2642,7 +2644,7 @@ function renderSidebarItems() {
             const icon = view && view.icon ? String(view.icon) : "";
             if (icon.startsWith("material:")) return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
             if (icon) return el("span", { class: "sidebar-icon sidebar-view-emoji" }, icon);
-            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : "table_chart";
+            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : "table_chart";
             return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": def }, def);
           })(),
         ),
@@ -5523,7 +5525,7 @@ function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
   const paged = isTablePaged(data);
-  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : "table";
+  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : data.layout === "calendar" ? "calendar" : "table";
   const boardMode = layout === "board";
   const columns = displayTableColumns(tableId, data);
   const rows = displayTableRows(tableId, data);
@@ -5904,9 +5906,103 @@ function renderEditableTable(tableId, data) {
     });
     return el("div", { class: `db-board db-board-${boardCardSize}`, "data-board-by": boardBaseDef.key }, ...cols);
   };
+  // ---- Calendar layout ---------------------------------------------------
+  // Month grid of the view's filtered rows: date, datetime and date-range
+  // fields selected in Calendar options are placed on every covered day.
+  const buildCalendar = (calRows) => {
+    const dateDefs = calendarDateFields(defs);
+    if (!dateDefs.length) {
+      return el("div", { class: "db-calendar-empty placeholder" },
+        el("div", {}, "Calendar view needs a date property — add a Date column in table view."),
+      );
+    }
+    const selected = effectiveCalendarDates(data.calendar, defs);
+    if (!selected.length) {
+      return el("div", { class: "db-calendar-empty placeholder" },
+        el("div", {}, "No date fields selected for this calendar."),
+        ro ? null : el("button", {
+          class: "small-btn primary-btn", type: "button",
+          onmousedown: (e) => {
+            e.preventDefault();
+            openCalendarOptionsPopover(document.querySelector(".db-views-btn") || document.body, tableId, data);
+          },
+        }, "Calendar options…"),
+      );
+    }
+    const stCal = tableViewState(tableId);
+    const calKey = `${tableId}:${stCal.activeViewId || "all"}`;
+    const today = todayIso();
+    const [todayY, todayM] = (today || "2000-01-01").split("-").map(Number);
+    const savedMonth = state.calendarMonth[calKey];
+    const viewYM = savedMonth && Number.isFinite(savedMonth.year) && Number.isFinite(savedMonth.month)
+      ? savedMonth
+      : { year: todayY, month: todayM };
+    const goMonth = (delta) => {
+      state.calendarMonth[calKey] = shiftCalendarMonth(viewYM.year, viewYM.month, delta);
+      rerenderMain();
+    };
+    const goToday = () => {
+      state.calendarMonth[calKey] = { year: todayY, month: todayM };
+      rerenderMain();
+    };
+    const weekStart = normalizeRegional(state.meta.regional).week_start;
+    const weeks = monthGrid(viewYM.year, viewYM.month, weekStart);
+    const events = buildCalendarEvents(calRows, defs, selected);
+    const navBtn = (icon, title, fn) => el("button", {
+      class: "db-calendar-nav-btn mi", type: "button", title, "aria-label": title,
+      onmousedown: (e) => { e.preventDefault(); fn(); },
+    }, icon);
+    const head = el("div", { class: "db-calendar-head" },
+      el("div", { class: "db-calendar-month" },
+        el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
+        el("span", { class: "db-calendar-month-label" }, calendarMonthLabel(viewYM.year, viewYM.month)),
+      ),
+      el("div", { class: "db-calendar-nav" },
+        navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+        el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
+        navBtn("chevron_right", "Next month", () => goMonth(1)),
+      ),
+    );
+    const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },
+      ...calendarWeekdayLabels(weekStart).map((label) => el("div", { class: "db-calendar-weekday", role: "columnheader" }, label)));
+    const eventChip = (ev, iso) => {
+      const before = ev.isRange && iso > ev.start;
+      const after = ev.isRange && iso < ev.end;
+      const cls = `db-calendar-event db-calendar-tone-${ev.fieldIndex % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
+      const title = `${ev.title} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+      return el("button", {
+        class: cls, type: "button", title,
+        onmousedown: (e) => e.stopPropagation(),
+        onclick: (e) => { e.stopPropagation(); if (ev.page) openDatabaseRow(ev.page, data); },
+      },
+        ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+        el("span", { class: "db-calendar-event-title" }, ev.title),
+      );
+    };
+    const grid = el("div", { class: "db-calendar-grid", role: "grid" },
+      weekdayRow,
+      ...weeks.map((days, wi) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
+        ...days.map((day) => {
+          const dayEvents = eventsForDay(events, day.iso);
+          return el("div", {
+            class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}`,
+            role: "gridcell", "data-calendar-day": day.iso,
+          },
+            el("div", { class: "db-calendar-day-head" },
+              el("span", { class: "db-calendar-day-num" }, String(day.day)),
+              dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
+            ),
+            el("div", { class: "db-calendar-events" }, ...dayEvents.map((ev) => eventChip(ev, day.iso))),
+          );
+        }),
+      )),
+    );
+    return el("div", { class: "db-calendar", "data-calendar-view": selected.join(",") }, head, grid);
+  };
   const buildView = (viewRows, group = null) => {
     if (layout === "list") return dbScrollArea(el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows)));
     if (layout === "board") return dbScrollArea(el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group)));
+    if (layout === "calendar") return dbScrollArea(el("div", { class: "tablewrap db-calendar-wrap" }, buildCalendar(viewRows)));
     return dbScrollArea(el("div", { class: "tablewrap" }, buildGrid(viewRows)));
   };
 
@@ -6081,7 +6177,7 @@ function viewIconEl(view) {
   const icon = view && view.icon ? String(view.icon) : "";
   if (icon.startsWith("material:")) return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
   if (icon) return el("span", { class: "db-view-icon db-view-icon-emoji" }, icon);
-  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : "table_chart";
+  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : "table_chart";
   return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": def }, def);
 }
 
@@ -6294,6 +6390,7 @@ function openNewViewDialog(tableId, data, opts = {}) {
       el("option", { value: "table" }, "Table"),
       el("option", { value: "list" }, "List"),
       el("option", { value: "board" }, "Board"),
+      el("option", { value: "calendar" }, "Calendar"),
     );
     layoutSel.value = layoutDraft;
     layoutSel.addEventListener("change", () => { layoutDraft = normalizeViewLayout(layoutSel.value); drawLayout(); });
@@ -6317,6 +6414,9 @@ function openNewViewDialog(tableId, data, opts = {}) {
           boardSel,
         ));
       }
+    }
+    if (layoutDraft === "calendar") {
+      fields.push(el("div", { class: "form-hint" }, "Calendar shows the date fields chosen in View → Calendar options (date, date & time and date ranges). By default all date fields are shown."));
     }
     layoutHost.replaceChildren(el("div", { class: "new-view-section-title" }, "Layout"), el("div", { class: "new-view-fields" }, ...fields));
   };
@@ -6667,6 +6767,91 @@ function openListLayoutPopover(anchor, tableId, data) {
   }, 0);
   pop.addEventListener("mousedown", (e) => e.stopPropagation());
   return pop;
+}
+
+/** Calendar layout options (per view, or the database for "All pages"):
+ *  choose which date fields (date, datetime and range columns) are placed on
+ *  the month grid. */
+function openCalendarOptionsPopover(anchor, tableId, data) {
+  document.querySelectorAll(".calendar-options-popover").forEach((n) => n.remove());
+  const ro = currentReadonly();
+  const locked = !!data.locked || ro;
+  const defs = data.column_defs || [];
+  const dateDefs = calendarDateFields(defs);
+  const st = tableViewState(tableId);
+  const activeView = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  let selected = new Set(effectiveCalendarDates(data.calendar, defs));
+  const pop = el("div", { class: "prop-popover calendar-options-popover" });
+  const close = () => { pop.remove(); document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true); };
+  const onDoc = (e) => { if (!pop.isConnected) { close(); return; } if (e.target.closest?.(".calendar-options-popover, .views-calendar-settings-btn, .db-views-btn")) return; close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  const body = el("div", { class: "calendar-options-list" });
+  const save = async (next) => {
+    if (locked) return;
+    const dates = dateDefs.map((d) => d.key).filter((k) => next.has(k));
+    const prev = [...selected];
+    if (activeView) {
+      const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, calendar: { dates } });
+      if (!res) { selected = new Set(prev); redraw(); return; }
+    } else {
+      const r = await setTableViewOptions("database", tableId, { calendar: { dates } });
+      if (!r.ok) { showToast(`Calendar options failed: ${r.error}`); selected = new Set(prev); redraw(); return; }
+    }
+    selected = new Set(dates);
+    await loadTable(tableId);
+    rerenderMain();
+    redraw();
+  };
+  const redraw = () => {
+    if (!dateDefs.length) {
+      body.replaceChildren(el("div", { class: "filter-empty-hint" }, "This database has no date properties yet. Add a Date column to use the calendar."));
+      return;
+    }
+    body.replaceChildren(...dateDefs.map((def) => {
+      const cb = el("input", { type: "checkbox", checked: selected.has(def.key), disabled: locked ? "disabled" : null });
+      cb.addEventListener("change", () => {
+        const next = new Set(selected);
+        if (cb.checked) next.add(def.key); else next.delete(def.key);
+        void save(next);
+      });
+      const tdef = PROPERTY_TYPES.find((t) => t.id === propTypeForColumn(def));
+      const fmt = dateConfigForColumn(def).format;
+      const fmtLabel = fmt === "range" ? "Date range" : fmt === "datetime" ? "Date & time" : "Date";
+      return el("label", { class: "calendar-options-row", "data-calendar-field": def.key },
+        cb,
+        el("span", { class: "prop-type-icon mi calendar-options-icon", "aria-hidden": "true" }, columnIcon(def)),
+        el("span", { class: "calendar-options-name" }, def.label || def.key),
+        el("span", { class: "calendar-options-type" }, tdef && tdef.id === "date" ? fmtLabel : (tdef ? tdef.label : "Date")),
+      );
+    }));
+  };
+  const actions = dateDefs.length && !locked ? el("div", { class: "calendar-options-actions" },
+    el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); void save(new Set(dateDefs.map((d) => d.key))); } }, "All date fields"),
+    el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); void save(new Set()); } }, "None"),
+  ) : null;
+  pop.append(
+    el("div", { class: "filter-pop-title" }, "Calendar options"),
+    el("div", { class: "filter-name-hint" }, "Date fields shown in the calendar"),
+    body,
+    actions,
+    el("div", { class: "filter-name-hint" }, locked ? "Locked — calendar settings are read-only" : (activeView ? "Saved on this view" : "Saved on the database (All pages)")),
+  );
+  redraw();
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.round(r.left - 260)}px`;
+  pop.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.left < 8) pop.style.left = "8px";
+    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+  });
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+  pop.addEventListener("mousedown", (e) => e.stopPropagation());
 }
 
 /** Save a board config on the active view (upsert_view) or on the database
@@ -7170,7 +7355,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     // (upsert_view); the "All pages" tab's layout lives on the database.
     const st = tableViewState(tableId);
     const activeView = st.activeViewId ? (d.views || []).find((v) => v.id === st.activeViewId) : null;
-    const layoutNow = d.layout === "list" ? "list" : d.layout === "board" ? "board" : "table";
+    const layoutNow = d.layout === "list" ? "list" : d.layout === "board" ? "board" : d.layout === "calendar" ? "calendar" : "table";
     const setLayout = async (layout) => {
       if (locked || layout === layoutNow) return;
       if (activeView) {
@@ -7231,6 +7416,19 @@ function openViewsSettingsPopover(anchor, tableId, data) {
             openListLayoutPopover(a || anchor, tableId, d);
           },
         }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List options")
+      : null;
+    const calendarSettingsBtn = layoutNow === "calendar"
+      ? el("button", {
+          class: "views-settings-opt views-calendar-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Calendar options: choose which date fields appear in the calendar",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            const a = document.querySelector(".db-views-btn");
+            close();
+            openCalendarOptionsPopover(a || anchor, tableId, d);
+          },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "event"), "Calendar options")
       : null;
     const boardSettingsBtns = layoutNow === "board"
       ? [
@@ -7302,6 +7500,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
         optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
         optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
+        optBtn("Calendar", layoutNow === "calendar", () => setLayout("calendar"), "calendar_month"),
       ),
       ...(layoutNow === "table" ? [
         el("div", { class: "filter-sec-title" }, "Table options"),
@@ -7314,6 +7513,11 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       ...(layoutNow === "board" ? [
         el("div", { class: "filter-sec-title" }, "Board layout"),
         el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
+      ] : []),
+      ...(layoutNow === "calendar" ? [
+        el("div", { class: "filter-sec-title" }, "Calendar layout"),
+        el("div", { class: "views-settings-row" }, calendarSettingsBtn),
+        el("div", { class: "filter-name-hint" }, "Date fields shown here are chosen under Calendar options."),
       ] : []),
       el("div", { class: "filter-sec-title" }, "Sort"),
       renderViewSorts(),
