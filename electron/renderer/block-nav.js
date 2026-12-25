@@ -41,6 +41,26 @@ export function moveBlock(blocks, fromIndex, direction) {
   return null;
 }
 
+/** Horizontal arrow navigation (ArrowLeft / ArrowRight): move to the adjacent
+ *  text block with the caret at the end (left) or start (right), or select an
+ *  adjacent non-text block. Never jumps to the title and skips divider blocks.
+ *  Returns null at the edge of the editor. */
+export function moveBlockSideways(blocks, fromIndex, direction) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const step = direction === "left" ? -1 : 1;
+  const caret = direction === "left" ? "end" : "start";
+  let i = fromIndex + step;
+  while (i >= 0 && i < list.length) {
+    const kind = navKind(list[i]?.type);
+    if (kind === "skip" || list[i]?.type === "divider") {
+      i += step;
+      continue;
+    }
+    return kind === "text" ? { index: i, mode: "focus", caret } : { index: i, mode: "select" };
+  }
+  return null;
+}
+
 /** Nearest text block index in `direction` from `fromIndex` (for Shift+Arrow
  *  multi-block selection); non-text blocks and dividers are spanned over. */
 export function moveBlockForSelection(blocks, fromIndex, direction) {
@@ -68,6 +88,31 @@ export function deleteBlockAt(blocks, index) {
   }
   if (index >= next.length) return { blocks: next, focus: { index: next.length - 1, caret: "end" } };
   return { blocks: next, focus: { index, caret: "start" } };
+}
+
+/** Plan deleting several blocks at once (marquee/keyboard selection or menu).
+ *  Returns the remaining blocks plus a focus target: the next text block at or
+ *  after the first removed index (caret start), otherwise the previous text
+ *  block (caret end), otherwise any text block, otherwise null. Deleting every
+ *  block leaves one empty paragraph so the editor stays usable. */
+export function deleteBlocksAt(blocks, indices) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const remove = new Set((Array.isArray(indices) ? indices : []).filter((i) => Number.isInteger(i) && i >= 0 && i < list.length));
+  if (!remove.size) return { blocks: list.slice(), focus: null };
+  const first = Math.min(...remove);
+  const next = list.filter((_, i) => !remove.has(i));
+  if (!next.length) {
+    next.push({ type: "paragraph", text: "" });
+    return { blocks: next, focus: { index: 0, caret: "start" } };
+  }
+  for (let i = first; i < next.length; i++) {
+    if (navKind(next[i]?.type) === "text") return { blocks: next, focus: { index: i, caret: "start" } };
+  }
+  for (let i = Math.min(first - 1, next.length - 1); i >= 0; i--) {
+    if (navKind(next[i]?.type) === "text") return { blocks: next, focus: { index: i, caret: "end" } };
+  }
+  const any = next.findIndex((b) => navKind(b?.type) === "text");
+  return { blocks: next, focus: any >= 0 ? { index: any, caret: "start" } : null };
 }
 
 /** What Backspace should do for a text block. `delete` removes the block

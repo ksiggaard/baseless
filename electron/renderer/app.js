@@ -18,7 +18,7 @@ import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth,
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
-import { moveBlock, moveBlockForSelection, deleteBlockAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
+import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlockAt, deleteBlocksAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
@@ -1736,8 +1736,9 @@ function applyCommand(type) {
   focusBlock(uid, type === "divider" ? "none" : "end");
 }
 
-function focusBlock(uid, where = "end") {
-  requestAnimationFrame(() => {
+let pendingBlockFocusFrame = 0;
+function focusBlock(uid, where = "end", offset = null) {
+  const applyFocus = () => {
     const row = document.querySelector(`[data-block-uid="${uid}"]`);
     if (!row || !row.isConnected) return;
     // Code blocks are a textarea; everything else is a contenteditable div.
@@ -1745,7 +1746,9 @@ function focusBlock(uid, where = "end") {
     if (codeInput && codeInput.isConnected) {
       setActiveBlock(uid);
       codeInput.focus();
-      const pos = where === "start" ? 0 : codeInput.value.length;
+      const pos = typeof offset === "number"
+        ? Math.max(0, Math.min(codeInput.value.length, offset))
+        : (where === "start" ? 0 : codeInput.value.length);
       try { codeInput.setSelectionRange(pos, pos); } catch { /* ignore */ }
       return;
     }
@@ -1755,14 +1758,34 @@ function focusBlock(uid, where = "end") {
     try {
       editable.focus();
       const range = document.createRange();
-      if (where === "start") range.setStart(editable, 0);
-      else range.selectNodeContents(editable);
-      range.collapse(where !== "end" && where !== "none");
+      if (typeof offset === "number") {
+        const pt = pointAtTextOffset(editable, offset);
+        range.setStart(pt.node, pt.offset);
+        range.collapse(true);
+      } else if (where === "start") {
+        range.setStart(editable, 0);
+        range.collapse(true);
+      } else {
+        range.selectNodeContents(editable);
+        range.collapse(false);
+      }
       if (!editable.contains(range.startContainer)) return;
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
     } catch { /* the block may have been re-rendered between scheduling and now */ }
+  };
+  // Focus immediately when the rerendered DOM is already in place: waiting for
+  // a frame loses keystrokes and lets stale focus requests steal the caret.
+  if (pendingBlockFocusFrame) {
+    cancelAnimationFrame(pendingBlockFocusFrame);
+    pendingBlockFocusFrame = 0;
+  }
+  const row = document.querySelector(`[data-block-uid="${uid}"]`);
+  if (row && row.isConnected) { applyFocus(); return; }
+  pendingBlockFocusFrame = requestAnimationFrame(() => {
+    pendingBlockFocusFrame = 0;
+    applyFocus();
   });
 }
 
@@ -1800,6 +1823,23 @@ function textOffsetIn(root, node, offset) {
     pre.setEnd(node, offset);
     return pre.toString().length;
   } catch { return null; }
+}
+
+function editableTextLength(editable) {
+  if (!editable) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(editable);
+  return range.toString().length;
+}
+
+function caretOffsetInEditable(editable) {
+  if (!editable) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!range.collapsed) return null;
+  if (!editable.contains(range.startContainer)) return null;
+  return textOffsetIn(editable, range.startContainer, range.startOffset);
 }
 
 function pointAtTextOffset(root, offset) {
@@ -1923,9 +1963,8 @@ function extendSelectionAcrossBlocks(e, blocks, index, editable) {
   // then restore the anchored selection extended to the target boundary.
   try {
     if (targetEditable.classList?.contains("code-input")) {
-      targetEditable.focus();
-      const pos = dir === "down" ? 0 : targetEditable.value.length;
-      // textarea cannot be part of a DOM range selection: fall back to native.
+      // A textarea cannot be part of a DOM range selection; leave focus and
+      // let native Shift+Arrow continue inside the current block.
       return false;
     }
     targetEditable.focus();
@@ -10254,47 +10293,14 @@ function deleteMultiBlockSelection(insertText = "") {
 
   const startBlock = blocks[startIdx];
   const mergedText = `${prefix}${insertText}${suffix}`;
-  const isCode = startBlock.type === "code" || startBlock.type === "raw";
+  const caretOffset = before.toString().length + insertText.length;
   // Drop every block after the start block up to and including the end block.
   blocks.splice(startIdx + 1, endIdx - startIdx);
   startBlock.text = mergedText;
-  // Caret: if we inserted text, place it after the inserted text; otherwise at the junction.
-  // We re-render and put the caret in the start block (at the junction position).
-  const caretOffset = prefix.length + insertText.length;
   sel.removeAllRanges();
   blocksCommit();
   rerenderMain();
-  requestAnimationFrame(() => {
-    const row = document.querySelector(`[data-block-uid="${startBlock.__uid}"]`);
-    const ed = row?.querySelector('[contenteditable="true"]');
-    if (!ed) return;
-    ed.focus();
-    if (!isCode) {
-      // Place the caret inside the editable text at the junction where possible.
-      try {
-        const r = document.createRange();
-        r.selectNodeContents(ed);
-        // Walk text nodes to find the character offset in plain text.
-        const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
-        let remaining = caretOffset;
-        let placed = false;
-        let n;
-        while ((n = walker.nextNode())) {
-          const len = n.textContent.length;
-          if (remaining <= len) { r.setStart(n, remaining); r.collapse(true); placed = true; break; }
-          remaining -= len;
-        }
-        if (!placed) { r.selectNodeContents(ed); r.collapse(false); }
-        const s = window.getSelection();
-        s.removeAllRanges();
-        s.addRange(r);
-      } catch {
-        focusBlock(startBlock.__uid, "end");
-      }
-    } else {
-      focusBlock(startBlock.__uid, "end");
-    }
-  });
+  focusBlock(startBlock.__uid, "start", caretOffset);
 }
 
 /** Set the selection from plain-text character offsets inside two blocks. */
@@ -10749,17 +10755,18 @@ function deleteSelectedBlocks() {
   const uids = new Set(selectedBlockUidsInOrder());
   if (uids.size === 0) return;
   const all = editorBlocks();
-  const remaining = all.filter((b) => !uids.has(String(b.__uid)));
-  if (remaining.length === 0) {
-    const nb = newBlock("paragraph", "");
-    nb.__uid = blockEditorData().__uid.next++;
-    all.splice(0, all.length, nb);
-  } else {
-    all.splice(0, all.length, ...remaining);
-  }
+  const indices = [];
+  all.forEach((b, i) => { if (uids.has(String(b.__uid))) indices.push(i); });
+  const { blocks: next, focus } = deleteBlocksAt(all, indices);
+  all.splice(0, all.length, ...next);
   state.selectedBlocks.clear();
   blocksCommit();
   rerenderMain();
+  if (focus) {
+    const target = next[focus.index];
+    if (target && navKind(target.type) === "text") focusBlock(target.__uid, focus.caret);
+    else if (target) selectBlockForKeyboard(target.__uid);
+  }
 }
 
 // ---- Clipboard for block selections: copy / cut / paste -------------------
@@ -10835,17 +10842,18 @@ function deleteBlocksByUids(uids) {
   const set = new Set(uids.map(String));
   if (set.size === 0) return;
   const all = editorBlocks();
-  const remaining = all.filter((b) => !set.has(String(b.__uid)));
-  if (remaining.length === 0) {
-    const nb = newBlock("paragraph", "");
-    nb.__uid = blockEditorData().__uid.next++;
-    all.splice(0, all.length, nb);
-  } else {
-    all.splice(0, all.length, ...remaining);
-  }
+  const indices = [];
+  all.forEach((b, i) => { if (set.has(String(b.__uid))) indices.push(i); });
+  const { blocks: next, focus } = deleteBlocksAt(all, indices);
+  all.splice(0, all.length, ...next);
   state.selectedBlocks.clear();
   blocksCommit();
   rerenderMain();
+  if (focus) {
+    const target = next[focus.index];
+    if (target && navKind(target.type) === "text") focusBlock(target.__uid, focus.caret);
+    else if (target) selectBlockForKeyboard(target.__uid);
+  }
 }
 
 function copySelectedBlocks() {
@@ -11578,6 +11586,7 @@ function renderCodeBlock(block, uid, blocks) {
   codeInput.addEventListener("focus", () => setActiveBlock(uid));
   codeInput.addEventListener("keydown", (e) => onCodeKeydown(e, block, uid, blocks, codeInput));
   codeInput.addEventListener("blur", () => {
+    if (codeInput.__stale || !codeInput.isConnected) return;
     block.text = codeInput.value;
     blocksCommit();
   });
@@ -11653,15 +11662,15 @@ function onCodeKeydown(e, block, uid, blocks, input) {
     return;
   }
 
-  if (e.key === "ArrowUp" && start === 0 && input.selectionEnd === 0) {
-    const j = prevNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "end"); }
+  const idx = blocks.indexOf(block);
+  if (e.key === "ArrowUp" && start === 0 && end === 0) {
+    const r = moveBlock(blocks, idx, "up");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); }
     return;
   }
   if (e.key === "ArrowDown" && start === value.length && end === value.length) {
-    const idx = blocks.indexOf(block);
-    const j = nextNonDividerIndex(blocks, idx);
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); return; }
+    const r = moveBlock(blocks, idx, "down");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
     if (arrowDownCreatesBlock(blocks, idx)) {
       e.preventDefault();
       insertBlockBelow(block, blocks);
@@ -11669,40 +11678,32 @@ function onCodeKeydown(e, block, uid, blocks, input) {
     return;
   }
   if (e.key === "ArrowLeft" && start === 0 && end === 0) {
-    const j = prevNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "end"); }
+    const r = moveBlockSideways(blocks, idx, "left");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); }
     return;
   }
   if (e.key === "ArrowRight" && start === value.length && end === value.length) {
-    const j = nextNonDividerIndex(blocks, blocks.indexOf(block));
-    if (j >= 0) { e.preventDefault(); focusBlock(blocks[j].__uid, "start"); }
+    const r = moveBlockSideways(blocks, idx, "right");
+    if (r) { e.preventDefault(); applyBlockNav(blocks, r); }
     return;
   }
   if (e.key === "Backspace" && start === 0 && end === 0) {
-    // At the very start of the code block: merge the code into the previous block.
-    const idx = blocks.indexOf(block);
-    if (idx > 0 && blocks[idx - 1].type !== "divider") {
+    // At the very start of the code block: merge the code into a previous text
+    // block, keeping the caret at the join point.
+    const prev = idx > 0 ? blocks[idx - 1] : null;
+    if (prev && navKind(prev.type) === "text") {
       e.preventDefault();
-      const prev = blocks[idx - 1];
+      const prevInput = document.querySelector(`[data-block-uid="${prev.__uid}"] .code-input`);
+      const prevEditable = prevInput || document.querySelector(`[data-block-uid="${prev.__uid}"] [contenteditable="true"]`);
+      const prevLen = prevInput ? prevInput.value.length : (prevEditable ? editableTextLength(prevEditable) : (prev.text || "").length);
       prev.text = (prev.text || "") + (block.text || "");
       delete block.text;
       blocks.splice(idx, 1);
       blocksCommit();
       rerenderMain();
-      focusBlock(prev.__uid, "end");
+      focusBlock(prev.__uid, "start", prevLen);
     }
   }
-}
-
-function prevNonDividerIndex(blocks, idx) {
-  let j = idx - 1;
-  while (j >= 0 && blocks[j].type === "divider") j--;
-  return j;
-}
-function nextNonDividerIndex(blocks, idx) {
-  let j = idx + 1;
-  while (j < blocks.length && blocks[j].type === "divider") j++;
-  return j >= blocks.length ? -1 : j;
 }
 
 // ---- Column layouts (up to 4 equal-width columns per row) -------------------
@@ -16365,14 +16366,21 @@ function renderBlockRow(block, index, blocks) {
       onBlockInput(block, text, e.target, blocks);
       // Instant inline formatting: when the markdown toggles formatting state
       // (e.g. the closing ** of **bold** was just typed), re-render the block
-      // HTML and keep the caret at the end.
+      // HTML while keeping the caret at the same plain-text offset.
       if (!isCode && block.type !== "divider" && e.target.isConnected) {
+        const caretOff = caretOffsetInEditable(e.target);
         const html = renderInlineHtml(block.text);
         if (html !== e.target.innerHTML) {
           e.target.innerHTML = html;
           const range = document.createRange();
-          range.selectNodeContents(e.target);
-          range.collapse(false);
+          if (caretOff != null) {
+            const pt = pointAtTextOffset(e.target, caretOff);
+            range.setStart(pt.node, pt.offset);
+            range.collapse(true);
+          } else {
+            range.selectNodeContents(e.target);
+            range.collapse(false);
+          }
           const sel = window.getSelection();
           sel.removeAllRanges();
           sel.addRange(range);
@@ -16418,9 +16426,11 @@ function renderBlockRow(block, index, blocks) {
     },
     onblur: (e) => {
       // If the block was converted/re-rendered meanwhile (e.g. the slash menu
-      // turned this block into a table/image/heading) or the editable was
-      // detached, its stale text must not overwrite the new block content.
-      if (!e.target.isConnected || block.type !== type) {
+      // turned this block into a table/image/heading), the editable was
+      // detached, or this is an older DOM node for the same block, its stale
+      // text must not overwrite the current block content.
+      const liveEditable = document.querySelector(`[data-block-uid="${uid}"] [contenteditable="true"]`);
+      if (e.target.__stale || !e.target.isConnected || e.target !== liveEditable || block.type !== type) {
         if (slash && slash.blockUid === uid) closeSlash();
         return;
       }
@@ -16718,24 +16728,10 @@ function onBlockKeydown(e, block, index, blocks) {
       return;
     }
   }
-  const caretAtStart = () => {
-    const sel = window.getSelection();
-    if (!sel.rangeCount) return false;
-    const range = sel.getRangeAt(0);
-    if (!range.collapsed) return false;
-    // At start if the caret's range starts at offset 0 of the editable's first text node.
-    if (range.startOffset !== 0) return false;
-    const pre = window.getSelection().anchorNode;
-    if (pre === editable) return true;
-    return pre && pre.textContent === "" || pre === editable.firstChild;
-  };
+  const caretAtStart = () => caretOffsetInEditable(editable) === 0;
   const caretAtEnd = () => {
-    const sel = window.getSelection();
-    if (!sel.rangeCount) return false;
-    const range = sel.getRangeAt(0);
-    if (!range.collapsed) return false;
-    const text = editable.innerText.replace(/\n$/, "");
-    return range.startOffset === (range.startContainer.textContent || "").length && (range.startContainer === editable ? range.startOffset === text.length : true);
+    const off = caretOffsetInEditable(editable);
+    return off != null && off === editableTextLength(editable);
   };
 
   // Slash menu navigation.
@@ -16747,14 +16743,18 @@ function onBlockKeydown(e, block, index, blocks) {
     if (e.key === "Escape") { e.preventDefault(); closeSlash(); return; }
   }
 
-  // Tab / Shift+Tab indent and outdent list items.
-  if (e.key === "Tab" && LIST_TYPES.has(block.type)) {
+  // Tab / Shift+Tab indent and outdent list items; never let Tab move focus
+  // out of the writing surface from a paragraph/heading block.
+  if (e.key === "Tab") {
     e.preventDefault();
+    if (!LIST_TYPES.has(block.type)) return;
+    const caretOff = caretOffsetInEditable(editable);
     const changed = e.shiftKey ? outdentBlock(block) : indentBlock(block, blocks);
     if (changed) {
       blocksCommit();
       rerenderMain();
-      focusBlock(block.__uid, "end");
+      if (caretOff != null) focusBlock(block.__uid, "start", caretOff);
+      else focusBlock(block.__uid, "end");
     }
     return;
   }
@@ -16774,22 +16774,12 @@ function onBlockKeydown(e, block, index, blocks) {
       const atStart = pre.toString() === "";
       const atEnd = post.toString() === "";
       if (e.key === "ArrowLeft" && atStart) {
-        let j = index - 1;
-        while (j >= 0 && blocks[j].type === "divider") j--;
-        if (j >= 0) {
-          e.preventDefault();
-          focusBlock(blocks[j].__uid, "end");
-          return;
-        }
+        const r = moveBlockSideways(blocks, index, "left");
+        if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
       }
       if (e.key === "ArrowRight" && atEnd) {
-        let j = index + 1;
-        while (j < blocks.length && blocks[j].type === "divider") j++;
-        if (j < blocks.length) {
-          e.preventDefault();
-          focusBlock(blocks[j].__uid, "start");
-          return;
-        }
+        const r = moveBlockSideways(blocks, index, "right");
+        if (r) { e.preventDefault(); applyBlockNav(blocks, r); return; }
       }
     }
   }
@@ -16806,7 +16796,7 @@ function onBlockKeydown(e, block, index, blocks) {
   // move to the previous/next block (Notion-like).
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
     const sel = window.getSelection();
-    if (sel.rangeCount) {
+    if (sel.rangeCount && sel.isCollapsed) {
       const range = sel.getRangeAt(0);
       const caret = caretClientRect(editable, range);
       const box = editable.getBoundingClientRect();
@@ -16832,9 +16822,9 @@ function onBlockKeydown(e, block, index, blocks) {
   }
 
   if (e.key === "Enter" && !e.shiftKey) {
-    if (block.type === "code") return; // allow newlines inside code
+    if (block.type === "code" || block.type === "raw") return; // allow newlines inside code/raw blocks
     e.preventDefault();
-    const text = (block.text || "").replace(/\n/g, " ");
+    const text = block.text || "";
     // Enter on an empty list item: an indented item outdents first; a root item
     // turns back into a paragraph (Notion behaviour).
     if (LIST_TYPES.has(block.type) && text.trim() === "") {
@@ -16848,19 +16838,22 @@ function onBlockKeydown(e, block, index, blocks) {
       blocksCommit();
       return;
     }
-    // Split at caret: keep left side in this block, put the right side in a new block.
+    // Split at caret: keep left side in this block, put the right side in a new
+    // block, keeping inline markdown formatting on both sides.
     const sel = window.getSelection();
     let left = text, right = "";
-    if (sel.rangeCount) {
+    if (sel && sel.rangeCount) {
       const range = sel.getRangeAt(0);
-      const before = document.createRange();
-      before.selectNodeContents(editable);
-      before.setEnd(range.startContainer, range.startOffset);
-      left = before.toString();
-      const after = document.createRange();
-      after.selectNodeContents(editable);
-      after.setStart(range.endContainer, range.endOffset);
-      right = after.toString();
+      if (editable.contains(range.startContainer) && editable.contains(range.endContainer)) {
+        const before = document.createRange();
+        before.selectNodeContents(editable);
+        before.setEnd(range.startContainer, range.startOffset);
+        left = rangeFragmentMarkdown(before);
+        const after = document.createRange();
+        after.selectNodeContents(editable);
+        after.setStart(range.endContainer, range.endOffset);
+        right = rangeFragmentMarkdown(after);
+      }
     }
     block.text = left;
     const nextType = ["h1", "h2", "h3", "h4", "quote"].includes(block.type) ? "paragraph" : block.type;
@@ -16899,21 +16892,24 @@ function onBlockKeydown(e, block, index, blocks) {
     if (intent === "merge-prev") {
       e.preventDefault();
       const prev = blocks[index - 1];
+      const prevEditable = document.querySelector(`[data-block-uid="${prev.__uid}"] [contenteditable="true"]`);
+      const prevLen = prevEditable ? editableTextLength(prevEditable) : (prev.text || "").length;
       prev.text = (prev.text || "") + (block.text || "");
       blocks.splice(index, 1);
       blocksCommit();
       rerenderMain();
-      focusBlock(prev.__uid, "end");
+      focusBlock(prev.__uid, "start", prevLen);
       return;
     }
     if (intent === "merge-next") {
       e.preventDefault();
       const next = blocks[index + 1];
+      const junction = editableTextLength(editable);
       block.text = (block.text || "") + (next.text || "");
       blocks.splice(index + 1, 1);
       blocksCommit();
       rerenderMain();
-      focusBlock(block.__uid, "end");
+      focusBlock(block.__uid, "start", junction);
       return;
     }
   }
@@ -18949,7 +18945,15 @@ function renderPageEditor(d, sel) {
         saveTitle(sel.id, t);
       },
       onkeydown: (e) => {
-        if (e.key === "Enter") { e.target.blur(); return; }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.target.blur();
+          if (!ro) {
+            const blocks = editorBlocks();
+            applyBlockNav(blocks, moveBlock(blocks, -1, "down"));
+          }
+          return;
+        }
         if (e.key === "ArrowDown" && !ro) {
           // ArrowDown from the title moves into the first block: caret at the
           // start of a text block, or selects a non-text block (page-link).
@@ -23377,6 +23381,7 @@ function render() {
       el("div", { class: "main-row" }, renderMain()),
     ),
   );
+  markMainStale(app);
   app.replaceChildren(
     ...(customTopBarActive ? [renderCustomTopBar()] : []),
     ...(sidebar ? [sidebar] : []),
@@ -23937,6 +23942,12 @@ document.addEventListener("selectionchange", () => {
   showFormatBar(editable);
 });
 
+/** Mark editables in a DOM tree that is about to be replaced so their blur
+ *  handlers cannot write stale text back into the block model. */
+function markMainStale(root) {
+  root?.querySelectorAll('[contenteditable="true"], .code-input').forEach((node) => { node.__stale = true; });
+}
+
 /** Replace only the <main> panel (editor interactions keep the sidebar intact). */
 function rerenderMain() {
   teardownPageToc();
@@ -23946,6 +23957,7 @@ function rerenderMain() {
     if (!oldModalMain) { render(); return; }
     const scrollModal = oldModalMain.scrollTop;
     const freshModal = renderMain();
+    markMainStale(oldModalMain);
     oldModalMain.replaceWith(freshModal);
     freshModal.scrollTop = scrollModal;
     const oldToolbar = document.querySelector(".card-modal-toolbar");
@@ -23958,6 +23970,7 @@ function rerenderMain() {
   // Keep the database tables' horizontal scroll positions across the rebuild.
   const hscroll = [...old.querySelectorAll(".db-table-editor .tablewrap")].map((w) => w.scrollLeft);
   const fresh = renderMain();
+  markMainStale(old);
   old.replaceWith(fresh);
   fresh.scrollTop = scroll;
   const restoreH = () => {
