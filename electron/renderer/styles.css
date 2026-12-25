@@ -103,9 +103,20 @@ body {
   position: relative;
   width: var(--sidebar-width, 250px); background: var(--panel); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; padding: 14px 10px; gap: 14px; flex-shrink: 0;
-  min-width: 180px;
+  min-width: 180px; min-height: 0;
 }
 .sidebar:not(.sidebar-compact) { container-type: inline-size; container-name: sidebar; }
+.sidebar:not(.sidebar-compact) > :not(.sidebar-sections),
+.sidebar-hover-panel > :not(.sidebar-sections) { flex: 0 0 auto; }
+.sidebar:not(.sidebar-compact) > .sidebar-sections,
+.sidebar-hover-panel > .sidebar-sections {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
 .sidebar-resizer { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 15; }
 
 /* Compact sidebar: a slim icon rail with recent pages/databases and a small
@@ -135,7 +146,7 @@ body {
 .sidebar-compact .compact-overlay-btn .mi { font-size: 16px; }
 .sidebar-compact .compact-workspace .el-icon-img { width: 20px; height: 20px; border-radius: 6px; }
 .sidebar-compact .compact-workspace .compact-ws-icon { font-size: 18px; }
-.sidebar-hover-panel { position: absolute; top: 0; left: 0; bottom: 0; width: var(--sidebar-width, 250px); background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 14px; z-index: 33; transform: translateX(-100%); box-shadow: none; pointer-events: none; transition: transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s ease; }
+.sidebar-hover-panel { position: absolute; top: 0; left: 0; bottom: 0; width: var(--sidebar-width, 250px); background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 14px; min-height: 0; z-index: 33; transform: translateX(-100%); box-shadow: none; pointer-events: none; transition: transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s ease; }
 .sidebar-compact.overlay-open .sidebar-hover-panel { transform: translateX(0); box-shadow: 14px 0 40px rgba(0,0,0,0.45); pointer-events: auto; }
 .sidebar-resizer:hover, .sidebar-resizer.dragging { background: rgba(111,140,255,0.45); }
 body.resizing-sidebar { cursor: col-resize; user-select: none; }
