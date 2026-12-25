@@ -371,7 +371,8 @@ Tools and shortcuts (when the drawing is focused):
 - **Line style** supports solid, **dashed** and **dotted** strokes.
 - **Sloppiness** (roughness/slant) has three hand-drawn levels: Clean,
   Sketchy and Loose; the hand-drawn double stroke stays deterministic.
-- **Corners** for rectangles can be hard or **rounded**.
+- **Corners** for rectangles can be hard or **rounded**; rounded corners use
+  true curved corner arcs matching the rounded fill.
 - **Arrowheads** on arrows can be None, End (one end) or Both ends.
 - **Routing** on arrows and lines can be Direct, **Arched** (curved) or
   **Elbow** (orthogonal horizontal/vertical segments). Arched connectors get an
