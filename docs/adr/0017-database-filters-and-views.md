@@ -1,6 +1,6 @@
 # ADR-0017: Database filters and named views
 
-- **Status:** accepted (popover scope split by ADR-0048)
+- **Status:** accepted (popover scope split by ADR-0048; clear-filter well in ADR-0050)
 - **Date:** 2026-12-20
 - **Deciders:** Kasper (project owner), implementation agent
 

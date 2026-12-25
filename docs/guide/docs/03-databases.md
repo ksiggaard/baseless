@@ -426,7 +426,12 @@ example Status: Planned, Active, Done).
   saved view; **Apply temporarily** previews for the session; **New view…**
   opens the new-view dialog with the current rules.
 
-Temporary changes show a marker in the view bar until you save or clear them.
+When a filter is active, it appears in a small **filter well** above the pages,
+with its description and a **clear filter** icon. Click the well to edit the
+filter. Clearing a temporary filter happens immediately; clearing a filter
+saved in the current view asks for confirmation first. Temporary sort/group
+changes show a marker in the view bar until you save or clear them in the
+**View** popover.
 
 ### View tabs and view options
 
