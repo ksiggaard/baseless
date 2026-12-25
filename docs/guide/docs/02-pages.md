@@ -84,8 +84,9 @@ Write normally, then use these blocks:
   **stacked bar**, **pie**, **donut**, **radar**, **scatter**, **bubble** and
   **mixed** (bar + line with an optional comparison value). The settings are
   stored as JSON in the `chart` code fence and update live as the chart block
-  re-renders; use the chart button on the code block toolbar to reopen
-  **Chart settings** later.
+  re-renders; chart blocks show only the graph by default, with **Show JSON** /
+  **Hide JSON** on the block toolbar when you want to edit the settings as
+  text. Use the chart button on the toolbar to reopen **Chart settings** later.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a

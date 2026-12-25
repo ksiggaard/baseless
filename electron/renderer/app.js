@@ -12938,8 +12938,9 @@ function renderCodeBlock(block, uid, blocks) {
   const isMermaid = isMermaidLang(lang);
   const isChart = isChartLang(lang);
   const previewOnly = isMermaid && block.preview_only === true;
+  const chartHidden = isChart && block.__chartShowCode !== true;
   const codeBlockEl = el("div", {
-    class: `code-block${isMermaid ? " is-mermaid" : ""}${isChart ? " is-chart" : ""}${previewOnly ? " code-hidden" : ""}`,
+    class: `code-block${isMermaid ? " is-mermaid" : ""}${isChart ? " is-chart" : ""}${previewOnly || chartHidden ? " code-hidden" : ""}${isChart && block.__chartShowCode === true ? " chart-code-visible" : ""}`,
   });
   const chartHost = el("div", { class: "chart-preview", "data-chart-preview": "", "aria-label": "Chart preview" });
   chartHost.hidden = !isChart;
@@ -13023,6 +13024,18 @@ function renderCodeBlock(block, uid, blocks) {
     },
   }, "fullscreen");
 
+  const chartJsonBtn = el("button", {
+    class: "code-mermaid-btn mi code-chart-json", type: "button",
+    title: "Show JSON", "aria-label": "Show JSON", hidden: !isChart ? "" : null,
+    onmousedown: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isChartLang(block.lang)) return;
+      block.__chartShowCode = block.__chartShowCode !== true;
+      syncChartControls();
+      if (block.__chartShowCode) codeInput.focus();
+    },
+  }, "code");
   const chartBtn = el("button", {
     class: "code-mermaid-btn mi code-chart-settings", type: "button",
     title: "Configure chart", "aria-label": "Configure chart", hidden: !isChart ? "" : null,
@@ -13043,7 +13056,7 @@ function renderCodeBlock(block, uid, blocks) {
   }, "chart-bar");
 
   const toolbar = el("div", { class: "code-toolbar" },
-    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, chartBtn, copyBtn);
+    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, chartBtn, chartJsonBtn, copyBtn);
 
   // Gutter (line numbers) — shown when block.line_numbers is set.
   const lineCount = text.split("\n").length;
@@ -13096,8 +13109,20 @@ function renderCodeBlock(block, uid, blocks) {
   function syncChartControls() {
     const active = isChartLang(block.lang);
     chartBtn.hidden = !active;
+    chartJsonBtn.hidden = !active;
     chartHost.hidden = !active;
     codeBlockEl.classList.toggle("is-chart", active);
+    if (active) {
+      const showCode = block.__chartShowCode === true;
+      codeBlockEl.classList.toggle("code-hidden", !showCode);
+      codeBlockEl.classList.toggle("chart-code-visible", showCode);
+      setTablerIcon(chartJsonBtn, showCode ? "code_off" : "code");
+      chartJsonBtn.title = showCode ? "Hide JSON" : "Show JSON";
+      chartJsonBtn.setAttribute("aria-label", chartJsonBtn.title);
+      chartJsonBtn.setAttribute("aria-pressed", showCode ? "true" : "false");
+    } else {
+      codeBlockEl.classList.remove("chart-code-visible");
+    }
   }
 
   function setMermaidBg(mode) {
