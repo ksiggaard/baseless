@@ -12626,9 +12626,15 @@ function renderAudioBlock(block, uid, blocks) {
   return wrap;
 }
 
+/** The page currently shown in the main view, modal or side panel. */
+function activePageId() {
+  if (state.cardModal) return state.cardModal.pageId;
+  return state.selection.kind === "page" ? state.selection.id : null;
+}
+
 function onRecordingPage(rec = audioRecorder) {
   if (!rec) return false;
-  return state.selection.kind === "page" && state.selection.id === rec.pageId && !state.revision;
+  return activePageId() === rec.pageId && !state.revision;
 }
 
 function renderAudioRecordingBlock(rec = audioRecorder) {
@@ -12692,7 +12698,7 @@ function renderAudioBar() {
   }
   const track = audioPlayer.track;
   if (!track) return null;
-  const onSource = state.selection.kind === "page" && state.selection.id === track.pageId && !state.revision;
+  const onSource = activePageId() === track.pageId && !state.revision;
   if (onSource) return null;
   const pageEl = state.elements.find((e) => e.id === track.pageId);
   const srcTitle = pageEl?.title || track.pageTitle || "Audio";
@@ -12965,7 +12971,7 @@ async function finishAudioRecording(rec) {
     const r = await api.request("store_asset", { filename, data_base64: base64 });
     if (!r || !r.ok) throw new Error((r && r.error) || "Could not store recording");
     const path = r.result.path;
-    const stillOnPage = state.selection.kind === "page" && state.selection.id === rec.pageId && state.selection.data && !state.cardModal;
+    const stillOnPage = state.selection.kind === "page" && state.selection.id === rec.pageId && state.selection.data;
     let inserted = false;
     if (stillOnPage && rec.insertUid != null && editorBlocks().some((b) => String(b.__uid) === String(rec.insertUid))) {
       inserted = insertAudioBlockInCurrentPage(rec.insertUid, path);

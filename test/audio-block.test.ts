@@ -87,6 +87,9 @@ test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker
   assert.match(app, /class: "audio-bar (playback|recording)"/);
   assert.match(app, /audio-recording-card/);
   assert.match(app, /function onRecordingPage|onRecordingPage\(/);
+  assert.match(app, /function activePageId|activePageId\(/);
+  assert.match(app, /state\.cardModal\.pageId/, "modal/panel pages count as the active page");
+  assert.doesNotMatch(app, /state\.selection\.data\s*&&\s*!state\.cardModal/, "recording inserts inline in modal pages too");
   assert.match(app, /audio\.play\(\)|play\(\)/);
   assert.match(app, /setConnectorEndpoint|currentTime/);
   assert.match(app, /stopAudioRecording\(true\)|stopAudioRecording\(\)/);
