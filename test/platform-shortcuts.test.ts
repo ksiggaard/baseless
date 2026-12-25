@@ -10,6 +10,7 @@ import {
   reloadMenuItems,
   isAiChatShortcut,
   isNewAiChatShortcut,
+  isAiModeCycleShortcut,
 } from "../electron/renderer/workspace-ui.js";
 
 test("shortcut labels use Ctrl on Linux/Windows and Cmd on macOS", () => {
@@ -46,6 +47,17 @@ test("assistant shortcuts detect Ctrl/Cmd + Shift + A for chat and + Shift + N f
   assert.equal(isNewAiChatShortcut(ev("n", { altKey: true })), false);
   assert.equal(isNewAiChatShortcut(ev("a")), false);
   assert.equal(isNewAiChatShortcut(null), false);
+});
+
+test("assistant mode cycling uses Shift+Tab without a primary modifier", () => {
+  const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: false, metaKey: false, shiftKey: true, altKey: false, ...mods });
+  assert.equal(isAiModeCycleShortcut(ev("Tab")), true);
+  assert.equal(isAiModeCycleShortcut(ev("Tab", { shiftKey: false })), false);
+  assert.equal(isAiModeCycleShortcut(ev("Tab", { ctrlKey: true })), false);
+  assert.equal(isAiModeCycleShortcut(ev("Tab", { metaKey: true })), false);
+  assert.equal(isAiModeCycleShortcut(ev("Tab", { altKey: true })), false);
+  assert.equal(isAiModeCycleShortcut(ev("Enter")), false);
+  assert.equal(isAiModeCycleShortcut(null), false);
 });
 
 test("guide text replaces the neutral Ctrl/Cmd token with the current OS modifier", () => {

@@ -107,3 +107,11 @@ export declare function isNewAiChatShortcut(e: {
   shiftKey?: boolean;
   altKey?: boolean;
 } | null | undefined): boolean;
+
+export declare function isAiModeCycleShortcut(e: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+} | null | undefined): boolean;

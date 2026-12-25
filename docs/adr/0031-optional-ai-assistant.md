@@ -1,6 +1,6 @@
 # ADR-0031: Optional AI assistant with local chats, synced workspace AI files and confirmations for destructive tools
 
-- **Status:** accepted
+- **Status:** accepted (mode definitions superseded by ADR-0053)
 - **Date:** 2026-12-22
 - **Deciders:** Kasper (project owner)
 
@@ -54,14 +54,11 @@ metadata and the core protocol bridge.
   `<userData>/baseless/ai-client-memory.md`, outside the workspace, and is
   never synced. The assistant can update workspace memory and client memory
   through tools.
-- **Modes:** `electron/ai-modes.js` defines four modes: **Chat** (read-only
-  comment and lookups), **Lookup** (read-only research with Markdown tables of
-  links, including internal `baseless://page|database/<id>` links), **Edit**
-  (only minor edits inside the current context; explains changes first and asks
-  confirmation for each edit), and **Build** (broad workspace authoring).
-  Main filters the tools sent to the provider by mode; the renderer enforces
-  the same allowlist against tool calls, including a context check for Edit
-  mode, and prompts the model with the mode rules.
+- **Modes:** `electron/ai-modes.js` originally defined four modes: **Chat**,
+  **Lookup**, **Edit** and **Build**. ADR-0053 supersedes that mode set with
+  **Plan**, **Build** and **Web** plus Shift+Tab cycling. Main filters the tools
+  sent to the provider by mode, and the renderer enforces the same allowlist
+  against tool calls and prompts the model with the mode rules.
 - **Rich replies:** the assistant is instructed to reply in Markdown. Assistant
   messages are rendered to safe HTML by `electron/renderer/ai-markdown.js`
   (headings, lists, task lists, tables, blockquotes, links, inline and fenced

@@ -2570,11 +2570,20 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .ai-chat-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; }
 .ai-chat-select { flex: 1; min-width: 0; font-size: 12px; padding: 5px 8px; }
 .ai-delete-chat { flex: none; font-size: 11px; padding: 4px 8px; }
-.ai-mode-bar { flex: none; display: flex; align-items: center; gap: 3px; padding: 8px 12px 0; }
-.ai-mode-btn { flex: 1; min-width: 0; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 4px 5px; font: inherit; font-size: 11px; cursor: pointer; }
-.ai-mode-btn:hover { color: var(--text); background: var(--chip); }
-.ai-mode-btn.active { color: var(--text); background: var(--selected); border-color: var(--accent); font-weight: 650; }
-.ai-mode-hint { flex: none; padding: 4px 12px 6px; font-size: 10.5px; line-height: 1.35; color: var(--muted); }
+.ai-mode-select { position: relative; display: inline-flex; flex: none; }
+.ai-mode-trigger { display: inline-flex; align-items: center; gap: 4px; height: 26px; border: 1px solid var(--line); background: var(--panel-alt); color: var(--text); border-radius: 7px; padding: 0 6px 0 7px; font: inherit; font-size: 11.5px; font-weight: 650; cursor: pointer; transition: background .12s, border-color .12s; }
+.ai-mode-trigger:hover, .ai-mode-trigger[aria-expanded="true"] { background: var(--chip); border-color: var(--line-strong); }
+.ai-mode-trigger .mi { font-size: 14px; color: var(--accent); }
+.ai-mode-trigger .ai-mode-caret { font-size: 15px; color: var(--muted); margin-left: -1px; }
+.ai-mode-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 24; width: min(278px, 76vw); display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+.ai-mode-option { display: flex; align-items: flex-start; gap: 8px; width: 100%; border: 0; border-radius: 6px; background: transparent; color: var(--text); padding: 7px 8px; text-align: left; font: inherit; cursor: pointer; }
+.ai-mode-option:hover { background: var(--hover); }
+.ai-mode-option .mi { flex: none; margin-top: 1px; font-size: 16px; color: var(--muted); }
+.ai-mode-option.active .mi { color: var(--accent); }
+.ai-mode-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ai-mode-option-label { font-size: 12px; font-weight: 650; }
+.ai-mode-option-hint { font-size: 10.5px; line-height: 1.35; color: var(--muted); }
+.ai-mode-option .ai-mode-check { color: var(--accent); }
 .ai-context-bar { flex: none; display: flex; align-items: center; gap: 5px; padding: 6px 12px 8px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--line); }
 .ai-context-bar .mi { font-size: 13px; flex: none; color: var(--accent); }
 .ai-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -2633,6 +2642,9 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .ai-input { width: 100%; min-height: 58px; max-height: 180px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; line-height: 1.45; outline: none; }
 .ai-input:focus { border-color: var(--accent); }
 .ai-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-composer-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ai-composer-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 440px) { .ai-composer-hint { display: none; } }
 .ai-send-btn { border: 1px solid var(--accent); border-radius: 7px; background: var(--accent); color: contrast-color(var(--accent)); padding: 6px 14px; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; flex: none; }
 .ai-send-btn:disabled { opacity: .55; cursor: default; }
 @media (max-width: 900px) {

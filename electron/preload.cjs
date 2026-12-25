@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld("baseless", {
   setAiPrefs: (patch) => ipcRenderer.invoke("ai:set-prefs", patch || {}),
   aiTest: (overrides) => ipcRenderer.invoke("ai:test", overrides || {}),
   aiChat: (payload) => ipcRenderer.invoke("ai:chat", payload || {}),
+  aiWebSearch: (payload) => ipcRenderer.invoke("ai:web-search", payload || {}),
+  aiWebFetch: (payload) => ipcRenderer.invoke("ai:web-fetch", payload || {}),
   aiWorkspaceRead: () => ipcRenderer.invoke("ai:workspace-read"),
   aiWorkspaceSave: (kind, payload) => ipcRenderer.invoke("ai:workspace-save", kind, payload || {}),
   aiWorkspaceDeleteSkill: (slug) => ipcRenderer.invoke("ai:workspace-delete-skill", slug),
