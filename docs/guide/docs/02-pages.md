@@ -125,7 +125,8 @@ or action; press `Esc` or click outside to close it.
 
 ## Editing and deleting blocks with the keyboard
 
-Press `Enter` to add a block below. Arrow keys move between blocks; pressing
+Press `Enter` to add a block below; pressing `Enter` in the page title moves
+the caret into the first block. Arrow keys move between blocks; pressing
 `ArrowDown` on the last line of the last block adds a new empty paragraph below
 and moves the caret into it. Pressing `ArrowDown` again in that empty block
 does nothing — press `Enter` when you want another block. When the caret
@@ -136,7 +137,10 @@ Pressing `Esc` to clear a multi-block selection returns the caret to a block so
 you can keep navigating with the keyboard.
 `Backspace` on an empty block — including an empty list item or the first
 block — deletes it directly; `Delete` at the end of a text block merges the
-next text block into it. `Esc` clears a keyboard block selection.
+next text block into it. `Tab` / `Shift+Tab` indent and outdent list items
+without moving focus out of the editor. Merging blocks keeps the caret at the
+join point, and changing a list’s indent keeps the caret in place. `Esc`
+clears a keyboard block selection.
 
 ## Covers and icons
 
