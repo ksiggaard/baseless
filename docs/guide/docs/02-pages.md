@@ -181,8 +181,8 @@ You can make important pages easy to recognise:
 - Hover near the top of the page and click **+ Add cover** to upload an
   image, paste from the clipboard, paste an image URL or pick a colour
   gradient. Drag the cover to adjust its vertical position.
-- Click **+ Add icon** to choose an emoji, a Material icon or upload an image
-  icon. Material icons are always available; depending on the workspace's
+- Click **+ Add icon** to choose an emoji, a Tabler icon or upload an image
+  icon. Icons are always available; depending on the workspace's
   **Content settings**, emojis, image icons or icon colours may be hidden, in
   which case icons keep the theme default colour.
 - Page icons show in the sidebar, tabs, search results and page links.

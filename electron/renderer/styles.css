@@ -276,15 +276,10 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .el-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 .sidebar-icon { width: 16px; font-size: 14px; flex-shrink: 0; }
 .sidebar-icon.el-icon-img { height: 16px; border-radius: 3px; object-fit: cover; }
-/* Material Symbols (monochrome icon pack) — ligature font from the material-symbols package. */
-@font-face {
-  font-family: "Material Symbols Rounded";
-  font-style: normal;
-  font-weight: 100 700;
-  font-display: block;
-  src: url("../../node_modules/material-symbols/material-symbols-rounded.woff2") format("woff2");
-}
-.mi { font-family: "Material Symbols Rounded"; font-weight: normal; font-style: normal; font-size: 1.15em; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; direction: ltr; font-feature-settings: "liga"; -webkit-font-smoothing: antialiased; }
+/* Tabler Icons webfont (loaded in index.html via @tabler/icons-webfont).
+   .mi remains the shared icon layout class; the JS renderer adds `.ti ti-<name>`
+   for each icon, mapping legacy Material names to Tabler icons. */
+.mi { font-family: "tabler-icons"; font-weight: normal; font-style: normal; font-size: 1.15em; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; -webkit-font-smoothing: antialiased; }
 .ic-yellow { color: var(--hl-yellow); } .ic-orange { color: var(--hl-orange); } .ic-red { color: var(--hl-red); } .ic-pink { color: var(--hl-pink); }
 .ic-purple { color: var(--hl-purple); } .ic-blue { color: var(--hl-blue); } .ic-cyan { color: var(--hl-cyan); } .ic-green { color: var(--hl-green); }
 .ic-gray { color: var(--hl-gray); } .ic-brown { color: var(--hl-brown); } .ic-default { color: inherit; }
@@ -618,7 +613,7 @@ body.marquee-active * { user-select: none !important; }
 .icon-image-preview { display: flex; align-items: center; gap: 10px; }
 .icon-image-preview img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); }
 .icon-image-hint { color: var(--muted); font-size: 11px; }
-/* Sidebar: default type icons (Material, monochrome white) + drag & drop */
+/* Sidebar: default type icons (monochrome, mapped to Tabler) + drag & drop */
 .sidebar-default-icon { color: var(--text); opacity: .85; font-size: 16px; }
 .sidebar-row.sd-dragging { opacity: 0.4; }
 body.dragging-sidebar-item, body.dragging-sidebar-item * { cursor: grabbing !important; user-select: none !important; }

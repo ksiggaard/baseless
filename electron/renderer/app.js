@@ -1,5 +1,5 @@
 import { EMOJI_KEYWORDS } from "./emoji-data.js";
-import { MATERIAL_ICONS } from "./material-icons.js";
+import { TABLER_ICONS, tablerIconName } from "./tabler-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
@@ -625,6 +625,33 @@ async function closeTab(i) {
   render();
 }
 
+/** Render a legacy Material icon name (or Tabler name) as a Tabler icon. */
+function decorateTablerIcon(node, iconName) {
+  const name = String(iconName ?? "").trim();
+  if (!node || !name) return node;
+  const tabler = tablerIconName(name);
+  for (const cls of [...node.classList]) if (cls.startsWith("ti-")) node.classList.remove(cls);
+  node.classList.add("ti", `ti-${tabler}`);
+  if (!node.dataset.materialIcon) node.dataset.materialIcon = name;
+  node.dataset.tablerIcon = tabler;
+  node.textContent = "";
+  return node;
+}
+
+/** Update an existing .mi icon element to another icon (Material or Tabler name). */
+function setTablerIcon(node, iconName) {
+  if (!node) return null;
+  const name = String(iconName ?? "").trim();
+  if (!name) return node;
+  const tabler = tablerIconName(name);
+  for (const cls of [...node.classList]) if (cls.startsWith("ti-")) node.classList.remove(cls);
+  node.classList.add("mi", "ti", `ti-${tabler}`);
+  node.dataset.materialIcon = name;
+  node.dataset.tablerIcon = tabler;
+  node.textContent = "";
+  return node;
+}
+
 const el = (tag, attrs = {}, ...children) => {
   if (attrs == null) attrs = {};
   const node = document.createElement(tag);
@@ -638,6 +665,11 @@ const el = (tag, attrs = {}, ...children) => {
   for (const c of children.flat()) {
     if (c == null) continue;
     node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  if (node.classList.contains("mi")) {
+    const hasElementChild = [...node.childNodes].some((n) => n.nodeType === Node.ELEMENT_NODE);
+    const raw = hasElementChild ? "" : node.textContent.trim();
+    if (raw) decorateTablerIcon(node, raw);
   }
   return node;
 };
@@ -2521,7 +2553,7 @@ function renderSidebarSection(key, label, count, body, opts = {}) {
   );
 }
 
-/** Default type icon (Material, monochrome white): page vs database. */
+/** Default type icon (monochrome, mapped to Tabler): page vs database. */
 function defaultTypeIcon(kind, extraClass = "") {
   const name = kind === "database" ? "table_chart" : kind === "library" ? "library_books" : "description";
   return el("span", { class: `el-icon mi sidebar-icon sidebar-default-icon ${extraClass}`.trim() }, name);
@@ -4016,7 +4048,7 @@ function openColumnsVisibilityMenu(anchor, tableId, data) {
   };
 }
 
-/** Searchable Material Symbols picker for a database property's icon (stored
+/** Searchable Tabler icon picker for a database property's icon (stored
  *  as `config.icon` on the column; default is the property type's icon). */
 function openColumnIconPicker(anchor, def, tableId, label, after = null) {
   document.querySelectorAll(".col-icon-picker").forEach((n) => n.remove());
@@ -4037,7 +4069,7 @@ function openColumnIconPicker(anchor, def, tableId, label, after = null) {
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeColIconPicker(); } };
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    const list = (q ? MATERIAL_ICONS.filter((n) => n.includes(q)) : MATERIAL_ICONS).slice(0, 240);
+    const list = (q ? TABLER_ICONS.filter((n) => n.includes(q)) : TABLER_ICONS).slice(0, 240);
     grid.replaceChildren(...list.map((n) => el("button", {
       class: `col-icon-item mi${n === current ? " on" : ""}`, title: n,
       onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await setColumnIcon(n); },
@@ -8002,7 +8034,7 @@ function openViewRenameDialog(view, tableId) {
   input.focus(); input.select();
 }
 
-/** Icon picker for a view tab: searchable Material icons, an emoji/short
+/** Icon picker for a view tab: searchable Tabler icons, an emoji/short
  *  text input, and a Default button (clears to the table icon). Saves via
  *  upsert_view icon. */
 function openViewIconPicker(view, tableId, anchorEl = null) {
@@ -8012,7 +8044,7 @@ function openViewIconPicker(view, tableId, anchorEl = null) {
   const pop = el("div", { class: "prop-popover view-icon-popover", style: `left:${Math.round(r.right + 6)}px; top:${Math.round(r.top)}px` });
   const current = view.icon || "";
   let tabMode = current && !current.startsWith("material:") ? "emoji" : "material";
-  const search = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search Material icons…" });
+  const search = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search Tabler icons…" });
   const emojiInput = el("input", { class: "prop-pop-input", type: "text", placeholder: "Emoji or short text", value: current && !current.startsWith("material:") ? current : "" });
   const grid = el("div", { class: "col-icon-grid" });
   const tabs = el("div", { class: "icon-tabs" });
@@ -8025,7 +8057,7 @@ function openViewIconPicker(view, tableId, anchorEl = null) {
   };
   const drawGrid = () => {
     const q = search.value.trim().toLowerCase();
-    const list = (q ? MATERIAL_ICONS.filter((n) => n.includes(q)) : MATERIAL_ICONS).slice(0, 240);
+    const list = (q ? TABLER_ICONS.filter((n) => n.includes(q)) : TABLER_ICONS).slice(0, 240);
     grid.replaceChildren(...list.map((n) => el("button", {
       class: `col-icon-item mi${current === `material:${n}` ? " on" : ""}`, title: n, type: "button",
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setViewIcon(`material:${n}`); },
@@ -10705,7 +10737,7 @@ function recentIconsRow(tab, pending, pick) {
         if (v.startsWith("material:")) {
           return el("button", {
             class: `icon-cell mi${pending === v ? " selected" : ""}`,
-            title: v.slice("material:".length).replace(/_/g, " "),
+            title: v.slice("material:".length).replace(/[-_]/g, " "),
             onmousedown: (ev) => { ev.preventDefault(); pick(v); },
           }, v.slice("material:".length));
         }
@@ -10751,7 +10783,7 @@ function renderIconPicker() {
 
   const pick = (value) => {
     // Emoji are always full-colour: apply straight away, no colour step.
-    // Material (monochrome) icons still ask for a colour, unless the workspace
+    // Monochrome icons still ask for a colour, unless the workspace
     // disallows coloured icons (then they use the theme default).
     if (!String(value).startsWith("material:") || !allowIconColors) {
       applyIcon(kind, id, { icon: value, icon_color: null });
@@ -10798,12 +10830,12 @@ function renderIconPicker() {
         ].filter(Boolean),
       );
     } else {
-      const titleCase = (n) => n.replace(/_/g, " ");
+      const titleCase = (n) => n.replace(/[-_]/g, " ");
       let list;
-      if (!query) list = MATERIAL_ICONS;
+      if (!query) list = TABLER_ICONS;
       else {
         const scored = [];
-        for (const n of MATERIAL_ICONS) {
+        for (const n of TABLER_ICONS) {
           const readable = titleCase(n);
           let score = -1;
           if (n === query || readable === query) score = 100;
@@ -12745,7 +12777,7 @@ function renderCodeBlock(block, uid, blocks) {
     fullBtn.hidden = !active;
     const hidden = active && block.preview_only === true;
     codeBlockEl.classList.toggle("code-hidden", hidden);
-    toggleCodeBtn.textContent = hidden ? "code" : "code_off";
+    setTablerIcon(toggleCodeBtn, hidden ? "code" : "code_off");
     toggleCodeBtn.title = hidden ? "Show diagram code" : "Hide code and show only the diagram";
     toggleCodeBtn.setAttribute("aria-label", toggleCodeBtn.title);
     toggleCodeBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
@@ -13361,7 +13393,7 @@ function syncAudioUi() {
     const playBtn = node.querySelector("[data-audio-play]");
     if (playBtn) {
       const icon = playBtn.querySelector(".mi");
-      if (icon) icon.textContent = playing ? "pause" : "play_arrow";
+      if (icon) setTablerIcon(icon, playing ? "pause" : "play_arrow");
       playBtn.title = playing ? "Pause" : "Play";
       playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
     }
@@ -13388,7 +13420,7 @@ function syncAudioUi() {
     const playBtn = bar.querySelector("[data-bar-audio-play]");
     if (playBtn) {
       const icon = playBtn.querySelector(".mi");
-      if (icon) icon.textContent = playing ? "pause" : "play_arrow";
+      if (icon) setTablerIcon(icon, playing ? "pause" : "play_arrow");
       playBtn.title = playing ? "Pause" : "Play";
       playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
     }
@@ -21094,7 +21126,7 @@ function updateCustomTopBarMaxButton() {
   btn.title = label;
   btn.setAttribute("aria-label", label);
   const mi = btn.querySelector(".mi");
-  if (mi) mi.textContent = state.windowMaximized ? "filter_none" : "crop_square";
+  if (mi) setTablerIcon(mi, state.windowMaximized ? "filter_none" : "crop_square");
 }
 
 /** Optional custom window top bar (replaces the OS title bar when enabled). */
@@ -22506,11 +22538,11 @@ function renderWorkspaceView() {
   });
   const contentCard = el("section", { class: "welcome-card workspace-content-card" },
     el("h2", { class: "welcome-h2" }, "Content settings"),
-    el("p", { class: "welcome-p" }, "Choose which content this workspace allows. Icons are always supported (Material symbols); these settings only restrict extra icon options, images, covers and uploaded file formats."),
+    el("p", { class: "welcome-p" }, "Choose which content this workspace allows. Icons are always supported (Tabler icons); these settings only restrict extra icon options, images, covers and uploaded file formats."),
     el("div", { class: "workspace-content-settings" },
       el("div", { class: "workspace-content-group" },
         el("div", { class: "workspace-content-title" }, "Icons & images"),
-        contentToggle("Allow emojis", "allow_emojis", "For page, database and workspace icons. Material icons remain available."),
+        contentToggle("Allow emojis", "allow_emojis", "For page, database and workspace icons. Icons remain available."),
         contentToggle("Allow images", "allow_images", "Allow inserting images into pages (paste, drop, /image and link embeds)."),
         contentToggle("Allow cover images", "allow_cover_images", "Allow cover images and gradients on pages and databases."),
         contentToggle("Allow icon images", "allow_icon_images", "Allow uploading images as page, database and workspace icons."),

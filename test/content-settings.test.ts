@@ -93,6 +93,6 @@ test("guide documents workspace content settings and Git file-format defaults", 
   assert.match(guideWorkspace, /Allowed file formats/);
   assert.match(guideWorkspace, /Git-enabled workspaces/);
   assert.match(guideWorkspace, /all file formats off|file formats.*off/i);
-  assert.match(guidePages, /Material icon|Material icons/);
+  assert.match(guidePages, /Tabler icon|Tabler icons/);
   assert.match(guideCommands, /workspace_set_content/);
 });
