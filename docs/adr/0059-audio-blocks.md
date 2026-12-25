@@ -38,7 +38,11 @@ local workspace.
 - **Persistence and UI:** a renderer-global audio controller owns a single
   `Audio` element and recording state, so playback/recording survives page
   changes. On-page blocks render play/pause, elapsed/total time and a scrub range
-  input. While the source page is active, recording controls render inline in
+  input. Each rendered block probes its asset metadata before playback; when a
+  file reports non-finite duration (`Infinity`/`NaN`, as MediaRecorder WebM/Opus
+  files do because they omit the duration header), the probe seeks far past the
+  end (`currentTime = 1e101`) and listens for `durationchange`/`timeupdate`/`seeked`
+  so Chromium scans the file and caches the finite duration before play. While the source page is active, recording controls render inline in
   the page as a red recording card with waveform, timer, discard and stop/save
   buttons. Only when the user leaves the source page do the controls move into
   a thin bottom bar in the app shell: the recording bar is red with waveform,
@@ -63,7 +67,8 @@ local workspace.
 - Invariants/tests: `core/tests/audio_blocks.rs` pins parsing/round-trip and
   format classification; `test/audio-block.test.ts` pins markdown helpers,
   time formatting, format selection, waveform sampling, content settings,
-  Electron IPC/permission wiring, styles, guide and ADR references.
+  early WebM duration probing before playback, Electron IPC/permission wiring,
+  styles, guide and ADR references.
 
 ## Alternatives considered
 

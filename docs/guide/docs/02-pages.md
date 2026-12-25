@@ -106,8 +106,10 @@ Write normally, then use these blocks:
 - **Audio** — type `/audio` (or choose **Audio** from the `/` menu) to import
   an audio file or record from the microphone. Recordings are compressed to compact WebM/Opus
   (128 kbps) files and stored in the workspace alongside your pages. Each
-  audio block has a player with play/pause, an elapsed-time timer and a
-  progress bar you can scrub. While you stay on the page, the player and
+  audio block has a player with play/pause, an elapsed-time timer, its total
+  length shown before you press play (read from the asset metadata, including
+  recorded WebM files that omit a duration header), and a progress bar you can
+  scrub. While you stay on the page, the player and
   recorder controls stay inside the page itself (the recording card is red
   and shows a live incoming waveform and timer). If you change pages while
   audio is playing or recording, the controls move into a thin bottom bar:
