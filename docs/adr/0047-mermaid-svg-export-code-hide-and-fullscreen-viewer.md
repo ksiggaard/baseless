@@ -19,8 +19,9 @@ plain-text markdown and the on-disk format must stay backward compatible.
   fence info (alongside the existing `linenos` token, in deterministic order
   `language linenos preview`) and as `"preview_only": true` in block JSON.
   Markdown renders it as ```` ```mermaid preview ```` for Mermaid code blocks.
-  The renderer exposes a **Hide code / Show code** toolbar button (and a
-  matching block-menu item) on Mermaid blocks; the code body is hidden via
+  The renderer exposes an icon-only **Hide code / Show code** toolbar button
+  (`code_off` / `code` icons with tooltip and `aria-label`; plus a matching
+  block-menu item) on Mermaid blocks; the code body is hidden via
   `.code-block.code-hidden` while the toolbar and preview stay visible. The
   flag is ignored for non-Mermaid blocks; changing the language away from
   Mermaid clears it. Clipboard snapshots/markdown copy preserve the flag and
@@ -32,9 +33,10 @@ plain-text markdown and the on-disk format must stay backward compatible.
   `exportDiagramSvg` in `preload.cjs`). Filenames come from the page title via
   `mermaidExportFileName`. A blob-download fallback is kept for non-Electron
   contexts.
-- **Fullscreen viewer:** the **Full screen** button opens a fixed overlay
-  (`openMermaidFullscreen`) with a toolbar holding zoom out, a live percentage,
-  zoom in, **Fit**, **100%**, **Save SVG** and **Close**. The chart is shown
+- **Fullscreen viewer:** the **Full screen** button (`fullscreen` icon) opens a fixed
+  overlay (`openMermaidFullscreen`) with a toolbar of icon-only buttons with
+  tooltips/`aria-label`s holding zoom out, a live percentage readout, zoom in,
+  **Fit**, **100%**, **Save SVG** and **Close**. The chart is shown
   in a transformable stage inside a clipped viewport: dragging pans,
   scrolling without Ctrl pans, `Ctrl/Cmd` + wheel zooms around the pointer,
   keyboard `+`/`-`/`0` zooms/fits, and `Esc` closes and restores prior focus.
