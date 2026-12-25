@@ -89,7 +89,10 @@ Write normally, then use these blocks:
   text. Use the chart button on the toolbar to reopen **Chart settings** later.
   Hover (or tap) bars, points, slices and radar vertices to see a styled detail
   tooltip with the series and values; hovering a series or legend entry also
-  highlights its marks and dims the others.
+  highlights its marks and dims the others. On bar, line, stacked, mixed,
+  scatter and bubble charts, **drag across the plot area** to zoom into that
+  portion; use **Reset zoom** to return to the full chart (drag again while
+  zoomed to zoom further).
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a

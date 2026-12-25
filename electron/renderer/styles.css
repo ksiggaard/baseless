@@ -3225,14 +3225,20 @@ html.theme-previewing body *::after {
 .audio-choose-dialog .small-btn { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---- Chart blocks (ADR-0067) ------------------------------------------ */
-.chart-preview { display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 0; padding: 34px 12px 12px; border: 0; border-radius: 0 0 8px 8px; background: var(--panel); }
+.chart-preview { position: relative; display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 0; padding: 34px 12px 12px; border: 0; border-radius: 0 0 8px 8px; background: var(--panel); }
+.chart-zoom-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.chart-zoom-controls[hidden] { display: none; }
+.chart-zoom-hint { color: var(--muted); font-size: 10px; }
+.chart-zoom-reset { padding: 3px 8px; font-size: 11px; }
+.chart-zoom-reset:disabled { opacity: .4; cursor: default; }
+.chart-svg .chart-zoom-selection { fill: var(--accent); fill-opacity: .14; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .chart-preview[hidden] { display: none; }
 .code-block.is-chart .chart-preview { padding-top: 34px; }
 .code-block.is-chart.chart-code-visible .chart-preview { border-bottom: 1px solid var(--line); }
 .code-block.is-chart .code-toolbar { pointer-events: none; }
 .code-block.is-chart .code-toolbar > * { pointer-events: auto; }
 .chart-diagram { width: 100%; max-width: 760px; margin: 0 auto; }
-.chart-svg { display: block; width: 100%; height: auto; max-height: 420px; }
+.chart-svg { display: block; width: 100%; height: auto; max-height: 420px; user-select: none; }
 .chart-empty { padding: 22px 12px; text-align: center; color: var(--muted); font-size: 12px; }
 .chart-error { color: var(--danger); }
 .chart-svg .chart-bar, .chart-svg .chart-point, .chart-svg .chart-slice, .chart-legend-item { transition: opacity .12s ease, filter .12s ease; }

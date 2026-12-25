@@ -53,7 +53,12 @@ stacked and mixed charts.
   interactivity: hovering/tapping a mark shows a styled fixed `.chart-tooltip`
   popover with a color swatch, title/subtitle and key/value rows; hovering a
   mark or legend entry highlights that series (`.chart-series-active`) and dims
-  the others (`.chart-series-dim`).
+  the others (`.chart-series-dim`). Cartesian charts (bar/line/stacked/mixed
+  and scatter/bubble) also support drag-to-zoom on the plot: an SVG selection
+  rectangle is mapped through the chart's plot metadata to a category index or
+  XY value range, the chart re-renders from the full model with that zoom (and
+  clipped marks / explicit axes), and **Reset zoom** clears it; zooming again
+  composes inside the current range. Pie/donut/radar do not expose zoom.
 - **Docs:** `docs/guide/docs/02-pages.md` documents `/chart`, settings and
   chart types; `07-commands.md` notes the fenced storage format.
 
