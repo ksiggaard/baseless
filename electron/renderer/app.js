@@ -13073,13 +13073,14 @@ function ensureAudioElement() {
   });
   a.addEventListener("loadedmetadata", () => {
     if (!audioPlayer.track) return;
-    const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+    const metaDur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+    const dur = metaDur || audioPlayer.durations.get(audioPlayer.track.path) || audioPlayer.track.duration || 0;
     audioPlayer.track.duration = dur;
     if (dur > 0) audioPlayer.durations.set(audioPlayer.track.path, dur);
     if (audioPlayer.track.pendingRatio != null) {
       const r = audioPlayer.track.pendingRatio;
       audioPlayer.track.pendingRatio = null;
-      if (dur > 0) a.currentTime = Math.max(0, Math.min(dur, r * dur));
+      if (metaDur > 0) a.currentTime = Math.max(0, Math.min(metaDur, r * metaDur));
     }
     syncAudioUi();
   });
@@ -13112,21 +13113,62 @@ function ensureAudioDuration(path) {
   if (!path || audioPlayer.durations.has(path) || audioPlayer.loadingMeta.has(path)) return;
   if (audioPlayer.track && audioPlayer.track.path === path && audioPlayer.track.duration > 0) return;
   audioPlayer.loadingMeta.add(path);
-  try {
-    const probe = new Audio();
-    probe.preload = "metadata";
-    probe.src = attachmentUrl(path);
-    const done = (ok) => {
-      audioPlayer.loadingMeta.delete(path);
-      const dur = Number.isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 0;
-      if (ok && dur > 0) audioPlayer.durations.set(path, dur);
-      try { probe.removeAttribute("src"); probe.load(); } catch { /* ignore */ }
-      syncAudioUi();
-    };
-    probe.addEventListener("loadedmetadata", () => done(true), { once: true });
-    probe.addEventListener("error", () => done(false), { once: true });
-  } catch {
+  let probe = null;
+  let settled = false;
+  let forcedSeek = false;
+  let timer = null;
+  function cleanup() {
+    if (timer) { clearTimeout(timer); timer = null; }
     audioPlayer.loadingMeta.delete(path);
+    if (!probe) return;
+    probe.removeEventListener("loadedmetadata", onReady);
+    probe.removeEventListener("durationchange", onReady);
+    probe.removeEventListener("timeupdate", onReady);
+    probe.removeEventListener("seeked", onReady);
+    probe.removeEventListener("error", onError);
+    try { probe.pause(); } catch { /* ignore */ }
+    try { probe.removeAttribute("src"); probe.load(); } catch { /* ignore */ }
+    probe = null;
+  }
+  function finish(dur) {
+    if (settled) return;
+    settled = true;
+    const d = Number.isFinite(dur) && dur > 0 ? dur : 0;
+    if (d > 0) {
+      audioPlayer.durations.set(path, d);
+      if (audioPlayer.track && audioPlayer.track.path === path && !(audioPlayer.track.duration > 0)) {
+        audioPlayer.track.duration = d;
+      }
+    }
+    cleanup();
+    syncAudioUi();
+  }
+  function onError() { finish(0); }
+  function onReady() {
+    if (settled || !probe) return;
+    const d = Number(probe.duration);
+    if (Number.isFinite(d) && d > 0) { finish(d); return; }
+    if (!Number.isFinite(d) && !forcedSeek && probe.readyState >= 1) {
+      forcedSeek = true;
+      // MediaRecorder WebM/Opus files omit duration metadata, so Chromium
+      // reports Infinity/NaN until the media is scanned. Seeking far past the
+      // end forces the scan so blocks know their length before playback.
+      try { probe.currentTime = 1e101; } catch { finish(0); }
+    }
+  }
+  try {
+    probe = new Audio();
+    probe.preload = "metadata";
+    probe.addEventListener("loadedmetadata", onReady);
+    probe.addEventListener("durationchange", onReady);
+    probe.addEventListener("timeupdate", onReady);
+    probe.addEventListener("seeked", onReady);
+    probe.addEventListener("error", onError);
+    timer = setTimeout(() => finish(0), 12000);
+    probe.src = attachmentUrl(path);
+    try { probe.load(); } catch { /* src assignment already starts loading */ }
+  } catch {
+    finish(0);
   }
 }
 

@@ -75,6 +75,25 @@ test("audio recordings use the audio file category and 128 kbps WebM Opus compre
   assert.match(app, /audioBitsPerSecond:\s*AUDIO_RECORDING_BITS_PER_SECOND/);
 });
 
+test("audio blocks determine recorded WebM duration before playback starts", () => {
+  const start = app.indexOf("function ensureAudioDuration(");
+  const end = app.indexOf("\nfunction audioMetaForCurrentPage", start);
+  const probeFn = start >= 0 && end > start ? app.slice(start, end) : "";
+  assert.ok(probeFn, "found audio duration probe");
+  assert.match(probeFn, /new Audio\(\)/);
+  assert.match(probeFn, /preload\s*=\s*"metadata"/);
+  assert.match(probeFn, /Number\.isFinite\(d\)/, "probe recognizes finite durations");
+  assert.match(probeFn, /!Number\.isFinite\(d\)|probe\.duration === Infinity/, "probe detects unknown/Infinity WebM metadata duration");
+  assert.match(probeFn, /currentTime\s*=\s*1e101|currentTime\s*=\s*(?:1e100|Number\.MAX_SAFE_INTEGER)/, "probe seeks past the end to force Chromium to scan WebM duration");
+  assert.match(probeFn, /addEventListener\("durationchange"/, "probe listens for the computed duration");
+  assert.match(probeFn, /addEventListener\("(?:timeupdate|seeked)"/, "probe finishes when the forced seek resolves");
+  assert.match(probeFn, /audioPlayer\.durations\.set\(path/, "resolved duration is cached for all blocks");
+  assert.match(app, /ensureAudioDuration\(info\.path\)/, "audio blocks probe duration as they render");
+  assert.match(guide, /total\s+(?:length|duration)[\s\S]{0,60}?before/i);
+  assert.match(adr, /duration/i);
+  assert.match(adr, /Infinity|isFinite|seek/i);
+});
+
 test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker", () => {
   for (const token of [
     "__audio", "renderAudioBlock", "renderAudioBar", "renderAudioRecordingBlock", "startAudioRecording", "stopAudioRecording",
