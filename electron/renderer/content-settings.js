@@ -30,7 +30,7 @@ const EXTENSION_FORMATS = {
     "tif", "tiff", "heic", "heif",
   ],
   audio: [
-    "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "wma", "mid",
+    "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba", "wma", "mid",
     "midi", "aiff", "aif",
   ],
   video: [

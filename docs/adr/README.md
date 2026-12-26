@@ -83,3 +83,20 @@ status line.
 | [0050](0050-active-filter-well-and-clear-behaviour.md) | Active filter shown in a well with inline clear (instant for temporary, confirm for saved view filters) | accepted |
 | [0051](0051-view-icon-selector-in-view-popover.md) | View popover puts the view icon selector before the name input instead of a checkmark save button | accepted |
 | [0052](0052-omarchy-system-theme.md) | Optional System (Omarchy) theme following the live desktop palette via main-process watcher/IPC | accepted |
+| [0053](0053-ai-modes-and-web-research.md) | Compact Plan/Build/Web assistant modes cycled with Shift+Tab; keyless SSRF-safe web search/fetch with untrusted-content rules | accepted |
+| [0054](0054-ai-web-mode-current-page-writes.md) | Web mode may update the currently open page with Baseless blocks and safely downloads remote images into workspace assets | accepted |
+| [0055](0055-ai-page-tables.md) | AI page writes convert GitHub-flavored Markdown pipe tables into proper Baseless table blocks | accepted |
+| [0056](0056-ai-database-schemas.md) | AI database creation with typed properties, normalized rows and Web-mode new-database support | accepted |
+| [0057](0057-ai-inline-drawings.md) | AI assistant creates editable inline drawing blocks from grouped nodes, connections and auto-layout | accepted |
+| [0058](0058-multi-elbow-connectors.md) | Multi-elbow orthogonal connectors with persisted waypoints and draggable elbow/add-elbow handles | accepted |
+| [0059](0059-audio-blocks.md) | Audio blocks: `[audio](assets/...)` markdown, microphone recording (WebM/Opus 128 kbps), scrubbable player and persistent bottom bar | accepted |
+| [0060](0060-calendar-view.md) | Database calendar view layout with date/datetime/range events and per-view Calendar options date-field selection | accepted |
+| [0061](0061-calendar-card-properties.md) | Calendar date-card property selection (board-style Card options) and optional property-name/key display | accepted |
+| [0062](0062-calendar-add-page-on-date.md) | Add a page on a calendar date by clicking a day cell, with date-property chooser when multiple are shown | accepted |
+| [0063](0063-delete-row-page-deletes-row.md) | Deleting a database row page from the page menu deletes the row and returns to the originating view | accepted |
+| [0064](0064-tabler-icons.md) | Replace Material Symbols with Tabler Icons via central `.mi` mapping and legacy name fallback | accepted |
+| [0065](0065-curved-connector-arch-steering.md) | Draggable arch handle and persisted signed `arch` offset for curved arrows/lines | accepted |
+| [0066](0066-overall-calendar.md) | Top-level Overall calendar combining date/datetime/range fields across all databases near Library | accepted |
+| [0067](0067-chart-blocks.md) | Database-backed chart blocks stored as `chart` code fences with SVG chart renderer and settings dialog | accepted |
+| [0068](0068-dashboard-view.md) | Database Dashboard view layout with live chart/metric widgets dynamically bound to live schema and rows | accepted |
+| [0069](0069-timeline-view.md) | Database Timeline view layout with live date bars, milestones, zoom levels, grouping lanes and No date handling | accepted |

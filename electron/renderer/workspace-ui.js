@@ -210,6 +210,12 @@ export function isNewAiChatShortcut(e) {
   return String(e.key || "").toLowerCase() === "n";
 }
 
+/** Assistant mode cycle shortcut: Shift+Tab (no Ctrl/Cmd/Alt). */
+export function isAiModeCycleShortcut(e) {
+  if (!e || e.shiftKey !== true || e.ctrlKey || e.metaKey || e.altKey) return false;
+  return String(e.key || "") === "Tab";
+}
+
 /** Human-readable platform shortcut for a Git action (for menus and button hints). */
 export function gitShortcutLabel(action, platform = process.platform) {
   const key = action === "sync" ? "S" : action === "pull" ? "L" : action === "push" ? "U" : "";

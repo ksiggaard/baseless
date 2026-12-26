@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
@@ -35,6 +35,7 @@ import { callProvider, claudeCliAvailable } from "./ai-providers.js";
 import { buildSystemPrompt } from "./ai-prompt.js";
 import { AI_TOOLS } from "./ai-tools.js";
 import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
+import { searchWeb, fetchWebPage, fetchWebImage } from "./ai-web.js";
 import { applySystemPath } from "./system-path.js";
 import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
 import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
@@ -804,6 +805,42 @@ app.whenReady().then(async () => {
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
+  ipcMain.handle("ai:web-search", async (_e, payload = {}) => {
+    const prefs = getAiPrefs();
+    if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
+    try {
+      const query = String(payload && payload.query != null ? payload.query : "").trim();
+      if (!query) return { ok: false, error: "A search query is required." };
+      const r = await searchWeb(query, { limit: payload && payload.limit });
+      return { ok: true, ...r };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("ai:web-fetch", async (_e, payload = {}) => {
+    const prefs = getAiPrefs();
+    if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
+    try {
+      const url = String(payload && payload.url != null ? payload.url : "").trim();
+      if (!url) return { ok: false, error: "A URL is required." };
+      const page = await fetchWebPage(url, { maxChars: payload && payload.maxChars });
+      return { ok: true, page };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("ai:web-image", async (_e, payload = {}) => {
+    const prefs = getAiPrefs();
+    if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
+    try {
+      const url = String(payload && payload.url != null ? payload.url : "").trim();
+      if (!url) return { ok: false, error: "A URL is required." };
+      const image = await fetchWebImage(url);
+      return { ok: true, image };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("ai:workspace-read", () => {
     try { return { ok: true, ...aiWorkspacePayload() }; }
     catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
@@ -1102,6 +1139,36 @@ app.whenReady().then(async () => {
     const r = await core.request("workspace_set_name", { name });
     if (currentRoot) touchRecent(recentsFile(), { root: currentRoot, name: r.name });
     return workspaceInfo();
+  });
+  // Allow microphone capture only for the local app renderer (audio recording
+  // blocks); deny camera and other media requests.
+  const isAppRenderer = (url) => String(url || "").startsWith("file://" + join(__dirname, "renderer"));
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const url = details && details.requestingUrl ? details.requestingUrl : (webContents && webContents.getURL ? webContents.getURL() : "");
+    const types = details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+    const audioOnly = types.length ? types.includes("audio") && !types.includes("video") : true;
+    callback(permission === "media" && audioOnly && isAppRenderer(url));
+  });
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    if (permission !== "media") return false;
+    const type = details && details.mediaType ? details.mediaType : "audio";
+    const url = webContents && webContents.getURL ? webContents.getURL() : "";
+    return type === "audio" && (isAppRenderer(url) || isAppRenderer(requestingOrigin));
+  });
+  ipcMain.handle("assets:pick-audio", async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose an audio file",
+      properties: ["openFile"],
+      filters: [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const p = res.filePaths[0];
+    try {
+      const buf = await readFile(p);
+      return { name: basename(p), base64: buf.toString("base64") };
+    } catch (e) {
+      return { error: String(e.message || e) };
+    }
   });
   ipcMain.handle("assets:pick-image", async () => {
     const res = await dialog.showOpenDialog(win, {

@@ -21,14 +21,20 @@ remember.
 - Pages live in a tree in the sidebar. Drag a page onto another page to make
   it a child page, or drag it between siblings to reorder it.
 - Click the star in the top bar to add a page to **Favourites**.
-- Right-click a page or use the `⋯` menu for actions such as **Duplicate**,
-  **Add to favourite**, **Open in new tab**, **Lock** and **Delete**.
+- Right-click a page or use the sidebar `⋯` menu for actions such as
+  **Duplicate**, **Add to favourite**, **Open in new tab**, **Lock** and
+  **Delete**. The page's top bar `⋯` menu also includes **Delete page** (and
+  **Delete database** on a database page); it asks for confirmation, and if the
+  item has child pages you can delete them too or keep them in the Library.
 - **Duplicate** copies a page together with its child pages and updates the
   links inside the copy to point at the new pages.
 
 When you delete a page that has child pages, Baseless asks what you want to
 do: delete the children too, or keep them in the **Library** as parentless
-pages. Deleting a page also removes links to it from other pages.
+pages. Deleting a page also removes links to it from other pages. If the page
+is a database row's page, **Delete page** also deletes that database row (so
+it disappears from table, list, board, calendar, dashboard and timeline views) and returns you to
+the view you came from — for example the calendar you opened it from.
 
 ## The block editor
 
@@ -70,6 +76,23 @@ Write normally, then use these blocks:
   follow the active theme and use its highlight colours from Settings →
   Themes. Mermaid blocks also
   render in revision history.
+- **Charts** — type `/chart` to insert a database-backed chart block and open
+  **Chart settings**. Choose a database, chart type, **Category / X property**,
+  **Value / Y property**, aggregation (sum, average, median, count, minimum,
+  maximum), optional **Group by** series, filters, palette, legend visibility
+  and position, and optional title. Supported chart types are **bar**, **line**,
+  **stacked bar**, **pie**, **donut**, **radar**, **scatter**, **bubble** and
+  **mixed** (bar + line with an optional comparison value). The settings are
+  stored as JSON in the `chart` code fence and update live as the chart block
+  re-renders; chart blocks show only the graph by default, with **Show JSON** /
+  **Hide JSON** on the block toolbar when you want to edit the settings as
+  text. Use the chart button on the toolbar to reopen **Chart settings** later.
+  Hover (or tap) bars, points, slices and radar vertices to see a styled detail
+  tooltip with the series and values; hovering a series or legend entry also
+  highlights its marks and dims the others. On bar, line, stacked, mixed,
+  scatter and bubble charts, **drag across the plot area** to zoom into that
+  portion; use **Reset zoom** to return to the full chart (drag again while
+  zoomed to zoom further).
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a
@@ -97,6 +120,24 @@ Write normally, then use these blocks:
   change **Image quality** in **Settings → Application → Images** if you
   want smaller files or more detail. You can crop, resize or open the image
   annotator to add pen strokes, arrows and text.
+- **Audio** — type `/audio` (or choose **Audio** from the `/` menu) to import
+  an audio file or record from the microphone. Recordings are compressed to compact WebM/Opus
+  (128 kbps) files and stored in the workspace alongside your pages. Each
+  audio block has a player with play/pause, an elapsed-time timer, its total
+  length shown before you press play (read from the asset metadata, including
+  recorded WebM files that omit a duration header), a live **spectrum analyser**
+  styled behind the progress bar that reacts to the audio while it plays, and
+  a progress bar you can scrub. While you stay on the page, the player and
+  recorder controls stay inside the page itself (the recording card is red
+  and shows a live incoming waveform and timer). If you change pages while
+  audio is playing or recording, the controls move into a thin bottom bar:
+  the recording bar is red with waveform and timer, and the playback bar has
+  the player controls, a scrubber and a button to jump back to the page the
+  audio came from. The bar leaves room for the floating AI assistant button.
+  Return to that page and the controls move back inline.
+  Use the stop button to finish and save a recording (it is added to the page
+  where you started), or discard it. Audio respects the workspace's allowed
+  file formats in Settings → Content.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
   right in the page.
@@ -160,8 +201,8 @@ You can make important pages easy to recognise:
 - Hover near the top of the page and click **+ Add cover** to upload an
   image, paste from the clipboard, paste an image URL or pick a colour
   gradient. Drag the cover to adjust its vertical position.
-- Click **+ Add icon** to choose an emoji, a Material icon or upload an image
-  icon. Material icons are always available; depending on the workspace's
+- Click **+ Add icon** to choose an emoji, a Tabler icon or upload an image
+  icon. Icons are always available; depending on the workspace's
   **Content settings**, emojis, image icons or icon colours may be hidden, in
   which case icons keep the theme default colour.
 - Page icons show in the sidebar, tabs, search results and page links.
@@ -258,6 +299,12 @@ Tools and shortcuts (when the drawing is focused):
   elements. With one element selected, the blue selection box has eight resize
   handles plus a rotate handle above it (hold `Shift` while rotating to snap to
   15°); arrows bound to a shape follow its move, resize and rotation.
+- **Arrange (right-click)** — right-click a shape, line, arrow, text, pen
+  stroke or link card to open the drawing context menu. Under **Arrange**,
+  **Bring to Front** and **Send to Back** move the selection to the top or
+  bottom of the z-axis, while **Bring Forward** and **Send Backward** move it
+  one layer up or down. Z-order is saved with the drawing; when several elements
+  are selected they move together and keep their relative stacking order.
 - **Rect** (`R`), **Ellipse** (`O`), **Diamond** (`D`) — drag to draw a shape.
 - **Arrow** (`A`) — drag from a shape to another shape to bind the arrow; when
   you move either shape the arrow endpoint follows it. Arrows can also be free.
@@ -268,9 +315,25 @@ Tools and shortcuts (when the drawing is focused):
   endpoint to a shape to link/bind it, or drag it to empty canvas to detach it
   into a free endpoint. Bound arrows and lines follow their shapes as they
   move, resize or rotate.
+- **Elbow arrows and lines** (routing set to **Elbow**) can have as many elbows
+  as you need. Select one to see a draggable **elbow handle** at every corner
+  plus a small **add-elbow handle** at the midpoint of every segment: drag an
+  elbow handle to reshape the route around it (extra bends are added
+  automatically to keep segments horizontal/vertical), or drag a segment's
+  midpoint handle to insert another elbow and move it wherever you want. Use
+  **Reset elbows** in the properties panel to return to automatic routing;
+  elbow positions are saved with the drawing and still follow bound shapes
+  when they move.
+- **Arched arrows and lines** (routing set to **Arched**) have a draggable
+  **arch handle** at the middle of the curve. Drag it to make the arch taller
+  or shallower, or drag it across the chord to flip the arch to the other side.
+  **Reset arch** in the properties panel restores the default arch; the custom
+  arch is saved with the drawing and follows bound shapes when they move.
 - **Text** (`T`) — click the canvas, type, `Enter` to save, `Shift+Enter` for
   a new line, `Esc` to cancel. `S`/`M`/`L` and `B` set text size/bold.
-- **Pen** (`P`) — freehand drawing stroke.
+- **Pen** (`P`) — freehand drawing stroke. No selection bounding box is shown
+  while the Pen tool is active; switch to **Select** (`V`) and click the stroke
+  to move, resize or style it.
 - **Link** (`L`) — place a link card to any page or database; the card shows
   the target's live title and opens it when double-clicked (single click opens
   in read-only views). Links are navigational only.
@@ -328,10 +391,12 @@ Tools and shortcuts (when the drawing is focused):
 - **Line style** supports solid, **dashed** and **dotted** strokes.
 - **Sloppiness** (roughness/slant) has three hand-drawn levels: Clean,
   Sketchy and Loose; the hand-drawn double stroke stays deterministic.
-- **Corners** for rectangles can be hard or **rounded**.
+- **Corners** for rectangles can be hard or **rounded**; rounded corners use
+  true curved corner arcs matching the rounded fill.
 - **Arrowheads** on arrows can be None, End (one end) or Both ends.
 - **Routing** on arrows and lines can be Direct, **Arched** (curved) or
-  **Elbow** (orthogonal horizontal/vertical segments).
+  **Elbow** (orthogonal horizontal/vertical segments). Arched connectors get an
+  **Arch** section with a hint and **Reset arch** when a custom arch is set.
 - **Label** adds text to an arrow or line; double-click the connector to edit
   its edge label directly, and the label stays visible in the inline editor.
   The label sits on a canvas-colored mask so the arrow or line is hidden behind

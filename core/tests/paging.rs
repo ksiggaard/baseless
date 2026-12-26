@@ -432,7 +432,7 @@ fn view_layout_table_list_and_all_rows_layout() {
     let u = ok(&mut conn, &root, "upsert_view", json!({"id": va, "name": "Grid 2"}));
     assert_eq!(u["layout"], "list", "layout kept when absent");
     // invalid layout rejected
-    let e = err(&mut conn, &root, "upsert_view", json!({"tableId": tid, "name": "Bad", "layout": "calendar"}));
+    let e = err(&mut conn, &root, "upsert_view", json!({"tableId": tid, "name": "Bad", "layout": "gallery"}));
     assert!(e.contains("layout"), "{e}");
     // All rows layout: database table layout
     ok(&mut conn, &root, "set_view", json!({"tableId": tid, "viewId": null}));

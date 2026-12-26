@@ -1,6 +1,6 @@
 {
   "name": "baseless",
-  "version": "0.2.77",
+  "version": "0.2.78",
   "private": true,
   "description": "A local-first, file-driven relational + document database with an editor-friendly UI.",
   "author": "Kasper Siggaard",
@@ -98,9 +98,9 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
+    "@tabler/icons-webfont": "^3.62.0",
     "emojilib": "^4.0.3",
     "highlight.js": "^11.13.0",
-    "material-symbols": "^0.51.0",
     "mermaid": "13.0.0",
     "xlsx": "^0.18.5"
   }

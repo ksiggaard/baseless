@@ -4,6 +4,8 @@ export interface DrawingElement {
   x?: number; y?: number; w?: number; h?: number;
   points?: number[][];
   from?: { id?: string; side?: string; x?: number; y?: number };
+  waypoints?: number[][];
+  arch?: number;
   to?: { id?: string; side?: string; x?: number; y?: number };
   target?: string;
   kind?: string;
@@ -49,7 +51,14 @@ export declare function addLine(scene: DrawingScene, opts?: Record<string, any>)
 export declare function setConnectorText(scene: DrawingScene, id: string, text: string, opts?: { fontSize?: number; fontWeight?: string }): boolean;
 export declare function connectorPoints(scene: DrawingScene, el: DrawingElement): Array<[number, number]>;
 export declare function connectorTextMidpoint(scene: DrawingScene, el: DrawingElement): { x: number; y: number };
+export declare function connectorArchHandle(scene: DrawingScene, elOrId: DrawingElement | string): { x: number; y: number };
+export declare function setConnectorArchFromPoint(scene: DrawingScene, id: string, point: { x?: number; y?: number }): boolean;
+export declare function resetConnectorArch(scene: DrawingScene, id: string): boolean;
 export declare function setConnectorEndpoint(scene: DrawingScene, id: string, end: string, anchor: Record<string, any>): boolean;
+export declare function ensureConnectorWaypoints(scene: DrawingScene, id: string): Array<[number, number]> | null;
+export declare function setConnectorWaypoint(scene: DrawingScene, id: string, index: number, point: { x: number; y: number }): boolean;
+export declare function insertConnectorWaypoint(scene: DrawingScene, id: string, index: number, point: { x: number; y: number }): number;
+export declare function clearConnectorWaypoints(scene: DrawingScene, id: string): boolean;
 export declare function addLink(scene: DrawingScene, opts?: Record<string, any>): DrawingElement;
 export declare function getElement(scene: DrawingScene, id: string): DrawingElement | null;
 export declare function anchorPoint(el: DrawingElement, side?: string, toward?: { x: number; y: number } | null): { x: number; y: number };
@@ -67,6 +76,11 @@ export declare function setRotation(scene: DrawingScene, id: string, rotation: n
 export declare function resizeElementFromHandle(scene: DrawingScene, id: string, handle: string, point: { x: number; y: number }, start?: Record<string, any> | null): boolean;
 export declare function moveElement(scene: DrawingScene, id: string, dx: number, dy: number): boolean;
 export declare function resizeElement(scene: DrawingScene, id: string, box: { x: number; y: number; w: number; h: number }): boolean;
+export declare function arrangeElements(scene: DrawingScene, ids: string | string[], action: string): boolean;
+export declare function bringToFront(scene: DrawingScene, ids: string | string[]): boolean;
+export declare function bringForward(scene: DrawingScene, ids: string | string[]): boolean;
+export declare function sendBackward(scene: DrawingScene, ids: string | string[]): boolean;
+export declare function sendToBack(scene: DrawingScene, ids: string | string[]): boolean;
 export declare function deleteElement(scene: DrawingScene, id: string): boolean;
 export declare function hitTest(scene: DrawingScene, x: number, y: number, tolerance?: number): DrawingElement | null;
 export declare function elementsInRect(scene: DrawingScene, rect: { x: number; y: number; w: number; h: number }): string[];

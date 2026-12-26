@@ -41,6 +41,11 @@ key (it needs AltGr), so `Ctrl/Cmd+\` alone does not work there;
   it fits from the narrow rail.
 - The sidebar resizer and drag/drop remain expanded-mode only. Compact mode is
   not resizable; its overlay covers the full expanded tree.
+- The sidebar itself is a `min-height: 0` flex column and its navigation list
+  (`.sidebar-sections`) is the independent scroll container (`flex: 1 1 auto;
+  min-height: 0; overflow-y: auto`) in both the expanded sidebar and compact
+  hover overlay; the header, Library row, Customize button and workspace footer
+  stay pinned (`flex: 0 0 auto`). No competing spacer sits after the list.
 
 ## Consequences
 
@@ -55,7 +60,9 @@ key (it needs AltGr), so `Ctrl/Cmd+\` alone does not work there;
   cycling order is expanded → compact → hidden; recent entries are unique
   kind+id with newest first and capped at 5; the viewport height maps to 1–5
   visible recent items; `Ctrl/Cmd+Shift+B` is not bound to anything else and
-  `Ctrl/Cmd+B` stays Bold (`test/sidebar-model.test.ts`).
+  `Ctrl/Cmd+B` stays Bold (`test/sidebar-model.test.ts`); the expanded sidebar
+  and compact overlay list scroll independently while their headers/footers
+  stay pinned (`test/sidebar-scroll.test.ts`).
 
 ## Alternatives considered
 

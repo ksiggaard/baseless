@@ -55,6 +55,9 @@ item.
 
 ## Creating a database
 
+The database's top bar `⋯` menu includes **Delete database**. Deleting asks
+for confirmation and permanently removes the database together with its pages.
+
 1. Press `Ctrl/Cmd + N` and choose **Database**.
 2. Click **+ Add column** in the header row to add columns. Start with a
    **Name** column and add the columns you need.
@@ -299,8 +302,8 @@ Pages can embed a database directly: type `/inline-database` on an empty line
 and choose whether to **use an existing database** or **create a new one** as
 a child of the page.
 
-- An inline database supports the same **Table**, **List** and **Board**
-  layouts and editing as a full database.
+- An inline database supports the same **Table**, **List**, **Board** and
+  **Calendar** layouts and editing as a full database.
 - Its **views belong to that page only** — creating, renaming or changing an
   inline view does not add it to the actual database. The pages and columns are
   still the database's real data, so edits show up everywhere.
@@ -314,7 +317,7 @@ a child of the page.
   Clicking the database or one of those view links opens the database and
   view outside the page.
 
-## View types: table, list and board
+## View types: table, list, board, calendar, dashboard and timeline
 
 A database can have several **views** — different ways of looking at the
 same pages. The tabs at the top of a database show the saved views, starting
@@ -326,7 +329,7 @@ Click **+** next to the view tabs (or the new-view action) to create a view.
 The dialog lets you choose:
 
 - a **name**;
-- a **layout**: **Table**, **List** or **Board**;
+- a **layout**: **Table**, **List**, **Board**, **Calendar**, **Dashboard** or **Timeline**;
 - **grouping** — group pages by a Select column, a date bucket or a number
   range;
 - **filters** — show only pages matching conditions.
@@ -383,9 +386,12 @@ example Status: Planned, Active, Done).
   stays stuck to the AI sidebar's side, so both sidebars remain visible
   beside each other. With the custom window top bar enabled, side panels and
   the AI sidebar start below the top bar so its tabs and controls stay clear.
-  Modal and side panel share the same toolbar in the upper right: favourite
-  star, page `⋯` menu, **Open as full page** (the open-in-full icon) and
-  close. The page keeps its cover and icon
+  Modal and side panel share the same toolbar controls in the upper right:
+  favourite star, page `⋯` menu, **Open as full page** (the open-in-full
+  icon) and close. In both presentations the controls float transparently over
+  the top of the page, so a cover image starts flush at the very top; the side
+  panel has square corners while the centered modal keeps rounded corners. The
+  page keeps its cover and icon
   controls (also available from the page `⋯` menu), and clicking outside the
   overlay dismisses it. **Open as full page** leaves the overlay and opens the
   page in the normal full page view (with sidebar and tabs).
@@ -402,6 +408,149 @@ example Status: Planned, Active, Done).
   return to the **View** menu.
 - The **Projects** database has a **Board** view you can click to see
   this in action.
+
+### Calendar view
+
+A month calendar that places each page on day cells according to its date
+properties. **Every date format and range is supported**:
+
+- **Date** values appear on that day.
+- **Date & time** values appear on their day with their time shown on the event.
+- **Date range** values span every day from the start date to the end date
+  (an open-ended range appears on its start date). Multi-day events show
+  continuation styling across the days they cover.
+
+Open **Calendar options** under **Calendar layout** in the **View** popover to
+choose **which date fields appear in the calendar**. All date properties
+(Date, Date & time, date ranges, and any created/edited time date properties)
+are shown by default; tick or untick them to control the events. The choice is
+saved on the active view, or on the database for the All pages tab, and
+inline databases support the same calendar layout and options.
+
+Open **Card options** in the same **Calendar layout** section to choose
+**which properties are shown on the date cards**. It uses the same divider
+drag list as **Board → Card options**: drag properties above the line to show
+them on cards and below the line to hide them, and drag to reorder. The
+checkbox **Show property names (keys) as well as values, including the date
+field name on each card** controls whether each card property shows its
+property name/key beside the value and whether the event's source date field
+name appears on the card. Turn it off for compact value-only cards. This is
+useful when a database has many date properties and one row produces several
+calendar cards. Card options are saved per view (or per database for the All
+pages tab) just like the date-field selection.
+
+Hover a day cell and click its **+** button (or click the day cell itself) to
+**add a page on that date**. If multiple date fields are shown as calendar
+events, a chooser asks **which date property** should be set; if only one date
+field is shown, that field is set automatically. The date value follows the
+property's format: **Date** gets the day, **Date & time** gets that day at
+00:00, and **Date range** becomes a single-day range. New pages also use the
+normal template, filter and group defaults. When the database has no date
+properties — or no date fields are selected for the calendar — the calendar is
+empty and does **not** allow adding rows through day clicks; use the normal
+**+ New page** button instead.
+
+Use the calendar navigation arrows and **Today** to move around: **|<** and
+**>|** jump to the previous/next non-empty month (the next month that has
+events), while **<** and **>** move one month at a time; they are disabled
+when there is no earlier/later month with events. Click **Go to…** to open
+the **Go to date** overlay and enter a year and month to jump straight there.
+The first day of the week follows the workspace's regional setting. Click an
+event card to open its page using the view's **Open pages as** setting.
+Filters, sorts and row limits still apply to the pages included in the
+calendar. If a database has no date properties, the calendar shows a hint to
+add a Date column.
+
+### Dashboard view
+
+A **Dashboard** view shows a responsive grid of live **widgets** — charts and
+single-value **metrics** — computed from the rows of its database. Widgets are
+not snapshots: every render resolves them against the database's current
+columns and rows, so edits to cells, filters and schema changes are reflected
+immediately.
+
+- Open **Edit dashboard** (in the dashboard toolbar, or under **Dashboard
+  layout** in the **View** popover) to add, configure, reorder, duplicate or
+  remove widgets and to choose a 2-, 3- or 4-column grid. **Done** leaves edit
+  mode. Save actions apply immediately to the active saved view (or to the
+  database for the All pages tab); inline databases support the same
+  dashboard layout and editing in their page-local config.
+- **Chart widgets** reuse the chart block types and settings: bar, line,
+  stacked bar, pie, donut, radar, scatter, bubble and mixed, with aggregation,
+  grouping (series), comparison/size properties, palette, legend, stacking and
+  their own AND filters. Charts support hover tooltips, series highlighting
+  and drag-to-zoom like chart blocks. Click the **View larger** expand button
+  on a chart widget to peek at it at a bigger scale in a modal — tooltips and
+  drag-to-zoom work there too; press Escape, click outside or use the close
+  button to return to the dashboard.
+- **Metric widgets** show a single aggregate (count, sum, average, median,
+  minimum or maximum) of a property, or a row count when no property is
+  needed, with an optional title, span and filter.
+- Each widget can have its own **filter** which is combined with the view's
+  filter for that widget. Dashboard widgets always reflect the view's filtered
+  rows; the view's page limit is bypassed for the dashboard so summaries cover
+  the whole filtered result.
+- **Dynamic behaviour:** widgets bind to column keys, not labels or stored
+  types. Renaming a property updates widget titles, axes and tooltips
+  immediately. A deleted optional chart role (grouping, comparison, size) is
+  dropped with a warning; a deleted required property shows a **Needs
+  attention** card with a **Configure** button instead of disappearing (the
+  widget recovers if the property returns). Changing a number column to text
+  shows “No numeric values” rather than a wrong number. Widgets saved by a
+  newer version with an unknown kind appear as **Unsupported widget** cards
+  and are preserved untouched.
+- An empty dashboard offers **Add chart**, **Add metric** and **Add suggested
+  widgets** (a starter set derived from the current schema: row count, the
+  first numeric total, and charts by the first select property). Nothing is
+  saved until you add a widget. In a locked database or read-only workspace,
+  dashboards render normally (hover tooltips and drag-to-zoom still work) but
+  all edit controls are hidden.
+
+### Timeline view
+
+A **Timeline** view plots each row as a horizontal bar on a continuous time
+axis — useful for roadmaps, project schedules, milestones and date ranges.
+
+- **Start date property** is the column placing rows on the axis; when unset,
+  the timeline uses the first date-like property in the database. An optional
+  **End date property** extends single-date rows into spans. A date-range
+  value on the start property supplies its own end, even if an end property is
+  also configured. Date formats work as in the calendar: dates, date & times
+  (times appear in tooltips) and ranges, including open-ended (`start/`) and
+  reversed ranges (normalized).
+- A row with a start date but no usable end date renders as a **milestone**
+  diamond at its start day. Open-ended ranges show an ongoing cap on their
+  right edge.
+- Rows with a missing or invalid start date are never dropped: they appear in
+  the **No date** lane at the bottom with their title and properties, and open
+  their page on click.
+- Use the toolbar **Day / Week / Month / Quarter / Year** zoom buttons to change
+  the axis scale. Zoom is saved on the active view (or the database for All
+  pages); in a locked or read-only workspace it is a temporary session change.
+  **Today** scrolls the accent today line into view; the axis header shows
+  period and tick labels, with weekend shading at day/week zoom.
+- **View Group by** turns visible groups into lanes sharing one time axis
+  (group order and hidden groups follow the view's existing grouping settings).
+- **Timeline options** under **Timeline layout** in the **View** popover (or
+  the toolbar) opens the settings: start/end date properties, zoom, **Colour
+  by** (an optional Select or Multi-select property whose option colours tint
+  bars), and the **properties** shown under row labels and in tooltips (drag
+  across the divider to show/hide and reorder, plus **Show property names**).
+  Settings are saved per view (or per database for All pages) and inline
+  databases support the same timeline layout and options.
+- Hover or focus a bar, milestone or row label for a detail tooltip with the
+  title, formatted date span/duration and properties; click or press Enter to
+  open the database page using the view's **Open pages as** mode.
+- **Dynamic behaviour:** timeline bindings use column keys, so renaming a
+  property updates labels immediately. A missing or retyped start property
+  shows a configuration notice with a **Timeline options** action instead of
+  silently plotting wrong dates. A deleted optional end property falls back to
+  range ends/milestones, a missing colour property uses the theme accent and
+  missing display properties are skipped — each with a subtle notice. Filters,
+  sorts, grouping and the view's page limit apply to the underlying rows; use
+  **Load more** when the database is paged.
+- In a locked database or read-only workspace the timeline still renders,
+  scrolls, shows tooltips and opens pages, but options cannot be saved.
 
 ### Sorting, grouping and filtering
 
@@ -437,9 +586,9 @@ changes show a marker in the view bar until you save or clear them in the
 
 - Open the **View** popover to change the view icon (the button before the
   view name), edit the **View name**, **Sort** and **Group by**, choose the
-  **View layout** (Table, List or Board), configure the options for that
-  layout (Table options, List layout or Board layout), and set **Open pages
-  as**.
+  **View layout** (Table, List, Board, Calendar, Dashboard or Timeline), configure the options for
+  that layout (Table options, List layout, Board layout, Calendar options, Dashboard layout or Timeline options),
+  and set **Open pages as**.
 - Drag view tabs to reorder them, or double-click/use the view menu to
   rename a view or pick its icon.
 - Open the database `⋯` menu → **Layout** and use **View list position** to
@@ -452,7 +601,7 @@ changes show a marker in the view bar until you save or clear them in the
   card presents its page: **Page** (normal full page), **Modal** (centered
   over the current view) or **Side panel** (slides in from the right, locked
   to the right edge at roughly half the window width). This works for every
-  view layout — Table, List and Board, including inline databases — and is
+  view layout — Table, List, Board, Calendar, Dashboard and Timeline, including inline databases — and is
   saved per view (or on the database for the All pages tab). When a view has no
   explicit mode it inherits the database setting; Table and List default to
   Page and Board defaults to Modal.

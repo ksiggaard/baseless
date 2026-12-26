@@ -17,6 +17,8 @@ pub enum BlockType {
     Divider,
     /// Standalone image line: `![alt](assets/…){width=… crop=…}` kept verbatim in `text`.
     Image,
+    /// Standalone audio line: `[audio](assets/…)` kept verbatim in `text`.
+    Audio,
     /// Standalone page link block: `[[DOC-id]]` on its own line.
     PageLink,
     /// Standalone external link block: `[link:<style>] <url> <json-meta>`.
@@ -50,6 +52,7 @@ impl BlockType {
             BlockType::Code => "code",
             BlockType::Divider => "divider",
             BlockType::Image => "image",
+            BlockType::Audio => "audio",
             BlockType::PageLink => "pagelink",
             BlockType::Link => "link",
             BlockType::Table => "table",
@@ -73,6 +76,7 @@ impl BlockType {
             "code" | "codeblock" => BlockType::Code,
             "divider" | "hr" => BlockType::Divider,
             "image" => BlockType::Image,
+            "audio" => BlockType::Audio,
             "pagelink" => BlockType::PageLink,
             "link" => BlockType::Link,
             "table" => BlockType::Table,
@@ -371,6 +375,18 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             }
         }
 
+        // Standalone audio block: `[audio](assets/...)`.
+        if let Some(rest) = t.strip_prefix("[audio](") {
+            if let Some(path) = rest.strip_suffix(')') {
+                if path.starts_with("assets/") && !path.is_empty() && !path.chars().any(char::is_whitespace) {
+                    flush(&mut para, &mut blocks);
+                    blocks.push(Block::new(BlockType::Audio, t.trim_end()));
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+
         // Standalone link block: `[link:card|url|title] <url> <json>`.
         if t.starts_with("[link:card] ") || t.starts_with("[link:url] ") || t.starts_with("[link:title] ") || t.starts_with("[link:embed] ") {
             flush(&mut para, &mut blocks);
@@ -601,6 +617,7 @@ fn render_single(b: &Block) -> String {
         }
         BlockType::Divider => "---".to_string(),
         BlockType::Image => b.text.clone(),
+        BlockType::Audio => b.text.clone(),
         BlockType::PageLink => b.text.clone(),
         BlockType::Link => b.text.clone(),
         BlockType::Table => format!("```table\n{}\n```", b.text),

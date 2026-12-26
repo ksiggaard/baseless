@@ -18,11 +18,12 @@ export const CREDITS_SECTIONS = [
         note: "Syntax highlighting in code blocks.",
       },
       {
-        name: "material-symbols",
-        version: "0.51.0",
-        license: "Apache-2.0",
-        url: "https://github.com/google/material-design-icons",
-        note: "Monochrome icon font (Material Symbols Rounded).",
+        name: "Tabler Icons",
+        version: "3.62.0",
+        license: "MIT",
+        url: "https://tabler.io/icons",
+        copyright: "Copyright © 2020-2026 Paweł Kuna",
+        note: "Monochrome icon font (@tabler/icons-webfont) used across the interface.",
       },
       {
         name: "emojilib",
@@ -39,6 +40,14 @@ export const CREDITS_SECTIONS = [
         url: "https://github.com/mermaid-js/mermaid",
         copyright: "Copyright © 2014 - 2026 Knut Sveidqvist",
         note: "Diagram rendering for Mermaid code blocks (bundled locally).",
+      },
+      {
+        name: "xlsx",
+        version: "0.18.5",
+        license: "Apache-2.0",
+        url: "https://github.com/SheetJS/sheetjs",
+        copyright: "Copyright © SheetJS LLC and contributors",
+        note: "Excel (.xlsx) and OpenDocument (.ods) spreadsheet import/export.",
       },
       {
         name: "Architects Daughter",
@@ -62,6 +71,14 @@ export const CREDITS_SECTIONS = [
         license: "MIT",
         url: "https://github.com/rusqlite/rusqlite",
         note: "SQLite bindings for Rust; the local index is SQLite (SQLite itself is public domain).",
+      },
+      {
+        name: "regex",
+        version: "1.13.2",
+        license: "MIT OR Apache-2.0",
+        url: "https://github.com/rust-lang/regex",
+        copyright: "The Rust Project Developers",
+        note: "Regular expressions in core/ (frontmatter, templates, search and formulas).",
       },
       {
         name: "yaml-rust2",

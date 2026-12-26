@@ -1,9 +1,9 @@
 import { EMOJI_KEYWORDS } from "./emoji-data.js";
-import { MATERIAL_ICONS } from "./material-icons.js";
+import { TABLER_ICONS, tablerIconName } from "./tabler-icons.js";
 import hljs from "./hljs.bundle.js";
 import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
-import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
+import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, isAiModeCycleShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
@@ -37,7 +37,7 @@ import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } fr
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
-import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorTextMidpoint, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
+import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorArchHandle, setConnectorArchFromPoint, resetConnectorArch, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
 import { renderDrawingSvg } from "./drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "./drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "./drawing-view.js";
@@ -47,15 +47,26 @@ import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInline
 import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
+import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
+import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
+import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalendarEvents } from "./overall-calendar-model.js";
+import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
+import { renderChartSvg } from "./chart-svg.js";
+import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, createMetricWidget, updateDashboardWidget, removeDashboardWidget, moveDashboardWidget, duplicateDashboardWidget, resolveDashboardWidgets, suggestDashboardWidgets, resolveWidgetSpan, formatMetricValue } from "./dashboard-model.js";
+import { TIMELINE_ZOOMS, TIMELINE_DEFAULT_ZOOM, normalizeTimelineConfig, resolveTimelineBindings, buildTimelineItems, timelineRange, timelineAxis, timelineBarGeometry, timelineTodayX, buildTimelineLanes, formatTimelineSpan } from "./timeline-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
-import { AI_MODES, normalizeAiMode, aiModeInfo, aiModeAllowsTool, isReadOnlyAiTool } from "../ai-modes.js";
+import { AI_MODES, normalizeAiMode, nextAiMode, aiModeInfo, aiModeAllowsTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import { renderAiMarkdown } from "./ai-markdown.js";
+import { extractRemoteImageLines, replaceRemoteImageLines } from "./ai-page-images.js";
+import { convertMarkdownTables } from "./ai-page-tables.js";
+import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../ai-database.js";
+import { buildAiDrawing } from "../ai-drawing.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -144,6 +155,10 @@ function contentSettings() {
 function canAddImages() {
   const c = contentSettings();
   return c.allow_images && canStoreFile(c, "images");
+}
+
+function canAddAudio() {
+  return !currentReadonly() && canStoreFile(contentSettings(), "audio");
 }
 
 /** View options (density/font/toc) of the current selection's data. */
@@ -268,7 +283,11 @@ const state = {
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
+  calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
+  dashboardEdit: {},     // `${tableId}:${viewId|all}` -> bool (dashboard edit-mode session state)
+  timelineZoom: {},      // `${tableId}:${viewId|all}` -> zoom id (session-only override for locked/read-only views)
+  overallCalendar: { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false }, // top-level calendar across all databases
   rowSelection: {},      // tableId -> Set(rowId) (checkbox-selected rows for bulk actions)
   inlineTables: {},      // inline scope key -> {pageId, inlineId, tableId, config, data, error, loading}
   pageMenu: null,        // { x, y } — page "…" menu in the upper-right of the page header
@@ -299,7 +318,7 @@ const state = {
   ai: {
     prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
-    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null,
+    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null, modeMenuOpen: false,
     mode: normalizeAiMode(localStorage.getItem("baseless.aiMode")),
     sheetHeight: AI_SHEET_DEFAULT_FRACTION,
     panelWidth: (() => {
@@ -519,6 +538,7 @@ async function loadElement(kind, id) {
   aiCapturedText = "";
   if (state.drawingFocus && (kind !== "page" || id !== state.drawingFocus.pageId)) state.drawingFocus = null;
   if (kind === "library") { await loadLibrary(); return; }
+  if (kind === "calendar") { await loadOverallCalendar(); return; }
   if (kind === "settings") { state.selection = { kind: "settings" }; return; }
   if (kind === "workspace") { state.selection = { kind: "workspace" }; return; }
   if (kind === "page") await loadPage(id);
@@ -557,6 +577,41 @@ async function openLibrary({ newTab = false } = {}) {
   await loadLibrary();
 }
 
+/** Re-fetch every database's rows/columns for the top-level Overall calendar. */
+async function loadOverallCalendar() {
+  state.drawingFocus = null;
+  state.overallCalendar.loading = true;
+  state.overallCalendar.error = "";
+  state.selection = { kind: "calendar" };
+  render();
+  const databases = state.elements.filter((e) => e.kind === "database");
+  const tables = await Promise.all(databases.map(async (db) => {
+    try {
+      const r = await api.request("table", { tableId: db.id, raw: true });
+      if (!r || !r.ok || !r.result) return null;
+      const res = r.result;
+      return { id: db.id, name: res.name || db.title || db.id, defs: res.column_defs || [], rows: res.rows || [] };
+    } catch { return null; }
+  }));
+  const sources = overallCalendarSources(tables.filter(Boolean));
+  const prevHidden = state.overallCalendar?.fieldHidden instanceof Map ? state.overallCalendar.fieldHidden : new Map();
+  const fieldHidden = new Map();
+  for (const src of sources) {
+    const valid = new Set((src.dateFields || []).map((d) => d.key));
+    const prev = prevHidden.get(src.id);
+    if (!(prev instanceof Set)) continue;
+    const next = new Set([...prev].filter((key) => valid.has(key)));
+    if (next.size) fieldHidden.set(src.id, next);
+  }
+  state.overallCalendar = { loading: false, error: "", sources, fieldHidden, sourcesOpen: false };
+  render();
+}
+
+/** Open the top-level calendar across all databases in the current or new tab. */
+async function openOverallCalendar({ newTab = false } = {}) {
+  await openElement("calendar", "calendar", { newTab });
+}
+
 /** Open Settings as its own tab (reusing an existing Settings tab). */
 function openSettings({ tab = null } = {}) {
   if (tab) state.settingsTab = String(tab);
@@ -590,7 +645,7 @@ function openWorkspaceView() {
 
 function syncActiveTabTitle() {
   const t = state.tabs[state.activeTab];
-  if (!t || t.kind === "library" || t.kind === "settings" || t.kind === "workspace") return;
+  if (!t || t.kind === "library" || t.kind === "calendar" || t.kind === "settings" || t.kind === "workspace") return;
   if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
   const d = state.selection.data;
   if (!d) return;
@@ -614,6 +669,33 @@ async function closeTab(i) {
   render();
 }
 
+/** Render a legacy Material icon name (or Tabler name) as a Tabler icon. */
+function decorateTablerIcon(node, iconName) {
+  const name = String(iconName ?? "").trim();
+  if (!node || !name) return node;
+  const tabler = tablerIconName(name);
+  for (const cls of [...node.classList]) if (cls.startsWith("ti-")) node.classList.remove(cls);
+  node.classList.add("ti", `ti-${tabler}`);
+  if (!node.dataset.materialIcon) node.dataset.materialIcon = name;
+  node.dataset.tablerIcon = tabler;
+  node.textContent = "";
+  return node;
+}
+
+/** Update an existing .mi icon element to another icon (Material or Tabler name). */
+function setTablerIcon(node, iconName) {
+  if (!node) return null;
+  const name = String(iconName ?? "").trim();
+  if (!name) return node;
+  const tabler = tablerIconName(name);
+  for (const cls of [...node.classList]) if (cls.startsWith("ti-")) node.classList.remove(cls);
+  node.classList.add("mi", "ti", `ti-${tabler}`);
+  node.dataset.materialIcon = name;
+  node.dataset.tablerIcon = tabler;
+  node.textContent = "";
+  return node;
+}
+
 const el = (tag, attrs = {}, ...children) => {
   if (attrs == null) attrs = {};
   const node = document.createElement(tag);
@@ -627,6 +709,11 @@ const el = (tag, attrs = {}, ...children) => {
   for (const c of children.flat()) {
     if (c == null) continue;
     node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  if (node.classList.contains("mi")) {
+    const hasElementChild = [...node.childNodes].some((n) => n.nodeType === Node.ELEMENT_NODE);
+    const raw = hasElementChild ? "" : node.textContent.trim();
+    if (raw) decorateTablerIcon(node, raw);
   }
   return node;
 };
@@ -719,6 +806,7 @@ async function refreshAiChats() {
 
 async function reload() {
   state.drawingRefs = {};
+  chartTableCache.clear();
   const r = await api.request("ingest");
   if (!r.ok) {
     state.queryError = r.error;
@@ -735,6 +823,7 @@ async function reload() {
 async function reopenSelection() {
   const sel = state.selection;
   if (sel.kind === "library") { const r = await api.request("library"); state.library.elements = r.ok ? (r.result.elements || []) : []; return; }
+  if (sel.kind === "calendar") { await loadOverallCalendar(); return; }
   if (sel.kind === "page") await loadPage(sel.id);
   else if (sel.kind === "database" && sel.inlineKey) await loadInlineDatabaseSelection(sel.inlineKey);
   else if (sel.kind === "database") await loadTable(sel.id);
@@ -863,7 +952,16 @@ async function loadTable(id) {
     params.group_order = st.tempGroupDisplay.order || [];
   }
   if (prevPage && prevPage.limit != null) params.limit = prevPage.limit;
-  const r = await api.request("table", params);
+  let r = await api.request("table", params);
+  // Dashboards aggregate the full filtered result set, so bypass the database
+  // row_limit when the loaded view is a dashboard layout (explicit page size
+  // from Load more is still cleared for the dashboard's own request).
+  if (r.ok && r.result && r.result.layout === "dashboard" && r.result.has_more) {
+    const fullParams = { ...params, ignore_row_limit: true };
+    delete fullParams.limit;
+    const full = await api.request("table", fullParams);
+    if (full.ok && full.result) r = full;
+  }
   state.selection = { kind: "database", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
   if (r.ok && r.result) {
     const sessionView = !!(st && st.sessionView);
@@ -1260,9 +1358,11 @@ const BLOCK_COMMANDS = [
   { type: "quote", keywords: ["quote", "blockquote"], label: "Quote", hint: "Capture a quote" },
   { type: "spoiler", keywords: ["spoiler", "secret", "hidden", "hide", "reveal"], label: "Spoiler", hint: "Hidden text revealed with an eye button" },
   { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
+  { type: "__chart", keywords: ["chart", "graph", "plot", "bar", "line", "pie", "donut", "radar", "scatter", "bubble", "visualization"], label: "Chart", hint: "Create a chart from database rows" },
   { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
+  { type: "__audio", keywords: ["audio", "sound", "voice", "record", "recording", "microphone", "mic", "music"], label: "Audio", hint: "Insert an audio file or record from the microphone" },
   { type: "table", keywords: ["table", "grid", "spreadsheet", "sheet"], label: "Table", hint: "Insert a table with rows, columns and merges" },
 ];
 
@@ -1275,7 +1375,7 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 }
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
-const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "link", "table", "inlinedb", "pagelink", "drawing"]);
+const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "audio", "link", "table", "inlinedb", "pagelink", "drawing"]);
 
 /** Table, inline database and drawing blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
@@ -1361,7 +1461,7 @@ function closeSlash() {
 
 function filteredCommands() {
   const q = (slash?.query || "").toLowerCase();
-  const commands = BLOCK_COMMANDS.filter((c) => c.type !== "__image" || canAddImages());
+  const commands = BLOCK_COMMANDS.filter((c) => (c.type !== "__image" || canAddImages()) && (c.type !== "__audio" || canAddAudio()));
   if (!q) return commands;
   return commands.filter((c) => c.keywords.some((k) => k.includes(q)) || c.label.toLowerCase().includes(q));
 }
@@ -1722,6 +1822,46 @@ function applyCommand(type) {
     }
     closeSlash();
     pickImageForBlock(uid);
+    return;
+  }
+  if (type === "__audio") {
+    if (!canAddAudio()) { closeSlash(); showToast("Audio files are disabled in this workspace"); return; }
+    const uid = slash.blockUid;
+    const b = editorBlocks().find((x) => x.__uid === uid);
+    if (b && typeof b.text === "string") {
+      b.text = b.text.replace(/\s*\/[^\s]*$/, "").trimEnd();
+      blocksCommit();
+      rerenderMain();
+    }
+    closeSlash();
+    openAudioChooser(uid);
+    return;
+  }
+  if (type === "__chart") {
+    const uid = slash.blockUid;
+    const blocks = editorBlocks();
+    const b = blocks.find((x) => x.__uid === uid);
+    closeSlash();
+    if (!b) return;
+    b.type = "code";
+    b.text = serializeChartConfig(defaultChartConfig());
+    b.lang = "chart";
+    delete b.line_numbers;
+    delete b.preview_only;
+    const at = blocks.indexOf(b);
+    if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
+      const after = newBlock("paragraph", "");
+      after.__uid = blockEditorData().__uid.next++;
+      blocks.splice(at + 1, 0, after);
+    }
+    blocksCommit();
+    rerenderMain();
+    openChartConfigDialog(b.text, (jsonText) => {
+      const cur = editorBlocks().find((x) => String(x.__uid) === String(uid));
+      if (cur) cur.text = jsonText;
+      blocksCommit();
+      rerenderMain();
+    });
     return;
   }
   if (type === "__mermaid") {
@@ -2150,6 +2290,116 @@ async function deleteElement(kind, id, mode = "cascade") {
   render();
 }
 
+async function confirmAndDeleteElement(kind, id, element = null) {
+  const el = element || state.elements.find((e) => e.kind === kind && e.id === id)
+    || (state.selection.kind === kind && state.selection.id === id
+      ? { kind, id, title: kind === "page" ? state.selection.data?.title : state.selection.data?.name }
+      : null);
+  const name = el?.title || el?.name || id;
+  const descendants = descendantIds(id);
+  if (descendants.length > 0) {
+    const mode = await confirmDeleteDialog({
+      title: `Delete “${name}”?`,
+      message: `It has ${descendants.length} child element${descendants.length === 1 ? "" : "s"} (pages and databases inside it). Delete them too, or keep them in the Library as parentless pages/databases? This can't be undone.`,
+    });
+    if (!mode) return;
+    await deleteElement(kind, id, mode);
+    return;
+  }
+  const ok = await confirmDialog({
+    title: `Delete “${name}”?`,
+    message: kind === "database"
+      ? "This database and all of its pages will be permanently removed. This can't be undone."
+      : "This page and everything in it will be permanently removed. This can't be undone.",
+    confirmLabel: kind === "database" ? "Delete database" : "Delete page",
+  });
+  if (!ok) return;
+  await deleteElement(kind, id, "cascade");
+}
+
+/** Confirm deleting a database row page from the page menu. A row page is
+ *  the page representation of a database row, so deleting it removes the row
+ *  (and its calendar/board/table entry) as well as the page file. */
+async function confirmAndDeleteRowPage(row, pageId, title = "") {
+  if (!row || !row.row_id) return false;
+  const name = title || "Untitled";
+  const ok = await confirmDialog({
+    title: `Delete “${name}”?`,
+    message: "This page and its entry in the database will be permanently removed. This can't be undone.",
+    confirmLabel: "Delete page",
+  });
+  if (!ok) return false;
+  return deleteRowPage(row, pageId);
+}
+
+/** Delete a row page together with its database row and return to the view
+ *  the page was opened from (for example the calendar). */
+async function deleteRowPage(row, pageId = null) {
+  const rowId = row && row.row_id ? String(row.row_id) : "";
+  if (!rowId) return false;
+  const deletedPageId = pageId || (state.selection && state.selection.kind === "page" ? state.selection.id : "");
+  const gone = new Set([rowId, deletedPageId].filter(Boolean));
+  // Drop any debounced save for the page that is about to be deleted.
+  if (bodySaveTimer) { clearTimeout(bodySaveTimer); bodySaveTimer = null; }
+  const r = await api.request("delete_row", { rowId });
+  if (!r || !r.ok) { showToast((r && r.error) || "Could not delete page"); return false; }
+  // Modal / side-panel row page: close it without saving and reload the view
+  // underneath (the calendar, board, table or originating page).
+  const modal = state.cardModal;
+  if (modal && gone.has(modal.pageId)) {
+    const prev = modal.previous || {};
+    document.querySelector(".card-modal-overlay")?.remove();
+    state.cardModal = null;
+    state.selection = prev.selection || { kind: "welcome" };
+    await refresh();
+    const sel = state.selection;
+    if (sel.kind === "database") {
+      const target = sel.inlineKey || sel.id;
+      await loadTable(target);
+      syncActiveTabTitle();
+    } else if (sel.kind === "page") {
+      await loadPage(sel.id);
+      syncActiveTabTitle();
+    }
+    render();
+    return true;
+  }
+  // Full-page row page: drop its tab/history entry and go back to the view we
+  // came from (history stores the calendar/database view before the page).
+  const priorHistory = state.history.slice(0, Math.max(0, state.historyIndex)).filter((h) => !gone.has(h.id));
+  state.history = priorHistory;
+  state.historyIndex = priorHistory.length - 1;
+  const prevEntry = priorHistory.length ? priorHistory[priorHistory.length - 1] : null;
+  state.tabs = state.tabs.filter((t) => !gone.has(t.id));
+  if (state.activeTab >= state.tabs.length) state.activeTab = state.tabs.length - 1;
+  await refresh();
+  if (prevEntry) {
+    const tab = { kind: prevEntry.kind, id: prevEntry.id, title: "", ...(prevEntry.inlineKey ? { inlineKey: prevEntry.inlineKey } : {}) };
+    if (state.activeTab < 0 || !state.tabs[state.activeTab]) {
+      state.tabs.push(tab);
+      state.activeTab = state.tabs.length - 1;
+    } else {
+      state.tabs[state.activeTab] = tab;
+    }
+    if (prevEntry.kind === "database" && prevEntry.inlineKey) await loadInlineDatabaseSelection(prevEntry.inlineKey);
+    else await loadElement(prevEntry.kind, prevEntry.id);
+    syncActiveTabTitle();
+    render();
+    return true;
+  }
+  if (state.activeTab >= 0 && state.tabs[state.activeTab]) {
+    const t = state.tabs[state.activeTab];
+    if (t.kind === "database" && t.inlineKey) await loadInlineDatabaseSelection(t.inlineKey);
+    else await loadElement(t.kind, t.id);
+    syncActiveTabTitle();
+  } else {
+    state.selection = { kind: "welcome" };
+  }
+  await refresh();
+  render();
+  return true;
+}
+
 async function sidebarAction(action, kind, id, element) {
   closeSidebarMenu();
   if (action === "private") {
@@ -2386,7 +2636,7 @@ function renderSidebarSection(key, label, count, body, opts = {}) {
   );
 }
 
-/** Default type icon (Material, monochrome white): page vs database. */
+/** Default type icon (monochrome, mapped to Tabler): page vs database. */
 function defaultTypeIcon(kind, extraClass = "") {
   const name = kind === "database" ? "table_chart" : kind === "library" ? "library_books" : "description";
   return el("span", { class: `el-icon mi sidebar-icon sidebar-default-icon ${extraClass}`.trim() }, name);
@@ -2592,7 +2842,7 @@ function renderSidebarItems() {
             const icon = view && view.icon ? String(view.icon) : "";
             if (icon.startsWith("material:")) return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
             if (icon) return el("span", { class: "sidebar-icon sidebar-view-emoji" }, icon);
-            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : "table_chart";
+            const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : view && view.layout === "timeline" ? "timeline" : "table_chart";
             return el("span", { class: "el-icon mi sidebar-icon", "data-material-icon": def }, def);
           })(),
         ),
@@ -3881,7 +4131,7 @@ function openColumnsVisibilityMenu(anchor, tableId, data) {
   };
 }
 
-/** Searchable Material Symbols picker for a database property's icon (stored
+/** Searchable Tabler icon picker for a database property's icon (stored
  *  as `config.icon` on the column; default is the property type's icon). */
 function openColumnIconPicker(anchor, def, tableId, label, after = null) {
   document.querySelectorAll(".col-icon-picker").forEach((n) => n.remove());
@@ -3902,7 +4152,7 @@ function openColumnIconPicker(anchor, def, tableId, label, after = null) {
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeColIconPicker(); } };
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    const list = (q ? MATERIAL_ICONS.filter((n) => n.includes(q)) : MATERIAL_ICONS).slice(0, 240);
+    const list = (q ? TABLER_ICONS.filter((n) => n.includes(q)) : TABLER_ICONS).slice(0, 240);
     grid.replaceChildren(...list.map((n) => el("button", {
       class: `col-icon-item mi${n === current ? " on" : ""}`, title: n,
       onmousedown: async (e) => { e.preventDefault(); e.stopPropagation(); await setColumnIcon(n); },
@@ -5469,11 +5719,111 @@ function renderAddRowSplit(tableId, data, fields) {
   return el("div", { class: "add-row-split" }, primary, caret);
 }
 
+/** "Go to date" overlay for calendar views: asks for a year and month and
+ *  jumps the calendar to that month. */
+function openCalendarGotoDialog(current, onGo) {
+  document.querySelectorAll(".calendar-goto-overlay").forEach((n) => n.remove());
+  const now = new Date();
+  const curY = current && Number.isFinite(current.year) ? current.year : now.getFullYear();
+  const curM = current && Number.isFinite(current.month) ? current.month : now.getMonth() + 1;
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const overlay = el("div", { class: "confirm-overlay calendar-goto-overlay" });
+  const yearInput = el("input", {
+    class: "form-input", type: "number", min: "1", max: "9999", step: "1",
+    value: String(curY), "aria-label": "Year", placeholder: "2026",
+  });
+  const monthSel = el("select", { class: "form-input", "aria-label": "Month" },
+    ...monthNames.map((name, i) => el("option", { value: String(i + 1), selected: i + 1 === curM ? "selected" : null }, name)));
+  monthSel.value = String(curM);
+  const error = el("div", { class: "form-warning", role: "alert" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const go = () => {
+    const next = normalizeCalendarMonthInput(yearInput.value, monthSel.value);
+    if (!next) {
+      error.textContent = "Enter a year (1–9999) and choose a month.";
+      yearInput.classList.add("invalid");
+      yearInput.focus();
+      return;
+    }
+    close();
+    if (typeof onGo === "function") onGo(next);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === "Enter" && overlay.contains(document.activeElement)) { e.preventDefault(); go(); }
+  };
+  yearInput.addEventListener("input", () => { error.textContent = ""; yearInput.classList.remove("invalid"); });
+  overlay.append(el("div", { class: "confirm-dialog calendar-goto-dialog", role: "dialog", "aria-label": "Go to date" },
+    el("div", { class: "confirm-title" }, "Go to date"),
+    el("div", { class: "confirm-msg" }, "Enter the year and choose the month to jump to."),
+    el("div", { class: "calendar-goto-fields" },
+      el("label", { class: "form-label" }, el("span", { class: "form-label-text" }, "Year"), yearInput),
+      el("label", { class: "form-label" }, el("span", { class: "form-label-text" }, "Month"), monthSel),
+    ),
+    error,
+    el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: go }, "Go to date"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  requestAnimationFrame(() => { yearInput.focus(); yearInput.select?.(); });
+}
+
+/** Add a page (database row) on an ISO day using the chosen date property.
+ *  Existing new-row/template/filter/group defaults are preserved. */
+async function addCalendarPage(tableId, data, iso, def, group = null) {
+  if (!data || data.locked || currentReadonly() || !def) return null;
+  const value = calendarDateValueForDay(iso, dateConfigForColumn(def).format);
+  if (!value) return null;
+  const fields = rowDefaultsFields(tableId, data, { [def.key]: value }, group);
+  const res = await addRowFromTemplate(tableId, fields);
+  if (!res) return null;
+  return res;
+}
+
+/** Ask which shown date property to set when adding a page from a calendar
+ *  day and multiple date fields are displayed. */
+function openCalendarAddPropertyDialog(tableId, data, iso, dateDefs, opts = {}) {
+  document.querySelectorAll(".calendar-add-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay calendar-add-overlay" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const choose = el("div", { class: "calendar-add-props" },
+    ...dateDefs.map((def) => {
+      const dcfg = dateConfigForColumn(def);
+      const fmt = dcfg.format === "range" ? "Date range" : dcfg.format === "datetime" ? "Date & time" : "Date";
+      return el("button", {
+        class: "calendar-add-prop", type: "button", "data-date-key": def.key,
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+        onclick: () => { close(); void addCalendarPage(tableId, data, iso, def, opts.group || null); },
+      },
+        el("span", { class: "prop-type-icon mi", "aria-hidden": "true" }, columnIcon(def)),
+        el("span", { class: "calendar-add-prop-label" }, def.label || def.key),
+        el("span", { class: "calendar-add-prop-type" }, fmt),
+      );
+    }),
+  );
+  overlay.append(el("div", { class: "confirm-dialog calendar-add-dialog", role: "dialog", "aria-label": "Add page on date" },
+    el("div", { class: "confirm-title" }, `Add page on ${iso}`),
+    el("div", { class: "confirm-msg" }, "Which date property should be set to this date?"),
+    choose,
+    el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
   const paged = isTablePaged(data);
-  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : "table";
+  const layout = data.layout === "list" ? "list" : data.layout === "board" ? "board" : data.layout === "calendar" ? "calendar" : data.layout === "dashboard" ? "dashboard" : data.layout === "timeline" ? "timeline" : "table";
   const boardMode = layout === "board";
   const columns = displayTableColumns(tableId, data);
   const rows = displayTableRows(tableId, data);
@@ -5634,7 +5984,7 @@ function renderEditableTable(tableId, data) {
             if (it.kind === "flex") return el("span", { class: "db-list-flex", "aria-hidden": "true" });
             if (it.kind === "separator") return el("span", { class: "db-list-separator", "aria-hidden": "true" });
             const def = listDefByKey(it.key);
-            return def ? el("span", { class: "db-list-prop", "data-key": it.key }, listValueNode(row, def)) : null;
+            return def ? el("span", { class: "db-list-prop", "data-key": it.key }, timelineValueNode(row, def)) : null;
           }),
         );
       }),
@@ -5728,7 +6078,7 @@ function renderEditableTable(tableId, data) {
     const card = (row, tone = "gray") => {
       const title = row[titleLabel] == null ? "" : String(row[titleLabel]);
       const props = boardProps.map((def) => {
-        const node = listValueNode(row, def);
+        const node = timelineValueNode(row, def);
         return el("div", { class: "db-board-card-prop", "data-key": def.key }, el("span", { class: "db-board-card-prop-label" }, def.label || def.key), node);
       });
       const cover = boardShowCover && row.page_cover ? row.page_cover : null;
@@ -5854,14 +6204,176 @@ function renderEditableTable(tableId, data) {
     });
     return el("div", { class: `db-board db-board-${boardCardSize}`, "data-board-by": boardBaseDef.key }, ...cols);
   };
+  // ---- Calendar layout ---------------------------------------------------
+  // Month grid of the view's filtered rows: date, datetime and date-range
+  // fields selected in Calendar options are placed on every covered day.
+  const buildCalendar = (calRows, group = null) => {
+    const dateDefs = calendarDateFields(defs);
+    if (!dateDefs.length) {
+      return el("div", { class: "db-calendar-empty placeholder" },
+        el("div", {}, "Calendar view needs a date property — add a Date column in table view."),
+      );
+    }
+    const selected = effectiveCalendarDates(data.calendar, defs);
+    if (!selected.length) {
+      return el("div", { class: "db-calendar-empty placeholder" },
+        el("div", {}, "No date fields selected for this calendar."),
+        ro ? null : el("button", {
+          class: "small-btn primary-btn", type: "button",
+          onmousedown: (e) => {
+            e.preventDefault();
+            openCalendarOptionsPopover(document.querySelector(".db-views-btn") || document.body, tableId, data);
+          },
+        }, "Calendar options…"),
+      );
+    }
+    const stCal = tableViewState(tableId);
+    const calKey = `${tableId}:${stCal.activeViewId || "all"}`;
+    const today = todayIso();
+    const [todayY, todayM] = (today || "2000-01-01").split("-").map(Number);
+    const savedMonth = state.calendarMonth[calKey];
+    const viewYM = savedMonth && Number.isFinite(savedMonth.year) && Number.isFinite(savedMonth.month)
+      ? savedMonth
+      : { year: todayY, month: todayM };
+    const goMonth = (delta) => {
+      state.calendarMonth[calKey] = shiftCalendarMonth(viewYM.year, viewYM.month, delta);
+      rerenderMain();
+    };
+    const goToday = () => {
+      state.calendarMonth[calKey] = { year: todayY, month: todayM };
+      rerenderMain();
+    };
+    const weekStart = normalizeRegional(state.meta.regional).week_start;
+    const weeks = monthGrid(viewYM.year, viewYM.month, weekStart);
+    const events = buildCalendarEvents(calRows, defs, selected);
+    const prevEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, -1);
+    const nextEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, 1);
+    const goYM = (ym) => {
+      if (!ym) return;
+      state.calendarMonth[calKey] = ym;
+      rerenderMain();
+    };
+    const navBtn = (icon, title, fn, disabled = false, extraClass = "") => el("button", {
+      class: `db-calendar-nav-btn mi${extraClass ? ` ${extraClass}` : ""}`, type: "button", title, "aria-label": title,
+      disabled: disabled ? "disabled" : null,
+      onmousedown: (e) => { e.preventDefault(); if (!disabled) fn(); },
+    }, icon);
+    const head = el("div", { class: "db-calendar-head" },
+      el("div", { class: "db-calendar-month" },
+        el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
+        el("span", { class: "db-calendar-month-label" }, calendarMonthLabel(viewYM.year, viewYM.month)),
+      ),
+      el("div", { class: "db-calendar-nav" },
+        navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
+        navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+        el("button", {
+          class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
+          onmousedown: (e) => {
+            e.preventDefault();
+            openCalendarGotoDialog(viewYM, (next) => goYM(next));
+          },
+        }, "Go to…"),
+        el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
+        navBtn("chevron_right", "Next month", () => goMonth(1)),
+        navBtn("last_page", "Next month with events", () => goYM(nextEventYM), !nextEventYM, "db-calendar-jump-btn db-calendar-jump-next"),
+      ),
+    );
+    const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },
+      ...calendarWeekdayLabels(weekStart).map((label) => el("div", { class: "db-calendar-weekday", role: "columnheader" }, label)));
+    const calendarCardConfig = data.calendar && typeof data.calendar === "object" ? data.calendar : null;
+    const cardPropertyDefs = calendarCardProperties(calendarCardConfig, defs);
+    const showPropertyNames = calendarShowPropertyNames(calendarCardConfig);
+    const selectedDateDefs = dateDefs.filter((d) => selected.includes(d.key));
+    const canAddToDate = !ro && !data.locked && selectedDateDefs.length > 0;
+    const requestCalendarAdd = (iso) => {
+      if (!canAddToDate) return;
+      if (selectedDateDefs.length === 1) {
+        void addCalendarPage(tableId, data, iso, selectedDateDefs[0], group);
+        return;
+      }
+      openCalendarAddPropertyDialog(tableId, data, iso, selectedDateDefs, { group });
+    };
+    const eventChip = (ev, iso) => {
+      const before = ev.isRange && iso > ev.start;
+      const after = ev.isRange && iso < ev.end;
+      const cls = `db-calendar-event db-calendar-tone-${ev.fieldIndex % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
+      const title = `${ev.title} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+      const row = ev.row && typeof ev.row === "object" ? ev.row : {};
+      const props = cardPropertyDefs.map((def) => {
+        const label = def.label || def.key;
+        return el("span", { class: "db-calendar-event-prop", "data-key": def.key },
+          showPropertyNames ? el("span", { class: "db-calendar-event-prop-name" }, label) : null,
+          el("span", { class: "db-calendar-event-prop-value" }, timelineValueNode(row, def)),
+        );
+      });
+      return el("button", {
+        class: cls, type: "button", title,
+        onmousedown: (e) => e.stopPropagation(),
+        onclick: (e) => { e.stopPropagation(); if (ev.page) openDatabaseRow(ev.page, data); },
+      },
+        el("span", { class: "db-calendar-event-head" },
+          ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+          el("span", { class: "db-calendar-event-title" }, ev.title),
+        ),
+        showPropertyNames ? el("span", { class: "db-calendar-event-field" }, ev.fieldLabel) : null,
+        ...props,
+      );
+    };
+    const grid = el("div", { class: "db-calendar-grid", role: "grid" },
+      weekdayRow,
+      ...weeks.map((days, wi) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
+        ...days.map((day) => {
+          const dayEvents = eventsForDay(events, day.iso);
+          const addBtn = canAddToDate ? el("button", {
+            class: "db-calendar-day-add mi", type: "button",
+            title: `Add page on ${day.iso}`, "aria-label": `Add page on ${day.iso}`,
+            onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); requestCalendarAdd(day.iso); },
+          }, "add") : null;
+          const dayEl = el("div", {
+            class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}${canAddToDate ? " can-add" : ""}`,
+            role: "gridcell", "data-calendar-day": day.iso,
+            onclick: canAddToDate ? (e) => {
+              if (e.target.closest?.(".db-calendar-event, .db-calendar-day-add")) return;
+              requestCalendarAdd(day.iso);
+            } : null,
+          },
+            el("div", { class: "db-calendar-day-head" },
+              el("span", { class: "db-calendar-day-num" }, String(day.day)),
+              el("span", { class: "db-calendar-day-tools" },
+                dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
+                addBtn,
+              ),
+            ),
+            el("div", { class: "db-calendar-events" }, ...dayEvents.map((ev) => eventChip(ev, day.iso))),
+          );
+          return dayEl;
+        }),
+      )),
+    );
+    return el("div", { class: "db-calendar", "data-calendar-view": selected.join(",") }, head, grid);
+  };
   const buildView = (viewRows, group = null) => {
     if (layout === "list") return dbScrollArea(el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows)));
     if (layout === "board") return dbScrollArea(el("div", { class: "tablewrap db-board-wrap" }, buildBoard(viewRows, group)));
+    if (layout === "calendar") return dbScrollArea(el("div", { class: "tablewrap db-calendar-wrap" }, buildCalendar(viewRows, group)));
+    if (layout === "dashboard") return el("div", { class: "tablewrap db-dashboard-wrap" }, renderDashboard(tableId, data, viewRows));
+    if (layout === "timeline") return renderTimeline(tableId, data, viewRows);
     return dbScrollArea(el("div", { class: "tablewrap" }, buildGrid(viewRows)));
   };
 
   const wraps = [];
-  if (groups) {
+  if (layout === "dashboard") {
+    wraps.push(buildView(displayRows));
+  } else if (layout === "timeline") {
+    const timelineGroups = groups
+      ? (paged ? groups : applyGroupDisplay(groups, effectiveGroupDisplay(tableId, data)).groups)
+      : null;
+    const timelineRows = timelineGroups
+      ? timelineGroups.filter((g) => g && g.hidden !== true).flatMap((g) => Array.isArray(g.rows) ? g.rows : [])
+      : displayRows;
+    wraps.push(renderTimeline(tableId, data, timelineRows, { groups: timelineGroups }));
+  } else if (groups) {
     if (groups.length === 0 && !paged) {
       wraps.push(el("div", { class: "tablewrap" }, el("div", { class: "placeholder" }, "No pages.")));
     }
@@ -5935,7 +6447,7 @@ function renderEditableTable(tableId, data) {
     : null;
   const editor = el("div", { class: "db-table-editor" }, viewBar, sortBar, selBar, ...wraps,
     loadMore,
-    displayRows.length === 0 && !groups && !paged ? el("div", { class: "placeholder" }, "No pages.") : null);
+    displayRows.length === 0 && !groups && !paged && layout !== "dashboard" && layout !== "timeline" ? el("div", { class: "placeholder" }, "No pages.") : null);
   requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
@@ -6031,7 +6543,7 @@ function viewIconEl(view) {
   const icon = view && view.icon ? String(view.icon) : "";
   if (icon.startsWith("material:")) return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": icon.slice(9) }, icon.slice(9));
   if (icon) return el("span", { class: "db-view-icon db-view-icon-emoji" }, icon);
-  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : "table_chart";
+  const def = view && view.layout === "list" ? "format_list_bulleted" : view && view.layout === "board" ? "view_kanban" : view && view.layout === "calendar" ? "calendar_month" : view && view.layout === "dashboard" ? "dashboard" : view && view.layout === "timeline" ? "timeline" : "table_chart";
   return el("span", { class: "el-icon mi db-view-icon", "data-material-icon": def }, def);
 }
 
@@ -6244,6 +6756,9 @@ function openNewViewDialog(tableId, data, opts = {}) {
       el("option", { value: "table" }, "Table"),
       el("option", { value: "list" }, "List"),
       el("option", { value: "board" }, "Board"),
+      el("option", { value: "calendar" }, "Calendar"),
+      el("option", { value: "dashboard" }, "Dashboard"),
+      el("option", { value: "timeline" }, "Timeline"),
     );
     layoutSel.value = layoutDraft;
     layoutSel.addEventListener("change", () => { layoutDraft = normalizeViewLayout(layoutSel.value); drawLayout(); });
@@ -6267,6 +6782,15 @@ function openNewViewDialog(tableId, data, opts = {}) {
           boardSel,
         ));
       }
+    }
+    if (layoutDraft === "calendar") {
+      fields.push(el("div", { class: "form-hint" }, "Calendar shows the date fields chosen in View → Calendar options (date, date & time and date ranges). By default all date fields are shown."));
+    }
+    if (layoutDraft === "dashboard") {
+      fields.push(el("div", { class: "form-hint" }, "Dashboard shows live charts and metrics of this view's rows. Choose Edit dashboard to add widgets."));
+    }
+    if (layoutDraft === "timeline") {
+      fields.push(el("div", { class: "form-hint" }, "Timeline plots this view's rows as bars on a time axis. Choose Timeline options to pick start/end dates, zoom and colour."));
     }
     layoutHost.replaceChildren(el("div", { class: "new-view-section-title" }, "Layout"), el("div", { class: "new-view-fields" }, ...fields));
   };
@@ -6617,6 +7141,231 @@ function openListLayoutPopover(anchor, tableId, data) {
   }, 0);
   pop.addEventListener("mousedown", (e) => e.stopPropagation());
   return pop;
+}
+
+/** Calendar layout options (per view, or the database for "All pages"):
+ *  choose which date fields (date, datetime and range columns) are placed on
+ *  the month grid. */
+function openCalendarOptionsPopover(anchor, tableId, data) {
+  document.querySelectorAll(".calendar-options-popover").forEach((n) => n.remove());
+  const ro = currentReadonly();
+  const locked = !!data.locked || ro;
+  const defs = data.column_defs || [];
+  const dateDefs = calendarDateFields(defs);
+  const st = tableViewState(tableId);
+  const activeView = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  let selected = new Set(effectiveCalendarDates(data.calendar, defs));
+  const pop = el("div", { class: "prop-popover calendar-options-popover" });
+  const close = () => { pop.remove(); document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true); };
+  const onDoc = (e) => { if (!pop.isConnected) { close(); return; } if (e.target.closest?.(".calendar-options-popover, .views-calendar-settings-btn, .db-views-btn")) return; close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  const body = el("div", { class: "calendar-options-list" });
+  const save = async (next) => {
+    if (locked) return;
+    const dates = dateDefs.map((d) => d.key).filter((k) => next.has(k));
+    const prev = [...selected];
+    if (activeView) {
+      const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, calendar: { dates } });
+      if (!res) { selected = new Set(prev); redraw(); return; }
+    } else {
+      const r = await setTableViewOptions("database", tableId, { calendar: { dates } });
+      if (!r.ok) { showToast(`Calendar options failed: ${r.error}`); selected = new Set(prev); redraw(); return; }
+    }
+    selected = new Set(dates);
+    await loadTable(tableId);
+    rerenderMain();
+    redraw();
+  };
+  const redraw = () => {
+    if (!dateDefs.length) {
+      body.replaceChildren(el("div", { class: "filter-empty-hint" }, "This database has no date properties yet. Add a Date column to use the calendar."));
+      return;
+    }
+    body.replaceChildren(...dateDefs.map((def) => {
+      const cb = el("input", { type: "checkbox", checked: selected.has(def.key), disabled: locked ? "disabled" : null });
+      cb.addEventListener("change", () => {
+        const next = new Set(selected);
+        if (cb.checked) next.add(def.key); else next.delete(def.key);
+        void save(next);
+      });
+      const tdef = PROPERTY_TYPES.find((t) => t.id === propTypeForColumn(def));
+      const fmt = dateConfigForColumn(def).format;
+      const fmtLabel = fmt === "range" ? "Date range" : fmt === "datetime" ? "Date & time" : "Date";
+      return el("label", { class: "calendar-options-row", "data-calendar-field": def.key },
+        cb,
+        el("span", { class: "prop-type-icon mi calendar-options-icon", "aria-hidden": "true" }, columnIcon(def)),
+        el("span", { class: "calendar-options-name" }, def.label || def.key),
+        el("span", { class: "calendar-options-type" }, tdef && tdef.id === "date" ? fmtLabel : (tdef ? tdef.label : "Date")),
+      );
+    }));
+  };
+  const actions = dateDefs.length && !locked ? el("div", { class: "calendar-options-actions" },
+    el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); void save(new Set(dateDefs.map((d) => d.key))); } }, "All date fields"),
+    el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); void save(new Set()); } }, "None"),
+  ) : null;
+  pop.append(
+    el("div", { class: "filter-pop-title" }, "Calendar options"),
+    el("div", { class: "filter-name-hint" }, "Date fields shown in the calendar"),
+    body,
+    actions,
+    el("div", { class: "filter-name-hint" }, locked ? "Locked — calendar settings are read-only" : (activeView ? "Saved on this view" : "Saved on the database (All pages)")),
+  );
+  redraw();
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.round(r.left - 260)}px`;
+  pop.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.left < 8) pop.style.left = "8px";
+    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+  });
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+  pop.addEventListener("mousedown", (e) => e.stopPropagation());
+}
+
+/** Save a calendar config (date fields, card properties and property-name
+ *  toggle) on the active view or, on "All pages", on the database. */
+async function saveCalendarConfig(tableId, data, calendar, layout = null) {
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  if (active) {
+    const payload = { id: active.id, name: active.name, calendar };
+    if (layout) payload.layout = layout;
+    const res = await dbRequest("upsert_view", payload);
+    if (!res) return false;
+    await reloadTable(tableId);
+    return true;
+  }
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), calendar });
+  if (!r.ok) { showToast(`Calendar setting failed: ${r.error}`); return false; }
+  await reloadTable(tableId);
+  return true;
+}
+
+/** Calendar card options dialog, mirroring Board "Card options": choose the
+ *  properties shown on date cards (divider drag list) and whether property
+ *  names/keys (and the date-field name) are shown alongside their values. */
+function openCalendarCardOptionsDialog(tableId, data, opts = {}) {
+  const { layout = false, onDone = null } = opts;
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const defs = data.column_defs || [];
+  const st0 = tableViewState(tableId);
+  const activeV = st0.activeViewId ? (data.views || []).find((v) => v.id === st0.activeViewId) : null;
+  const cur = activeV
+    ? (activeV.calendar && typeof activeV.calendar === "object" ? activeV.calendar : {})
+    : (data.calendar && typeof data.calendar === "object" ? data.calendar : {});
+  const propChoices = () => defs.filter((d) => d && !isTitleColumnDef(d));
+  let propKeys = boardPropertyOrder(cur.properties, propChoices());
+  const selectedProps = (Array.isArray(cur.properties) ? cur.properties : []).filter((k) => propChoices().some((d) => d.key === k));
+  let propVisibleCount = Math.min(propKeys.length, new Set(selectedProps).size);
+  const showNamesBox = el("input", { type: "checkbox", checked: cur.show_property_names !== false });
+
+  const propsHost = el("div", { class: "board-options-props calendar-card-props columns-menu-list" });
+  let dragProps = null;
+  const clearPropsDrop = () => propsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
+  const dropPropsRow = (e, idx) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps || dragProps.kind !== "item") return;
+    const from = dragProps.from; dragProps = null;
+    if (from === idx) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    const target = idx - (from < idx ? 1 : 0) + (after ? 1 : 0);
+    const moved = moveAcrossDivider(propKeys, from, target, propVisibleCount);
+    propKeys = moved.order; propVisibleCount = moved.visibleCount;
+    drawProps();
+  };
+  const dropOnPropsDivider = (e) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps) return;
+    if (dragProps.kind === "divider") {
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      dragProps = null;
+      propVisibleCount = Math.max(0, Math.min(propKeys.length, propVisibleCount + (after ? 1 : -1)));
+      drawProps();
+      return;
+    }
+    const from = dragProps.from;
+    dragProps = null;
+    const wasVisible = from < propVisibleCount;
+    const order = propKeys.slice();
+    const [moved] = order.splice(from, 1);
+    let nextVc = propVisibleCount;
+    if (wasVisible) { nextVc = Math.max(0, propVisibleCount - 1); order.splice(nextVc, 0, moved); }
+    else { order.splice(propVisibleCount, 0, moved); nextVc = Math.min(order.length, propVisibleCount + 1); }
+    propKeys = order; propVisibleCount = nextVc;
+    drawProps();
+  };
+  const propsDivider = (visibleCount, total) => dividerRowEl(visibleCount, total, "board-options-divider props-divider", false,
+    (e) => { dragProps = { kind: "divider" }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider"); },
+    dropOnPropsDivider,
+    () => { dragProps = null; clearPropsDrop(); });
+
+  const drawProps = () => {
+    const rows = [];
+    const choicesNow = propChoices();
+    propKeys.forEach((key, idx) => {
+      if (idx === propVisibleCount) rows.push(propsDivider(propVisibleCount, propKeys.length));
+      const d = choicesNow.find((x) => x.key === key);
+      if (!d) return;
+      rows.push(el("div", {
+        class: `columns-menu-item menu-row board-options-row ${idx < propVisibleCount ? "visible" : "hidden"} board-options-prop-row`,
+        draggable: "true",
+        ondragstart: (e) => { dragProps = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+        ondragend: (e) => { e.currentTarget.classList.remove("dragging"); dragProps = null; clearPropsDrop(); },
+        ondragover: (e) => { if (!dragProps || dragProps.kind !== "item" || dragProps.from === idx) return; e.preventDefault(); clearPropsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
+        ondrop: (e) => dropPropsRow(e, idx),
+      },
+        el("span", { class: "columns-menu-handle mi", title: "Drag to reorder / show / hide" }, "drag_indicator"),
+        el("span", { class: "prop-menu-icon mi" }, columnIcon(d)),
+        el("span", { class: "prop-menu-label" }, d.label || d.key),
+      ));
+    });
+    if (propVisibleCount >= propKeys.length) rows.push(propsDivider(propVisibleCount, propKeys.length));
+    if (!propKeys.length) rows.push(el("div", { class: "filter-empty-hint" }, "No properties to show"));
+    propsHost.replaceChildren(...rows);
+  };
+  drawProps();
+
+  const backToViewMenu = () => {
+    close();
+    const btn = document.querySelector(".db-views-btn");
+    if (btn) openViewsSettingsPopover(btn, tableId, currentTableData(tableId) || data);
+  };
+  const save = async () => {
+    const calendar = {
+      ...cur,
+      properties: propKeys.slice(0, propVisibleCount),
+      show_property_names: showNamesBox.checked,
+    };
+    close();
+    const ok = await saveCalendarConfig(tableId, data, calendar, layout ? "calendar" : null);
+    if (ok && onDone) await onDone();
+  };
+
+  overlay.append(el("div", { class: "confirm-dialog board-cards-dialog calendar-card-options-dialog" },
+    el("h3", {}, "Card options"),
+    el("div", { class: "form-hint" }, "Choose which properties are shown on date cards. Date fields used as calendar events are configured in Calendar options."),
+    el("label", { class: "form-check-row" }, showNamesBox, el("span", {}, "Show property names (keys) as well as values, including the date field name on each card")),
+    el("div", { class: "form-label" }, "Visible properties (above the line: shown · below: hidden)"),
+    propsHost,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: backToViewMenu }, "Back"),
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", onclick: save }, "Save"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
 }
 
 /** Save a board config on the active view (upsert_view) or on the database
@@ -7120,7 +7869,7 @@ function openViewsSettingsPopover(anchor, tableId, data) {
     // (upsert_view); the "All pages" tab's layout lives on the database.
     const st = tableViewState(tableId);
     const activeView = st.activeViewId ? (d.views || []).find((v) => v.id === st.activeViewId) : null;
-    const layoutNow = d.layout === "list" ? "list" : d.layout === "board" ? "board" : "table";
+    const layoutNow = normalizeViewLayout(d.layout);
     const setLayout = async (layout) => {
       if (locked || layout === layoutNow) return;
       if (activeView) {
@@ -7181,6 +7930,89 @@ function openViewsSettingsPopover(anchor, tableId, data) {
             openListLayoutPopover(a || anchor, tableId, d);
           },
         }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "tune"), "List options")
+      : null;
+    const calendarSettingsBtn = layoutNow === "calendar"
+      ? el("button", {
+          class: "views-settings-opt views-calendar-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Calendar options: choose which date fields appear in the calendar",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            const a = document.querySelector(".db-views-btn");
+            close();
+            openCalendarOptionsPopover(a || anchor, tableId, d);
+          },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "event"), "Calendar options")
+      : null;
+    const calendarCardSettingsBtn = layoutNow === "calendar"
+      ? el("button", {
+          class: "views-settings-opt views-calendar-card-settings-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Card options: properties shown on date cards and property-name display",
+          onmousedown: (e) => { e.preventDefault(); if (locked) return; close(); openCalendarCardOptionsDialog(tableId, d); },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "cards"), "Card options")
+      : null;
+    const dashboardSettingsBtns = layoutNow === "dashboard"
+      ? [
+          el("button", {
+            class: "views-settings-opt views-dashboard-edit-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Edit dashboard widgets",
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              state.dashboardEdit[dashboardEditScope(tableId, d)] = true;
+              close();
+              rerenderMain();
+            },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "dashboard"), "Edit dashboard"),
+          el("button", {
+            class: "views-settings-opt views-dashboard-add-chart-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Add a chart widget",
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              close();
+              const widget = createChartWidget();
+              openDashboardWidgetDialog(tableId, d, {
+                widget, isNew: true,
+                onSave: async (nextWidget) => {
+                  const cur = normalizeDashboardConfig(d.dashboard);
+                  const next = normalizeDashboardConfig({ ...cur, widgets: [...cur.widgets, nextWidget] });
+                  if (await saveDashboardConfig(tableId, d, next)) rerenderMain();
+                },
+              });
+            },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "insert_chart"), "Add chart"),
+          el("button", {
+            class: "views-settings-opt views-dashboard-add-metric-btn", type: "button", disabled: locked ? "disabled" : null,
+            title: "Add a metric widget",
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              close();
+              const widget = createMetricWidget();
+              openDashboardWidgetDialog(tableId, d, {
+                widget, isNew: true,
+                onSave: async (nextWidget) => {
+                  const cur = normalizeDashboardConfig(d.dashboard);
+                  const next = normalizeDashboardConfig({ ...cur, widgets: [...cur.widgets, nextWidget] });
+                  if (await saveDashboardConfig(tableId, d, next)) rerenderMain();
+                },
+              });
+            },
+          }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "calculate"), "Add metric"),
+        ]
+      : [];
+    const timelineSettingsBtn = layoutNow === "timeline"
+      ? el("button", {
+          class: "views-settings-opt views-timeline-options-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Timeline options: start/end dates, zoom, colour and properties",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            close();
+            openTimelineOptionsDialog(tableId, d);
+          },
+        }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "timeline"), "Timeline options")
       : null;
     const boardSettingsBtns = layoutNow === "board"
       ? [
@@ -7252,6 +8084,9 @@ function openViewsSettingsPopover(anchor, tableId, data) {
         optBtn("Table", layoutNow === "table", () => setLayout("table"), "table_chart"),
         optBtn("List", layoutNow === "list", () => setLayout("list"), "format_list_bulleted"),
         optBtn("Board", layoutNow === "board", () => setBoardLayout(), "view_kanban"),
+        optBtn("Calendar", layoutNow === "calendar", () => setLayout("calendar"), "calendar_month"),
+        optBtn("Dashboard", layoutNow === "dashboard", () => setLayout("dashboard"), "dashboard"),
+        optBtn("Timeline", layoutNow === "timeline", () => setLayout("timeline"), "timeline"),
       ),
       ...(layoutNow === "table" ? [
         el("div", { class: "filter-sec-title" }, "Table options"),
@@ -7264,6 +8099,21 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       ...(layoutNow === "board" ? [
         el("div", { class: "filter-sec-title" }, "Board layout"),
         el("div", { class: "views-settings-row" }, ...boardSettingsBtns),
+      ] : []),
+      ...(layoutNow === "calendar" ? [
+        el("div", { class: "filter-sec-title" }, "Calendar layout"),
+        el("div", { class: "views-settings-row" }, calendarSettingsBtn, calendarCardSettingsBtn),
+        el("div", { class: "filter-name-hint" }, "Calendar options picks the date fields shown as events; Card options picks the properties shown on date cards."),
+      ] : []),
+      ...(layoutNow === "dashboard" ? [
+        el("div", { class: "filter-sec-title" }, "Dashboard layout"),
+        el("div", { class: "views-settings-row" }, ...dashboardSettingsBtns),
+        el("div", { class: "filter-name-hint" }, `${normalizeDashboardConfig(activeView ? activeView.dashboard : d.dashboard).widgets.length} widget(s) — widgets compute live from this view's rows and update as the schema changes.`),
+      ] : []),
+      ...(layoutNow === "timeline" ? [
+        el("div", { class: "filter-sec-title" }, "Timeline layout"),
+        el("div", { class: "views-settings-row" }, timelineSettingsBtn),
+        el("div", { class: "filter-name-hint" }, "Timeline options picks the start/end date properties, zoom, bar colour and row properties."),
       ] : []),
       el("div", { class: "filter-sec-title" }, "Sort"),
       renderViewSorts(),
@@ -7362,7 +8212,7 @@ function openViewRenameDialog(view, tableId) {
   input.focus(); input.select();
 }
 
-/** Icon picker for a view tab: searchable Material icons, an emoji/short
+/** Icon picker for a view tab: searchable Tabler icons, an emoji/short
  *  text input, and a Default button (clears to the table icon). Saves via
  *  upsert_view icon. */
 function openViewIconPicker(view, tableId, anchorEl = null) {
@@ -7372,7 +8222,7 @@ function openViewIconPicker(view, tableId, anchorEl = null) {
   const pop = el("div", { class: "prop-popover view-icon-popover", style: `left:${Math.round(r.right + 6)}px; top:${Math.round(r.top)}px` });
   const current = view.icon || "";
   let tabMode = current && !current.startsWith("material:") ? "emoji" : "material";
-  const search = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search Material icons…" });
+  const search = el("input", { class: "prop-pop-input", type: "text", placeholder: "Search Tabler icons…" });
   const emojiInput = el("input", { class: "prop-pop-input", type: "text", placeholder: "Emoji or short text", value: current && !current.startsWith("material:") ? current : "" });
   const grid = el("div", { class: "col-icon-grid" });
   const tabs = el("div", { class: "icon-tabs" });
@@ -7385,7 +8235,7 @@ function openViewIconPicker(view, tableId, anchorEl = null) {
   };
   const drawGrid = () => {
     const q = search.value.trim().toLowerCase();
-    const list = (q ? MATERIAL_ICONS.filter((n) => n.includes(q)) : MATERIAL_ICONS).slice(0, 240);
+    const list = (q ? TABLER_ICONS.filter((n) => n.includes(q)) : TABLER_ICONS).slice(0, 240);
     grid.replaceChildren(...list.map((n) => el("button", {
       class: `col-icon-item mi${current === `material:${n}` ? " on" : ""}`, title: n, type: "button",
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setViewIcon(`material:${n}`); },
@@ -8407,6 +9257,8 @@ function renderCompactSidebar() {
   }, el("span", { class: "mi" }, "edit_square"));
   const libraryBtn = iconBtn(el("span", { class: "mi" }, "library_books"), "Library — all pages and databases",
     () => openLibrary(), { active: state.selection.kind === "library" });
+  const calendarBtn = iconBtn(el("span", { class: "mi" }, "calendar_month"), "Calendar — dates across all databases",
+    () => openOverallCalendar(), { active: state.selection.kind === "calendar" });
 
   const recentAll = compactRecentEntries();
   const recentBtns = recentAll.map((r, i) => {
@@ -8457,7 +9309,7 @@ function renderCompactSidebar() {
     el("div", { class: "compact-rail" },
       el("div", { class: "compact-top" },
         brandBtn,
-        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn),
+        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn, calendarBtn),
       ),
       recentBtns.length ? el("div", { class: "compact-sep", role: "separator", "aria-hidden": "true" }) : null,
       el("div", { class: "compact-recents" }, ...recentBtns, overlayBtn),
@@ -8581,9 +9433,14 @@ function renderSidebarContent() {
           el("span", { class: "item-label" }, "Library"),
         ),
       ),
+      el("div", { class: `sidebar-row${state.selection.kind === "calendar" ? " active" : ""}` },
+        el("button", { class: "item", title: "Calendar — dates across all databases", onclick: () => openOverallCalendar() },
+          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "calendar_month")),
+          el("span", { class: "item-label" }, "Calendar"),
+        ),
+      ),
     ),
     renderSidebarItems(),
-    el("div", { class: "spacer" }),
     el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
       el("span", { class: "page-menu-icon", html: PAGE_ICONS.layout }), el("span", {}, "Customize sidebar")),
     renderSidebarFoot(),
@@ -9241,6 +10098,7 @@ const PAGE_ICONS = {
   panel: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M9.5 3v10"/></svg>',
   clean: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h10M4.5 13 9.8 4l1.8 1.1L6.3 13M11.6 2.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
   openFile: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h3"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/></svg>',
   fullWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3"/></svg>',
   maxWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3v10M12.5 3v10M3.5 8h9M6 6 4 8l2 2M10 6l2 2-2 2"/></svg>',
   toc: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h7M3 11.5h9"/></svg>',
@@ -9575,6 +10433,15 @@ function renderPageMenu() {
           if (r && !r.ok) showToast(`Couldn't open file: ${r.error || "unknown error"}`);
         }).catch((err) => showToast(`Couldn't open file: ${err?.message || err}`));
       }, false, false, null, PAGE_ICONS.openFile),
+      el("div", { class: "menu-sep" }),
+      item("Delete page", () => {
+        closePageMenu();
+        if (kind === "page" && onCurrent && sel.data?.row?.row_id) {
+          void confirmAndDeleteRowPage(sel.data.row, id, sel.data.title || "");
+          return;
+        }
+        confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null));
+      }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
     );
   } else if (kind === "database") {
     const dataItems = [
@@ -9613,6 +10480,8 @@ function renderPageMenu() {
         const n = (r.result?.removed || []).length;
         showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
       }, false, false, null, PAGE_ICONS.clean),
+      el("div", { class: "menu-sep" }),
+      item("Delete database", () => { closePageMenu(); confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
     );
   }
   document.body.append(menu);
@@ -10053,7 +10922,7 @@ function recentIconsRow(tab, pending, pick) {
         if (v.startsWith("material:")) {
           return el("button", {
             class: `icon-cell mi${pending === v ? " selected" : ""}`,
-            title: v.slice("material:".length).replace(/_/g, " "),
+            title: v.slice("material:".length).replace(/[-_]/g, " "),
             onmousedown: (ev) => { ev.preventDefault(); pick(v); },
           }, v.slice("material:".length));
         }
@@ -10099,7 +10968,7 @@ function renderIconPicker() {
 
   const pick = (value) => {
     // Emoji are always full-colour: apply straight away, no colour step.
-    // Material (monochrome) icons still ask for a colour, unless the workspace
+    // Monochrome icons still ask for a colour, unless the workspace
     // disallows coloured icons (then they use the theme default).
     if (!String(value).startsWith("material:") || !allowIconColors) {
       applyIcon(kind, id, { icon: value, icon_color: null });
@@ -10146,12 +11015,12 @@ function renderIconPicker() {
         ].filter(Boolean),
       );
     } else {
-      const titleCase = (n) => n.replace(/_/g, " ");
+      const titleCase = (n) => n.replace(/[-_]/g, " ");
       let list;
-      if (!query) list = MATERIAL_ICONS;
+      if (!query) list = TABLER_ICONS;
       else {
         const scored = [];
-        for (const n of MATERIAL_ICONS) {
+        for (const n of TABLER_ICONS) {
           const readable = titleCase(n);
           let score = -1;
           if (n === query || readable === query) score = 100;
@@ -11572,8 +12441,1499 @@ const CODE_LANGUAGES = [
   ["c", "C"], ["cpp", "C++"], ["java", "Java"], ["kotlin", "Kotlin"], ["php", "PHP"], ["ruby", "Ruby"],
   ["swift", "Swift"], ["csharp", "C#"], ["dockerfile", "Dockerfile"], ["ini", "TOML / INI"],
   ["powershell", "PowerShell"], ["lua", "Lua"], ["r", "R"], ["scala", "Scala"], ["dart", "Dart"],
-  ["graphql", "GraphQL"], ["mermaid", "Mermaid"],
+  ["graphql", "GraphQL"], ["mermaid", "Mermaid"], ["chart", "Chart"],
 ];
+
+// ---- Chart blocks: database-backed SVG charts stored as ```chart fences ---
+const chartTableCache = new Map();
+let chartTooltipEl = null;
+
+function ensureChartTooltip() {
+  if (chartTooltipEl && chartTooltipEl.isConnected) return chartTooltipEl;
+  chartTooltipEl = el("div", { class: "chart-tooltip", role: "tooltip", hidden: "" });
+  document.body.append(chartTooltipEl);
+  return chartTooltipEl;
+}
+
+function hideChartTooltip() {
+  if (!chartTooltipEl) return;
+  chartTooltipEl.remove();
+  chartTooltipEl = null;
+}
+
+function showChartTooltip(mark, clientX, clientY) {
+  let tip = null;
+  try { tip = JSON.parse(mark.getAttribute("data-chart-tip") || "null"); } catch { tip = null; }
+  if (!tip || typeof tip !== "object") return;
+  const node = ensureChartTooltip();
+  const heading = el("div", { class: "chart-tooltip-heading" },
+    tip.title ? el("div", { class: "chart-tooltip-title" }, String(tip.title)) : null,
+    tip.subtitle ? el("div", { class: "chart-tooltip-subtitle" }, String(tip.subtitle)) : null,
+  );
+  const head = el("div", { class: "chart-tooltip-head" },
+    tip.color ? el("span", { class: "chart-tooltip-swatch", style: `background:${tip.color}` }) : null,
+    heading,
+  );
+  const rows = Array.isArray(tip.rows) ? tip.rows.filter((r) => Array.isArray(r) && r.length >= 2) : [];
+  const rowsNode = rows.length
+    ? el("div", { class: "chart-tooltip-rows" },
+        ...rows.map(([key, value]) => el("div", { class: "chart-tooltip-row" },
+          el("span", { class: "chart-tooltip-key" }, String(key)),
+          el("span", { class: "chart-tooltip-val" }, String(value)),
+        )))
+    : null;
+  node.replaceChildren(head, rowsNode);
+  node.hidden = false;
+  const rect = node.getBoundingClientRect();
+  const pad = 8;
+  let left = clientX + 16;
+  if (left + rect.width > window.innerWidth - pad) left = clientX - rect.width - 16;
+  let top = clientY - rect.height - 14;
+  if (top < pad) top = clientY + 18;
+  if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+  node.style.left = `${Math.round(Math.max(pad, left))}px`;
+  node.style.top = `${Math.round(Math.max(pad, top))}px`;
+}
+
+function setChartSeriesHover(host, series) {
+  const diagram = host?.querySelector?.(".chart-diagram");
+  if (!diagram) return;
+  const key = series == null || series === "" ? null : String(series);
+  for (const node of diagram.querySelectorAll("[data-chart-series]")) {
+    const active = key != null && node.getAttribute("data-chart-series") === key;
+    node.classList.toggle("chart-series-active", active);
+    node.classList.toggle("chart-series-dim", key != null && !active);
+  }
+}
+
+function chartMarkFromEvent(host, target) {
+  if (!(target instanceof Element)) return null;
+  const mark = target.closest("[data-chart-tip], [data-chart-series]");
+  return mark && host.contains(mark) ? mark : null;
+}
+
+function paintChartHost(host) {
+  const state = host?.__chartState;
+  const diagram = host?.querySelector?.(".chart-diagram");
+  if (!state || !diagram) return;
+  hideChartTooltip();
+  const svg = renderChartSvg(state.model, state.config, { ...state.opts, zoom: host.__chartZoom || null });
+  diagram.innerHTML = svg;
+  updateChartZoomControls(host);
+}
+
+function updateChartZoomControls(host) {
+  const controls = host?.querySelector?.(".chart-zoom-controls");
+  if (!controls) return;
+  const state = host.__chartState;
+  const zoomable = !!(state && state.model && state.model.ok && (state.model.kind === "category" || state.model.kind === "xy"));
+  controls.hidden = !zoomable;
+  if (!zoomable) { controls.replaceChildren(); return; }
+  const zoomed = !!host.__chartZoom;
+  controls.replaceChildren(
+    el("span", { class: "chart-zoom-hint" }, zoomed ? "Zoomed in" : "Drag over the plot to zoom"),
+    el("button", {
+      class: "small-btn chart-zoom-reset", type: "button", disabled: zoomed ? null : "disabled",
+      title: "Reset zoom",
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!host.__chartZoom) return;
+        host.__chartZoom = null;
+        paintChartHost(host);
+      },
+    }, "Reset zoom"),
+  );
+}
+
+function svgClientToViewBox(svg, clientX, clientY) {
+  try {
+    if (svg.createSVGPoint && svg.getScreenCTM) {
+      const pt = svg.createSVGPoint();
+      pt.x = clientX; pt.y = clientY;
+      const m = svg.getScreenCTM();
+      if (m) { const p = pt.matrixTransform(m.inverse()); return { x: p.x, y: p.y }; }
+    }
+  } catch { /* fall through */ }
+  const r = svg.getBoundingClientRect();
+  const vb = svg.viewBox && svg.viewBox.baseVal;
+  if (!vb) return null;
+  return {
+    x: vb.x + ((clientX - r.left) / Math.max(1, r.width)) * vb.width,
+    y: vb.y + ((clientY - r.top) / Math.max(1, r.height)) * vb.height,
+  };
+}
+
+function startChartZoomDrag(host, svg, e) {
+  const meta = svg.querySelector(".chart-zoom-meta");
+  if (!meta) return;
+  const plot = String(meta.getAttribute("data-zoom-plot") || "").split(/\s+/).map(Number);
+  if (plot.length !== 4 || !plot.every(Number.isFinite)) return;
+  const [px, py, pw, ph] = plot;
+  const rawStart = svgClientToViewBox(svg, e.clientX, e.clientY);
+  if (!rawStart || rawStart.x < px || rawStart.x > px + pw || rawStart.y < py || rawStart.y > py + ph) return;
+  const clip = (p) => ({
+    x: Math.max(px, Math.min(px + pw, p.x)),
+    y: Math.max(py, Math.min(py + ph, p.y)),
+  });
+  const start = clip(rawStart);
+  const selection = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  selection.setAttribute("class", "chart-zoom-selection");
+  selection.setAttribute("rx", "2");
+  selection.setAttribute("pointer-events", "none");
+  selection.setAttribute("x", start.x.toFixed(1));
+  selection.setAttribute("y", start.y.toFixed(1));
+  selection.setAttribute("width", "0");
+  selection.setAttribute("height", "0");
+  svg.append(selection);
+  let moved = false;
+  host.__chartZoomDragging = true;
+  const onMove = (me) => {
+    const raw = svgClientToViewBox(svg, me.clientX, me.clientY);
+    if (!raw) return;
+    const cur = clip(raw);
+    const x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y);
+    const w = Math.abs(cur.x - start.x), h = Math.abs(cur.y - start.y);
+    if (!moved && (w > 6 || h > 6)) { moved = true; hideChartTooltip(); }
+    if (w > 6 || h > 6) moved = true;
+    selection.setAttribute("x", x.toFixed(1));
+    selection.setAttribute("y", y.toFixed(1));
+    selection.setAttribute("width", w.toFixed(1));
+    selection.setAttribute("height", h.toFixed(1));
+  };
+  const onUp = (ue) => {
+    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("pointerup", onUp, true);
+    window.removeEventListener("pointercancel", onUp, true);
+    host.__chartZoomDragging = false;
+    const rawCur = svgClientToViewBox(svg, ue.clientX, ue.clientY) || start;
+    const cur = clip(rawCur);
+    const x0 = Math.min(start.x, cur.x), x1 = Math.max(start.x, cur.x);
+    const y0 = Math.min(start.y, cur.y), y1 = Math.max(start.y, cur.y);
+    selection.remove();
+    if (!moved || x1 - x0 < 8 || y1 - y0 < 8) return;
+    const fx0 = Math.max(0, Math.min(1, (x0 - px) / pw));
+    const fx1 = Math.max(0, Math.min(1, (x1 - px) / pw));
+    const fy0 = Math.max(0, Math.min(1, (y0 - py) / ph));
+    const fy1 = Math.max(0, Math.min(1, (y1 - py) / ph));
+    const kind = meta.getAttribute("data-zoom-kind");
+    if (kind === "category") {
+      const startCat = Number(meta.getAttribute("data-zoom-cat-start")) || 0;
+      const count = Number(meta.getAttribute("data-zoom-cat-count")) || 0;
+      if (!count) return;
+      const rel0 = Math.min(count - 1, Math.max(0, Math.floor(fx0 * count)));
+      const rel1 = Math.min(count - 1, Math.max(0, Math.floor(fx1 * count)));
+      const i0 = startCat + Math.min(rel0, rel1);
+      const i1 = startCat + Math.max(rel0, rel1);
+      const yMin = Number(meta.getAttribute("data-zoom-y-min"));
+      const yMax = Number(meta.getAttribute("data-zoom-y-max"));
+      if (!Number.isFinite(yMin) || !Number.isFinite(yMax) || yMax === yMin) return;
+      const span = yMax - yMin;
+      const high = yMax - fy0 * span, low = yMax - fy1 * span;
+      host.__chartZoom = { kind: "category", i0, i1, yMin: Math.min(high, low), yMax: Math.max(high, low) };
+    } else if (kind === "xy") {
+      const xMin = Number(meta.getAttribute("data-zoom-x-min")), xMax = Number(meta.getAttribute("data-zoom-x-max"));
+      const yMin = Number(meta.getAttribute("data-zoom-y-min")), yMax = Number(meta.getAttribute("data-zoom-y-max"));
+      if (![xMin, xMax, yMin, yMax].every(Number.isFinite)) return;
+      const newX0 = xMin + (xMax - xMin) * fx0, newX1 = xMin + (xMax - xMin) * fx1;
+      const span = yMax - yMin;
+      const high = yMax - fy0 * span, low = yMax - fy1 * span;
+      host.__chartZoom = { kind: "xy", xMin: newX0, xMax: newX1, yMin: Math.min(high, low), yMax: Math.max(high, low) };
+    } else {
+      return;
+    }
+    paintChartHost(host);
+  };
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("pointerup", onUp, true);
+  window.addEventListener("pointercancel", onUp, true);
+}
+
+function installChartInteractivity(host) {
+  if (!host || host.__chartHoverBound) return;
+  host.__chartHoverBound = true;
+  host.addEventListener("pointermove", (e) => {
+    if (host.__chartZoomDragging) return;
+    const mark = chartMarkFromEvent(host, e.target);
+    if (!mark) {
+      hideChartTooltip();
+      setChartSeriesHover(host, null);
+      return;
+    }
+    const series = mark.getAttribute("data-chart-series");
+    setChartSeriesHover(host, series);
+    if (mark.hasAttribute("data-chart-tip")) showChartTooltip(mark, e.clientX, e.clientY);
+    else hideChartTooltip();
+  });
+  host.addEventListener("pointerdown", (e) => {
+    const mark = chartMarkFromEvent(host, e.target);
+    if (mark) {
+      setChartSeriesHover(host, mark.getAttribute("data-chart-series"));
+      if (mark.hasAttribute("data-chart-tip")) showChartTooltip(mark, e.clientX, e.clientY);
+    }
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    const svg = e.target instanceof Element ? e.target.closest("svg.chart-svg") : null;
+    if (svg && host.contains(svg) && svg.querySelector(".chart-zoom-meta")) startChartZoomDrag(host, svg, e);
+  });
+  const hide = () => {
+    hideChartTooltip();
+    setChartSeriesHover(host, null);
+  };
+  host.addEventListener("pointerleave", hide);
+  host.addEventListener("pointercancel", hide);
+}
+window.addEventListener("scroll", hideChartTooltip, true);
+window.addEventListener("resize", hideChartTooltip);
+
+async function fetchChartTable(tableId) {
+  if (!tableId) return null;
+  if (chartTableCache.has(tableId)) return chartTableCache.get(tableId);
+  const r = await api.request("table", { tableId, raw: true });
+  if (!r || !r.ok || !r.result) return null;
+  const table = {
+    id: tableId,
+    name: r.result.name || tableId,
+    column_defs: r.result.column_defs || [],
+    rows: r.result.rows || [],
+  };
+  chartTableCache.set(tableId, table);
+  return table;
+}
+
+function scheduleChartRender(host, text, immediate = false) {
+  if (!host) return;
+  host.__chartText = text;
+  if (host.__chartTimer) clearTimeout(host.__chartTimer);
+  host.__chartTimer = setTimeout(() => {
+    host.__chartTimer = null;
+    void renderChartPreview(host, text);
+  }, immediate ? 0 : 180);
+}
+
+async function renderChartPreview(host, text) {
+  if (!host || !host.isConnected) return;
+  hideChartTooltip();
+  const seq = (host.__chartSeq || 0) + 1;
+  host.__chartSeq = seq;
+  const parsed = parseChartConfig(text);
+  if (!parsed.ok) {
+    host.replaceChildren(el("div", { class: "chart-empty chart-error", role: "status" }, parsed.error));
+    return;
+  }
+  const cfg = parsed.config;
+  if (!cfg.tableId) {
+    host.replaceChildren(el("div", { class: "chart-empty" }, "Choose a database and properties in Chart settings."));
+    return;
+  }
+  host.replaceChildren(el("div", { class: "chart-empty" }, "Loading chart…"));
+  const table = await fetchChartTable(cfg.tableId);
+  if (!host.isConnected || host.__chartSeq !== seq) return;
+  if (!table) {
+    host.replaceChildren(el("div", { class: "chart-empty chart-error", role: "status" }, "Could not load that database."));
+    return;
+  }
+  const model = buildChartData(cfg, table);
+  if (!model.ok) {
+    host.replaceChildren(el("div", { class: "chart-empty chart-error", role: "status" }, model.error || "No chart data."));
+    return;
+  }
+  const graphTheme = themeForSlot(state.theme, "graph");
+  const scheme = generalScheme(graphTheme.general);
+  const themeColors = highlightPaletteFor({ ...graphTheme, highlightPalette: "theme" }).map((c) => c.hex);
+  host.__chartState = {
+    model, config: cfg,
+    opts: {
+      colors: chartPaletteColors(cfg.palette, themeColors),
+      text: scheme.text, muted: scheme.muted, grid: scheme.line, axis: scheme.lineStrong, panel: scheme.panel,
+    },
+  };
+  host.__chartZoom = null;
+  const diagram = el("div", { class: "chart-diagram" });
+  const controls = el("div", { class: "chart-zoom-controls", hidden: "" });
+  host.replaceChildren(diagram, controls);
+  paintChartHost(host);
+  installChartInteractivity(host);
+}
+
+async function openChartConfigDialog(sourceText, onSave) {
+  document.querySelectorAll(".chart-config-overlay").forEach((n) => n.remove());
+  const parsed = parseChartConfig(sourceText);
+  const cfg = parsed.ok ? parsed.config : defaultChartConfig();
+  let defs = [];
+  if (cfg.tableId) {
+    const t = await fetchChartTable(cfg.tableId);
+    defs = t?.column_defs || [];
+  }
+  const fieldSelect = (label, options, value = "", placeholder = null) => {
+    const sel = el("select", { class: "form-input" },
+      ...(placeholder != null ? [el("option", { value: "" }, placeholder)] : []),
+      ...options.map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(value) ? "selected" : null }, o.label))
+    );
+    sel.value = String(value ?? "");
+    const field = el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, label), sel);
+    field.__select = sel;
+    return field;
+  };
+  const optsFromDefs = (cols) => cols.map((d) => ({ id: d.key, label: d.label || d.key }));
+  const titleDef = defs.find((d) => d.key === "title" || d.key === "name") || defs[0] || null;
+  const numericDef = defs.find((d) => d !== titleDef && ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || defs.find((d) => d !== titleDef) || null;
+  const initX = cfg.x || titleDef?.key || "";
+  const initY = cfg.y || numericDef?.key || "";
+  const titleInput = el("input", { class: "form-input", type: "text", value: cfg.title, placeholder: "Optional chart title", "aria-label": "Chart title" });
+  const dbSelect = el("select", { class: "form-input", "aria-label": "Database" },
+    el("option", { value: "" }, "Choose database…"),
+    ...state.elements.filter((e) => e.kind === "database").map((e) => el("option", { value: e.id, selected: e.id === cfg.tableId ? "selected" : null }, e.title || e.id))
+  );
+  dbSelect.value = cfg.tableId || "";
+  const typeSel = fieldSelect("Chart type", CHART_TYPES, cfg.type);
+  const xSel = fieldSelect("Category / X property", optsFromDefs(defs), initX, "Choose property…");
+  const ySel = fieldSelect("Value / Y property", optsFromDefs(defs), initY, "Choose property…");
+  const aggSel = fieldSelect("Aggregation", CHART_AGGREGATIONS, cfg.aggregation);
+  const groupSel = fieldSelect("Group by (series)", optsFromDefs(defs), cfg.groupBy, "None");
+  const value2Sel = fieldSelect("Compare value (mixed)", optsFromDefs(defs), cfg.value2, "None");
+  const sizeSel = fieldSelect("Size property (bubble)", optsFromDefs(defs), cfg.size, "None");
+  const paletteSel = fieldSelect("Palette", Object.entries(CHART_PALETTES).map(([id, p]) => ({ id, label: p.name })), cfg.palette);
+  const legendPosSel = fieldSelect("Legend position", CHART_LEGEND_POSITIONS.map((p) => ({ id: p, label: p[0].toUpperCase() + p.slice(1) })), cfg.legendPosition);
+  const legendCheck = el("input", { type: "checkbox", checked: cfg.legend ? "checked" : null });
+  const stackedCheck = el("input", { type: "checkbox", checked: cfg.stacked ? "checked" : null });
+  const legendRow = el("label", { class: "chart-check-row" }, legendCheck, "Show legend");
+  const stackedRow = el("label", { class: "chart-check-row" }, stackedCheck, "Stack bars");
+  const refreshColumnSelects = (nextDefs) => {
+    defs = nextDefs;
+    const opts = optsFromDefs(defs);
+    const tDef = defs.find((d) => d.key === "title" || d.key === "name") || defs[0] || null;
+    const nDef = defs.find((d) => d !== tDef && ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || defs.find((d) => d !== tDef) || null;
+    const fill = (sel, list, fallback = "") => {
+      const prev = sel.value;
+      sel.replaceChildren(el("option", { value: "" }, "None"), ...list.map((o) => el("option", { value: String(o.id) }, o.label)));
+      sel.value = list.some((o) => String(o.id) === prev) ? prev : (list.some((o) => String(o.id) === fallback) ? String(fallback) : "");
+    };
+    const fillRequired = (sel, list, fallback = "") => {
+      const prev = sel.value;
+      sel.replaceChildren(...list.map((o) => el("option", { value: String(o.id) }, o.label)));
+      sel.value = list.some((o) => String(o.id) === prev) ? prev : (list.some((o) => String(o.id) === fallback) ? String(fallback) : (list[0] ? String(list[0].id) : ""));
+    };
+    fillRequired(xSel.__select, opts, tDef?.key || "");
+    fillRequired(ySel.__select, opts, nDef?.key || "");
+    fill(groupSel.__select, opts, "");
+    fill(value2Sel.__select, opts, "");
+    fill(sizeSel.__select, opts, "");
+  };
+  const filterOps = [
+    ["=", "="], ["!=", "≠"], ["contains", "contains"], ["not_contains", "not contains"],
+    [">", ">"], [">=", "≥"], ["<", "<"], ["<=", "≤"], ["is_empty", "is empty"], ["is_not_empty", "is not empty"],
+  ];
+  const filterRows = Array.isArray(cfg.filter?.children) ? cfg.filter.children.map((r) => ({ ...r })) : [];
+  const filterHost = el("div", { class: "chart-filters" });
+  const renderFilterRows = () => {
+    filterHost.replaceChildren(...filterRows.map((rule, idx) => {
+      const fSel = el("select", { class: "form-input filter-field" },
+        ...optsFromDefs(defs).map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(rule.field) ? "selected" : null }, o.label)));
+      fSel.value = rule.field || (defs[0]?.key || "");
+      const opSel = el("select", { class: "form-input filter-op" },
+        ...filterOps.map(([v, l]) => el("option", { value: v, selected: v === (rule.op || "=") ? "selected" : null }, l)));
+      opSel.value = rule.op || "=";
+      const vInput = el("input", { class: "form-input filter-value", type: "text", value: rule.value == null ? "" : String(rule.value), placeholder: "Value" });
+      const row = el("div", { class: "chart-filter-row" }, fSel, opSel, vInput,
+        el("button", { class: "small-btn", type: "button", title: "Remove filter", onmousedown: (e) => { e.preventDefault(); filterRows.splice(idx, 1); renderFilterRows(); } }, "×"));
+      rule.__els = { fSel, opSel, vInput };
+      return row;
+    }));
+    if (!filterRows.length) filterHost.append(el("div", { class: "form-hint", style: "margin:0 0 4px" }, "No filters — all rows are used."));
+  };
+  renderFilterRows();
+  dbSelect.addEventListener("change", async () => {
+    dbSelect.disabled = true;
+    const t = dbSelect.value ? await fetchChartTable(dbSelect.value) : null;
+    dbSelect.disabled = false;
+    refreshColumnSelects(t?.column_defs || []);
+    renderFilterRows();
+  });
+  const overlay = el("div", { class: "confirm-overlay chart-config-overlay" });
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const save = () => {
+    const children = [];
+    for (const rule of filterRows) {
+      const els = rule.__els;
+      if (!els) continue;
+      const field = els.fSel.value;
+      const op = els.opSel.value;
+      const value = els.vInput.value;
+      if (!field || !op) continue;
+      if (!["is_empty", "is_not_empty"].includes(op) && value === "") continue;
+      children.push({ field, op, value: ["is_empty", "is_not_empty"].includes(op) ? null : value });
+    }
+    const cfgOut = normalizeChartConfig({
+      ...cfg,
+      type: typeSel.__select.value,
+      tableId: dbSelect.value,
+      title: titleInput.value,
+      x: xSel.__select.value,
+      y: ySel.__select.value,
+      aggregation: aggSel.__select.value,
+      groupBy: groupSel.__select.value,
+      value2: value2Sel.__select.value,
+      size: sizeSel.__select.value,
+      palette: paletteSel.__select.value,
+      legend: legendCheck.checked,
+      legendPosition: legendPosSel.__select.value,
+      stacked: stackedCheck.checked,
+      filter: children.length ? { combinator: "and", children } : null,
+    });
+    close();
+    onSave(serializeChartConfig(cfgOut));
+  };
+  const dialog = el("div", { class: "confirm-dialog chart-config-dialog", role: "dialog", "aria-label": "Chart settings" },
+    el("h3", { class: "confirm-title" }, "Chart settings"),
+    el("div", { class: "chart-config-grid" },
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Database"), dbSelect),
+      typeSel, paletteSel,
+      xSel, ySel,
+      aggSel, groupSel,
+      value2Sel, sizeSel,
+      legendPosSel, legendRow,
+      stackedRow,
+    ),
+    el("div", { class: "chart-config-section" },
+      el("div", { class: "chart-section-head" },
+        el("span", { class: "form-label-text" }, "Filters"),
+        el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); filterRows.push({ field: defs[0]?.key || "", op: "=", value: "" }); renderFilterRows(); } }, "Add filter"),
+      ),
+      filterHost,
+    ),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: save }, "Save chart settings"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  dialog.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
+
+// ---- Dashboard layout: live chart/metric widgets on a database view --------
+function dashboardEditScope(tableId, data) {
+  const st = tableViewState(tableId);
+  return `${tableId}:${st.activeViewId || "all"}`;
+}
+
+/** Save a dashboard config on the active view or, on All pages, on the
+ *  database (inline databases use their page-local config paths). */
+async function saveDashboardConfig(tableId, data, dashboard, layout = null) {
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  if (active) {
+    const payload = { id: active.id, name: active.name, dashboard };
+    if (layout) payload.layout = layout;
+    const res = await dbRequest("upsert_view", payload);
+    if (!res) return false;
+    await reloadTable(tableId);
+    return true;
+  }
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), dashboard });
+  if (!r.ok) { showToast(`Dashboard setting failed: ${r.error}`); return false; }
+  await reloadTable(tableId);
+  return true;
+}
+
+function dashboardChartRenderOpts(palette) {
+  const graphTheme = themeForSlot(state.theme, "graph");
+  const scheme = generalScheme(graphTheme.general);
+  const themeColors = highlightPaletteFor({ ...graphTheme, highlightPalette: "theme" }).map((c) => c.hex);
+  return {
+    colors: chartPaletteColors(palette, themeColors),
+    text: scheme.text, muted: scheme.muted, grid: scheme.line, axis: scheme.lineStrong, panel: scheme.panel,
+  };
+}
+
+/** Mount a resolved chart into a host with the shared chart tooltip/zoom
+ *  interactivity (used by dashboard cards and the larger chart modal). */
+function mountDashboardChartHost(host, chart) {
+  host.__chartState = {
+    model: chart.model,
+    config: chart.config,
+    opts: dashboardChartRenderOpts(chart.config.palette),
+  };
+  host.__chartZoom = null;
+  host.replaceChildren(el("div", { class: "chart-diagram" }), el("div", { class: "chart-zoom-controls", hidden: "" }));
+  paintChartHost(host);
+  installChartInteractivity(host);
+  return host;
+}
+
+/** Peek at a dashboard chart in a large modal view. Read-only friendly: the
+ *  chart keeps hover tooltips, series highlighting and drag-to-zoom. */
+function openDashboardChartModal(resolved) {
+  document.querySelectorAll(".dashboard-chart-modal-overlay").forEach((n) => n.remove());
+  hideChartTooltip();
+  const overlay = el("div", { class: "confirm-overlay dashboard-chart-modal-overlay" });
+  const close = () => {
+    hideChartTooltip();
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  const title = resolved?.widget?.title || "Chart";
+  const host = el("div", { class: "dashboard-chart-host chart-preview dashboard-chart-modal-host" });
+  mountDashboardChartHost(host, resolved.chart);
+  const panel = el("div", {
+    class: "dashboard-chart-modal-panel", role: "dialog", "aria-modal": "true",
+    "aria-label": `${title} — larger chart view`,
+  },
+    el("div", { class: "dashboard-chart-modal-head" },
+      el("div", { class: "dashboard-chart-modal-title" }, title),
+      el("button", {
+        class: "small-btn dashboard-chart-modal-close mi", type: "button",
+        title: "Close (Esc)", "aria-label": "Close larger chart",
+        onclick: (e) => { e.preventDefault(); close(); },
+      }, "close"),
+    ),
+    host,
+    el("div", { class: "form-hint dashboard-chart-modal-hint" }, "Hover for details · drag across the plot to zoom"),
+  );
+  overlay.append(panel);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  panel.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
+/** One resolved dashboard widget card. Reuses the chart host paint/interactivity
+ *  helpers so chart widgets get tooltips, series highlighting and drag-to-zoom. */
+function renderDashboardWidget(resolved, opts) {
+  const widget = resolved.widget;
+  const columns = opts.columns || 3;
+  const span = resolveWidgetSpan(widget, columns);
+  const fullClass = widget.span === "full" || span >= columns ? " dashboard-span-full" : "";
+  const card = el("div", {
+    class: `dashboard-widget dashboard-widget-${widget.kind} dashboard-span-${span}${fullClass}${opts.editing ? " dashboard-widget-editing" : ""}`,
+    "data-widget-id": widget.id,
+    "data-widget-kind": widget.kind,
+  });
+  const defaultTitle = widget.kind === "metric" ? "Metric" : widget.kind === "chart" ? "Chart" : "Widget";
+  const expandBtn = widget.kind === "chart" && resolved.chart && typeof opts.onExpand === "function"
+    ? el("button", {
+        class: "dashboard-widget-action mi dashboard-widget-expand", type: "button",
+        title: "View larger", "aria-label": "View chart larger",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onExpand(widget); },
+      }, "open_in_full")
+    : null;
+  const editButtons = opts.editable && opts.editing ? [
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-configure", type: "button", title: "Configure", "aria-label": "Configure widget",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+    }, "tune"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-earlier", type: "button", title: "Move earlier", "aria-label": "Move earlier",
+      disabled: opts.index === 0 ? "disabled" : null,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, -1); },
+    }, "chevron_left"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-later", type: "button", title: "Move later", "aria-label": "Move later",
+      disabled: opts.index >= opts.total - 1 ? "disabled" : null,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, 1); },
+    }, "chevron_right"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-duplicate", type: "button", title: "Duplicate", "aria-label": "Duplicate widget",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onDuplicate(widget.id); },
+    }, "content_copy"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-remove", type: "button", title: "Remove", "aria-label": "Remove widget",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onRemove(widget.id); },
+    }, "close"),
+  ] : [];
+  const actions = expandBtn || editButtons.length
+    ? el("div", { class: "dashboard-widget-actions" }, expandBtn, ...editButtons)
+    : null;
+  const head = el("div", { class: "dashboard-widget-head" },
+    el("div", { class: "dashboard-widget-title" }, widget.title || defaultTitle),
+    actions,
+  );
+  card.append(head);
+
+  const warning = (heading, message) => el("div", { class: "dashboard-widget-warning" },
+    el("div", { class: "dashboard-widget-warning-title" }, heading),
+    message ? el("div", { class: "dashboard-widget-warning-msg" }, message) : null,
+    opts.editable ? el("button", {
+      class: "small-btn dashboard-widget-configure dashboard-widget-fix", type: "button",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+    }, "Configure") : null,
+  );
+
+  if (resolved.status === "unsupported") {
+    card.append(el("div", { class: "dashboard-widget-unsupported" },
+      el("div", { class: "dashboard-widget-unsupported-title" }, "Unsupported widget"),
+      el("div", { class: "form-hint" }, resolved.message || `Widget type “${widget.kind}” is not supported by this version.`),
+    ));
+    return card;
+  }
+  if (resolved.status === "needs-attention" || resolved.status === "needs-setup") {
+    const heading = resolved.status === "needs-attention" ? "Needs attention" : "Needs setup";
+    card.append(warning(heading, resolved.message || ""));
+    return card;
+  }
+  if (resolved.metric) {
+    card.append(el("div", { class: "dashboard-metric" },
+      el("div", { class: "dashboard-metric-value" }, resolved.metric.display),
+      el("div", { class: "dashboard-metric-subtitle" }, resolved.metric.subtitle),
+      resolved.metric.hint ? el("div", { class: "dashboard-metric-hint" }, resolved.metric.hint) : null,
+      resolved.status === "empty" && opts.editable ? el("button", {
+        class: "small-btn dashboard-widget-configure dashboard-widget-fix", type: "button",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+      }, "Configure") : null,
+    ));
+    return card;
+  }
+  if (resolved.chart) {
+    const host = mountDashboardChartHost(el("div", { class: "dashboard-chart-host chart-preview" }), resolved.chart);
+    card.append(host);
+    return card;
+  }
+  if (resolved.status === "empty" && widget.kind === "chart") {
+    card.append(warning("No data", resolved.message || "No rows match this view"));
+    return card;
+  }
+  card.append(el("div", { class: "chart-empty chart-error dashboard-widget-warning", role: "status" }, resolved.message || "No data."));
+  return card;
+}
+
+function renderDashboard(tableId, data, viewRows) {
+  const ro = currentReadonly();
+  const editable = !ro && !data.locked;
+  const defs = data.column_defs || [];
+  const config = normalizeDashboardConfig(data.dashboard);
+  const columns = config.columns || 3;
+  const scope = dashboardEditScope(tableId, data);
+  if (!state.dashboardEdit || typeof state.dashboardEdit !== "object") state.dashboardEdit = {};
+  const editing = editable && state.dashboardEdit[scope] === true;
+  const table = {
+    id: realTableId(tableId),
+    table_id: realTableId(tableId),
+    column_defs: defs,
+    rows: Array.isArray(viewRows) ? viewRows : [],
+  };
+  const resolved = resolveDashboardWidgets(config, table);
+  const persist = async (nextConfig) => {
+    const ok = await saveDashboardConfig(tableId, data, normalizeDashboardConfig(nextConfig));
+    if (ok) rerenderMain();
+    return ok;
+  };
+  const openNewWidget = (kind) => {
+    const widget = kind === "metric" ? createMetricWidget() : createChartWidget();
+    openDashboardWidgetDialog(tableId, data, {
+      widget, isNew: true,
+      onSave: async (nextWidget) => {
+        const cur = normalizeDashboardConfig(data.dashboard);
+        const next = normalizeDashboardConfig({ ...cur, widgets: [...cur.widgets, nextWidget] });
+        await persist(next);
+      },
+    });
+  };
+  const addSuggested = () => {
+    const suggestions = suggestDashboardWidgets({ column_defs: defs, rows: table.rows });
+    if (!suggestions.length) { showToast("No widgets to suggest for this database yet"); return; }
+    const next = normalizeDashboardConfig({ ...config, widgets: [...config.widgets, ...suggestions] });
+    void persist(next);
+  };
+  const configureWidget = (widget) => {
+    openDashboardWidgetDialog(tableId, data, {
+      widget, isNew: false,
+      onSave: async (nextWidget) => {
+        const next = updateDashboardWidget(normalizeDashboardConfig(data.dashboard), widget.id, nextWidget);
+        await persist(next);
+      },
+    });
+  };
+  const addButtons = (extraClass = "") => el("div", { class: `dashboard-add-actions${extraClass ? ` ${extraClass}` : ""}` },
+    el("button", { class: "small-btn dashboard-add-chart", type: "button", onclick: (e) => { e.preventDefault(); openNewWidget("chart"); } }, "Add chart"),
+    el("button", { class: "small-btn dashboard-add-metric", type: "button", onclick: (e) => { e.preventDefault(); openNewWidget("metric"); } }, "Add metric"),
+    el("button", { class: "small-btn dashboard-add-suggested", type: "button", onclick: (e) => { e.preventDefault(); addSuggested(); } }, "Add suggested widgets"),
+  );
+
+  const wrap = el("div", { class: "db-dashboard-wrap" });
+  if (config.widgets.length === 0) {
+    wrap.append(el("div", { class: "dashboard-empty" },
+      el("div", { class: "dashboard-empty-title" }, editable ? "Build a live dashboard" : "No dashboard widgets yet"),
+      el("div", { class: "form-hint" }, editable
+        ? "Widgets compute from this database's live rows and columns. Add a chart or metric to get started."
+        : "This dashboard has no widgets configured."),
+      editable ? addButtons("dashboard-empty-actions") : null,
+    ));
+    return wrap;
+  }
+
+  const toolbar = el("div", { class: "dashboard-edit-bar" },
+    el("div", { class: "dashboard-edit-info" },
+      el("span", { class: "dashboard-edit-count" }, `${config.widgets.length} widget${config.widgets.length === 1 ? "" : "s"}`),
+      el("span", { class: "form-hint" }, editing ? "Edit widgets, reorder or remove them — changes save immediately." : "Live from this view's rows"),
+    ),
+    el("div", { class: "dashboard-edit-tools" },
+      editing && editable ? el("label", { class: "dashboard-columns-field" },
+        el("span", { class: "form-hint" }, "Columns"),
+        (() => {
+          const sel = el("select", { class: "form-input dashboard-columns-select", "aria-label": "Dashboard columns" },
+            ...[2, 3, 4].map((n) => el("option", { value: String(n), selected: n === columns ? "selected" : null }, String(n))));
+          sel.value = String(columns);
+          sel.addEventListener("change", () => { void persist({ ...config, columns: Number(sel.value) }); });
+          return sel;
+        })(),
+      ) : null,
+      editable ? el("button", {
+        class: `small-btn dashboard-edit-toggle${editing ? " primary-btn" : ""}`, type: "button",
+        "aria-pressed": editing ? "true" : "false",
+        onmousedown: (e) => {
+          e.preventDefault();
+          state.dashboardEdit[scope] = !editing;
+          rerenderMain();
+        },
+      }, editing ? "Done" : "Edit dashboard") : el("span", { class: "form-hint" }, "Read-only"),
+    ),
+  );
+  wrap.append(toolbar);
+
+  const grid = el("div", {
+    class: "db-dashboard",
+    style: `--dashboard-cols:${columns}`,
+    "data-dashboard-columns": String(columns),
+  });
+  const widgetOpts = {
+    columns, editable, editing,
+    total: resolved.length,
+    onConfigure: configureWidget,
+    onRemove: (id) => { void persist(removeDashboardWidget(normalizeDashboardConfig(data.dashboard), id)); },
+    onMove: (id, delta) => { void persist(moveDashboardWidget(normalizeDashboardConfig(data.dashboard), id, delta)); },
+    onDuplicate: (id) => { void persist(duplicateDashboardWidget(normalizeDashboardConfig(data.dashboard), id)); },
+    onExpand: (widget) => {
+      const hit = resolved.find((r) => r.widget && r.widget.id === widget.id);
+      if (hit && hit.chart) openDashboardChartModal(hit);
+    },
+  };
+  resolved.forEach((res, index) => {
+    grid.append(renderDashboardWidget(res, { ...widgetOpts, index }));
+  });
+  if (editing && editable) {
+    grid.append(el("div", { class: "dashboard-widget dashboard-add-widget" },
+      el("div", { class: "dashboard-add-widget-title" }, "Add widget"),
+      addButtons("dashboard-add-widget-actions"),
+    ));
+  }
+  wrap.append(grid);
+  return wrap;
+}
+
+/** Widget settings dialog for dashboard chart and metric widgets. The database
+ *  is fixed to the dashboard's database; pickers list live column_defs and
+ *  surface currently-missing bindings for repair. */
+function openDashboardWidgetDialog(tableId, data, opts = {}) {
+  document.querySelectorAll(".dashboard-widget-overlay").forEach((n) => n.remove());
+  const widget = opts.widget || createChartWidget();
+  const isNew = opts.isNew === true;
+  const kind = widget.kind === "metric" ? "metric" : "chart";
+  const defs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const optsFromDefs = (cols, currentKey = "") => {
+    const list = cols.map((d) => ({ id: d.key, label: d.label || d.key }));
+    if (currentKey && !list.some((o) => o.id === currentKey)) list.push({ id: currentKey, label: `Missing (${currentKey})` });
+    return list;
+  };
+  const fieldSelect = (label, options, value = "", placeholder = null) => {
+    const list = options.slice();
+    if (value && !list.some((o) => String(o.id) === String(value))) list.push({ id: value, label: `Missing (${value})` });
+    const sel = el("select", { class: "form-input" },
+      ...(placeholder != null ? [el("option", { value: "" }, placeholder)] : []),
+      ...list.map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(value) ? "selected" : null }, o.label)),
+    );
+    sel.value = String(value ?? "");
+    const f = el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, label), sel);
+    f.__select = sel;
+    return f;
+  };
+  const titleInput = el("input", {
+    class: "form-input", type: "text", value: widget.title || "",
+    placeholder: kind === "metric" ? "Optional metric title" : "Optional chart title", "aria-label": "Widget title",
+  });
+  const rawSpan = widget.span === "full" ? "full" : String(Number.isInteger(widget.span) ? widget.span : (kind === "chart" ? 2 : 1));
+  const spanSel = fieldSelect("Span (columns)", [
+    { id: "1", label: "1 column" }, { id: "2", label: "2 columns" },
+    { id: "3", label: "3 columns" }, { id: "4", label: "4 columns" },
+    { id: "full", label: "Full width" },
+  ], rawSpan);
+
+  const filterOps = [
+    ["=", "="], ["!=", "≠"], ["contains", "contains"], ["not_contains", "not contains"],
+    [">", ">"], [">=", "≥"], ["<", "<"], ["<=", "≤"], ["is_empty", "is empty"], ["is_not_empty", "is not empty"],
+  ];
+  const filterRows = Array.isArray(widget.filter?.children) ? widget.filter.children.filter((r) => r && !Array.isArray(r.children)).map((r) => ({ ...r })) : [];
+  const renderFilterRows = (host) => {
+    host.replaceChildren(...filterRows.map((rule, idx) => {
+      const fSel = el("select", { class: "form-input filter-field" },
+        ...optsFromDefs(defs, rule.field).map((o) => el("option", { value: String(o.id), selected: String(o.id) === String(rule.field) ? "selected" : null }, o.label)));
+      fSel.value = rule.field || (defs[0]?.key || "");
+      const opSel = el("select", { class: "form-input filter-op" },
+        ...filterOps.map(([v, l]) => el("option", { value: v, selected: v === (rule.op || "=") ? "selected" : null }, l)));
+      opSel.value = rule.op || "=";
+      const vInput = el("input", { class: "form-input filter-value", type: "text", value: rule.value == null ? "" : String(rule.value), placeholder: "Value" });
+      const row = el("div", { class: "chart-filter-row" }, fSel, opSel, vInput,
+        el("button", { class: "small-btn", type: "button", title: "Remove filter", onmousedown: (e) => { e.preventDefault(); filterRows.splice(idx, 1); renderFilterRows(host); } }, "×"));
+      rule.__els = { fSel, opSel, vInput };
+      return row;
+    }));
+    if (!filterRows.length) host.append(el("div", { class: "form-hint", style: "margin:0 0 4px" }, "No filters — all rows in this view are used."));
+  };
+  const filterHost = el("div", { class: "chart-filters" });
+  renderFilterRows(filterHost);
+  const filterSection = el("div", { class: "chart-config-section" },
+    el("div", { class: "chart-section-head" },
+      el("span", { class: "form-label-text" }, "Filters"),
+      el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); filterRows.push({ field: defs[0]?.key || "", op: "=", value: "" }); renderFilterRows(filterHost); } }, "Add filter"),
+    ),
+    filterHost,
+  );
+
+  const overlay = el("div", { class: "confirm-overlay chart-config-overlay dashboard-widget-overlay" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  let gridFields = [];
+  let readChart = null;
+  let readMetric = null;
+
+  if (kind === "chart") {
+    const titleDef = defs.find((d) => d.key === "title" || d.key === "name") || defs[0] || null;
+    const numericDef = defs.find((d) => d !== titleDef && ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || defs.find((d) => d !== titleDef) || null;
+    const initX = widget.x || (isNew ? (titleDef?.key || "") : "");
+    const initY = widget.y || (isNew ? (numericDef?.key || "") : "");
+    const typeSel = fieldSelect("Chart type", CHART_TYPES, widget.type || "bar");
+    const xSel = fieldSelect("Category / X property", optsFromDefs(defs, initX), initX, "Choose property…");
+    const ySel = fieldSelect("Value / Y property", optsFromDefs(defs, initY), initY, "Choose property…");
+    const aggSel = fieldSelect("Aggregation", CHART_AGGREGATIONS, widget.aggregation || "sum");
+    const groupSel = fieldSelect("Group by (series)", optsFromDefs(defs, widget.groupBy), widget.groupBy || "", "None");
+    const value2Sel = fieldSelect("Compare value (mixed)", optsFromDefs(defs, widget.value2), widget.value2 || "", "None");
+    const sizeSel = fieldSelect("Size property (bubble)", optsFromDefs(defs, widget.size), widget.size || "", "None");
+    const paletteSel = fieldSelect("Palette", Object.entries(CHART_PALETTES).map(([id, p]) => ({ id, label: p.name })), widget.palette || "theme");
+    const legendPosSel = fieldSelect("Legend position", CHART_LEGEND_POSITIONS.map((p) => ({ id: p, label: p[0].toUpperCase() + p.slice(1) })), widget.legendPosition || "bottom");
+    const legendCheck = el("input", { type: "checkbox", checked: widget.legend !== false ? "checked" : null });
+    const stackedCheck = el("input", { type: "checkbox", checked: widget.stacked ? "checked" : null });
+    gridFields = [
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      typeSel, spanSel,
+      xSel, ySel,
+      aggSel, groupSel,
+      value2Sel, sizeSel,
+      paletteSel, legendPosSel,
+      el("label", { class: "chart-check-row" }, legendCheck, "Show legend"),
+      el("label", { class: "chart-check-row" }, stackedCheck, "Stack bars"),
+    ];
+    readChart = () => ({
+      type: typeSel.__select.value,
+      x: xSel.__select.value,
+      y: ySel.__select.value,
+      aggregation: aggSel.__select.value,
+      groupBy: groupSel.__select.value,
+      value2: value2Sel.__select.value,
+      size: sizeSel.__select.value,
+      palette: paletteSel.__select.value,
+      legend: legendCheck.checked,
+      legendPosition: legendPosSel.__select.value,
+      stacked: stackedCheck.checked,
+    });
+  } else {
+    const numericDef = defs.find((d) => ["number", "formula", "rollup"].includes(propTypeForColumn(d))) || null;
+    const aggSel = fieldSelect("Aggregation", CHART_AGGREGATIONS, widget.aggregation || "count");
+    const fieldSel = fieldSelect("Value property", optsFromDefs(defs, widget.field), widget.field || "", "None (count only)");
+    aggSel.__select.addEventListener("change", () => {
+      if (aggSel.__select.value !== "count" && !fieldSel.__select.value && numericDef) fieldSel.__select.value = numericDef.key;
+    });
+    gridFields = [
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      aggSel, spanSel,
+      fieldSel,
+    ];
+    readMetric = () => ({
+      aggregation: aggSel.__select.value,
+      field: fieldSel.__select.value,
+    });
+  }
+
+  const collectFilter = () => {
+    const children = [];
+    for (const rule of filterRows) {
+      const els = rule.__els;
+      if (!els) continue;
+      const field = els.fSel.value;
+      const op = els.opSel.value;
+      const value = els.vInput.value;
+      if (!field || !op) continue;
+      if (!["is_empty", "is_not_empty"].includes(op) && value === "") continue;
+      children.push({ field, op, value: ["is_empty", "is_not_empty"].includes(op) ? null : value });
+    }
+    return children.length ? { combinator: "and", children } : null;
+  };
+
+  const save = () => {
+    const spanValue = spanSel.__select.value === "full" ? "full" : Number(spanSel.__select.value);
+    const patch = {
+      title: titleInput.value.trim(),
+      span: spanValue,
+      filter: collectFilter(),
+      ...(kind === "metric" ? readMetric() : readChart()),
+    };
+    const normalized = normalizeDashboardConfig({ widgets: [{ ...widget, ...patch, id: widget.id || undefined }] });
+    const nextWidget = normalized.widgets[0];
+    close();
+    if (nextWidget && typeof opts.onSave === "function") opts.onSave(nextWidget);
+  };
+
+  const dialog = el("div", { class: "confirm-dialog chart-config-dialog dashboard-widget-dialog", role: "dialog", "aria-label": kind === "metric" ? "Metric widget settings" : "Chart widget settings" },
+    el("h3", { class: "confirm-title" }, kind === "metric" ? "Metric widget" : "Chart widget"),
+    el("div", { class: "form-hint" }, `Shows live rows from ${data?.name || "this database"}. Missing properties are flagged on the widget.`),
+    el("div", { class: "chart-config-grid" }, ...gridFields),
+    filterSection,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: save }, "Save widget"),
+    ),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  dialog.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
+
+// ---- Timeline layout: live Gantt-style date bars with zoom and lanes --------
+/** Compact display node for a timeline property value/tooltip row. */
+function timelineValueNode(row, def) {
+  if (!def || !row) return el("span", { class: "timeline-prop-empty" }, "—");
+  const label = def.label || def.key;
+  const val = Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row[def.key];
+  const ptype = propTypeForColumn(def);
+  if (val == null || val === "" || (Array.isArray(val) && val.length === 0)) return el("span", { class: "timeline-prop-empty" }, "—");
+  if (ptype === "checkbox") return el("span", {}, val === true ? "✓" : "—");
+  const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : [];
+  const colorMap = optionColorMap(cfgOptions);
+  if (Array.isArray(val)) {
+    return el("span", { class: "timeline-prop-list" },
+      ...val.slice(0, 4).map((x) => (ptype === "multi_select" || ptype === "select"
+        ? propertyPill(String(x), colorMap[String(x)])
+        : el("span", { class: "chip" }, String(x)))),
+      val.length > 4 ? el("span", { class: "timeline-prop-more" }, `+${val.length - 4}`) : null,
+    );
+  }
+  if (ptype === "select") return el("span", {}, propertyPill(String(val), colorMap[String(val)]));
+  if (ptype === "number") return el("span", {}, numberDisplayNode(val, def.config && def.config.number));
+  if (ptype === "date" || ptype === "created_time" || ptype === "last_edited_time") {
+    return el("span", {}, formatDateRegional(val, state.meta.regional));
+  }
+  if (ptype === "rollup") {
+    const rc = rollupConfig(def);
+    return el("span", {}, rc ? formatRollupValue(val, rc).text : String(val));
+  }
+  if (ptype === "formula") return el("span", { class: "formula-text" }, formulaValueNode(val, def));
+  return el("span", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
+}
+
+let timelineTooltipEl = null;
+
+function timelineScopeKey(tableId, data) {
+  const st = tableViewState(tableId);
+  return `${tableId}:${st.activeViewId || "all"}`;
+}
+
+async function saveTimelineConfig(tableId, data, timeline, layout = null) {
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  if (active) {
+    const payload = { id: active.id, name: active.name, timeline };
+    if (layout) payload.layout = layout;
+    const res = await dbRequest("upsert_view", payload);
+    if (!res) return false;
+    await reloadTable(tableId);
+    return true;
+  }
+  const r = await setTableViewOptions("database", tableId, { ...(layout ? { layout } : {}), timeline });
+  if (!r.ok) { showToast(`Timeline setting failed: ${r.error}`); return false; }
+  await reloadTable(tableId);
+  return true;
+}
+
+function ensureTimelineTooltip() {
+  if (timelineTooltipEl && timelineTooltipEl.isConnected) return timelineTooltipEl;
+  timelineTooltipEl = el("div", { class: "timeline-tooltip", role: "tooltip", hidden: "" });
+  document.body.append(timelineTooltipEl);
+  return timelineTooltipEl;
+}
+
+function hideTimelineTooltip() {
+  if (!timelineTooltipEl) return;
+  timelineTooltipEl.remove();
+  timelineTooltipEl = null;
+}
+
+function timelineBarColor(item) {
+  return item && item.color ? `var(--opt-${item.color})` : "var(--accent)";
+}
+
+function showTimelineTooltip(item, built, clientX, clientY) {
+  const node = ensureTimelineTooltip();
+  const head = el("div", { class: "timeline-tooltip-head" },
+    el("span", { class: "timeline-tooltip-swatch", style: `background:${timelineBarColor(item)}` }),
+    el("div", { class: "timeline-tooltip-heading" },
+      el("div", { class: "timeline-tooltip-title" }, item.title),
+      el("div", { class: "timeline-tooltip-span" }, formatTimelineSpan(item)),
+    ),
+  );
+  const showNames = built.config.show_property_names !== false;
+  const rows = (built.propertyDefs || []).map((def) => el("div", { class: "timeline-tooltip-row" },
+    showNames ? el("span", { class: "timeline-tooltip-key" }, def.label || def.key) : null,
+    el("span", { class: "timeline-tooltip-val" }, timelineValueNode(item.row, def)),
+  ));
+  const notes = [];
+  if (item.isMilestone && built.endDef) notes.push("No end date — showing as a milestone");
+  if (item.openEnded) notes.push("Ongoing — no end date set");
+  const rowsNode = rows.length ? el("div", { class: "timeline-tooltip-rows" }, ...rows) : null;
+  const notesNode = notes.length ? el("div", { class: "timeline-tooltip-note" }, notes.join(" · ")) : null;
+  node.replaceChildren(head, rowsNode, notesNode);
+  node.hidden = false;
+  const rect = node.getBoundingClientRect();
+  const pad = 8;
+  let left = clientX + 16;
+  if (left + rect.width > window.innerWidth - pad) left = clientX - rect.width - 16;
+  let top = clientY - rect.height - 14;
+  if (top < pad) top = clientY + 18;
+  if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+  node.style.left = `${Math.round(Math.max(pad, left))}px`;
+  node.style.top = `${Math.round(Math.max(pad, top))}px`;
+}
+
+function timelineBindTooltip(node, item, built) {
+  node.addEventListener("pointermove", (e) => { showTimelineTooltip(item, built, e.clientX, e.clientY); });
+  node.addEventListener("pointerenter", (e) => { showTimelineTooltip(item, built, e.clientX, e.clientY); });
+  node.addEventListener("pointerleave", hideTimelineTooltip);
+  node.addEventListener("focus", () => {
+    const r = node.getBoundingClientRect();
+    showTimelineTooltip(item, built, r.left + r.width / 2, r.top + r.height / 2);
+  });
+  node.addEventListener("blur", hideTimelineTooltip);
+}
+
+/** Timeline options dialog (per view, or the database for All pages). */
+function openTimelineOptionsDialog(tableId, data) {
+  document.querySelectorAll(".timeline-options-overlay").forEach((n) => n.remove());
+  const ro = currentReadonly();
+  const locked = !!data.locked || ro;
+  const defs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const dateDefs = calendarDateFields(defs);
+  const selectDefs = defs.filter((d) => d && ["select", "multi_select"].includes(propTypeForColumn(d)));
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  const cur = normalizeTimelineConfig(active ? active.timeline : data.timeline);
+  const scope = timelineScopeKey(tableId, data);
+
+  const selectWithMissing = (label, options, value, placeholder = null) => {
+    const list = options.slice();
+    if (value && !list.some((o) => String(o.value) === String(value))) {
+      list.push({ value, label: `Missing (${value})` });
+    }
+    const sel = el("select", { class: "form-input" },
+      ...(placeholder != null ? [el("option", { value: "" }, placeholder)] : []),
+      ...list.map((o) => el("option", { value: String(o.value), selected: String(o.value) === String(value) ? "selected" : null }, o.label)),
+    );
+    sel.value = String(value ?? "");
+    const field = el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, label), sel);
+    field.__select = sel;
+    return field;
+  };
+  const dateOpts = (current) => dateDefs.map((d) => ({ value: d.key, label: d.label || d.key })).concat(
+    current && !dateDefs.some((d) => d.key === current) ? [] : [],
+  );
+  const startSel = selectWithMissing("Start date property", dateOpts(cur.start), cur.start, "Auto (first date property)");
+  const endSel = selectWithMissing("End date property", [], cur.end, "None");
+  const drawEndOptions = (selected) => {
+    const opts = dateDefs.filter((d) => d.key !== startSel.__select.value).map((d) => ({ value: d.key, label: d.label || d.key }));
+    if (selected && !opts.some((o) => o.value === selected) && selected !== startSel.__select.value) {
+      opts.push({ value: selected, label: `Missing (${selected})` });
+    }
+    endSel.__select.replaceChildren(
+      el("option", { value: "" }, "None"),
+      ...opts.map((o) => el("option", { value: String(o.value) }, o.label)),
+    );
+    endSel.__select.value = selected && selected !== startSel.__select.value ? String(selected) : "";
+  };
+  drawEndOptions(cur.end);
+  startSel.__select.addEventListener("change", () => drawEndOptions(endSel.__select.value));
+  const zoomSel = selectWithMissing("Zoom", TIMELINE_ZOOMS.map((z) => ({ value: z.id, label: z.label })), cur.zoom);
+  const colorSel = selectWithMissing("Colour by", selectDefs.map((d) => ({ value: d.key, label: d.label || d.key })), cur.color_by, "None (theme accent)");
+  const showNamesBox = el("input", { type: "checkbox", checked: cur.show_property_names !== false ? "checked" : null });
+
+  const propChoices = () => defs.filter((d) => d && !isTitleColumnDef(d));
+  const chosen = [];
+  for (const key of cur.properties) {
+    if (propChoices().some((d) => d.key === key) && !chosen.includes(key)) chosen.push(key);
+  }
+  let propKeys = [...chosen, ...propChoices().map((d) => d.key).filter((k) => !chosen.includes(k))];
+  let propVisibleCount = chosen.length;
+  const propsHost = el("div", { class: "board-options-props timeline-options-props columns-menu-list" });
+  let dragProps = null;
+  const clearPropsDrop = () => propsHost.querySelectorAll(".drag-over-top, .drag-over-bottom, .divider-drag-over").forEach((n) => n.classList.remove("drag-over-top", "drag-over-bottom", "divider-drag-over"));
+  const dropPropsRow = (e, idx) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps || dragProps.kind !== "item") return;
+    const from = dragProps.from; dragProps = null;
+    if (from === idx) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    const target = idx - (from < idx ? 1 : 0) + (after ? 1 : 0);
+    const moved = moveAcrossDivider(propKeys, from, target, propVisibleCount);
+    propKeys = moved.order; propVisibleCount = moved.visibleCount;
+    drawProps();
+  };
+  const dropOnPropsDivider = (e) => {
+    e.preventDefault(); clearPropsDrop();
+    if (!dragProps) return;
+    if (dragProps.kind === "divider") {
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      dragProps = null;
+      propVisibleCount = Math.max(0, Math.min(propKeys.length, propVisibleCount + (after ? 1 : -1)));
+      drawProps();
+      return;
+    }
+    const from = dragProps.from;
+    dragProps = null;
+    const wasVisible = from < propVisibleCount;
+    const order = propKeys.slice();
+    const [moved] = order.splice(from, 1);
+    let nextVc = propVisibleCount;
+    if (wasVisible) { nextVc = Math.max(0, propVisibleCount - 1); order.splice(nextVc, 0, moved); }
+    else { order.splice(propVisibleCount, 0, moved); nextVc = Math.min(order.length, propVisibleCount + 1); }
+    propKeys = order; propVisibleCount = nextVc;
+    drawProps();
+  };
+  const propsDivider = (visibleCount, total) => dividerRowEl(visibleCount, total, "board-options-divider props-divider", false,
+    (e) => { dragProps = { kind: "divider" }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "divider"); },
+    dropOnPropsDivider,
+    () => { dragProps = null; clearPropsDrop(); });
+  const drawProps = () => {
+    const rows = [];
+    const choicesNow = propChoices();
+    propKeys.forEach((key, idx) => {
+      if (idx === propVisibleCount) rows.push(propsDivider(propVisibleCount, propKeys.length));
+      const d = choicesNow.find((x) => x.key === key);
+      if (!d) return;
+      rows.push(el("div", {
+        class: `columns-menu-item menu-row board-options-row ${idx < propVisibleCount ? "visible" : "hidden"} board-options-prop-row`,
+        draggable: "true",
+        ondragstart: (e) => { dragProps = { kind: "item", from: idx }; e.currentTarget.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+        ondragend: (e) => { e.currentTarget.classList.remove("dragging"); dragProps = null; clearPropsDrop(); },
+        ondragover: (e) => { if (!dragProps || dragProps.kind !== "item" || dragProps.from === idx) return; e.preventDefault(); clearPropsDrop(); const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.classList.add(e.clientY > r.top + r.height / 2 ? "drag-over-bottom" : "drag-over-top"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("drag-over-top", "drag-over-bottom"),
+        ondrop: (e) => dropPropsRow(e, idx),
+      },
+        el("span", { class: "columns-menu-handle mi", title: "Drag to reorder / show / hide" }, "drag_indicator"),
+        el("span", { class: "prop-menu-icon mi" }, columnIcon(d)),
+        el("span", { class: "prop-menu-label" }, d.label || d.key),
+      ));
+    });
+    if (propVisibleCount >= propKeys.length) rows.push(propsDivider(propVisibleCount, propKeys.length));
+    if (!propKeys.length) rows.push(el("div", { class: "filter-empty-hint" }, "No properties to show"));
+    propsHost.replaceChildren(...rows);
+  };
+  drawProps();
+
+  const overlay = el("div", { class: "confirm-overlay timeline-options-overlay" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const save = async () => {
+    if (locked) return;
+    const timeline = normalizeTimelineConfig({
+      ...cur,
+      start: startSel.__select.value.trim(),
+      end: endSel.__select.value.trim(),
+      zoom: zoomSel.__select.value,
+      color_by: colorSel.__select.value.trim(),
+      properties: propKeys.slice(0, propVisibleCount),
+      show_property_names: showNamesBox.checked,
+    });
+    close();
+    if (await saveTimelineConfig(tableId, data, timeline)) {
+      delete state.timelineZoom[scope];
+      rerenderMain();
+    }
+  };
+  if (locked) {
+    for (const s of [startSel.__select, endSel.__select, zoomSel.__select, colorSel.__select, showNamesBox]) s.disabled = true;
+  }
+
+  overlay.append(el("div", { class: "confirm-dialog timeline-options-dialog", role: "dialog", "aria-label": "Timeline options" },
+    el("h3", {}, "Timeline options"),
+    el("div", { class: "form-hint" }, "Choose how rows are placed on the time axis. Missing columns are flagged and can be repaired here."),
+    el("div", { class: "chart-config-grid" },
+      startSel, endSel,
+      zoomSel, colorSel,
+      el("label", { class: "form-check-row chart-wide" }, showNamesBox, el("span", {}, "Show property names as well as values on rows and tooltips")),
+    ),
+    el("div", { class: "form-label" }, "Visible properties (above the line: shown · below: hidden)"),
+    propsHost,
+    el("div", { class: "form-hint" }, locked ? "Locked — timeline settings are read-only" : (active ? "Saved on this view" : "Saved on the database (All pages)")),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", disabled: locked ? "disabled" : null, onclick: () => void save() }, "Save timeline"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  overlay.querySelector(".confirm-dialog")?.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
+
+function timelinePropsLine(row, built) {
+  if (!built.propertyDefs.length) return null;
+  const showNames = built.config.show_property_names !== false;
+  return el("div", { class: "timeline-row-props" },
+    ...built.propertyDefs.map((def) => el("span", { class: "timeline-row-prop" },
+      showNames ? el("span", { class: "timeline-row-prop-name" }, def.label || def.key) : null,
+      el("span", { class: "timeline-row-prop-value" }, timelineValueNode(row, def)),
+    )),
+  );
+}
+
+function renderTimeline(tableId, data, rowsInput, opts = {}) {
+  const ro = currentReadonly();
+  const editable = !ro && !data.locked;
+  const defs = Array.isArray(data?.column_defs) ? data.column_defs : [];
+  const config = normalizeTimelineConfig(data.timeline);
+  const scope = timelineScopeKey(tableId, data);
+  if (!state.timelineZoom || typeof state.timelineZoom !== "object") state.timelineZoom = {};
+  const sessionZoom = state.timelineZoom[scope];
+  const zoomId = TIMELINE_ZOOMS.some((z) => z.id === sessionZoom)
+    ? sessionZoom
+    : (TIMELINE_ZOOMS.some((z) => z.id === config.zoom) ? config.zoom : TIMELINE_DEFAULT_ZOOM);
+  const rows = Array.isArray(rowsInput) ? rowsInput : [];
+  const built = buildTimelineItems(rows, defs, config);
+  const wrap = el("div", { class: "db-timeline-wrap" });
+  const openOptions = () => openTimelineOptionsDialog(tableId, data);
+  const openRow = (page) => { if (page) openDatabaseRow(page, data); };
+
+  if (!built.startDef) {
+    const hasDateFields = Array.isArray(built.dateFields) && built.dateFields.length > 0;
+    if (!hasDateFields && !config.start) {
+      wrap.append(el("div", { class: "timeline-empty" },
+        el("div", { class: "timeline-empty-title" }, "Timeline view needs a date property"),
+        el("div", { class: "form-hint" }, "Timeline view needs a date property — add a Date column in table view."),
+      ));
+    } else {
+      const missing = config.start ? `Start property “${config.start}” is missing or not a date.` : "";
+      wrap.append(el("div", { class: "timeline-empty" },
+        el("div", { class: "timeline-empty-title" }, "Timeline needs a start date"),
+        el("div", { class: "form-hint" }, `${missing} Choose a Start date in Timeline options.`),
+        editable ? el("button", { class: "small-btn timeline-options-btn timeline-options-open-btn", type: "button", onclick: openOptions }, "Timeline options") : null,
+      ));
+    }
+    return wrap;
+  }
+
+  const setZoom = async (nextZoom) => {
+    if (!TIMELINE_ZOOMS.some((z) => z.id === nextZoom)) return;
+    if (!editable) {
+      state.timelineZoom[scope] = nextZoom;
+      rerenderMain();
+      return;
+    }
+    delete state.timelineZoom[scope];
+    if (await saveTimelineConfig(tableId, data, normalizeTimelineConfig({ ...config, zoom: nextZoom }))) rerenderMain();
+  };
+
+  const items = built.items;
+  const undated = built.undated;
+  const warnings = (built.warnings || []).filter((w) => w.kind !== "missing-start");
+  const warningText = warnings.map((w) => {
+    if (w.kind === "missing-end") return `End property “${w.key}” is missing — showing range ends or milestones`;
+    if (w.kind === "missing-color") return `Colour property “${w.key}” is missing — using the default accent colour`;
+    if (w.kind === "missing-property") return `Property “${w.key}” is missing — skipped`;
+    return w.key ? `Property “${w.key}” needs attention` : "";
+  }).filter(Boolean).join(" · ");
+  if (warningText) {
+    wrap.append(el("div", { class: "timeline-notice" },
+      el("span", { class: "mi timeline-notice-icon", "aria-hidden": "true" }, "info_circle"),
+      el("span", { class: "timeline-notice-text" }, warningText),
+      editable ? el("button", { class: "small-btn timeline-options-btn", type: "button", onclick: openOptions }, "Timeline options") : null,
+    ));
+  }
+
+  let scrollEl = null;
+  let todayX = null;
+  const starts = items.map((it) => it.startIso).sort();
+  const ends = items.map((it) => it.endIso).sort();
+  const summary = items.length
+    ? `${starts[0]} → ${ends[ends.length - 1]} · ${items.length} dated row${items.length === 1 ? "" : "s"}${undated.length ? ` · ${undated.length} no date` : ""}`
+    : "No dated rows";
+  const todayBtn = el("button", {
+    class: "small-btn timeline-today-btn", type: "button", title: "Scroll today into view",
+    onclick: (e) => {
+      e.preventDefault();
+      if (!scrollEl) return;
+      if (todayX == null) { showToast("Today is outside this timeline range"); return; }
+      scrollEl.scrollTo({ left: Math.max(0, todayX - Math.max(180, scrollEl.clientWidth / 2)), behavior: "smooth" });
+    },
+  }, "Today");
+  const toolbar = el("div", { class: "timeline-toolbar" },
+    el("div", { class: "timeline-summary" }, summary),
+    el("div", { class: "timeline-tools" },
+      el("div", { class: "timeline-zoom", role: "group", "aria-label": "Timeline zoom" },
+        ...TIMELINE_ZOOMS.map((z) => el("button", {
+          class: `small-btn timeline-zoom-btn${z.id === zoomId ? " active" : ""}`, type: "button",
+          "aria-pressed": z.id === zoomId ? "true" : "false", title: `${z.label} zoom`,
+          onclick: (e) => { e.preventDefault(); void setZoom(z.id); },
+        }, z.label)),
+      ),
+      todayBtn,
+      editable ? el("button", { class: "small-btn timeline-options-btn", type: "button", onclick: (e) => { e.preventDefault(); openOptions(); } }, "Timeline options") : null,
+    ),
+  );
+  wrap.append(toolbar);
+
+  const undatedRowsList = (list) => {
+    if (!list.length) return null;
+    const box = el("div", { class: "timeline-undated-list" });
+    for (const u of list) {
+      const label = el("div", {
+        class: "timeline-undated-row", tabindex: "0", role: "button",
+        "aria-label": `${u.title}, no date`,
+        onclick: (e) => { e.preventDefault(); openRow(u.page); },
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(u.page); } },
+      },
+        el("span", { class: "timeline-row-title" }, u.title),
+        built.propertyDefs.length ? timelinePropsLine(u.row, built) : null,
+      );
+      box.append(label);
+    }
+    return box;
+  };
+
+  if (!items.length) {
+    wrap.append(el("div", { class: "timeline-empty" },
+      el("div", { class: "timeline-empty-title" }, "No dated rows match this view"),
+      el("div", { class: "form-hint" }, undated.length ? `${undated.length} row${undated.length === 1 ? "" : "s"} have no usable start date.` : "Add a start date to a row or adjust the view filter."),
+    ));
+    const list = undatedRowsList(undated);
+    if (list) wrap.append(el("div", { class: "timeline-no-date-lane" }, el("div", { class: "timeline-group-head" }, `No date (${undated.length})`), list));
+    return wrap;
+  }
+
+  const range = timelineRange(items, zoomId);
+  const axis = timelineAxis(range, zoomId);
+  todayX = timelineTodayX(todayIso(), axis);
+  const lanes = buildTimelineLanes(items, undated, opts.groups || null);
+  const timeline = el("div", {
+    class: "db-timeline",
+    style: `--timeline-width:${axis.widthPx}px;--timeline-label-width:220px`,
+    "data-timeline-zoom": zoomId,
+  });
+
+  timeline.append(el("div", { class: "timeline-row timeline-axis-row" },
+    el("div", { class: "timeline-row-label timeline-axis-corner" }, "Rows"),
+    el("div", { class: "timeline-row-track timeline-axis", style: `width:${axis.widthPx}px` },
+      todayX != null ? el("div", { class: "timeline-today-line", style: `left:${todayX}px` }) : null,
+      ...axis.majors.map((m) => el("div", { class: "timeline-major", style: `left:${m.leftPx}px;width:${m.widthPx}px` }, m.label)),
+      ...axis.ticks.map((t) => el("div", {
+        class: `timeline-tick${t.isWeekend ? " is-weekend" : ""}`,
+        style: `left:${t.leftPx}px;width:${t.widthPx}px`,
+      }, t.label)),
+    ),
+  ));
+
+  const makeBar = (item) => {
+    const geo = timelineBarGeometry(item, axis);
+    const color = timelineBarColor(item);
+    const style = item.isMilestone
+      ? `left:${geo.left + geo.width / 2}px;--timeline-bar-color:${color}`
+      : `left:${geo.left}px;width:${Math.max(3, geo.width)}px;--timeline-bar-color:${color}`;
+    const node = el("button", {
+      class: `timeline-bar${item.isMilestone ? " timeline-milestone" : ""}${item.openEnded ? " timeline-open-ended" : ""}`,
+      type: "button", style, tabindex: "0",
+      "data-row-id": item.rowId, "data-timeline-milestone": item.isMilestone ? "true" : null,
+      "aria-label": `${item.title}, ${formatTimelineSpan(item)}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); openRow(item.page); },
+    },
+      !item.isMilestone && geo.width >= 64 ? el("span", { class: "timeline-bar-label" }, item.title) : null,
+    );
+    timelineBindTooltip(node, item, built);
+    return node;
+  };
+  const makeRowLabel = (item) => {
+    const node = el("div", {
+      class: "timeline-row-label", tabindex: "0", role: "button",
+      "aria-label": `${item.title}, ${formatTimelineSpan(item)}`,
+      onclick: (e) => { e.preventDefault(); openRow(item.page); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(item.page); } },
+    },
+      el("div", { class: "timeline-row-title" }, item.title),
+      timelinePropsLine(item.row, built),
+    );
+    timelineBindTooltip(node, item, built);
+    return node;
+  };
+
+  for (const lane of lanes.lanes) {
+    if (lane.label) {
+      timeline.append(el("div", { class: "timeline-row timeline-group-row" },
+        el("div", { class: "timeline-row-label timeline-group-cell" },
+          el("div", { class: "timeline-group-head" },
+            el("span", { class: "timeline-group-title" }, lane.label),
+            el("span", { class: "timeline-group-count" }, String(lane.items.length)),
+          ),
+        ),
+        el("div", { class: "timeline-row-track timeline-group-track", style: `width:${axis.widthPx}px` }),
+      ));
+    }
+    for (const item of lane.items) {
+      const track = el("div", { class: "timeline-row-track", style: `width:${axis.widthPx}px` });
+      if (todayX != null) track.append(el("div", { class: "timeline-today-line", style: `left:${todayX}px` }));
+      track.append(makeBar(item));
+      timeline.append(el("div", { class: "timeline-row", "data-row-id": item.rowId }, makeRowLabel(item), track));
+    }
+  }
+
+  if (lanes.undated.length) {
+    timeline.append(el("div", { class: "timeline-row timeline-no-date-head" },
+      el("div", { class: "timeline-row-label timeline-group-cell" },
+        el("div", { class: "timeline-group-head" },
+          el("span", { class: "timeline-group-title" }, `No date (${lanes.undated.length})`),
+        ),
+      ),
+      el("div", { class: "timeline-row-track timeline-group-track", style: `width:${axis.widthPx}px` }),
+    ));
+    for (const u of lanes.undated) {
+      const label = el("div", {
+        class: "timeline-row-label timeline-undated-label", tabindex: "0", role: "button",
+        "aria-label": `${u.title}, no date`,
+        onclick: (e) => { e.preventDefault(); openRow(u.page); },
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(u.page); } },
+      },
+        el("div", { class: "timeline-row-title" }, u.title),
+        timelinePropsLine(u.row, built),
+      );
+      timeline.append(el("div", { class: "timeline-row timeline-undated" },
+        label,
+        el("div", { class: "timeline-row-track timeline-undated-track", style: `width:${axis.widthPx}px` },
+          el("span", { class: "timeline-undated-note" }, u.reason === "invalid" ? "Invalid date" : "No start date"),
+        ),
+      ));
+    }
+  }
+
+  scrollEl = el("div", { class: "timeline-scroll db-timeline-scroll" }, timeline);
+  wrap.append(scrollEl);
+  return wrap;
+}
+
+window.addEventListener("scroll", hideTimelineTooltip, true);
+window.addEventListener("resize", hideTimelineTooltip);
 
 // ---- Mermaid diagram previews (bundled locally, lazy-loaded) ---------------
 let mermaidLibPromise = null;
@@ -11935,6 +14295,19 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
       codeBlockEl.classList.remove("is-mermaid");
     }
   }
+  const chartHost = codeBlockEl.querySelector("[data-chart-preview]");
+  if (chartHost) {
+    if (isChartLang(lang)) {
+      chartHost.hidden = false;
+      codeBlockEl.classList.add("is-chart");
+      scheduleChartRender(chartHost, text);
+    } else {
+      if (chartHost.__chartTimer) clearTimeout(chartHost.__chartTimer);
+      chartHost.hidden = true;
+      chartHost.replaceChildren();
+      codeBlockEl.classList.remove("is-chart");
+    }
+  }
 }
 
 /** Render the code block component: language picker (top-left), copy (top-right),
@@ -11944,10 +14317,14 @@ function renderCodeBlock(block, uid, blocks) {
   const text = block.text || "";
   const lang = block.lang || "";
   const isMermaid = isMermaidLang(lang);
+  const isChart = isChartLang(lang);
   const previewOnly = isMermaid && block.preview_only === true;
+  const chartHidden = isChart && block.__chartShowCode !== true;
   const codeBlockEl = el("div", {
-    class: `code-block${isMermaid ? " is-mermaid" : ""}${previewOnly ? " code-hidden" : ""}`,
+    class: `code-block${isMermaid ? " is-mermaid" : ""}${isChart ? " is-chart" : ""}${previewOnly || chartHidden ? " code-hidden" : ""}${isChart && block.__chartShowCode === true ? " chart-code-visible" : ""}`,
   });
+  const chartHost = el("div", { class: "chart-preview", "data-chart-preview": "", "aria-label": "Chart preview" });
+  chartHost.hidden = !isChart;
 
   // Top-left: language selector.
   const select = el("select", { class: "code-lang", title: "Language" },
@@ -11968,6 +14345,8 @@ function renderCodeBlock(block, uid, blocks) {
       if (host) { host.hidden = false; scheduleMermaidRender(host, block.text || "", true); }
     }
     syncMermaidControls();
+    if (isChartLang(block.lang)) scheduleChartRender(chartHost, block.text || "", true);
+    syncChartControls();
     blocksCommit();
     codeInput.focus();
   });
@@ -12026,8 +14405,39 @@ function renderCodeBlock(block, uid, blocks) {
     },
   }, "fullscreen");
 
+  const chartJsonBtn = el("button", {
+    class: "code-mermaid-btn mi code-chart-json", type: "button",
+    title: "Show JSON", "aria-label": "Show JSON", hidden: !isChart ? "" : null,
+    onmousedown: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isChartLang(block.lang)) return;
+      block.__chartShowCode = block.__chartShowCode !== true;
+      syncChartControls();
+      if (block.__chartShowCode) codeInput.focus();
+    },
+  }, "code");
+  const chartBtn = el("button", {
+    class: "code-mermaid-btn mi code-chart-settings", type: "button",
+    title: "Configure chart", "aria-label": "Configure chart", hidden: !isChart ? "" : null,
+    onmousedown: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isChartLang(block.lang)) return;
+      void openChartConfigDialog(block.text || "", (newText) => {
+        block.text = newText;
+        const input = codeBlockEl.querySelector("textarea.code-input");
+        if (input) input.value = newText;
+        updateCodeHighlight(codeBlockEl, newText, block.lang);
+        scheduleChartRender(chartHost, newText, true);
+        syncChartControls();
+        blocksCommit();
+      });
+    },
+  }, "chart-bar");
+
   const toolbar = el("div", { class: "code-toolbar" },
-    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, copyBtn);
+    select, el("span", { class: "code-spacer" }), toggleCodeBtn, bgBtn, saveSvgBtn, fullBtn, chartBtn, chartJsonBtn, copyBtn);
 
   // Gutter (line numbers) — shown when block.line_numbers is set.
   const lineCount = text.split("\n").length;
@@ -12057,6 +14467,7 @@ function renderCodeBlock(block, uid, blocks) {
       const mermaidHost = codeBlockEl.querySelector(".mermaid-preview");
       if (mermaidHost) scheduleMermaidRender(mermaidHost, newText);
     }
+    if (isChartLang(block.lang)) scheduleChartRender(chartHost, newText);
     autoSize();
     blocksCommit();
   });
@@ -12075,7 +14486,26 @@ function renderCodeBlock(block, uid, blocks) {
   const mermaidHost = el("div", { class: "mermaid-preview", "aria-label": "Mermaid diagram preview" });
   mermaidHost.hidden = !isMermaid;
   const body = el("div", { class: "code-body" }, gutter, el("div", { class: "code-layers" }, pre, codeInput));
-  codeBlockEl.append(toolbar, body, mermaidHost);
+  codeBlockEl.append(toolbar, chartHost, body, mermaidHost);
+  function syncChartControls() {
+    const active = isChartLang(block.lang);
+    chartBtn.hidden = !active;
+    chartJsonBtn.hidden = !active;
+    chartHost.hidden = !active;
+    codeBlockEl.classList.toggle("is-chart", active);
+    if (active) {
+      const showCode = block.__chartShowCode === true;
+      codeBlockEl.classList.toggle("code-hidden", !showCode);
+      codeBlockEl.classList.toggle("chart-code-visible", showCode);
+      setTablerIcon(chartJsonBtn, showCode ? "code_off" : "code");
+      chartJsonBtn.title = showCode ? "Hide JSON" : "Show JSON";
+      chartJsonBtn.setAttribute("aria-label", chartJsonBtn.title);
+      chartJsonBtn.setAttribute("aria-pressed", showCode ? "true" : "false");
+      if (showCode) { autoSize(); requestAnimationFrame(autoSize); }
+    } else {
+      codeBlockEl.classList.remove("chart-code-visible");
+    }
+  }
 
   function setMermaidBg(mode) {
     const clean = mode === "light" || mode === "dark" ? mode : "";
@@ -12093,7 +14523,7 @@ function renderCodeBlock(block, uid, blocks) {
     fullBtn.hidden = !active;
     const hidden = active && block.preview_only === true;
     codeBlockEl.classList.toggle("code-hidden", hidden);
-    toggleCodeBtn.textContent = hidden ? "code" : "code_off";
+    setTablerIcon(toggleCodeBtn, hidden ? "code" : "code_off");
     toggleCodeBtn.title = hidden ? "Show diagram code" : "Hide code and show only the diagram";
     toggleCodeBtn.setAttribute("aria-label", toggleCodeBtn.title);
     toggleCodeBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
@@ -12104,7 +14534,9 @@ function renderCodeBlock(block, uid, blocks) {
     if (!active) closeMermaidBgMenu();
   }
   syncMermaidControls();
+  syncChartControls();
   if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
+  if (isChart) scheduleChartRender(chartHost, text, true);
   requestAnimationFrame(autoSize);
   return codeBlockEl;
 }
@@ -12360,6 +14792,940 @@ function columnsOp(block, blocks, op) {
 // ---- Image blocks: render, resize, insert (drag/drop, paste, /image) -------
 function assetFileUrl(rel) {
   return attachmentUrl(rel);
+}
+
+// ---- Audio blocks: inline player, persistent bottom bar and recorder --------
+const audioPlayer = {
+  el: null,
+  track: null, // { path, url, pageId, pageTitle, duration, currentTime, playing, error, pendingRatio }
+  durations: new Map(),
+  loadingMeta: new Set(),
+  audioContext: null,
+  mediaSource: null,
+  analyser: null,
+  freqData: null,
+  spectrum: new Array(28).fill(0),
+  spectrumPath: "",
+  spectrumRaf: 0,
+};
+const AUDIO_SPECTRUM_BARS = 28;
+let audioRecorder = null;
+
+function ensureAudioElement() {
+  if (audioPlayer.el) return audioPlayer.el;
+  const a = new Audio();
+  a.preload = "metadata";
+  a.addEventListener("play", () => {
+    if (audioPlayer.track) {
+      audioPlayer.track.playing = true;
+      audioPlayer.track.error = "";
+      if (audioPlayer.spectrumPath !== audioPlayer.track.path) {
+        audioPlayer.spectrumPath = audioPlayer.track.path;
+        audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+      }
+      ensureAudioAnalyserGraph();
+      startAudioSpectrum();
+      syncAudioUi();
+    }
+  });
+  a.addEventListener("pause", () => {
+    stopAudioSpectrum();
+    clearAudioSpectrum();
+    if (audioPlayer.track) { audioPlayer.track.playing = false; syncAudioUi(); }
+  });
+  a.addEventListener("ended", () => {
+    stopAudioSpectrum();
+    clearAudioSpectrum();
+    if (audioPlayer.track) {
+      audioPlayer.track.playing = false;
+      audioPlayer.track.currentTime = Number.isFinite(a.duration) ? a.duration : audioPlayer.track.currentTime;
+      syncAudioUi();
+    }
+  });
+  a.addEventListener("loadedmetadata", () => {
+    if (!audioPlayer.track) return;
+    const metaDur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+    const dur = metaDur || audioPlayer.durations.get(audioPlayer.track.path) || audioPlayer.track.duration || 0;
+    audioPlayer.track.duration = dur;
+    if (dur > 0) audioPlayer.durations.set(audioPlayer.track.path, dur);
+    if (audioPlayer.track.pendingRatio != null) {
+      const r = audioPlayer.track.pendingRatio;
+      audioPlayer.track.pendingRatio = null;
+      if (metaDur > 0) a.currentTime = Math.max(0, Math.min(metaDur, r * metaDur));
+    }
+    syncAudioUi();
+  });
+  a.addEventListener("timeupdate", () => {
+    if (!audioPlayer.track) return;
+    audioPlayer.track.currentTime = a.currentTime || 0;
+    if (Number.isFinite(a.duration) && a.duration > 0) {
+      audioPlayer.track.duration = a.duration;
+      audioPlayer.durations.set(audioPlayer.track.path, a.duration);
+    }
+    syncAudioUi();
+  });
+  a.addEventListener("durationchange", () => {
+    if (!audioPlayer.track || !Number.isFinite(a.duration) || a.duration <= 0) return;
+    audioPlayer.track.duration = a.duration;
+    audioPlayer.durations.set(audioPlayer.track.path, a.duration);
+    syncAudioUi();
+  });
+  a.addEventListener("error", () => {
+    stopAudioSpectrum();
+    clearAudioSpectrum();
+    if (!audioPlayer.track) return;
+    audioPlayer.track.playing = false;
+    audioPlayer.track.error = "Could not play this audio file";
+    syncAudioUi();
+  });
+  audioPlayer.el = a;
+  return a;
+}
+
+function ensureAudioDuration(path) {
+  if (!path || audioPlayer.durations.has(path) || audioPlayer.loadingMeta.has(path)) return;
+  if (audioPlayer.track && audioPlayer.track.path === path && audioPlayer.track.duration > 0) return;
+  audioPlayer.loadingMeta.add(path);
+  let probe = null;
+  let settled = false;
+  let forcedSeek = false;
+  let timer = null;
+  function cleanup() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    audioPlayer.loadingMeta.delete(path);
+    if (!probe) return;
+    probe.removeEventListener("loadedmetadata", onReady);
+    probe.removeEventListener("durationchange", onReady);
+    probe.removeEventListener("timeupdate", onReady);
+    probe.removeEventListener("seeked", onReady);
+    probe.removeEventListener("error", onError);
+    try { probe.pause(); } catch { /* ignore */ }
+    try { probe.removeAttribute("src"); probe.load(); } catch { /* ignore */ }
+    probe = null;
+  }
+  function finish(dur) {
+    if (settled) return;
+    settled = true;
+    const d = Number.isFinite(dur) && dur > 0 ? dur : 0;
+    if (d > 0) {
+      audioPlayer.durations.set(path, d);
+      if (audioPlayer.track && audioPlayer.track.path === path && !(audioPlayer.track.duration > 0)) {
+        audioPlayer.track.duration = d;
+      }
+    }
+    cleanup();
+    syncAudioUi();
+  }
+  function onError() { finish(0); }
+  function onReady() {
+    if (settled || !probe) return;
+    const d = Number(probe.duration);
+    if (Number.isFinite(d) && d > 0) { finish(d); return; }
+    if (!Number.isFinite(d) && !forcedSeek && probe.readyState >= 1) {
+      forcedSeek = true;
+      // MediaRecorder WebM/Opus files omit duration metadata, so Chromium
+      // reports Infinity/NaN until the media is scanned. Seeking far past the
+      // end forces the scan so blocks know their length before playback.
+      try { probe.currentTime = 1e101; } catch { finish(0); }
+    }
+  }
+  try {
+    probe = new Audio();
+    probe.preload = "metadata";
+    probe.addEventListener("loadedmetadata", onReady);
+    probe.addEventListener("durationchange", onReady);
+    probe.addEventListener("timeupdate", onReady);
+    probe.addEventListener("seeked", onReady);
+    probe.addEventListener("error", onError);
+    timer = setTimeout(() => finish(0), 12000);
+    probe.src = attachmentUrl(path);
+    try { probe.load(); } catch { /* src assignment already starts loading */ }
+  } catch {
+    finish(0);
+  }
+}
+
+function ensureAudioAnalyserGraph() {
+  const a = ensureAudioElement();
+  if (!audioPlayer.audioContext) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    let ctx = null;
+    let source = null;
+    try {
+      ctx = new Ctx();
+      source = ctx.createMediaElementSource(a);
+    } catch {
+      try { if (ctx && ctx.state !== "closed") ctx.close?.().catch?.(() => {}); } catch { /* ignore */ }
+      return false;
+    }
+    try {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.minDecibels = -90;
+      analyser.maxDecibels = -25;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      audioPlayer.analyser = analyser;
+      audioPlayer.freqData = new Uint8Array(analyser.frequencyBinCount);
+    } catch {
+      try { source.connect(ctx.destination); } catch { /* ignore */ }
+      audioPlayer.analyser = null;
+      audioPlayer.freqData = null;
+    }
+    audioPlayer.audioContext = ctx;
+    audioPlayer.mediaSource = source;
+  }
+  if (audioPlayer.audioContext.state === "suspended") {
+    try { audioPlayer.audioContext.resume?.().catch(() => {}); } catch { /* ignore */ }
+  }
+  return !!audioPlayer.analyser;
+}
+
+function stopAudioSpectrum() {
+  if (audioPlayer.spectrumRaf) {
+    cancelAnimationFrame(audioPlayer.spectrumRaf);
+    audioPlayer.spectrumRaf = 0;
+  }
+}
+
+function clearAudioSpectrum() {
+  audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+  drawAudioSpectra();
+}
+
+function resetAudioSpectrum(path = "") {
+  audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+  audioPlayer.spectrumPath = path || "";
+  drawAudioSpectra();
+}
+
+function startAudioSpectrum() {
+  if (audioPlayer.spectrumRaf) return;
+  const tick = () => {
+    audioPlayer.spectrumRaf = 0;
+    const a = audioPlayer.el;
+    if (!a || a.paused || a.ended) return;
+    const analyser = audioPlayer.analyser;
+    const data = audioPlayer.freqData;
+    const track = audioPlayer.track;
+    if (track && analyser && data) {
+      try {
+        analyser.getByteFrequencyData(data);
+        if (audioPlayer.spectrumPath !== track.path) {
+          audioPlayer.spectrumPath = track.path;
+          audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+        }
+        const target = audioSpectrumBars(data, AUDIO_SPECTRUM_BARS);
+        if (!Array.isArray(audioPlayer.spectrum) || audioPlayer.spectrum.length !== AUDIO_SPECTRUM_BARS) {
+          audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+        }
+        for (let i = 0; i < AUDIO_SPECTRUM_BARS; i++) {
+          audioPlayer.spectrum[i] = audioSpectrumSmooth(audioPlayer.spectrum[i], target[i], 0.8);
+        }
+      } catch { /* ignore analyser errors */ }
+    }
+    drawAudioSpectra();
+    audioPlayer.spectrumRaf = requestAnimationFrame(tick);
+  };
+  audioPlayer.spectrumRaf = requestAnimationFrame(tick);
+}
+
+function drawAudioSpectrumCanvas(canvas, bars) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const cssW = Math.max(40, canvas.clientWidth || 180);
+  const cssH = Math.max(16, canvas.clientHeight || 30);
+  const pxW = Math.round(cssW * dpr);
+  const pxH = Math.round(cssH * dpr);
+  if (canvas.width !== pxW || canvas.height !== pxH) {
+    canvas.width = pxW;
+    canvas.height = pxH;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  const style = getComputedStyle(canvas);
+  const accent = style.getPropertyValue("--accent").trim() || "#6f8cff";
+  const text = style.getPropertyValue("--text").trim() || "#ffffff";
+  const count = AUDIO_SPECTRUM_BARS;
+  const values = Array.isArray(bars) && bars.length === count ? bars : new Array(count).fill(0);
+  const gap = Math.max(1.5, Math.min(4, (cssW / count) * 0.32));
+  const barW = Math.max(1, (cssW - gap * (count - 1)) / count);
+  const base = cssH - 1;
+  for (let i = 0; i < count; i++) {
+    const v = Math.max(0, Math.min(1, Number(values[i]) || 0));
+    const h = Math.max(1.5, v * (cssH - 4));
+    const x = i * (barW + gap);
+    const y = base - h;
+    ctx.globalAlpha = 0.22 + v * 0.68;
+    ctx.fillStyle = accent;
+    if (typeof ctx.roundRect === "function") {
+      ctx.beginPath();
+      ctx.roundRect(x, y, barW, h, Math.min(barW / 2, 2));
+      ctx.fill();
+    } else {
+      ctx.fillRect(x, y, barW, h);
+    }
+    if (v > 0.52) {
+      ctx.globalAlpha = 0.55 + (v - 0.52) * 0.45;
+      ctx.fillStyle = text;
+      ctx.fillRect(x, y, barW, Math.min(2.5, h / 2));
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawAudioSpectra() {
+  for (const canvas of document.querySelectorAll("[data-audio-spectrum]")) {
+    const path = canvas.getAttribute("data-audio-spectrum-path") || "";
+    const active = audioPlayer.track && audioPlayer.track.path === path;
+    const bars = active && audioPlayer.spectrumPath === path ? audioPlayer.spectrum : new Array(AUDIO_SPECTRUM_BARS).fill(0);
+    drawAudioSpectrumCanvas(canvas, bars);
+  }
+}
+
+function audioMetaForCurrentPage() {
+  if (state.selection.kind !== "page") return {};
+  const d = state.selection.data || {};
+  return { pageId: state.selection.id, pageTitle: d.title || "Untitled" };
+}
+
+function activateAudioTrack(path, meta = {}) {
+  const a = ensureAudioElement();
+  const url = attachmentUrl(path);
+  if (!audioPlayer.track || audioPlayer.track.path !== path) {
+    try { a.pause(); } catch { /* ignore */ }
+    stopAudioSpectrum();
+    audioPlayer.track = {
+      path,
+      url,
+      pageId: meta.pageId || null,
+      pageTitle: meta.pageTitle || "Audio",
+      duration: audioPlayer.durations.get(path) || 0,
+      currentTime: 0,
+      playing: false,
+      error: "",
+      pendingRatio: null,
+    };
+    audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+    audioPlayer.spectrumPath = path;
+    a.src = url;
+    try { a.load(); } catch { /* ignore */ }
+  } else if (meta.pageId && !audioPlayer.track.pageId) {
+    audioPlayer.track.pageId = meta.pageId;
+    audioPlayer.track.pageTitle = meta.pageTitle || audioPlayer.track.pageTitle;
+  }
+  return audioPlayer.track;
+}
+
+function toggleAudioPlayback(path, meta = {}) {
+  if (!path) return;
+  const t = activateAudioTrack(path, meta);
+  const a = ensureAudioElement();
+  if (a.paused) {
+    t.error = "";
+    ensureAudioAnalyserGraph();
+    if (a.ended || (Number(a.currentTime) || 0) < 0.05) {
+      audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+      audioPlayer.spectrumPath = t.path;
+    }
+    let p = null;
+    try { p = a.play(); } catch (e) { t.error = "Could not play this audio file"; t.playing = false; syncAudioUi(); return; }
+    if (p && typeof p.then === "function") {
+      p.then(() => { if (audioPlayer.track === t) startAudioSpectrum(); }).catch(() => {
+        if (audioPlayer.track === t) { t.playing = false; t.error = "Could not play this audio file"; syncAudioUi(); }
+      });
+    } else if (p && typeof p.catch === "function") {
+      p.catch(() => { if (audioPlayer.track === t) { t.playing = false; t.error = "Could not play this audio file"; syncAudioUi(); } });
+    }
+    t.playing = true;
+  } else {
+    a.pause();
+    stopAudioSpectrum();
+    clearAudioSpectrum();
+    t.playing = false;
+  }
+  syncAudioUi();
+}
+
+function pauseAudioPlayback() {
+  if (audioPlayer.el && !audioPlayer.el.paused) {
+    try { audioPlayer.el.pause(); } catch { /* ignore */ }
+  }
+  stopAudioSpectrum();
+  clearAudioSpectrum();
+  if (audioPlayer.track) audioPlayer.track.playing = false;
+  syncAudioUi();
+}
+
+function closeAudioPlayer() {
+  stopAudioSpectrum();
+  if (audioPlayer.el) {
+    try { audioPlayer.el.pause(); } catch { /* ignore */ }
+    try { audioPlayer.el.removeAttribute("src"); audioPlayer.el.load(); } catch { /* ignore */ }
+  }
+  audioPlayer.track = null;
+  audioPlayer.spectrum = new Array(AUDIO_SPECTRUM_BARS).fill(0);
+  audioPlayer.spectrumPath = "";
+  render();
+}
+
+function seekAudioRatio(path, ratio, meta = {}) {
+  if (!path) return;
+  const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const t = activateAudioTrack(path, meta);
+  const a = ensureAudioElement();
+  const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : t.duration;
+  if (dur > 0 && a.readyState >= 1) {
+    try { a.currentTime = r * dur; } catch { /* ignore */ }
+    t.currentTime = r * dur;
+    t.pendingRatio = null;
+  } else {
+    t.pendingRatio = r;
+    t.currentTime = r * (dur || 0);
+  }
+  resetAudioSpectrum(t.path);
+  syncAudioUi();
+}
+
+function renderAudioBlock(block, uid, blocks) {
+  const info = parseAudioLine(block.text || "");
+  if (!info) return el("div", { class: "audio-block audio-missing" }, el("span", { class: "mi" }, "error"), "Invalid audio");
+  const active = audioPlayer.track && audioPlayer.track.path === info.path;
+  const duration = active && audioPlayer.track.duration > 0 ? audioPlayer.track.duration : (audioPlayer.durations.get(info.path) || 0);
+  const cur = active ? audioPlayer.track.currentTime || 0 : 0;
+  const playing = !!(active && audioPlayer.track.playing);
+  const pct = duration > 0 ? Math.round(cur / duration * 1000) : 0;
+  const meta = () => audioMetaForCurrentPage();
+  const playBtn = el("button", {
+    class: "audio-play-btn", type: "button", "data-audio-play": "",
+    title: playing ? "Pause" : "Play", "aria-label": playing ? "Pause" : "Play",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleAudioPlayback(info.path, meta()); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, playing ? "pause" : "play_arrow"));
+  const title = el("div", { class: "audio-meta" },
+    el("span", { class: "audio-title" }, "Audio"),
+    el("span", { class: "audio-time", "data-audio-time": "" }, `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`),
+  );
+  const wrap = el("div", { class: "audio-block", "data-audio-path": info.path, "data-audio-uid": uid, "data-tool": "audio" });
+  const scrub = el("input", {
+    class: "audio-scrub", type: "range", min: "0", max: "1000", step: "1", value: String(pct),
+    "data-audio-scrub": "", "aria-label": "Audio progress", title: "Scrub",
+  });
+  scrub.style.setProperty("--audio-progress", `${pct / 10}%`);
+  scrub.addEventListener("pointerdown", (e) => { e.stopPropagation(); wrap.dataset.audioScrubbing = "true"; });
+  scrub.addEventListener("input", () => {
+    const val = Number(scrub.value) || 0;
+    scrub.style.setProperty("--audio-progress", `${val / 10}%`);
+    seekAudioRatio(info.path, val / 1000, meta());
+  });
+  const endScrub = () => { delete wrap.dataset.audioScrubbing; syncAudioUi(); };
+  scrub.addEventListener("pointerup", endScrub);
+  scrub.addEventListener("pointercancel", endScrub);
+  scrub.addEventListener("change", endScrub);
+  const err = el("span", { class: "audio-error", "data-audio-error": "", hidden: "" }, active && audioPlayer.track?.error ? audioPlayer.track.error : "");
+  const spectrum = el("canvas", {
+    class: "audio-spectrum", "data-audio-spectrum": "",
+    "data-audio-spectrum-path": info.path,
+    role: "img", "aria-label": "Audio spectrum analyser", "aria-hidden": "true",
+  });
+  const progress = el("div", { class: "audio-progress" }, spectrum, scrub);
+  wrap.append(playBtn, title, progress, err);
+  ensureAudioDuration(info.path);
+  drawAudioSpectrumCanvas(spectrum, active && audioPlayer.spectrumPath === info.path ? audioPlayer.spectrum : []);
+  return wrap;
+}
+
+/** The page currently shown in the main view, modal or side panel. */
+function activePageId() {
+  if (state.cardModal) return state.cardModal.pageId;
+  return state.selection.kind === "page" ? state.selection.id : null;
+}
+
+function onRecordingPage(rec = audioRecorder) {
+  if (!rec) return false;
+  return activePageId() === rec.pageId && !state.revision;
+}
+
+function renderAudioRecordingBlock(rec = audioRecorder) {
+  if (!rec) return null;
+  const stopBtn = el("button", {
+    class: "audio-bar-btn audio-bar-stop", type: "button", title: "Stop and save recording", "aria-label": "Stop and save recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopAudioRecording(true); },
+  }, el("span", { class: "mi" }, "stop"));
+  const discardBtn = el("button", {
+    class: "audio-bar-btn", type: "button", title: "Discard recording", "aria-label": "Discard recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopAudioRecording(false); },
+  }, el("span", { class: "mi" }, "close"));
+  const elapsed = (Date.now() - rec.startedAt) / 1000;
+  return el("div", { class: "audio-block audio-recording-card", "data-audio-recording": "true", "data-audio-recording-inline": "true" },
+    el("span", { class: "audio-rec-label" }, el("span", { class: "audio-rec-dot", "aria-hidden": "true" }), rec.saving ? "Saving…" : "Recording"),
+    el("canvas", { class: "audio-wave", "data-audio-wave": "", width: "144", height: "26", "aria-label": "Microphone waveform" }),
+    el("span", { class: "audio-bar-time", "data-recording-time": "" }, formatAudioTime(elapsed)),
+    el("div", { class: "audio-bar-spacer" }),
+    discardBtn,
+    stopBtn,
+  );
+}
+
+function renderAudioBar() {
+  if (audioRecorder) {
+    const rec = audioRecorder;
+    // While the recording's page is active the recorder lives inline in the
+    // page; the bottom bar only appears after navigating away from that page.
+    if (onRecordingPage(rec)) return null;
+    const pageEl = state.elements.find((e) => e.id === rec.pageId);
+    const srcTitle = pageEl?.title || rec.pageTitle || "Page";
+    const sourceBtn = el("button", {
+      class: "audio-bar-source", type: "button", title: `Open page: ${srcTitle}`,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", rec.pageId); },
+    },
+      renderIconEl(pageEl?.icon, pageEl?.icon_image, { className: "audio-bar-page-icon", color: pageEl?.icon_color }) || el("span", { class: "mi" }, "description"),
+      el("span", { class: "audio-bar-source-title" }, srcTitle),
+    );
+    const stopBtn = el("button", {
+      class: "audio-bar-btn audio-bar-stop", type: "button", title: "Stop and save recording", "aria-label": "Stop and save recording",
+      disabled: rec.saving ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopAudioRecording(true); },
+    }, el("span", { class: "mi" }, "stop"));
+    const discardBtn = el("button", {
+      class: "audio-bar-btn", type: "button", title: "Discard recording", "aria-label": "Discard recording",
+      disabled: rec.saving ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopAudioRecording(false); },
+    }, el("span", { class: "mi" }, "close"));
+    const elapsed = (Date.now() - rec.startedAt) / 1000;
+    return el("div", { class: "audio-bar recording", "data-audio-bar": "recording", "data-audio-recording": "true" },
+      el("span", { class: "audio-rec-label" }, el("span", { class: "audio-rec-dot", "aria-hidden": "true" }), rec.saving ? "Saving…" : "Recording"),
+      el("canvas", { class: "audio-wave", "data-audio-wave": "", width: "144", height: "26", "aria-label": "Microphone waveform" }),
+      el("span", { class: "audio-bar-time", "data-recording-time": "" }, formatAudioTime(elapsed)),
+      el("div", { class: "audio-bar-spacer" }),
+      sourceBtn,
+      discardBtn,
+      stopBtn,
+    );
+  }
+  const track = audioPlayer.track;
+  if (!track) return null;
+  const onSource = activePageId() === track.pageId && !state.revision;
+  if (onSource) return null;
+  const pageEl = state.elements.find((e) => e.id === track.pageId);
+  const srcTitle = pageEl?.title || track.pageTitle || "Audio";
+  const playing = !!(track.playing && audioPlayer.el && !audioPlayer.el.paused);
+  const duration = track.duration > 0 ? track.duration : (audioPlayer.durations.get(track.path) || 0);
+  const cur = Math.max(0, Math.min(duration || track.currentTime || 0, track.currentTime || 0));
+  const pct = duration > 0 ? Math.round(cur / duration * 1000) : 0;
+  const playBtn = el("button", {
+    class: "audio-bar-btn", type: "button", "data-bar-audio-play": "",
+    title: playing ? "Pause" : "Play", "aria-label": playing ? "Pause" : "Play",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleAudioPlayback(track.path, { pageId: track.pageId, pageTitle: track.pageTitle }); },
+  }, el("span", { class: "mi" }, playing ? "pause" : "play_arrow"));
+  const time = el("span", { class: "audio-bar-time", "data-bar-audio-time": "" }, `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`);
+  const spectrum = el("canvas", {
+    class: "audio-spectrum", "data-audio-spectrum": "",
+    "data-audio-spectrum-path": track.path,
+    role: "img", "aria-label": "Audio spectrum analyser", "aria-hidden": "true",
+  });
+  const bar = el("div", { class: "audio-bar playback", "data-audio-bar": "playback" },
+    playBtn,
+    time,
+    el("div", { class: "audio-progress" },
+      spectrum,
+      el("input", {
+        class: "audio-scrub audio-bar-scrub", type: "range", min: "0", max: "1000", step: "1", value: String(pct),
+        "data-bar-audio-scrub": "", "aria-label": "Audio progress", title: "Scrub",
+        style: `--audio-progress:${pct / 10}%`,
+      }),
+    ),
+    el("div", { class: "audio-bar-spacer" }),
+    el("button", {
+      class: "audio-bar-source", type: "button", title: `Open page: ${srcTitle}`,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (track.pageId) openElement("page", track.pageId); },
+    },
+      renderIconEl(pageEl?.icon, pageEl?.icon_image, { className: "audio-bar-page-icon", color: pageEl?.icon_color }) || el("span", { class: "mi" }, "description"),
+      el("span", { class: "audio-bar-source-title" }, srcTitle),
+    ),
+    el("button", {
+      class: "audio-bar-btn", type: "button", title: "Close player", "aria-label": "Close player",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeAudioPlayer(); },
+    }, el("span", { class: "mi" }, "close")),
+  );
+  const scrub = bar.querySelector("[data-bar-audio-scrub]");
+  if (scrub) {
+    scrub.addEventListener("pointerdown", (e) => { e.stopPropagation(); bar.dataset.audioScrubbing = "true"; });
+    scrub.addEventListener("input", () => {
+      const val = Number(scrub.value) || 0;
+      scrub.style.setProperty("--audio-progress", `${val / 10}%`);
+      seekAudioRatio(track.path, val / 1000, { pageId: track.pageId, pageTitle: track.pageTitle });
+    });
+    const end = () => { delete bar.dataset.audioScrubbing; syncAudioUi(); };
+    scrub.addEventListener("pointerup", end);
+    scrub.addEventListener("pointercancel", end);
+    scrub.addEventListener("change", end);
+  }
+  return bar;
+}
+
+function syncAudioUi() {
+  const track = audioPlayer.track;
+  const el = audioPlayer.el;
+  const rawCurrent = track ? (el && Number.isFinite(el.currentTime) ? el.currentTime : track.currentTime || 0) : 0;
+  for (const node of document.querySelectorAll(".audio-block[data-audio-path]")) {
+    const path = node.getAttribute("data-audio-path") || "";
+    const active = !!track && track.path === path;
+    const playing = !!(active && track.playing && el && !el.paused);
+    const duration = active && track.duration > 0 ? track.duration : (audioPlayer.durations.get(path) || 0);
+    const cur = active ? Math.max(0, Math.min(duration || rawCurrent || 0, rawCurrent || 0)) : 0;
+    const playBtn = node.querySelector("[data-audio-play]");
+    if (playBtn) {
+      const icon = playBtn.querySelector(".mi");
+      if (icon) setTablerIcon(icon, playing ? "pause" : "play_arrow");
+      playBtn.title = playing ? "Pause" : "Play";
+      playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+    }
+    const time = node.querySelector("[data-audio-time]");
+    if (time) time.textContent = `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`;
+    const spectrum = node.querySelector("[data-audio-spectrum]");
+    if (spectrum) {
+      spectrum.classList.toggle("playing", playing);
+      spectrum.parentElement?.classList.toggle("playing", playing);
+      spectrum.setAttribute("data-playing", playing ? "true" : "false");
+    }
+    const scrub = node.querySelector("[data-audio-scrub]");
+    if (scrub && node.dataset.audioScrubbing !== "true") {
+      const pct = duration > 0 ? Math.max(0, Math.min(1000, Math.round(cur / duration * 1000))) : 0;
+      scrub.value = String(pct);
+      scrub.style.setProperty("--audio-progress", `${pct / 10}%`);
+    }
+    const err = node.querySelector("[data-audio-error]");
+    if (err) {
+      const msg = active && track.error ? track.error : "";
+      err.textContent = msg;
+      err.hidden = !msg;
+    }
+  }
+  const bar = document.querySelector(".audio-bar.playback");
+  if (bar && track) {
+    const playing = !!(track.playing && el && !el.paused);
+    const duration = track.duration > 0 ? track.duration : (audioPlayer.durations.get(track.path) || 0);
+    const cur = Math.max(0, Math.min(duration || rawCurrent || 0, rawCurrent || 0));
+    const playBtn = bar.querySelector("[data-bar-audio-play]");
+    if (playBtn) {
+      const icon = playBtn.querySelector(".mi");
+      if (icon) setTablerIcon(icon, playing ? "pause" : "play_arrow");
+      playBtn.title = playing ? "Pause" : "Play";
+      playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+    }
+    const time = bar.querySelector("[data-bar-audio-time]");
+    if (time) time.textContent = `${formatAudioTime(cur)} / ${formatAudioTime(duration)}`;
+    const spectrum = bar.querySelector("[data-audio-spectrum]");
+    if (spectrum) {
+      spectrum.classList.toggle("playing", playing);
+      spectrum.parentElement?.classList.toggle("playing", playing);
+      spectrum.setAttribute("data-playing", playing ? "true" : "false");
+    }
+    const scrub = bar.querySelector("[data-bar-audio-scrub]");
+    if (scrub && bar.dataset.audioScrubbing !== "true") {
+      const pct = duration > 0 ? Math.max(0, Math.min(1000, Math.round(cur / duration * 1000))) : 0;
+      scrub.value = String(pct);
+      scrub.style.setProperty("--audio-progress", `${pct / 10}%`);
+    }
+    const err = bar.querySelector("[data-audio-error]");
+    if (err) {
+      const msg = track.error || "";
+      err.textContent = msg;
+      err.hidden = !msg;
+    }
+  }
+  drawAudioSpectra();
+}
+
+function openAudioChooser(uid) {
+  const overlay = el("div", { class: "confirm-overlay audio-choose-overlay" });
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  function close() {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  }
+  const choose = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); pickAudioFileForBlock(uid); } },
+    el("span", { class: "mi", "aria-hidden": "true" }, "audio_file"), "Choose audio file");
+  const record = el("button", { class: "small-btn primary", type: "button", onmousedown: (e) => { e.preventDefault(); close(); startAudioRecording({ insertUid: uid }); } },
+    el("span", { class: "mi", "aria-hidden": "true" }, "mic"), "Record from microphone");
+  overlay.append(el("div", { class: "confirm-dialog audio-choose-dialog", role: "dialog" },
+    el("div", { class: "confirm-title" }, "Add audio"),
+    el("div", { class: "confirm-msg" }, "Choose an audio file from this computer, or record from the microphone. Recordings are compressed to WebM/Opus (128 kbps)."),
+    el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+      choose,
+      record,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
+async function pickAudioFileForBlock(uid) {
+  if (!canAddAudio()) { showToast("Audio files are disabled in this workspace"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  let pick = null;
+  try { pick = await api.pickAudio?.(); } catch (e) { pick = { error: String((e && e.message) || e) }; }
+  if (!pick) return;
+  if (pick.error) { showToast(`Couldn't open audio: ${pick.error}`); return; }
+  const r = await api.request("store_asset", { filename: pick.name || "audio.webm", data_base64: pick.base64 });
+  if (!r || !r.ok) { showToast(`Couldn't store audio: ${(r && r.error) || "unknown error"}`); return; }
+  if (state.selection.kind !== "page" || state.selection.id !== pageId) { showToast("Audio added to workspace"); return; }
+  insertAudioBlockInCurrentPage(uid, r.result.path);
+  showToast("Audio added");
+}
+
+function ensureParagraphAfter(blocks, index) {
+  let next = blocks[index + 1];
+  if (!next || next.type !== "paragraph" || (next.text || "").trim()) {
+    next = newBlock("paragraph", "");
+    next.__uid = blockEditorData().__uid.next++;
+    blocks.splice(index + 1, 0, next);
+  }
+  return next;
+}
+
+function insertAudioBlockInCurrentPage(uid, path) {
+  const blocks = editorBlocks();
+  if (!blocks) return false;
+  const nb = newBlock("audio", formatAudioLine(path));
+  nb.__uid = blockEditorData().__uid.next++;
+  const idx = blocks.findIndex((x) => String(x.__uid) === String(uid));
+  let after = null;
+  if (idx >= 0) {
+    const target = blocks[idx];
+    if (target.type === "paragraph" && !(target.text || "").trim()) {
+      blocks.splice(idx, 1, nb);
+      after = ensureParagraphAfter(blocks, idx);
+    } else {
+      blocks.splice(idx + 1, 0, nb);
+      after = ensureParagraphAfter(blocks, idx + 1);
+    }
+  } else {
+    blocks.push(nb);
+    after = ensureParagraphAfter(blocks, blocks.length - 1);
+  }
+  blocksCommit();
+  rerenderMain();
+  syncAudioUi();
+  if (after) focusBlock(after.__uid, "end");
+  return true;
+}
+
+async function appendAudioBlockToPage(pageId, path) {
+  let r = null;
+  try { r = await api.request("page", { id: pageId }); } catch { r = null; }
+  if (!r || !r.ok || !r.result) return false;
+  const line = formatAudioLine(path);
+  const body = String(r.result.body || "").replace(/\s+$/, "");
+  const nextBody = body ? `${body}\n\n${line}\n` : `${line}\n`;
+  let sp = null;
+  try { sp = await api.request("save_page", { id: pageId, title: String(r.result.title || ""), body: nextBody }); } catch { sp = null; }
+  return !!(sp && sp.ok);
+}
+
+function cleanupRecordingGraph(rec) {
+  if (!rec) return;
+  if (rec.raf) { cancelAnimationFrame(rec.raf); rec.raf = 0; }
+  try { rec.source?.disconnect?.(); } catch { /* ignore */ }
+  try { rec.stream?.getTracks?.().forEach((t) => t.stop()); } catch { /* ignore */ }
+  try { if (rec.audioContext && rec.audioContext.state !== "closed") rec.audioContext.close().catch(() => {}); } catch { /* ignore */ }
+}
+
+function drawAudioWaveform(rec = audioRecorder) {
+  const canvas = document.querySelector("[data-audio-wave]");
+  if (!canvas || !rec) return;
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const cssW = Math.max(40, canvas.clientWidth || 144);
+  const cssH = Math.max(12, canvas.clientHeight || 26);
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  const samples = Array.isArray(rec.waveSamples) ? rec.waveSamples : [];
+  const color = getComputedStyle(canvas).color || "#ffffff";
+  ctx.fillStyle = color;
+  const count = samples.length || 48;
+  const barW = cssW / count;
+  for (let i = 0; i < count; i++) {
+    const v = Math.max(0, Math.min(1, samples[i] || 0));
+    const h = Math.max(1, v * (cssH - 2));
+    ctx.globalAlpha = 0.35 + v * 0.65;
+    ctx.fillRect(i * barW + 0.5, (cssH - h) / 2, Math.max(1, barW - 1), h);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function recordingTick() {
+  const rec = audioRecorder;
+  if (!rec) return;
+  const elapsed = (Date.now() - rec.startedAt) / 1000;
+  for (const timer of document.querySelectorAll("[data-recording-time]")) timer.textContent = formatAudioTime(elapsed);
+  if (rec.analyser && rec.waveData) {
+    try {
+      rec.analyser.getByteTimeDomainData(rec.waveData);
+      rec.waveSamples = audioWaveformBars(rec.waveData, 64);
+    } catch { /* ignore */ }
+  }
+  drawAudioWaveform(rec);
+  rec.raf = requestAnimationFrame(recordingTick);
+}
+
+async function finishAudioRecording(rec) {
+  if (!rec || rec.finished) return;
+  rec.finished = true;
+  cleanupRecordingGraph(rec);
+  if (rec.cancelled) {
+    if (audioRecorder === rec) audioRecorder = null;
+    render();
+    return;
+  }
+  try {
+    const blob = new Blob(rec.chunks, { type: rec.mime || rec.format.mime || "audio/webm" });
+    if (!blob.size) throw new Error("Recording was empty");
+    const base64 = await fileToBase64NoPrefix(blob);
+    const filename = audioRecordingFilename({ extension: rec.extension || "weba" }, rec.startedAt);
+    const r = await api.request("store_asset", { filename, data_base64: base64 });
+    if (!r || !r.ok) throw new Error((r && r.error) || "Could not store recording");
+    const path = r.result.path;
+    const stillOnPage = state.selection.kind === "page" && state.selection.id === rec.pageId && state.selection.data;
+    let inserted = false;
+    if (stillOnPage && rec.insertUid != null && editorBlocks().some((b) => String(b.__uid) === String(rec.insertUid))) {
+      inserted = insertAudioBlockInCurrentPage(rec.insertUid, path);
+    } else {
+      inserted = await appendAudioBlockToPage(rec.pageId, path);
+    }
+    if (!inserted) throw new Error("Could not add the recording to the page");
+    if (audioRecorder === rec) audioRecorder = null;
+    render();
+    showToast(`Recording added to “${rec.pageTitle}”`);
+  } catch (e) {
+    if (audioRecorder === rec) audioRecorder = null;
+    render();
+    showToast(`Recording failed: ${String((e && e.message) || e)}`);
+  }
+}
+
+function stopAudioRecording(save = true) {
+  const rec = audioRecorder;
+  if (!rec || rec.saving || rec.finished) return;
+  if (!save) {
+    rec.cancelled = true;
+    try {
+      if (rec.recorder && rec.recorder.state !== "inactive") rec.recorder.stop();
+      else finishAudioRecording(rec);
+    } catch { finishAudioRecording(rec); }
+    return;
+  }
+  rec.saving = true;
+  render();
+  try {
+    if (rec.recorder && rec.recorder.state !== "inactive") rec.recorder.stop();
+    else finishAudioRecording(rec);
+  } catch { finishAudioRecording(rec); }
+}
+
+async function startAudioRecording(target = {}) {
+  if (audioRecorder) { showToast("A recording is already in progress"); return; }
+  if (!canAddAudio()) { showToast("Audio files are disabled in this workspace"); return; }
+  const meta = audioMetaForCurrentPage();
+  const pageId = target.pageId || meta.pageId || null;
+  if (!pageId) { showToast("Open a page to record audio"); return; }
+  const pageTitle = target.pageTitle || meta.pageTitle || "Untitled";
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+    showToast("Microphone recording is not available");
+    return;
+  }
+  pauseAudioPlayback();
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+  } catch (e) {
+    const name = e && e.name ? e.name : "";
+    showToast(name === "NotAllowedError" ? "Microphone permission was denied" : "Could not access the microphone");
+    return;
+  }
+  if (audioRecorder) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+    showToast("A recording is already in progress");
+    return;
+  }
+  const format = chooseAudioRecordingFormat((mime) => {
+    try { return typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(mime); }
+    catch { return false; }
+  });
+  let recorder = null;
+  try {
+    const opts = { audioBitsPerSecond: AUDIO_RECORDING_BITS_PER_SECOND };
+    if (format.mime) opts.mimeType = format.mime;
+    recorder = new MediaRecorder(stream, opts);
+  } catch {
+    try { recorder = new MediaRecorder(stream); }
+    catch {
+      try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+      showToast("Could not start recording");
+      return;
+    }
+  }
+  let audioContext = null;
+  let source = null;
+  let analyser = null;
+  let waveData = null;
+  try {
+    const Ctx = window.AudioContext || window.AudioContext;
+    if (Ctx) {
+      audioContext = new Ctx();
+      if (audioContext.state === "suspended") audioContext.resume?.().catch(() => {});
+      source = audioContext.createMediaStreamSource(stream);
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
+      source.connect(analyser);
+      waveData = new Uint8Array(analyser.fftSize);
+    }
+  } catch {
+    analyser = null;
+    waveData = null;
+  }
+  const rec = {
+    recorder, stream, audioContext, source, analyser, waveData,
+    waveSamples: new Array(64).fill(0),
+    chunks: [],
+    mime: recorder.mimeType || format.mime || "",
+    extension: format.extension || "weba",
+    format,
+    startedAt: Date.now(),
+    pageId, pageTitle,
+    insertUid: target.insertUid != null ? target.insertUid : null,
+    cancelled: false, saving: false, finished: false, raf: 0,
+  };
+  audioRecorder = rec;
+  recorder.addEventListener("dataavailable", (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); });
+  recorder.addEventListener("stop", () => finishAudioRecording(rec));
+  try { recorder.start(1000); } catch {
+    cleanupRecordingGraph(rec);
+    audioRecorder = null;
+    showToast("Could not start recording");
+    return;
+  }
+  rec.raf = requestAnimationFrame(recordingTick);
+  render();
 }
 
 /** Render an image block with width + non-destructive crop applied. */
@@ -15236,6 +18602,7 @@ function renderDrawingBlock(block, uid, blocks) {
   let zoomMenuOpen = false;
   let optionsMenuOpen = false;
   let spaceHeld = false;
+  let drawingContextMenu = null;
 
   const wrap = el("div", { class: `drawing-block${ro ? " readonly" : ""}${preview ? " drawing-preview" : ""}`, tabindex: "0" });
   const toolbar = el("div", { class: "drawing-toolbar" });
@@ -15247,13 +18614,13 @@ function renderDrawingBlock(block, uid, blocks) {
   const toolDefs = [
     ["select", "Select", "V", "near_me"],
     ["hand", "Hand", "H", "pan_tool"],
-    ["rect", "Rect", "R", "crop_square"],
+    ["rect", "Rect", "R", "rectangle"],
     ["ellipse", "Ellipse", "O", "circle"],
-    ["diamond", "Diamond", "D", "diamond"],
+    ["diamond", "Diamond", "D", "diamonds"],
     ["arrow", "Arrow", "A", "arrow_forward"],
     ["line", "Line", "I", "horizontal_rule"],
     ["text", "Text", "T", "title"],
-    ["freehand", "Pen", "P", "gesture"],
+    ["freehand", "Pen", "P", "ballpen"],
     ["link", "Link", "L", "link"],
     ["crop", "Crop", "C", "crop"],
   ];
@@ -15505,6 +18872,10 @@ function renderDrawingBlock(block, uid, blocks) {
   function applyProp(patch) {
     const sel = selectedId ? getElement(scene, selectedId) : null;
     if (!sel || ro) return;
+    if ((sel.type === "arrow" || sel.type === "line") && patch.route) {
+      if (patch.route !== "orthogonal") delete sel.waypoints;
+      if (patch.route !== "curved") delete sel.arch;
+    }
     Object.assign(sel, patch);
     commit();
     updateSvg();
@@ -15623,7 +18994,7 @@ function renderDrawingBlock(block, uid, blocks) {
     }
     const sel = getElement(scene, ids[0]);
     if (!sel) { propsPanel.hidden = true; propsPanel.replaceChildren(); propsKey = ""; return; }
-    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.headStart, sel.headEnd, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
+    const key = [sel.id, sel.type, sel.stroke, sel.fill, sel.strokeWidth, sel.strokeStyle, sel.sloppiness, sel.rounded, sel.route, sel.arch != null ? 1 : 0, sel.headStart, sel.headEnd, Array.isArray(sel.waypoints) ? sel.waypoints.length : 0, sel.fontSize, sel.fontWeight, sel.textAlign, sel.opacity, sel.text ? 1 : 0, sel.text || "", textSize, textBold, state.theme.highlightPalette, state.theme.general, state.theme.drawingTheme, state.theme.graphTheme].join("|");
     if (skip && !propsPanel.hidden) return;
     if (!skip && !propsPanel.hidden && key === propsKey) return;
     propsKey = key;
@@ -15739,6 +19110,28 @@ function renderDrawingBlock(block, uid, blocks) {
         segBtn("Arched", route === "curved", () => applyProp({ route: "curved" }), { "data-route": "curved" }),
         segBtn("Elbow", route === "orthogonal", () => applyProp({ route: "orthogonal" }), { "data-route": "orthogonal" }),
       )));
+      if (route === "orthogonal") {
+        const wpCount = Array.isArray(sel.waypoints) ? sel.waypoints.length : 0;
+        const elbowControls = [el("div", { class: "drawing-prop-hint" }, "Drag the elbow handles to reshape the route — add more elbows by dragging a segment's midpoint handle.")];
+        if (wpCount) {
+          elbowControls.push(el("button", {
+            class: "small-btn drawing-prop-delete-btn", type: "button", title: "Return to automatic elbow routing",
+            onmousedown: act(() => { clearConnectorWaypoints(scene, sel.id); commit(); updateSvg(); }),
+          }, el("span", { class: "mi" }, "restart_alt"), "Reset elbows"));
+        }
+        sections.push(section("Elbows", ...elbowControls));
+      }
+      if (route === "curved") {
+        const archHandle = connectorArchHandle(scene, sel);
+        const archControls = [el("div", { class: "drawing-prop-hint", title: `Arch midpoint at ${Math.round(archHandle.x)}, ${Math.round(archHandle.y)}` }, "Drag the arch handle at the middle of the curve to raise, lower or flip the arch to the other side.")];
+        if (sel.arch != null) {
+          archControls.push(el("button", {
+            class: "small-btn drawing-prop-delete-btn", type: "button", title: "Reset arch",
+            onmousedown: act(() => { resetConnectorArch(scene, sel.id); commit(); updateSvg(); }),
+          }, el("span", { class: "mi" }, "restart_alt"), "Reset arch"));
+        }
+        sections.push(section("Arch", ...archControls));
+      }
       const labelInput = el("input", {
         class: "form-input drawing-prop-label-input", type: "text", value: sel.text || "", placeholder: "Edge label…", "aria-label": "Edge label",
         oninput: (ev) => {
@@ -15867,6 +19260,121 @@ function renderDrawingBlock(block, uid, blocks) {
     const longest = Math.max(1, ...lines.map((l) => l.length));
     el.w = Math.max(40, longest * fs * 0.58 + 8);
     el.h = Math.max(fs * 1.25, lines.length * fs * 1.3 + 4);
+  }
+
+  function closeDrawingContextMenu() {
+    const menu = drawingContextMenu;
+    if (!menu) return;
+    drawingContextMenu = null;
+    menu.remove();
+    menu.__backdrop?.remove();
+    menu.__cleanup?.();
+  }
+
+  function openDrawingContextMenu(ev) {
+    closeDrawingContextMenu();
+    const pt = worldPoint(ev);
+    let hitId = elementIdFromTarget(ev.target);
+    if (!hitId) {
+      const fallback = hitTest(scene, pt.x, pt.y, 11 / Math.max(0.05, svgScale()));
+      if (fallback) hitId = fallback.id;
+    }
+    if (!hitId) return;
+    if (!selectedIds.has(hitId)) {
+      selectOnly(hitId);
+      updateSvg();
+    }
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    wrap.focus({ preventScroll: true });
+    const menu = el("div", {
+      class: "drawing-context-menu",
+      role: "menu",
+      "aria-label": "Drawing element actions",
+      style: `left:${Math.round(ev.clientX)}px; top:${Math.round(ev.clientY)}px`,
+    }, el("div", { class: "drawing-context-head" }, ids.length > 1 ? "Arrange selection" : "Arrange"));
+    const arrangeItem = (label, icon, action) => menu.append(el("button", {
+      class: "drawing-context-item",
+      type: "button",
+      role: "menuitem",
+      "data-arrange": action,
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const moved = arrangeElements(scene, [...selectedIds], action);
+        closeDrawingContextMenu();
+        if (moved) {
+          commit();
+          updateSvg();
+        }
+        wrap.focus({ preventScroll: true });
+      },
+    }, el("span", { class: "mi" }, icon), el("span", {}, label)));
+    arrangeItem("Bring to Front", "stack-front", "front");
+    arrangeItem("Bring Forward", "stack-forward", "forward");
+    arrangeItem("Send Backward", "stack-backward", "backward");
+    arrangeItem("Send to Back", "stack-back", "back");
+    menu.append(
+      el("div", { class: "menu-sep" }),
+      el("button", {
+        class: "drawing-context-item drawing-context-danger",
+        type: "button", role: "menuitem", "data-action": "delete",
+        title: "Delete selected (Del)", "aria-label": "Delete selected",
+        onmousedown: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeDrawingContextMenu();
+          deleteSelected();
+          wrap.focus({ preventScroll: true });
+        },
+      }, el("span", { class: "mi" }, "trash"), el("span", {}, "Delete")),
+    );
+    const backdrop = el("div", {
+      class: "drawing-context-backdrop",
+      "aria-hidden": "true",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); closeDrawingContextMenu(); },
+      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); closeDrawingContextMenu(); },
+    });
+    menu.__backdrop = backdrop;
+    document.body.append(backdrop, menu);
+    drawingContextMenu = menu;
+    requestAnimationFrame(() => {
+      if (!menu.isConnected) return;
+      const r = menu.getBoundingClientRect();
+      if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+      if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    });
+    const onDown = (e) => {
+      if (!menu.isConnected || !wrap.isConnected || !backdrop.isConnected) { closeDrawingContextMenu(); return; }
+      if (e.target instanceof Node && menu.contains(e.target)) return;
+      closeDrawingContextMenu();
+    };
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeDrawingContextMenu();
+      wrap.focus({ preventScroll: true });
+    };
+    const onResize = () => closeDrawingContextMenu();
+    const onScroll = () => closeDrawingContextMenu();
+    setTimeout(() => {
+      if (drawingContextMenu !== menu) return;
+      window.addEventListener("pointerdown", onDown, true);
+      window.addEventListener("mousedown", onDown, true);
+      document.addEventListener("keydown", onKey, true);
+      window.addEventListener("blur", onResize);
+      window.addEventListener("resize", onResize);
+      window.addEventListener("scroll", onScroll, true);
+    }, 0);
+    menu.__cleanup = () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onResize);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+    };
   }
 
   function deleteSelected() {
@@ -16198,6 +19706,7 @@ function renderDrawingBlock(block, uid, blocks) {
       if (hitEl && hitEl.type === "link") openLinkElement(hitEl);
       return;
     }
+    if (ev.button === 2 || (ev.button === 0 && ev.ctrlKey && APP_PLATFORM === "darwin")) return;
     wrap.focus({ preventScroll: true });
     setZoomMenuOpen(false);
     setOptionsMenuOpen(false);
@@ -16287,6 +19796,62 @@ function renderDrawingBlock(block, uid, blocks) {
           const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
           const targetEl = targetAt(raw, conn.id);
           setConnectorEndpoint(scene, conn.id, endpoint, targetEl ? { id: targetEl.id, side: "auto" } : { x: p.x, y: p.y });
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
+      return;
+    }
+    const archEl = target && target.closest ? target.closest("[data-arch]") : null;
+    if (archEl) {
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || (conn.route || "straight") !== "curved") return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const raw = worldPoint(me);
+          const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
+          setConnectorArchFromPoint(scene, conn.id, p);
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
+      return;
+    }
+    const elbowEl = target && target.closest ? target.closest("[data-elbow]") : null;
+    if (elbowEl) {
+      const idx = Number(elbowEl.getAttribute("data-elbow"));
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || !Number.isInteger(idx)) return;
+      const wp = ensureConnectorWaypoints(scene, conn.id);
+      if (!wp || idx < 0 || idx >= wp.length) return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const raw = worldPoint(me);
+          const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
+          setConnectorWaypoint(scene, conn.id, idx, { x: p.x, y: p.y });
+          updateSvg();
+        },
+        end: () => { commit(); updateSvg(); },
+      });
+      return;
+    }
+    const addElbowEl = target && target.closest ? target.closest("[data-add-elbow]") : null;
+    if (addElbowEl) {
+      const segIdx = Number(addElbowEl.getAttribute("data-add-elbow"));
+      const conn = selectedId ? getElement(scene, selectedId) : null;
+      if (!conn || (conn.type !== "arrow" && conn.type !== "line") || !Number.isInteger(segIdx)) return;
+      const pts = connectorPoints(scene, conn);
+      const a = pts[segIdx], b = pts[segIdx + 1];
+      if (!a || !b) return;
+      ensureConnectorWaypoints(scene, conn.id);
+      const mid = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
+      const inserted = insertConnectorWaypoint(scene, conn.id, segIdx, mid);
+      if (inserted < 0) return;
+      startPointerDrag(ev, {
+        move: (me) => {
+          const raw = worldPoint(me);
+          const p = scene.snap ? snapPointToGrid(raw.x, raw.y) : raw;
+          setConnectorWaypoint(scene, conn.id, inserted, { x: p.x, y: p.y });
           updateSvg();
         },
         end: () => { commit(); updateSvg(); },
@@ -16393,8 +19958,8 @@ function renderDrawingBlock(block, uid, blocks) {
       return;
     }
     if (tool === "freehand") {
+      clearSelection();
       const stroke = addFreehand(scene, { points: [[pt.x, pt.y]], strokeWidth: 2.5 });
-      selectOnly(stroke.id);
       updateSvg();
       startPointerDrag(ev, {
         move: (me) => {
@@ -16675,6 +20240,12 @@ function renderDrawingBlock(block, uid, blocks) {
   svgHost.addEventListener("pointerdown", onCanvasPointerDown);
   svgHost.addEventListener("wheel", onCanvasWheel, { passive: false });
   svgHost.addEventListener("dblclick", onCanvasDblClick);
+  svgHost.addEventListener("contextmenu", (ev) => {
+    if (ro) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openDrawingContextMenu(ev);
+  });
 
   wrap.addEventListener("keydown", (ev) => {
     if (ev.target instanceof Element && ev.target.closest("textarea, input, select, button")) return;
@@ -16796,12 +20367,20 @@ function renderBlockRow(block, index, blocks) {
     },
     onfocus: () => setActiveBlock(uid),
   });
+  if (audioRecorder && audioRecorder.insertUid != null && String(audioRecorder.insertUid) === String(uid) && onRecordingPage(audioRecorder)) {
+    const attrs = rowAttrs();
+    attrs.class = `${attrs.class} block-audio audio-recording-row`;
+    return el("div", attrs, renderAudioRecordingBlock(audioRecorder));
+  }
   if (type === "divider") {
     return el("div", rowAttrs(), controls(), marker(), el("hr", { class: "block-divider" }));
   }
   if (type === "image") {
     // Image blocks have no text editable, so the marker/placeholder is skipped.
     return el("div", selectableAttrs(), controls(), renderImageBlock(block, uid, blocks));
+  }
+  if (type === "audio") {
+    return el("div", selectableAttrs(), controls(), renderAudioBlock(block, uid, blocks));
   }
   if (type === "link") {
     return el("div", selectableAttrs(), controls(), renderLinkBlock(block));
@@ -19700,7 +23279,7 @@ function updateCustomTopBarMaxButton() {
   btn.title = label;
   btn.setAttribute("aria-label", label);
   const mi = btn.querySelector(".mi");
-  if (mi) mi.textContent = state.windowMaximized ? "filter_none" : "crop_square";
+  if (mi) setTablerIcon(mi, state.windowMaximized ? "filter_none" : "crop_square");
 }
 
 /** Optional custom window top bar (replaces the OS title bar when enabled). */
@@ -20364,6 +23943,10 @@ function renderMainContent(opts = {}) {
 
   if (sel.kind === "library") {
     return renderLibraryView();
+  }
+
+  if (sel.kind === "calendar") {
+    return renderOverallCalendarView();
   }
 
   if (sel.kind === "workspace") {
@@ -21112,11 +24695,11 @@ function renderWorkspaceView() {
   });
   const contentCard = el("section", { class: "welcome-card workspace-content-card" },
     el("h2", { class: "welcome-h2" }, "Content settings"),
-    el("p", { class: "welcome-p" }, "Choose which content this workspace allows. Icons are always supported (Material symbols); these settings only restrict extra icon options, images, covers and uploaded file formats."),
+    el("p", { class: "welcome-p" }, "Choose which content this workspace allows. Icons are always supported (Tabler icons); these settings only restrict extra icon options, images, covers and uploaded file formats."),
     el("div", { class: "workspace-content-settings" },
       el("div", { class: "workspace-content-group" },
         el("div", { class: "workspace-content-title" }, "Icons & images"),
-        contentToggle("Allow emojis", "allow_emojis", "For page, database and workspace icons. Material icons remain available."),
+        contentToggle("Allow emojis", "allow_emojis", "For page, database and workspace icons. Icons remain available."),
         contentToggle("Allow images", "allow_images", "Allow inserting images into pages (paste, drop, /image and link embeds)."),
         contentToggle("Allow cover images", "allow_cover_images", "Allow cover images and gradients on pages and databases."),
         contentToggle("Allow icon images", "allow_icon_images", "Allow uploading images as page, database and workspace icons."),
@@ -22620,6 +26203,7 @@ function toggleAiPanel(next = !state.ai.open) {
     pending.resolve(false);
   }
   state.ai.open = !!next;
+  if (!next) state.ai.modeMenuOpen = false;
   render();
 }
 
@@ -22633,6 +26217,65 @@ function renderAiToggleButton() {
     "aria-pressed": state.ai.open ? "true" : "false",
     onclick: () => toggleAiPanel(),
   }, el("span", { class: "mi" }, "auto_awesome"));
+}
+
+function setAiMode(mode) {
+  state.ai.mode = normalizeAiMode(mode);
+  state.ai.modeMenuOpen = false;
+  try { localStorage.setItem("baseless.aiMode", state.ai.mode); } catch { /* ignore */ }
+  render();
+}
+
+function cycleAiMode() {
+  setAiMode(nextAiMode(state.ai.mode, 1));
+}
+
+function aiModeCycleFromKeyboard() {
+  if (!state.ai.prefs.enabled || !state.ai.open) return false;
+  const ae = document.activeElement;
+  if (ae && typeof ae.closest === "function" && ae.closest(".ai-panel")) return true;
+  if (ae && (ae.matches?.("input, textarea, select, [contenteditable=\"true\"]") || ae.isContentEditable)) return false;
+  return true;
+}
+
+function renderAiModeControl(modeInfo) {
+  const menuOpen = state.ai.modeMenuOpen === true;
+  const trigger = el("button", {
+    class: "ai-mode-trigger",
+    type: "button",
+    title: `${modeInfo.label} mode — ${modeInfo.hint} (Shift+Tab cycles modes)`,
+    "aria-haspopup": "menu",
+    "aria-expanded": menuOpen ? "true" : "false",
+    "aria-label": `Assistant mode: ${modeInfo.label}`,
+    onclick: (e) => {
+      e.stopPropagation();
+      state.ai.modeMenuOpen = !menuOpen;
+      render();
+    },
+  },
+    el("span", { class: "mi", "aria-hidden": "true" }, modeInfo.icon),
+    el("span", { class: "ai-mode-name" }, modeInfo.label),
+    el("span", { class: "mi ai-mode-caret", "aria-hidden": "true" }, "expand_more"),
+  );
+  const menu = menuOpen
+    ? el("div", { class: "ai-mode-menu", role: "menu", "aria-label": "Assistant mode" },
+        ...AI_MODES.map((m) => el("button", {
+          class: `ai-mode-option${modeInfo.id === m.id ? " active" : ""}`,
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": modeInfo.id === m.id ? "true" : "false",
+          onclick: (e) => { e.stopPropagation(); setAiMode(m.id); },
+        },
+          el("span", { class: "mi", "aria-hidden": "true" }, m.icon),
+          el("span", { class: "ai-mode-option-text" },
+            el("span", { class: "ai-mode-option-label" }, m.label),
+            el("span", { class: "ai-mode-option-hint" }, m.hint),
+          ),
+          modeInfo.id === m.id ? el("span", { class: "mi ai-mode-check", "aria-hidden": "true" }, "check") : null,
+        )),
+      )
+    : null;
+  return el("div", { class: "ai-mode-select" }, trigger, menu);
 }
 
 function renderAiMessage(msg) {
@@ -22682,17 +26325,14 @@ function renderAiConfirmCard() {
   const pending = state.ai.pendingConfirm;
   if (!pending) return null;
   const tc = pending.toolCall || {};
-  const editGate = pending.edit === true && !toolRequiresConfirmation(tc.name, tc.arguments || {});
-  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": editGate ? "Confirm AI change" : "Confirm destructive AI action" },
-    el("div", { class: "ai-confirm-title" }, editGate ? "Confirm change" : "Confirm action"),
+  return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": "Confirm destructive AI action" },
+    el("div", { class: "ai-confirm-title" }, "Confirm action"),
     el("div", { class: "ai-confirm-desc" }, describeToolCall(tc.name, tc.arguments || {})),
     el("pre", { class: "ai-confirm-args" }, clipAiText(JSON.stringify(tc.arguments || {}, null, 2), 1000)),
-    el("div", { class: "ai-confirm-note" }, editGate
-      ? "Edit mode asks before making changes. The assistant will only run this change if you allow it."
-      : "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
+    el("div", { class: "ai-confirm-note" }, "This action can remove or overwrite workspace data. The assistant will only run it if you allow it."),
     el("div", { class: "ai-confirm-actions" },
       el("button", { class: "small-btn", type: "button", onclick: () => resolveAiConfirmation(false) }, "Deny"),
-      el("button", { class: `small-btn${editGate ? " primary" : " confirm-danger"}`, type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
+      el("button", { class: "small-btn confirm-danger", type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
     ),
   );
 }
@@ -22705,9 +26345,9 @@ function resolveAiConfirmation(allow) {
   render();
 }
 
-function requestAiConfirmation(toolCall, opts = {}) {
+function requestAiConfirmation(toolCall) {
   return new Promise((resolve) => {
-    state.ai.pendingConfirm = { toolCall, resolve, edit: opts.edit === true };
+    state.ai.pendingConfirm = { toolCall, resolve };
     render();
   });
 }
@@ -22880,24 +26520,11 @@ function renderAiPanel() {
   }, "Delete") : null;
 
   const modeInfo = aiModeInfo(state.ai.mode);
-  const modeBar = el("div", { class: "ai-mode-bar", role: "group", "aria-label": "Assistant mode" },
-    ...AI_MODES.map((m) => el("button", {
-      class: `ai-mode-btn${modeInfo.id === m.id ? " active" : ""}`,
-      type: "button",
-      title: m.hint,
-      "aria-pressed": modeInfo.id === m.id ? "true" : "false",
-      onclick: () => {
-        state.ai.mode = normalizeAiMode(m.id);
-        try { localStorage.setItem("baseless.aiMode", state.ai.mode); } catch { /* ignore */ }
-        render();
-      },
-    }, m.label)),
-  );
   const msgHost = el("div", { class: "ai-messages", role: "log", "aria-live": "polite" });
   if (!messages.length && !state.ai.busy) {
     msgHost.append(el("div", { class: "ai-empty" },
       el("div", { class: "ai-empty-icon mi" }, "auto_awesome"),
-      el("p", {}, "Ask me to find, create or update anything in this workspace. I always see what you're looking at, and I'll ask before anything destructive."),
+      el("p", {}, "Ask me to find, create or update anything in this workspace. Use Plan to explore, Build to make changes, or Web to research the internet (Shift+Tab cycles modes)."),
       el("p", { class: "form-hint" }, "Chats stay on this computer and are never synced to Git."),
     ));
   }
@@ -22932,7 +26559,10 @@ function renderAiPanel() {
     ) : null,
     input,
     el("div", { class: "ai-composer-actions" },
-      el("span", { class: "form-hint" }, "Enter sends · Shift+Enter new line"),
+      el("div", { class: "ai-composer-left" },
+        renderAiModeControl(modeInfo),
+        el("span", { class: "form-hint ai-composer-hint" }, "Enter sends · Shift+Enter new line"),
+      ),
       sendBtn,
     ),
   );
@@ -22964,8 +26594,6 @@ function renderAiPanel() {
     dragHandle,
     header,
     el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
-    modeBar,
-    el("div", { class: "ai-mode-hint" }, modeInfo.hint),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
     isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
     msgHost,
@@ -23047,7 +26675,7 @@ async function sendAiMessage(raw) {
 }
 
 async function runAiAgent(chat) {
-  const maxSteps = 12;
+  const maxSteps = 24;
   const mode = normalizeAiMode(state.ai.mode);
   for (let step = 0; step < maxSteps; step++) {
     const context = aiContextSnapshot();
@@ -23079,11 +26707,19 @@ async function runAiAgent(chat) {
     for (const tc of toolCalls) {
       let blocked = "";
       if (!aiModeAllowsTool(mode, tc.name)) {
-        blocked = mode === "chat" || mode === "lookup"
-          ? `${aiModeInfo(mode).label} mode is read-only; ${tc.name} is not allowed. Switch to Edit or Build mode to make changes.`
-          : `Tool ${tc.name} is not allowed in ${aiModeInfo(mode).label} mode.`;
-      } else if (mode === "edit" && !isReadOnlyAiTool(tc.name) && !(await aiEditToolAllowed(tc.name, tc.arguments, context))) {
-        blocked = "Edit mode only allows minor changes inside the current page, database or selection. Switch to Build mode for broader changes.";
+        if (tc.name === "web_search" || tc.name === "web_fetch") {
+          blocked = `${aiModeInfo(mode).label} mode does not include web access; ${tc.name} is not allowed. Switch to Web mode (Shift+Tab) for internet research.`;
+        } else if (mode === "plan" || mode === "web") {
+          blocked = `${aiModeInfo(mode).label} mode is read-only; ${tc.name} is not allowed. Switch to Build mode (Shift+Tab) to make changes.`;
+        } else {
+          blocked = `Tool ${tc.name} is not allowed in ${aiModeInfo(mode).label} mode.`;
+        }
+      } else if (mode === "web" && tc.name === "update_page" && !aiWebPageWriteAllowed(tc.arguments, context)) {
+        blocked = "Web mode can only update the currently open page. Open the target page first, or switch to Build mode (Shift+Tab) for other changes.";
+      } else if (mode === "web" && ["create_database", "add_column", "add_row"].includes(tc.name) && !aiWebDatabaseWriteAllowed(tc.name, tc.arguments)) {
+        blocked = "Web mode can only add columns and rows to a database it just created in this chat. Use create_database with columns and rows for a new database, or switch to Build mode (Shift+Tab) for existing databases.";
+      } else if (mode === "web" && tc.name === "create_drawing" && !aiWebDrawingAllowed(tc.arguments, context)) {
+        blocked = "Web mode can only add a drawing to the currently open page. Open the target page first, or switch to Build mode (Shift+Tab) for other pages.";
       }
       if (blocked) {
         chat.messages.push({
@@ -23097,9 +26733,8 @@ async function runAiAgent(chat) {
         continue;
       }
       let allowed = true;
-      const editChange = mode === "edit" && !isReadOnlyAiTool(tc.name);
-      if (toolRequiresConfirmation(tc.name, tc.arguments) || editChange) {
-        allowed = await requestAiConfirmation(tc, { edit: editChange });
+      if (toolRequiresConfirmation(tc.name, tc.arguments)) {
+        allowed = await requestAiConfirmation(tc);
       }
       if (!allowed) {
         chat.messages.push({
@@ -23114,7 +26749,7 @@ async function runAiAgent(chat) {
       }
       let result;
       try {
-        result = await executeAiTool(tc.name, tc.arguments);
+        result = await executeAiTool(tc.name, tc.arguments, mode);
       } catch (e) {
         result = { ok: false, error: String((e && e.message) || e) };
       }
@@ -23128,32 +26763,85 @@ async function runAiAgent(chat) {
       render();
     }
   }
-  state.ai.error = "Stopped after 12 assistant steps to avoid an endless loop.";
+  state.ai.error = `Stopped after ${maxSteps} assistant steps to avoid an endless loop.`;
 }
 
-/** Edit mode: only allow the few minor mutations that stay inside the current context. */
-async function aiEditToolAllowed(name, args = {}, context = null) {
+/** Web mode: update_page is limited to the page that is open right now. */
+function aiWebPageWriteAllowed(args = {}, context = null) {
   const a = args && typeof args === "object" ? args : {};
-  const ctx = context || aiContextSnapshot();
-  const cur = ctx && ctx.current ? ctx.current : {};
-  if (name === "update_page") return cur.kind === "page" && !!cur.id && String(a.id || "") === String(cur.id);
-  if (name === "rename_element") return (cur.kind === "page" || cur.kind === "database") && String(a.id || "") === String(cur.id) && a.kind === cur.kind;
-  if (name === "add_row") return cur.kind === "database" && String(a.tableId || "") === String(cur.id);
-  if (name === "set_cell") {
-    if (cur.kind === "page" && cur.row) {
-      const rowId = String(cur.row.row_id ?? cur.row.id ?? "");
-      return !!rowId && String(a.rowId || "") === rowId;
+  const cur = (context || aiContextSnapshot())?.current;
+  return !!cur && cur.kind === "page" && !!cur.id && String(a.id || "") === String(cur.id);
+}
+
+const aiWebImageCache = new Map();
+const aiWebCreatedDatabaseKeys = new Set();
+
+function aiWebDatabaseKey(id) {
+  return `${state.root || ""}::${String(id || "")}`;
+}
+
+function rememberAiWebDatabase(id) {
+  if (!id) return;
+  if (aiWebCreatedDatabaseKeys.size >= 200) aiWebCreatedDatabaseKeys.clear();
+  aiWebCreatedDatabaseKeys.add(aiWebDatabaseKey(id));
+}
+
+/** Web mode may add an inline drawing only to the page that is open right now. */
+function aiWebDrawingAllowed(args = {}, context = null) {
+  const a = args && typeof args === "object" ? args : {};
+  const cur = (context || aiContextSnapshot())?.current;
+  if (!cur || cur.kind !== "page" || !cur.id) return false;
+  const pageId = String(a.pageId || cur.id);
+  return pageId === String(cur.id);
+}
+
+/** Web mode may create a new database and then add columns/rows to that new database only. */
+function aiWebDatabaseWriteAllowed(name, args = {}) {
+  if (name === "create_database") return true;
+  if (name !== "add_column" && name !== "add_row") return false;
+  const a = args && typeof args === "object" ? args : {};
+  const tableId = String(a.tableId || "");
+  return !!tableId && aiWebCreatedDatabaseKeys.has(aiWebDatabaseKey(tableId));
+}
+
+/** Download remote markdown image lines into workspace assets for Web mode page writes. */
+async function materializeAiPageImages(markdown, { max = 12 } = {}) {
+  const source = String(markdown ?? "");
+  const images = extractRemoteImageLines(source, { max });
+  if (!images.length) return { markdown: source, saved: [], failed: [] };
+  const replacements = [];
+  const saved = [];
+  const failed = [];
+  const imagesAllowed = canAddImages();
+  for (const image of images) {
+    const alt = String(image.alt || "image").replace(/[\[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim() || "image";
+    try {
+      if (!imagesAllowed) throw new Error("Images are disabled in this workspace");
+      const cacheKey = `${state.root || ""}::${image.url}`;
+      const cached = aiWebImageCache.get(cacheKey);
+      if (cached) {
+        replacements.push({ line: image.line, markdown: formatImageLine({ alt, path: cached.path }) });
+        saved.push({ line: image.line, alt, url: image.url, path: cached.path, cached: true });
+        continue;
+      }
+      let r = null;
+      try { r = await api.aiWebImage?.({ url: image.url }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) throw new Error((r && r.error) || "Image download failed");
+      const img = r.image || r;
+      if (!img || !img.base64) throw new Error("Image download returned no data");
+      const processed = await compressImageForStorage(img.name || "image.png", img.base64, img.contentType || "");
+      const st = await aiRequest("store_asset", { filename: processed.name || "image.webp", data_base64: processed.base64 });
+      if (!st.ok) throw new Error(st.error || "Could not store image");
+      if (aiWebImageCache.size >= 120) aiWebImageCache.clear();
+      aiWebImageCache.set(cacheKey, { path: st.result.path });
+      replacements.push({ line: image.line, markdown: formatImageLine({ alt, path: st.result.path }) });
+      saved.push({ line: image.line, alt, url: image.url, path: st.result.path });
+    } catch (e) {
+      failed.push({ url: image.url, error: String((e && e.message) || e) });
+      replacements.push({ line: image.line, markdown: `[${alt}](${image.url})` });
     }
-    if (cur.kind === "database") {
-      const rowId = String(a.rowId || "");
-      if (!/^[A-Za-z0-9_-]+$/.test(rowId)) return false;
-      const r = await aiRequest("query", { sql: `SELECT table_id FROM rows WHERE id = '${rowId}' AND deleted = 0 AND overlay = '' LIMIT 1` });
-      const rows = r && r.ok && r.result && Array.isArray(r.result.rows) ? r.result.rows : [];
-      return rows.some((row) => String(row.table_id ?? "") === String(cur.id || ""));
-    }
-    return false;
   }
-  return false;
+  return { markdown: replaceRemoteImageLines(source, replacements), saved, failed };
 }
 
 /** Every request made on behalf of the built-in assistant excludes private items. */
@@ -23168,7 +26856,7 @@ async function aiCoreMutate(cmd, args = {}) {
   return { ok: true, result: r.result };
 }
 
-async function executeAiTool(name, args = {}) {
+async function executeAiTool(name, args = {}, mode = "") {
   const a = args && typeof args === "object" ? args : {};
   switch (name) {
     case "list_workspace": {
@@ -23208,6 +26896,18 @@ async function executeAiTool(name, args = {}) {
       const r = await aiRequest("query", { sql });
       return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error };
     }
+    case "web_search": {
+      let r = null;
+      try { r = await api.aiWebSearch?.({ query: String(a.query || ""), limit: a.limit }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Web search failed" };
+      return { ok: true, query: r.query || String(a.query || ""), results: Array.isArray(r.results) ? r.results : [] };
+    }
+    case "web_fetch": {
+      let r = null;
+      try { r = await api.aiWebFetch?.({ url: String(a.url || ""), maxChars: a.maxChars }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not fetch page" };
+      return { ok: true, page: r.page || null };
+    }
     case "open_item": {
       if (a.kind === "page" || a.kind === "database") {
         if (!a.id) return { ok: false, error: "id is required for page/database" };
@@ -23234,8 +26934,9 @@ async function executeAiTool(name, args = {}) {
       if (!cr.ok) return { ok: false, error: cr.error };
       const id = cr.result.id;
       if (typeof a.markdown === "string" || (a.properties && typeof a.properties === "object")) {
+        const pageMarkdown = typeof a.markdown === "string" ? convertMarkdownTables(a.markdown).markdown : "";
         const save = await aiRequest("save_page", {
-          id, title: String(a.title || "Untitled"), body: typeof a.markdown === "string" ? a.markdown : "",
+          id, title: String(a.title || "Untitled"), body: pageMarkdown,
           ...(a.properties && typeof a.properties === "object" ? { properties: a.properties } : {}),
         });
         if (!save.ok) return { ok: false, error: save.error, id };
@@ -23248,11 +26949,18 @@ async function executeAiTool(name, args = {}) {
       const pr = await aiRequest("page", { id: a.id });
       if (!pr.ok) return { ok: false, error: pr.error };
       const cur = pr.result;
-      const mode = a.mode === "replace" ? "replace" : "append";
+      const updateMode = a.mode === "replace" ? "replace" : "append";
+      let markdown = typeof a.markdown === "string" ? a.markdown : null;
+      if (markdown !== null) markdown = convertMarkdownTables(markdown).markdown;
+      let imageResult = null;
+      if (markdown !== null && mode === "web") {
+        imageResult = await materializeAiPageImages(markdown);
+        markdown = imageResult.markdown;
+      }
       let body = String(cur.body || "");
-      if (typeof a.markdown === "string") {
-        if (mode === "replace") body = a.markdown;
-        else if (a.markdown.trim()) body = body.trim() ? `${body.replace(/\s+$/, "")}\n\n${a.markdown.replace(/^\s+/, "")}` : a.markdown;
+      if (markdown !== null) {
+        if (updateMode === "replace") body = markdown;
+        else if (markdown.trim()) body = body.trim() ? `${body.replace(/\s+$/, "")}\n\n${markdown.replace(/^\s+/, "")}` : markdown;
       }
       const title = a.title != null ? String(a.title) : String(cur.title || "");
       const sp = await aiRequest("save_page", {
@@ -23261,13 +26969,108 @@ async function executeAiTool(name, args = {}) {
       });
       if (!sp.ok) return { ok: false, error: sp.error };
       await reload();
-      return { ok: true, id: a.id, title, mode };
+      return {
+        ok: true, id: a.id, title, mode: updateMode,
+        ...(imageResult ? { images: { saved: imageResult.saved, failed: imageResult.failed } } : {}),
+      };
+    }
+    case "create_drawing": {
+      const context = aiContextSnapshot();
+      const pageId = String(a.pageId || (context?.current?.kind === "page" ? context.current.id : "")).trim();
+      if (!pageId) return { ok: false, error: "pageId is required (or open a page to draw on)" };
+      const pr = await aiRequest("page", { id: pageId });
+      if (!pr.ok) return { ok: false, error: pr.error };
+      const cur = pr.result;
+      const built = buildAiDrawing({
+        title: a.title,
+        nodes: a.nodes,
+        connections: a.connections,
+        fullWidth: a.fullWidth,
+        grid: a.grid,
+      });
+      if (!built.nodeCount) return { ok: false, error: "at least one node is required" };
+      const block = "```baseless-drawing\n" + serializeDrawingBlock(built.scene) + "\n```";
+      const existing = String(cur.body || "").replace(/\s+$/, "");
+      const body = existing ? `${existing}\n\n${block}\n` : `${block}\n`;
+      const sp = await aiRequest("save_page", { id: pageId, title: String(cur.title || ""), body });
+      if (!sp.ok) return { ok: false, error: sp.error };
+      await reload();
+      return {
+        ok: true,
+        id: pageId,
+        pageId,
+        title: cur.title || "",
+        drawing: {
+          nodes: built.nodeCount,
+          connections: built.connectionCount,
+          elements: built.scene.elements.length,
+          fullWidth: built.scene.full_width === true,
+        },
+        ...(built.skippedConnections.length ? { skipped_connections: built.skippedConnections } : {}),
+      };
     }
     case "create_database": {
-      const cr = await aiRequest("create", { kind: "database", title: String(a.title || "Untitled database"), parent_id: a.parentId || null });
+      const plan = normalizeDatabasePlan({
+        titleColumnLabel: a.titleColumnLabel,
+        columns: a.columns,
+        rows: a.rows,
+      });
+      const dbTitle = String(a.title || "Untitled database");
+      const cr = await aiRequest("create", { kind: "database", title: dbTitle, parent_id: a.parentId || null });
       if (!cr.ok) return { ok: false, error: cr.error };
+      const tableId = cr.result.id;
+      if (mode === "web") rememberAiWebDatabase(tableId);
+      // `create` writes the table segment; ingest it before querying the title
+      // column and adding columns/rows through the live read model.
+      await aiRequest("ingest", {});
+      const warnings = [];
+      if (plan.titleColumnLabel) {
+        const t = await aiRequest("table", { tableId, raw: true, limit: 1 });
+        const defs = t.ok && t.result ? (t.result.column_defs || []) : [];
+        const titleCol = defs.find((c) => c.key === "title");
+        if (titleCol && titleCol.id) {
+          const ur = await aiRequest("update_column", { columnId: titleCol.id, label: plan.titleColumnLabel });
+          if (!ur.ok) warnings.push(`title column label: ${ur.error}`);
+        } else {
+          warnings.push("could not find title column");
+        }
+      }
+      const createdColumns = [];
+      const failedColumns = [];
+      for (const col of plan.columns) {
+        const r = await aiRequest("add_column", {
+          tableId, key: col.key, label: col.label, field_type: col.field_type, config: col.config,
+        });
+        if (!r.ok) {
+          failedColumns.push({ key: col.key, label: col.label, error: r.error });
+          continue;
+        }
+        createdColumns.push({ id: r.result?.id || null, key: col.key, label: col.label, type: col.type, config: col.config });
+      }
+      const createdRows = [];
+      const failedRows = [];
+      for (const fields of plan.rows) {
+        const r = await aiRequest("add_row", { tableId, fields });
+        if (!r.ok) {
+          failedRows.push({ title: fields.title || "", error: r.error });
+          continue;
+        }
+        createdRows.push({ id: r.result?.id || null, page: r.result?.page || null, title: fields.title || "" });
+      }
       await reload();
-      return { ok: true, id: cr.result.id, title: a.title, path: cr.result.path };
+      return {
+        ok: true,
+        id: tableId,
+        tableId,
+        title: dbTitle,
+        path: cr.result.path,
+        titleColumnLabel: plan.titleColumnLabel || "Name",
+        columns: [{ key: "title", label: plan.titleColumnLabel || "Name", type: "text" }, ...createdColumns],
+        rows: createdRows,
+        ...(warnings.length ? { warnings } : {}),
+        ...(failedColumns.length ? { failed_columns: failedColumns } : {}),
+        ...(failedRows.length ? { failed_rows: failedRows } : {}),
+      };
     }
     case "update_workspace": {
       if (typeof a.name === "string" && a.name.trim()) {
@@ -23316,6 +27119,7 @@ async function executeAiTool(name, args = {}) {
       return { ok: true };
     }
     case "add_column":
+      return aiCoreMutate(name, normalizeAddColumnArgs(a));
     case "update_column":
     case "add_column_option":
     case "rename_column_option":
@@ -23552,6 +27356,210 @@ function renderLibraryAiWorkspace() {
         } }, "+ New skill"),
       ),
       skillCards.length ? el("div", { class: "ai-skills-list" }, ...skillCards) : el("div", { class: "form-hint" }, "No skills yet. Add reusable instructions for specific workflows."),
+    ),
+  );
+}
+
+/** Top-level calendar combining date/datetime/range fields across all databases. */
+function renderOverallCalendarView() {
+  const oc = state.overallCalendar || { loading: false, sources: [], fieldHidden: new Map(), sourcesOpen: false };
+  const header = [
+    el("h1", { class: "library-heading" }, "Calendar"),
+    el("p", { class: "form-hint overall-calendar-sub" }, "Dates and timespans from every database in this workspace."),
+  ];
+  if (oc.loading) {
+    return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
+      el("div", { class: "placeholder" }, "Loading calendar…")));
+  }
+  const sources = Array.isArray(oc.sources) ? oc.sources : [];
+  if (!sources.length) {
+    return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
+      el("div", { class: "placeholder" }, "No databases with date properties yet. Add a Date column to a database and its dates will appear here.")));
+  }
+  const fieldHidden = oc.fieldHidden instanceof Map ? oc.fieldHidden : new Map();
+  const allEvents = buildOverallCalendarEvents(sources);
+  const events = filterOverallCalendarEvents(allEvents, new Set(), fieldHidden);
+  let totalFields = 0;
+  let visibleFields = 0;
+  let activeSources = 0;
+  for (const src of sources) {
+    const fields = Array.isArray(src.dateFields) ? src.dateFields : [];
+    const hiddenForSource = fieldHidden.get(src.id) instanceof Set ? fieldHidden.get(src.id) : new Set();
+    const shown = fields.filter((d) => !hiddenForSource.has(d.key)).length;
+    totalFields += fields.length;
+    visibleFields += shown;
+    if (shown > 0) activeSources += 1;
+  }
+  const setFieldHidden = (sourceId, fieldKey, hidden) => {
+    const next = new Map(oc.fieldHidden instanceof Map ? oc.fieldHidden : []);
+    const set = new Set(next.get(sourceId) instanceof Set ? next.get(sourceId) : []);
+    if (hidden) set.add(fieldKey); else set.delete(fieldKey);
+    if (set.size) next.set(sourceId, set); else next.delete(sourceId);
+    oc.fieldHidden = next;
+    oc.sourcesOpen = true;
+    render();
+  };
+  const setSourceHidden = (src, hidden) => {
+    const next = new Map(oc.fieldHidden instanceof Map ? oc.fieldHidden : []);
+    if (hidden) next.set(src.id, new Set((src.dateFields || []).map((d) => d.key)));
+    else next.delete(src.id);
+    oc.fieldHidden = next;
+    oc.sourcesOpen = true;
+    render();
+  };
+  const sourceGroups = sources.map((src) => {
+    const fields = Array.isArray(src.dateFields) ? src.dateFields : [];
+    const hiddenForSource = fieldHidden.get(src.id) instanceof Set ? fieldHidden.get(src.id) : new Set();
+    const shown = fields.filter((d) => !hiddenForSource.has(d.key)).length;
+    const dbCheck = el("input", {
+      type: "checkbox", "aria-label": `Show all dates in ${src.name}`,
+      onchange: (e) => setSourceHidden(src, !e.target.checked),
+    });
+    dbCheck.checked = shown === fields.length && fields.length > 0;
+    dbCheck.indeterminate = shown > 0 && shown < fields.length;
+    return el("div", { class: "overall-calendar-source-group", "data-source-id": src.id },
+      el("label", { class: "overall-calendar-source-row" },
+        dbCheck,
+        el("span", { class: "overall-calendar-source-name" }, src.name),
+        el("span", { class: "overall-calendar-source-count" }, `${shown}/${fields.length}`),
+      ),
+      el("div", { class: "overall-calendar-source-fields" },
+        ...fields.map((def) => {
+          const key = def.key;
+          const label = def.label || key;
+          const cb = el("input", {
+            type: "checkbox", "aria-label": `Show ${label} in ${src.name}`,
+            onchange: (e) => setFieldHidden(src.id, key, !e.target.checked),
+          });
+          cb.checked = !hiddenForSource.has(key);
+          const dateFmt = dateConfigForColumn(def).format;
+          const fmtLabel = dateFmt === "range" ? "range" : dateFmt === "datetime" ? "datetime" : "date";
+          return el("label", { class: "overall-calendar-field-row", "data-date-key": key },
+            cb,
+            el("span", { class: "overall-calendar-field-label" }, label),
+            el("span", { class: "overall-calendar-field-type" }, fmtLabel),
+          );
+        }),
+      ),
+    );
+  });
+  const sourcePicker = el("div", { class: "overall-calendar-sources", role: "group", "aria-label": "Calendar events to display" },
+    el("button", {
+      class: "small-btn overall-calendar-sources-btn", type: "button", "aria-expanded": oc.sourcesOpen ? "true" : "false",
+      "aria-haspopup": "dialog",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); oc.sourcesOpen = !oc.sourcesOpen; render(); },
+    },
+      el("span", { class: "mi", "aria-hidden": "true" }, "filter"),
+      "Choose events",
+      el("span", { class: "overall-calendar-sources-summary" }, `${activeSources}/${sources.length} databases · ${visibleFields}/${totalFields} date properties`),
+      el("span", { class: "mi overall-calendar-sources-chevron", "aria-hidden": "true" }, oc.sourcesOpen ? "chevron_up" : "chevron_down"),
+    ),
+    oc.sourcesOpen ? el("div", { class: "overall-calendar-source-drawer", role: "dialog", "aria-label": "Choose calendar events" },
+      el("div", { class: "overall-calendar-source-head" },
+        el("div", {},
+          el("div", { class: "overall-calendar-source-title" }, "Databases & Date properties"),
+          el("div", { class: "form-hint" }, "Choose databases and the date properties inside each one."),
+        ),
+        el("div", { class: "overall-calendar-source-actions" },
+          el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); oc.fieldHidden = new Map(); oc.sourcesOpen = true; render(); } }, "Select all"),
+          el("button", { class: "small-btn", type: "button", onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            const next = new Map();
+            for (const src of sources) next.set(src.id, new Set((src.dateFields || []).map((d) => d.key)));
+            oc.fieldHidden = next; oc.sourcesOpen = true; render();
+          } }, "Clear all"),
+        ),
+      ),
+      ...sourceGroups,
+    ) : null,
+  );
+  const sourceChips = sourcePicker;
+  const today = todayIso();
+  const [todayY, todayM] = (today || "2000-01-01").split("-").map(Number);
+  const calKey = "overall";
+  const savedMonth = state.calendarMonth[calKey];
+  const viewYM = savedMonth && Number.isFinite(savedMonth.year) && Number.isFinite(savedMonth.month)
+    ? savedMonth
+    : { year: todayY, month: todayM };
+  const goYM = (ym) => {
+    if (!ym) return;
+    state.calendarMonth[calKey] = ym;
+    render();
+  };
+  const goMonth = (delta) => goYM(shiftCalendarMonth(viewYM.year, viewYM.month, delta));
+  const goToday = () => goYM({ year: todayY, month: todayM });
+  const weekStart = normalizeRegional(state.meta.regional).week_start;
+  const weeks = monthGrid(viewYM.year, viewYM.month, weekStart);
+  const prevEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, -1);
+  const nextEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, 1);
+  const navBtn = (icon, title, fn, disabled = false, extraClass = "") => el("button", {
+    class: `db-calendar-nav-btn mi${extraClass ? ` ${extraClass}` : ""}`, type: "button", title, "aria-label": title,
+    disabled: disabled ? "disabled" : null,
+    onmousedown: (e) => { e.preventDefault(); if (!disabled) fn(); },
+  }, icon);
+  const head = el("div", { class: "db-calendar-head" },
+    el("div", { class: "db-calendar-month" },
+      el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
+      el("span", { class: "db-calendar-month-label" }, calendarMonthLabel(viewYM.year, viewYM.month)),
+    ),
+    el("div", { class: "db-calendar-nav" },
+      navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
+      navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+      el("button", {
+        class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
+        onmousedown: (e) => { e.preventDefault(); openCalendarGotoDialog(viewYM, (next) => goYM(next)); },
+      }, "Go to…"),
+      el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
+      navBtn("chevron_right", "Next month", () => goMonth(1)),
+      navBtn("last_page", "Next month with events", () => goYM(nextEventYM), !nextEventYM, "db-calendar-jump-btn db-calendar-jump-next"),
+    ),
+  );
+  const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },
+    ...calendarWeekdayLabels(weekStart).map((label) => el("div", { class: "db-calendar-weekday", role: "columnheader" }, label)));
+  const eventChip = (ev, iso) => {
+    const before = ev.isRange && iso > ev.start;
+    const after = ev.isRange && iso < ev.end;
+    const cls = `db-calendar-event overall-calendar-event db-calendar-tone-${(ev.sourceIndex + ev.fieldIndex) % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
+    const title = `${ev.title} · ${ev.sourceTableName} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+    return el("button", {
+      class: cls, type: "button", title,
+      onmousedown: (e) => e.stopPropagation(),
+      onclick: (e) => { e.stopPropagation(); if (ev.page) void openElement("page", ev.page); },
+    },
+      el("span", { class: "db-calendar-event-head" },
+        ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+        el("span", { class: "db-calendar-event-title" }, ev.title),
+      ),
+      el("span", { class: "db-calendar-event-field overall-calendar-event-source" }, `${ev.sourceTableName} · ${ev.fieldLabel}`),
+    );
+  };
+  const grid = el("div", { class: "db-calendar-grid", role: "grid" },
+    weekdayRow,
+    ...weeks.map((days, wi) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
+      ...days.map((day) => {
+        const dayEvents = eventsForDay(events, day.iso);
+        return el("div", {
+          class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}`,
+          role: "gridcell", "data-calendar-day": day.iso,
+        },
+          el("div", { class: "db-calendar-day-head" },
+            el("span", { class: "db-calendar-day-num" }, String(day.day)),
+            el("span", { class: "db-calendar-day-tools" },
+              dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
+            ),
+          ),
+          el("div", { class: "db-calendar-events" }, ...dayEvents.map((ev) => eventChip(ev, day.iso))),
+        );
+      }),
+    )),
+  );
+  return el("main", { class: "main" },
+    el("div", { class: "page-container library-page overall-calendar-page", style: "max-width:none" },
+      ...header,
+      sourceChips,
+      el("div", { class: "tablewrap db-calendar-wrap overall-calendar-wrap" },
+        el("div", { class: "db-calendar overall-calendar", "data-overall-calendar": "1" }, head, grid),
+      ),
     ),
   );
 }
@@ -23874,9 +27882,11 @@ function renderCardModal() {
   const toolbar = renderCardModalToolbar();
   const body = el("div", { class: "card-modal-body" }, renderMainContent());
   overlay.replaceChildren(el("div", { class: "card-modal-panel" }, toolbar, body));
+  syncAudioUi();
 }
 
 function render() {
+  hideChartTooltip();
   closeDbRowMenu();
   const modal = state.cardModal;
   const modalSelection = modal ? state.selection : null;
@@ -23910,6 +27920,7 @@ function render() {
       { class: "content" },
       renderTopStrip(),
       contentBody,
+      renderAudioBar(),
       renderGitProgressDock(),
     ),
   );
@@ -23918,6 +27929,7 @@ function render() {
     state.selection = modalSelection;
     renderCardModal();
   }
+  syncAudioUi();
   // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
   requestAnimationFrame(() => {
     const active = document.querySelector(".sidebar-row.active");
@@ -24028,9 +28040,20 @@ document.addEventListener("mousedown", (e) => {
   if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
   if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
   if (workspaceMenuEl && !workspaceMenuEl.contains(e.target) && !e.target.closest?.(".workspace-btn")) closeWorkspaceMenu();
+  if (state.overallCalendar.sourcesOpen && !e.target.closest?.(".overall-calendar-source-drawer, .overall-calendar-sources-btn")) {
+    state.overallCalendar.sourcesOpen = false;
+    if (state.selection.kind === "calendar") render();
+  }
   if (tableCtxMenuEl && !tableCtxMenuEl.contains(e.target)) closeTableCtxMenu();
   if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
   if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
+  if (state.ai.modeMenuOpen && !e.target.closest?.(".ai-mode-select")) {
+    state.ai.modeMenuOpen = false;
+    const menu = document.querySelector(".ai-mode-menu");
+    if (menu) menu.remove();
+    const trigger = document.querySelector(".ai-mode-trigger");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  }
 });
 document.addEventListener("keydown", (e) => {
   if (shortcutsOverlay) {
@@ -24051,6 +28074,12 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
+  if (state.ai.modeMenuOpen && e.key === "Escape") {
+    e.preventDefault();
+    state.ai.modeMenuOpen = false;
+    render();
+    return;
+  }
   // Compact sidebar: Ctrl/Cmd+Shift+1..5 jumps to the visible recent page/database.
   const recentIdx = compactRecentShortcutIndex(e);
   if (recentIdx && state.sidebarMode === "compact") {
@@ -24073,6 +28102,12 @@ document.addEventListener("keydown", (e) => {
   if (isNewAiChatShortcut(e)) {
     e.preventDefault();
     startNewAiChat();
+    return;
+  }
+  // Shift+Tab cycles assistant modes while the assistant is open.
+  if (isAiModeCycleShortcut(e) && aiModeCycleFromKeyboard()) {
+    e.preventDefault();
+    cycleAiMode();
     return;
   }
   // Ctrl/Cmd+, opens Settings.
@@ -24131,7 +28166,13 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Escape") { closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true }); }
+  if (e.key === "Escape") {
+    if (state.overallCalendar.sourcesOpen) {
+      state.overallCalendar.sourcesOpen = false;
+      if (state.selection.kind === "calendar") render();
+    }
+    closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true });
+  }
   // Marquee-selected blocks with focus outside an editable: Delete removes them.
   if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
     const ae = document.activeElement;
@@ -24482,6 +28523,7 @@ function rerenderMain() {
     freshModal.scrollTop = scrollModal;
     const oldToolbar = document.querySelector(".card-modal-toolbar");
     if (oldToolbar) oldToolbar.replaceWith(renderCardModalToolbar());
+    syncAudioUi();
     return;
   }
   const old = document.querySelector("main.main");
@@ -24507,6 +28549,7 @@ function rerenderMain() {
   if (frame && nextFrame) frame.replaceWith(nextFrame);
   else if (frame && !nextFrame) frame.remove();
   else if (!frame && nextFrame && host) host.prepend(nextFrame);
+  syncAudioUi();
 }
 
 // ---- Fuzzy finder (Ctrl/Cmd+P): search + preview ---------------------------

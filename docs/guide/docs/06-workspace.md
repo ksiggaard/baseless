@@ -47,7 +47,7 @@ open the workspace menu:
 
 In the Workspace view you can:
 
-- rename the workspace and choose an emoji, Material icon or uploaded image
+- rename the workspace and choose an emoji, Tabler icon or uploaded image
   icon with an optional colour;
 - toggle **Read-only** to block all edits in this workspace;
 - set **Content settings** for what this workspace allows (see below);
@@ -73,7 +73,7 @@ to this workspace (saved in `workspace.json` and synced with Git):
   **Images**, **Audio**, **Video**, **Documents** or **Other files** and blocked
   when its category is off.
 
-Icons are always supported: Material icons remain available even when emojis,
+Icons are always supported: Tabler icons remain available even when emojis,
 image icons and colours are disabled. Turning an option off stops new content
 of that kind and renders existing coloured icons in the theme default; existing
 pages, covers and images are not deleted.
@@ -145,7 +145,10 @@ Make Baseless comfortable to look at:
   GitHub, Rosé Pine, Everforest, Ayu, Night Owl and **Bleink**, plus Kanagawa
   Wave, One Light, Rosé Pine Dawn, Everforest Light, Ayu Light, SynthWave '84,
   Poimandres, Cobalt2, Moonfly, Andromeda, Palenightfall, Vitesse Dark, Light
-  Owl, Melange Light, PaperColor Light and Nord Light.
+  Owl, Melange Light, PaperColor Light, Nord Light and **Retro 82**.
+- **Retro 82** is a built-in dark navy/amber theme ported from the Omarchy
+  `retro-82` palette (with matching code syntax colours), so it remains
+  selectable even when Omarchy is not detected.
 - **System (Omarchy)** — shown only when Baseless detects an Omarchy desktop
   theme (`~/.local/state/omarchy/current/theme/colors.toml`). It follows the
   active Omarchy palette and updates automatically when you change Omarchy

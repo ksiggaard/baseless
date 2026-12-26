@@ -28,6 +28,8 @@ test("system prompt includes current context, workspace AI files, client memory 
   assert.match(prompt, /"type": "object"/);
   assert.match(prompt, /Markdown/i, "system prompt asks for Markdown replies");
   assert.match(prompt, /rich text/i);
+  assert.match(prompt, /untrusted/i, "fetched web content is treated as untrusted");
+  assert.match(prompt, /web page|web content|search results/i);
 });
 
 test("system prompt tells the assistant to use selected text, blocks and pages", () => {

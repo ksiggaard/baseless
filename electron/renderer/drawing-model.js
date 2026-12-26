@@ -219,6 +219,28 @@ function normalizeAnchor(a, fallback) {
   return { x: fallback.x, y: fallback.y };
 }
 
+function normalizeWaypoints(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const p of raw) {
+    if (!p) continue;
+    const x = Array.isArray(p) ? num(p[0], NaN) : num(p?.x, NaN);
+    const y = Array.isArray(p) ? num(p[1], NaN) : num(p?.y, NaN);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    out.push([round1(x), round1(y)]);
+    if (out.length >= 64) break;
+  }
+  return out;
+}
+
+/** Signed perpendicular arch offset (px) for curved connectors; null = default arch. */
+function normalizeArch(v) {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(-2000, Math.min(2000, round1(n)));
+}
+
 export function addArrow(scene, opts = {}) {
   const from = normalizeAnchor(opts.from, { x: 0, y: 0 });
   const to = normalizeAnchor(opts.to, { x: 140, y: 0 });
@@ -233,6 +255,10 @@ export function addArrow(scene, opts = {}) {
     headStart: opts.headStart === true,
     headEnd: opts.headEnd !== false,
   };
+  const waypoints = normalizeWaypoints(opts.waypoints);
+  if (waypoints.length) el.waypoints = waypoints;
+  const arch = normalizeArch(opts.arch);
+  if (arch != null && el.route === "curved") el.arch = arch;
   if (opts.opacity != null) el.opacity = normalizeOpacity(opts.opacity);
   setConnectorTextFields(el, opts);
   scene.elements.push(el);
@@ -251,6 +277,10 @@ export function addLine(scene, opts = {}) {
     sloppiness: normalizeSloppiness(opts.sloppiness),
     route: normalizeRoute(opts.route),
   };
+  const waypoints = normalizeWaypoints(opts.waypoints);
+  if (waypoints.length) el.waypoints = waypoints;
+  const arch = normalizeArch(opts.arch);
+  if (arch != null && el.route === "curved") el.arch = arch;
   if (opts.opacity != null) el.opacity = normalizeOpacity(opts.opacity);
   setConnectorTextFields(el, opts);
   scene.elements.push(el);
@@ -265,6 +295,57 @@ export function setConnectorEndpoint(scene, id, end, anchor) {
   if (!anchor || typeof anchor !== "object") return false;
   el[end] = normalizeAnchor(anchor, { x: 0, y: 0 });
   return true;
+}
+
+/** Materialize the current rendered elbows as editable waypoints (stable drag indices). */
+export function ensureConnectorWaypoints(scene, id) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return null;
+  const pts = connectorPoints(scene, el);
+  const interior = pts.slice(1, -1).map((p) => [round1(p[0]), round1(p[1])]);
+  if (interior.length) el.waypoints = interior;
+  else delete el.waypoints;
+  return interior;
+}
+
+/** Move one elbow waypoint (used while dragging an elbow handle). */
+export function setConnectorWaypoint(scene, id, index, point) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return false;
+  const wp = normalizeWaypoints(el.waypoints);
+  const i = Number(index);
+  if (!Number.isInteger(i) || i < 0 || i >= wp.length) return false;
+  const x = num(point?.x, NaN), y = num(point?.y, NaN);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  wp[i] = [round1(x), round1(y)];
+  el.waypoints = wp;
+  return true;
+}
+
+/** Insert a new waypoint at a segment's midpoint; returns the inserted index. */
+export function insertConnectorWaypoint(scene, id, index, point) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return -1;
+  let wp = normalizeWaypoints(el.waypoints);
+  if (!wp.length) {
+    const pts = connectorPoints(scene, el);
+    wp = pts.slice(1, -1).map((p) => [round1(p[0]), round1(p[1])]);
+  }
+  const x = num(point?.x, NaN), y = num(point?.y, NaN);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return -1;
+  const n = Number(index);
+  const at = Number.isInteger(n) ? Math.max(0, Math.min(wp.length, n)) : wp.length;
+  wp.splice(at, 0, [round1(x), round1(y)]);
+  el.waypoints = wp;
+  return at;
+}
+
+export function clearConnectorWaypoints(scene, id) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return false;
+  const had = Array.isArray(el.waypoints) && el.waypoints.length > 0;
+  delete el.waypoints;
+  return had;
 }
 
 export function setConnectorText(scene, id, text, opts = {}) {
@@ -352,6 +433,45 @@ export function resolveArrow(scene, arrow) {
   return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
 }
 
+function orthogonalThrough(start, waypoints, end) {
+  const chain = [start, ...waypoints, end];
+  const out = [];
+  let prevOrientation = null;
+  for (let i = 0; i < chain.length - 1; i++) {
+    const a = chain[i], b = chain[i + 1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) continue;
+    if (!out.length) out.push([a[0], a[1]]);
+    else {
+      const last = out[out.length - 1];
+      if (Math.abs(last[0] - a[0]) > 1e-6 || Math.abs(last[1] - a[1]) > 1e-6) out.push([a[0], a[1]]);
+    }
+    if (Math.abs(dy) < 1e-6) {
+      out.push([b[0], b[1]]);
+      prevOrientation = "h";
+    } else if (Math.abs(dx) < 1e-6) {
+      out.push([b[0], b[1]]);
+      prevOrientation = "v";
+    } else {
+      let first;
+      if (prevOrientation === "h") first = "v";
+      else if (prevOrientation === "v") first = "h";
+      else first = Math.abs(dx) >= Math.abs(dy) ? "h" : "v";
+      if (first === "h") {
+        out.push([b[0], a[1]]);
+        out.push([b[0], b[1]]);
+        prevOrientation = "v";
+      } else {
+        out.push([a[0], b[1]]);
+        out.push([b[0], b[1]]);
+        prevOrientation = "h";
+      }
+    }
+  }
+  if (!out.length) return [[start[0], start[1]], [end[0], end[1]]];
+  return out;
+}
+
 /** Polyline geometry for an arrow/line connector route (straight, arched, elbow). */
 export function connectorPoints(scene, el) {
   const r = resolveArrow(scene, el);
@@ -359,7 +479,8 @@ export function connectorPoints(scene, el) {
   const dx = r.x2 - r.x1, dy = r.y2 - r.y1;
   const len = Math.hypot(dx, dy);
   if (route === "curved" && len >= 2) {
-    const off = Math.min(120, len * 0.35);
+    const stored = normalizeArch(el?.arch);
+    const off = stored != null ? stored : Math.min(120, len * 0.35);
     const nx = dy / len, ny = -dx / len;
     const cx = (r.x1 + r.x2) / 2 + nx * off;
     const cy = (r.y1 + r.y2) / 2 + ny * off;
@@ -372,6 +493,9 @@ export function connectorPoints(scene, el) {
     return pts;
   }
   if (route === "orthogonal" && len >= 1) {
+    const waypoints = normalizeWaypoints(el?.waypoints);
+    if (waypoints.length) return orthogonalThrough([r.x1, r.y1], waypoints, [r.x2, r.y2]);
+    if (Math.abs(dy) < 1e-6 || Math.abs(dx) < 1e-6) return [[r.x1, r.y1], [r.x2, r.y2]];
     if (Math.abs(dx) >= Math.abs(dy)) {
       const mx = (r.x1 + r.x2) / 2;
       return [[r.x1, r.y1], [mx, r.y1], [mx, r.y2], [r.x2, r.y2]];
@@ -380,6 +504,46 @@ export function connectorPoints(scene, el) {
     return [[r.x1, r.y1], [r.x1, my], [r.x2, my], [r.x2, r.y2]];
   }
   return [[r.x1, r.y1], [r.x2, r.y2]];
+}
+
+/** Point on the rendered arch midpoint used by the draggable arch handle. */
+export function connectorArchHandle(scene, elOrId) {
+  const el = typeof elOrId === "string" ? getElement(scene, elOrId) : elOrId;
+  if (!el) return { x: 0, y: 0 };
+  const r = resolveArrow(scene || { elements: [el] }, el);
+  const dx = r.x2 - r.x1, dy = r.y2 - r.y1;
+  const len = Math.hypot(dx, dy);
+  const mx = (r.x1 + r.x2) / 2, my = (r.y1 + r.y2) / 2;
+  if (len < 1) return { x: mx, y: my };
+  const stored = normalizeArch(el.arch);
+  const off = stored != null ? stored : Math.min(120, len * 0.35);
+  const nx = dy / len, ny = -dx / len;
+  return { x: mx + nx * off * 0.5, y: my + ny * off * 0.5 };
+}
+
+/** Steer a curved connector's arch so its midpoint passes through a world point. */
+export function setConnectorArchFromPoint(scene, id, point) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line") || normalizeRoute(el.route) !== "curved") return false;
+  const px = num(point?.x, NaN), py = num(point?.y, NaN);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+  const r = resolveArrow(scene, el);
+  const dx = r.x2 - r.x1, dy = r.y2 - r.y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return false;
+  const mx = (r.x1 + r.x2) / 2, my = (r.y1 + r.y2) / 2;
+  const nx = dy / len, ny = -dx / len;
+  const offset = 2 * ((px - mx) * nx + (py - my) * ny);
+  el.arch = Math.max(-2000, Math.min(2000, round1(offset)));
+  return true;
+}
+
+export function resetConnectorArch(scene, id) {
+  const el = getElement(scene, id);
+  if (!el || (el.type !== "arrow" && el.type !== "line")) return false;
+  const had = normalizeArch(el.arch) != null;
+  delete el.arch;
+  return had;
 }
 
 export function connectorTextMidpoint(scene, el) {
@@ -528,6 +692,48 @@ export function resizeElement(scene, id, box) {
   el.x = x; el.y = y; el.w = w; el.h = h;
   return true;
 }
+
+/** Reorder elements on the z-axis. Later elements paint on top. */
+export function arrangeElements(scene, ids, action) {
+  const els = Array.isArray(scene?.elements) ? scene.elements : null;
+  if (!els || !els.length) return false;
+  const list = Array.isArray(ids) ? ids : [ids];
+  const selected = new Set(list.filter((id) => id != null).map((id) => String(id)));
+  if (!selected.size) return false;
+  const isSelected = (el) => selected.has(String(el.id));
+  if (!els.some(isSelected)) return false;
+  const before = els.map((el) => el.id).join("\u0000");
+  let next;
+  if (action === "front" || action === "back") {
+    const picked = els.filter(isSelected);
+    const rest = els.filter((el) => !isSelected(el));
+    next = action === "front" ? [...rest, ...picked] : [...picked, ...rest];
+  } else if (action === "forward") {
+    next = els.slice();
+    for (let i = next.length - 2; i >= 0; i--) {
+      if (isSelected(next[i]) && !isSelected(next[i + 1])) {
+        [next[i], next[i + 1]] = [next[i + 1], next[i]];
+      }
+    }
+  } else if (action === "backward") {
+    next = els.slice();
+    for (let i = 1; i < next.length; i++) {
+      if (isSelected(next[i]) && !isSelected(next[i - 1])) {
+        [next[i], next[i - 1]] = [next[i - 1], next[i]];
+      }
+    }
+  } else {
+    return false;
+  }
+  if (next.map((el) => el.id).join("\u0000") === before) return false;
+  scene.elements = next;
+  return true;
+}
+
+export function bringToFront(scene, ids) { return arrangeElements(scene, ids, "front"); }
+export function bringForward(scene, ids) { return arrangeElements(scene, ids, "forward"); }
+export function sendBackward(scene, ids) { return arrangeElements(scene, ids, "backward"); }
+export function sendToBack(scene, ids) { return arrangeElements(scene, ids, "back"); }
 
 export function deleteElement(scene, id) {
   const before = scene.elements.length;
@@ -743,6 +949,14 @@ function canonicalElement(el) {
       if (normalizeStrokeStyle(el.strokeStyle) !== "solid") obj.strokeStyle = normalizeStrokeStyle(el.strokeStyle);
       if (normalizeSloppiness(el.sloppiness) !== 1) obj.sloppiness = normalizeSloppiness(el.sloppiness);
       if (normalizeRoute(el.route) !== "straight") obj.route = normalizeRoute(el.route);
+      if (normalizeRoute(el.route) === "orthogonal") {
+        const wp = normalizeWaypoints(el.waypoints);
+        if (wp.length) obj.waypoints = wp;
+      }
+      if (normalizeRoute(el.route) === "curved") {
+        const arch = normalizeArch(el.arch);
+        if (arch != null) obj.arch = arch;
+      }
       if (el.type === "arrow") {
         if (el.headStart === true) obj.headStart = true;
         if (el.headEnd === false) obj.headEnd = false;

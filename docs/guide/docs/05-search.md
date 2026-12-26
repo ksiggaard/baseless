@@ -50,6 +50,11 @@ modes with `Ctrl/Cmd + Shift + B` (or `Ctrl/Cmd + \` where available):
 3. **Hidden** — the sidebar disappears and the main area uses the full
    window width.
 
+When the workspace has more pages or sections than fit, the expanded
+sidebar's navigation list scrolls on its own; the brand header, Library row,
+**Customize sidebar** button and workspace footer stay visible. The compact
+mode's full sidebar overlay uses the same independently scrollable list.
+
 ### Favourites
 
 Click the star in the top bar of a page or database to add it to
@@ -103,6 +108,20 @@ On the **Pages** tab, use the filter chips to focus the list:
 Deleting an item with children lets you delete the children too, or keep
 them in the Library so they become parentless. Locked children are left
 untouched.
+
+## Overall calendar
+
+**Calendar** sits in the sidebar next to **Library** and shows one month grid
+containing dates, datetimes and timespans from **all databases** in the
+workspace. Use **Choose events** above the grid to open a picker listing each
+database with a checkbox and, nested inside it, checkboxes for every date
+property (marked as date, datetime or range). A database checkbox toggles all
+its date properties and shows a partial state when only some are selected;
+**Select all** and **Clear all** reset the whole selection. The picker closes
+on Escape or clicking outside. The month navigation, Go to… dialog, Today
+button, non-empty month jumps, regional week start and multi-day range bars
+match the per-database calendar view. Click an event to open its database page;
+event chips show the source database and date property.
 
 ## Finding your way back
 

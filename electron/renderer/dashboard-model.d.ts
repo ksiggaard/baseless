@@ -1,0 +1,18 @@
+export declare const DASHBOARD_WIDGET_KINDS: string[];
+export declare const DASHBOARD_MAX_WIDGETS: number;
+export declare const DASHBOARD_COLUMNS: number[];
+export declare function generateWidgetId(existingIds?: Set<string> | string[]): string;
+export declare function normalizeDashboardConfig(raw: unknown): any;
+export declare function defaultDashboardConfig(patch?: Record<string, any>): any;
+export declare function parseDashboardConfig(text: unknown): { ok: true; config: any } | { ok: false; error: string };
+export declare function serializeDashboardConfig(config: unknown): string;
+export declare function createChartWidget(patch?: Record<string, any>): any;
+export declare function createMetricWidget(patch?: Record<string, any>): any;
+export declare function updateDashboardWidget(config: unknown, id: string, patch?: Record<string, any>): any;
+export declare function removeDashboardWidget(config: unknown, id: string): any;
+export declare function moveDashboardWidget(config: unknown, id: string, delta: number): any;
+export declare function duplicateDashboardWidget(config: unknown, id: string): any;
+export declare function resolveWidgetSpan(widget: any, columns?: number): number;
+export declare function formatMetricValue(value: unknown): string;
+export declare function resolveDashboardWidgets(configInput: unknown, tableInput: any): any[];
+export declare function suggestDashboardWidgets(tableInput: any): any[];

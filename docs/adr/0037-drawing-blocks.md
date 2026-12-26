@@ -1,6 +1,6 @@
 # ADR-0037: Own SVG drawing blocks with compact compressed markdown payload
 
-- **Status:** accepted
+- **Status:** accepted (custom multi-elbow connector waypoints added by ADR-0058)
 - **Date:** 2026-12-23
 - **Deciders:** Kasper (project owner)
 
@@ -66,7 +66,8 @@ inline block (`/inline-drawing`).
   hand-drawn sketch style (subtle wobbly subdivided double strokes for shapes, arrows
   and connector lines (Excalidraw-like mid-ground roughness), hand-drawn
   double-stroke arrowheads configurable as none/end/both, dashed/dotted line
-  styles, three sloppiness levels, rounded rectangle corners, direct/arched/
+  styles, three sloppiness levels, rounded rectangle corners (real curved arc
+  strokes sampled along quarter circles to match the rounded fill), direct/arched/
   elbow connector geometry with midpoint edge labels, per-element opacity, and
   smooth freehand paths), rotated element groups, palette-resolved colors with
   lighter fill tints rendered at 55% opacity (`fill-opacity="0.55"`) so grid and
@@ -89,11 +90,18 @@ inline block (`/inline-drawing`).
   **two-finger trackpad scrolling** to pan (pinch/ctrl-wheel zooms around the
   pointer), multi-selection with a
   **marquee selection square** and `Shift`-click toggling of selected elements
-  (group move/delete), and a left-side contextual **properties panel**
+  (group move/delete), a right-click **Arrange** context menu
+  (**Bring to Front**, **Bring Forward**, **Send Backward**, **Send to Back**)
+  that reorders shapes, lines, arrows, text and other elements on the z-axis
+  (scene-array paint order; multi-selection preserves relative order), and a
+  left-side contextual **properties panel**
   for the selected element (palette stroke/fill swatches, transparent fill,
   three line widths, solid/dashed/dotted line style, three sloppiness levels,
   hard/rounded corners, arrowhead modes, routing modes, edge label, S/M/L text
   size + bold, shape text alignment, 0–100% opacity range slider, delete).
+  The Pen tool uses a Tabler **ballpen** icon, and freehand strokes are not
+  auto-selected while the Pen tool remains active so no bounding box appears
+  during drawing — select them with the Select tool.
   Embedded drawings outside drawing mode are read-only previews (no
   pan/zoom/edit; links still navigate and double-click opens drawing mode).
   Drawing mode shows bottom-left **zoom controls**: the current percentage
@@ -135,4 +143,6 @@ inline block (`/inline-drawing`).
   standalone drawing creation, toolbar/tool wiring, link picker and CSS;
   `test/drawing-style.test.ts` pins palette-linked colors, styles, routes,
   edge labels, three widths/sloppiness levels, opacity, shape text alignment,
-  the tools-only top bar and left properties panel.
+  the tools-only top bar and left properties panel; `test/drawing-arrange.test.ts`
+  pins z-order arrangement model operations, right-click Arrange menu wiring and
+  SVG paint order.

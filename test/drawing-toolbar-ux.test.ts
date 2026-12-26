@@ -11,7 +11,10 @@ const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.ind
 test("drawing toolbar uses a diamond icon and shows keyboard shortcut letter badges on icons", () => {
   const defs = /const toolDefs = \[([\s\S]*?)\];/.exec(drawingFn)?.[1] ?? "";
   assert.ok(defs, "found drawing tool definitions");
-  assert.match(defs, /\["diamond", "Diamond", "D", "diamond"\]/, "diamond tool uses the diamond icon, not a triangle");
+  assert.match(defs, /\["diamond", "Diamond", "D", "diamonds"\]/, "diamond tool uses the Tabler diamonds icon, not a triangle");
+  assert.match(defs, /\["rect", "Rect", "R", "rectangle"\]/, "rect tool uses the Tabler rectangle icon, not the crop icon");
+  assert.match(defs, /\["freehand", "Pen", "P", "ballpen"\]/, "pen tool uses the Tabler ballpen icon, not the panning hand icon");
+  assert.doesNotMatch(defs, /\["freehand", "Pen", "P", "gesture"\]/, "pen tool no longer uses the panning-looking gesture icon");
   assert.doesNotMatch(drawingFn, /"change_history"/, "no triangle icon in drawing toolbar");
   for (const key of ["V", "H", "R", "O", "D", "A", "I", "T", "P", "L"]) {
     assert.match(defs, new RegExp(`"${key}"`), `tool definition includes shortcut ${key}`);
@@ -62,6 +65,19 @@ test("canvas panning updates viewBox directly from drag start without per-frame 
   assert.equal((panBlock.match(/updateSvg\(\)/g) || []).length, 1, "only syncs once when the pan ends");
 });
 
+
+test("Pen tool does not show a selection bounding box while drawing freehand strokes", () => {
+  const start = drawingFn.indexOf('if (tool === "freehand")');
+  const end = drawingFn.indexOf('if (tool === "link")', start);
+  const freehandBlock = start >= 0 && end > start ? drawingFn.slice(start, end) : "";
+  assert.ok(freehandBlock, "found freehand tool branch");
+  assert.match(freehandBlock, /addFreehand\(/);
+  assert.doesNotMatch(freehandBlock, /selectOnly\(|setSelection\(|toggleSelection\(/, "freehand strokes are not selected while drawing");
+  assert.match(freehandBlock, /clearSelection\(\)/, "starting a Pen stroke ensures no previous selection box remains");
+  assert.match(freehandBlock, /commit\(\)/);
+  assert.match(guide, /Pen[^\n]*scroll|Pen[^\n]*selection|selection[^\n]*Pen/i);
+  assert.match(guide, /Select[^\n]*click[^\n]*stroke|click[^\n]*stroke[^\n]*Select/i);
+});
 
 test("two-finger trackpad scrolling pans the canvas while pinch/ctrl-wheel zooms", () => {
   const start = drawingFn.indexOf("function onCanvasWheel(ev)");
