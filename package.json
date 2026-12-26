@@ -22,7 +22,6 @@
   "build": {
     "appId": "com.ksiggaard.baseless",
     "productName": "Baseless",
-    "afterPack": "scripts/after-pack-adhoc-mac.mjs",
     "directories": {
       "output": "dist",
       "buildResources": "electron/assets"
@@ -70,7 +69,7 @@
           ]
         }
       ],
-      "identity": null,
+      "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "category": "public.app-category.productivity",

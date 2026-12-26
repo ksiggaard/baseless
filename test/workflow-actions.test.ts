@@ -34,57 +34,25 @@ test("release workflow builds macOS arm64 only", () => {
   assert.doesNotMatch(workflow, /macos-13/, "no retired Intel macOS runner");
 });
 
-test("macOS release build ad-hoc signs and verifies Baseless.app before packaging artifacts", async () => {
+test("macOS release build uses electron-builder ad-hoc signing and verifies packaged artifacts", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.build.mac.identity, null, "electron-builder macOS identity is explicitly null");
-  assert.equal(pkg.build.afterPack, "scripts/after-pack-adhoc-mac.mjs", "afterPack hook runs before dmg/zip packaging");
+  assert.equal(pkg.build.mac.identity, "-", "electron-builder uses its built-in ad-hoc signing identity");
+  assert.equal(pkg.build.afterPack, undefined, "no custom afterPack signing hook duplicates electron-builder signing");
+  assert.equal(pkg.build.mac.hardenedRuntime, false);
   assert.match(workflow, /CSC_IDENTITY_AUTO_DISCOVERY:\s*"false"/, "electron-builder does not discover signing identities");
-  assert.match(workflow, /name: Ad-hoc sign macOS app/, "workflow has macOS ad-hoc signing step");
+  assert.match(workflow, /name: Verify macOS ad-hoc signature/, "workflow has a macOS signature verification step");
   const buildIdx = workflow.indexOf("name: Build installers (electron-builder)");
-  const signIdx = workflow.indexOf("name: Ad-hoc sign macOS app");
+  const verifyIdx = workflow.indexOf("name: Verify macOS ad-hoc signature");
   const sumsIdx = workflow.indexOf("name: Write SHA256SUMS.txt");
-  assert.ok(buildIdx >= 0 && signIdx > buildIdx && sumsIdx > signIdx, "sign step sits between electron-builder and SHA256SUMS");
-  const signBlock = workflow.slice(signIdx, sumsIdx);
-  assert.match(signBlock, /if:\s*matrix\.platform == 'mac'/);
-  assert.match(signBlock, /find dist .*Baseless\.app/);
-  assert.match(signBlock, /codesign --force --deep --sign - "\$APP_PATH"/);
-  assert.match(signBlock, /codesign --verify --deep --strict --verbose=2 "\$APP_PATH"/);
-
-  // The afterPack hook itself signs + verifies the app before dmg/zip creation.
-  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync: read, chmodSync, existsSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const mod = await import("../scripts/after-pack-adhoc-mac.mjs");
-  const hook = mod.default;
-  assert.equal(typeof hook, "function");
-  const root = mkdtempSync(join(tmpdir(), "baseless-afterpack-"));
-  const appOutDir = join(root, "mac-arm64");
-  mkdirSync(join(appOutDir, "Baseless.app"), { recursive: true });
-  const binDir = join(root, "bin");
-  mkdirSync(binDir);
-  const logFile = join(root, "codesign.log");
-  const fakeCodesign = join(binDir, "codesign");
-  writeFileSync(fakeCodesign, `#!/bin/sh\necho "$@" >> ${JSON.stringify(logFile)}\nexit 0\n`);
-  chmodSync(fakeCodesign, 0o755);
-  const oldPath = process.env.PATH || "";
-  process.env.PATH = `${binDir}:${oldPath}`;
-  try {
-    await hook({
-      electronPlatformName: "darwin",
-      appOutDir,
-      packager: { appInfo: { productFilename: "Baseless" } },
-    });
-    assert.equal(existsSync(join(appOutDir, "Baseless.app")), true);
-    const lines = read(logFile, "utf8").trim().split("\n");
-    assert.equal(lines.length, 2);
-    const appPath = join(appOutDir, "Baseless.app");
-    assert.deepEqual(lines[0]!.split(" "), ["--force", "--deep", "--sign", "-", appPath]);
-    assert.deepEqual(lines[1]!.split(" "), ["--verify", "--deep", "--strict", "--verbose=2", appPath]);
-    // Non-mac contexts are ignored without invoking codesign.
-    writeFileSync(logFile, "");
-    await hook({ electronPlatformName: "linux", appOutDir, packager: { appInfo: { productFilename: "Baseless" } } });
-    assert.equal(read(logFile, "utf8").trim(), "");
-  } finally {
-    process.env.PATH = oldPath;
-  }
+  assert.ok(buildIdx >= 0 && verifyIdx > buildIdx && sumsIdx > verifyIdx, "verification sits between electron-builder and SHA256SUMS");
+  const verifyBlock = workflow.slice(verifyIdx, sumsIdx);
+  assert.match(verifyBlock, /if:\s*matrix\.platform == 'mac'/);
+  assert.doesNotMatch(verifyBlock, /codesign --force --deep --sign -/, "workflow does not re-sign after packaging");
+  assert.match(verifyBlock, /find dist .*Baseless\.app/);
+  assert.match(verifyBlock, /codesign --verify --deep --strict --verbose=2 "\$APP_PATH"/);
+  assert.match(verifyBlock, /hdiutil attach/);
+  assert.match(verifyBlock, /codesign --verify --deep --strict --verbose=2 "\$MOUNT_DIR\/Baseless\.app"/);
+  assert.match(verifyBlock, /ditto -x -k/);
+  assert.match(verifyBlock, /ZIP_APP=.*Baseless\.app|find "\$UNZIP_DIR" .*Baseless\.app/);
+  assert.match(verifyBlock, /codesign --verify --deep --strict --verbose=2 "\$ZIP_APP"/);
 });

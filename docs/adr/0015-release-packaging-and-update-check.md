@@ -21,11 +21,10 @@ certificate).
   `docs/guide/workspace.json` version follows the app version.
 - **Linux distribution**: **AppImage** (x64) only for v1. Portable, no
   install, no root; Flatpak/deb/rpm deferred.
-- **macOS**: `dmg` + `zip`, ad-hoc signed (`identity: null`; workflow sets
-  `CSC_IDENTITY_AUTO_DISCOVERY=false`; the electron-builder `afterPack` hook
-  `scripts/after-pack-adhoc-mac.mjs` runs `codesign --force --deep --sign -`
-  and verifies `Baseless.app` before `.dmg`/`.zip` packaging; workflow also
-  verifies/signs the app after the build step, before `SHA256SUMS.txt`); README
+- **macOS**: `dmg` + `zip`, ad-hoc signed via electron-builder's built-in
+  `identity: "-"` signing with `CSC_IDENTITY_AUTO_DISCOVERY=false`; the release
+  workflow verifies the ad-hoc signature on the unpacked app and on the app
+  inside both `.dmg` and `.zip` before writing `SHA256SUMS.txt`; README
   documents quarantine (`xattr -dr com.apple.quarantine`) / Right-click →
   Open. **Windows**: NSIS installer (x64), unsigned.
 - **Packaging**: `electron-builder` config in `package.json` `build`;
@@ -136,16 +135,21 @@ Windows remain x64.
 
 ## Update (0.2.78): ad-hoc macOS signing
 
-macOS builds have no Apple Developer ID certificate. `package.json` sets
-`build.mac.identity` to `null` and the release workflow sets
+macOS builds have no Apple Developer ID certificate. `package.json` uses
+electron-builder's built-in ad-hoc signing identity (`build.mac.identity:
+"-"`) with `hardenedRuntime: false`; the release workflow sets
 `CSC_IDENTITY_AUTO_DISCOVERY=false` so electron-builder does not look for or
-require a signing identity. Because electron-builder creates the `.dmg` and
-`.zip` during the build step, the `afterPack` hook
-`scripts/after-pack-adhoc-mac.mjs` runs `codesign --force --deep --sign -` and
-`codesign --verify --deep --strict --verbose=2` on the packaged
-`Baseless.app` before the distributable archives are created, so the `.dmg`
-and `.zip` contain the ad-hoc signed bundle. The workflow also runs an
-`Ad-hoc sign macOS app` step (macOS matrix only) after electron-builder and
-before `Write SHA256SUMS.txt`, so checksums are always generated after
-signing. This is ad-hoc local signing only; it does not notarize the app or
-remove Gatekeeper's first-launch warning.
+require a signing identity. electron-builder signs the packaged app (including
+nested helpers/frameworks in the proper order) before creating the `.dmg` and
+`.zip`, so both archives contain the ad-hoc signed bundle.
+
+After electron-builder, the macOS workflow step **Verify macOS ad-hoc
+signature** runs `codesign --verify --deep --strict --verbose=2` on the
+unpacked `Baseless.app`, mounts the `.dmg` and verifies the app inside it, and
+extracts the `.zip` with `ditto` and verifies the app inside it. This runs
+before `Write SHA256SUMS.txt`, so checksums are always generated after signing
+and verification. A custom `afterPack` `codesign --deep` hook and a post-build
+re-signing step were rejected because they duplicate electron-builder's own
+nested signing flow and, when run after packaging, cannot alter the already
+built `.dmg`/`.zip` artifacts. This is ad-hoc local signing only; it does not
+notarize the app or remove Gatekeeper's first-launch warning.

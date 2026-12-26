@@ -113,7 +113,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
 
-      - name: Ad-hoc sign macOS app
+      - name: Verify macOS ad-hoc signature
         if: matrix.platform == 'mac'
         shell: bash
         run: |
@@ -123,8 +123,36 @@ jobs:
             echo "Baseless.app not found under dist" >&2
             exit 1
           fi
-          codesign --force --deep --sign - "$APP_PATH"
+          echo "Verifying unpacked app: $APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+          DMG_PATH="$(find dist -maxdepth 1 -type f -name 'Baseless-*.dmg' -print -quit)"
+          if [ -z "$DMG_PATH" ]; then
+            echo "macOS dmg not found under dist" >&2
+            exit 1
+          fi
+          MOUNT_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/baseless-dmg.XXXXXX")"
+          hdiutil attach "$DMG_PATH" -nobrowse -readonly -mountpoint "$MOUNT_DIR" >/dev/null
+          echo "Verifying app inside $DMG_PATH"
+          codesign --verify --deep --strict --verbose=2 "$MOUNT_DIR/Baseless.app"
+          hdiutil detach "$MOUNT_DIR" >/dev/null
+          rmdir "$MOUNT_DIR"
+
+          ZIP_PATH="$(find dist -maxdepth 1 -type f -name 'Baseless-*.zip' -print -quit)"
+          if [ -z "$ZIP_PATH" ]; then
+            echo "macOS zip not found under dist" >&2
+            exit 1
+          fi
+          UNZIP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/baseless-zip.XXXXXX")"
+          ditto -x -k "$ZIP_PATH" "$UNZIP_DIR"
+          ZIP_APP="$(find "$UNZIP_DIR" -type d -name 'Baseless.app' -print -quit)"
+          if [ -z "$ZIP_APP" ]; then
+            echo "Baseless.app not found inside $ZIP_PATH" >&2
+            exit 1
+          fi
+          echo "Verifying app inside $ZIP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$ZIP_APP"
+          rm -rf "$UNZIP_DIR"
 
       - name: Write SHA256SUMS.txt
         shell: bash
