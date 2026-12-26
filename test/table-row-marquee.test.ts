@@ -36,5 +36,7 @@ test("database row marquee works from list view and empty row areas too", () => 
   assert.match(app, /addEventListener\("click", suppressClick, true\)/);
   assert.ok(app.includes('closest(".db-list-item[data-row-id]")'));
   assert.ok(app.includes("db-list-wrap"));
+  assert.ok(app.includes("main.main .db-table-editor"));
+  assert.ok(app.includes('.querySelector(".db-list[data-table-id]")'));
   assert.match(guide, /list view|list rows|across list/i);
 });

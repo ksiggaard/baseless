@@ -12118,8 +12118,12 @@ document.addEventListener("mousedown", (e) => {
   if (state.selection.kind !== "database" || !state.selection.data || state.revision) return;
   const t = e.target;
   if (!(t instanceof Element)) return;
-  const editor = t.closest(".db-table-editor");
-  if (!editor) return;
+  let editor = t.closest(".db-table-editor");
+  if (!editor) {
+    if (!t.closest("main.main")) return;
+    editor = document.querySelector("main.main .db-table-editor");
+    if (!editor) return;
+  }
   const list = t.closest(".db-list[data-table-id]");
   if (list) {
     const tableId = list.dataset.tableId;
@@ -12144,13 +12148,14 @@ document.addEventListener("mousedown", (e) => {
     startRowMarquee(e, grid.dataset.tableId);
     return;
   }
-  // Blank table/list area inside the editor (for example the space below the
-  // last row, the right-hand filler or the scroll wrapper) can start a square.
-  if (t.closest('button, input, textarea, select, a, [contenteditable="true"], thead, .db-view-bar, .db-sort-bar, .db-sel-bar, .db-group-head, .db-load-more-row, .db-add-row, .placeholder')) return;
+  // Blank table/list/view area (below rows, the right-hand filler, scroll
+  // wrapper, or the main margin around the database) starts a selection square.
+  if (t.closest('button, input, textarea, select, a, [contenteditable="true"], thead, .db-view-bar, .db-sort-bar, .db-sel-bar, .db-view-tabs, .db-group-head, .db-load-more-row, .db-add-row, .placeholder, .view-title-row, .cover, .page-cover, .props-panel, .icon-btn, .page-menu, .fmt-bar')) return;
   const anyGrid = editor.querySelector("table.db-grid[data-table-id]");
-  if (!anyGrid) return;
-  if (!t.closest(".tablewrap, .db-scroll-area, .db-table-editor")) return;
-  startRowMarquee(e, anyGrid.dataset.tableId);
+  const anyList = editor.querySelector(".db-list[data-table-id]");
+  const scope = anyGrid || anyList;
+  if (!scope) return;
+  startRowMarquee(e, scope.dataset.tableId);
 }, true);
 
 // ---- Block controls: hover "+", drag handle menu, active highlight ----
