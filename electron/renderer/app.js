@@ -12,7 +12,7 @@ import { revisionDocumentModel } from "./revision-doc.js";
 import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
-import { nextCtrlAStep } from "./selection.js";
+import { nextCtrlAStep, nextMarqueeSelection } from "./selection.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { scrollAffordanceState } from "./scroll-affordance.js";
@@ -4841,18 +4841,19 @@ function updateRowMarquee(x, y) {
   m.rect.style.width = `${width}px`;
   m.rect.style.height = `${height}px`;
   const hits = rowMarqueeHits(m.tableId, left, top, width, height);
-  const next = new Set(m.base);
-  for (const id of hits) next.add(id);
+  const next = nextMarqueeSelection(m.base, hits, m.mode);
   m.ids = next;
   paintRowSelection(m.tableId, next);
 }
 
 function startRowMarquee(e, tableId, opts = {}) {
   const additive = !!(e.ctrlKey || e.metaKey);
+  const invert = !!e.shiftKey;
+  const mode = invert ? "invert" : additive ? "add" : "replace";
   const fromRowClick = opts.fromRowClick === true;
-  const base = additive ? new Set(rowSelectionFor(tableId)) : new Set();
+  const base = additive || invert ? new Set(rowSelectionFor(tableId)) : new Set();
   const rect = el("div", { class: "marquee-rect db-row-marquee" });
-  rowMarquee = { tableId, startX: e.clientX, startY: e.clientY, dragging: false, rect, base, ids: new Set(base) };
+  rowMarquee = { tableId, startX: e.clientX, startY: e.clientY, dragging: false, rect, base, mode, ids: new Set(base) };
   let suppressClick = null;
   const removeSuppress = () => {
     if (!suppressClick) return;
@@ -4890,7 +4891,7 @@ function startRowMarquee(e, tableId, opts = {}) {
       return;
     }
     removeSuppress();
-    if (!fromRowClick && !additive) {
+    if (!fromRowClick && !additive && !invert) {
       const cur = rowSelectionFor(m.tableId);
       if (cur.size) {
         state.rowSelection[m.tableId] = new Set();

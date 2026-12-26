@@ -7,3 +7,21 @@ export function nextCtrlAStep(prev, uid, now, hasText, windowMs = 1500) {
   if (!second && hasText) return { step: "selectText", state: { uid, time: now } };
   return { step: "selectBlocks", state: null };
 }
+
+/**
+ * Next row selection for a marquee drag.
+ * mode "replace" selects only hits; "add" unions hits into base;
+ * "invert" toggles each hit against base (symmetric difference).
+ */
+export function nextMarqueeSelection(base, hits, mode = "replace") {
+  const out = new Set(mode === "replace" ? [] : (base || []));
+  for (const id of hits || []) {
+    if (mode === "invert") {
+      if (out.has(id)) out.delete(id);
+      else out.add(id);
+    } else {
+      out.add(id);
+    }
+  }
+  return out;
+}

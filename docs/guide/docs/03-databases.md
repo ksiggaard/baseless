@@ -26,8 +26,10 @@ background, a non-editable cell, its empty right-hand area or the empty space
 around/below the table; in List view start on any list row or the empty space
 below the list. Every page touched by the box is selected, and a bar appears
 for bulk actions. Hold `Ctrl/Cmd` while dragging to add pages to the existing
-selection. In Table view you can also click a page's checkbox to toggle a
-single page; use **Clear** in the selection bar to clear the selection.
+selection. Hold `Shift` while dragging to invert (toggle) the touched pages
+against the current selection — selected pages are removed and unselected
+pages are added. In Table view you can also click a page's checkbox to toggle
+a single page; use **Clear** in the selection bar to clear the selection.
 
 ## Pages in databases
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { nextMarqueeSelection } from "../electron/renderer/selection.js";
 
 test("dragging across database rows draws a selection rectangle and selects the intersected rows", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
@@ -39,4 +40,24 @@ test("database row marquee works from list view and empty row areas too", () => 
   assert.ok(app.includes("main.main .db-table-editor"));
   assert.ok(app.includes('.querySelector(".db-list[data-table-id]")'));
   assert.match(guide, /list view|list rows|across list/i);
+});
+
+
+test("holding Shift while dragging inverts the existing row selection", () => {
+  assert.deepEqual([...nextMarqueeSelection(new Set(["a", "b"]), ["b", "c"], "invert")].sort(), ["a", "c"]);
+  assert.deepEqual([...nextMarqueeSelection(new Set(["a"]), ["b"], "invert")].sort(), ["a", "b"]);
+  assert.deepEqual([...nextMarqueeSelection(new Set(["a", "b"]), ["a", "b"], "invert")], []);
+  assert.deepEqual([...nextMarqueeSelection(new Set(["a"]), ["b", "c"], "add")].sort(), ["a", "b", "c"]);
+  assert.deepEqual([...nextMarqueeSelection(new Set(["a"]), ["b"], "replace")], ["b"]);
+  // Stable across repeated updates from the same base as the rectangle changes.
+  const base = new Set(["a"]);
+  assert.deepEqual([...nextMarqueeSelection(base, ["a"], "invert")], []);
+  assert.deepEqual([...nextMarqueeSelection(base, ["a", "b"], "invert")].sort(), ["b"]);
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  assert.ok(app.includes("nextMarqueeSelection"));
+  assert.match(app, /e\.shiftKey/);
+  assert.match(app, /invert/);
+  assert.match(guide, /Shift/i);
+  assert.match(guide, /invert|toggle/i);
 });
