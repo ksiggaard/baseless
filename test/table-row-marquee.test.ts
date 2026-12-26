@@ -16,3 +16,25 @@ test("dragging across database rows draws a selection rectangle and selects the 
   assert.match(css, /body\.row-marquee-active/);
   assert.match(guide, /selection box|drag across rows/i);
 });
+
+
+test("database row marquee works from list view and empty row areas too", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
+  // Row hit-testing/painting covers both table rows and list rows.
+  assert.match(app, /querySelectorAll\(`\.db-table-editor \.db-list\[data-table-id="\$\{CSS\.escape\(tableId\)\}"\] \.db-list-item\[data-row-id\]`\)/);
+  // List rows get a selected state class and the list container carries its table id.
+  assert.match(app, /"data-table-id": tableId/);
+  assert.ok(app.includes('db-list-item${selected ? " row-selected" : ""}'));
+  assert.match(css, /\.db-list-item\.row-selected\s*\{/);
+  // Selection bar supports list layout too.
+  assert.match(app, /\(layout === "table" \|\| layout === "list"\) && sel\.size > 0/);
+  // Dragging from a list row suppresses the follow-up click; empty editor areas start the marquee.
+  assert.ok(app.includes("fromRowClick"));
+  assert.ok(app.includes("suppressClick"));
+  assert.match(app, /addEventListener\("click", suppressClick, true\)/);
+  assert.ok(app.includes('closest(".db-list-item[data-row-id]")'));
+  assert.ok(app.includes("db-list-wrap"));
+  assert.match(guide, /list view|list rows|across list/i);
+});

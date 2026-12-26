@@ -20,11 +20,14 @@ hover a page and open its drag handle menu to choose **Open page**, hold
 
 ## Selecting many pages
 
-You can select several pages at once: drag diagonally across the table starting
-on a cell's background or its empty right-hand area to draw a selection box.
-Every page touched by the box is selected, and a bar appears for bulk actions.
-Hold `Ctrl/Cmd` while dragging to add pages to the existing selection. Click a
-page's checkbox to toggle a single page, or use **Clear** in the selection bar.
+You can select several pages at once in **Table** and **List** views: drag
+diagonally across rows to draw a selection box. In Table view start on a cell's
+background, a non-editable cell, its empty right-hand area or the empty space
+around/below the table; in List view start on any list row or the empty space
+below the list. Every page touched by the box is selected, and a bar appears
+for bulk actions. Hold `Ctrl/Cmd` while dragging to add pages to the existing
+selection. In Table view you can also click a page's checkbox to toggle a
+single page; use **Clear** in the selection bar to clear the selection.
 
 ## Pages in databases
 

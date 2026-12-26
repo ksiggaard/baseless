@@ -3493,3 +3493,8 @@ html.theme-previewing body *::after {
   .dashboard-chart-modal-overlay { padding: 10px; }
   .dashboard-chart-modal-panel { width: 100%; max-height: calc(100vh - 20px); padding: 10px; }
 }
+
+/* List view multi-row selection (marquee / selection bar). */
+.db-list-item.row-selected { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.db-list-item.row-selected:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.db-list-item.row-selected::after { content: "✓"; flex: none; margin-left: auto; padding-left: 8px; color: var(--accent); font-size: 12px; font-weight: 700; }

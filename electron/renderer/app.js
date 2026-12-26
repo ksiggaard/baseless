@@ -4802,24 +4802,29 @@ async function deleteSelectedRows(tableId) {
 // ---- Database row marquee selection (drag across rows) ---------------------
 let rowMarquee = null; // { tableId, startX, startY, dragging, rect, base, ids }
 
-/** Rows of one database table currently intersect a viewport rectangle. */
+/** Table rows and list rows currently rendered for one database scope. */
+function rowMarqueeNodes(tableId) {
+  const tableRows = document.querySelectorAll(`.db-table-editor table.db-grid[data-table-id="${CSS.escape(tableId)}"] tbody tr[data-row-id]`);
+  const listRows = document.querySelectorAll(`.db-table-editor .db-list[data-table-id="${CSS.escape(tableId)}"] .db-list-item[data-row-id]`);
+  return [...tableRows, ...listRows];
+}
+
+/** Rows of one database currently intersecting a viewport rectangle. */
 function rowMarqueeHits(tableId, left, top, width, height) {
   const hit = new Set();
-  const rows = document.querySelectorAll(`.db-table-editor table.db-grid[data-table-id="${CSS.escape(tableId)}"] tbody tr[data-row-id]`);
-  for (const tr of rows) {
-    const b = tr.getBoundingClientRect();
+  for (const row of rowMarqueeNodes(tableId)) {
+    const b = row.getBoundingClientRect();
     const intersects = b.left < left + width && b.right > left && b.top < top + height && b.bottom > top;
-    if (intersects) hit.add(tr.dataset.rowId);
+    if (intersects) hit.add(row.dataset.rowId);
   }
   return hit;
 }
 
 function paintRowSelection(tableId, selected) {
-  const rows = document.querySelectorAll(`.db-table-editor table.db-grid[data-table-id="${CSS.escape(tableId)}"] tbody tr[data-row-id]`);
-  for (const tr of rows) {
-    const on = selected.has(tr.dataset.rowId);
-    tr.classList.toggle("row-selected", on);
-    const chk = tr.querySelector(".cell-row-check");
+  for (const row of rowMarqueeNodes(tableId)) {
+    const on = selected.has(row.dataset.rowId);
+    row.classList.toggle("row-selected", on);
+    const chk = row.querySelector(".cell-row-check");
     if (chk) { chk.classList.toggle("checked", on); chk.textContent = on ? "✓" : ""; }
   }
 }
@@ -4842,11 +4847,18 @@ function updateRowMarquee(x, y) {
   paintRowSelection(m.tableId, next);
 }
 
-function startRowMarquee(e, tableId) {
+function startRowMarquee(e, tableId, opts = {}) {
   const additive = !!(e.ctrlKey || e.metaKey);
+  const fromRowClick = opts.fromRowClick === true;
   const base = additive ? new Set(rowSelectionFor(tableId)) : new Set();
   const rect = el("div", { class: "marquee-rect db-row-marquee" });
   rowMarquee = { tableId, startX: e.clientX, startY: e.clientY, dragging: false, rect, base, ids: new Set(base) };
+  let suppressClick = null;
+  const removeSuppress = () => {
+    if (!suppressClick) return;
+    document.removeEventListener("click", suppressClick, true);
+    suppressClick = null;
+  };
   const onMove = (ev) => {
     if (!rowMarquee) return;
     if (!rowMarquee.dragging) {
@@ -4854,6 +4866,10 @@ function startRowMarquee(e, tableId) {
       rowMarquee.dragging = true;
       document.body.classList.add("marquee-active", "row-marquee-active");
       document.body.append(rowMarquee.rect);
+      if (fromRowClick && !suppressClick) {
+        suppressClick = (ce) => { ce.preventDefault(); ce.stopPropagation(); };
+        document.addEventListener("click", suppressClick, true);
+      }
     }
     ev.preventDefault();
     updateRowMarquee(ev.clientX, ev.clientY);
@@ -4866,11 +4882,15 @@ function startRowMarquee(e, tableId) {
     rowMarquee = null;
     document.body.classList.remove("marquee-active", "row-marquee-active");
     m?.rect.remove();
-    if (!m) return;
+    if (!m) { removeSuppress(); return; }
     if (m.dragging) {
       state.rowSelection[m.tableId] = new Set(m.ids);
       rerenderMain();
-    } else if (!additive) {
+      setTimeout(removeSuppress, 0);
+      return;
+    }
+    removeSuppress();
+    if (!fromRowClick && !additive) {
       const cur = rowSelectionFor(m.tableId);
       if (cur.size) {
         state.rowSelection[m.tableId] = new Set();
@@ -5968,13 +5988,14 @@ function renderEditableTable(tableId, data) {
   };
   const buildList = (listRows) => {
     if (!listRows.length) return el("div", { class: "placeholder" }, "No pages.");
-    return el("div", { class: "db-list", role: "list" },
+    return el("div", { class: "db-list", role: "list", "data-table-id": tableId },
       ...listRows.map((row) => {
         const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "db-list-icon", color: row.page_icon_color })
           || defaultTypeIcon("page", "db-list-icon");
         const title = row[titleLabel] == null ? "" : String(row[titleLabel]);
+        const selected = !!(state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id));
         return el("button", {
-          class: "db-list-item", type: "button", role: "listitem", "data-row-id": row.id,
+          class: `db-list-item${selected ? " row-selected" : ""}`, type: "button", role: "listitem", "data-row-id": row.id,
           title: row.page ? "Open page" : title,
           onclick: () => { if (row.page) openDatabaseRow(row.page, data); },
         },
@@ -6428,7 +6449,7 @@ function renderEditableTable(tableId, data) {
   const sel = state.rowSelection[tableId] || new Set();
   const rowIds = new Set(rows.map((r) => r.id));
   for (const id of [...sel]) if (!rowIds.has(id)) sel.delete(id);
-  const selBar = !ro && layout === "table" && sel.size > 0
+  const selBar = !ro && (layout === "table" || layout === "list") && sel.size > 0
     ? el("div", { class: "db-sel-bar" },
         el("span", { class: "db-sel-info" }, `${sel.size} page${sel.size === 1 ? "" : "s"} selected`),
         el("button", { class: "small-btn danger-btn", onmousedown: (e) => { e.preventDefault(); deleteSelectedRows(tableId); } }, "Delete selected"),
@@ -12087,20 +12108,49 @@ document.addEventListener("mousedown", (e) => {
   startMarquee(e);
 }, true);
 
-// Dragging on a database row cell background draws a row-selection rectangle.
-// Interactive controls (inputs, buttons, checkboxes, row handles) are excluded
-// so editing and drag-reordering keep working normally.
+// Dragging on a database table row/background or a list row draws a
+// row-selection rectangle. Interactive controls are excluded so editing and
+// drag-reordering keep working normally; list rows are buttons, so their drag
+// gesture is pending until movement starts and the follow-up click is
+// suppressed after a real drag.
 document.addEventListener("mousedown", (e) => {
   if (e.button !== 0 || rowMarquee) return;
   if (state.selection.kind !== "database" || !state.selection.data || state.revision) return;
   const t = e.target;
   if (!(t instanceof Element)) return;
-  const tr = t.closest(".db-table-editor table.db-grid tbody tr[data-row-id]");
-  if (!tr) return;
-  const table = tr.closest("table[data-table-id]");
-  if (!table) return;
-  if (t.closest('input, textarea, select, button, a, [contenteditable="true"], .cell-row-handle, .cell-row-check, .cell-title-inner, .cell-pills-btn, .place-btn, .prop-check')) return;
-  startRowMarquee(e, table.dataset.tableId);
+  const editor = t.closest(".db-table-editor");
+  if (!editor) return;
+  const list = t.closest(".db-list[data-table-id]");
+  if (list) {
+    const tableId = list.dataset.tableId;
+    const listItem = t.closest(".db-list-item[data-row-id]");
+    if (listItem) {
+      const innerControl = t.closest('input, textarea, select, a, [contenteditable="true"]');
+      if (innerControl) return;
+      const innerButton = t.closest("button");
+      if (innerButton && innerButton !== listItem) return;
+      startRowMarquee(e, tableId, { fromRowClick: true });
+      return;
+    }
+    if (t.closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
+    startRowMarquee(e, tableId);
+    return;
+  }
+  const grid = t.closest("table.db-grid[data-table-id]");
+  if (grid) {
+    const tr = t.closest("tbody tr[data-row-id]");
+    if (!tr) return;
+    if (t.closest('input, textarea, select, button, a, [contenteditable="true"], .cell-row-handle, .cell-row-check, .cell-title-inner, .cell-pills-btn, .place-btn, .prop-check, .cell-relation-edit, .cell-add-btn')) return;
+    startRowMarquee(e, grid.dataset.tableId);
+    return;
+  }
+  // Blank table/list area inside the editor (for example the space below the
+  // last row, the right-hand filler or the scroll wrapper) can start a square.
+  if (t.closest('button, input, textarea, select, a, [contenteditable="true"], thead, .db-view-bar, .db-sort-bar, .db-sel-bar, .db-group-head, .db-load-more-row, .db-add-row, .placeholder')) return;
+  const anyGrid = editor.querySelector("table.db-grid[data-table-id]");
+  if (!anyGrid) return;
+  if (!t.closest(".tablewrap, .db-scroll-area, .db-table-editor")) return;
+  startRowMarquee(e, anyGrid.dataset.tableId);
 }, true);
 
 // ---- Block controls: hover "+", drag handle menu, active highlight ----
