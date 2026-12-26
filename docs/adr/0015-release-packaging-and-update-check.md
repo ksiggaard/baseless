@@ -21,7 +21,11 @@ certificate).
   `docs/guide/workspace.json` version follows the app version.
 - **Linux distribution**: **AppImage** (x64) only for v1. Portable, no
   install, no root; Flatpak/deb/rpm deferred.
-- **macOS**: `dmg` + `zip`, ad-hoc unsigned (`identity: null`); README
+- **macOS**: `dmg` + `zip`, ad-hoc signed (`identity: null`; workflow sets
+  `CSC_IDENTITY_AUTO_DISCOVERY=false`; the electron-builder `afterPack` hook
+  `scripts/after-pack-adhoc-mac.mjs` runs `codesign --force --deep --sign -`
+  and verifies `Baseless.app` before `.dmg`/`.zip` packaging; workflow also
+  verifies/signs the app after the build step, before `SHA256SUMS.txt`); README
   documents quarantine (`xattr -dr com.apple.quarantine`) / Right-click →
   Open. **Windows**: NSIS installer (x64), unsigned.
 - **Packaging**: `electron-builder` config in `package.json` `build`;
@@ -129,3 +133,19 @@ on an explicit `macos-15` arm64 runner with `--arm64`, `package.json` restricts
 the `dmg` and `zip` targets to `arm64`, and `platformAssetName` refuses the
 `x64` macOS architecture so Intel Macs are not offered a download. Linux and
 Windows remain x64.
+
+## Update (0.2.78): ad-hoc macOS signing
+
+macOS builds have no Apple Developer ID certificate. `package.json` sets
+`build.mac.identity` to `null` and the release workflow sets
+`CSC_IDENTITY_AUTO_DISCOVERY=false` so electron-builder does not look for or
+require a signing identity. Because electron-builder creates the `.dmg` and
+`.zip` during the build step, the `afterPack` hook
+`scripts/after-pack-adhoc-mac.mjs` runs `codesign --force --deep --sign -` and
+`codesign --verify --deep --strict --verbose=2` on the packaged
+`Baseless.app` before the distributable archives are created, so the `.dmg`
+and `.zip` contain the ad-hoc signed bundle. The workflow also runs an
+`Ad-hoc sign macOS app` step (macOS matrix only) after electron-builder and
+before `Write SHA256SUMS.txt`, so checksums are always generated after
+signing. This is ad-hoc local signing only; it does not notarize the app or
+remove Gatekeeper's first-launch warning.

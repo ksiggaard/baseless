@@ -109,7 +109,22 @@ jobs:
 
       - name: Build installers (electron-builder)
         shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+
+      - name: Ad-hoc sign macOS app
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find dist -type d -name 'Baseless.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Baseless.app not found under dist" >&2
+            exit 1
+          fi
+          codesign --force --deep --sign - "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 
       - name: Write SHA256SUMS.txt
         shell: bash
