@@ -100,7 +100,11 @@ render.
   - Chart widgets call `buildChartData({ ...widget, tableId: table.id,
     title: "" }, table)` and reuse `renderChartSvg`, tooltips, series
     highlight and drag-to-zoom via the existing chart host helpers; zoom state
-    is per widget and resets on config change/reload. Metric formatting is
+    is per widget and resets on config change/reload. Chart cards also expose
+    a **View larger** expand button (always available, including locked/read-
+    only dashboards) that opens `openDashboardChartModal`: a large modal panel
+    re-mounting the same resolved chart host with tooltips and drag-to-zoom;
+    Escape, backdrop click or the close button dismisses it. Metric formatting is
     locale-grouped with up to 2 decimals (integers plain). All widgets share
     the one database table load; no per-widget requests.
   - `suggestDashboardWidgets` derives a starter set live from the schema

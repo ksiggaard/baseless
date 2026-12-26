@@ -479,7 +479,10 @@ immediately.
   stacked bar, pie, donut, radar, scatter, bubble and mixed, with aggregation,
   grouping (series), comparison/size properties, palette, legend, stacking and
   their own AND filters. Charts support hover tooltips, series highlighting
-  and drag-to-zoom like chart blocks.
+  and drag-to-zoom like chart blocks. Click the **View larger** expand button
+  on a chart widget to peek at it at a bigger scale in a modal — tooltips and
+  drag-to-zoom work there too; press Escape, click outside or use the close
+  button to return to the dashboard.
 - **Metric widgets** show a single aggregate (count, sum, average, median,
   minimum or maximum) of a property, or a row count when no property is
   needed, with an optional title, span and filter.

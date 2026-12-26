@@ -3473,3 +3473,23 @@ html.theme-previewing body *::after {
 .timeline-tooltip-note { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .timeline-options-dialog { width: min(560px, calc(100vw - 32px)); max-height: 88vh; overflow-y: auto; }
 .timeline-options-props { max-height: 220px; overflow-y: auto; }
+
+/* Dashboard chart "view larger" modal (read-only peek at chart widgets). */
+.dashboard-widget-actions { opacity: .65; transition: opacity .12s ease; }
+.dashboard-widget:hover .dashboard-widget-actions,
+.dashboard-widget:focus-within .dashboard-widget-actions,
+.dashboard-widget-editing .dashboard-widget-actions { opacity: 1; }
+.dashboard-widget-expand { color: var(--muted); }
+.dashboard-widget-expand:hover { color: var(--text); }
+.dashboard-chart-modal-overlay { display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 220; }
+.dashboard-chart-modal-panel { display: flex; flex-direction: column; gap: 8px; width: min(1120px, calc(100vw - 40px)); max-height: calc(100vh - 48px); padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 24px 70px rgba(0, 0, 0, .55); }
+.dashboard-chart-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dashboard-chart-modal-title { font-size: 14px; font-weight: 650; color: var(--text); overflow-wrap: anywhere; }
+.dashboard-chart-modal-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
+.dashboard-chart-modal-host.chart-preview { flex: 1; min-height: 280px; padding: 4px 4px 0; margin: 0; border: 0; background: transparent; gap: 6px; }
+.dashboard-chart-modal-host .chart-svg { width: 100%; height: auto; max-height: min(72vh, 760px); }
+.dashboard-chart-modal-hint { text-align: center; }
+@media (max-width: 620px) {
+  .dashboard-chart-modal-overlay { padding: 10px; }
+  .dashboard-chart-modal-panel { width: 100%; max-height: calc(100vh - 20px); padding: 10px; }
+}

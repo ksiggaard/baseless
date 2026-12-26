@@ -361,13 +361,18 @@ test("dashboard UI, CSS, guide and ADR are wired", () => {
     "Add suggested widgets", "Needs attention", "Unsupported widget",
     "dashboard-edit", "dashboard-widget-configure", "dashboard-add-widget",
     "Move earlier", "Move later", "Duplicate", "Remove",
+    "openDashboardChartModal", "dashboard-widget-expand", "dashboard-chart-modal",
+    "dashboard-chart-modal-panel", "View larger", "Close larger chart",
+    "dashboard-chart-modal-host",
   ]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
   for (const sel of [
     ".db-dashboard", ".dashboard-widget", ".dashboard-widget-head", ".dashboard-metric-value",
     ".dashboard-empty", ".dashboard-widget-warning", ".dashboard-widget-unsupported",
-    ".dashboard-span-full", ".dashboard-edit-bar",
+    ".dashboard-span-full", ".dashboard-edit-bar", ".dashboard-widget-expand",
+    ".dashboard-chart-modal-overlay", ".dashboard-chart-modal-panel",
+    ".dashboard-chart-modal-host",
   ]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
@@ -375,6 +380,7 @@ test("dashboard UI, CSS, guide and ADR are wired", () => {
   assert.match(guide, /dashboard/i);
   assert.match(guide, /metric/i);
   assert.match(guide, /widget/i);
+  assert.match(guide, /larger|bigger|expand/i);
   assert.match(adr, /dashboard/i);
   assert.match(adr, /dashboard_json|query_json\.ast\.dashboard/);
   assert.match(adrIndex, /0068-dashboard-view\.md/);
