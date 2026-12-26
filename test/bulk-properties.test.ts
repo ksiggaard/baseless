@@ -92,4 +92,9 @@ test("bulk property editor UI, CSS and guide are wired", () => {
   }
   assert.match(guide, /Set properties/);
   assert.match(guide, /page icon|icons for all selected pages/i);
+  const zIndex = (sel: string) => {
+    const block = new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    return Number(/z-index:\s*(\d+)/.exec(block)?.[1] ?? 0);
+  };
+  assert.ok(zIndex(".icon-picker") > zIndex(".confirm-overlay"), "bulk icon picker must sit above the edit dialog overlay");
 });
