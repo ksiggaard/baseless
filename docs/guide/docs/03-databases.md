@@ -31,6 +31,14 @@ against the current selection — selected pages are removed and unselected
 pages are added. In Table view you can also click a page's checkbox to toggle
 a single page; use **Clear** in the selection bar to clear the selection.
 
+With pages selected, click **Set properties…** in the selection bar to apply
+values to all selected pages at once. Tick the properties you want to change
+and enter a value for each (empty text clears the value; date, number,
+checkbox, select and multi-select fields use type-aware inputs). The dialog
+also includes **Page icon** — use **Choose icon…** to set the same icon (and
+optional icon colour) on every selected page, or **Clear icon** to remove
+their icons. Only ticked properties and a chosen icon are changed.
+
 ## Pages in databases
 
 Every item in a database is a page. That gives you the best of both

@@ -13,6 +13,7 @@ import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, 
 import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep, nextMarqueeSelection } from "./selection.js";
+import { bulkEditableColumns, bulkParseValue } from "./bulk-edit-model.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { scrollAffordanceState } from "./scroll-affordance.js";
@@ -4799,6 +4800,189 @@ async function deleteSelectedRows(tableId) {
   await reloadTable(tableId);
 }
 
+/** Bulk-edit properties (and page icons) for the selected rows. */
+function openBulkPropertiesDialog(tableId, data) {
+  document.querySelectorAll(".db-bulk-overlay").forEach((n) => n.remove());
+  const ro = currentReadonly();
+  if (ro || data?.locked) { showToast("Locked — unlock to edit selected pages"); return; }
+  const selectedIds = new Set(rowSelectionFor(tableId));
+  const tableData = currentTableData(tableId) || data;
+  const selectedRows = (tableData?.rows || []).filter((r) => selectedIds.has(r.id));
+  if (!selectedRows.length) { showToast("Select pages first"); return; }
+  const defs = bulkEditableColumns(tableData?.column_defs || []);
+  const overlay = el("div", { class: "confirm-overlay db-bulk-overlay" });
+  let iconChange = null;
+  const iconPreview = el("span", { class: "db-bulk-icon-preview" }, "No change to page icons");
+  const setIconChange = (payload) => {
+    iconChange = payload;
+    if (payload == null) {
+      iconPreview.replaceChildren("No change to page icons");
+      return;
+    }
+    if (payload.icon == null) {
+      iconPreview.replaceChildren(el("span", { class: "db-bulk-icon-empty" }, "Clear icon"), el("span", { class: "form-hint" }, "Icons will be cleared on all selected pages"));
+      return;
+    }
+    const iconNode = renderIconEl(payload.icon, null, { color: payload.icon_color || null });
+    iconPreview.replaceChildren(
+      iconNode || el("span", { class: "db-bulk-icon-empty" }, "Icon"),
+      el("span", { class: "form-hint" }, "Icon will be set on all selected pages"),
+    );
+  };
+  const chooseBtn = el("button", {
+    class: "small-btn db-bulk-icon-btn icon-picker-anchor", type: "button",
+    onclick: (e) => {
+      e.preventDefault();
+      openBulkIconPicker(chooseBtn, (payload) => {
+        if (payload?.icon && typeof payload.icon === "string") rememberIcon(payload.icon);
+        setIconChange(payload);
+      });
+    },
+  }, "Choose icon…");
+  const clearBtn = el("button", {
+    class: "small-btn db-bulk-icon-clear", type: "button",
+    onclick: (e) => { e.preventDefault(); closeIconPicker(); setIconChange({ icon: null }); },
+  }, "Clear icon");
+
+  const placeholderFor = (def, ptype) => {
+    if (ptype === "date") {
+      const fmt = (dateConfigForColumn(def) || {}).format || "date";
+      return fmt === "range" ? "YYYY-MM-DD/YYYY-MM-DD" : fmt === "datetime" ? "YYYY-MM-DDTHH:MM" : "YYYY-MM-DD";
+    }
+    if (ptype === "multi_select" || ptype === "person") return "Comma-separated values";
+    if (ptype === "number") return "Number";
+    if (ptype === "select") return "Choose option";
+    return "Value";
+  };
+  const selectValuesFor = (def) => {
+    const names = [...optionNames(def.config && Array.isArray(def.config.options) ? def.config.options : [])];
+    const label = def.label || def.key;
+    for (const row of tableData?.rows || []) {
+      const v = row[label];
+      const vals = Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
+      for (const x of vals) { const s = String(x); if (s && !names.includes(s)) names.push(s); }
+    }
+    return names;
+  };
+  const propRows = defs.map((def) => {
+    const ptype = propTypeForColumn(def);
+    const cb = el("input", { type: "checkbox", class: "db-bulk-prop-check", "aria-label": `Set ${def.label || def.key}` });
+    let control;
+    if (ptype === "checkbox") {
+      control = el("select", { class: "form-input db-bulk-property-value" },
+        el("option", { value: "true" }, "Checked"), el("option", { value: "false" }, "Unchecked"));
+      control.value = "true";
+    } else if (ptype === "select") {
+      control = el("select", { class: "form-input db-bulk-property-value" },
+        el("option", { value: "" }, "Clear value…"),
+        ...selectValuesFor(def).map((name) => el("option", { value: name }, name)));
+      control.value = "";
+    } else {
+      control = el("input", {
+        class: "form-input db-bulk-property-value", type: "text",
+        placeholder: placeholderFor(def, ptype),
+      });
+    }
+    const mark = () => { cb.checked = true; };
+    control.addEventListener("input", mark);
+    control.addEventListener("change", mark);
+    const row = el("div", { class: "db-bulk-row" },
+      el("label", { class: "db-bulk-row-head" },
+        cb,
+        el("span", { class: "prop-type-icon mi", "aria-hidden": "true" }, columnIcon(def)),
+        el("span", { class: "db-bulk-prop-name" }, def.label || def.key),
+      ),
+      control,
+    );
+    row.__bulk = { def, cb, control, ptype };
+    return row;
+  });
+  const error = el("div", { class: "form-warning db-bulk-error", role: "alert" });
+  const applyBtn = el("button", { class: "small-btn primary-btn db-bulk-apply", type: "button" }, `Apply to ${selectedRows.length} page${selectedRows.length === 1 ? "" : "s"}`);
+  const close = () => {
+    closeIconPicker();
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault(); e.stopPropagation();
+    if (iconPicker) { closeIconPicker(); return; }
+    close();
+  };
+  const apply = async () => {
+    error.textContent = "";
+    const changes = [];
+    for (const row of propRows) {
+      const { def, cb, control } = row.__bulk;
+      if (!cb.checked) continue;
+      const parsed = bulkParseValue(def, control.value);
+      if (!parsed.ok) {
+        error.textContent = `${def.label || def.key}: ${parsed.error}`;
+        control.focus();
+        return;
+      }
+      changes.push({ key: def.key, value: parsed.value });
+    }
+    if (!changes.length && !iconChange) {
+      error.textContent = "Choose at least one property or page icon to change.";
+      return;
+    }
+    applyBtn.disabled = true;
+    applyBtn.textContent = "Applying…";
+    const failures = [];
+    let updated = 0;
+    for (const row of selectedRows) {
+      let changed = false;
+      if (iconChange) {
+        if (row.page) {
+          const r = await api.request("set_icon", { kind: "page", id: row.page, ...iconChange });
+          if (r && r.ok) changed = true;
+          else failures.push(r?.error || `Could not set icon for ${row.id}`);
+        } else {
+          failures.push(`No page for ${row.id}`);
+        }
+      }
+      for (const change of changes) {
+        const r = await api.request("set_cell", { rowId: row.id, key: change.key, value: change.value });
+        if (r && r.ok) changed = true;
+        else failures.push(r?.error || `Could not update ${row.id}`);
+      }
+      if (changed) updated += 1;
+    }
+    close();
+    await reloadTable(tableId);
+    if (failures.length) showToast(`Updated ${updated} pages; ${failures.length} change${failures.length === 1 ? "" : "s"} failed: ${failures[0]}`);
+    else showToast(`Updated ${updated} page${updated === 1 ? "" : "s"}`);
+  };
+  applyBtn.addEventListener("click", () => void apply());
+  overlay.append(el("div", { class: "confirm-dialog db-bulk-dialog", role: "dialog", "aria-label": "Set properties" },
+    el("h3", {}, "Set properties"),
+    el("div", { class: "form-hint" }, `Apply values to ${selectedRows.length} selected page${selectedRows.length === 1 ? "" : "s"}. Only ticked fields and a chosen page icon are changed; empty text clears a value.`),
+    el("div", { class: "db-bulk-icon-row" },
+      el("div", { class: "db-bulk-icon-label" },
+        el("span", { class: "form-label-text" }, "Page icon"),
+        el("span", { class: "form-hint" }, "Set or clear the icon for every selected page"),
+      ),
+      iconPreview,
+      el("div", { class: "db-bulk-icon-actions" }, chooseBtn, clearBtn),
+    ),
+    el("div", { class: "db-bulk-props-head" }, "Properties"),
+    defs.length
+      ? el("div", { class: "db-bulk-props" }, ...propRows)
+      : el("div", { class: "form-hint" }, "No bulk-editable properties in this database."),
+    error,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      applyBtn,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  overlay.querySelector(".confirm-dialog")?.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.body.append(overlay);
+}
+
 // ---- Database row marquee selection (drag across rows) ---------------------
 let rowMarquee = null; // { tableId, startX, startY, dragging, rect, base, ids }
 
@@ -6453,6 +6637,7 @@ function renderEditableTable(tableId, data) {
   const selBar = !ro && (layout === "table" || layout === "list") && sel.size > 0
     ? el("div", { class: "db-sel-bar" },
         el("span", { class: "db-sel-info" }, `${sel.size} page${sel.size === 1 ? "" : "s"} selected`),
+        el("button", { class: "small-btn db-bulk-properties-btn", onmousedown: (e) => { e.preventDefault(); openBulkPropertiesDialog(tableId, data); } }, "Set properties…"),
         el("button", { class: "small-btn danger-btn", onmousedown: (e) => { e.preventDefault(); deleteSelectedRows(tableId); } }, "Delete selected"),
         el("button", { class: "small-btn", onmousedown: (e) => { e.preventDefault(); state.rowSelection[tableId] = new Set(); rerenderMain(); } }, "Clear"),
       )
@@ -10962,9 +11147,21 @@ function renderIconPicker() {
   document.querySelector(".icon-picker")?.remove();
   if (!iconPicker) return;
   const { kind, id, x, y } = iconPicker;
+  const bulkPick = typeof iconPicker.onPick === "function";
   const allowEmojis = contentSettings().allow_emojis;
-  const allowIconImages = contentSettings().allow_icon_images;
+  const allowIconImages = contentSettings().allow_icon_images && iconPicker.allowImage !== false;
   const allowIconColors = contentSettings().allow_icon_colors;
+  const commitIcon = async (payload) => {
+    if (bulkPick) {
+      const cb = iconPicker?.onPick;
+      const next = { ...(payload || {}) };
+      if (!allowIconColors) next.icon_color = null;
+      closeIconPicker();
+      if (typeof cb === "function") cb(next);
+      return;
+    }
+    await applyIcon(kind, id, payload);
+  };
   let tab = iconPicker.tab || (allowEmojis ? "emoji" : "material");
   if (tab === "emoji" && !allowEmojis) tab = "material";
   if (tab === "image" && !allowIconImages) tab = "material";
@@ -10993,7 +11190,7 @@ function renderIconPicker() {
     // Monochrome icons still ask for a colour, unless the workspace
     // disallows coloured icons (then they use the theme default).
     if (!String(value).startsWith("material:") || !allowIconColors) {
-      applyIcon(kind, id, { icon: value, icon_color: null });
+      commitIcon({ icon: value, icon_color: null });
       return;
     }
     iconPicker.pending = value;
@@ -11075,11 +11272,11 @@ function renderIconPicker() {
     if (!iconPicker.pending) return null;
     const pendingEl = renderIconEl(iconPicker.pending, null, { className: "pending-icon", color: iconPicker.color });
     const swatches = [
-      el("button", { class: "icon-color-swatch ic-default", title: "Default", onmousedown: (e) => { e.preventDefault(); applyIcon(kind, id, { icon: iconPicker.pending, icon_color: null }); } }),
+      el("button", { class: "icon-color-swatch ic-default", title: "Default", onmousedown: (e) => { e.preventDefault(); commitIcon({ icon: iconPicker.pending, icon_color: null }); } }),
       ...HIGHLIGHT_COLORS.map((c) => el("button", {
         class: `icon-color-swatch ic-${c}`,
         title: c,
-        onmousedown: (e) => { e.preventDefault(); applyIcon(kind, id, { icon: iconPicker.pending, icon_color: c }); },
+        onmousedown: (e) => { e.preventDefault(); commitIcon({ icon: iconPicker.pending, icon_color: c }); },
       }, " ")),
     ];
     // Fill the colour swatches with the palette colours.
@@ -11118,7 +11315,7 @@ function renderIconPicker() {
   );
   const imageHint = el("div", { class: "icon-image-hint" }, "Upload an image to use as the icon (stored as a content-addressed attachment).");
 
-  const removeBtn = el("button", { class: "small-btn icon-remove", title: "Clear this icon", onmousedown: (ev) => { ev.preventDefault(); applyIcon(kind, id, { icon: null }); } }, "Clear icon");
+  const removeBtn = el("button", { class: "small-btn icon-remove", title: "Clear this icon", onmousedown: (ev) => { ev.preventDefault(); commitIcon({ icon: null }); } }, "Clear icon");
 
   pop.append(
     el("div", { class: "icon-head" }, "Icon"),
@@ -11146,6 +11343,18 @@ function openIconPicker(kind, id, anchor) {
   const tab = element?.icon_image ? "image" : curIcon.startsWith("material:") ? "material" : "emoji";
   const color = element?.icon_color || null;
   iconPicker = { kind, id, x: Math.round(r.left), y: Math.round(r.bottom + 6), tab, query: "", color, pending: null };
+  renderIconPicker();
+}
+
+/** Open the shared icon picker in bulk mode; choosing an emoji/icon/colour
+ *  (or Clear icon) calls `onPick` with a set_icon payload instead of writing
+ *  to a single page. */
+function openBulkIconPicker(anchor, onPick) {
+  const r = anchor.getBoundingClientRect();
+  iconPicker = {
+    kind: "bulk", id: "", x: Math.round(r.left), y: Math.round(r.bottom + 6),
+    tab: "emoji", query: "", color: null, pending: null, onPick, allowImage: false,
+  };
   renderIconPicker();
 }
 

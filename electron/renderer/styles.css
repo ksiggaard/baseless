@@ -3498,3 +3498,28 @@ html.theme-previewing body *::after {
 .db-list-item.row-selected { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .db-list-item.row-selected:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .db-list-item.row-selected::after { content: "✓"; flex: none; margin-left: auto; padding-left: 8px; color: var(--accent); font-size: 12px; font-weight: 700; }
+
+/* Bulk property editor for selected database pages. */
+.db-bulk-dialog { width: min(660px, calc(100vw - 32px)); max-height: 88vh; overflow-y: auto; }
+.db-bulk-icon-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, 1.1fr) auto; gap: 10px; align-items: center; margin: 10px 0 12px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); }
+.db-bulk-icon-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.db-bulk-icon-preview { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; color: var(--text); flex-wrap: wrap; }
+.db-bulk-icon-preview .form-hint { margin: 0; font-size: 11px; }
+.db-bulk-icon-preview .el-icon { font-size: 22px; line-height: 1; display: inline-flex; align-items: center; }
+.db-bulk-icon-empty { font-size: 12px; color: var(--muted); font-style: italic; }
+.db-bulk-icon-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.db-bulk-props-head { margin: 10px 0 5px; font-size: 12px; font-weight: 650; color: var(--text); }
+.db-bulk-props { display: flex; flex-direction: column; gap: 5px; max-height: min(44vh, 360px); overflow-y: auto; padding-right: 2px; }
+.db-bulk-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(160px, 1.2fr); gap: 10px; align-items: center; padding: 5px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+.db-bulk-row:focus-within { border-color: var(--accent); }
+.db-bulk-row-head { display: flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; }
+.db-bulk-row-head input { flex: none; accent-color: var(--accent); }
+.db-bulk-row-head .prop-type-icon { flex: none; color: var(--muted); font-size: 15px; }
+.db-bulk-prop-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text); }
+.db-bulk-property-value { margin: 0; min-width: 0; width: 100%; }
+.db-bulk-error { margin: 8px 0 0; }
+.db-bulk-dialog .form-actions { margin-top: 12px; }
+@media (max-width: 620px) {
+  .db-bulk-icon-row, .db-bulk-row { grid-template-columns: 1fr; }
+  .db-bulk-icon-actions { justify-content: flex-start; }
+}
