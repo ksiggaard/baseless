@@ -121,8 +121,8 @@ frontmatter/body shapes, asset paths) must add a `Migration` to
   (identity/heads), `compact`, `snapshot`, `protocol` (NDJSON dispatch).
 - **Shell** (`electron/`): vanilla JS Electron; `main.js` spawns the core and
   proxies `api.request(cmd, args)`; renderer is `electron/renderer/app.js`.
-- **Samples**: `samples/acme` is the sample workspace. Never commit its
-  `local/` index or `.baseless/` (both gitignored).
+- **Samples**: `samples/acme` is a local sample workspace with its own Git
+  repository; it is ignored by this repo and never committed here.
 - **Generated/ignored**: `node_modules/`, `*.sqlite*`, `dist/`,
   `core/target/`, `.baseless/`. Do not commit build artifacts.
 - **Protocol**: one JSON request per line on core stdin, one response per
