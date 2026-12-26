@@ -3523,3 +3523,13 @@ html.theme-previewing body *::after {
   .db-bulk-icon-row, .db-bulk-row { grid-template-columns: 1fr; }
   .db-bulk-icon-actions { justify-content: flex-start; }
 }
+
+/* Temporary database search across visible columns (table/list). */
+.db-search-box { display: flex; align-items: center; gap: 5px; min-width: 190px; max-width: 280px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--input); box-sizing: border-box; }
+.db-search-box:focus-within { border-color: var(--accent); background: var(--panel); }
+.db-search-icon { font-size: 15px; color: var(--muted); flex: none; }
+.db-search-input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; outline: none; padding: 0; }
+.db-search-input::placeholder { color: var(--muted); opacity: .8; }
+.db-search-clear { border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 18px; height: 18px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 14px; flex: none; }
+.db-search-clear:hover { color: var(--text); background: var(--chip); }
+.db-search-clear[hidden] { display: none; }

@@ -14,6 +14,7 @@ import { rankResults } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep, nextMarqueeSelection } from "./selection.js";
 import { bulkEditableColumns, bulkParseValue } from "./bulk-edit-model.js";
+import { filterRowsBySearch } from "./database-search.js";
 import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { scrollAffordanceState } from "./scroll-affordance.js";
@@ -977,6 +978,7 @@ async function loadTable(id) {
       draft: st && st.draft ? st.draft : null,
       dirty: !!(st && st.dirty),
       tempFilter: st && st.tempFilter ? st.tempFilter : null,
+      tempSearch: st && st.tempSearch ? st.tempSearch : "",
       tempSort: st && st.tempSort ? st.tempSort : null,
       tempGroupBy: st && st.tempGroupBy ? st.tempGroupBy : null,
       tempGroupDisplay: st && st.tempGroupDisplay ? st.tempGroupDisplay : null,
@@ -1038,7 +1040,7 @@ async function loadMoreRows(tableId) {
 
 /** Current view/filter/edit state of a database table (created lazily). */
 function tableViewState(tableId) {
-  if (!state.tableView[tableId]) state.tableView[tableId] = { activeViewId: null, draft: null, dirty: false, tempFilter: null, tempSort: null, tempGroupBy: null, tempGroupDisplay: null, sessionView: false };
+  if (!state.tableView[tableId]) state.tableView[tableId] = { activeViewId: null, draft: null, dirty: false, tempFilter: null, tempSearch: "", tempSort: null, tempGroupBy: null, tempGroupDisplay: null, sessionView: false };
   return state.tableView[tableId];
 }
 
@@ -1086,6 +1088,11 @@ function displayTableRows(tableId, data) {
   const defs = data.column_defs || [];
   const filter = effectiveFilter(st, views);
   let rows = filterIsEmpty(filter) ? (data.rows || []).slice() : applyFilter(data.rows || [], filter, defs);
+  const query = String(st.tempSearch || "").trim();
+  const layout = normalizeViewLayout(data.layout);
+  if (query && (layout === "table" || layout === "list")) {
+    rows = filterRowsBySearch(rows, defs, visibleSearchColumns(tableId, data), query);
+  }
   return rows;
 }
 
@@ -1167,6 +1174,28 @@ function displayTableColumns(tableId, data) {
   return order.filter((c) => cols.includes(c));
 }
 
+/** Column keys searched by the temporary table/list search box: the title
+ *  plus all currently visible columns of the layout. */
+function visibleSearchColumns(tableId, data) {
+  const defs = data.column_defs || [];
+  const layout = normalizeViewLayout(data.layout);
+  const keys = [];
+  if (layout === "list") {
+    const titleDef = defs.find((d) => d && isTitleColumnDef(d)) || defs[0] || null;
+    if (titleDef) keys.push(titleDef.key);
+    for (const it of listDisplayItems(data.list_items, defs)) {
+      if (it.kind === "column" && it.key && !keys.includes(it.key)) keys.push(it.key);
+    }
+    return keys;
+  }
+  for (const label of displayTableColumns(tableId, data)) {
+    const def = defs.find((d) => d && ((d.label || d.key) === label || d.key === label));
+    const key = def ? def.key : label;
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
 /** Current data of the open database (when that database is selected). */
 function currentTableData(tableId) {
   if (isInlineKey(tableId)) return state.inlineTables[tableId]?.data || null;
@@ -1240,6 +1269,7 @@ async function selectTableView(tableId, viewId) {
   st.activeViewId = selected;
   st.sessionView = mode === "session";
   st.tempFilter = null;
+  st.tempSearch = "";
   st.tempSort = null;
   st.tempGroupBy = null;
   st.tempGroupDisplay = null;
@@ -6044,7 +6074,9 @@ function renderEditableTable(tableId, data) {
   // When grouping is set, board layout renders one board per group stacked
   // under its group headline; within each board the columns are the options
   // of the board's base select property.
-  const groups = groupBy ? (paged && Array.isArray(data.groups) ? data.groups : groupRows(rows, groupBy, defs, sorts || null)) : null;
+  const tempSearchQuery = String(tableViewState(tableId).tempSearch || "").trim();
+  const searchActive = !!(tempSearchQuery && (layout === "table" || layout === "list"));
+  const groups = groupBy ? (paged && Array.isArray(data.groups) && !searchActive ? data.groups : groupRows(rows, groupBy, defs, sorts || null)) : null;
   const groupCounts = Array.isArray(data.group_counts) ? data.group_counts : null;
 
   // Build one editable db-grid for a set of rows (shared header builder).
@@ -6654,7 +6686,7 @@ function renderEditableTable(tableId, data) {
     : null;
   const editor = el("div", { class: "db-table-editor" }, viewBar, sortBar, selBar, ...wraps,
     loadMore,
-    displayRows.length === 0 && !groups && !paged && layout !== "dashboard" && layout !== "timeline" ? el("div", { class: "placeholder" }, "No pages.") : null);
+    displayRows.length === 0 && !groups && !paged && layout !== "dashboard" && layout !== "timeline" ? el("div", { class: "placeholder" }, searchActive ? `No pages match “${tempSearchQuery}”.` : "No pages.") : null);
   requestAnimationFrame(() => { fitResizeColumns(tableId); observeDbTableResize(); });
   return editor;
 }
@@ -7090,7 +7122,7 @@ function openNewViewDialog(tableId, data, opts = {}) {
     if (!sel) return;
     const s2 = tableViewState(tableId);
     s2.activeViewId = res.id;
-    s2.tempFilter = null; s2.tempSort = null; s2.tempGroupBy = null; s2.tempGroupDisplay = null;
+    s2.tempFilter = null; s2.tempSearch = ""; s2.tempSort = null; s2.tempGroupBy = null; s2.tempGroupDisplay = null;
     await reloadTable(tableId);
   };
 
@@ -8373,7 +8405,7 @@ function openViewMenu(view, x, y, tableId, data) {
       const st = tableViewState(tableId);
       if (st.activeViewId === view.id) {
         st.activeViewId = null;
-        st.tempFilter = null; st.tempSort = null; st.tempGroupBy = null; st.tempGroupDisplay = null;
+        st.tempFilter = null; st.tempSearch = ""; st.tempSort = null; st.tempGroupBy = null; st.tempGroupDisplay = null;
         st.draft = null; st.dirty = false;
         delete state.tablePage[tableId];
       }
@@ -8492,6 +8524,9 @@ function renderDbViewBar(tableId, data, addRow = null) {
   const st = tableViewState(tableId);
   const views = data.views || [];
   const defs = data.column_defs || [];
+  const layout = normalizeViewLayout(data.layout);
+  const showSearch = layout === "table" || layout === "list";
+  const searchValue = typeof st.tempSearch === "string" ? st.tempSearch : "";
   const filter = effectiveFilter(st, views);
   const ruleCount = countRules(filter);
   const filtered = !filterIsEmpty(filter);
@@ -8610,7 +8645,57 @@ function renderDbViewBar(tableId, data, addRow = null) {
     "View",
   );
 
+  let searchBox = null;
+  if (showSearch) {
+    const searchInput = el("input", {
+      class: "db-search-input", type: "text", role: "searchbox",
+      value: searchValue, placeholder: "Search visible columns…",
+      "aria-label": "Search visible columns (temporary)",
+      title: "Temporary search across visible columns — not saved to this view",
+      spellcheck: "false", autocomplete: "off",
+    });
+    searchInput.value = searchValue;
+    const restoreSearchFocus = () => {
+      const fresh = document.querySelector(".db-search-input");
+      if (!fresh) return;
+      fresh.focus();
+      try { fresh.setSelectionRange(fresh.value.length, fresh.value.length); } catch { /* ignore */ }
+    };
+    searchInput.addEventListener("input", () => {
+      st.tempSearch = searchInput.value;
+      rerenderMain();
+      restoreSearchFocus();
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && (st.tempSearch || searchInput.value)) {
+        e.preventDefault();
+        e.stopPropagation();
+        st.tempSearch = "";
+        rerenderMain();
+        restoreSearchFocus();
+      }
+    });
+    const clearSearch = el("button", {
+      class: "db-search-clear mi", type: "button", title: "Clear search", "aria-label": "Clear search",
+      hidden: searchValue ? null : "",
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!st.tempSearch) return;
+        st.tempSearch = "";
+        rerenderMain();
+        restoreSearchFocus();
+      },
+    }, "close");
+    searchBox = el("div", { class: "db-search-box", role: "search" },
+      el("span", { class: "mi db-search-icon", "aria-hidden": "true" }, "search"),
+      searchInput,
+      clearSearch,
+    );
+  }
+
   return el("div", { class: "db-view-bar" },
+    searchBox,
     filterWell,
     summary,
     el("div", { class: "db-view-tools" },

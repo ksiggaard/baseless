@@ -347,6 +347,12 @@ The dialog lets you choose:
   range;
 - **filters** — show only pages matching conditions.
 
+In **Table** and **List** views, a **Search visible columns…** box at the top
+of the view does a quick case-insensitive text search across the title and all
+currently visible columns (hidden columns are not searched). The search is
+**temporary**: it is not saved to the view, clears when you switch views, and
+can be cleared with Escape or the × button.
+
 The **Filter** button opens a popover for filter rules only. You can apply a
 filter temporarily with **Apply temporarily** to preview it without changing
 anything; on **All pages** **New view…** opens the new-view dialog with those
