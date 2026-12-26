@@ -12950,6 +12950,60 @@ function dashboardChartRenderOpts(palette) {
   };
 }
 
+/** Mount a resolved chart into a host with the shared chart tooltip/zoom
+ *  interactivity (used by dashboard cards and the larger chart modal). */
+function mountDashboardChartHost(host, chart) {
+  host.__chartState = {
+    model: chart.model,
+    config: chart.config,
+    opts: dashboardChartRenderOpts(chart.config.palette),
+  };
+  host.__chartZoom = null;
+  host.replaceChildren(el("div", { class: "chart-diagram" }), el("div", { class: "chart-zoom-controls", hidden: "" }));
+  paintChartHost(host);
+  installChartInteractivity(host);
+  return host;
+}
+
+/** Peek at a dashboard chart in a large modal view. Read-only friendly: the
+ *  chart keeps hover tooltips, series highlighting and drag-to-zoom. */
+function openDashboardChartModal(resolved) {
+  document.querySelectorAll(".dashboard-chart-modal-overlay").forEach((n) => n.remove());
+  hideChartTooltip();
+  const overlay = el("div", { class: "confirm-overlay dashboard-chart-modal-overlay" });
+  const close = () => {
+    hideChartTooltip();
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  const title = resolved?.widget?.title || "Chart";
+  const host = el("div", { class: "dashboard-chart-host chart-preview dashboard-chart-modal-host" });
+  mountDashboardChartHost(host, resolved.chart);
+  const panel = el("div", {
+    class: "dashboard-chart-modal-panel", role: "dialog", "aria-modal": "true",
+    "aria-label": `${title} — larger chart view`,
+  },
+    el("div", { class: "dashboard-chart-modal-head" },
+      el("div", { class: "dashboard-chart-modal-title" }, title),
+      el("button", {
+        class: "small-btn dashboard-chart-modal-close mi", type: "button",
+        title: "Close (Esc)", "aria-label": "Close larger chart",
+        onclick: (e) => { e.preventDefault(); close(); },
+      }, "close"),
+    ),
+    host,
+    el("div", { class: "form-hint dashboard-chart-modal-hint" }, "Hover for details · drag across the plot to zoom"),
+  );
+  overlay.append(panel);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  panel.addEventListener("mousedown", (e) => e.stopPropagation());
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
 /** One resolved dashboard widget card. Reuses the chart host paint/interactivity
  *  helpers so chart widgets get tooltips, series highlighting and drag-to-zoom. */
 function renderDashboardWidget(resolved, opts) {
@@ -12963,34 +13017,43 @@ function renderDashboardWidget(resolved, opts) {
     "data-widget-kind": widget.kind,
   });
   const defaultTitle = widget.kind === "metric" ? "Metric" : widget.kind === "chart" ? "Chart" : "Widget";
+  const expandBtn = widget.kind === "chart" && resolved.chart && typeof opts.onExpand === "function"
+    ? el("button", {
+        class: "dashboard-widget-action mi dashboard-widget-expand", type: "button",
+        title: "View larger", "aria-label": "View chart larger",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onExpand(widget); },
+      }, "open_in_full")
+    : null;
+  const editButtons = opts.editable && opts.editing ? [
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-configure", type: "button", title: "Configure", "aria-label": "Configure widget",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
+    }, "tune"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-earlier", type: "button", title: "Move earlier", "aria-label": "Move earlier",
+      disabled: opts.index === 0 ? "disabled" : null,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, -1); },
+    }, "chevron_left"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-later", type: "button", title: "Move later", "aria-label": "Move later",
+      disabled: opts.index >= opts.total - 1 ? "disabled" : null,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, 1); },
+    }, "chevron_right"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-duplicate", type: "button", title: "Duplicate", "aria-label": "Duplicate widget",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onDuplicate(widget.id); },
+    }, "content_copy"),
+    el("button", {
+      class: "dashboard-widget-action mi dashboard-widget-remove", type: "button", title: "Remove", "aria-label": "Remove widget",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onRemove(widget.id); },
+    }, "close"),
+  ] : [];
+  const actions = expandBtn || editButtons.length
+    ? el("div", { class: "dashboard-widget-actions" }, expandBtn, ...editButtons)
+    : null;
   const head = el("div", { class: "dashboard-widget-head" },
     el("div", { class: "dashboard-widget-title" }, widget.title || defaultTitle),
-    opts.editable && opts.editing
-      ? el("div", { class: "dashboard-widget-actions" },
-          el("button", {
-            class: "dashboard-widget-action mi dashboard-widget-configure", type: "button", title: "Configure", "aria-label": "Configure widget",
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onConfigure(widget); },
-          }, "tune"),
-          el("button", {
-            class: "dashboard-widget-action mi dashboard-widget-earlier", type: "button", title: "Move earlier", "aria-label": "Move earlier",
-            disabled: opts.index === 0 ? "disabled" : null,
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, -1); },
-          }, "chevron_left"),
-          el("button", {
-            class: "dashboard-widget-action mi dashboard-widget-later", type: "button", title: "Move later", "aria-label": "Move later",
-            disabled: opts.index >= opts.total - 1 ? "disabled" : null,
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onMove(widget.id, 1); },
-          }, "chevron_right"),
-          el("button", {
-            class: "dashboard-widget-action mi dashboard-widget-duplicate", type: "button", title: "Duplicate", "aria-label": "Duplicate widget",
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onDuplicate(widget.id); },
-          }, "content_copy"),
-          el("button", {
-            class: "dashboard-widget-action mi dashboard-widget-remove", type: "button", title: "Remove", "aria-label": "Remove widget",
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); opts.onRemove(widget.id); },
-          }, "close"),
-        )
-      : null,
+    actions,
   );
   card.append(head);
 
@@ -13028,18 +13091,7 @@ function renderDashboardWidget(resolved, opts) {
     return card;
   }
   if (resolved.chart) {
-    const host = el("div", { class: "dashboard-chart-host chart-preview" });
-    const diagram = el("div", { class: "chart-diagram" });
-    const controls = el("div", { class: "chart-zoom-controls", hidden: "" });
-    host.__chartState = {
-      model: resolved.chart.model,
-      config: resolved.chart.config,
-      opts: dashboardChartRenderOpts(resolved.chart.config.palette),
-    };
-    host.__chartZoom = null;
-    host.replaceChildren(diagram, controls);
-    paintChartHost(host);
-    installChartInteractivity(host);
+    const host = mountDashboardChartHost(el("div", { class: "dashboard-chart-host chart-preview" }), resolved.chart);
     card.append(host);
     return card;
   }
@@ -13157,6 +13209,10 @@ function renderDashboard(tableId, data, viewRows) {
     onRemove: (id) => { void persist(removeDashboardWidget(normalizeDashboardConfig(data.dashboard), id)); },
     onMove: (id, delta) => { void persist(moveDashboardWidget(normalizeDashboardConfig(data.dashboard), id, delta)); },
     onDuplicate: (id) => { void persist(duplicateDashboardWidget(normalizeDashboardConfig(data.dashboard), id)); },
+    onExpand: (widget) => {
+      const hit = resolved.find((r) => r.widget && r.widget.id === widget.id);
+      if (hit && hit.chart) openDashboardChartModal(hit);
+    },
   };
   resolved.forEach((res, index) => {
     grid.append(renderDashboardWidget(res, { ...widgetOpts, index }));
