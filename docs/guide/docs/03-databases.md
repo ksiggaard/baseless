@@ -122,6 +122,7 @@ can.
 | **Relation** | A link to pages in another database (or the same database) |
 | **Rollup** | A calculated summary of values over a relation |
 | **Formula** | A calculated value from the other columns in the page |
+| **Button** | Runs an action flow (dialog inputs, variables, branches, database actions) |
 | **Place** | A location with an optional map pin |
 
 There is no separate Status type: a status is simply a **Select** column with
@@ -274,14 +275,46 @@ all pages of that database.
   or **Full width** (label above a full-width value).
 - **Display mode** can be **Default**, **Compact** (denser rows), **Card**
   (a bordered card block), **Stat tile** (a big KPI-style number or result),
-  **Callout** (an accented side-bar block for formula text and warnings), or
+  **Callout** (an accented side-bar block for formula text and warnings),
   **Meter** (a progress bar derived from a number, percentage or formula
-  result).
+  result), or **Linked records** (a responsive card gallery for relation
+  properties and formula relation values; click a card to open the linked
+  page).
+- **Drag-and-drop organizer** — drag tabs, sections and property rows by their
+  handles to reorder them or move properties between sections; arrows and
+  **Move to…** remain as keyboard-accessible fallbacks.
+- **Section columns and collapse** — a section can use **2 columns** for
+  compact fields (full-width properties and callouts span both columns;
+  narrow screens fall back to one column). **Collapsed** saves a section as
+  collapsed by default; clicking a section's chevron on a page toggles it for
+  the session.
+- **Add property into a section** — each visible section header has a `+`
+  action that adds a database column directly at the end of that section and
+  saves the layout. The global **+ Add property** still appends to the first
+  section.
+- **Pinned properties** — the **Pin above tabs** button on a property row
+  pins it above the tabs so it stays visible on every tab and page in the
+  database. Pinned
+  properties are removed from their normal section while pinned; use **Unpin
+  property** to return them.
+- **Conditional styling** — the palette button on a property row opens style
+  rules (`>=`, `>`, `<=`, `<`, `=`, `!=`, `contains`) with a themed colour.
+  The first matching rule colours Stat tiles, Callouts and Meters (and
+  accents Cards); the theme accent is the fallback. Rules are saved in the
+  database page layout.
+- **Copy layout and JSON** — **Copy from database…** copies tabs, sections,
+  sizes, modes and style rules from another database for matching columns;
+  **Export JSON** / **Import JSON** share the layout through a clipboard
+  modal. Save is always explicit and the source database is unchanged.
+- **Rollup number formatting** — numeric rollups (Count, Sum, Min, Max, Avg)
+  can use **Number format…** with decimals, separators, prefix/suffix,
+  percentage, bar/donut display and colour rules. Raw values remain numeric
+  for sorting, filtering and formulas; List rollups stay text.
 - The layout is saved on the database — every page in it uses the same
-  sections, tabs, sizes and display modes. **Reset to default** returns to the
-  original flat property list in column order. New columns are appended
-  automatically; deleted columns are dropped. The default with no saved
-  layout is unchanged from the classic property list.
+  sections, tabs, sizes, styles and display modes. **Reset to default**
+  returns to the original flat property list in column order. New columns are
+  appended automatically; deleted columns are dropped. The default with no
+  saved layout is unchanged from the classic property list.
 
 ## Page templates
 
@@ -717,3 +750,73 @@ it.
 [[DOC-GUIDE-RELATIONS]]
 
 [[DOC-GUIDE-ARCHITECTURE]]
+
+
+## Button properties and blocks
+
+A **Button** runs a small action flow. There are two placements:
+
+- **Button property** — add a **Button** column to a database. Its definition
+  and actions live with the database (column `config.button`), and each row
+  page shows the button in its properties (and in table cells) to act on that
+  row. Open **Configure button…** from the column menu or the property menu.
+- **Button block** — type `/button` in a page to insert a block button. Its
+  definition lives on that page as a fenced ```button code block (JSON), and
+  its **Configure** gear opens the editor.
+
+Both use the same editor: set the **label**, **size** (Small, Medium or Large)
+and **colour**, then build the flow from ordered, draggable action blocks.
+Actions run top to bottom, with disabled/loading feedback on the button while
+running. Drag an action's handle to reorder it or move it into an **If / else
+branch**; arrow buttons provide the same reordering from the keyboard.
+
+- **Temporary variables** — each press starts a fresh flow scope. **Dialog /
+  modal** action prompts with typed inputs (text, long text, number, checkbox,
+  date, select, URL, email, required fields and defaults) and stores each
+  answer in a temporary variable. **Set variable** evaluates a formula (the
+  same expression language as Formula columns) and stores the result. Formulas
+  can read flow variables, the current row's properties and variables defined
+  earlier in the flow; use **Preview** beside any formula field (with
+  autocomplete suggestions for flow variables).
+- **If / else branch** — evaluates a formula condition and runs the Then or
+  Else branch actions. Branches can be nested.
+- **Open page / database** — opens a target page or database in **Navigate
+  to**, **New tab**, **Modal** or **Side panel** mode. A database target can
+  instead open the current page (`Open current page`), and the **Current
+  page** target always opens the page the button lives on.
+- **Create database entry** — adds a row to the chosen database (or current
+  database) with mapped fields whose values are formulas from flow variables.
+- **Set page properties** — writes properties on the current page or row
+  (property buttons can read and write the current page's other properties,
+  including using them in formulas).
+- **Query rows** — filters rows from the current or another database (all
+  filter rules match; operators `=`, `!=`, `contains`, `not_contains`, `>`,
+  `>=`, `<`, `<=`, `is_empty`, `is_not_empty`). The matched rows are stored in
+  a temporary variable and can optionally open in a read-only **Query
+  results** modal.
+- **Batch update rows / Batch delete rows** — apply mapped set formulas (with
+  row context) to every matched row, or delete every matched row after a
+  destructive confirmation dialog. Cancel on the confirmation stops the flow.
+- **Append blocks / Prepend blocks** — add blocks to the current page or
+  another page. Block text supports `{{formula}}` placeholders or a leading
+  `=formula`; available block types are paragraph, headings, bulleted and
+  numbered lists, to-do, quote and divider.
+
+When the AI assistant is enabled, the Button editor shows an **AI assist**
+box where you can describe the flow in plain language and click **Configure
+with AI** to fill the label, style and action blocks for review before saving.
+Buttons respect read-only pages/workspaces and locked databases: they render
+disabled and mutations are rejected by the core. Button column configs are
+validated by the core (sizes, colours, action types, dialog field types and
+targets/modes, plus formula syntax for expressions and conditions), while
+unknown extra keys are preserved for forward compatibility.
+
+## Formula summary blocks and sparklines
+
+Insert a **Formula summary / sparkline** block from the slash menu (`/summary`)
+to show a numeric metric or a compact sparkline driven by a Number, Formula or
+Rollup property from any database. Choose the database, value property,
+aggregation (Sum, Average, Minimum, Maximum, Count, Last or First), display
+kind (**Metric** or **Sparkline**), title/prefix/suffix/decimals and color.
+The block is read-only and updates from live rows; use **Settings** on the
+block to change it.

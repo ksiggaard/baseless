@@ -947,7 +947,8 @@ pub fn validate_row_formatting_config(v: &Value) -> Result<(), String> {
 
 /// Palette sizes/modes allowed for database row-page properties (ADR-0074).
 pub const PAGE_PROPERTY_SIZES: [&str; 3] = ["normal", "large", "full"];
-pub const PAGE_PROPERTY_MODES: [&str; 6] = ["default", "compact", "card", "stat", "callout", "meter"];
+pub const PAGE_PROPERTY_MODES: [&str; 7] = ["default", "compact", "card", "stat", "callout", "meter", "records"];
+pub const PAGE_STYLE_OPS: [&str; 7] = [">", ">=", "<", "<=", "=", "!=", "contains"];
 
 /// Validate a database-wide row-page property layout config:
 /// `{ v?, tabs?: [{ id?, name?, ... }], sections?: [{ id?, name?, tab?, properties?: [{ key, size?, mode?, ... }] }] }`.
@@ -1021,6 +1022,16 @@ pub fn validate_page_layout_config(v: &Value) -> Result<(), String> {
                     }
                 }
             }
+            if let Some(cols) = so.get("columns") {
+                if !cols.is_null() && !matches!(cols.as_i64(), Some(1) | Some(2)) {
+                    return Err("page_layout section columns must be 1 or 2".into());
+                }
+            }
+            if let Some(collapsed) = so.get("collapsed") {
+                if !collapsed.is_null() && !collapsed.is_boolean() {
+                    return Err("page_layout section collapsed must be a boolean".into());
+                }
+            }
             if let Some(props) = so.get("properties") {
                 let Some(parr) = props.as_array() else {
                     return Err("page_layout section properties must be an array".into());
@@ -1052,6 +1063,75 @@ pub fn validate_page_layout_config(v: &Value) -> Result<(), String> {
                             match mode.as_str() {
                                 Some(m) if PAGE_PROPERTY_MODES.contains(&m) => {}
                                 _ => return Err(format!("invalid page_layout property mode '{}'", mode.as_str().unwrap_or("?"))),
+                            }
+                        }
+                    }
+                    if let Some(pinned) = po.get("pinned") {
+                        if !pinned.is_null() && !pinned.is_boolean() {
+                            return Err("page_layout property pinned must be a boolean".into());
+                        }
+                    }
+                    if let Some(style) = po.get("style") {
+                        if !style.is_null() {
+                            let Some(style_obj) = style.as_object() else {
+                                return Err("page_layout property style must be an object".into());
+                            };
+                            if let Some(rules) = style_obj.get("rules") {
+                                if !rules.is_null() {
+                                    let Some(rarr) = rules.as_array() else {
+                                        return Err("page_layout property style rules must be an array".into());
+                                    };
+                                    if rarr.len() > 50 {
+                                        return Err("page_layout property style supports at most 50 rules".into());
+                                    }
+                                    let mut rule_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+                                    for rule in rarr {
+                                        let Some(ro) = rule.as_object() else {
+                                            return Err("page_layout property style rules must be objects".into());
+                                        };
+                                        if let Some(id) = ro.get("id") {
+                                            if !id.is_null() {
+                                                match id.as_str() {
+                                                    Some(s) if !s.trim().is_empty() => {
+                                                        if !rule_ids.insert(s.to_string()) {
+                                                            return Err(format!("page_layout style rule id '{s}' is duplicated"));
+                                                        }
+                                                    }
+                                                    _ => return Err("page_layout style rule id must be a non-empty string".into()),
+                                                }
+                                            }
+                                        }
+                                        let Some(op) = ro.get("op").and_then(|v| v.as_str()) else {
+                                            return Err("page_layout style rule op is required".into());
+                                        };
+                                        if !PAGE_STYLE_OPS.contains(&op) {
+                                            return Err(format!("invalid page_layout style op '{op}'"));
+                                        }
+                                        let Some(color) = ro.get("color").and_then(|v| v.as_str()) else {
+                                            return Err("page_layout style rule color is required".into());
+                                        };
+                                        if !ROW_FORMAT_COLORS.contains(&color) {
+                                            return Err(format!("invalid page_layout style color '{color}'"));
+                                        }
+                                        let Some(value) = ro.get("value") else {
+                                            return Err("page_layout style rule value is required".into());
+                                        };
+                                        if matches!(op, ">" | ">=" | "<" | "<=") {
+                                            if value.as_f64().is_none() {
+                                                return Err("page_layout numeric style rule value must be a number".into());
+                                            }
+                                        } else if op == "contains" {
+                                            if value.as_str().map(|s| s.trim().is_empty()).unwrap_or(true) {
+                                                return Err("page_layout contains style rule value must be a non-empty string".into());
+                                            }
+                                        } else {
+                                            let ok = value.is_number() || value.is_boolean() || value.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false);
+                                            if !ok {
+                                                return Err("page_layout style rule value must be a number, string or boolean".into());
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -4747,10 +4827,242 @@ pub fn template_properties(conn: &Connection, table_id: &str, preset: &Value) ->
 
 /// Property types a database column can declare via `config.prop_type`
 /// (the Notion-style "Add column" types).
-pub const COLUMN_PROPERTY_TYPES: [&str; 15] = [
+pub const COLUMN_PROPERTY_TYPES: [&str; 16] = [
     "text", "number", "select", "multi_select", "date", "files", "checkbox",
     "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula",
+    "button",
 ];
+
+const BUTTON_SIZES: [&str; 3] = ["small", "medium", "large"];
+const BUTTON_COLORS: [&str; 7] = ["accent", "neutral", "green", "blue", "orange", "red", "purple"];
+const BUTTON_ACTION_TYPES: [&str; 11] = [
+    "open", "dialog", "set", "if", "create_row", "set_props", "query",
+    "batch_update", "batch_delete", "append_blocks", "prepend_blocks",
+];
+const BUTTON_FIELD_TYPES: [&str; 8] = ["text", "long_text", "number", "checkbox", "date", "select", "url", "email"];
+const BUTTON_OPEN_TARGETS: [&str; 3] = ["page", "database", "current_page"];
+const BUTTON_OPEN_MODES: [&str; 4] = ["navigate", "new_tab", "modal", "side"];
+const BUTTON_FILTER_OPS: [&str; 10] = ["=", "!=", "contains", "not_contains", ">", ">=", "<", "<=", "is_empty", "is_not_empty"];
+const BUTTON_BLOCK_TYPES: [&str; 8] = ["paragraph", "h2", "h3", "bullet", "numbered", "todo", "quote", "divider"];
+
+fn validate_button_expr(expr: &Value, what: &str) -> Result<(), String> {
+    let Some(s) = expr.as_str() else {
+        return Err(format!("invalid button {what}: expected a string"));
+    };
+    if s.trim().is_empty() {
+        return Ok(());
+    }
+    crate::formula::check_syntax(s).map_err(|e| format!("invalid button {what} formula: {e}"))
+}
+
+fn validate_button_action(action: &Value, depth: usize) -> Result<(), String> {
+    if depth > 24 {
+        return Err("invalid button action: nesting too deep".into());
+    }
+    let Some(o) = action.as_object() else {
+        return Err("invalid button action: expected an object".into());
+    };
+    let ty = o.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if !BUTTON_ACTION_TYPES.contains(&ty) {
+        return Err(format!("unknown button action type '{ty}'"));
+    }
+    if let Some(v) = o.get("id") {
+        if !v.is_string() && !v.is_null() {
+            return Err("invalid button action id: expected a string".into());
+        }
+    }
+    match ty {
+        "open" => {
+            if let Some(v) = o.get("target") {
+                if !v.is_null() && !v.as_str().map(|s| BUTTON_OPEN_TARGETS.contains(&s)).unwrap_or(false) {
+                    return Err(format!("invalid button open target '{}'", v.as_str().unwrap_or("?")));
+                }
+            }
+            if let Some(v) = o.get("mode") {
+                if !v.is_null() && !v.as_str().map(|s| BUTTON_OPEN_MODES.contains(&s)).unwrap_or(false) {
+                    return Err(format!("invalid button open mode '{}'", v.as_str().unwrap_or("?")));
+                }
+            }
+            if let Some(v) = o.get("openCurrentPage") {
+                if !v.is_null() && !v.is_boolean() {
+                    return Err("invalid button openCurrentPage: expected a boolean".into());
+                }
+            }
+            if let Some(v) = o.get("targetId") {
+                if !v.is_null() && !v.is_string() {
+                    return Err("invalid button targetId: expected a string".into());
+                }
+            }
+        }
+        "dialog" => {
+            for k in ["title", "description"] {
+                if let Some(v) = o.get(k) {
+                    if !v.is_null() && !v.is_string() {
+                        return Err(format!("invalid button dialog {k}: expected a string"));
+                    }
+                }
+            }
+            if let Some(fields) = o.get("fields") {
+                let Some(arr) = fields.as_array() else { return Err("invalid button dialog fields: expected an array".into()); };
+                for f in arr {
+                    let Some(fo) = f.as_object() else { return Err("invalid button dialog field: expected an object".into()); };
+                    if let Some(k) = fo.get("key") {
+                        if !k.is_string() && !k.is_null() {
+                            return Err("invalid button dialog field key: expected a string".into());
+                        }
+                    }
+                    if let Some(ft) = fo.get("type") {
+                        if !ft.is_null() && !ft.as_str().map(|s| BUTTON_FIELD_TYPES.contains(&s)).unwrap_or(false) {
+                            return Err(format!("unknown button dialog field type '{}'", ft.as_str().unwrap_or("?")));
+                        }
+                    }
+                }
+            }
+        }
+        "set" => {
+            if let Some(v) = o.get("name") {
+                if !v.is_null() && !v.is_string() {
+                    return Err("invalid button variable name: expected a string".into());
+                }
+            }
+            if let Some(v) = o.get("expr") {
+                validate_button_expr(v, "set expression")?;
+            }
+        }
+        "if" => {
+            if let Some(v) = o.get("condition") {
+                validate_button_expr(v, "condition")?;
+            }
+            for branch in ["then", "else"] {
+                if let Some(v) = o.get(branch) {
+                    let Some(arr) = v.as_array() else { return Err(format!("invalid button branch '{branch}': expected an array")); };
+                    for a in arr {
+                        validate_button_action(a, depth + 1)?;
+                    }
+                }
+            }
+        }
+        "create_row" | "query" | "batch_update" | "batch_delete" => {
+            if let Some(v) = o.get("tableId") {
+                if !v.is_null() && !v.is_string() {
+                    return Err("invalid button tableId: expected a string".into());
+                }
+            }
+            for list_key in ["fields", "values"] {
+                if let Some(v) = o.get(list_key) {
+                    let Some(arr) = v.as_array() else { return Err(format!("invalid button {list_key}: expected an array")); };
+                    for item in arr {
+                        let Some(io) = item.as_object() else { return Err(format!("invalid button {list_key} entry: expected an object")); };
+                        if let Some(x) = io.get("key") {
+                            if !x.is_null() && !x.is_string() {
+                                return Err("invalid button mapping key: expected a string".into());
+                            }
+                        }
+                        if let Some(x) = io.get("expr") {
+                            validate_button_expr(x, "mapping expression")?;
+                        }
+                    }
+                }
+            }
+            if let Some(v) = o.get("filters") {
+                let Some(arr) = v.as_array() else { return Err("invalid button filters: expected an array".into()); };
+                for item in arr {
+                    let Some(fo) = item.as_object() else { return Err("invalid button filter: expected an object".into()); };
+                    if let Some(x) = fo.get("field") {
+                        if !x.is_null() && !x.is_string() {
+                            return Err("invalid button filter field: expected a string".into());
+                        }
+                    }
+                    if let Some(x) = fo.get("op") {
+                        if !x.is_null() && !x.as_str().map(|s| BUTTON_FILTER_OPS.contains(&s)).unwrap_or(false) {
+                            return Err(format!("invalid button filter op '{}'", x.as_str().unwrap_or("?")));
+                        }
+                    }
+                    if let Some(x) = fo.get("valueExpr") {
+                        validate_button_expr(x, "filter value")?;
+                    }
+                }
+            }
+            if let Some(x) = o.get("varName") {
+                if !x.is_null() && !x.is_string() {
+                    return Err("invalid button query varName: expected a string".into());
+                }
+            }
+            if let Some(x) = o.get("displayColumns") {
+                if !x.is_null() {
+                    let Some(arr) = x.as_array() else { return Err("invalid button displayColumns: expected an array".into()); };
+                    if arr.iter().any(|v| !v.is_string()) {
+                        return Err("invalid button displayColumns: expected strings".into());
+                    }
+                }
+            }
+        }
+        "append_blocks" | "prepend_blocks" => {
+            if let Some(v) = o.get("target") {
+                if !v.is_null() && !matches!(v.as_str(), Some("current") | Some("page")) {
+                    return Err(format!("invalid button block target '{}'", v.as_str().unwrap_or("?")));
+                }
+            }
+            if let Some(v) = o.get("pageId") {
+                if !v.is_null() && !v.is_string() {
+                    return Err("invalid button pageId: expected a string".into());
+                }
+            }
+            if let Some(v) = o.get("blocks") {
+                let Some(arr) = v.as_array() else { return Err("invalid button blocks: expected an array".into()); };
+                for item in arr {
+                    let Some(bo) = item.as_object() else { return Err("invalid button block: expected an object".into()); };
+                    if let Some(bty) = bo.get("type") {
+                        if !bty.is_null() && !bty.as_str().map(|s| BUTTON_BLOCK_TYPES.contains(&s)).unwrap_or(false) {
+                            return Err(format!("unknown button block type '{}'", bty.as_str().unwrap_or("?")));
+                        }
+                    }
+                    if let Some(t) = bo.get("text") {
+                        if !t.is_null() && !t.is_string() {
+                            return Err("invalid button block text: expected a string".into());
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn validate_button_config(config: &Value) -> Result<(), String> {
+    let Some(button) = config.get("button") else { return Ok(()); };
+    if button.is_null() {
+        return Ok(());
+    }
+    let Some(o) = button.as_object() else {
+        return Err("invalid button config: config.button must be an object".into());
+    };
+    if let Some(v) = o.get("label") {
+        if !v.is_null() && !v.is_string() {
+            return Err("invalid button label: expected a string".into());
+        }
+    }
+    if let Some(v) = o.get("size") {
+        if !v.is_null() && !v.as_str().map(|s| BUTTON_SIZES.contains(&s)).unwrap_or(false) {
+            return Err(format!("invalid button size '{}'", v.as_str().unwrap_or("?")));
+        }
+    }
+    if let Some(v) = o.get("color") {
+        if !v.is_null() && !v.as_str().map(|s| BUTTON_COLORS.contains(&s)).unwrap_or(false) {
+            return Err(format!("invalid button color '{}'", v.as_str().unwrap_or("?")));
+        }
+    }
+    if let Some(actions) = o.get("actions") {
+        let Some(arr) = actions.as_array() else {
+            return Err("invalid button actions: expected an array".into());
+        };
+        for a in arr {
+            validate_button_action(a, 0)?;
+        }
+    }
+    Ok(())
+}
 
 /// Validate a column's declared Notion-style property type (`config.prop_type`)
 /// if present: it must be one of COLUMN_PROPERTY_TYPES. The legacy "status"
@@ -4764,6 +5076,9 @@ fn validate_prop_type(config: &Value) -> Result<(), String> {
             }
             if !COLUMN_PROPERTY_TYPES.contains(&s) {
                 return Err(format!("unknown prop_type '{s}'"));
+            }
+            if s == "button" {
+                validate_button_config(config)?;
             }
         }
     }

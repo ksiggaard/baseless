@@ -107,3 +107,9 @@ status line.
 | [0074](0074-page-property-layout.md) | Database-wide row-page property layout with custom sections, tabs, sizes and display modes (default remains flat) | accepted |
 | [0075](0075-person-address-book.md) | Person properties use a predefined, extensible People address-book database with default contact fields/options | superseded by 0076 |
 | [0076](0076-remove-person-address-book.md) | Remove the Person property type and the predefined People address-book database | accepted |
+| [0077](0077-page-layout-advanced.md) | Advanced page-property layouts (drag, columns/collapse, styles, linked records, copy/add) and numeric rollup formatting | accepted |
+| [0078](0078-git-auto-sync.md) | Optional background Git auto-sync at 1/5/10/30/60 minute intervals, skipped when nothing changed | accepted |
+| [0079](0079-pinned-properties.md) | Pin page-layout properties above tabs across every page in a database | accepted |
+| [0080](0080-summary-blocks-sparklines.md) | Formula summary blocks and sparkline SVG blocks driven by database numeric/formula columns | accepted |
+| [0081](0081-button-property-block.md) | Button property and block with flow-scoped temporary variables, branching, dialogs and database/page actions | accepted |
+| [0082](0082-ai-button-formula-assist.md) | Inline AI assistance in Button and Formula editors (describe flow/formula, AI fills the editor for review) | accepted |

@@ -10,6 +10,8 @@ export function runGitJob(op, { root, args } = {}) {
       return git.testGitConnection(root);
     case "auto-check":
       return git.checkRemoteUpdate(root);
+    case "auto-sync":
+      return git.autoSyncWorkspace(root);
     case "init": {
       git.initGitWorkspace(root, a);
       let pushError = null;

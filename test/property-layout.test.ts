@@ -20,7 +20,7 @@ test("default layout matches the existing flat property list", () => {
   assert.equal(layout.sections[0].tab, null);
   assert.deepEqual(layout.sections[0].properties, keys.map((key) => ({ key, size: "normal", mode: "default" })));
   assert.deepEqual(PAGE_PROPERTY_SIZES.map((x: any) => x.id), ["normal", "large", "full"]);
-  assert.deepEqual(PAGE_PROPERTY_MODES.map((x: any) => x.id), ["default", "compact", "card", "stat", "callout", "meter"]);
+  assert.deepEqual(PAGE_PROPERTY_MODES.map((x: any) => x.id), ["default", "compact", "card", "stat", "callout", "meter", "records"]);
 });
 
 test("meter mode derives a clamped percentage from numbers, percents, strings and formula text", () => {
