@@ -282,6 +282,19 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   your branch is behind or ahead. Change the **Online check** interval under
   **Workspace → Git hosting → Remote & auth…** to anywhere from 1–60 minutes,
   or choose **Manual only** to skip periodic checks.
+- **Auto-sync** — optionally let Baseless sync in the background on a fixed
+  interval: **1, 5, 10, 30, 60 minutes** (default **Off**). Choose the
+  interval in **Workspace → Git hosting → Remote & auth…**. Each run fetches
+  the remote and syncs only when something actually changed — local
+  uncommitted changes, commits ahead, or remote commits behind; unchanged
+  workspaces are skipped with no commit or push. Local changes are committed
+  and pushed, remote changes are pulled/merged first, and conflicts pause for
+  the normal resolver.
+- **Sync on local change** — tick this option in **Workspace → Git hosting →
+  Remote & auth…** to run auto-sync shortly after synced workspace files
+  change. The file watcher ignores `.git`, the `local/` cache and
+  `.baseless/`, debounces bursts of edits, and still skips unchanged syncs.
+  It works independently of the interval auto-sync (which can stay Off).
 - **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
   The app uses merge commits and never force-pushes.
 - **Revision history** — in a Git workspace, **Revision history** is

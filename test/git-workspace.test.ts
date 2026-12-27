@@ -10,6 +10,7 @@ import {
   configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
   createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
   conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
+  autoSyncWorkspace, AUTO_SYNC_INTERVALS,
   pushWorkspace as push,
 } from "../electron/git-workspace.js";
 
@@ -607,6 +608,80 @@ test("new and cloned Git workspaces default all file formats off but preserve ex
     initGitWorkspace(root2, { remoteUrl: remote });
     const kept = JSON.parse(readFileSync(join(root2, "workspace.json"), "utf8"));
     assert.deepEqual(kept.content, original.content);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("git config stores the auto-sync interval (default off, 1/5/10/30/60 supported, clamped 1-60)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-autosync-config-"));
+  try {
+    seedWorkspace(dir);
+    assert.deepEqual([...AUTO_SYNC_INTERVALS], [1, 5, 10, 30, 60]);
+    assert.equal(readGitConfig(dir).autoSyncMinutes, 0);
+    assert.equal(gitStatus(dir).autoSyncMinutes, 0);
+    assert.equal(readGitConfig(dir).syncOnChange, false);
+    assert.equal(gitStatus(dir).syncOnChange, false);
+    assert.equal(writeGitConfig(dir, { syncOnChange: true }).syncOnChange, true);
+    assert.equal(gitStatus(dir).syncOnChange, true);
+    assert.equal(writeGitConfig(dir, { syncOnChange: false }).syncOnChange, false);
+    for (const n of [1, 5, 10, 30, 60]) assert.equal(writeGitConfig(dir, { autoSyncMinutes: n }).autoSyncMinutes, n);
+    assert.equal(writeGitConfig(dir, { autoSyncMinutes: 0 }).autoSyncMinutes, 0);
+    assert.equal(writeGitConfig(dir, { autoSyncMinutes: 999 }).autoSyncMinutes, 60);
+    assert.equal(writeGitConfig(dir, { autoSyncMinutes: -5 }).autoSyncMinutes, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("autoSyncWorkspace skips unchanged repos and syncs only when local or remote changed", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-autosync-"));
+  try {
+    const remote = makeBareRemote(dir);
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, { remoteUrl: remote });
+    pushWorkspace(root);
+    const head0 = git(root, ["rev-parse", "HEAD"]);
+
+    // Nothing changed locally or remotely: no commit, pull or push.
+    const unchanged = autoSyncWorkspace(root);
+    assert.equal(unchanged.ok, true, JSON.stringify(unchanged));
+    assert.equal(unchanged.skipped, true, JSON.stringify(unchanged));
+    assert.equal(unchanged.reason, "unchanged");
+    assert.equal(unchanged.committed, false);
+    assert.equal(unchanged.pulled, false);
+    assert.equal(unchanged.pushed, false);
+    assert.equal(git(root, ["rev-parse", "HEAD"]), head0);
+
+    // Local change only: auto-commit and push.
+    writeFileSync(join(root, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nlocal auto-sync change\n");
+    const local = autoSyncWorkspace(root);
+    assert.equal(local.ok, true, JSON.stringify(local));
+    assert.equal(local.skipped, false);
+    assert.equal(local.committed, true);
+    assert.equal(local.pushed, true);
+    assert.equal(local.pulled, false);
+    assert.equal(local.changed, true);
+    assert.equal(gitStatus(root).dirty, false);
+    assert.equal(git(root, ["rev-parse", "origin/main"]), git(root, ["rev-parse", "HEAD"]));
+    assert.match(git(remote, ["show", "main:docs/DOC-1.md"]), /local auto-sync change/);
+
+    // Remote change only: fetch and pull, no new local push needed.
+    const other = join(dir, "other");
+    cloneGitWorkspace({ dest: other, remoteUrl: remote });
+    writeFileSync(join(other, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nremote auto-sync change\n");
+    pushWorkspace(other);
+    const remoteChanged = autoSyncWorkspace(root);
+    assert.equal(remoteChanged.ok, true, JSON.stringify(remoteChanged));
+    assert.equal(remoteChanged.skipped, false);
+    assert.equal(remoteChanged.pulled, true);
+    assert.equal(remoteChanged.committed, false);
+    assert.equal(remoteChanged.pushed, false);
+    assert.equal(remoteChanged.changed, true);
+    assert.match(readFileSync(join(root, "docs", "DOC-1.md"), "utf8"), /remote auto-sync change/);
+    assert.equal(gitStatus(root).dirty, false);
+    assert.equal(gitStatus(root).behind, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -517,7 +517,16 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let row_id = args.get("rowId").and_then(|v| v.as_str()).unwrap_or("");
             let expr = args.get("expr").and_then(|v| v.as_str()).ok_or("eval_formula requires args.expr")?;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-            let val = if row_id.is_empty() || table_id.is_empty() {
+            let vars = args.get("vars").filter(|v| v.is_object()).map(crate::formula::vars_from_json);
+            let val = if let Some(vars) = vars {
+                if row_id.is_empty() || table_id.is_empty() {
+                    let ctx = crate::formula::DbCtx { conn, now, cache: std::cell::RefCell::new(std::collections::HashMap::new()) };
+                    let row = if table_id.is_empty() { None } else { Some(crate::formula::RowRef { id: String::new(), table_id: table_id.to_string(), title: String::new() }) };
+                    crate::formula::eval_source_with_vars(expr, &ctx, row, &vars)?
+                } else {
+                    crate::formula::eval_for_row_with_vars(conn, table_id, row_id, expr, now, &vars)?
+                }
+            } else if row_id.is_empty() || table_id.is_empty() {
                 // No row context: evaluate with the table's columns (props null)
                 // via a synthetic row.
                 let ctx = crate::formula::DbCtx { conn, now, cache: std::cell::RefCell::new(std::collections::HashMap::new()) };

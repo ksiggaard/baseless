@@ -29,10 +29,12 @@ import { backupWorkspace } from "./workspace-backup.js";
 import { editContextMenuTemplate } from "./edit-context-menu.js";
 import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js";
 import { runGitJobAsync } from "./git-worker-client.js";
+import { watchWorkspaceChanges } from "./workspace-watch.js";
 import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPrefs, writeAiPrefs } from "./ai-prefs.js";
 import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
 import { callProvider, claudeCliAvailable } from "./ai-providers.js";
 import { buildSystemPrompt } from "./ai-prompt.js";
+import { buildAiAssistRequest } from "./ai-assist.js";
 import { AI_TOOLS } from "./ai-tools.js";
 import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
 import { searchWeb, fetchWebPage, fetchWebImage } from "./ai-web.js";
@@ -89,6 +91,9 @@ function startEmbedHost() {
 let win;
 let core;
 let currentRoot = null;
+let workspaceWatcher = null;
+let gitWorkerActive = 0;
+let workspaceWatchSuppressUntil = 0;
 let currentMigrations = null;
 
 function dataDir() {
@@ -395,6 +400,18 @@ async function refreshMigrationStatus() {
   return currentMigrations;
 }
 
+function startWorkspaceWatch(root) {
+  try { workspaceWatcher?.close?.(); } catch { /* ignore */ }
+  workspaceWatcher = null;
+  if (!root) return;
+  workspaceWatcher = watchWorkspaceChanges(root, (rel) => {
+    if (gitWorkerActive > 0 || Date.now() < workspaceWatchSuppressUntil) return;
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed?.()) w.webContents.send("git:local-change", { path: rel });
+    }
+  }, { debounceMs: 1200 });
+}
+
 async function openRoot(root, { fresh = false, remember = true } = {}) {
   const brandNew = fresh || (!existsSync(join(root, "workspace.json")) && !existsSync(join(root, "docs")) && !existsSync(join(root, "log")));
   mkdirSync(root, { recursive: true });
@@ -405,6 +422,7 @@ async function openRoot(root, { fresh = false, remember = true } = {}) {
   core?.stop();
   core = new CoreClient({ root, index, bin: resolveCoreBin(appDir, app.isPackaged) }).start();
   currentRoot = root;
+  startWorkspaceWatch(root);
   currentMigrations = null;
   await core.request("set_author", { name: getUiPrefs().author || "" }).catch(() => {});
   if (brandNew) {
@@ -805,6 +823,33 @@ app.whenReady().then(async () => {
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
+  ipcMain.handle("ai:generate", async (_e, payload = {}) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    const prefs = getAiPrefs();
+    if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
+    const check = validateAiConfig(prefs, { claudeCliAvailable: aiHasClaudeCli() });
+    if (!check.ok) return { ok: false, error: check.error || "AI configuration is incomplete." };
+    try {
+      const wsAi = readWorkspaceAi(currentRoot);
+      const meta = readWorkspaceMeta(currentRoot);
+      const built = buildAiAssistRequest(payload || {}, {
+        workspaceName: meta.name,
+        instructions: wsAi.instructions,
+        memory: wsAi.memory,
+        skills: wsAi.skills,
+        clientMemory: readClientMemory(aiClientMemoryFile()),
+      });
+      const result = await callProvider(prefs, {
+        systemPrompt: built.systemPrompt,
+        messages: built.messages,
+        tools: [],
+        cwd: currentRoot,
+      }, { claudeCliAvailable: aiHasClaudeCli() });
+      return { ok: true, content: result.content || "" };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("ai:web-search", async (_e, payload = {}) => {
     const prefs = getAiPrefs();
     if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
@@ -999,7 +1044,11 @@ app.whenReady().then(async () => {
   const gitWorkerUrl = new URL("./git-worker.js", import.meta.url);
   const runGitWorker = (op, args = {}) => {
     if (!currentRoot) return Promise.resolve({ ok: false, error: "no workspace open" });
-    return runGitJobAsync(gitWorkerUrl, { op, root: currentRoot, args: args || {} });
+    gitWorkerActive += 1;
+    return runGitJobAsync(gitWorkerUrl, { op, root: currentRoot, args: args || {} }).finally(() => {
+      gitWorkerActive = Math.max(0, gitWorkerActive - 1);
+      workspaceWatchSuppressUntil = Date.now() + 1200;
+    });
   };
   const gitWorkerHandler = (op, argsFromPayload) => async (_e, payload) => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };
@@ -1012,6 +1061,7 @@ app.whenReady().then(async () => {
   };
   ipcMain.handle("git:status", () => gitGuard(() => ({ ok: true, status: gitStatus(currentRoot) })));
   ipcMain.handle("git:auto-check", gitWorkerHandler("auto-check"));
+  ipcMain.handle("git:auto-sync", gitWorkerHandler("auto-sync"));
   ipcMain.handle("git:configure", (_e, patch) => gitGuard(() => ({ ok: true, status: configureGitWorkspace(currentRoot, patch || {}) })));
   ipcMain.handle("git:test", gitWorkerHandler("test"));
   ipcMain.handle("git:init", async (_e, opts = {}) => {

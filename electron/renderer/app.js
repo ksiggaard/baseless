@@ -31,7 +31,7 @@ import { spoilerRedactionLines } from "./spoiler-block.js";
 import { highlightFormula, FORMULA_DOC_SECTIONS } from "./formula-highlight.js";
 import { autocompleteFormula, indentFormula, autoIndentEnter } from "./formula-editor-model.js";
 import { formulaRowRef, formulaHasRowRef, formulaValueItems, formulaDisplayText } from "./formula-value-model.js";
-import { PAGE_PROPERTY_SIZES, PAGE_PROPERTY_MODES, normalizePageLayout, updatePageLayoutTab, removePageLayoutTab, addPageLayoutTab, addPageLayoutSection, updatePageLayoutSection, removePageLayoutSection, movePageLayoutProperty, reorderPageLayoutProperty, updatePageLayoutProperty, pageLayoutPropertyOptions, pagePropertyMeterPercent } from "./property-layout-model.js";
+import { PAGE_PROPERTY_SIZES, PAGE_PROPERTY_MODES, PAGE_STYLE_COLORS, PAGE_STYLE_OPS, normalizePageLayout, updatePageLayoutTab, removePageLayoutTab, addPageLayoutTab, addPageLayoutSection, updatePageLayoutSection, removePageLayoutSection, movePageLayoutProperty, insertPageLayoutProperty, reorderPageLayoutProperty, reorderPageLayoutSection, movePageLayoutSection, movePageLayoutTab, reorderPageLayoutTab, updatePageLayoutProperty, normalizePagePropertyStyle, pagePropertyStyleColor, mergePageLayoutFrom, pageLayoutPropertyOptions, pagePropertyMeterPercent } from "./property-layout-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
@@ -41,7 +41,7 @@ import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumbe
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
-import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
+import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue, rollupNumberFormat } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
@@ -60,12 +60,15 @@ import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, cal
 import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalendarEvents } from "./overall-calendar-model.js";
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
 import { renderChartSvg } from "./chart-svg.js";
+import { SUMMARY_AGGREGATIONS, isSummaryLang, defaultSummaryConfig, parseSummaryConfig, serializeSummaryConfig, buildSummaryData } from "./summary-block-model.js";
+import { BUTTON_SIZES, BUTTON_COLORS, BUTTON_ACTION_TYPES, BUTTON_DIALOG_FIELD_TYPES, BUTTON_OPEN_TARGETS, BUTTON_OPEN_MODES, BUTTON_FILTER_OPS, BUTTON_BLOCK_TYPES, defaultButtonConfig, normalizeButtonConfig, parseButtonConfig, serializeButtonConfig, createButtonAction, updateButtonAction, removeButtonAction, insertButtonAction, moveButtonAction } from "./button-model.js";
 import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, createMetricWidget, updateDashboardWidget, removeDashboardWidget, moveDashboardWidget, duplicateDashboardWidget, resolveDashboardWidgets, suggestDashboardWidgets, resolveWidgetSpan, formatMetricValue } from "./dashboard-model.js";
 import { TIMELINE_ZOOMS, TIMELINE_DEFAULT_ZOOM, normalizeTimelineConfig, resolveTimelineBindings, buildTimelineItems, timelineRange, timelineAxis, timelineBarGeometry, timelineTodayX, buildTimelineLanes, formatTimelineSpan } from "./timeline-model.js";
 import { ROW_FORMAT_COLORS, normalizeRowFormattingConfig, createRowFormatRule, rowFormattingColorMap, rowFormattingBackground } from "./row-formatting-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
+import { parseButtonAssistResponse, parseFormulaAssistResponse } from "../ai-assist.js";
 import { AI_MODES, normalizeAiMode, nextAiMode, aiModeInfo, aiModeAllowsTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
@@ -292,6 +295,7 @@ const state = {
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
   pageLayoutTab: {},     // database tableId -> active page-properties tab id (session state)
+  pageSectionCollapsed: {}, // database tableId -> { sectionId: collapsed } session overrides
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
@@ -739,6 +743,11 @@ async function refresh() {
 
 let gitAutoCheckTimer = null;
 let gitAutoCheckedRoot = null;
+let gitAutoCheckInFlight = false;
+let gitAutoSyncTimer = null;
+let gitAutoSyncInFlight = false;
+let gitChangeSyncTimer = null;
+const GIT_AUTO_SYNC_INTERVALS = [1, 5, 10, 30, 60];
 
 function refreshWorkspaceReloadButton() {
   const old = document.querySelector(".workspace-reload-btn");
@@ -746,14 +755,69 @@ function refreshWorkspaceReloadButton() {
 }
 
 async function runGitAutoCheck() {
-  if (!api.gitAutoCheck || state.gitBusy) return;
+  if (!api.gitAutoCheck || state.gitBusy || gitAutoCheckInFlight || gitAutoSyncInFlight) return;
   if (!(state.gitStatus && state.gitStatus.repo)) return;
+  gitAutoCheckInFlight = true;
   let r = null;
-  try { r = await api.gitAutoCheck?.(); } catch { r = null; }
+  try { r = await api.gitAutoCheck?.(); } catch { r = null; } finally { gitAutoCheckInFlight = false; }
   if (r && r.ok && r.status) {
     state.gitStatus = r.status;
     refreshWorkspaceReloadButton();
   }
+}
+
+async function runGitAutoSync({ quiet = false } = {}) {
+  if (!api.gitAutoSync || state.gitBusy || gitAutoSyncInFlight || gitAutoCheckInFlight) return;
+  if (!(state.gitStatus && state.gitStatus.repo)) return;
+  gitAutoSyncInFlight = true;
+  let r = null;
+  try { r = await api.gitAutoSync?.(); } catch { r = null; } finally { gitAutoSyncInFlight = false; }
+  if (!r) return;
+  if (r.status) {
+    state.gitStatus = r.status;
+    refreshWorkspaceReloadButton();
+  }
+  if (r.ok && !r.skipped) {
+    if (r.pulled) { await reload(); render(); }
+    if (!quiet) {
+      const parts = [];
+      if (r.pulled) parts.push("pulled");
+      if (r.pushed) parts.push("pushed");
+      if (r.committed && !r.pushed && !r.pulled) parts.push("committed");
+      showToast(parts.length ? `Auto-sync: ${parts.join(" · ")}` : "Auto-synced with Git");
+    }
+  }
+}
+
+/** Debounced sync after local workspace file changes (Git setting
+ *  `syncOnChange`). Works independently of the interval auto-sync. */
+function scheduleGitSyncOnChange() {
+  if (!(state.gitStatus && state.gitStatus.repo && state.gitStatus.syncOnChange)) return;
+  if (gitChangeSyncTimer) clearTimeout(gitChangeSyncTimer);
+  const attempt = async () => {
+    gitChangeSyncTimer = null;
+    const st = state.gitStatus;
+    if (!(st && st.repo && st.syncOnChange)) return;
+    if (state.gitBusy || gitAutoSyncInFlight || gitAutoCheckInFlight) {
+      gitChangeSyncTimer = setTimeout(attempt, 500);
+      return;
+    }
+    await runGitAutoSync({ quiet: true });
+  };
+  gitChangeSyncTimer = setTimeout(attempt, 700);
+}
+
+function scheduleGitAutoSync() {
+  if (gitAutoSyncTimer) { clearTimeout(gitAutoSyncTimer); gitAutoSyncTimer = null; }
+  const st = state.gitStatus;
+  const mins = st && st.repo ? Number(st.autoSyncMinutes ?? 0) : 0;
+  if (!Number.isFinite(mins) || mins <= 0) return;
+  const minutes = Math.max(1, Math.min(60, Math.round(mins)));
+  gitAutoSyncTimer = setTimeout(async () => {
+    gitAutoSyncTimer = null;
+    await runGitAutoSync();
+    scheduleGitAutoSync();
+  }, minutes * 60_000);
 }
 
 function scheduleGitAutoCheck(immediate = false) {
@@ -780,6 +844,7 @@ async function refreshGitStatus() {
   const rootChanged = gitAutoCheckedRoot !== state.root;
   gitAutoCheckedRoot = state.root;
   scheduleGitAutoCheck(rootChanged);
+  scheduleGitAutoSync();
   return state.gitStatus;
 }
 
@@ -1398,6 +1463,8 @@ const BLOCK_COMMANDS = [
   { type: "spoiler", keywords: ["spoiler", "secret", "hidden", "hide", "reveal"], label: "Spoiler", hint: "Hidden text revealed with an eye button" },
   { type: "code", keywords: ["code", "codeblock", "pre"], label: "Code", hint: "Capture a code snippet" },
   { type: "__chart", keywords: ["chart", "graph", "plot", "bar", "line", "pie", "donut", "radar", "scatter", "bubble", "visualization"], label: "Chart", hint: "Create a chart from database rows" },
+  { type: "__summary", keywords: ["summary", "metric", "kpi", "sparkline", "formula summary", "stat"], label: "Formula summary / sparkline", hint: "Show a metric or sparkline from a numeric or formula column" },
+  { type: "__button", keywords: ["button", "action", "flow", "automation", "run", "script"], label: "Button", hint: "Add a button that runs actions (dialog, set variable, branch, database…)" },
   { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
@@ -1900,6 +1967,66 @@ function applyCommand(type) {
       if (cur) cur.text = jsonText;
       blocksCommit();
       rerenderMain();
+    });
+    return;
+  }
+  if (type === "__summary") {
+    const uid = slash.blockUid;
+    const blocks = editorBlocks();
+    const b = blocks.find((x) => x.__uid === uid);
+    closeSlash();
+    if (!b) return;
+    b.type = "code";
+    b.text = serializeSummaryConfig(defaultSummaryConfig());
+    b.lang = "summary";
+    delete b.line_numbers;
+    delete b.preview_only;
+    const at = blocks.indexOf(b);
+    if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
+      const after = newBlock("paragraph", "");
+      after.__uid = blockEditorData().__uid.next++;
+      blocks.splice(at + 1, 0, after);
+    }
+    blocksCommit();
+    rerenderMain();
+    openSummaryConfigDialog(b.text, (jsonText) => {
+      const cur = editorBlocks().find((x) => String(x.__uid) === String(uid));
+      if (cur) cur.text = jsonText;
+      blocksCommit();
+      rerenderMain();
+    });
+    return;
+  }
+  if (type === "__button") {
+    const uid = slash.blockUid;
+    const blocks = editorBlocks();
+    const b = blocks.find((x) => x.__uid === uid);
+    closeSlash();
+    if (!b) return;
+    b.type = "code";
+    b.text = serializeButtonConfig(defaultButtonConfig({ label: "Button" }));
+    b.lang = "button";
+    delete b.line_numbers;
+    delete b.preview_only;
+    const at = blocks.indexOf(b);
+    if (!(blocks[at + 1] && blocks[at + 1].type === "paragraph" && !(blocks[at + 1].text || "").trim())) {
+      const after = newBlock("paragraph", "");
+      after.__uid = blockEditorData().__uid.next++;
+      blocks.splice(at + 1, 0, after);
+    }
+    blocksCommit();
+    rerenderMain();
+    openButtonEditor({
+      config: parseButtonConfig(b.text).ok ? parseButtonConfig(b.text).config : defaultButtonConfig(),
+      title: "Configure button block",
+      context: currentButtonContext({ source: "editor" }),
+      onSave: async (cfg) => {
+        const cur = editorBlocks().find((x) => String(x.__uid) === String(uid));
+        if (cur) cur.text = serializeButtonConfig(cfg);
+        blocksCommit();
+        rerenderMain();
+        return true;
+      },
     });
     return;
   }
@@ -3486,7 +3613,7 @@ async function reloadTable(id) {
 }
 
 /** "+ Add column": Notion-style property picker (name + type list). */
-function openAddColumnDialog(tableId, tableData, rowPageId = null) {
+function openAddColumnDialog(tableId, tableData, rowPageId = null, opts = {}) {
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
   const existingKeys = (tableData?.column_defs || []).map((d) => d.key);
@@ -3536,6 +3663,38 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null) {
       });
       return;
     }
+    if (propType === "button") {
+      close();
+      const key0 = columnKeyFor(label, existingKeys);
+      const columnTableId = realTableId(tableId);
+      await openButtonEditor({
+        config: defaultButtonConfig({ label: label || "Button" }),
+        title: `New button property — ${label || "Button"}`,
+        context: currentButtonContext({ tableId: columnTableId, source: "editor" }),
+        onSave: async (cfg) => {
+          let key = key0;
+          const payload = (k) => ({ tableId, key: k, label, field_type: "scalar", config: { prop_type: "button", button: normalizeButtonConfig(cfg) } });
+          let r = await apiTableRequest("add_column", payload(key));
+          if (!r.ok && /already exists/.test(String(r.error || ""))) {
+            key = columnKeyFor(label, [...existingKeys, key, `${key}_2`]);
+            r = await apiTableRequest("add_column", payload(key));
+          }
+          if (!r.ok) { showToast(r.error || "request failed"); return false; }
+          const res = r.result;
+          if (!res) return false;
+          if (opts.targetSectionId && opts.pageLayout && rowPageId) {
+            const keys = [...(Array.isArray(opts.entries) ? opts.entries.map((e) => e.name) : []), key];
+            let next = normalizePageLayout(opts.pageLayout, keys);
+            next = insertPageLayoutProperty(next, key, opts.targetSectionId);
+            await savePageLayout(tableId, next);
+          }
+          if (rowPageId) await reloadRowPage(rowPageId);
+          else await reloadTable(tableId);
+          return true;
+        },
+      });
+      return;
+    }
     // Row page: the database's existing keys are already in `existingKeys`;
     // re-derive a free key server-side too if a stale list collides (e.g.
     // "Priority" taken → "Priority 2"), so adding from a row page never fails
@@ -3553,6 +3712,12 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null) {
     if (!r.ok) { showToast(r.error || "request failed"); return; }
     const res = r.result;
     if (!res) return;
+    if (opts.targetSectionId && opts.pageLayout && rowPageId) {
+      const keys = [...(Array.isArray(opts.entries) ? opts.entries.map((e) => e.name) : []), key];
+      let next = normalizePageLayout(opts.pageLayout, keys);
+      next = insertPageLayoutProperty(next, key, opts.targetSectionId);
+      await savePageLayout(tableId, next);
+    }
     close();
     // On a row page the new column is added to the row's database: reload the
     // row page (its property list is the database's columns) as well as the
@@ -3848,6 +4013,15 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
       await openFormulaDialog({ tableId, def, label: def.label || def.key, onDone: async () => { await reloadTable(tableId); } });
       return;
     }
+    if (propType === "button") {
+      const spec = columnSpecFor("button");
+      const cfg = { ...(def.config || {}), ...(spec.config || {}), button: buttonConfigFromDef(def) };
+      delete cfg.rollup;
+      delete cfg.formula;
+      const res = await dbRequest("update_column", { columnId: def.id, field_type: spec.field_type, config: cfg });
+      if (res) await reloadTable(tableId);
+      return;
+    }
     const spec = columnSpecFor(propType);
     const cfg = { ...(def.config || {}), ...(spec.config || {}) };
     delete cfg.rollup;
@@ -3930,7 +4104,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     } }),
     selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
     pt === "date" ? item("Date options…", () => openDateOptionsDialog(def, tableId), { icon: "event" }) : null,
-    pt === "number" ? item("Number format…", () => openNumberFormatDialog(def, tableId), { icon: "tag" }) : null,
+    (pt === "number" || (pt === "rollup" && rollupConfig(def) && rollupConfig(def).aggregate !== "list")) ? item("Number format…", () => openNumberFormatDialog(def, tableId), { icon: "tag" }) : null,
     pt === "relation" ? item("Relation options…", () => openRelationOptionsDialog(def, tableId), { icon: "hub" }) : null,
     el("div", { class: "prop-menu-sep" }),
     isTitleColumnDef(def) ? null : item("Hide column", async () => {
@@ -3940,6 +4114,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     }, { icon: "visibility_off" }),
     item("Duplicate property", () => { closeMenu(); duplicatePropertyFlow(def, () => reloadTable(tableId)); }, { icon: "content_copy" }),
     pt === "formula" ? item("Edit formula…", () => openFormulaDialog({ tableId, def, label: def.label || def.key, onDone: async () => { await reloadTable(tableId); } }), { icon: "functions" }) : null,
+    pt === "button" ? item("Configure button…", () => configureButtonColumn(def, { tableId }), { icon: "buttons_alt" }) : null,
     pt === "rollup" ? item("Configure rollup…", () => openRollupDialog(def, tableId), { icon: "functions" }) : null,
     isTitleColumnDef(def) ? null : item("Delete property", async () => {
       closeMenu();
@@ -4801,6 +4976,25 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
     close();
     if (onDone) await onDone(r.result);
   };
+  const formulaAiBox = createAiAssistBox({
+    kind: "formula",
+    hint: "Describe the calculation in plain language; AI writes the expression for you to review before saving.",
+    placeholder: "e.g. Remaining budget as a percentage rounded to one decimal, or days until the due date",
+    buttonLabel: "Write with AI",
+    context: () => buildFormulaAiContext({ tableId, def, defs, sel, openTableData, sampleTable, sampleRow }),
+    getCurrent: () => exprInput.value.trim(),
+    onApply: (content) => {
+      const parsed = parseFormulaAssistResponse(content);
+      if (!parsed.ok) throw new Error(parsed.error || "Could not parse the AI formula.");
+      exprInput.value = parsed.formula;
+      refreshFormulaHighlight();
+      updateFormulaAutocomplete(false);
+      schedulePreview();
+      exprInput.focus();
+      const end = exprInput.value.length;
+      exprInput.setSelectionRange(end, end);
+    },
+  });
   const formulaDocs = el("div", { class: "formula-docs" },
     el("div", { class: "formula-sec-title" }, "Documentation"),
     el("div", { class: "formula-doc-list" },
@@ -4822,6 +5016,7 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
       ),
       el("div", { class: "formula-main" },
         el("div", { class: "formula-sec-title" }, "Expression"),
+        formulaAiBox,
         formulaCode,
         errorEl,
         previewEl,
@@ -5398,6 +5593,18 @@ function renderEditableCell(row, def, tableId) {
 
   // Formula: computed read-only value (evaluated by the core).
   if (ptype === "formula") return cell({ class: "rollup-cell formula-cell" }, el("span", { class: "rollup-text formula-text", title: (def.config && def.config.formula && def.config.formula.expr) || "" }, formulaValueNode(val, def)));
+  // Button property: a live button in the cell runs its flow for this row.
+  if (ptype === "button") {
+    const bcfg = buttonConfigFromDef(def);
+    const realTid = realTableId(tableId);
+    const bctx = {
+      ...currentButtonContext({ source: "property", tableId: realTid, pageId: row.page || "", ro }),
+      pageId: row.page || "", tableId: realTid, rowId: row.id, rowPageId: row.page || "",
+      source: "property", entryName: def.key, templateMode: false,
+      _button: { label: bcfg.label, tableId: realTid, rowId: row.id },
+    };
+    return cell({ class: "button-cell" }, renderButtonControl(bcfg, bctx, { ro, source: "property", title: `Run ${def.label || def.key}` }));
+  }
   // Rollup: computed read-only value (list inline or one value per line).
   const rcfg = rollupConfig(def);
   if (rcfg) {
@@ -5406,7 +5613,8 @@ function renderEditableCell(row, def, tableId) {
     if (rcfg.display === "lines" && rcfg.aggregate === "list") {
       return cell({ class: "rollup-cell cell-ov-wrap" }, el("div", { class: "rollup-lines" }, ...f.lines.map((line) => el("div", { class: "rollup-line" }, line))));
     }
-    return cell({ class: "rollup-cell" }, el("span", { class: "rollup-text" }, f.text));
+    const numNode = rollupNumericDisplayNode(val, def);
+    return cell({ class: "rollup-cell" }, numNode || el("span", { class: "rollup-text" }, f.text));
   }
 
   if (ro) {
@@ -6416,7 +6624,7 @@ function renderEditableTable(tableId, data) {
     const label = def.label || def.key;
     const val = row[label];
     const ptype = propTypeForColumn(def);
-    if (val == null || val === "" || (Array.isArray(val) && val.length === 0)) return el("span", { class: "db-list-value db-list-empty" }, "—");
+    if (ptype !== "button" && (val == null || val === "" || (Array.isArray(val) && val.length === 0))) return el("span", { class: "db-list-value db-list-empty" }, "—");
     if (ptype === "checkbox") return el("span", { class: "db-list-value" }, val === true ? "✓" : "—");
     if (ptype === "select") {
       const cfgOptions = def.config && Array.isArray(def.config.options) ? def.config.options : null;
@@ -6439,9 +6647,11 @@ function renderEditableTable(tableId, data) {
     }
     if (ptype === "rollup") {
       const rc = rollupConfig(def);
-      return el("span", { class: "db-list-value" }, rc ? formatRollupValue(val, rc).text : String(val));
+      const numNode = rollupNumericDisplayNode(val, def);
+      return el("span", { class: "db-list-value" }, numNode || (rc ? formatRollupValue(val, rc).text : String(val)));
     }
     if (ptype === "formula") return el("span", { class: "db-list-value formula-text" }, formulaValueNode(val, def));
+    if (ptype === "button") return el("span", { class: "db-list-value button-label-chip" }, buttonConfigFromDef(def).label);
     return el("span", { class: "db-list-value" }, typeof val === "object" ? JSON.stringify(val) : String(val));
   };
   const buildList = (listRows) => {
@@ -7057,6 +7267,19 @@ function numberDisplayNode(value, format) {
   }
   if (floatVal === null && !text) return el("span", { class: "num-display num-empty" }, "");
   return el("span", { class: "num-display" }, numText());
+}
+
+/** Numeric rollup display node when the rollup column has a config.number
+ *  format and a numeric aggregate; null for lists/empty/unformatted values. */
+function rollupNumericDisplayNode(val, def) {
+  const rc = rollupConfig(def);
+  if (!rc || rc.aggregate === "list") return null;
+  const nf = rollupNumberFormat(def);
+  if (!nf) return null;
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return numberDisplayNode(n, nf);
 }
 
 /** Icon element for a saved view tab (material:name or emoji); a default
@@ -14465,9 +14688,11 @@ function timelineValueNode(row, def) {
   }
   if (ptype === "rollup") {
     const rc = rollupConfig(def);
-    return el("span", {}, rc ? formatRollupValue(val, rc).text : String(val));
+    const numNode = rollupNumericDisplayNode(val, def);
+    return el("span", {}, numNode || (rc ? formatRollupValue(val, rc).text : String(val)));
   }
   if (ptype === "formula") return el("span", { class: "formula-text" }, formulaValueNode(val, def));
+  if (ptype === "button") return el("span", { class: "button-label-chip" }, buttonConfigFromDef(def).label);
   return el("span", {}, typeof val === "object" ? JSON.stringify(val) : String(val));
 }
 
@@ -21311,6 +21536,1707 @@ function renderDrawingBlock(block, uid, blocks) {
   return wrap;
 }
 
+// ---- Button property and block runtime (ADR-0081) -------------------------
+const buttonColumnDefsCache = new Map();
+
+function isButtonBlockLang(lang) {
+  return String(lang || "").trim().toLowerCase() === "button";
+}
+
+function buttonConfigFromDef(def) {
+  const raw = def && def.config && typeof def.config === "object" ? def.config.button : null;
+  return normalizeButtonConfig(raw || defaultButtonConfig({ label: (def && (def.label || def.key)) || "Button" }));
+}
+
+async function buttonTableDefs(tableId) {
+  if (!tableId) return [];
+  if (buttonColumnDefsCache.has(tableId)) return buttonColumnDefsCache.get(tableId);
+  const r = await api.request("table", { tableId, raw: true });
+  const defs = r && r.ok && r.result ? (r.result.column_defs || []) : [];
+  buttonColumnDefsCache.set(tableId, defs);
+  return defs;
+}
+
+async function fetchButtonTable(tableId) {
+  if (!tableId) return null;
+  const r = await api.request("table", { tableId, raw: true });
+  if (!r || !r.ok || !r.result) return null;
+  return {
+    id: tableId,
+    name: r.result.name || tableId,
+    column_defs: r.result.column_defs || [],
+    rows: r.result.rows || [],
+  };
+}
+
+function buttonTableName(tableId) {
+  const hit = state.elements.find((e) => e.kind === "database" && e.id === tableId);
+  return hit?.title || tableId || "Database";
+}
+
+function buttonRowValue(row, defs, key) {
+  if (!row || typeof row !== "object") return null;
+  const def = (defs || []).find((d) => d && d.key === key) || (defs || []).find((d) => d && (d.label || d.key) === key);
+  const label = def ? (def.label || def.key) : key;
+  if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
+  if (def && Object.prototype.hasOwnProperty.call(row, def.key)) return row[def.key];
+  if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
+  return null;
+}
+
+function buttonIsEmpty(value) {
+  return value == null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+function buttonNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (value == null || value === "" || typeof value === "boolean") return null;
+  const s = String(value).trim().replace(/,/g, ".");
+  if (!s) return null;
+  const m = /^-?\d+(?:\.\d+)?/.exec(s);
+  const n = m ? Number(m[0]) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+function buttonCompare(actual, expected, op) {
+  if (op === "is_empty") return buttonIsEmpty(actual);
+  if (op === "is_not_empty") return !buttonIsEmpty(actual);
+  if (op === "contains" || op === "not_contains") {
+    const hay = Array.isArray(actual) ? actual.map(String).join(", ") : (actual == null ? "" : String(actual));
+    const needle = expected == null ? "" : String(expected);
+    const hit = hay.toLowerCase().includes(needle.toLowerCase());
+    return op === "contains" ? hit : !hit;
+  }
+  const an = buttonNumber(actual), en = buttonNumber(expected);
+  if (op === "=" || op === "!=") {
+    let eq;
+    if (typeof actual === "boolean" || typeof expected === "boolean") {
+      eq = String(actual) === String(expected);
+    } else if (an != null && en != null) {
+      eq = an === en;
+    } else {
+      eq = String(actual == null ? "" : actual) === String(expected == null ? "" : expected);
+    }
+    return op === "=" ? eq : !eq;
+  }
+  if (an == null || en == null) return false;
+  if (op === ">") return an > en;
+  if (op === ">=") return an >= en;
+  if (op === "<") return an < en;
+  if (op === "<=") return an <= en;
+  return false;
+}
+
+function buttonTruthy(value) {
+  if (Array.isArray(value)) return value.length > 0;
+  return !!value;
+}
+
+function buttonStringValue(value) {
+  if (value == null) return "";
+  if (Array.isArray(value)) return value.map(buttonStringValue).join(", ");
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "object") {
+    try { return JSON.stringify(value); } catch { return String(value); }
+  }
+  return String(value);
+}
+
+/** Build the live execution context for the page currently in view (or for
+ *  an explicit page/table/row passed by a property/table cell). */
+function currentButtonContext(extra = {}) {
+  const sel = state.selection;
+  const data = sel.kind === "page" && sel.data ? sel.data : null;
+  const row = data && data.row ? data.row : null;
+  const templateFor = data && data.properties && typeof data.properties.template_for === "string" ? data.properties.template_for : "";
+  const tableId = extra.tableId || (row && row.table_id) || (data && data.template && data.template.table_id) || "";
+  const rowId = extra.rowId != null && extra.rowId !== "" ? String(extra.rowId) : ((row && row.row_id) || "");
+  let props = (data && data.properties) || {};
+  if (templateFor && data && data.template && data.template.properties && typeof data.template.properties === "object") {
+    props = { ...props, ...data.template.properties };
+  }
+  let rowProps = data && Array.isArray(data.row_properties) ? data.row_properties : [];
+  if (!row && data && Array.isArray(data.template_properties)) rowProps = data.template_properties;
+  return {
+    ...extra,
+    pageId: extra.pageId || (sel.kind === "page" ? sel.id : ""),
+    tableId,
+    rowId,
+    rowPageId: extra.rowPageId || ((row && data && data.id) || ""),
+    props,
+    rowProps,
+    templateMode: extra.templateMode != null ? !!extra.templateMode : !!templateFor,
+    title: (data && data.title) || extra.title || "",
+    ro: extra.ro != null ? !!extra.ro : currentReadonly(),
+    source: extra.source || "block",
+    _button: extra._button || null,
+  };
+}
+
+function initialButtonVars(ctx) {
+  const vars = {};
+  if (!ctx || !ctx.rowId) {
+    try {
+      const entries = ctx && ctx.templateMode
+        ? rowPropertyEntries(ctx.rowProps || [])
+        : pagePropertyEntries(ctx.props || {});
+      for (const e of entries) {
+        if (!e || !e.name || e.type === "button") continue;
+        let v = e.value;
+        if (v === undefined) v = "";
+        vars[e.name] = v;
+      }
+    } catch { /* best effort */ }
+  }
+  if (ctx && ctx.title && vars.page_title === undefined) vars.page_title = ctx.title;
+  return vars;
+}
+
+function buttonVarsPayload(vars) {
+  const out = {};
+  for (const [k, v] of Object.entries(vars || {})) {
+    if (v === undefined) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+async function evalButtonExpr(expr, vars, ctx) {
+  const src = String(expr ?? "").trim();
+  if (!src) return "";
+  const payload = { expr: src, vars: buttonVarsPayload(vars) };
+  if (ctx && ctx.tableId) payload.tableId = ctx.tableId;
+  if (ctx && ctx.rowId) payload.rowId = ctx.rowId;
+  const r = await api.request("eval_formula", payload);
+  if (!r || !r.ok) throw new Error((r && r.error) || "Formula error");
+  return r.result.value;
+}
+
+async function renderButtonTemplate(text, vars, ctx) {
+  const raw = String(text ?? "");
+  if (raw.trim().startsWith("=")) {
+    const val = await evalButtonExpr(raw.trim().slice(1), vars, ctx);
+    return buttonStringValue(val);
+  }
+  let out = "";
+  let last = 0;
+  const re = /\{\{([\s\S]+?)\}\}/g;
+  let m;
+  while ((m = re.exec(raw))) {
+    out += raw.slice(last, m.index);
+    const val = await evalButtonExpr(m[1], vars, ctx);
+    out += buttonStringValue(val);
+    last = re.lastIndex;
+  }
+  out += raw.slice(last);
+  return out;
+}
+
+async function flushButtonPageSave() {
+  if (!bodySaveTimer) return;
+  clearTimeout(bodySaveTimer);
+  bodySaveTimer = null;
+  const sel = state.selection;
+  if (sel.kind === "page" && sel.data) {
+    await savePage(sel.id, sel.data.title || "", sel.data.blocks || []);
+  }
+}
+
+async function refreshButtonUi(ctx, tableIds = []) {
+  chartTableCache.clear();
+  buttonColumnDefsCache.clear();
+  await refresh();
+  const items = document.querySelector(".sidebar .items");
+  if (items) items.replaceWith(renderSidebarItems());
+  const sel = state.selection;
+  if (sel.kind === "page" && ctx && ctx.pageId && sel.id === ctx.pageId) {
+    if (state.cardModal) {
+      const pg = await api.request("page", { id: ctx.pageId });
+      if (pg.ok && state.cardModal && state.selection.id === ctx.pageId) {
+        state.selection = { kind: "page", id: ctx.pageId, data: pg.result, error: "" };
+        renderCardModal();
+      }
+    } else {
+      await loadPage(ctx.pageId);
+      if (state.selection.kind === "page" && state.selection.id === ctx.pageId) rerenderMain();
+    }
+    refreshTopChrome();
+    return;
+  }
+  if (sel.kind === "database" && (tableIds.includes(sel.id) || (sel.data && tableIds.includes(sel.data.id)))) {
+    await reloadTable(sel.inlineKey || sel.id);
+    rerenderMain();
+    return;
+  }
+  if (sel.kind === "page" && sel.data && sel.data.row && tableIds.includes(sel.data.row.table_id)) {
+    if (state.cardModal) {
+      const pg = await api.request("page", { id: sel.id });
+      if (pg.ok && state.cardModal && state.selection.id === sel.id) {
+        state.selection = { kind: "page", id: sel.id, data: pg.result, error: "" };
+        renderCardModal();
+      }
+    } else {
+      await loadPage(sel.id);
+      if (state.selection.kind === "page" && state.selection.id === sel.id) rerenderMain();
+    }
+  }
+}
+
+async function buttonFilterMatches(row, filters, defs, vars, ctx) {
+  for (const f of filters || []) {
+    if (!f || !f.field) continue;
+    const actual = buttonRowValue(row, defs, f.field);
+    let expected = "";
+    if (!["is_empty", "is_not_empty"].includes(f.op)) {
+      const ve = String(f.valueExpr ?? "").trim();
+      if (ve) expected = await evalButtonExpr(ve, vars, ctx);
+    }
+    if (!buttonCompare(actual, expected, f.op || "=")) return false;
+  }
+  return true;
+}
+
+async function buttonFilterRows(rows, filters, defs, vars, ctx) {
+  if (!Array.isArray(filters) || !filters.length) return rows.slice();
+  const out = [];
+  for (const row of rows) {
+    if (await buttonFilterMatches(row, filters, defs, vars, ctx)) out.push(row);
+  }
+  return out;
+}
+
+function buttonMappingSources(ctx) {
+  const list = [];
+  if (!ctx) return list;
+  if (ctx.rowId) {
+    for (const e of rowPropertyEntries(ctx.rowProps || [])) {
+      if (e && e.name && e.type !== "button") list.push({ id: e.name, label: e.label || e.name });
+    }
+  } else if (ctx.templateMode) {
+    for (const e of rowPropertyEntries(ctx.rowProps || [])) {
+      if (e && e.name && e.type !== "button") list.push({ id: e.name, label: e.label || e.name });
+    }
+  } else {
+    for (const e of pagePropertyEntries(ctx.props || {})) {
+      if (e && e.name && e.type !== "button") list.push({ id: e.name, label: e.label || e.name });
+    }
+  }
+  return list;
+}
+
+async function openButtonOverlayElement(kind, id, mode) {
+  const presentation = mode === "side" ? "panel" : "modal";
+  if (kind === "page") {
+    await openBoardCard(id, presentation);
+    return;
+  }
+  const tableId = realTableId(id);
+  const prevSelection = state.cardModal ? state.cardModal.previous.selection : state.selection;
+  const prevScroll = state.cardModal ? state.cardModal.previous.scroll : (document.querySelector("main.main")?.scrollTop || 0);
+  state.cardModal = {
+    pageId: null, elementKind: "database", elementId: tableId, mode: presentation,
+    previous: { selection: prevSelection, scroll: prevScroll },
+  };
+  await loadTable(tableId);
+  renderCardModal();
+}
+
+async function runButtonOpenAction(action, ctx) {
+  let kind = "page";
+  let id = "";
+  if (action.target === "current_page" || action.openCurrentPage) {
+    kind = "page";
+    id = ctx.pageId || "";
+  } else if (action.target === "database") {
+    kind = "database";
+    id = action.targetId || "";
+  } else {
+    kind = "page";
+    id = action.targetId || "";
+  }
+  if (!id) throw new Error("Open action needs a target page or database");
+  const mode = action.mode || "navigate";
+  if (mode === "new_tab") {
+    await openElement(kind, id, { newTab: true });
+  } else if (mode === "modal" || mode === "side") {
+    await openButtonOverlayElement(kind, id, mode);
+  } else {
+    await openElement(kind, id);
+  }
+}
+
+function openQueryResultsModal(title, defs, rows, displayColumns) {
+  document.querySelectorAll(".button-results-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay button-results-overlay" });
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const allDefs = Array.isArray(defs) ? defs : [];
+  const wanted = (Array.isArray(displayColumns) ? displayColumns : []).filter(Boolean);
+  let cols = [];
+  if (wanted.length) {
+    for (const key of wanted) {
+      const d = allDefs.find((x) => x && (x.key === key || (x.label || x.key) === key));
+      if (d) cols.push({ key: d.key, label: d.label || d.key });
+      else if (allDefs.some((x) => x && (x.label || x.key) === key)) cols.push({ key, label: key });
+    }
+  }
+  if (!cols.length) {
+    cols = allDefs.map((d) => ({ key: d.key, label: d.label || d.key }));
+  }
+  if (!cols.length && rows.length) {
+    cols = Object.keys(rows[0]).filter((k) => !["id", "page"].includes(k) && !k.startsWith("page_")).map((k) => ({ key: k, label: k }));
+  }
+  const body = el("div", { class: "button-flow-results-body" });
+  if (!rows.length) {
+    body.append(el("div", { class: "placeholder" }, "No rows matched the filters."));
+  } else {
+    const thead = el("thead", {}, el("tr", {}, ...cols.map((c) => el("th", {}, c.label))));
+    const tbody = el("tbody", {}, ...rows.slice(0, 500).map((row) => el("tr", {}, ...cols.map((c) => {
+      const v = buttonRowValue(row, allDefs, c.key);
+      const text = Array.isArray(v) ? v.join(", ") : (v && typeof v === "object" ? JSON.stringify(v) : (v == null || v === "" ? "—" : String(v)));
+      return el("td", {}, text);
+    }))));
+    body.append(el("div", { class: "button-flow-results-scroll" }, el("table", { class: "button-flow-results-table" }, thead, tbody)));
+    if (rows.length > 500) body.append(el("div", { class: "form-hint" }, `Showing the first 500 of ${rows.length} rows.`));
+  }
+  overlay.append(el("div", { class: "confirm-dialog button-flow-results-dialog", role: "dialog", "aria-label": title || "Query results" },
+    el("h3", { class: "confirm-title" }, title || "Query results"),
+    el("div", { class: "form-hint" }, `${rows.length} row${rows.length === 1 ? "" : "s"} matched · read-only`),
+    body,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: close }, "Close"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
+async function openButtonFlowDialog(action, ctx, vars) {
+  document.querySelectorAll(".button-flow-dialog-overlay").forEach((n) => n.remove());
+  let title = action.title || "Dialog";
+  let description = action.description || "";
+  try { title = await renderButtonTemplate(title, vars, ctx); } catch { /* keep literal */ }
+  try { description = await renderButtonTemplate(description, vars, ctx); } catch { /* keep literal */ }
+  const fields = Array.isArray(action.fields) ? action.fields : [];
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay button-flow-dialog-overlay" });
+    const controls = [];
+    const fieldRows = fields.map((f) => {
+      const label = f.label || f.key || "Field";
+      let input;
+      let read;
+      const def = f.defaultValue == null ? "" : String(f.defaultValue);
+      if (f.type === "long_text") {
+        input = el("textarea", { class: "form-input button-flow-input", rows: "3", placeholder: f.description || "" });
+        input.value = def;
+        read = () => input.value;
+      } else if (f.type === "checkbox") {
+        input = el("input", { type: "checkbox", class: "button-flow-check", checked: def === "true" || def === "1" ? "checked" : null });
+        read = () => !!input.checked;
+      } else if (f.type === "select") {
+        input = el("select", { class: "form-input button-flow-input" });
+        const opts = Array.isArray(f.options) && f.options.length ? f.options : (def ? [def] : [""]);
+        input.append(...opts.map((o) => el("option", { value: String(o) }, String(o))));
+        if (def && opts.includes(def)) input.value = def;
+        read = () => input.value;
+      } else if (f.type === "number") {
+        input = el("input", { class: "form-input button-flow-input", type: "text", inputmode: "decimal", placeholder: f.description || "" });
+        input.value = def;
+        read = () => {
+          const raw = input.value.trim();
+          if (!raw) return null;
+          const n = Number(raw.replace(",", "."));
+          return Number.isFinite(n) ? n : NaN;
+        };
+      } else {
+        const t = f.type === "date" ? "date" : f.type === "url" ? "url" : f.type === "email" ? "email" : "text";
+        input = el("input", { class: "form-input button-flow-input", type: t, placeholder: f.description || "" });
+        input.value = def;
+        read = () => input.value;
+      }
+      const errorEl = el("div", { class: "form-warning button-flow-field-error", role: "alert" });
+      const row = el("label", { class: `form-label button-flow-field button-flow-field-${f.type || "text"}` },
+        el("span", { class: "form-label-text" }, label, f.required ? el("span", { class: "button-required" }, " *") : null),
+        input,
+        f.description && f.type !== "long_text" ? el("span", { class: "form-hint" }, f.description) : null,
+        errorEl,
+      );
+      controls.push({ f, input, read, errorEl, label });
+      return row;
+    });
+    const errorEl = el("div", { class: "form-warning button-flow-dialog-error", role: "alert" });
+    const close = (val) => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey, true);
+      resolve(val);
+    };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); } };
+    const submit = () => {
+      const values = {};
+      let firstBad = null;
+      for (const c of controls) {
+        c.errorEl.textContent = "";
+        c.input.classList?.remove("invalid");
+        let v = c.read();
+        const empty = c.f.type === "checkbox" ? false : (v == null || (typeof v === "string" && !v.trim()));
+        if (c.f.required && empty) {
+          c.errorEl.textContent = `${c.label} is required.`;
+          c.input.classList?.add("invalid");
+          firstBad = firstBad || c.input;
+          continue;
+        }
+        if (c.f.type === "number" && v != null && Number.isNaN(v)) {
+          c.errorEl.textContent = `${c.label} must be a number.`;
+          c.input.classList?.add("invalid");
+          firstBad = firstBad || c.input;
+          continue;
+        }
+        if (typeof v === "string" && c.f.type !== "long_text") v = v.trim();
+        values[c.f.key] = v;
+      }
+      if (firstBad) { firstBad.focus?.(); return; }
+      errorEl.textContent = "";
+      close(values);
+    };
+    const cancelBtn = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(null); } }, "Cancel");
+    const runBtn = el("button", { class: "small-btn primary-btn button-flow-submit", type: "button", onmousedown: (e) => { e.preventDefault(); submit(); } }, action.submitLabel || "Continue");
+    const dialog = el("div", { class: "confirm-dialog button-flow-dialog", role: "dialog", "aria-label": title },
+      el("h3", { class: "confirm-title" }, title),
+      description ? el("div", { class: "button-flow-description" }, description) : null,
+      fieldRows.length ? el("div", { class: "button-flow-fields" }, ...fieldRows) : null,
+      errorEl,
+      el("div", { class: "form-actions" }, cancelBtn, runBtn),
+    );
+    dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target && e.target.tagName !== "TEXTAREA" && e.target.tagName !== "BUTTON") { e.preventDefault(); submit(); }
+    });
+    overlay.append(dialog);
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+    const first = controls[0]?.input;
+    if (first) setTimeout(() => first.focus?.(), 0);
+  });
+}
+
+async function runButtonAction(action, vars, ctx, depth) {
+  if (!action || !action.type) return true;
+  if (depth > 20) throw new Error("Button flow is nested too deeply");
+  switch (action.type) {
+    case "set": {
+      const name = String(action.name || "").trim();
+      if (!name) return true;
+      const value = await evalButtonExpr(action.expr, vars, ctx);
+      vars[name] = value;
+      return true;
+    }
+    case "dialog": {
+      const values = await openButtonFlowDialog(action, ctx, vars);
+      if (!values) return false;
+      for (const [k, v] of Object.entries(values)) vars[k] = v;
+      return true;
+    }
+    case "if": {
+      const cond = await evalButtonExpr(action.condition, vars, ctx);
+      const branch = buttonTruthy(cond) ? (action.then || []) : (action.else || []);
+      return runButtonActions(branch, vars, ctx, depth + 1);
+    }
+    case "open": {
+      await runButtonOpenAction(action, ctx);
+      return true;
+    }
+    case "create_row": {
+      const tableId = action.tableId || ctx.tableId;
+      if (!tableId) throw new Error("Create entry needs a target database");
+      const fields = {};
+      for (const map of action.fields || []) {
+        const key = String(map.key || "").trim();
+        if (!key) continue;
+        fields[key] = await evalButtonExpr(map.expr, vars, ctx);
+      }
+      const r = await api.request("add_row", { tableId, fields });
+      if (!r || !r.ok) throw new Error((r && r.error) || "Could not create database entry");
+      if (r.result && r.result.id) vars.created_row_id = r.result.id;
+      if (r.result && r.result.page) vars.created_page_id = r.result.page;
+      await refreshButtonUi(ctx, [tableId]);
+      return true;
+    }
+    case "set_props": {
+      if (!ctx.pageId) throw new Error("Set properties needs a current page");
+      const overrides = {};
+      for (const map of action.values || []) {
+        const key = String(map.key || "").trim();
+        if (!key) continue;
+        overrides[key] = await evalButtonExpr(map.expr, vars, ctx);
+      }
+      if (!Object.keys(overrides).length) return true;
+      if (ctx.templateMode) {
+        const sel = state.selection;
+        const data = sel.kind === "page" && sel.id === ctx.pageId ? sel.data : null;
+        const cur = (data && data.template && data.template.properties) || (data && data.properties && data.properties.template_props) || {};
+        const next = templatePresetPatch(cur, overrides);
+        const r = await api.request("update_template", { id: ctx.pageId, properties: Object.keys(next).length ? next : null });
+        if (!r || !r.ok) throw new Error((r && r.error) || "Could not update template properties");
+        await refreshButtonUi(ctx, []);
+        return true;
+      }
+      if (ctx.rowId) {
+        for (const [name, value] of Object.entries(overrides)) {
+          const r = await api.request("set_row_property", { pageId: ctx.pageId, name, value });
+          if (!r || !r.ok) throw new Error((r && r.error) || "Could not set property");
+        }
+        await refreshButtonUi(ctx, [ctx.tableId]);
+        return true;
+      }
+      const sel = state.selection;
+      const data = sel.kind === "page" && sel.id === ctx.pageId ? sel.data : null;
+      let pg = data;
+      if (!pg) {
+        const r = await api.request("page", { id: ctx.pageId });
+        if (!r || !r.ok) throw new Error((r && r.error) || "Page not found");
+        pg = r.result;
+      }
+      const r = await api.request("save_page", { id: ctx.pageId, title: pg.title || ctx.title || "", blocks: pg.blocks || [], properties: overrides });
+      if (!r || !r.ok) throw new Error((r && r.error) || "Could not set page properties");
+      await refreshButtonUi(ctx, []);
+      return true;
+    }
+    case "query": {
+      const tableId = action.tableId || ctx.tableId;
+      if (!tableId) throw new Error("Query rows needs a target database");
+      const table = await fetchButtonTable(tableId);
+      if (!table) throw new Error("Database not found");
+      const matched = await buttonFilterRows(table.rows, action.filters, table.column_defs, vars, ctx);
+      const varName = String(action.varName || "rows").trim() || "rows";
+      vars[varName] = matched;
+      if (action.display) {
+        openQueryResultsModal(action.title || `${table.name} rows`, table.column_defs, matched, action.displayColumns);
+      }
+      return true;
+    }
+    case "batch_update": {
+      const tableId = action.tableId || ctx.tableId;
+      if (!tableId) throw new Error("Batch update needs a target database");
+      const table = await fetchButtonTable(tableId);
+      if (!table) throw new Error("Database not found");
+      const matched = await buttonFilterRows(table.rows, action.filters, table.column_defs, vars, ctx);
+      if (!matched.length) { showToast("No matching rows to update"); return true; }
+      for (const row of matched) {
+        for (const map of action.values || []) {
+          const key = String(map.key || "").trim();
+          if (!key) continue;
+          const value = await evalButtonExpr(map.expr, vars, { ...ctx, tableId, rowId: row.id });
+          const r = await api.request("set_cell", { rowId: row.id, key, value });
+          if (!r || !r.ok) throw new Error((r && r.error) || "Could not update row");
+        }
+      }
+      showToast(`Updated ${matched.length} row${matched.length === 1 ? "" : "s"}`);
+      await refreshButtonUi(ctx, [tableId]);
+      return true;
+    }
+    case "batch_delete": {
+      const tableId = action.tableId || ctx.tableId;
+      if (!tableId) throw new Error("Batch delete needs a target database");
+      const table = await fetchButtonTable(tableId);
+      if (!table) throw new Error("Database not found");
+      const matched = await buttonFilterRows(table.rows, action.filters, table.column_defs, vars, ctx);
+      if (!matched.length) { showToast("No matching rows to delete"); return true; }
+      const ok = await confirmDialog({
+        title: `Delete ${matched.length} row${matched.length === 1 ? "" : "s"}?`,
+        message: `This permanently deletes ${matched.length} matching row${matched.length === 1 ? "" : "s"} from “${table.name}”. This cannot be undone.`,
+        confirmLabel: matched.length === 1 ? "Delete row" : "Delete rows",
+        danger: true,
+      });
+      if (!ok) return false;
+      for (const row of matched) {
+        const r = await api.request("delete_row", { rowId: row.id });
+        if (!r || !r.ok) throw new Error((r && r.error) || "Could not delete row");
+      }
+      showToast(`Deleted ${matched.length} row${matched.length === 1 ? "" : "s"}`);
+      await refreshButtonUi(ctx, [tableId]);
+      return true;
+    }
+    case "append_blocks":
+    case "prepend_blocks": {
+      const targetPageId = action.target === "page" ? action.pageId : ctx.pageId;
+      if (!targetPageId) throw new Error("Block action needs a target page");
+      const pgRes = await api.request("page", { id: targetPageId });
+      if (!pgRes || !pgRes.ok || !pgRes.result) throw new Error((pgRes && pgRes.error) || "Page not found");
+      const freshBlocks = [];
+      for (const b of action.blocks || []) {
+        const ty = b.type || "paragraph";
+        const text = ty === "divider" ? "" : await renderButtonTemplate(b.text || "", vars, ctx);
+        const blk = { type: ty, text };
+        if (ty === "todo") blk.checked = false;
+        freshBlocks.push(blk);
+      }
+      if (!freshBlocks.length) return true;
+      const existing = Array.isArray(pgRes.result.blocks) ? pgRes.result.blocks : [];
+      const blocks = action.type === "prepend_blocks" ? [...freshBlocks, ...existing] : [...existing, ...freshBlocks];
+      const saved = await api.request("save_page", { id: targetPageId, title: pgRes.result.title || "", blocks });
+      if (!saved || !saved.ok) throw new Error((saved && saved.error) || "Could not update page blocks");
+      if (targetPageId === ctx.pageId) await refreshButtonUi(ctx, []);
+      else { await refresh(); const items = document.querySelector(".sidebar .items"); if (items) items.replaceWith(renderSidebarItems()); }
+      return true;
+    }
+    default:
+      throw new Error(`Unknown button action '${action.type}'`);
+  }
+}
+
+async function runButtonActions(actions, vars, ctx, depth = 0) {
+  for (const action of actions || []) {
+    const keepGoing = await runButtonAction(action, vars, ctx, depth);
+    if (keepGoing === false) return false;
+  }
+  return true;
+}
+
+/** Execute a Button's action flow with fresh flow-scoped temporary variables. */
+async function runButtonFlow(configInput, context = {}) {
+  const cfg = normalizeButtonConfig(configInput);
+  const ctx = currentButtonContext({
+    ...context,
+    ro: context.ro != null ? !!context.ro : currentReadonly(),
+    _button: context._button || { label: cfg.label, source: context.source || "button" },
+  });
+  if (ctx.ro || currentReadonly()) {
+    showToast("This page is read-only");
+    return false;
+  }
+  await flushButtonPageSave();
+  const vars = initialButtonVars(ctx);
+  try {
+    await runButtonActions(cfg.actions, vars, ctx, 0);
+    return true;
+  } catch (err) {
+    console.warn("Button flow failed", err);
+    showToast((err && err.message) || "Button flow failed");
+    return false;
+  }
+}
+
+function renderButtonControl(configInput, context = {}, opts = {}) {
+  const cfg = normalizeButtonConfig(configInput);
+  const ro = !!(opts.ro || context.ro || currentReadonly());
+  const labelEl = el("span", { class: "button-control-label" }, cfg.label);
+  const btn = el("button", {
+    class: `button-control button-size-${cfg.size} button-color-${cfg.color}${ro ? " is-disabled" : ""}`,
+    type: "button",
+    title: ro ? "Read-only" : (opts.title || cfg.label),
+    disabled: ro ? "" : null,
+    "aria-label": opts.title || cfg.label,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+  }, labelEl);
+  btn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (ro || currentReadonly() || btn.disabled || btn.classList.contains("is-loading")) return;
+    const oldLabel = labelEl.textContent;
+    btn.classList.add("is-loading", "is-disabled");
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    labelEl.textContent = "Running…";
+    try {
+      await runButtonFlow(cfg, {
+        ...context,
+        ro,
+        source: context.source || opts.source || "button",
+        _button: { label: cfg.label, source: context.source || opts.source || "button" },
+      });
+    } catch (err) {
+      console.warn("Button failed", err);
+      showToast((err && err.message) || "Button failed");
+    } finally {
+      if (btn.isConnected) {
+        btn.classList.remove("is-loading", "is-disabled");
+        btn.disabled = ro || currentReadonly();
+        btn.removeAttribute("aria-busy");
+        labelEl.textContent = oldLabel;
+      }
+    }
+  });
+  return btn;
+}
+
+function renderButtonBlock(block, uid, blocks) {
+  const wrap = el("div", { class: "button-block" });
+  const host = el("div", { class: "button-block-control" });
+  const parsed = parseButtonConfig(block.text || "");
+  if (!parsed.ok) {
+    host.append(el("div", { class: "summary-empty summary-error", role: "status" }, parsed.error));
+  } else {
+    const ro = currentReadonly();
+    const ctx = currentButtonContext({ source: "block", blockUid: uid, ro });
+    host.append(renderButtonControl(parsed.config, { ...ctx, source: "block", blockUid: uid }, { ro, source: "block", title: "Run button" }));
+  }
+  const settingsBtn = el("button", {
+    class: "small-btn button-block-settings mi", type: "button",
+    title: "Configure button", "aria-label": "Configure button",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+    onclick: async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const p = parseButtonConfig(block.text || "");
+      await openButtonEditor({
+        config: p.ok ? p.config : defaultButtonConfig(),
+        title: "Configure button block",
+        context: currentButtonContext({ source: "editor" }),
+        onSave: async (cfg) => {
+          let cur = editorBlocks().find((x) => String(x.__uid) === String(uid));
+          if (!cur) cur = block;
+          cur.text = serializeButtonConfig(cfg);
+          blocksCommit();
+          rerenderMain();
+          return true;
+        },
+      });
+    },
+  }, "tune");
+  wrap.append(host, settingsBtn);
+  return wrap;
+}
+
+async function configureButtonColumn(def, { tableId, rowPageId = null, onDone = null } = {}) {
+  const cfg = buttonConfigFromDef(def);
+  await openButtonEditor({
+    config: cfg,
+    title: `Configure ${def.label || def.key || "button"} button`,
+    context: currentButtonContext({ tableId: realTableId(tableId), source: "editor" }),
+    onSave: async (nextCfg) => {
+      const newConfig = { ...(def.config || {}), prop_type: "button", button: normalizeButtonConfig(nextCfg) };
+      const res = await dbRequest("update_column", { columnId: def.id, config: newConfig });
+      if (!res) return false;
+      if (rowPageId) await reloadRowPage(rowPageId);
+      else {
+        await refresh();
+        await reloadTable(tableId);
+      }
+      if (onDone) await onDone();
+      return true;
+    },
+  });
+}
+
+function collectButtonSampleVars(actions) {
+  const sample = {};
+  const addFields = (fields) => {
+    for (const f of fields || []) {
+      if (!f || !f.key) continue;
+      sample[f.key] = f.type === "checkbox" ? false : f.type === "number" ? 0 : "";
+    }
+  };
+  const walk = (list) => {
+    for (const a of list || []) {
+      if (!a) continue;
+      if (a.type === "set" && a.name) sample[a.name] = 0;
+      else if (a.type === "dialog") addFields(a.fields);
+      else if (a.type === "query" && a.varName) sample[a.varName] = [];
+      else if (a.type === "if") { walk(a.then); walk(a.else); }
+    }
+  };
+  walk(actions);
+  return sample;
+}
+
+async function previewButtonExpression(expr, ctx) {
+  const src = String(expr ?? "").trim();
+  if (!src) return "";
+  const payload = { expr: src, vars: buttonVarsPayload((ctx && ctx.__sampleVars) || {}) };
+  if (ctx && ctx.tableId) payload.tableId = ctx.tableId;
+  if (ctx && ctx.rowId) payload.rowId = ctx.rowId;
+  const r = await api.request("eval_formula", payload);
+  if (!r || !r.ok) throw new Error((r && r.error) || "Formula error");
+  return r.result.value;
+}
+
+async function openButtonEditor({ config = null, title = "Configure button", onSave = async () => {}, context = null } = {}) {
+  document.querySelectorAll(".button-editor-overlay").forEach((n) => n.remove());
+  const draft = normalizeButtonConfig(config || defaultButtonConfig());
+  const ctxSnapshot = context || currentButtonContext({ source: "editor" });
+  const neededTables = new Set();
+  if (ctxSnapshot.tableId) neededTables.add(ctxSnapshot.tableId);
+  const collectTables = (list) => {
+    for (const a of list || []) {
+      if (!a) continue;
+      if (["create_row", "query", "batch_update", "batch_delete"].includes(a.type) && a.tableId) neededTables.add(a.tableId);
+      if (a.type === "query" && !a.tableId && ctxSnapshot.tableId) neededTables.add(ctxSnapshot.tableId);
+      if (a.type === "if") { collectTables(a.then); collectTables(a.else); }
+    }
+  };
+  collectTables(draft.actions);
+  await Promise.all([...neededTables].map((id) => buttonTableDefs(id).catch(() => [])));
+
+  const uid = `be-${Math.random().toString(36).slice(2, 8)}`;
+  const varsDatalistId = `${uid}-vars`;
+  const colsDatalistId = `${uid}-cols`;
+  let dragState = null;
+
+  const overlay = el("div", { class: "confirm-overlay button-editor-overlay" });
+  const errorEl = el("div", { class: "form-warning button-editor-error", role: "alert" });
+  const actionsHost = el("div", { class: "button-editor-actions" });
+  const varsDatalist = el("datalist", { id: varsDatalistId });
+  const colsDatalist = el("datalist", { id: colsDatalistId });
+  const pages = () => state.elements.filter((e) => e.kind === "page").map((e) => ({ id: e.id, label: e.title || e.id }));
+  const databases = () => state.elements.filter((e) => e.kind === "database").map((e) => ({ id: e.id, label: e.title || e.id }));
+  const defsFor = (tableId) => buttonColumnDefsCache.get(tableId) || [];
+  const defLabel = (defs, key) => {
+    const d = (defs || []).find((x) => x && x.key === key);
+    return d ? (d.label || d.key) : key;
+  };
+
+  let dialog = null;
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+
+  function makeSelect(options, value, attrs = {}) {
+    const sel = el("select", { class: "form-input", ...attrs },
+      ...options.map((o) => el("option", { value: String(o.id) }, o.label)));
+    sel.value = String(value ?? "");
+    if (!options.some((o) => String(o.id) === String(value ?? "")) && options[0]) sel.value = String(options[0].id);
+    return sel;
+  }
+  function rawInput(value, onInput, placeholder = "", attrs = {}) {
+    const inp = el("input", { class: "form-input", type: "text", placeholder, ...attrs });
+    inp.value = value == null ? "" : String(value);
+    inp.addEventListener("input", () => onInput(inp.value, inp));
+    return inp;
+  }
+  function rawTextarea(value, onInput, placeholder = "") {
+    const ta = el("textarea", { class: "form-input", rows: "2", placeholder });
+    ta.value = value == null ? "" : String(value);
+    ta.addEventListener("input", () => onInput(ta.value));
+    return ta;
+  }
+  function field(labelText, control, cls = "") {
+    return el("label", { class: `form-label button-field${cls ? ` ${cls}` : ""}` },
+      el("span", { class: "form-label-text" }, labelText), control);
+  }
+  function checkRow(labelText, checked, onChange) {
+    const box = el("input", { type: "checkbox", checked: checked ? "checked" : null });
+    box.addEventListener("change", () => onChange(!!box.checked));
+    return el("label", { class: "form-check-row button-check-row" }, box, el("span", {}, labelText));
+  }
+  function formulaField(labelText, value, onInput, placeholder = "Formula (e.g. amount * 2)") {
+    const inp = el("input", { class: "form-input button-formula-input", type: "text", list: varsDatalistId, placeholder, spellcheck: "false", autocomplete: "off" });
+    inp.value = value == null ? "" : String(value);
+    const out = el("span", { class: "button-formula-preview" });
+    const prevBtn = el("button", {
+      class: "small-btn button-preview-btn", type: "button", title: "Preview formula with sample variables",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        out.textContent = "…";
+        out.className = "button-formula-preview";
+        try {
+          const v = await previewButtonExpression(inp.value, {
+            tableId: ctxSnapshot.tableId, rowId: ctxSnapshot.rowId,
+            __sampleVars: collectButtonSampleVars(draft.actions),
+          });
+          out.textContent = v == null || v === "" ? "(empty)" : buttonStringValue(v);
+        } catch (err) {
+          out.textContent = (err && err.message) || "Error";
+          out.classList.add("is-error");
+        }
+      },
+    }, "Preview");
+    inp.addEventListener("input", () => {
+      onInput(inp.value);
+      out.textContent = "";
+      out.classList.remove("is-error");
+      refreshDatalists();
+    });
+    return el("label", { class: "form-label button-field button-field-formula" },
+      el("span", { class: "form-label-text" }, labelText),
+      el("div", { class: "button-formula-row" }, inp, prevBtn),
+      out,
+    );
+  }
+
+  function refreshDatalists() {
+    const names = new Set();
+    const collect = (list) => {
+      for (const a of list || []) {
+        if (!a) continue;
+        if (a.type === "set" && a.name) names.add(a.name);
+        if (a.type === "dialog") for (const f of a.fields || []) if (f && f.key) names.add(f.key);
+        if (a.type === "query" && a.varName) names.add(a.varName);
+        if (a.type === "if") { collect(a.then); collect(a.else); }
+      }
+    };
+    collect(draft.actions);
+    varsDatalist.replaceChildren(...[...names].map((n) => el("option", { value: n })));
+    const colValues = new Set();
+    for (const defs of buttonColumnDefsCache.values()) {
+      for (const d of defs || []) if (d && (d.label || d.key)) colValues.add(d.label || d.key);
+    }
+    for (const src of buttonMappingSources(ctxSnapshot)) if (src && src.id) colValues.add(src.id);
+    colsDatalist.replaceChildren(...[...colValues].map((n) => el("option", { value: n })));
+  }
+
+  function addActionControl(parentInfo) {
+    const sel = makeSelect(BUTTON_ACTION_TYPES, BUTTON_ACTION_TYPES[0]?.id || "set", { "aria-label": "Action type" });
+    const btn = el("button", {
+      class: "small-btn button-add-action", type: "button",
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const action = createButtonAction(sel.value);
+        draft.actions = insertButtonAction(draft.actions, { ...parentInfo, index: null }, action);
+        drawActions();
+      },
+    }, "＋ Add action");
+    return el("div", { class: "button-add-row" }, sel, btn);
+  }
+
+  function bindDropList(list, targetInfo) {
+    list.addEventListener("dragover", (e) => {
+      if (!dragState) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { e.dataTransfer.dropEffect = "move"; } catch { /* ignore */ }
+      list.classList.add("button-drop-target");
+    });
+    list.addEventListener("dragleave", (e) => {
+      if (e.relatedTarget && list.contains(e.relatedTarget)) return;
+      list.classList.remove("button-drop-target");
+    });
+    list.addEventListener("drop", (e) => {
+      if (!dragState) return;
+      e.preventDefault();
+      e.stopPropagation();
+      list.classList.remove("button-drop-target");
+      const cards = [...list.children].filter((n) => n.classList && n.classList.contains("button-action-card"));
+      let index = cards.length;
+      for (let i = 0; i < cards.length; i++) {
+        const r = cards[i].getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) { index = i; break; }
+      }
+      const dragged = dragState.id;
+      dragState = null;
+      draft.actions = moveButtonAction(draft.actions, dragged, { ...targetInfo, index });
+      drawActions();
+    });
+  }
+
+  function renderActionList(actions, parentInfo = {}, depth = 0) {
+    const list = el("div", { class: `button-action-list${depth > 0 ? " button-action-sublist" : ""}` });
+    list.dataset.parentId = parentInfo.parentId || "";
+    list.dataset.branch = parentInfo.branch || "";
+    bindDropList(list, parentInfo);
+    const arr = actions || [];
+    if (!arr.length) {
+      list.append(el("div", { class: "form-hint button-action-empty" }, parentInfo.parentId ? "No actions in this branch." : "No actions yet. Add one below."));
+    }
+    arr.forEach((a, idx) => list.append(renderActionCard(a, idx, arr.length, parentInfo, depth)));
+    return list;
+  }
+
+  function drawActions() {
+    const list = renderActionList(draft.actions, {}, 0);
+    actionsHost.replaceChildren(
+      list,
+      addActionControl({}),
+    );
+    refreshDatalists();
+  }
+
+  function renderMappings(a, listKey, { table = "", usePageSources = false } = {}) {
+    const wrap = el("div", { class: "button-mapping-list" });
+    if (!Array.isArray(a[listKey])) a[listKey] = [];
+    const list = a[listKey];
+    const draw = () => {
+      const defs = table ? defsFor(table) : [];
+      const keyOptions = usePageSources
+        ? buttonMappingSources(ctxSnapshot)
+        : defs.map((d) => ({ id: d.key, label: d.label || d.key }));
+      if (!list.length) wrap.replaceChildren(el("div", { class: "form-hint button-mapping-empty" }, "No mappings yet."));
+      else {
+        wrap.replaceChildren(...list.map((m, idx) => {
+          let keyCtl;
+          if (keyOptions.length) {
+            const sel = el("select", { class: "form-input button-map-key", "aria-label": "Property" },
+              el("option", { value: "" }, "Choose property…"),
+              ...keyOptions.map((o) => el("option", { value: String(o.id) }, o.label)));
+            sel.value = m.key || "";
+            sel.addEventListener("change", () => { m.key = sel.value; });
+            keyCtl = sel;
+          } else {
+            keyCtl = rawInput(m.key || "", (v) => { m.key = v; }, "Property key", { list: colsDatalistId, class: "form-input button-map-key" });
+          }
+          const expr = formulaField("Value formula", m.expr || "", (v) => { m.expr = v; }, "Formula (e.g. title or total * 2)");
+          expr.classList.add("button-map-value");
+          const del = el("button", {
+            class: "small-btn button-remove-row mi", type: "button", title: "Remove mapping", "aria-label": "Remove mapping",
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); list.splice(idx, 1); draw(); refreshDatalists(); },
+          }, "close");
+          return el("div", { class: "button-mapping-row" }, keyCtl, expr, del);
+        }));
+      }
+      const addBtn = el("button", {
+        class: "small-btn button-add-row", type: "button",
+        onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const used = new Set(list.map((m) => m.key));
+          const nextKey = keyOptions.find((o) => !used.has(o.id))?.id || `field_${list.length + 1}`;
+          list.push({ key: nextKey, expr: "" });
+          draw();
+        },
+      }, "＋ Add mapping");
+      return addBtn;
+    };
+    const outer = el("div", { class: "button-mappings" }, wrap);
+    const initialBtn = draw();
+    outer.append(initialBtn);
+    return outer;
+  }
+
+  function renderFilters(a) {
+    const wrap = el("div", { class: "button-filter-list" });
+    if (!Array.isArray(a.filters)) a.filters = [];
+    const list = a.filters;
+    const draw = () => {
+      const tableId = a.tableId || ctxSnapshot.tableId || "";
+      const defs = tableId ? defsFor(tableId) : [];
+      if (!list.length) wrap.replaceChildren(el("div", { class: "form-hint button-filter-empty" }, "No filters — every row matches."));
+      else {
+        wrap.replaceChildren(...list.map((f, idx) => {
+          let fieldCtl;
+          if (defs.length) {
+            const sel = el("select", { class: "form-input button-filter-field", "aria-label": "Filter property" },
+              el("option", { value: "" }, "Choose property…"),
+              ...defs.map((d) => el("option", { value: String(d.key) }, d.label || d.key)));
+            sel.value = f.field || "";
+            sel.addEventListener("change", () => { f.field = sel.value; });
+            fieldCtl = sel;
+          } else {
+            fieldCtl = rawInput(f.field || "", (v) => { f.field = v; }, "Property key", { list: colsDatalistId, class: "form-input button-filter-field" });
+          }
+          const opSel = makeSelect(BUTTON_FILTER_OPS, f.op || "=", { class: "form-input button-filter-op", "aria-label": "Filter operator" });
+          opSel.addEventListener("change", () => { f.op = opSel.value; draw(); });
+          const needsValue = !["is_empty", "is_not_empty"].includes(f.op || "=");
+          const valueCtl = needsValue
+            ? formulaField("Value formula", f.valueExpr || "", (v) => { f.valueExpr = v; }, 'Formula or text (e.g. "Open" or status)')
+            : el("div", { class: "form-hint button-filter-no-value" }, "No value needed");
+          const del = el("button", {
+            class: "small-btn button-remove-row mi", type: "button", title: "Remove filter", "aria-label": "Remove filter",
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); list.splice(idx, 1); draw(); refreshDatalists(); },
+          }, "close");
+          return el("div", { class: "button-filter-row" }, fieldCtl, opSel, valueCtl, del);
+        }));
+      }
+    };
+    const addBtn = el("button", {
+      class: "small-btn button-add-row button-add-filter", type: "button",
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const tableId = a.tableId || ctxSnapshot.tableId || "";
+        const defs = tableId ? defsFor(tableId) : [];
+        list.push({ field: defs[0]?.key || "", op: "=", valueExpr: "" });
+        draw();
+      },
+    }, "＋ Add filter");
+    const outer = el("div", { class: "button-filters" }, wrap, addBtn);
+    draw();
+    return outer;
+  }
+
+  function renderDialogFields(a) {
+    const host = el("div", { class: "button-dialog-fields-editor" });
+    if (!Array.isArray(a.fields)) a.fields = [];
+    const list = a.fields;
+    const draw = () => {
+      const rows = list.map((f, idx) => {
+        const keyInp = rawInput(f.key || "", (v) => { f.key = v; refreshDatalists(); }, "Key", { class: "form-input button-dialog-field-key", "aria-label": "Field key" });
+        const labelInp = rawInput(f.label || "", (v) => { f.label = v; }, "Label", { class: "form-input button-dialog-field-label", "aria-label": "Field label" });
+        const typeSel = makeSelect(BUTTON_DIALOG_FIELD_TYPES, f.type || "text", { class: "form-input button-dialog-field-type", "aria-label": "Field type" });
+        typeSel.addEventListener("change", () => {
+          f.type = typeSel.value;
+          if (f.type === "select" && !Array.isArray(f.options)) f.options = [];
+          draw();
+        });
+        const req = checkRow("Required", !!f.required, (v) => { f.required = v; });
+        const optionsCtl = f.type === "select"
+          ? rawInput(Array.isArray(f.options) ? f.options.join(", ") : "", (v) => { f.options = v.split(",").map((x) => x.trim()).filter(Boolean); }, "Options (comma separated)", { class: "form-input button-dialog-field-options", "aria-label": "Select options" })
+          : null;
+        const defInp = rawInput(f.defaultValue || "", (v) => { f.defaultValue = v; }, "Default value", { class: "form-input button-dialog-field-default", "aria-label": "Default value" });
+        const del = el("button", {
+          class: "small-btn button-remove-row mi", type: "button", title: "Remove field", "aria-label": "Remove field",
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); list.splice(idx, 1); draw(); refreshDatalists(); },
+        }, "close");
+        return el("div", { class: "button-dialog-field-row" },
+          el("div", { class: "button-dialog-field-main" }, keyInp, labelInp, typeSel, del),
+          el("div", { class: "button-dialog-field-extra" }, req, defInp, optionsCtl),
+        );
+      });
+      const addBtn = el("button", {
+        class: "small-btn button-add-row", type: "button",
+        onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          let n = list.length + 1;
+          const used = new Set(list.map((f) => f.key));
+          let key = `field_${n}`;
+          while (used.has(key)) key = `field_${++n}`;
+          list.push({ key, label: key, type: "text", defaultValue: "", required: false, options: [] });
+          draw();
+          refreshDatalists();
+        },
+      }, "＋ Add field");
+      host.replaceChildren(...(rows.length ? rows : [el("div", { class: "form-hint button-dialog-fields-empty" }, "No inputs — the dialog just shows its message.")]), addBtn);
+    };
+    draw();
+    return host;
+  }
+
+  function renderBlockEditorList(a) {
+    const host = el("div", { class: "button-block-list" });
+    if (!Array.isArray(a.blocks)) a.blocks = [];
+    const list = a.blocks;
+    const draw = () => {
+      const rows = list.map((b, idx) => {
+        const typeSel = makeSelect(BUTTON_BLOCK_TYPES, b.type || "paragraph", { class: "form-input button-block-type", "aria-label": "Block type" });
+        typeSel.addEventListener("change", () => { b.type = typeSel.value; draw(); });
+        const textInp = rawTextarea(b.text || "", (v) => { b.text = v; }, "Text ({{formula}} works)", "form-input button-block-text");
+        if (b.type === "divider") textInp.disabled = true;
+        const del = el("button", {
+          class: "small-btn button-remove-row mi", type: "button", title: "Remove block", "aria-label": "Remove block",
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); list.splice(idx, 1); draw(); },
+        }, "close");
+        return el("div", { class: "button-block-row" }, typeSel, textInp, del);
+      });
+      const addBtn = el("button", {
+        class: "small-btn button-add-row", type: "button",
+        onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          list.push({ type: "paragraph", text: "" });
+          draw();
+        },
+      }, "＋ Add block");
+      host.replaceChildren(...(rows.length ? rows : [el("div", { class: "form-hint button-blocks-empty" }, "No blocks yet.")]), addBtn);
+    };
+    draw();
+    return host;
+  }
+
+  function renderActionCard(a, index, listLen, listInfo, depth) {
+    const typeInfo = BUTTON_ACTION_TYPES.find((t) => t.id === a.type);
+    const card = el("div", { class: `button-action-card button-action-${a.type}`, "data-action-id": a.id });
+    const handle = el("span", {
+      class: "button-action-drag mi", draggable: "true",
+      title: "Drag to reorder or move into a branch", "aria-label": "Drag action",
+    }, "drag_indicator");
+    handle.addEventListener("dragstart", (e) => {
+      dragState = { id: a.id };
+      try {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", a.id);
+      } catch { /* ignore */ }
+      card.classList.add("button-action-dragging");
+      e.stopPropagation();
+    });
+    handle.addEventListener("dragend", () => {
+      dragState = null;
+      card.classList.remove("button-action-dragging");
+      document.querySelectorAll(".button-drop-target").forEach((n) => n.classList.remove("button-drop-target"));
+    });
+    const moveBy = (delta) => {
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= listLen) return;
+      draft.actions = moveButtonAction(draft.actions, a.id, { ...listInfo, index: targetIdx });
+      drawActions();
+    };
+    const upBtn = el("button", {
+      class: "button-action-icon-btn mi", type: "button", title: "Move up", "aria-label": "Move action up",
+      disabled: index === 0 ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); moveBy(-1); },
+    }, "arrow_upward");
+    const downBtn = el("button", {
+      class: "button-action-icon-btn mi", type: "button", title: "Move down", "aria-label": "Move action down",
+      disabled: index >= listLen - 1 ? "" : null,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); moveBy(1); },
+    }, "arrow_downward");
+    const delBtn = el("button", {
+      class: "button-action-icon-btn mi button-action-remove danger", type: "button",
+      title: "Remove action", "aria-label": "Remove action",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        draft.actions = removeButtonAction(draft.actions, a.id).actions;
+        drawActions();
+      },
+    }, "delete");
+    const head = el("div", { class: "button-action-card-head" },
+      handle,
+      el("span", { class: `button-action-badge button-action-badge-${a.type}` }, el("span", { class: "mi", "aria-hidden": "true" }, "bolt")),
+      el("span", { class: "button-action-type" }, typeInfo ? typeInfo.label : a.type),
+      el("span", { class: "button-action-spacer" }),
+      upBtn, downBtn, delBtn,
+    );
+    const fields = el("div", { class: "button-action-fields" });
+
+    if (a.type === "open") {
+      const targetSel = makeSelect(BUTTON_OPEN_TARGETS, a.target || "page", { class: "form-input button-open-target", "aria-label": "Open target" });
+      targetSel.addEventListener("change", () => { a.target = targetSel.value; drawActions(); });
+      const modeSel = makeSelect(BUTTON_OPEN_MODES, a.mode || "navigate", { class: "form-input button-open-mode", "aria-label": "Open mode" });
+      modeSel.addEventListener("change", () => { a.mode = modeSel.value; });
+      fields.append(field("Open", targetSel), field("Open mode", modeSel));
+      if (a.target === "database") {
+        fields.append(checkRow("Open current page instead of the database", !!a.openCurrentPage, (v) => { a.openCurrentPage = v; drawActions(); }));
+      }
+      if (a.target !== "current_page" && !(a.target === "database" && a.openCurrentPage)) {
+        const opts = a.target === "database" ? databases() : pages();
+        const targetSelId = el("select", { class: "form-input button-open-target-id", "aria-label": "Target" },
+          el("option", { value: "" }, a.target === "database" ? "Choose database…" : "Choose page…"),
+          ...opts.map((o) => el("option", { value: String(o.id) }, o.label)));
+        targetSelId.value = a.targetId || "";
+        targetSelId.addEventListener("change", () => { a.targetId = targetSelId.value; });
+        fields.append(field(a.target === "database" ? "Database" : "Page", targetSelId, "button-field-wide"));
+      } else if (a.openCurrentPage || a.target === "current_page") {
+        fields.append(el("div", { class: "form-hint button-field-wide" }, "Uses the page where this button lives."));
+      }
+    } else if (a.type === "dialog") {
+      fields.append(
+        field("Title", rawInput(a.title || "", (v) => { a.title = v; }, "Dialog title"), "button-field-wide"),
+        field("Description", rawTextarea(a.description || "", (v) => { a.description = v; }, "Optional message"), "button-field-wide"),
+        el("div", { class: "button-field-wide button-subhead" }, "Inputs (saved to temporary variables)"),
+        (() => { const n = renderDialogFields(a); n.classList.add("button-field-wide"); return n; })(),
+      );
+    } else if (a.type === "set") {
+      const nameInp = rawInput(a.name || "", (v) => { a.name = v; refreshDatalists(); }, "Variable name (no spaces)", { list: varsDatalistId, class: "form-input button-set-name" });
+      fields.append(field("Variable name", nameInp), formulaField("Value formula", a.expr || "", (v) => { a.expr = v; }, "Formula (e.g. price * quantity)"));
+    } else if (a.type === "if") {
+      fields.append(formulaField("Condition", a.condition || "", (v) => { a.condition = v; }, "Formula that is true or false"), el("div", { class: "form-hint button-field-wide" }, "Branches can contain any actions, including nested if / else."));
+      const branch = (branchId, branchLabel) => {
+        const arr = a[branchId] || (a[branchId] = []);
+        const info = { parentId: a.id, branch: branchId };
+        const list = renderActionList(arr, info, depth + 1);
+        return el("div", { class: `button-branch button-branch-${branchId} button-field-wide` },
+          el("div", { class: "button-branch-head" }, branchLabel),
+          list,
+          addActionControl(info),
+        );
+      };
+      fields.append(branch("then", "Then"), branch("else", "Else"));
+    } else if (a.type === "create_row") {
+      const dbSel = el("select", { class: "form-input button-table-select", "aria-label": "Database" },
+        el("option", { value: "" }, "Current database"),
+        ...databases().map((d) => el("option", { value: String(d.id) }, d.label)));
+      dbSel.value = a.tableId || "";
+      dbSel.addEventListener("change", async () => {
+        a.tableId = dbSel.value;
+        if (a.tableId) await buttonTableDefs(a.tableId).catch(() => []);
+        drawActions();
+      });
+      const maps = renderMappings(a, "fields", { table: a.tableId || ctxSnapshot.tableId || "" });
+      fields.append(field("Database", dbSel), el("div", { class: "button-field-wide button-subhead" }, "Fields to set (formulas run in the flow scope)"), (() => { maps.classList.add("button-field-wide"); return maps; })());
+    } else if (a.type === "set_props") {
+      const maps = renderMappings(a, "values", { usePageSources: true });
+      fields.append(el("div", { class: "button-field-wide form-hint" }, "Sets properties on the current page (or row). Formulas can read the flow variables and current properties."), (() => { maps.classList.add("button-field-wide"); return maps; })());
+    } else if (a.type === "query") {
+      const dbSel = el("select", { class: "form-input button-table-select", "aria-label": "Database" },
+        el("option", { value: "" }, "Current database"),
+        ...databases().map((d) => el("option", { value: String(d.id) }, d.label)));
+      dbSel.value = a.tableId || "";
+      dbSel.addEventListener("change", async () => {
+        a.tableId = dbSel.value;
+        if (a.tableId) await buttonTableDefs(a.tableId).catch(() => []);
+        drawActions();
+      });
+      fields.append(
+        field("Database", dbSel),
+        field("Results title", rawInput(a.title || "", (v) => { a.title = v; }, "Optional modal title")),
+        field("Store rows in variable", rawInput(a.varName || "rows", (v) => { a.varName = v; refreshDatalists(); }, "rows")),
+        field("Display columns", rawInput(Array.isArray(a.displayColumns) ? a.displayColumns.join(", ") : "", (v) => { a.displayColumns = v.split(",").map((x) => x.trim()).filter(Boolean); }, "Column keys (blank = all)")),
+        checkRow("Show query results in a read-only modal", a.display !== false, (v) => { a.display = v; }),
+        el("div", { class: "button-field-wide button-subhead" }, "Filters (all must match)"),
+        (() => { const n = renderFilters(a); n.classList.add("button-field-wide"); return n; })(),
+      );
+    } else if (a.type === "batch_update") {
+      const dbSel = el("select", { class: "form-input button-table-select", "aria-label": "Database" },
+        el("option", { value: "" }, "Current database"),
+        ...databases().map((d) => el("option", { value: String(d.id) }, d.label)));
+      dbSel.value = a.tableId || "";
+      dbSel.addEventListener("change", async () => {
+        a.tableId = dbSel.value;
+        if (a.tableId) await buttonTableDefs(a.tableId).catch(() => []);
+        drawActions();
+      });
+      const maps = renderMappings(a, "values", { table: a.tableId || ctxSnapshot.tableId || "" });
+      fields.append(
+        field("Database", dbSel),
+        el("div", { class: "button-field-wide button-subhead" }, "Filters (which rows to update)"),
+        (() => { const n = renderFilters(a); n.classList.add("button-field-wide"); return n; })(),
+        el("div", { class: "button-field-wide button-subhead" }, "Set properties (formulas can use row fields and flow variables)"),
+        (() => { maps.classList.add("button-field-wide"); return maps; })(),
+      );
+    } else if (a.type === "batch_delete") {
+      const dbSel = el("select", { class: "form-input button-table-select", "aria-label": "Database" },
+        el("option", { value: "" }, "Current database"),
+        ...databases().map((d) => el("option", { value: String(d.id) }, d.label)));
+      dbSel.value = a.tableId || "";
+      dbSel.addEventListener("change", async () => {
+        a.tableId = dbSel.value;
+        if (a.tableId) await buttonTableDefs(a.tableId).catch(() => []);
+        drawActions();
+      });
+      fields.append(
+        field("Database", dbSel),
+        el("div", { class: "button-field-wide form-hint button-danger-hint" }, "Asks for confirmation before deleting every matched row."),
+        el("div", { class: "button-field-wide button-subhead" }, "Filters (which rows to delete)"),
+        (() => { const n = renderFilters(a); n.classList.add("button-field-wide"); return n; })(),
+      );
+    } else if (a.type === "append_blocks" || a.type === "prepend_blocks") {
+      const targetSel = makeSelect([
+        { id: "current", label: "Current page" },
+        { id: "page", label: "Another page" },
+      ], a.target || "current", { class: "form-input button-block-target", "aria-label": "Target page" });
+      targetSel.addEventListener("change", () => { a.target = targetSel.value; drawActions(); });
+      fields.append(field("Target", targetSel));
+      if (a.target === "page") {
+        const pageSel = el("select", { class: "form-input button-block-page", "aria-label": "Page" },
+          el("option", { value: "" }, "Choose page…"),
+          ...pages().map((o) => el("option", { value: String(o.id) }, o.label)));
+        pageSel.value = a.pageId || "";
+        pageSel.addEventListener("change", () => { a.pageId = pageSel.value; });
+        fields.append(field("Page", pageSel));
+      }
+      const blockList = renderBlockEditorList(a);
+      fields.append(
+        el("div", { class: "button-field-wide form-hint" }, "Block text supports {{formula}} placeholders or =formula."),
+        (() => { blockList.classList.add("button-field-wide"); return blockList; })(),
+      );
+    }
+    card.append(head, fields);
+    return card;
+  }
+
+  const labelInput = el("input", { class: "form-input button-label-input", type: "text", placeholder: "Button label", "aria-label": "Button label" });
+  labelInput.value = draft.label || "Button";
+  labelInput.addEventListener("input", () => { draft.label = labelInput.value; });
+  const sizeSel = makeSelect(BUTTON_SIZES, draft.size, { class: "form-input button-size-select", "aria-label": "Button size" });
+  sizeSel.addEventListener("change", () => { draft.size = sizeSel.value; });
+  const colorSel = makeSelect(BUTTON_COLORS, draft.color, { class: "form-input button-color-select", "aria-label": "Button color" });
+  colorSel.addEventListener("change", () => { draft.color = colorSel.value; });
+
+  const preview = el("div", { class: "button-editor-preview" });
+  const drawPreview = () => {
+    const cfg = normalizeButtonConfig({ ...draft, label: labelInput.value || "Button", size: sizeSel.value, color: colorSel.value });
+    preview.replaceChildren(renderButtonControl(cfg, { ...ctxSnapshot, ro: true, source: "preview" }, { ro: true, title: "Preview" }));
+  };
+  labelInput.addEventListener("input", drawPreview);
+  sizeSel.addEventListener("change", drawPreview);
+  colorSel.addEventListener("change", drawPreview);
+
+  const buttonAiBox = createAiAssistBox({
+    kind: "button",
+    hint: "Describe the flow in plain language; AI fills the label, style and actions for you to review before saving.",
+    placeholder: "e.g. Ask for a progress % and a note, then update Status/Progress, append a block, or create a new entry",
+    buttonLabel: "Configure with AI",
+    context: () => buildButtonAiContext(ctxSnapshot),
+    getCurrent: () => normalizeButtonConfig({ ...draft, label: labelInput.value || draft.label || "Button", size: sizeSel.value, color: colorSel.value }),
+    onApply: (content, meta) => {
+      const cur = normalizeButtonConfig({ ...draft, label: labelInput.value || draft.label || "Button", size: sizeSel.value, color: colorSel.value });
+      const parsed = parseButtonAssistResponse(content, { current: cur, context: meta && meta.context ? meta.context : null });
+      if (!parsed.ok) throw new Error(parsed.error || "Could not parse the AI button config.");
+      const cfg = parsed.config;
+      Object.assign(draft, cfg);
+      labelInput.value = cfg.label;
+      sizeSel.value = cfg.size;
+      colorSel.value = cfg.color;
+      labelInput.classList.remove("invalid");
+      errorEl.textContent = "";
+      drawActions();
+      drawPreview();
+      refreshDatalists();
+    },
+  });
+
+  const saveBtn = el("button", { class: "small-btn primary-btn button-editor-save", type: "button" }, "Save button");
+  const cancelBtn = el("button", { class: "small-btn button-editor-cancel", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel");
+  let saving = false;
+  saveBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    errorEl.textContent = "";
+    const label = String(labelInput.value || "").trim();
+    if (!label) {
+      errorEl.textContent = "Button label is required.";
+      labelInput.classList.add("invalid");
+      labelInput.focus();
+      return;
+    }
+    labelInput.classList.remove("invalid");
+    const finalCfg = normalizeButtonConfig({
+      ...draft,
+      label,
+      size: sizeSel.value,
+      color: colorSel.value,
+    });
+    saving = true;
+    saveBtn.disabled = true;
+    try {
+      const result = await onSave(finalCfg);
+      if (result === false) { saving = false; saveBtn.disabled = false; return; }
+      close();
+    } catch (err) {
+      errorEl.textContent = (err && err.message) || "Could not save button.";
+      saving = false;
+      saveBtn.disabled = false;
+    }
+  });
+
+  dialog = el("div", { class: "confirm-dialog button-editor-dialog", role: "dialog", "aria-label": title },
+    el("div", { class: "button-editor-head" },
+      el("h3", { class: "confirm-title" }, title),
+      el("div", { class: "button-editor-appearance" },
+        field("Label", labelInput, "button-editor-label-field"),
+        field("Size", sizeSel),
+        field("Color", colorSel),
+        el("div", { class: "button-editor-preview-wrap" }, el("span", { class: "form-label-text" }, "Preview"), preview),
+      ),
+    ),
+    el("div", { class: "button-editor-scroll" },
+      buttonAiBox,
+      el("div", { class: "button-editor-help form-hint" }, "Actions run top to bottom. Dialog inputs and Set variable write temporary flow variables that formulas can read; If / else branches run actions conditionally. Drag the handle on an action into a branch or to reorder it."),
+      actionsHost,
+    ),
+    errorEl,
+    varsDatalist,
+    colsDatalist,
+    el("div", { class: "form-actions button-editor-footer" }, cancelBtn, saveBtn),
+  );
+  overlay.append(dialog);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  drawActions();
+  drawPreview();
+  labelInput.focus();
+  labelInput.select?.();
+}
+
+// ---- Formula summary blocks and sparklines --------------------------------
+function summarySparklineSvg(series, color = "accent") {
+  const nums = Array.isArray(series) ? series.filter((n) => Number.isFinite(n)) : [];
+  const w = 180, h = 46, pad = 4;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", `summary-sparkline summary-color-${color}`);
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Sparkline");
+  if (!nums.length) return svg;
+  const min = Math.min(...nums), max = Math.max(...nums);
+  const span = max - min || 1;
+  const pts = nums.map((v, i) => {
+    const x = nums.length === 1 ? w / 2 : pad + (i / (nums.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / span) * (h - pad * 2);
+    return [x, y];
+  });
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" "));
+  path.setAttribute("class", "summary-sparkline-line");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke-width", "2");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  if (pts.length === 1) {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("cx", String(pts[0][0]));
+    dot.setAttribute("cy", String(pts[0][1]));
+    dot.setAttribute("r", "2.5");
+    dot.setAttribute("class", "summary-sparkline-dot");
+    svg.append(dot);
+  }
+  return svg;
+}
+
+async function loadSummaryTable(tableId) {
+  if (!tableId) return null;
+  // Reuse the chart table cache, but allow summaries to read fresh data after reload.
+  const cached = chartTableCache.get(tableId);
+  if (cached && cached.__summaryOnly !== true) return cached;
+  return fetchChartTable(tableId);
+}
+
+async function renderSummaryPreview(host, text) {
+  if (!host) return;
+  const parsed = parseSummaryConfig(text);
+  if (!parsed.ok) {
+    host.replaceChildren(el("div", { class: "summary-empty summary-error", role: "status" }, parsed.error));
+    return;
+  }
+  const cfg = parsed.config;
+  if (!cfg.tableId || !cfg.column) {
+    host.replaceChildren(el("div", { class: "summary-empty" }, "Choose a database and numeric/formula property in Formula summary settings."));
+    return;
+  }
+  host.replaceChildren(el("div", { class: "summary-empty" }, "Loading summary…"));
+  const table = await loadSummaryTable(cfg.tableId);
+  if (!host.isConnected) return;
+  if (!table) {
+    host.replaceChildren(el("div", { class: "summary-empty summary-error", role: "status" }, "Could not load that database."));
+    return;
+  }
+  const data = buildSummaryData(cfg, table);
+  if (!data.ok) {
+    host.replaceChildren(el("div", { class: "summary-empty summary-error", role: "status" }, data.error || "No summary data."));
+    return;
+  }
+  const agg = SUMMARY_AGGREGATIONS.find((a) => a.id === cfg.aggregation);
+  const title = cfg.title || data.columnLabel || "Summary";
+  const subtitle = `${data.columnLabel || cfg.column} · ${agg?.label || cfg.aggregation} · ${data.tableName}`;
+  const card = el("div", { class: `summary-card summary-kind-${cfg.kind} summary-color-${cfg.color}` },
+    el("div", { class: "summary-card-head" },
+      el("div", { class: "summary-card-title" }, title),
+      el("div", { class: "summary-card-sub" }, subtitle),
+    ),
+    cfg.kind === "sparkline"
+      ? el("div", { class: "summary-sparkline-row" },
+          summarySparklineSvg(data.series, cfg.color),
+          el("div", { class: "summary-sparkline-value" }, data.display),
+        )
+      : el("div", { class: "summary-metric" }, data.display),
+  );
+  host.replaceChildren(card);
+}
+
+function renderSummaryBlock(block, uid) {
+  const host = el("div", { class: "summary-block-host", "data-summary-preview": "" });
+  const wrap = el("div", { class: "summary-block" },
+    host,
+    el("button", {
+      class: "small-btn summary-block-settings", type: "button",
+      title: "Formula summary settings", "aria-label": "Formula summary settings",
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        openSummaryConfigDialog(block.text || "", (newText) => {
+          block.text = newText;
+          blocksCommit();
+          rerenderMain();
+        });
+      },
+    }, el("span", { class: "mi", "aria-hidden": "true" }, "tune"), "Settings"),
+  );
+  void renderSummaryPreview(host, block.text || "");
+  return wrap;
+}
+
+async function openSummaryConfigDialog(sourceText, onSave) {
+  document.querySelectorAll(".summary-config-overlay").forEach((n) => n.remove());
+  const parsed = parseSummaryConfig(sourceText);
+  const cfg = parsed.ok ? parsed.config : defaultSummaryConfig();
+  let defs = [];
+  const numericTypes = new Set(["number", "formula", "rollup"]);
+  const colsFor = (all) => {
+    const numeric = all.filter((d) => numericTypes.has(propTypeForColumn(d)));
+    return (numeric.length ? numeric : all).map((d) => ({ id: d.key, label: d.label || d.key }));
+  };
+  let defsOpts = [];
+  if (cfg.tableId) {
+    const t = await fetchChartTable(cfg.tableId);
+    defs = t?.column_defs || [];
+    defsOpts = colsFor(defs);
+  }
+  const titleInput = el("input", { class: "form-input", type: "text", value: cfg.title, placeholder: "Optional summary title", "aria-label": "Summary title" });
+  const dbSelect = el("select", { class: "form-input", "aria-label": "Database" },
+    el("option", { value: "" }, "Choose database…"),
+    ...state.elements.filter((e) => e.kind === "database").map((e) => el("option", { value: e.id, selected: e.id === cfg.tableId ? "selected" : null }, e.title || e.id)),
+  );
+  dbSelect.value = cfg.tableId || "";
+  const kindSel = el("select", { class: "form-input", "aria-label": "Summary kind" },
+    el("option", { value: "metric", selected: cfg.kind === "metric" ? "selected" : null }, "Metric"),
+    el("option", { value: "sparkline", selected: cfg.kind === "sparkline" ? "selected" : null }, "Sparkline"),
+  );
+  const colSel = el("select", { class: "form-input", "aria-label": "Value property" },
+    el("option", { value: "" }, "Choose property…"),
+    ...defsOpts.map((o) => el("option", { value: String(o.id), selected: String(o.id) === cfg.column ? "selected" : null }, o.label)),
+  );
+  colSel.value = cfg.column || "";
+  const aggSel = el("select", { class: "form-input", "aria-label": "Aggregation" },
+    ...SUMMARY_AGGREGATIONS.map((a) => el("option", { value: a.id, selected: a.id === cfg.aggregation ? "selected" : null }, a.label)),
+  );
+  aggSel.value = cfg.aggregation;
+  const prefixInput = el("input", { class: "form-input", type: "text", value: cfg.prefix, placeholder: "e.g. $" });
+  const suffixInput = el("input", { class: "form-input", type: "text", value: cfg.suffix, placeholder: "e.g. pts" });
+  const decimalsSel = el("select", { class: "form-input" },
+    el("option", { value: "" }, "Auto"),
+    ...[0, 1, 2, 3, 4, 5, 6].map((n) => el("option", { value: String(n), selected: cfg.decimals === n ? "selected" : null }, String(n))),
+  );
+  decimalsSel.value = cfg.decimals == null ? "" : String(cfg.decimals);
+  const colorSel = el("select", { class: "form-input" },
+    ...["accent", "green", "blue", "orange", "red", "purple", "gray"].map((c) => el("option", { value: c, selected: c === cfg.color ? "selected" : null }, c.charAt(0).toUpperCase() + c.slice(1))),
+  );
+  colorSel.value = cfg.color || "accent";
+  const refreshCols = () => {
+    colSel.replaceChildren(el("option", { value: "" }, "Choose property…"),
+      ...defsOpts.map((o) => el("option", { value: String(o.id), selected: String(o.id) === colSel.value ? "selected" : null }, o.label)));
+  };
+  dbSelect.addEventListener("change", async () => {
+    dbSelect.disabled = true;
+    const t = dbSelect.value ? await fetchChartTable(dbSelect.value) : null;
+    dbSelect.disabled = false;
+    defs = t?.column_defs || [];
+    defsOpts = colsFor(defs);
+    refreshCols();
+  });
+  const overlay = el("div", { class: "confirm-overlay summary-config-overlay" });
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const save = () => {
+    const cfgOut = normalizeSummaryConfig({
+      ...cfg,
+      title: titleInput.value,
+      tableId: dbSelect.value,
+      kind: kindSel.value,
+      column: colSel.value,
+      aggregation: aggSel.value,
+      prefix: prefixInput.value,
+      suffix: suffixInput.value,
+      decimals: decimalsSel.value === "" ? null : Number(decimalsSel.value),
+      color: colorSel.value,
+    });
+    close();
+    onSave(serializeSummaryConfig(cfgOut));
+  };
+  overlay.append(el("div", { class: "confirm-dialog summary-config-dialog", role: "dialog", "aria-label": "Formula summary settings" },
+    el("h3", { class: "confirm-title" }, "Formula summary / sparkline"),
+    el("div", { class: "chart-config-grid" },
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Title"), titleInput),
+      el("label", { class: "form-label chart-field chart-wide" }, el("span", { class: "form-label-text" }, "Database"), dbSelect),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Display"), kindSel),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Value property (number / formula / rollup)"), colSel),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Aggregation"), aggSel),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Decimals"), decimalsSel),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Prefix"), prefixInput),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Suffix"), suffixInput),
+      el("label", { class: "form-label chart-field" }, el("span", { class: "form-label-text" }, "Color"), colorSel),
+    ),
+    el("div", { class: "form-hint" }, "Metric shows one aggregate; Sparkline plots the numeric/formula values in row order. Stored read-only on the page; input data is unchanged."),
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: save }, "Save summary settings"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
 function renderBlockRow(block, index, blocks) {
   const uid = block.__uid;
   const type = block.type;
@@ -21446,6 +23372,8 @@ function renderBlockRow(block, index, blocks) {
   }
 
   if (type === "code") {
+    if (isSummaryLang(block.lang)) return el("div", selectableAttrs(), controls(), renderSummaryBlock(block, uid));
+    if (isButtonBlockLang(block.lang)) return el("div", selectableAttrs(), controls(), renderButtonBlock(block, uid, blocks));
     return el("div", rowAttrs(), controls(), marker(), renderCodeBlock(block, uid, blocks));
   }
 
@@ -22741,6 +24669,124 @@ function openPlacePicker(initialValue, onPick) {
   requestAnimationFrame(() => { draw(); searchInput.focus(); });
 }
 
+/** Open the relation picker for a row-page relation property. */
+function openRowRelationPicker(anchor, pageId, entry) {
+  const name = entry.name;
+  const ids = Array.isArray(entry.value) ? entry.value.map(String) : (entry.value == null || entry.value === "" ? [] : [String(entry.value)]);
+  const titles = Array.isArray(entry.titles) ? entry.titles.map(String) : ids.slice();
+  const rel = relationConfig({ field_type: "edge_ref", config: entry.config || {} }) || { target_table: null, cardinality: "many", paired_column: null };
+  const knownTables = state.elements.filter((e) => e.kind === "database").map((e) => e.id);
+  const targetTable = rel.target_table && knownTables.includes(rel.target_table) ? rel.target_table : null;
+  const cardinality = targetTable ? rel.cardinality : "many";
+  const setIds = async (next) => {
+    const v = relationSetValue(ids, next, cardinality);
+    await savePageProperties(pageId, { [name]: v.length ? v : null });
+  };
+  const liveIds = async () => {
+    const rid = state.selection.data && state.selection.data.row ? state.selection.data.row.row_id : null;
+    if (!rid) return ids.slice();
+    return (await liveSetMembers(rid, name)).map(String);
+  };
+  openRefPicker(anchor, {
+    tableId: targetTable,
+    cardinality,
+    displayProperties: rel.display_properties || [],
+    filter: rel.filter || null,
+    selected: ids.map((id, i) => ({ id, title: titles[i] ?? id })),
+    onAdd: async (targetId) => {
+      const now = await liveIds();
+      const next = cardinality === "one" ? [targetId] : [...new Set([...now, targetId])];
+      await setIds(next);
+    },
+    onRemove: async (targetId) => {
+      const now = await liveIds();
+      await setIds(now.filter((id) => id !== targetId));
+    },
+  });
+}
+
+/** Linked-record cards page property mode for relations and formula $row refs. */
+function linkedRecordsNode(entry, pageId, opts = {}) {
+  const ro = !!opts.ro;
+  let items = [];
+  let rel = null;
+  let targetTable = null;
+  if (entry.type === "relation") {
+    const ids = Array.isArray(entry.value) ? entry.value.map(String) : (entry.value == null || entry.value === "" ? [] : [String(entry.value)]);
+    const titles = Array.isArray(entry.titles) ? entry.titles.map(String) : ids.slice();
+    rel = relationConfig({ field_type: "edge_ref", config: entry.config || {} }) || { target_table: null, cardinality: "many", paired_column: null };
+    const knownTables = state.elements.filter((e) => e.kind === "database").map((e) => e.id);
+    targetTable = rel.target_table && knownTables.includes(rel.target_table) ? rel.target_table : null;
+    const cardinality = targetTable ? rel.cardinality : "many";
+    const shownIds = cardinality === "one" ? ids.slice(0, 1) : ids;
+    items = shownIds.map((id, i) => {
+      const title = titles[i] ?? id;
+      const missing = /^ROW-|^DOC-/.test(id) && title === id;
+      return { id, title: missing ? "Missing record" : title, missing, open: () => { void openRefTarget(id); } };
+    });
+  } else if (entry.type === "formula") {
+    const rawItems = formulaValueItems(entry.value);
+    const refs = rawItems.filter((it) => it.kind === "ref").map((it) => it.ref);
+    if (!refs.length && !formulaHasRowRef(entry.value)) return null;
+    items = refs.map((ref) => {
+      const title = ref.title || ref.id;
+      const missing = /^ROW-|^DOC-/.test(ref.id) && title === ref.id;
+      const tableName = state.elements.find((e) => e.id === ref.table_id && e.kind === "database")?.title || "";
+      return {
+        id: ref.id, title: missing ? "Missing record" : title, missing,
+        kindLabel: tableName || null,
+        open: () => { void openRefTarget(ref.id, { kind: "row" }); },
+      };
+    });
+  } else {
+    return null;
+  }
+  const host = el("div", { class: "prop-linked-records" });
+  const drawCards = (list) => {
+    if (!list.length) {
+      host.replaceChildren(el("span", { class: "prop-placeholder prop-linked-empty" }, "No linked records"));
+      return;
+    }
+    host.replaceChildren(...list.map((item) => el("button", {
+      class: `prop-linked-card${item.missing ? " missing" : ""}`,
+      type: "button",
+      title: item.missing ? "Missing linked record" : `Open ${item.title}`,
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); item.open?.(); },
+    },
+      el("span", { class: "prop-linked-card-icon mi", "aria-hidden": "true" }, item.missing ? "link_off" : "description"),
+      el("span", { class: "prop-linked-card-body" },
+        el("span", { class: "prop-linked-card-title" }, item.title || "Untitled"),
+        item.subtitle ? el("span", { class: "prop-linked-card-sub" }, item.subtitle) : null,
+        item.kindLabel ? el("span", { class: "prop-linked-kind" }, item.kindLabel) : null,
+      ),
+    )));
+  };
+  drawCards(items);
+  if (entry.type === "relation" && targetTable && items.length) {
+    const displayProps = rel && Array.isArray(rel.display_properties) ? rel.display_properties : [];
+    if (displayProps.length) {
+      loadRelationTarget(targetTable).then((target) => {
+        if (!target || !host.isConnected) return;
+        const map = relationExtras(target.defs, target.rows, displayProps, items.map((i) => i.id));
+        drawCards(items.map((item) => {
+          const ex = map[item.id] || [];
+          const subtitle = ex.slice(0, 3).map((x) => `${x.label}: ${x.text}`).join(" · ");
+          return { ...item, subtitle: subtitle || null };
+        }));
+      }).catch(() => {});
+    }
+  }
+  if (entry.type === "relation" && !ro && targetTable) {
+    const wrap = el("div", { class: "prop-linked-records-wrap" }, host,
+      el("button", {
+        class: "prop-linked-edit mi", type: "button", title: "Edit references", "aria-label": "Edit references",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openRowRelationPicker(e.currentTarget, pageId, entry); },
+      }, "edit"));
+    return wrap;
+  }
+  return host;
+}
+
 function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
   const { name, type, value } = entry;
   const colorMap = optionColorMap(entry.config && Array.isArray(entry.config.options) ? entry.config.options : []);
@@ -22750,6 +24796,15 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
   };
   const openSelect = (anchor, isStatus, multi) => openSelectPopover(anchor, pageId, entry, props, isStatus, multi, ctx);
   const commitName = name;
+  if (type === "button") {
+    const bcfg = normalizeButtonConfig((entry.config && typeof entry.config === "object" ? entry.config.button : null) || defaultButtonConfig({ label: entry.label || entry.name || "Button" }));
+    const bctx = currentButtonContext({
+      pageId, tableId: (ctx && ctx.tableId) || null, ro: !!ro || currentReadonly(),
+      source: "property", entryName: entry.name, templateMode: !!(ctx && ctx.templateMode),
+      _button: { label: bcfg.label, property: entry.name },
+    });
+    return renderButtonControl(bcfg, bctx, { ro: !!ro || currentReadonly(), source: "property", title: `Run ${entry.label || entry.name}` });
+  }
   if (type === "checkbox") {
     const box = el("button", {
       class: `prop-check${value === true ? " checked" : ""}`, title: value ? "Checked" : "Unchecked",
@@ -22783,7 +24838,8 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     if (rcfg.display === "lines" && rcfg.aggregate === "list") {
       return el("div", { class: "rollup-lines prop-rollup" }, ...f.lines.map((line) => el("div", { class: "rollup-line" }, line)));
     }
-    return el("span", { class: "rollup-text prop-rollup" }, f.text);
+    const numNode = rollupNumericDisplayNode(value, { field_type: "rollup", config: entry.config || {} });
+    return numNode ? el("span", { class: "rollup-text prop-rollup num-rollup" }, numNode) : el("span", { class: "rollup-text prop-rollup" }, f.text);
   }
   if (type === "relation") {
     // Relation property on a row page: chips show resolved titles (titles
@@ -23253,6 +25309,14 @@ function openRowPropertyMenu(x, y, pageId, entry, tableId) {
       await openRollupSetupDialog({ tableId, columnDef: { id: colId, key: entry.name, label: entry.label || entry.name, config: entry.config || {} }, onDone: async () => { await dbRequest("ingest", {}); await reloadRowPage(pageId); } });
       return;
     }
+    if (type === "button") {
+      const spec = columnSpecFor("button");
+      const cfg = { ...(entry.config || {}), ...(spec.config || {}), button: buttonConfigFromDef({ label: entry.label || entry.name, config: entry.config }) };
+      delete cfg.rollup;
+      delete cfg.formula;
+      await updateCol({ field_type: spec.field_type, config: cfg });
+      return;
+    }
     const spec = columnSpecFor(type);
     const cfg = { ...(entry.config || {}), ...(spec.config || {}) };
     delete cfg.rollup;
@@ -23310,7 +25374,9 @@ function openRowPropertyMenu(x, y, pageId, entry, tableId) {
   if (entry.type === "number") editItems.push(item("Number format…", () => { close(); openNumberFormatDialog(defForDialog, tableId); }, { icon: "tag" }));
   if (entry.type === "relation") editItems.push(item("Relation options…", () => { close(); openRelationOptionsDialog(defForDialog, tableId); }, { icon: "hub" }));
   if (entry.type === "rollup") editItems.push(item("Configure rollup…", () => { close(); openRollupDialog(defForDialog, tableId); }, { icon: "functions" }));
+  if (entry.type === "rollup" && entry.config && entry.config.rollup && entry.config.rollup.aggregate !== "list") editItems.push(item("Number format…", () => { close(); openNumberFormatDialog(defForDialog, tableId); }, { icon: "tag" }));
   if (entry.type === "formula") editItems.push(item("Edit formula…", () => { close(); openFormulaDialog({ tableId, def: defForDialog, label: entry.label || entry.name, onDone: async () => { await reloadRowPage(pageId); } }); }, { icon: "functions" }));
+  if (entry.type === "button") editItems.push(item("Configure button…", () => { close(); configureButtonColumn({ ...defForDialog, config: entry.config || {} }, { tableId, rowPageId: pageId }); }, { icon: "buttons_alt" }));
   if (editItems.length) {
     pop.append(item("Edit property", () => {}, { icon: "tune", sub: (e) => { openSub(editItems, e.currentTarget); } }));
   }
@@ -23460,22 +25526,201 @@ async function savePageLayout(tableId, layout) {
   return r.result;
 }
 
+/** Per-property conditional styling dialog (styles page property display
+ *  modes: Stat tile, Callout, Meter and Card). Rules are evaluated first-match
+ *  by pagePropertyStyleColor. */
+function openPropertyStyleDialog(propKey, label, currentStyle, onSave) {
+  document.querySelectorAll(".page-layout-style-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay page-layout-style-overlay" });
+  const close = () => overlay.remove();
+  const base = normalizePagePropertyStyle(currentStyle) || {};
+  let rules = (Array.isArray(base.rules) ? base.rules : []).map((r) => ({ ...r }));
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+  const list = el("div", { class: "prop-style-rules" });
+  const draw = () => {
+    list.replaceChildren(
+      ...(rules.length ? rules.map((rule, i) => {
+        const opSel = el("select", { class: "form-input page-layout-style-op", "aria-label": "Condition" },
+          ...PAGE_STYLE_OPS.map((o) => el("option", { value: o.id }, o.label)));
+        opSel.value = rule.op;
+        opSel.addEventListener("change", () => { rule.op = opSel.value; });
+        const valInp = el("input", { class: "form-input page-layout-style-value", type: "text", placeholder: "Value", value: rule.value == null ? "" : String(rule.value), "aria-label": "Value" });
+        valInp.addEventListener("input", () => { rule.value = valInp.value; });
+        const colSel = el("select", { class: "form-input page-layout-style-color", "aria-label": "Color" },
+          ...PAGE_STYLE_COLORS.map((c) => el("option", { value: c }, c.charAt(0).toUpperCase() + c.slice(1))));
+        colSel.value = rule.color || "green";
+        colSel.addEventListener("change", () => { rule.color = colSel.value; });
+        return el("div", { class: "page-layout-style-rule", "data-rule-index": i },
+          opSel, valInp, colSel,
+          el("button", { class: "filter-remove mi", type: "button", title: "Remove rule", "aria-label": "Remove rule", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); rules.splice(i, 1); draw(); } }, "close"),
+        );
+      }) : [el("div", { class: "form-hint" }, "No style rules — the mode uses the theme accent colour.")]),
+      el("button", { class: "small-btn page-layout-style-add", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); rules.push({ op: ">=", value: 50, color: "green" }); draw(); } }, "+ Add rule"),
+    );
+  };
+  const save = () => {
+    errorEl.textContent = "";
+    if (!rules.length) { onSave(null); close(); return; }
+    const style = normalizePagePropertyStyle({ ...base, rules });
+    if (!style || style.rules.length !== rules.length) {
+      errorEl.textContent = "Each rule needs a valid condition, value and colour (numeric comparisons need a number).";
+      return;
+    }
+    onSave(style);
+    close();
+  };
+  overlay.append(el("div", { class: "confirm-dialog page-layout-style-dialog", role: "dialog", "aria-label": `Style ${label}` },
+    el("h3", {}, `Conditional styling — ${label}`),
+    el("div", { class: "form-hint" }, "First matching rule colours this property's Stat tile, Callout or Meter (and accents a Card). Rules use value thresholds or text/status matches."),
+    list,
+    errorEl,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: () => { rules = []; draw(); save(); } }, "Clear styling"),
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: save }, "Save styling"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  draw();
+  void propKey;
+}
+
 /** Layout organizer dialog for database row pages: custom sections, optional
- *  tabs, and per-property size/display-mode controls. Stored on the database
- *  so every row page uses the same organization. */
+ *  tabs, per-property size/display/style controls, section columns/collapse,
+ *  drag-and-drop ordering, add-into-section, copy from database and JSON
+ *  import/export. Stored on the database so every row page uses it. */
 function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
   document.querySelectorAll(".page-layout-overlay").forEach((n) => n.remove());
   const overlay = el("div", { class: "confirm-overlay page-layout-overlay" });
   const keys = entries.map((e) => e.name);
+  const targetCols = entries.map((e) => ({ key: e.name, label: e.label || e.name }));
   const labels = new Map(entries.map((e) => [e.name, e.label || e.name]));
   const icons = new Map(entries.map((e) => [e.name, e.icon]));
   let draft = normalizePageLayout(layout, keys);
   const body = el("div", { class: "page-layout-body" });
   const errorEl = el("div", { class: "form-warning", role: "alert" });
+  let dragPayload = null;
   const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
-  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".page-layout-style-overlay")) { e.preventDefault(); close(); } };
+
+  const dragHandle = (payload) => el("span", {
+    class: "mi page-layout-drag-handle", "aria-hidden": "true", title: "Drag to reorder", draggable: "true",
+    onmousedown: (e) => e.stopPropagation(),
+    ondragstart: (e) => {
+      dragPayload = payload;
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", `${payload.kind}:${payload.id || payload.key}`); } catch { /* ignore */ }
+      }
+      const row = e.currentTarget.closest(".page-layout-tab-row, .page-layout-section, .page-layout-prop-row");
+      row?.classList.add("page-layout-dragging");
+    },
+    ondragend: (e) => {
+      dragPayload = null;
+      e.currentTarget.closest(".page-layout-tab-row, .page-layout-section, .page-layout-prop-row")?.classList.remove("page-layout-dragging");
+      overlay.querySelectorAll(".page-layout-drag-over").forEach((n) => n.classList.remove("page-layout-drag-over"));
+    },
+  }, "drag_indicator");
+
+  const wireDrop = (target, accepts, onDrop) => {
+    target.addEventListener("dragover", (e) => {
+      if (!dragPayload || !accepts(dragPayload)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      target.classList.add("page-layout-drag-over");
+    });
+    target.addEventListener("dragleave", (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) target.classList.remove("page-layout-drag-over");
+    });
+    target.addEventListener("drop", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      target.classList.remove("page-layout-drag-over");
+      const payload = dragPayload;
+      dragPayload = null;
+      if (payload && accepts(payload)) onDrop(payload);
+    });
+  };
+
+  const openCopyDatabaseDialog = async () => {
+    const r = await api.request("tables");
+    const tables = (r.ok ? r.result.tables || [] : []).filter((t) => t.id !== tableId);
+    if (!tables.length) { errorEl.textContent = "No other databases in this workspace to copy a layout from."; return; }
+    const copyOverlay = el("div", { class: "confirm-overlay page-layout-copy-overlay" });
+    const closeCopy = () => copyOverlay.remove();
+    const sourceSel = el("select", { class: "form-input" }, ...tables.map((t) => el("option", { value: t.id }, t.name || t.id)));
+    const copyErr = el("div", { class: "form-warning", role: "alert" });
+    const doCopy = async () => {
+      copyErr.textContent = "";
+      const sourceId = sourceSel.value;
+      const tr = await api.request("table", { tableId: sourceId, raw: true });
+      if (!tr.ok) { copyErr.textContent = tr.error || "Could not read source database"; return; }
+      const srcCols = (tr.result.column_defs || []).map((d) => ({ key: d.key, label: d.label || d.key }));
+      draft = normalizePageLayout(mergePageLayoutFrom(tr.result.page_layout, srcCols, targetCols), keys);
+      closeCopy();
+      draw();
+    };
+    copyOverlay.append(el("div", { class: "confirm-dialog page-layout-copy-dialog", role: "dialog", "aria-label": "Copy page layout" },
+      el("h3", {}, "Copy page layout from…"),
+      el("div", { class: "form-hint" }, "Copies tabs, sections, sizes, modes and style rules for matching columns into this draft. Save remains explicit; the source database is unchanged."),
+      el("label", { class: "form-label" }, "Source database", sourceSel),
+      copyErr,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", type: "button", onclick: closeCopy }, "Cancel"),
+        el("button", { class: "small-btn primary", type: "button", onclick: () => void doCopy() }, "Copy layout"),
+      ),
+    ));
+    copyOverlay.addEventListener("mousedown", (e) => { if (e.target === copyOverlay) closeCopy(); });
+    document.body.append(copyOverlay);
+    sourceSel.focus();
+  };
+
+  const openLayoutJsonDialog = (mode) => {
+    const jsonOverlay = el("div", { class: "confirm-overlay page-layout-json-overlay" });
+    const closeJson = () => jsonOverlay.remove();
+    const ta = el("textarea", { class: "form-input page-layout-json", rows: "14", spellcheck: "false" });
+    const jsonErr = el("div", { class: "form-warning", role: "alert" });
+    let actionBtn;
+    if (mode === "export") {
+      ta.value = JSON.stringify(draft, null, 2);
+      ta.readOnly = true;
+      actionBtn = el("button", { class: "small-btn primary", type: "button", onclick: async () => {
+        try { await navigator.clipboard?.writeText(ta.value); showToast("Page layout JSON copied"); }
+        catch { ta.select(); showToast("Select and copy the layout JSON"); }
+      } }, "Copy JSON");
+    } else {
+      ta.placeholder = "Paste exported page layout JSON…";
+      actionBtn = el("button", { class: "small-btn primary", type: "button", onclick: () => {
+        jsonErr.textContent = "";
+        try {
+          const parsed = JSON.parse(ta.value);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("layout must be a JSON object");
+          draft = normalizePageLayout(parsed, keys);
+          closeJson();
+          draw();
+        } catch (err) { jsonErr.textContent = `Invalid layout JSON: ${err?.message || err}`; }
+      } }, "Import layout");
+    }
+    jsonOverlay.append(el("div", { class: "confirm-dialog page-layout-json-dialog", role: "dialog", "aria-label": `${mode === "export" ? "Export" : "Import"} page layout JSON` },
+      el("h3", {}, mode === "export" ? "Export layout JSON" : "Import layout JSON"),
+      el("div", { class: "form-hint" }, mode === "export" ? "Copy this JSON to share the page layout. Import it in another database's Organize properties dialog." : "Paste layout JSON; unknown columns are dropped and existing target columns are kept."),
+      ta, jsonErr,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", type: "button", onclick: closeJson }, "Close"),
+        actionBtn,
+      ),
+    ));
+    jsonOverlay.addEventListener("mousedown", (e) => { if (e.target === jsonOverlay) closeJson(); });
+    document.body.append(jsonOverlay);
+    ta.focus();
+  };
 
   const draw = () => {
+    const tools = el("div", { class: "page-layout-tools" },
+      el("button", { class: "small-btn page-layout-copy", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); void openCopyDatabaseDialog(); } }, "Copy from database…"),
+      el("button", { class: "small-btn page-layout-json-export", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openLayoutJsonDialog("export"); } }, "Export JSON"),
+      el("button", { class: "small-btn page-layout-json-import", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openLayoutJsonDialog("import"); } }, "Import JSON"),
+    );
     const tabsBlock = el("section", { class: "page-layout-block" },
       el("div", { class: "page-layout-block-head" },
         el("div", { class: "filter-sec-title" }, "Tabs"),
@@ -23494,7 +25739,8 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
               draft = updatePageLayoutTab(draft, tab.id, { name: input.value });
               draw();
             });
-            return el("div", { class: "page-layout-tab-row", "data-tab-id": tab.id },
+            const row = el("div", { class: "page-layout-tab-row", "data-tab-id": tab.id },
+              dragHandle({ kind: "tab", id: tab.id }),
               el("span", { class: "mi page-layout-row-icon", "aria-hidden": "true" }, "layout-board"),
               input,
               el("button", {
@@ -23502,6 +25748,12 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
                 onmousedown: (e) => { e.preventDefault(); draft = removePageLayoutTab(draft, tab.id); draw(); },
               }, "close"),
             );
+            wireDrop(row, (p) => p.kind === "tab" && p.id !== tab.id, (p) => {
+              const targetIdx = draft.tabs.findIndex((t) => t.id === tab.id);
+              draft = movePageLayoutTab(draft, p.id, targetIdx);
+              draw();
+            });
+            return row;
           }))
         : el("div", { class: "form-hint" }, "No tabs — sections are shown one after another. Add a tab and assign sections to it."),
     );
@@ -23524,13 +25776,22 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
         draft = updatePageLayoutSection(draft, sec.id, { tab: tabSel.value || null });
         draw();
       });
+      const colsSel = el("select", { class: "filter-op page-layout-columns-select", title: "Section columns", "aria-label": "Section columns" },
+        el("option", { value: "1" }, "1 column"),
+        el("option", { value: "2" }, "2 columns"),
+      );
+      colsSel.value = sec.columns === 2 ? "2" : "1";
+      colsSel.addEventListener("change", () => {
+        draft = updatePageLayoutSection(draft, sec.id, { columns: colsSel.value === "2" ? 2 : 1 });
+        draw();
+      });
+      const collapseChk = el("input", { type: "checkbox", checked: sec.collapsed === true });
+      collapseChk.addEventListener("change", () => {
+        draft = updatePageLayoutSection(draft, sec.id, { collapsed: collapseChk.checked });
+        draw();
+      });
       const moveSection = (delta) => {
-        const to = secIdx + delta;
-        if (to < 0 || to >= draft.sections.length) return;
-        const next = draft.sections.slice();
-        const [moved] = next.splice(secIdx, 1);
-        next.splice(to, 0, moved);
-        draft.sections = next;
+        draft = reorderPageLayoutSection(draft, sec.id, delta);
         draw();
       };
       const propRows = sec.properties.map((prop, propIdx) => {
@@ -23564,9 +25825,32 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
           draft = updatePageLayoutProperty(draft, prop.key, { mode: modeSel.value });
           draw();
         });
+        const styleBtn = el("button", {
+          class: "filter-remove mi page-layout-style-btn", type: "button",
+          title: "Conditional styling", "aria-label": `Style ${label}`,
+          onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            openPropertyStyleDialog(prop.key, label, prop.style, (style) => {
+              draft = updatePageLayoutProperty(draft, prop.key, { style });
+              draw();
+            });
+          },
+        }, prop.style && Array.isArray(prop.style.rules) && prop.style.rules.length ? "palette" : "palette");
+        const pinBtn = el("button", {
+          class: `filter-remove mi page-layout-pin-btn${prop.pinned ? " active" : ""}`, type: "button",
+          title: prop.pinned ? "Unpin property" : "Pin above tabs",
+          "aria-label": prop.pinned ? `Unpin ${label}` : `Pin ${label} above tabs`,
+          onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            draft = updatePageLayoutProperty(draft, prop.key, { pinned: !prop.pinned });
+            draw();
+          },
+        }, "push_pin");
         const propRow = el("div", { class: "page-layout-prop-row", "data-key": prop.key },
+          dragHandle({ kind: "property", key: prop.key, id: prop.key, sectionId: sec.id }),
           el("span", { class: "prop-type-icon mi page-layout-prop-icon", "aria-hidden": "true" }, icons.get(prop.key) || "segment"),
           el("span", { class: "page-layout-prop-label", title: prop.key }, label),
+          pinBtn,
           el("button", {
             class: "filter-remove mi", type: "button", title: "Move up", "aria-label": `Move ${label} up`,
             disabled: propIdx === 0 ? "disabled" : null,
@@ -23577,17 +25861,24 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
             disabled: propIdx === sec.properties.length - 1 ? "disabled" : null,
             onmousedown: (e) => { e.preventDefault(); draft = reorderPageLayoutProperty(draft, prop.key, 1); draw(); },
           }, "arrow_downward"),
-          moveSel,
-          sizeSel,
-          modeSel,
+          moveSel, sizeSel, modeSel, styleBtn,
         );
+        wireDrop(propRow, (p) => p.kind === "property" && p.key !== prop.key, (p) => {
+          const targetSec = draft.sections.find((s) => s.id === sec.id);
+          const targetIdx = targetSec ? targetSec.properties.findIndex((x) => x.key === prop.key) : null;
+          draft = movePageLayoutProperty(draft, p.key, sec.id, targetIdx == null ? null : targetIdx);
+          draw();
+        });
         return propRow;
       });
-      return el("section", { class: "page-layout-section", "data-section-id": sec.id },
+      const sectionEl = el("section", { class: "page-layout-section", "data-section-id": sec.id },
         el("div", { class: "page-layout-section-head" },
+          dragHandle({ kind: "section", id: sec.id }),
           el("span", { class: "mi page-layout-row-icon", "aria-hidden": "true" }, "folder"),
           nameInput,
           tabSel,
+          colsSel,
+          el("label", { class: "page-layout-collapse-label", title: "Collapsed by default" }, collapseChk, el("span", {}, "Collapsed")),
           el("button", {
             class: "filter-remove mi", type: "button", title: "Move section up", "aria-label": "Move section up",
             disabled: secIdx === 0 ? "disabled" : null,
@@ -23605,12 +25896,23 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
           }, "close"),
         ),
         el("div", { class: "page-layout-props" },
-          ...(propRows.length ? propRows : [el("div", { class: "form-hint page-layout-empty" }, "No properties in this section — move one here from another section.")]),
+          ...(propRows.length ? propRows : [el("div", { class: "form-hint page-layout-empty" }, "No properties in this section — drag one here or use Move to….")]),
         ),
       );
+      wireDrop(sectionEl, (p) => p.kind === "section" || p.kind === "property", (p) => {
+        if (p.kind === "section") {
+          const targetIdx = draft.sections.findIndex((s) => s.id === sec.id);
+          draft = movePageLayoutSection(draft, p.id, targetIdx);
+        } else {
+          draft = movePageLayoutProperty(draft, p.key, sec.id);
+        }
+        draw();
+      });
+      return sectionEl;
     });
 
     body.replaceChildren(
+      tools,
       tabsBlock,
       el("section", { class: "page-layout-block" },
         el("div", { class: "page-layout-block-head" },
@@ -23633,7 +25935,7 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
   };
   overlay.append(el("div", { class: "confirm-dialog page-layout-dialog", role: "dialog", "aria-label": "Organize properties" },
     el("h3", {}, "Organize properties"),
-    el("div", { class: "form-hint" }, "Sections, tabs, sizes and display modes are saved on this database and apply to every page in it."),
+    el("div", { class: "form-hint" }, "Sections, tabs, sizes, display modes, columns, collapse defaults and styling are saved on this database and apply to every page in it. Drag the handles to reorder; arrows/move selects remain available."),
     body,
     errorEl,
     el("div", { class: "form-actions" },
@@ -23643,6 +25945,14 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
     ),
   ));
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("dragover", (e) => {
+    if (!dragPayload) return;
+    const dlg = overlay.querySelector(".page-layout-dialog");
+    if (!dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientY < r.top + 48) dlg.scrollTop -= 14;
+    else if (e.clientY > r.bottom - 48) dlg.scrollTop += 14;
+  });
   document.addEventListener("keydown", onKey, true);
   document.body.append(overlay);
   draw();
@@ -23658,6 +25968,7 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
   const visible = rowMode ? visibility.visible : visibleEntries(entries);
   const layout = rowMode ? normalizePageLayout(opts.pageLayout, entries.map((e) => e.name)) : null;
   const layoutOpts = rowMode ? pageLayoutPropertyOptions(layout) : new Map();
+  const scopeKey = rowMode ? (opts.tableId || pageId) : null;
   const rowFor = (entry) => {
     // Row pages: the type icon is the table column's field type; no property
     // menu (columns are managed from the database table), labels from the
@@ -23670,9 +25981,13 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
       else openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
     };
     const typeLabel = (PROPERTY_TYPES.find((t) => t.id === entry.type) || {}).label || entry.type || "";
-    const opt = layoutOpts.get(entry.name) || { size: "normal", mode: "default" };
+    const opt = layoutOpts.get(entry.name) || { size: "normal", mode: "default", style: null };
+    const styleColor = rowMode && opt.style ? pagePropertyStyleColor(entry.value, opt.style) : null;
     const nameSpan = el("span", { class: "prop-name", title: rowMode && entry.label && entry.label !== entry.name ? `${entry.label} (${entry.name})` : (entry.label || entry.name) }, entry.label || entry.name);
-    let valueNode = propertyValueElement(entry, pageId, props, ro, { rowMode, templateMode: !!opts.templateMode });
+    const linked = rowMode && opt.mode === "records" && (entry.type === "relation" || (entry.type === "formula" && formulaHasRowRef(entry.value)))
+      ? linkedRecordsNode(entry, pageId, { ro })
+      : null;
+    let valueNode = linked || propertyValueElement(entry, pageId, props, ro, { rowMode, templateMode: !!opts.templateMode, tableId: opts.tableId || null });
     if (rowMode && opt.mode === "meter") {
       const pct = pagePropertyMeterPercent(entry.value, entry.config);
       const pctText = pct == null ? "0%" : `${pct}%`;
@@ -23687,7 +26002,7 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
     }
     // Clicking the icon + name opens the property context menu (type label
     // shown there, with Change type / Rename / visibility / duplicate / delete).
-    const row = el("div", { class: `prop-row prop-size-${opt.size} prop-mode-${opt.mode}`, "data-prop": entry.name, oncontextmenu: (e) => {
+    const row = el("div", { class: `prop-row prop-size-${opt.size} prop-mode-${opt.mode}${styleColor ? ` prop-style-${styleColor}` : ""}${opt.pinned ? " prop-pinned" : ""}`, "data-prop": entry.name, oncontextmenu: (e) => {
       if (!rowMode || !entry.columnId) return;
       e.preventDefault(); e.stopPropagation();
       openRowPropertyMenu(e.clientX, e.clientY, pageId, entry, opts.tableId || null);
@@ -23710,13 +26025,66 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
     return row;
   };
   const visibleByKey = new Map(visible.map((e) => [e.name, e]));
+  const pinnedEntries = [];
+  if (rowMode) {
+    const seenPinned = new Set();
+    for (const sec of layout.sections) {
+      for (const p of sec.properties) {
+        if (!p.pinned || seenPinned.has(p.key)) continue;
+        const ent = visibleByKey.get(p.key);
+        if (ent) { seenPinned.add(p.key); pinnedEntries.push(ent); }
+      }
+    }
+  }
+  const pinnedNode = pinnedEntries.length
+    ? el("section", { class: "prop-pinned-section", "aria-label": "Pinned properties" },
+        el("div", { class: "prop-section-head" },
+          el("span", { class: "mi prop-pinned-icon", "aria-hidden": "true" }, "push_pin"),
+          el("div", { class: "prop-section-title" }, "Pinned"),
+        ),
+        el("div", { class: "prop-rows prop-pinned-grid" }, ...pinnedEntries.map(rowFor)),
+      )
+    : null;
   const renderSection = (section) => {
-    const sectionEntries = section.properties.map((p) => visibleByKey.get(p.key)).filter(Boolean);
+    const sectionEntries = section.properties.filter((p) => !p.pinned).map((p) => visibleByKey.get(p.key)).filter(Boolean);
     if (!sectionEntries.length) return null;
-    const showTitle = layout.tabs.length > 0 || layout.sections.length > 1 || section.name !== "Properties";
-    return el("section", { class: "prop-section", "data-section-id": section.id },
-      showTitle ? el("div", { class: "prop-section-title" }, section.name) : null,
-      el("div", { class: "prop-rows" }, ...sectionEntries.map(rowFor)),
+    const showTitle = layout.tabs.length > 0 || layout.sections.length > 1 || section.name !== "Properties" || section.columns === 2 || section.collapsed === true;
+    const collapsedMap = (scopeKey && state.pageSectionCollapsed[scopeKey]) || {};
+    const hasOverride = Object.prototype.hasOwnProperty.call(collapsedMap, section.id);
+    const collapsed = hasOverride ? !!collapsedMap[section.id] : section.collapsed === true;
+    const toggleCollapsed = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!scopeKey) return;
+      const cur = (state.pageSectionCollapsed[scopeKey] || {});
+      state.pageSectionCollapsed[scopeKey] = { ...cur, [section.id]: !collapsed };
+      rerenderMain();
+    };
+    const addHere = rowMode && !ro && opts.tableId && showTitle
+      ? el("button", {
+          class: "page-layout-section-plus prop-section-add mi", type: "button",
+          title: `Add property to ${section.name}`, "aria-label": `Add property to ${section.name}`,
+          onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            openAddColumnDialog(opts.tableId, null, pageId, { targetSectionId: section.id, pageLayout: opts.pageLayout || null, entries });
+          },
+        }, "add")
+      : null;
+    const head = showTitle ? el("div", { class: "prop-section-head" },
+      el("button", {
+        class: "prop-section-toggle mi", type: "button",
+        title: collapsed ? "Expand section" : "Collapse section",
+        "aria-expanded": collapsed ? "false" : "true",
+        onmousedown: toggleCollapsed,
+      }, collapsed ? "chevron_right" : "expand_more"),
+      el("div", { class: "prop-section-title" }, section.name),
+      addHere,
+    ) : null;
+    return el("section", {
+      class: `prop-section${section.columns === 2 ? " prop-section-columns-2" : ""}${collapsed ? " prop-section-collapsed" : ""}`,
+      "data-section-id": section.id,
+    },
+      head,
+      collapsed ? null : el("div", { class: "prop-rows" }, ...sectionEntries.map(rowFor)),
     );
   };
   let mainNode;
@@ -23743,9 +26111,9 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
       if (!untabbed.length && !activeSections.some((s) => s.properties.some((p) => visibleByKey.has(p.key)))) {
         nodes.push(el("div", { class: "form-hint prop-tab-empty" }, "No properties in this tab."));
       }
-      mainNode = el("div", { class: "prop-page-layout" }, ...nodes);
+      mainNode = el("div", { class: "prop-page-layout" }, ...(pinnedNode ? [pinnedNode] : []), ...nodes);
     } else {
-      mainNode = el("div", { class: "prop-page-layout" }, ...layout.sections.map(renderSection).filter(Boolean));
+      mainNode = el("div", { class: "prop-page-layout" }, ...(pinnedNode ? [pinnedNode] : []), ...layout.sections.map(renderSection).filter(Boolean));
     }
   } else {
     mainNode = el("div", { class: "prop-rows" }, ...visible.map(rowFor));
@@ -25386,6 +27754,20 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     autoCheckInput.disabled = autoCheckManual.checked;
     if (!autoCheckManual.checked && !autoCheckInput.value) autoCheckInput.value = "5";
   });
+  const curAutoSync = status && Number(status.autoSyncMinutes) > 0 ? Number(status.autoSyncMinutes) : 0;
+  const autoSyncSel = el("select", { class: "form-input settings-select" },
+    el("option", { value: "0", selected: curAutoSync === 0 }, "Off (manual sync)"),
+    ...GIT_AUTO_SYNC_INTERVALS.map((n) => el("option", { value: String(n), selected: curAutoSync === n }, `Every ${n} minute${n === 1 ? "" : "s"}`)),
+  );
+  const autoSyncRow = el("label", { class: "form-label" }, "Auto-sync",
+    autoSyncSel,
+    el("span", { class: "form-hint" }, "Commits local changes, pulls remote changes and pushes in the background. Runs at this interval only when the workspace or remote branch changed; unchanged syncs are skipped. Intervals: 1, 5, 10, 30 or 60 minutes."),
+  );
+  const syncOnChangeChk = el("input", { type: "checkbox", checked: status?.syncOnChange === true });
+  const syncOnChangeRow = el("label", { class: "form-label" }, "Sync on local change",
+    el("label", { class: "settings-check" }, syncOnChangeChk, el("span", {}, "Sync shortly after workspace files change")),
+    el("span", { class: "form-hint" }, "Watches synced workspace files (ignoring .git, local cache and .baseless) and runs auto-sync after a short quiet period. Works even when the interval auto-sync is Off; unchanged runs are still skipped."),
+  );
   const keyInput = el("input", { class: "form-input", type: "text", value: status?.sshKeyPath || "", placeholder: "~/.ssh/id_rsa (optional)" });
   const keyRow = el("label", { class: "form-label" }, "SSH private key (optional)",
     el("div", { class: "git-field-row" },
@@ -25407,6 +27789,8 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
       auth: authSel.value || "",
       sshKeyPath: keyInput.value.trim(),
       autoCheckMinutes: autoCheckManual.checked ? 0 : (Number(autoCheckInput.value) || 5),
+      autoSyncMinutes: Number(autoSyncSel.value) || 0,
+      syncOnChange: syncOnChangeChk.checked,
     };
     if (!opts.remoteUrl) { error.textContent = "Remote URL is required."; remoteInput.focus(); return; }
     const kind = mode === "clone" ? "clone" : mode === "enable" ? "init" : "configure";
@@ -25447,6 +27831,8 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     el("div", { class: "form-hint" }, "Private repositories need credentials: over HTTPS configure a Git credential helper (for GitHub CLI run `gh auth setup-git`); over SSH register your key with the hosting account or choose a key file below."),
     keyRow,
     mode === "clone" ? null : autoCheckRow,
+    mode === "clone" ? null : autoSyncRow,
+    syncOnChangeRow,
     error,
     el("div", { class: "form-actions" },
       el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
@@ -25889,6 +28275,8 @@ async function drawGitHostingCard(host) {
       el("div", {}, el("span", { class: "git-status-label" }, "Auth"), el("span", { class: "git-status-value" }, st.auth === "ssh" ? `SSH${st.sshKeyPath ? ` · ${st.sshKeyPath}` : ""}` : st.auth === "https" ? "HTTPS (system Git credentials)" : "Auto")),
       el("div", {}, el("span", { class: "git-status-label" }, "Sync"), el("span", { class: `git-status-value${conflictCount ? " danger" : ""}` }, syncBits.join(" · "))),
       el("div", {}, el("span", { class: "git-status-label" }, "Online check"), el("span", { class: "git-status-value" }, st.autoCheckMinutes === 0 ? "Manual only" : `Every ${st.autoCheckMinutes || 5} min`)),
+      el("div", {}, el("span", { class: "git-status-label" }, "Auto-sync"), el("span", { class: "git-status-value" }, st.autoSyncMinutes > 0 ? `Every ${st.autoSyncMinutes} min (only when changed)` : "Off")),
+      el("div", {}, el("span", { class: "git-status-label" }, "On local change"), el("span", { class: "git-status-value" }, st.syncOnChange ? "Sync after changes" : "Off")),
     ),
     conflictCount ? el("div", { class: "git-conflict-banner" },
       `Merge paused with ${conflictCount} conflicted file${conflictCount === 1 ? "" : "s"}. Resolve them to finish merging.`,
@@ -27381,6 +29769,156 @@ function aiConfigured() {
   if (p.needsBaseUrl && !p.baseUrl) return false;
   if (p.isCli && !p.claudeCliAvailable) return false;
   return true;
+}
+
+/** Inline AI assistance in the Button/Formula editors is only offered when the
+ *  assistant is enabled and the current item is not Private. */
+function aiInlineAssistEnabled() {
+  if (!state.ai || !state.ai.prefs || !state.ai.prefs.enabled) return false;
+  if (isElementPrivate(state.selection && state.selection.data)) return false;
+  return true;
+}
+
+async function buildButtonAiContext(ctxSnapshot = {}) {
+  const [tablesRes, libRes] = await Promise.all([
+    api.request("tables", { exclude_private: true }).catch(() => null),
+    api.request("library", { exclude_private: true }).catch(() => null),
+  ]);
+  const typeOf = (c) => propTypeForColumn(c || {});
+  const tables = (tablesRes && tablesRes.ok && tablesRes.result ? tablesRes.result.tables || [] : [])
+    .filter((t) => t && !t.private && !isElementPrivate(t))
+    .slice(0, 80)
+    .map((t) => ({
+      id: t.id,
+      name: t.name || t.id,
+      columns: (Array.isArray(t.columns) ? t.columns : [])
+        .filter((c) => c && !c.private)
+        .slice(0, 120)
+        .map((c) => ({ key: c.key, label: c.label || c.key, type: typeOf(c) })),
+    }));
+  const libEls = libRes && libRes.ok && libRes.result && Array.isArray(libRes.result.elements) ? libRes.result.elements : [];
+  const seen = new Set();
+  const pages = [];
+  const pushEl = (e) => {
+    if (!e || e.kind !== "page" || !e.id || seen.has(e.id) || isElementPrivate(e)) return;
+    seen.add(e.id);
+    pages.push({ id: e.id, title: e.title || e.id });
+  };
+  for (const e of libEls) pushEl(e);
+  for (const e of state.elements || []) pushEl(e);
+  const currentTableId = String((ctxSnapshot && ctxSnapshot.tableId) || "").trim();
+  const currentPageId = String((ctxSnapshot && ctxSnapshot.pageId) || "").trim();
+  const curTable = tables.find((t) => t.id === currentTableId) || null;
+  let currentColumns = curTable ? curTable.columns : [];
+  if (!currentColumns.length && currentTableId) {
+    const defs = buttonColumnDefsCache.get(currentTableId) || [];
+    currentColumns = defs.map((d) => ({ key: d.key, label: d.label || d.key, type: typeOf(d) }));
+  }
+  return {
+    currentTableId,
+    currentTableName: curTable ? curTable.name : (currentTableId ? buttonTableName(currentTableId) : ""),
+    currentPageId,
+    currentPageTitle: (ctxSnapshot && ctxSnapshot.title) || "",
+    currentColumns,
+    currentProperties: buttonMappingSources(ctxSnapshot || {}).map((s) => ({ key: s.id, label: s.label })),
+    databases: tables,
+    pages: pages.slice(0, 250),
+  };
+}
+
+function buildFormulaAiContext({ tableId, def = null, defs = [], sel = null, openTableData = null, sampleTable = "", sampleRow = "" } = {}) {
+  const columns = (Array.isArray(defs) ? defs : []).filter(Boolean).map((d) => {
+    const pt = propTypeForColumn(d);
+    const out = { key: d.key, label: d.label || d.key, type: pt };
+    if (d.config && Array.isArray(d.config.options)) out.options = optionNames(d.config.options);
+    if (pt === "relation" && d.config && d.config.relation && d.config.relation.target_table) out.targetTableId = d.config.relation.target_table;
+    return out;
+  });
+  const currentColumn = def ? { key: def.key || null, label: def.label || def.key || "Formula", type: propTypeForColumn(def) } : null;
+  const sampleValues = {};
+  const data = sel && sel.kind === "page" && sel.data ? sel.data : null;
+  if (data && data.row && Array.isArray(data.row_properties)) {
+    for (const e of rowPropertyEntries(data.row_properties)) {
+      if (!e || !e.name || e.type === "button") continue;
+      sampleValues[e.label || e.name] = e.value;
+    }
+  } else if (openTableData && Array.isArray(openTableData.rows) && openTableData.rows.length) {
+    const row = openTableData.rows[0] || {};
+    for (const d of defs || []) {
+      const label = d.label || d.key;
+      if (row && Object.prototype.hasOwnProperty.call(row, label)) sampleValues[label] = row[label];
+    }
+  }
+  const tid = sampleTable || realTableId(tableId) || "";
+  return {
+    tableId: tid,
+    tableName: tid ? buttonTableName(tid) : "",
+    currentColumn,
+    columns,
+    sampleValues,
+    sampleRowId: sampleRow || null,
+  };
+}
+
+function createAiAssistBox({ kind, hint, placeholder, buttonLabel, context, getCurrent, onApply }) {
+  if (!aiInlineAssistEnabled()) return null;
+  const configured = aiConfigured();
+  const input = el("textarea", {
+    class: "ai-assist-input", rows: "2", placeholder,
+    "aria-label": kind === "button" ? "Describe the button flow" : "Describe the formula",
+  });
+  const runBtn = el("button", {
+    class: "small-btn ai-assist-run", type: "button",
+    disabled: !configured ? "" : null,
+    title: configured ? "Generate with AI" : "Configure AI in Settings → AI",
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "auto_awesome"), buttonLabel);
+  const status = el("div", { class: "ai-assist-status", role: "status" });
+  if (!configured) status.textContent = "Configure AI in Settings → AI to use this.";
+  const run = async () => {
+    if (!aiConfigured()) { status.textContent = "Configure AI in Settings → AI first."; status.classList.add("is-error"); return; }
+    const description = input.value.trim();
+    if (!description) {
+      status.textContent = "Describe what you want first.";
+      status.classList.add("is-error");
+      input.focus();
+      return;
+    }
+    if (runBtn.classList.contains("is-loading")) return;
+    runBtn.classList.add("is-loading");
+    runBtn.disabled = true;
+    input.disabled = true;
+    status.classList.remove("is-error");
+    status.textContent = "Asking the assistant…";
+    try {
+      const ctx = typeof context === "function" ? await context() : context;
+      const current = typeof getCurrent === "function" ? getCurrent() : getCurrent;
+      const r = await api.aiGenerate?.({ kind, description, current, context: ctx });
+      if (!r || !r.ok) throw new Error((r && r.error) || "AI request failed");
+      await onApply(r.content || "", { description, context: ctx });
+      status.textContent = "AI updated this editor — review the changes, then Save.";
+    } catch (e) {
+      status.textContent = (e && e.message) || "AI request failed";
+      status.classList.add("is-error");
+    } finally {
+      runBtn.classList.remove("is-loading");
+      runBtn.disabled = !aiConfigured();
+      input.disabled = false;
+    }
+  };
+  runBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); void run(); });
+  input.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void run(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); }
+  });
+  return el("div", { class: "ai-assist-box", "data-ai-assist": kind },
+    el("div", { class: "ai-assist-head" },
+      el("span", { class: "mi ai-assist-icon", "aria-hidden": "true" }, "auto_awesome"),
+      el("span", { class: "ai-assist-title" }, "AI assist"),
+      el("span", { class: "ai-assist-hint" }, hint),
+    ),
+    el("div", { class: "ai-assist-row" }, input, runBtn),
+    status,
+  );
 }
 
 let aiCapturedText = "";
@@ -29187,7 +31725,16 @@ async function openCardAsPage() {
 function renderCardModalToolbar() {
   const sel = state.selection;
   const modal = state.cardModal;
-  if (!modal || sel.kind !== "page" || !sel.data) return el("div", { class: "card-modal-toolbar" });
+  if (!modal) return el("div", { class: "card-modal-toolbar" });
+  if (sel.kind !== "page" || !sel.data) {
+    return el("div", { class: "card-modal-toolbar" },
+      el("div", { class: "card-modal-db-title" }, sel.data?.name || sel.data?.title || ""),
+      el("button", {
+        class: "card-modal-btn card-modal-close mi", type: "button", title: "Close", "aria-label": "Close",
+        onclick: () => closeCardModal(),
+      }, "close"),
+    );
+  }
   const favorite = !!sel.data.properties?.favorite;
   const favBtn = favoriteStarButton("page", sel.id, favorite);
   const moreBtn = el("button", {
@@ -30314,7 +32861,10 @@ function openFuzzyFinder(opts = {}) {
     state.windowMaximized = !!maximized;
     updateCustomTopBarMaxButton();
   });
-  state.embedOrigin = (await api.embedOrigin?.()) || "";
+
+  api.onGitLocalChange?.((info) => {
+    if (info && info.path) scheduleGitSyncOnChange();
+  });  state.embedOrigin = (await api.embedOrigin?.()) || "";
   const uiPrefs = await api.uiPrefs?.();
   if (uiPrefs) adoptUiPrefs(uiPrefs);
   try { state.windowMaximized = !!(await api.windowIsMaximized?.()); } catch { /* optional */ }

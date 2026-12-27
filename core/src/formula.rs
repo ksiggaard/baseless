@@ -1649,8 +1649,53 @@ fn json_to_val(v: &Value, col_key: &str, table_id: &str, _title: &str, conn: &Co
     }
 }
 
+/// Convert a JSON temporary variable value into a formula `Val`.
+pub fn var_from_json(v: &Value) -> Val {
+    match v {
+        Value::Null => Val::Null,
+        Value::Bool(b) => Val::Bool(*b),
+        Value::Number(n) => Val::Num(n.as_f64().unwrap_or(0.0)),
+        Value::String(s) => Val::Text(s.clone()),
+        Value::Array(items) => Val::List(items.iter().map(var_from_json).collect()),
+        Value::Object(o) => {
+            if let Some(r) = o.get("$row").and_then(|x| x.as_object()) {
+                let id = r.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let table_id = r.get("table_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let title = r.get("title").and_then(|x| x.as_str()).unwrap_or(&id).to_string();
+                return Val::Row(RowRef { id, table_id, title });
+            }
+            Val::Text(v.to_string())
+        }
+    }
+}
+
+/// Convert a JSON object of temporary variables into formula values.
+pub fn vars_from_json(raw: &Value) -> HashMap<String, Val> {
+    let mut out = HashMap::new();
+    if let Some(o) = raw.as_object() {
+        for (k, v) in o {
+            if !k.trim().is_empty() {
+                out.insert(k.trim().to_string(), var_from_json(v));
+            }
+        }
+    }
+    out
+}
+
+/// Evaluate a formula source string with temporary variables in scope.
+pub fn eval_source_with_vars(src: &str, ctx: &dyn Ctx, row: Option<RowRef>, vars: &HashMap<String, Val>) -> Result<Val, String> {
+    let expr = parse(src)?;
+    let mut env = EvalEnv { ctx, current_row: row, vars: vars.clone() };
+    eval_expr(&expr, &mut env)
+}
+
 /// Evaluate a formula expression for a row in a table (DB context).
 pub fn eval_for_row(conn: &Connection, table_id: &str, row_id: &str, src: &str, now_ms: f64) -> Result<Val, String> {
+    eval_for_row_with_vars(conn, table_id, row_id, src, now_ms, &HashMap::new())
+}
+
+/// Evaluate a formula expression for a row with temporary variables.
+pub fn eval_for_row_with_vars(conn: &Connection, table_id: &str, row_id: &str, src: &str, now_ms: f64, vars: &HashMap<String, Val>) -> Result<Val, String> {
     let title: String = conn
         .query_row(
             "SELECT COALESCE(NULLIF(title, ''), entity_id) FROM refs WHERE entity_id = ?1 AND overlay = '' LIMIT 1",
@@ -1659,7 +1704,11 @@ pub fn eval_for_row(conn: &Connection, table_id: &str, row_id: &str, src: &str, 
         )
         .unwrap_or_else(|_| row_id.to_string());
     let ctx = DbCtx { conn, now: now_ms, cache: std::cell::RefCell::new(HashMap::new()) };
-    eval_source(src, &ctx, Some(RowRef { id: row_id.to_string(), table_id: table_id.to_string(), title }))
+    if vars.is_empty() {
+        eval_source(src, &ctx, Some(RowRef { id: row_id.to_string(), table_id: table_id.to_string(), title }))
+    } else {
+        eval_source_with_vars(src, &ctx, Some(RowRef { id: row_id.to_string(), table_id: table_id.to_string(), title }), vars)
+    }
 }
 
 /// Recompute all formula columns for rows of every table that has one.

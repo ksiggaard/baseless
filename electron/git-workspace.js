@@ -32,6 +32,20 @@ export function gitConfigPath(root) {
   return join(root, CONFIG_REL);
 }
 
+/** UI presets for background Git auto-sync intervals (minutes). */
+export const AUTO_SYNC_INTERVALS = [1, 5, 10, 30, 60];
+
+function normalizeAutoSyncMinutes(v) {
+  if (v === undefined || v === null || v === "" || v === false) return 0;
+  if (typeof v === "string") {
+    const s = v.trim().toLowerCase();
+    if (s === "off" || s === "manual" || s === "none" || s === "false" || s === "0") return 0;
+  }
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.max(1, Math.min(60, Math.round(n)));
+}
+
 function normalizeAutoCheckMinutes(v) {
   if (v === 0 || v === "0" || v === false) return 0;
   if (v === undefined || v === null || v === "") return 5;
@@ -49,6 +63,8 @@ function sanitizeConfig(raw) {
     auth: o.auth === "ssh" || o.auth === "https" ? o.auth : "",
     sshKeyPath: typeof o.sshKeyPath === "string" ? o.sshKeyPath.trim() : "",
     autoPull: o.autoPull === true,
+    syncOnChange: o.syncOnChange === true,
+    autoSyncMinutes: normalizeAutoSyncMinutes(o.autoSyncMinutes),
     autoCheckMinutes: normalizeAutoCheckMinutes(o.autoCheckMinutes),
   };
 }
@@ -272,6 +288,8 @@ export function gitStatus(root) {
       auth: config.auth || authModeForUrl(config.remoteUrl) || "",
       sshKeyPath: config.sshKeyPath || "",
       autoPull: config.autoPull === true,
+      syncOnChange: config.syncOnChange,
+      autoSyncMinutes: config.autoSyncMinutes,
       autoCheckMinutes: config.autoCheckMinutes,
       dirty: false,
       ahead: 0,
@@ -303,6 +321,8 @@ export function gitStatus(root) {
     auth,
     sshKeyPath: config.sshKeyPath || "",
     autoPull: config.autoPull === true,
+    syncOnChange: config.syncOnChange,
+    autoSyncMinutes: config.autoSyncMinutes,
     autoCheckMinutes: config.autoCheckMinutes,
     dirty: changed.length > 0,
     changedCount: changed.length,
@@ -347,20 +367,20 @@ export function initGitWorkspace(root, opts = {}) {
   ensureIdentity(root);
   const remoteUrl = String(opts.remoteUrl || "").trim();
   const auth = opts.auth || authModeForUrl(remoteUrl) || "";
-  writeGitConfig(root, { remoteUrl, branch, auth, sshKeyPath: opts.sshKeyPath || "", autoPull: opts.autoPull === true, autoCheckMinutes: opts.autoCheckMinutes });
+  writeGitConfig(root, { remoteUrl, branch, auth, sshKeyPath: opts.sshKeyPath || "", autoPull: opts.autoPull === true, syncOnChange: opts.syncOnChange === true, autoSyncMinutes: opts.autoSyncMinutes, autoCheckMinutes: opts.autoCheckMinutes });
   if (remoteUrl) setRemote(root, remoteUrl);
   commitPending(root, "Initial Baseless workspace");
   return { ok: true, status: gitStatus(root) };
 }
 
-export function cloneGitWorkspace({ dest, remoteUrl, branch = DEFAULT_BRANCH, auth = "", sshKeyPath = "", autoCheckMinutes } = {}) {
+export function cloneGitWorkspace({ dest, remoteUrl, branch = DEFAULT_BRANCH, auth = "", sshKeyPath = "", syncOnChange, autoSyncMinutes, autoCheckMinutes } = {}) {
   if (!dest) throw new Error("destination folder is required");
   const url = String(remoteUrl || "").trim();
   if (!url) throw new Error("remote URL is required");
   if (existsSync(dest) && readdirSync(dest).length > 0) throw new Error("destination folder is not empty");
   if (!existsSync(dirname(resolve(dest)))) throw new Error("destination parent folder does not exist");
   const br = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
-  const cfg = { remoteUrl: url, branch: br, auth: auth || authModeForUrl(url) || "", sshKeyPath, autoCheckMinutes };
+  const cfg = { remoteUrl: url, branch: br, auth: auth || authModeForUrl(url) || "", sshKeyPath, syncOnChange, autoSyncMinutes, autoCheckMinutes };
   runGitIn(dirname(resolve(dest)), ["clone", "--branch", br, "--single-branch", "--", url, dest], cfg);
   ensureMetaFiles(dest);
   writeGitConfig(dest, cfg);
@@ -440,6 +460,47 @@ export function syncWorkspace(root) {
   if (!pulled.ok) return pulled;
   const pushed = pushWorkspace(root);
   return pushed;
+}
+
+/** Background auto-sync: fetch to check for remote changes and sync only when
+ *  the working tree, ahead or behind state actually changed. Returns
+ *  `{ok:true, skipped:true, reason:"unchanged", ...}` when there is nothing to
+ *  do; failures are returned (not thrown) so periodic timers stay quiet. */
+export function autoSyncWorkspace(root) {
+  const statusNow = () => gitStatus(root);
+  try {
+    if (!isGitRepo(root)) return { ok: false, error: "workspace is not a Git repository", status: statusNow() };
+    if (!remoteUrlOf(root)) return { ok: false, error: "no Git remote URL is configured", status: statusNow() };
+    const paused = pausedMergeResult(root);
+    if (paused) return { ...paused, changed: false, committed: false, pulled: false, pushed: false };
+    const before = gitStatus(root);
+    fetchRemote(root);
+    const fetched = gitStatus(root);
+    const changed = before.dirty || fetched.ahead > 0 || fetched.behind > 0;
+    if (!changed) {
+      return { ok: true, skipped: true, reason: "unchanged", changed: false, committed: false, pulled: false, pushed: false, status: fetched };
+    }
+    let committed = false;
+    let pulled = false;
+    let pushed = false;
+    if (before.dirty) {
+      const c = commitPending(root, "Auto-sync from Baseless");
+      committed = !!c.committed;
+    }
+    if (gitStatus(root).behind > 0) {
+      const pr = pullWorkspace(root);
+      if (!pr.ok) return { ...pr, changed: committed || pulled || pushed, committed, pulled, pushed };
+      pulled = true;
+    }
+    if (gitStatus(root).ahead > 0) {
+      const pu = pushWorkspace(root);
+      if (!pu.ok) return { ...pu, changed: committed || pulled || pushed, committed, pulled, pushed };
+      pushed = true;
+    }
+    return { ok: true, skipped: false, changed: committed || pulled || pushed, committed, pulled, pushed, status: gitStatus(root) };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e), status: statusNow() };
+  }
 }
 
 export function listBranches(root) {

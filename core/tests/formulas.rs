@@ -399,3 +399,25 @@ fn formula_columns_can_return_relation_refs() {
     assert_eq!(tf2["rows"].as_array().unwrap().len(), 1, "{tf2}");
     assert_eq!(tf2["rows"][0]["Name"], "P2");
 }
+
+#[test]
+fn eval_formula_supports_temporary_button_variables() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "T"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let rid = ok(&mut conn, &root, "add_row", json!({"tableId": tid, "fields": {"title": "Row"}}))["id"].as_str().unwrap().to_string();
+    let ev = ok(&mut conn, &root, "eval_formula", json!({
+        "tableId": tid, "rowId": rid,
+        "expr": "if(flag, base * 2 + bonus, 0)",
+        "vars": {"base": 10, "bonus": 5, "flag": true}
+    }));
+    assert_eq!(ev["value"], 25, "{ev}");
+    let ev2 = ok(&mut conn, &root, "eval_formula", json!({
+        "tableId": "", "rowId": "", "expr": "upper(name) + \"-\" + count",
+        "vars": {"name": "ada", "count": 2}
+    }));
+    assert_eq!(ev2["value"], "ADA-2", "{ev2}");
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "eval_formula", "args": {"expr": "missing_var + 1", "vars": {}}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+}

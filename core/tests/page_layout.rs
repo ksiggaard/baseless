@@ -98,23 +98,45 @@ fn page_layout_validation_and_forward_compatibility() {
         json!({"sections": [{"id": "S1", "properties": [{"key": "a", "size": "huge"}]}]}),
         json!({"sections": [{"id": "S1", "properties": [{"key": "a", "mode": "sparkle"}]}]}),
         json!({"sections": [{"id": "S1", "properties": [{"key": "a"}]}, {"id": "S1", "properties": [{"key": "b"}]}]}),
+        json!({"sections": [{"id": "S1", "columns": 3, "properties": [{"key": "a"}]}]}),
+        json!({"sections": [{"id": "S1", "columns": "two", "properties": [{"key": "a"}]}]}),
+        json!({"sections": [{"id": "S1", "collapsed": "yes", "properties": [{"key": "a"}]}]}),
+        json!({"sections": [{"id": "S1", "properties": [{"key": "a", "style": "red"}]}]}),
+        json!({"sections": [{"id": "S1", "properties": [{"key": "a", "style": {"rules": "nope"}}]}]}),
+        json!({"sections": [{"id": "S1", "properties": [{"key": "a", "style": {"rules": [{"op": "??", "value": 1, "color": "red"}]}}]}]}),
+        json!({"sections": [{"id": "S1", "properties": [{"key": "a", "style": {"rules": [{"op": ">", "value": "abc", "color": "red"}]}}]}]}),
+        json!({"sections": [{"id": "S1", "properties": [{"key": "a", "style": {"rules": [{"op": ">=", "value": 10, "color": "sparkle"}]}}]}]}),
+        json!({"sections": [{"id": "S1", "properties": [{"key": "a", "style": {"rules": [{"op": "contains", "value": "", "color": "red"}]}}]}]}),
     ] {
         let e = err(&mut conn, &root, "set_view_options", json!({"kind": "database", "id": tid, "page_layout": bad}));
         assert!(e.contains("page_layout"), "{bad} -> {e}");
     }
     // Every display mode and size is accepted.
-    for (mode, size) in [("stat", "large"), ("callout", "full"), ("meter", "normal")] {
+    for (mode, size) in [("stat", "large"), ("callout", "full"), ("meter", "normal"), ("records", "full")] {
         let accepted = json!({"sections": [{"id": "PS-a", "name": "A", "properties": [
             {"key": "status", "size": size, "mode": mode}
         ]}]});
         ok(&mut conn, &root, "set_view_options", json!({"kind": "database", "id": tid, "page_layout": accepted}));
     }
+    // Section columns/collapse and per-property style rules are accepted.
+    let advanced = json!({
+        "v": 1,
+        "sections": [{"id": "PS-a", "name": "Main", "columns": 2, "collapsed": true, "properties": [
+            {"key": "status", "size": "large", "mode": "stat", "style": {"rules": [
+                {"id": "r1", "op": ">=", "value": 70, "color": "green"},
+                {"op": "contains", "value": "risk", "color": "orange"}
+            ]}}
+        ]}]
+    });
+    ok(&mut conn, &root, "set_view_options", json!({"kind": "database", "id": tid, "page_layout": advanced}));
     // Unknown keys are preserved for forward compatibility.
     let forward = json!({
         "v": 1, "future_top": true,
         "tabs": [{"id": "PT-a", "name": "One", "future_tab": 1}],
-        "sections": [{"id": "PS-a", "name": "Main", "tab": "PT-a", "future_section": true, "properties": [
-            {"key": "status", "size": "large", "mode": "card", "future_prop": "x"}
+        "sections": [{"id": "PS-a", "name": "Main", "tab": "PT-a", "future_section": true, "columns": 2, "collapsed": false, "properties": [
+            {"key": "status", "size": "large", "mode": "card", "future_prop": "x", "style": {"future_style": true, "rules": [
+                {"op": ">", "value": 1, "color": "green", "future_rule": "keep"}
+            ]}}
         ]}]
     });
     let saved = ok(&mut conn, &root, "set_view_options", json!({"kind": "database", "id": tid, "page_layout": forward}));

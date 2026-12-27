@@ -71,6 +71,17 @@ export function rollupFieldOptions(source, tables) {
 }
 
 /**
+ * The number format (`config.number`) for a numeric rollup column, or null
+ * when the rollup is a text list or has no explicit number format.
+ */
+export function rollupNumberFormat(def) {
+  const rc = rollupConfig(def);
+  if (!rc || rc.aggregate === "list") return null;
+  const num = def && def.config && def.config.number;
+  return num && typeof num === "object" && !Array.isArray(num) ? num : null;
+}
+
+/**
  * Display a computed rollup value: `{ text, lines }`.
  * Lists join with ", " (inline) or "\n" (lines); scalars are one line;
  * null / [] are empty; 0 is "0".

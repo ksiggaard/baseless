@@ -1,0 +1,17 @@
+export declare const BUTTON_SIZES: Array<{ id: string; label: string }>;
+export declare const BUTTON_COLORS: Array<{ id: string; label: string }>;
+export declare const BUTTON_ACTION_TYPES: Array<{ id: string; label: string }>;
+export declare const BUTTON_DIALOG_FIELD_TYPES: Array<{ id: string; label: string }>;
+export declare const BUTTON_OPEN_TARGETS: Array<{ id: string; label: string }>;
+export declare const BUTTON_OPEN_MODES: Array<{ id: string; label: string }>;
+export declare const BUTTON_FILTER_OPS: Array<{ id: string; label: string }>;
+export declare const BUTTON_BLOCK_TYPES: Array<{ id: string; label: string }>;
+export declare function defaultButtonConfig(patch?: Record<string, any>): any;
+export declare function normalizeButtonConfig(raw: unknown): any;
+export declare function parseButtonConfig(text: unknown): { ok: boolean; config?: any; error?: string };
+export declare function serializeButtonConfig(config: any): string;
+export declare function createButtonAction(type: string, patch?: Record<string, any>): any;
+export declare function updateButtonAction(actions: any[], id: string, patch?: Record<string, any>): any[];
+export declare function removeButtonAction(actions: any[], id: string): { actions: any[]; removed: any };
+export declare function insertButtonAction(actions: any[], target: Record<string, any>, action: any): any[];
+export declare function moveButtonAction(actions: any[], draggedId: string, target?: Record<string, any>): any[];

@@ -74,6 +74,12 @@ calculated for display and cannot be edited directly. A sum with no matching
 pages shows `0`; an average with no pages is empty; deleted or missing linked
 pages are ignored.
 
+Numeric rollups (Count, Sum, Min, Max and Avg) support **Number format…** from
+the column menu or property menu, using the same decimals, separators,
+prefix/suffix, percent, bar/donut and colour rules as Number columns. The
+computed value stays numeric for sort, filter and formula use; List rollups
+stay text.
+
 ## Formulas: calculated columns
 
 A formula column computes a value for each page from that page's properties
@@ -123,8 +129,21 @@ keys and `Enter` or `Tab` to accept a suggestion. The Properties panel
 expands to the available height, and hovering a property shows its type. On
 wider screens a Documentation column beside the editor summarises operators,
 properties, logic, text, math, list, date and styling functions. The editor
-shows a live preview and explains syntax errors. Formulas can be used in
-filters and sorts just like normal columns.
+shows a live preview and explains syntax errors. When the AI assistant is
+enabled, the formula editor also has an **AI assist** box: describe the
+calculation and click **Write with AI** to generate an expression for review
+before saving. Formulas can be used in filters and sorts just like normal
+columns.
+
+## Button flow variables in formulas
+
+When a formula runs inside a **Button** flow (`eval_formula` with `vars`),
+temporary flow variables are added to the expression scope alongside the
+current row's properties. A variable shadows a property of the same name for
+that evaluation only; variables are per press, never persisted, and are
+available to Set variable, If / else branches, dialog/query mappings, batch
+actions and block text placeholders. See **Databases → Button properties and
+blocks** for the available actions.
 
 ## A recipe: Projects and Tasks
 

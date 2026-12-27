@@ -11,7 +11,7 @@ const aiPrefsSrc = readFileSync(new URL("../electron/ai-prefs.js", import.meta.u
 
 test("main wires AI prefs, chat, workspace files and local chat storage behind IPC", () => {
   for (const token of [
-    "./ai-prefs.js", "./ai-workspace.js", "./ai-providers.js", "./ai-prompt.js", "./ai-tools.js", "./ai-web.js",
+    "./ai-prefs.js", "./ai-workspace.js", "./ai-providers.js", "./ai-prompt.js", "./ai-tools.js", "./ai-web.js", "./ai-assist.js",
     "safeStorage", "protectSecret", "unprotectSecret", "aiPrefsInfo", "persistAiPrefs",
     "readWorkspaceAi", "writeWorkspaceInstructions", "writeWorkspaceMemory", "saveWorkspaceSkill",
     "deleteWorkspaceSkill", "readAiChats", "writeAiChats", "readClientMemory", "writeClientMemory",
@@ -19,7 +19,7 @@ test("main wires AI prefs, chat, workspace files and local chat storage behind I
   ]) {
     assert.ok(main.includes(token), `main.js should include ${token}`);
   }
-  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch", "ai:web-image"]) {
+  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:generate", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch", "ai:web-image"]) {
     assert.ok(main.includes(`ipcMain.handle("${channel}"`), `missing IPC handler ${channel}`);
   }
   assert.match(aiPrefsSrc, /enabled: false/, "AI defaults off");
@@ -28,10 +28,10 @@ test("main wires AI prefs, chat, workspace files and local chat storage behind I
 });
 
 test("preload exposes only renderer-safe AI calls", () => {
-  for (const api of ["aiPrefs", "setAiPrefs", "aiTest", "aiChat", "aiWorkspaceRead", "aiWorkspaceSave", "aiWorkspaceDeleteSkill", "aiChats", "aiChatsSave", "aiWebSearch", "aiWebFetch", "aiWebImage"]) {
+  for (const api of ["aiPrefs", "setAiPrefs", "aiTest", "aiChat", "aiGenerate", "aiWorkspaceRead", "aiWorkspaceSave", "aiWorkspaceDeleteSkill", "aiChats", "aiChatsSave", "aiWebSearch", "aiWebFetch", "aiWebImage"]) {
     assert.match(preload, new RegExp(`${api}:`), `preload should expose ${api}`);
   }
-  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch", "ai:web-image"]) {
+  for (const channel of ["ai:prefs", "ai:set-prefs", "ai:test", "ai:chat", "ai:generate", "ai:workspace-read", "ai:workspace-save", "ai:workspace-delete-skill", "ai:chats", "ai:chats-save", "ai:web-search", "ai:web-fetch", "ai:web-image"]) {
     assert.ok(preload.includes(`"${channel}"`), `preload should invoke ${channel}`);
   }
 });
