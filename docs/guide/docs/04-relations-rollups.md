@@ -101,8 +101,30 @@ You can use property names directly (for example `Done` or `Points`) or
 - **Dates**: `today()`, `now()`, `parseDate`, `formatDate`, `dateAdd`,
   `dateBetween`
 
-The formula editor shows a preview and explains syntax errors. Formulas can
-be used in filters and sorts just like normal columns.
+A formula can also return a relation value: a single linked row
+(`prop("Lead").first()`) or a list of linked rows
+(`prop("Tasks").filter(not current.Done)`). Formula relation results render as
+read-only clickable chips that open the referenced page, can be used in filters
+by their target titles, and can be traversed by other formulas (for example
+`prop("Open tasks").first().Points`). They are computed display values, not
+editable relation cells.
+
+The formula editor has a tall code-style expression area with syntax
+highlighting and line numbers, and recognised database properties are
+highlighted in the expression (both bare property names and names inside
+`prop("…")`). Indentation is respected: `Tab` inserts two spaces,
+`Shift+Tab` outdents, and `Enter` keeps the current indentation and adds a
+level inside open brackets or lists. Autocomplete appears while typing:
+after a dot it lists methods for the inferred receiver type (for example
+number methods after a numeric property, text methods after text, date
+methods after a date, and list methods after a multi-select or relation);
+`Ctrl/Cmd+Space` opens all properties, functions and keywords. Use the arrow
+keys and `Enter` or `Tab` to accept a suggestion. The Properties panel
+expands to the available height, and hovering a property shows its type. On
+wider screens a Documentation column beside the editor summarises operators,
+properties, logic, text, math, list, date and styling functions. The editor
+shows a live preview and explains syntax errors. Formulas can be used in
+filters and sorts just like normal columns.
 
 ## A recipe: Projects and Tasks
 

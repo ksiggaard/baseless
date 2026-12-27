@@ -100,3 +100,10 @@ status line.
 | [0067](0067-chart-blocks.md) | Database-backed chart blocks stored as `chart` code fences with SVG chart renderer and settings dialog | accepted |
 | [0068](0068-dashboard-view.md) | Database Dashboard view layout with live chart/metric widgets dynamically bound to live schema and rows | accepted |
 | [0069](0069-timeline-view.md) | Database Timeline view layout with live date bars, milestones, zoom levels, grouping lanes and No date handling | accepted |
+| [0070](0070-row-formatting.md) | Database Table/List row conditional formatting with first-match palette backgrounds, dynamic Today dates and per-view/All-pages persistence | accepted |
+| [0071](0071-drag-block-to-sidebar-page.md) | Drag a block handle onto a sidebar page to remove it from the source page and append it to the target page end | accepted |
+| [0072](0072-spoiler-creation-and-selection.md) | Newly created spoilers start revealed and focused; hidden spoilers are selectable blocks and toggle with Enter/Space, eye button or block menu | accepted |
+| [0073](0073-formula-relation-values.md) | Formula values keep `$row` references for relation results, render as clickable chips, filter by title and remain traversable | accepted |
+| [0074](0074-page-property-layout.md) | Database-wide row-page property layout with custom sections, tabs, sizes and display modes (default remains flat) | accepted |
+| [0075](0075-person-address-book.md) | Person properties use a predefined, extensible People address-book database with default contact fields/options | superseded by 0076 |
+| [0076](0076-remove-person-address-book.md) | Remove the Person property type and the predefined People address-book database | accepted |

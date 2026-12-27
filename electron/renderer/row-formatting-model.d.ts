@@ -1,0 +1,10 @@
+export declare const ROW_FORMAT_COLORS: string[];
+export declare function generateRowFormatId(existingIds?: Set<string> | string[]): string;
+export declare function normalizeRowFormattingConfig(raw: unknown): { v: number; rules: any[]; [key: string]: any };
+export declare function defaultRowFormattingConfig(patch?: Record<string, any>): { v: number; rules: any[]; [key: string]: any };
+export declare function createRowFormatRule(patch?: Record<string, any>): any;
+export declare function rowFormattingFilterHasConditions(filterInput: unknown, defs: any[] | null | undefined): boolean;
+export declare function rowFormattingRuleMatches(row: any, rule: any, defs: any[] | null | undefined, opts?: { today?: string }): boolean;
+export declare function rowFormattingColorMap(rows: any[], configInput: unknown, defs: any[] | null | undefined, opts?: { today?: string }): Map<any, string>;
+export declare function rowFormattingColorFor(row: any, configInput: unknown, defs: any[] | null | undefined, opts?: { today?: string }): string | null;
+export declare function rowFormattingBackground(color: unknown): string;

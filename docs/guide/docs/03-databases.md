@@ -118,7 +118,6 @@ can.
 | **Checkbox** | Done / not done, yes / no |
 | **Date** | Due dates, deadlines, appointments, date ranges |
 | **URL**, **Email**, **Phone** | Contact and link fields, with validation |
-| **Person** | Names or teammates |
 | **Files & media** | Attachments and files |
 | **Relation** | A link to pages in another database (or the same database) |
 | **Rollup** | A calculated summary of values over a relation |
@@ -207,6 +206,14 @@ in decimal, directional or degrees/minutes/seconds formats. An internet
 connection is needed for map tiles and search; you can still type coordinates
 offline.
 
+### Links, contacts and date ranges
+
+- **URL**, **Email** and **Phone** values show as clickable links on page
+  properties. URLs open in your browser; `mailto:` and `tel:` links open your
+  mail app or phone handler. Use the pencil button beside a link to edit it.
+- **Date range** properties show the start and end dates as `start → end` and
+  edit in a single two-date popover.
+
 ## Working with columns
 
 Click a column header (or its `⋯`) to open the column menu. From there you
@@ -250,6 +257,31 @@ properties list.
   use the page menu for actions such as opening the page or deleting the
   page.
 - The database's accented `+ New page` split button sits above the database at the upper right (in the view toolbar) and adds a page directly.
+
+### Organizing page properties
+
+Every page in a database shares one property layout. On a database page, click
+**Organize properties** above the properties list to arrange the columns for
+all pages of that database.
+
+- **Sections** group related properties under a heading. Add named sections,
+  reorder them, and move properties between sections or up/down within a
+  section.
+- **Tabs** place sections inside page tabs. Add tabs, assign each section to
+  a tab (or leave it untabled so it stays visible above the tabs), and switch
+  tabs directly on the page.
+- **Property size** can be **Normal**, **Large** (bigger value and emphasis),
+  or **Full width** (label above a full-width value).
+- **Display mode** can be **Default**, **Compact** (denser rows), **Card**
+  (a bordered card block), **Stat tile** (a big KPI-style number or result),
+  **Callout** (an accented side-bar block for formula text and warnings), or
+  **Meter** (a progress bar derived from a number, percentage or formula
+  result).
+- The layout is saved on the database — every page in it uses the same
+  sections, tabs, sizes and display modes. **Reset to default** returns to the
+  original flat property list in column order. New columns are appended
+  automatically; deleted columns are dropped. The default with no saved
+  layout is unchanged from the classic property list.
 
 ## Page templates
 
@@ -600,6 +632,37 @@ filter. Clearing a temporary filter happens immediately; clearing a filter
 saved in the current view asks for confirmation first. Temporary sort/group
 changes show a marker in the view bar until you save or clear them in the
 **View** popover.
+
+### Conditional formatting
+
+Table and List views can colour a whole **row background** from the row's
+property values. Open **Formatting** under **Conditional formatting** in the
+**View** popover to add rules.
+
+- Each rule picks a palette colour and an AND/OR filter tree over the
+  database's properties — the same rule editor as **Filter**, including
+  nested Match all / Match any groups, equals / not equals, contains,
+  greater / less than, is empty / is not empty, and multi-select membership.
+- Rules are checked top to bottom and **first matching rule wins**. Enable or
+  disable a rule with its checkbox, reorder rules with the arrow buttons, or
+  remove a rule with ×. Rows that match no enabled rule keep the normal theme
+  background.
+- Date rules can use **Today** instead of a fixed date (for example Deadline
+  is after Today). The condition is evaluated against the current day every
+  time the view renders, so it keeps working as days pass.
+- Numbers and formula results compare numerically, including a formula that
+  returns empty/`null` — for example `FTE is not 1` matches rows whose formula
+  is empty and rows whose value is not 1. Multi-select rules such as `Type is
+  bug` match when the option is present in the list. Rules over a missing or
+  deleted property stay in the editor, flagged as a missing column, but are
+  inert until the property returns.
+- Formatting is saved on the active saved view, or on the database for **All
+  pages**, and switches with the view just like other view options. Inline
+  databases keep it in their page-local view config. In a locked database or
+  read-only workspace the rules still render, but the editor is read-only.
+- Formatting applies to full row backgrounds in **Table** and **List** views
+  (including grouped and searched results). Other layouts ignore the rules
+  and keep it saved for when you return to Table or List.
 
 ### View tabs and view options
 

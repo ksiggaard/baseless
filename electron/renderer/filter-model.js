@@ -5,6 +5,7 @@
 // evaluator mirrors core/src/filters.rs so previews match the core.
 
 import { propTypeForColumn } from "./properties-model.js";
+import { todayIso } from "./calendar-model.js";
 
 export function emptyGroup() { return { combinator: "and", children: [] }; }
 export function emptyRule() { return { field: "", op: "=", value: "" }; }
@@ -45,7 +46,6 @@ export function opsForColumn(def) {
     case "checkbox": ids = BOOL; break;
     case "select": ids = ["=", "!=", "is_empty", "is_not_empty"]; break;
     case "multi_select":
-    case "person":
     case "files":
     case "relation":
     case "rollup": ids = ["contains", "not_contains", "=", "!=", "is_empty", "is_not_empty"]; break;
@@ -155,6 +155,7 @@ function labelOf(defs, key) {
 }
 function valueText(v) {
   if (v === null || v === undefined) return "";
+  if (typeof v === "object" && !Array.isArray(v) && v.today === true) return "today";
   if (typeof v === "boolean") return v ? "true" : "false";
   if (Array.isArray(v)) return v.map(valueText).join(", ");
   return String(v);
@@ -264,12 +265,19 @@ function hasString(hay, needle) {
   const list = Array.isArray(hay) ? hay : [hay];
   return list.some((x) => { const t = textOf(x); return t !== null && t.includes(n); });
 }
-function matchRuleValue(cur, rule) {
+function resolveRuleTarget(value, opts) {
+  if (value && typeof value === "object" && !Array.isArray(value) && value.today === true) {
+    return opts && typeof opts.today === "string" && opts.today ? opts.today : todayIso();
+  }
+  return value;
+}
+function matchRuleValue(cur, rule, opts = null) {
   const op = rule.op || "=";
-  const target = rule.value === undefined ? null : rule.value;
+  const target = resolveRuleTarget(rule.value === undefined ? null : rule.value, opts);
   switch (op) {
     case "=": return eqValue(cur, target);
     case "!=":
+      if (opts && opts.emptyMatchesNotEqual) return !eqValue(cur, target);
       if (Array.isArray(cur)) return cur.length > 0 && !cur.some((x) => eqScalar(x, target));
       return !isEmpty(cur) && !eqValue(cur, target);
     case "contains": return hasString(cur, Array.isArray(target) ? target.map(stringOf).join(",") : stringOf(target ?? ""));
@@ -306,7 +314,7 @@ function isInert(node, knownKeys) {
  * Filter label-keyed rows by a filter tree. Rules name column keys; the
  * column defs map each key to its label (the row property name).
  */
-export function applyFilter(rows, filter, defs) {
+export function applyFilter(rows, filter, defs, opts = null) {
   const list = Array.isArray(rows) ? rows : [];
   const defsList = Array.isArray(defs) ? defs : [];
   const keyToLabel = new Map();
@@ -334,7 +342,7 @@ export function applyFilter(rows, filter, defs) {
     if (node.rule) {
       const has = Object.prototype.hasOwnProperty.call(row, node.label) || Object.prototype.hasOwnProperty.call(row, node.field);
       const cur = has ? (row[node.label] !== undefined ? row[node.label] : row[node.field]) : null;
-      return matchRuleValue(cur, node.rule);
+      return matchRuleValue(cur, node.rule, opts);
     }
     if (!node.children.length) return true;
     if (node.combinator === "or") return node.children.some((c) => matchNode(row, c));

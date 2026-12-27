@@ -95,6 +95,12 @@ Write normally, then use these blocks:
   zoomed to zoom further).
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
+- **Move a block to another page** — drag the block's handle (the dotted grip
+  on its left) onto a page row in the sidebar. The block is removed from the
+  current page and appended to the end of the target page's document; if the
+  source page had only that block, an empty paragraph remains. Dragging with
+  several blocks selected moves them together in order. Read-only workspaces
+  and locked pages cannot be changed.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a
   cell to edit. Use `Tab` / `Shift + Tab` and the arrow keys to move between
   cells. Drag across cells to select a range; right-click for insert/delete
@@ -153,11 +159,21 @@ Select text to open the formatting bar:
 - **Text colours** and **highlights**.
 
 Insert a **Spoiler** block from the `/` menu (or turn an existing block into
-one). Its text is hidden behind redaction bars by default (varying widths in
-the same colour as the text) but keeps roughly the same space on the page.
-Click the eye button to reveal it; while shown, use the copy button to copy the
-revealed text to the clipboard. Spoilers are a visual convenience, not
-encryption — the text is still stored in the page file.
+one). A newly created spoiler starts **visible with focus inside it** so you
+can type straight away. Once you hide it, its text is replaced by redaction
+bars (varying widths in the same colour as the text) but keeps roughly the
+same space on the page.
+
+- Click the eye button — or use **Hide spoiler** / **Show spoiler** in the
+  block menu — to hide or unhide the text. Showing a spoiler moves focus inside
+  it for editing and lets you select its text normally; hiding it selects the
+  block.
+- Click a hidden spoiler (or move onto it with the arrow keys) to select the
+  block. Press **Enter** or **Space** on a selected hidden spoiler to reveal it
+  and put the caret inside it.
+- While shown, use the copy button to copy the revealed text to the clipboard.
+  Spoilers are a visual convenience, not encryption — the text is still stored
+  in the page file.
 
 The highlight button applies your default highlight colour; the small arrow
 next to it opens the full palette. Both the highlight and text colour palettes

@@ -55,7 +55,7 @@ export function bulkParseValue(def, raw) {
     const text = typeof raw === "boolean" ? raw : String(raw ?? "").trim().toLowerCase();
     return { ok: true, value: text === true || ["true", "1", "yes", "checked", "on"].includes(text) };
   }
-  if (ptype === "multi_select" || ptype === "person") {
+  if (ptype === "multi_select") {
     return { ok: true, value: parseListValue(raw) };
   }
   if (ptype === "select") {

@@ -1,6 +1,6 @@
 # ADR-0042: Spoiler block
 
-- **Status:** accepted (hidden visual superseded by ADR-0049)
+- **Status:** accepted (hidden visual superseded by ADR-0049; creation/selection rules superseded by ADR-0072)
 - **Date:** 2026-12-23
 - **Deciders:** Kasper (project owner)
 

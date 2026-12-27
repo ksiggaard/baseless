@@ -127,7 +127,7 @@ impl Val {
             Val::Text(t) => json!(t),
             Val::Date(ms) => json!(iso_date(*ms)),
             Val::List(items) => Value::Array(items.iter().map(|v| v.to_json()).collect()),
-            Val::Row(r) => json!(r.title),
+            Val::Row(r) => json!({"$row": {"id": r.id, "table_id": r.table_id, "title": r.title}}),
             Val::Styled(t, styles) => json!({"$style": styles, "text": t}),
         }
     }
@@ -1600,6 +1600,19 @@ fn json_to_val(v: &Value, col_key: &str, table_id: &str, _title: &str, conn: &Co
         Value::Bool(b) => Val::Bool(*b),
         Value::Number(n) => Val::Num(n.as_f64().unwrap_or(0.0)),
         Value::String(s) => Val::Text(s.clone()),
+        Value::Object(o) if o.get("$row").is_some() => {
+            // Structured formula relation ref: restore the row identity so
+            // formulas can traverse a formula that returned a relation.
+            let r = o.get("$row").and_then(|x| x.as_object());
+            let id = r.and_then(|x| x.get("id")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                Val::Null
+            } else {
+                let table_id = r.and_then(|x| x.get("table_id")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let title = r.and_then(|x| x.get("title")).and_then(|x| x.as_str()).unwrap_or(&id).to_string();
+                Val::Row(RowRef { id, table_id, title })
+            }
+        }
         Value::Array(items) => {
             let ftype: String = conn
                 .query_row(

@@ -338,3 +338,64 @@ fn formula_related_row_jumps_and_formatting() {
     let row = t["rows"].as_array().unwrap().iter().find(|r| r["Name"] == "Anders → Legacy").unwrap().clone();
     assert_eq!(row["Client Line"], "ACME LTD (Sweden) – Legacy Modernization: 1200k", "{row}");
 }
+
+#[test]
+fn formula_columns_can_return_relation_refs() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let emp = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Employees"}))["id"].as_str().unwrap().to_string();
+    let proj = ok(&mut conn, &root, "create", json!({"kind": "database", "title": "Projects"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": emp, "key": "level", "label": "Level", "field_type": "scalar", "config": {"prop_type": "text"}}));
+    let ada = ok(&mut conn, &root, "add_row", json!({"tableId": emp, "fields": {"title": "Ada", "level": "Senior"}}))["id"].as_str().unwrap().to_string();
+    let bob = ok(&mut conn, &root, "add_row", json!({"tableId": emp, "fields": {"title": "Bob", "level": "Junior"}}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "add_column", json!({"tableId": proj, "key": "lead", "label": "Lead", "field_type": "edge_ref", "config": {"prop_type": "relation", "relation": {"target_table": emp, "cardinality": "one"}}}));
+    let p1 = ok(&mut conn, &root, "add_row", json!({"tableId": proj, "fields": {"title": "P1"}}))["id"].as_str().unwrap().to_string();
+    let p2 = ok(&mut conn, &root, "add_row", json!({"tableId": proj, "fields": {"title": "P2"}}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": p1, "key": "lead", "value": [ada]}));
+    ok(&mut conn, &root, "set_cell", json!({"rowId": p2, "key": "lead", "value": [bob]}));
+
+    ok(&mut conn, &root, "add_column", json!({"tableId": proj, "key": "lead_refs", "label": "Lead Refs", "field_type": "formula", "config": {"prop_type": "formula", "formula": {"expr": "prop(\"Lead\")"}}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": proj, "key": "lead_ref", "label": "Lead Ref", "field_type": "formula", "config": {"prop_type": "formula", "formula": {"expr": "prop(\"Lead\").first()"}}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": proj, "key": "senior_lead", "label": "Senior Lead", "field_type": "formula", "config": {"prop_type": "formula", "formula": {"expr": "prop(\"Lead Refs\").filter(current.Level == \"Senior\")"}}}));
+    ok(&mut conn, &root, "add_column", json!({"tableId": proj, "key": "lead_again", "label": "Lead Again", "field_type": "formula", "config": {"prop_type": "formula", "formula": {"expr": "prop(\"Lead Ref\").Level"}}}));
+
+    let ada_ref = json!({"$row": {"id": ada, "table_id": emp, "title": "Ada"}});
+    let bob_ref = json!({"$row": {"id": bob, "table_id": emp, "title": "Bob"}});
+    let t = ok(&mut conn, &root, "table", json!({"tableId": proj, "raw": true}));
+    let r1 = t["rows"].as_array().unwrap().iter().find(|r| r["Name"] == "P1").unwrap().clone();
+    let r2 = t["rows"].as_array().unwrap().iter().find(|r| r["Name"] == "P2").unwrap().clone();
+    assert_eq!(r1["Lead Refs"], json!([ada_ref.clone()]), "{r1}");
+    assert_eq!(r2["Lead Refs"], json!([bob_ref.clone()]), "{r2}");
+    assert_eq!(r1["Lead Ref"], ada_ref, "{r1}");
+    assert_eq!(r1["Senior Lead"], json!([ada_ref.clone()]), "{r1}");
+    assert_eq!(r2["Senior Lead"], json!([]), "{r2}");
+    assert_eq!(r1["Lead Again"], "Senior", "formula relation values can be read by other formulas: {r1}");
+    assert_eq!(r2["Lead Again"], "Junior", "{r2}");
+
+    // eval_formula keeps row identity and still shows a friendly display text.
+    let ev = ok(&mut conn, &root, "eval_formula", json!({"tableId": proj, "rowId": p1, "expr": "prop(\"Lead\").first()"}));
+    assert_eq!(ev["value"], ada_ref, "{ev}");
+    assert_eq!(ev["type"], "page", "{ev}");
+    assert_eq!(ev["display"], "Ada", "{ev}");
+    let evl = ok(&mut conn, &root, "eval_formula", json!({"tableId": proj, "rowId": p1, "expr": "prop(\"Lead\")"}));
+    assert_eq!(evl["value"], json!([ada_ref.clone()]), "{evl}");
+    assert_eq!(evl["display"], "Ada", "{evl}");
+
+    // The row page exposes the formula value with its refs intact.
+    let pid = r1["page"].as_str().unwrap();
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    let prop = pg["row_properties"].as_array().unwrap().iter().find(|p| p["name"] == "lead_ref").unwrap();
+    assert_eq!(prop["type"], "formula", "{prop}");
+    assert_eq!(prop["value"], ada_ref, "{prop}");
+
+    // Formula relation values filter by their target titles (matching relation columns).
+    let f = json!({"combinator": "and", "children": [{"field": "lead_refs", "op": "=", "value": "Ada"}]});
+    let tf = ok(&mut conn, &root, "table", json!({"tableId": proj, "filter": f}));
+    assert_eq!(tf["rows"].as_array().unwrap().len(), 1, "{tf}");
+    assert_eq!(tf["rows"][0]["Name"], "P1");
+    let f2 = json!({"combinator": "and", "children": [{"field": "lead_ref", "op": "contains", "value": "Bob"}]});
+    let tf2 = ok(&mut conn, &root, "table", json!({"tableId": proj, "filter": f2}));
+    assert_eq!(tf2["rows"].as_array().unwrap().len(), 1, "{tf2}");
+    assert_eq!(tf2["rows"][0]["Name"], "P2");
+}

@@ -18,7 +18,7 @@ export declare function countRules(f: any): number;
 export declare function filterFields(f: any): Set<string>;
 export declare function describeRule(rule: FilterRule | null | undefined, defs: ColumnDef[]): string;
 export declare function describeFilter(f: any, defs: ColumnDef[]): string;
-export declare function applyFilter(rows: any[], filter: any, defs: ColumnDef[]): any[];
+export declare function applyFilter(rows: any[], filter: any, defs: ColumnDef[], opts?: { today?: string; emptyMatchesNotEqual?: boolean } | null): any[];
 export declare function applyViewColumns(rows: any[], columns: string[] | null | undefined, defs: ColumnDef[]): any[];
 export declare function effectiveFilter(state: TableViewState | null | undefined, views: ViewDef[] | null | undefined): FilterGroup;
 export interface NumberGroupBy { mode: "distinct" | "range"; interval?: number; }

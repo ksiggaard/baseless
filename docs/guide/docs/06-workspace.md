@@ -94,6 +94,8 @@ the sections **Welcome**, **Documentation** and **Demos** to keep its start
 page, guide pages and demo databases clearly separated.
 
 - Drag pages in the tree to nest or reorder them.
+- Drag a block handle from an open page onto a page in the sidebar to move
+  that block to the end of the sidebar page's document.
 - Use **Favourites** for the handful of pages you open every day.
 - Choose the sidebar mode that fits your screen: full sidebar, compact icon
   rail or hidden (`Ctrl/Cmd + Shift + B`).
