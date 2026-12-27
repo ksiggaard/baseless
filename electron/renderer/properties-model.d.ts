@@ -52,3 +52,5 @@ export declare function parseDateWithPattern(input: unknown, cfg: any): string;
 export declare const DATE_DISPLAYS: Array<{ id: string; label: string }>;
 export declare const DEFAULT_DATE_PATTERN: string;
 export declare function dateValueForInput(value: unknown, format?: string): string;
+
+export declare function propertyLinkHref(type: string, raw: unknown): { href: string; text: string };

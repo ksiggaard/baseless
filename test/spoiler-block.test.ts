@@ -55,6 +55,30 @@ test("spoiler content is hidden by default with redaction bars, eye reveal and c
   assert.match(css, /\.spoiler-redact-line[^}]*display:\s*flex/);
 });
 
+test("new spoilers start revealed and focused; hidden spoilers are selectable and toggleable", () => {
+  assert.match(app, /function setSpoilerRevealed\(/);
+  assert.match(app, /state\.revealedSpoilers\.add\(String\(uid\)\)/);
+  const apply = app.slice(app.indexOf("function applyCommand(type)"), app.indexOf("let pendingBlockFocusFrame"));
+  assert.match(apply, /type === "spoiler"[\s\S]{0,120}revealedSpoilers\.add\(String\(uid\)\)/, "slash-created spoilers start revealed");
+  const turn = /function turnBlockInto\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(turn, "found turnBlockInto");
+  assert.match(turn, /type === "spoiler"[\s\S]{0,160}revealedSpoilers\.add/, "turned spoilers start revealed");
+  assert.match(app, /spoiler-btn[\s\S]{0,500}setSpoilerRevealed\(block, !revealed/, "eye button toggles in place");
+  assert.match(app, /selectableAttrs\(\)[\s\S]{0,300}selectBlockForKeyboard\(uid\)/, "clicking a hidden spoiler selects the block");
+  assert.match(app, /keyboardSelected[\s\S]{0,800}setSpoilerRevealed\(block, true/, "Enter/Space reveals a selected hidden spoiler");
+  assert.match(app, /if \(next\.type === "spoiler"\) state\.revealedSpoilers\.add/, "splitting a revealed spoiler keeps the new half revealed");
+  assert.match(app, /function applyBlockNav\([\s\S]*?spoiler[\s\S]{0,220}selectBlockForKeyboard/, "arrow navigation selects hidden spoilers as blocks");
+  assert.match(app, /block\.type === "spoiler"[\s\S]{0,500}setSpoilerRevealed/, "block menu can show/hide a spoiler");
+  assert.match(css, /\.block-editable:focus:empty::before[^}]*opacity:\s*1/, "focused empty spoilers show their placeholder");
+  assert.match(guide, /visible/i);
+  assert.match(guide, /focus/i);
+  assert.match(guide, /select/i);
+  assert.match(guide, /Enter/i);
+  const adr2 = readFileSync(new URL("../docs/adr/0072-spoiler-creation-and-selection.md", import.meta.url), "utf8");
+  assert.match(adr2, /newly created spoilers/i);
+  assert.match(adrIndex, /0072-spoiler-creation-and-selection\.md/);
+});
+
 test("guide and ADR document spoiler blocks", () => {
   assert.match(guide, /Spoiler/i);
   assert.match(guide, /redaction/i);

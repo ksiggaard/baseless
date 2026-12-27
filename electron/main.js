@@ -1311,7 +1311,8 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("links:open", async (_e, rawUrl) => {
     const url = String(rawUrl || "");
-    if (!/^https?:\/\//i.test(url)) return { ok: false };
+    if (/[\r\n]/.test(url)) return { ok: false };
+    if (!/^(https?:\/\/|mailto:|tel:)/i.test(url)) return { ok: false };
     await shell.openExternal(url);
     return { ok: true };
   });

@@ -10,7 +10,6 @@ const defs = [
   { key: "score", label: "Score", config: { prop_type: "number" } },
   { key: "done", label: "Done", config: { prop_type: "checkbox" } },
   { key: "tags", label: "Tags", config: { prop_type: "multi_select", options: [] } },
-  { key: "owner", label: "Owner", config: { prop_type: "person" } },
   { key: "when", label: "When", config: { prop_type: "date", date: { format: "date" } } },
   { key: "at", label: "At", config: { prop_type: "date", date: { format: "datetime" } } },
   { key: "span", label: "Span", config: { prop_type: "date", date: { format: "range" } } },
@@ -28,7 +27,7 @@ const defs = [
 
 test("bulkEditableColumns includes editable property types and excludes title/computed/relations", () => {
   const keys = bulkEditableColumns(defs).map((d: any) => d.key);
-  for (const k of ["status", "notes", "score", "done", "tags", "owner", "when", "at", "span", "site", "mail", "phone"]) {
+  for (const k of ["status", "notes", "score", "done", "tags", "when", "at", "span", "site", "mail", "phone"]) {
     assert.ok(keys.includes(k), `includes ${k}`);
   }
   for (const k of ["title", "name", "calc", "sum", "rel", "files", "place", "created", "edited"]) {
@@ -52,7 +51,6 @@ test("bulkParseValue converts and validates each supported property type", () =>
   assert.deepEqual(parse("tags", "a, b, a"), { ok: true, value: ["a", "b"] });
   assert.deepEqual(parse("tags", ["x", "y", "x"]), { ok: true, value: ["x", "y"] });
   assert.deepEqual(parse("tags", "  "), { ok: true, value: null });
-  assert.deepEqual(parse("owner", "Ada, Grace"), { ok: true, value: ["Ada", "Grace"] });
   assert.deepEqual(parse("site", "https://example.com"), { ok: true, value: "https://example.com" });
   assert.equal(parse("site", "ftp://bad").ok, false);
   assert.deepEqual(parse("mail", "a@example.com"), { ok: true, value: "a@example.com" });

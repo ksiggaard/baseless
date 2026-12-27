@@ -629,10 +629,10 @@ pub const VIEW_TABS_VISIBILITIES: [&str; 3] = ["visible", "auto", "hidden"];
 pub const VIEW_OPEN_MODES: [&str; 3] = ["page", "modal", "panel"];
 
 pub fn table_view(conn: &Connection, table_id: &str) -> Value {
-    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
-        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?)))
+    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
+        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?)))
         .ok();
-    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None, None, None, None));
+    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None, None, None, None, None, None));
     let layout = layout.as_deref().filter(|l| VIEW_LAYOUTS.contains(l)).unwrap_or("table");
     let list_items: Value = list_items_json
         .as_deref()
@@ -659,6 +659,16 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         .and_then(|t| serde_json::from_str::<Value>(t).ok())
         .filter(|v| v.is_object())
         .unwrap_or(Value::Null);
+    let row_formatting: Value = row_formatting_json
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null);
+    let page_layout: Value = page_layout_json
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null);
     let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
     let max_width = max_width.filter(|w| *w >= MIN_MAX_WIDTH);
@@ -677,6 +687,8 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         "calendar": calendar,
         "dashboard": dashboard,
         "timeline": timeline,
+        "row_formatting": row_formatting,
+        "page_layout": page_layout,
         "open_mode": open_mode,
     })
 }
@@ -879,6 +891,189 @@ pub fn validate_timeline_config(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Palette colours allowed for row conditional formatting backgrounds.
+pub const ROW_FORMAT_COLORS: [&str; 10] = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "cyan", "gray", "brown"];
+
+/// Validate a row conditional formatting config:
+/// `{ v?, rules: [{ id?, color, enabled?, filter }] }`. Rules are ordered
+/// (first match wins); filters reuse the filter tree validation. Structural
+/// and forward-compatible: unknown keys are accepted/preserved.
+pub fn validate_row_formatting_config(v: &Value) -> Result<(), String> {
+    let Some(o) = v.as_object() else {
+        return Err("row_formatting config must be an object".into());
+    };
+    let rules = match o.get("rules") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(Value::Array(arr)) => arr,
+        Some(_) => return Err("row_formatting.rules must be an array".into()),
+    };
+    if rules.len() > 100 {
+        return Err("row_formatting supports at most 100 rules".into());
+    }
+    let mut ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for rule in rules {
+        let Some(ro) = rule.as_object() else {
+            return Err("row_formatting rules must be objects".into());
+        };
+        match ro.get("id") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(s)) if !s.trim().is_empty() => {
+                if !ids.insert(s.clone()) {
+                    return Err(format!("row_formatting rule id '{s}' is duplicated"));
+                }
+            }
+            Some(_) => return Err("row_formatting rule id must be a non-empty string".into()),
+        }
+        match ro.get("color").and_then(|c| c.as_str()) {
+            Some(c) if ROW_FORMAT_COLORS.contains(&c) => {}
+            Some(c) => return Err(format!("invalid row_formatting color '{c}' (expected {})", ROW_FORMAT_COLORS.join("|"))),
+            None => return Err("row_formatting rule requires a color".into()),
+        }
+        if let Some(en) = ro.get("enabled") {
+            if !en.is_null() && !en.is_boolean() {
+                return Err("row_formatting rule enabled must be a boolean".into());
+            }
+        }
+        let Some(filter) = ro.get("filter") else {
+            return Err("row_formatting rule requires a filter".into());
+        };
+        if !filter.is_object() {
+            return Err("row_formatting rule filter must be an object".into());
+        }
+        crate::filters::validate_filter(filter).map_err(|e| format!("row_formatting filter: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Palette sizes/modes allowed for database row-page properties (ADR-0074).
+pub const PAGE_PROPERTY_SIZES: [&str; 3] = ["normal", "large", "full"];
+pub const PAGE_PROPERTY_MODES: [&str; 6] = ["default", "compact", "card", "stat", "callout", "meter"];
+
+/// Validate a database-wide row-page property layout config:
+/// `{ v?, tabs?: [{ id?, name?, ... }], sections?: [{ id?, name?, tab?, properties?: [{ key, size?, mode?, ... }] }] }`.
+pub fn validate_page_layout_config(v: &Value) -> Result<(), String> {
+    let Some(o) = v.as_object() else {
+        return Err("page_layout config must be an object".into());
+    };
+    let mut tab_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some(tabs) = o.get("tabs") {
+        let Some(arr) = tabs.as_array() else {
+            return Err("page_layout.tabs must be an array".into());
+        };
+        if arr.len() > 20 {
+            return Err("page_layout supports at most 20 tabs".into());
+        }
+        for tab in arr {
+            let Some(to) = tab.as_object() else {
+                return Err("page_layout tabs must be objects".into());
+            };
+            if let Some(id) = to.get("id") {
+                match id.as_str() {
+                    Some(s) if !s.trim().is_empty() => {
+                        if !tab_ids.insert(s.to_string()) {
+                            return Err(format!("page_layout tab id '{s}' is duplicated"));
+                        }
+                    }
+                    _ => return Err("page_layout tab id must be a non-empty string".into()),
+                }
+            }
+            if let Some(name) = to.get("name") {
+                if !name.is_null() && !name.is_string() {
+                    return Err("page_layout tab name must be a string".into());
+                }
+            }
+        }
+    }
+    let mut section_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut property_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some(sections) = o.get("sections") {
+        let Some(arr) = sections.as_array() else {
+            return Err("page_layout.sections must be an array".into());
+        };
+        if arr.len() > 100 {
+            return Err("page_layout supports at most 100 sections".into());
+        }
+        let mut prop_count = 0usize;
+        for sec in arr {
+            let Some(so) = sec.as_object() else {
+                return Err("page_layout sections must be objects".into());
+            };
+            if let Some(id) = so.get("id") {
+                match id.as_str() {
+                    Some(s) if !s.trim().is_empty() => {
+                        if !section_ids.insert(s.to_string()) {
+                            return Err(format!("page_layout section id '{s}' is duplicated"));
+                        }
+                    }
+                    _ => return Err("page_layout section id must be a non-empty string".into()),
+                }
+            }
+            if let Some(name) = so.get("name") {
+                if !name.is_null() && !name.is_string() {
+                    return Err("page_layout section name must be a string".into());
+                }
+            }
+            if let Some(tab) = so.get("tab") {
+                if !tab.is_null() {
+                    match tab.as_str() {
+                        Some(s) if !s.trim().is_empty() => {}
+                        _ => return Err("page_layout section tab must be a tab id or null".into()),
+                    }
+                }
+            }
+            if let Some(props) = so.get("properties") {
+                let Some(parr) = props.as_array() else {
+                    return Err("page_layout section properties must be an array".into());
+                };
+                prop_count += parr.len();
+                if prop_count > 500 {
+                    return Err("page_layout supports at most 500 properties".into());
+                }
+                for prop in parr {
+                    let Some(po) = prop.as_object() else {
+                        return Err("page_layout properties must be objects".into());
+                    };
+                    let Some(key) = po.get("key").and_then(|k| k.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+                        return Err("page_layout property key is required".into());
+                    };
+                    if !property_keys.insert(key.to_string()) {
+                        return Err(format!("page_layout property '{key}' is duplicated"));
+                    }
+                    if let Some(size) = po.get("size") {
+                        if !size.is_null() {
+                            match size.as_str() {
+                                Some(s) if PAGE_PROPERTY_SIZES.contains(&s) => {}
+                                _ => return Err(format!("invalid page_layout property size '{}'", size.as_str().unwrap_or("?"))),
+                            }
+                        }
+                    }
+                    if let Some(mode) = po.get("mode") {
+                        if !mode.is_null() {
+                            match mode.as_str() {
+                                Some(m) if PAGE_PROPERTY_MODES.contains(&m) => {}
+                                _ => return Err(format!("invalid page_layout property mode '{}'", mode.as_str().unwrap_or("?"))),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Read the database-wide page property layout (or null).
+pub fn table_page_layout(conn: &Connection, table_id: &str) -> Value {
+    let raw: Option<String> = conn
+        .query_row("SELECT page_layout_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0))
+        .ok()
+        .flatten();
+    raw.as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null)
+}
+
 /// Create or update a saved view of a database (ADR-0017). The view's filter
 /// tree, visible columns and sort live in `views.query_json.ast` (plus
 /// `visible_columns_json`, which `view` projects). Persisted as a `view`
@@ -1076,7 +1271,7 @@ pub fn validate_dashboard_config(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
+pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, row_formatting: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     let existing: Option<(String, String, String, String)> = id.and_then(|vid| {
         conn.query_row("SELECT table_id, name, query_json, layout FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| {
             Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
@@ -1126,6 +1321,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     let prev_calendar = prev_query.as_ref().and_then(|q| q.pointer("/ast/calendar")).cloned();
     let prev_dashboard = prev_query.as_ref().and_then(|q| q.pointer("/ast/dashboard")).cloned();
     let prev_timeline = prev_query.as_ref().and_then(|q| q.pointer("/ast/timeline")).cloned();
+    let prev_row_formatting = prev_query.as_ref().and_then(|q| q.pointer("/ast/row_formatting")).cloned();
     let prev_open_mode = prev_query.as_ref().and_then(|q| q.pointer("/ast/open_mode")).and_then(|v| v.as_str()).map(|s| s.to_string());
 
     let name_final = match name {
@@ -1280,6 +1476,14 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         }
         None => prev_timeline.filter(|v| v.is_object()),
     };
+    let row_formatting_final: Option<Value> = match row_formatting {
+        Some(Value::Null) => None,
+        Some(v) => {
+            validate_row_formatting_config(v)?;
+            Some(v.clone())
+        }
+        None => prev_row_formatting.filter(|v| v.is_object()),
+    };
     let list_items_final: Option<Value> = match list_items {
         Some(Value::Null) => None,
         Some(v) => {
@@ -1337,6 +1541,9 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     if let Some(t) = &timeline_final {
         ast.insert("timeline".into(), t.clone());
     }
+    if let Some(rf) = &row_formatting_final {
+        ast.insert("row_formatting".into(), rf.clone());
+    }
     if let Some(m) = &open_mode_final {
         ast.insert("open_mode".into(), json!(m));
     }
@@ -1378,6 +1585,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         "calendar": calendar_final.unwrap_or(Value::Null),
         "dashboard": dashboard_final.unwrap_or(Value::Null),
         "timeline": timeline_final.unwrap_or(Value::Null),
+        "row_formatting": row_formatting_final.unwrap_or(Value::Null),
         "open_mode": match &open_mode_final { Some(m) => json!(m), None => Value::Null },
     }))
 }
@@ -1461,7 +1669,7 @@ pub const MIN_MAX_WIDTH: i64 = 320;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
-pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, row_formatting: Option<&Value>, page_layout: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     if let Some(l) = layout {
         if !VIEW_LAYOUTS.contains(&l) {
             return Err(format!("unknown layout '{l}' (expected table|list|board|calendar|dashboard|timeline)"));
@@ -1485,6 +1693,16 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
     if let Some(tl) = timeline {
         if !tl.is_null() {
             validate_timeline_config(tl)?;
+        }
+    }
+    if let Some(rf) = row_formatting {
+        if !rf.is_null() {
+            validate_row_formatting_config(rf)?;
+        }
+    }
+    if let Some(pl) = page_layout {
+        if !pl.is_null() {
+            validate_page_layout_config(pl)?;
         }
     }
     if let Some(li) = list_items {
@@ -1566,6 +1784,8 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(cal) = calendar { fields.insert("calendar".into(), if cal.is_null() { Value::Null } else { cal.clone() }); }
             if let Some(d) = dashboard { fields.insert("dashboard".into(), if d.is_null() { Value::Null } else { d.clone() }); }
             if let Some(tl) = timeline { fields.insert("timeline".into(), if tl.is_null() { Value::Null } else { tl.clone() }); }
+            if let Some(rf) = row_formatting { fields.insert("row_formatting".into(), if rf.is_null() { Value::Null } else { rf.clone() }); }
+            if let Some(pl) = page_layout { fields.insert("page_layout".into(), if pl.is_null() { Value::Null } else { pl.clone() }); }
             if let Some(om) = open_mode { fields.insert("open_mode".into(), match om { Some(m) => json!(m), None => Value::Null }); }
             if !fields.is_empty() {
                 write_table_fields_segment(sync_root, id, Value::Object(fields))?;
@@ -4398,7 +4618,7 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
             computed.and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null)
         } else if value.is_null() {
             match ptype {
-                "multi_select" | "person" | "files" | "relation" => json!([]),
+                "multi_select" | "files" | "relation" => json!([]),
                 "number" => Value::Null,
                 "checkbox" => json!(false),
                 _ => json!(""),
@@ -4494,7 +4714,7 @@ pub fn template_properties(conn: &Connection, table_id: &str, preset: &Value) ->
             Value::Null
         } else if raw.is_null() {
             match ptype {
-                "multi_select" | "person" | "files" | "relation" => json!([]),
+                "multi_select" | "files" | "relation" => json!([]),
                 "number" => Value::Null,
                 "checkbox" => json!(false),
                 _ => json!(""),
@@ -4527,8 +4747,8 @@ pub fn template_properties(conn: &Connection, table_id: &str, preset: &Value) ->
 
 /// Property types a database column can declare via `config.prop_type`
 /// (the Notion-style "Add column" types).
-pub const COLUMN_PROPERTY_TYPES: [&str; 16] = [
-    "text", "number", "select", "multi_select", "date", "person", "files", "checkbox",
+pub const COLUMN_PROPERTY_TYPES: [&str; 15] = [
+    "text", "number", "select", "multi_select", "date", "files", "checkbox",
     "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula",
 ];
 

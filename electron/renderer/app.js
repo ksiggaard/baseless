@@ -21,11 +21,17 @@ import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlockAt, deleteBlocksAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
+import { planBlockMoveToPage } from "./block-move-model.js";
+import { pickScrollAnchor, scrollTopForAnchor } from "./main-scroll.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
 import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport, mermaidBackgroundColor } from "./mermaid-block.js";
 import { spoilerRedactionLines } from "./spoiler-block.js";
+import { highlightFormula, FORMULA_DOC_SECTIONS } from "./formula-highlight.js";
+import { autocompleteFormula, indentFormula, autoIndentEnter } from "./formula-editor-model.js";
+import { formulaRowRef, formulaHasRowRef, formulaValueItems, formulaDisplayText } from "./formula-value-model.js";
+import { PAGE_PROPERTY_SIZES, PAGE_PROPERTY_MODES, normalizePageLayout, updatePageLayoutTab, removePageLayoutTab, addPageLayoutTab, addPageLayoutSection, updatePageLayoutSection, removePageLayoutSection, movePageLayoutProperty, reorderPageLayoutProperty, updatePageLayoutProperty, pageLayoutPropertyOptions, pagePropertyMeterPercent } from "./property-layout-model.js";
 import { sortTableRows, nextSort } from "./table-sort.js";
 import { LIST_ITEM_KINDS, titleKeyOf, defaultListItems, normalizeListItems, listDisplayItems, editorListItems, addListItem, moveListItem } from "./list-model.js";
 import { boardPropertyOrder, boardPropertiesValue, boardInsertIndex, boardCardTone } from "./board-model.js";
@@ -36,7 +42,7 @@ import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, desc
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue } from "./rollup-model.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
 import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorArchHandle, setConnectorArchFromPoint, resetConnectorArch, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
@@ -56,6 +62,7 @@ import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES
 import { renderChartSvg } from "./chart-svg.js";
 import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, createMetricWidget, updateDashboardWidget, removeDashboardWidget, moveDashboardWidget, duplicateDashboardWidget, resolveDashboardWidgets, suggestDashboardWidgets, resolveWidgetSpan, formatMetricValue } from "./dashboard-model.js";
 import { TIMELINE_ZOOMS, TIMELINE_DEFAULT_ZOOM, normalizeTimelineConfig, resolveTimelineBindings, buildTimelineItems, timelineRange, timelineAxis, timelineBarGeometry, timelineTodayX, buildTimelineLanes, formatTimelineSpan } from "./timeline-model.js";
+import { ROW_FORMAT_COLORS, normalizeRowFormattingConfig, createRowFormatRule, rowFormattingColorMap, rowFormattingBackground } from "./row-formatting-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
 import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
@@ -284,6 +291,7 @@ const state = {
   propsPanelOpen: false, // right-side properties panel (locked page props / editable database props; hidden by default)
   propsExpandedOpen: true, // collapsible inline properties section under the icon
   tableSort: {},         // tableId -> { key: column label, dir: "asc"|"desc" } (session sort; cleared = custom row order)
+  pageLayoutTab: {},     // database tableId -> active page-properties tab id (session state)
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
@@ -1927,6 +1935,7 @@ function applyCommand(type) {
     b.text = b.text.replace(/\s*\/[^\s]*$/, "").trimEnd();
   }
   b.type = type;
+  if (type === "spoiler") state.revealedSpoilers.add(String(uid));
   if (type === "divider") {
     b.text = "";
   } else if (type === "drawing") {
@@ -2117,6 +2126,13 @@ function applyBlockNav(blocks, result) {
   const b = blocks[result.index];
   if (!b) return;
   if (result.mode === "select") { selectBlockForKeyboard(b.__uid); return; }
+  // A hidden spoiler has no editable text area: select the block so it can be
+  // moved/deleted or revealed with Enter/Space.
+  if (b.type === "spoiler" && !state.revealedSpoilers.has(String(b.__uid))) {
+    clearBlockSelection();
+    selectBlockForKeyboard(b.__uid);
+    return;
+  }
   clearBlockSelection();
   focusBlock(b.__uid, result.caret);
 }
@@ -4519,15 +4535,44 @@ async function openRollupSetupDialog({ tableId, columnDef = null, label = "", ex
 }
 
 /** Formula editor dialog (new Formula column or editing an existing one):
- *  expression textarea with a live preview (the core evaluates the
- *  expression for a sample row), a list of the database's properties to
- *  insert (`prop("Label")`) and the available functions. */
+ *  a code-style highlighted multi-line expression editor with line numbers,
+ *  indentation keys and context-aware autocomplete, plus a live preview, a
+ *  list of the database's properties to insert (`prop("Label")`) and, on
+ *  wide screens, a documentation column. */
 async function openFormulaDialog({ tableId, def = null, label = "Formula", existingKeys = [], rowPageId = null, onDone = null }) {
   const overlay = el("div", { class: "confirm-overlay" });
-  const close = () => overlay.remove();
+  const acList = el("div", { class: "formula-autocomplete", role: "listbox", hidden: "" });
+  let acState = null;
+  let exprInput = null;
+  function closeFormulaAutocomplete() {
+    acState = null;
+    acList.hidden = true;
+    acList.replaceChildren();
+  }
+  function onAcDocDown(e) {
+    if (!acList.isConnected) return;
+    if (e.target === exprInput || e.target.closest?.(".formula-autocomplete")) return;
+    closeFormulaAutocomplete();
+  }
+  const close = () => {
+    closeFormulaAutocomplete();
+    acList.remove();
+    overlay.remove();
+    document.removeEventListener("mousedown", onAcDocDown, true);
+  };
   const cur = def && def.config && def.config.formula && typeof def.config.formula === "object" ? def.config.formula : {};
-  const exprInput = el("textarea", { class: "formula-input", rows: "4", spellcheck: "false", placeholder: 'e.g. upper(Stage) + ": " + format(Amount * 2)' });
+  exprInput = el("textarea", {
+    class: "formula-input", rows: "12", spellcheck: "false", wrap: "off",
+    autocomplete: "off", autocapitalize: "off",
+    placeholder: 'e.g. upper(Stage) + ": " + format(Amount * 2)',
+  });
   exprInput.value = cur.expr || "";
+  const exprGutter = el("pre", { class: "formula-gutter", "aria-hidden": "true" });
+  const exprHighlight = el("pre", { class: "formula-hl", "aria-hidden": "true" });
+  const formulaCode = el("div", { class: "formula-code" },
+    exprGutter,
+    el("div", { class: "formula-code-main" }, exprHighlight, exprInput),
+  );
   const errorEl = el("div", { class: "formula-error", role: "alert" });
   const previewEl = el("div", { class: "formula-preview" });
   // Sample row for the preview: the row page's row, or the first loaded row.
@@ -4540,14 +4585,34 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
   } else if (openTableData && Array.isArray(openTableData.rows) && openTableData.rows.length) {
     sampleRow = openTableData.rows[0].id || null;
   }
-  // The table's properties (for insertion + the docs hint): prefer the open
-  // table data; fall back to loading the table.
+  // The table's properties (for insertion, highlighting and autocomplete):
+  // prefer the open table data; fall back to loading the table.
   let defs = openTableData ? openTableData.column_defs || [] : [];
   if (sel.kind === "page" && sel.data && sel.data.row) defs = sel.data.row_properties || [];
   if (!defs.length && sampleTable) {
     const r = await api.request("table", { tableId: sampleTable, raw: true });
     if (r.ok) defs = r.result.column_defs || [];
   }
+  function updateFormulaGutter() {
+    const count = Math.max(1, exprInput.value.split("\n").length);
+    const lines = [];
+    for (let i = 1; i <= count; i++) lines.push(String(i));
+    exprGutter.textContent = lines.join("\n");
+    exprGutter.scrollTop = exprInput.scrollTop;
+  }
+  const refreshFormulaHighlight = () => {
+    exprHighlight.innerHTML = highlightFormula(exprInput.value, defs);
+    updateFormulaGutter();
+    exprHighlight.scrollTop = exprInput.scrollTop;
+    exprHighlight.scrollLeft = exprInput.scrollLeft;
+  };
+  const syncFormulaScroll = () => {
+    exprHighlight.scrollTop = exprInput.scrollTop;
+    exprHighlight.scrollLeft = exprInput.scrollLeft;
+    exprGutter.scrollTop = exprInput.scrollTop;
+    if (acState) positionFormulaAutocomplete();
+  };
+  exprInput.addEventListener("scroll", syncFormulaScroll);
   const insertAtCursor = (text) => {
     const start = exprInput.selectionStart ?? exprInput.value.length;
     const end = exprInput.selectionEnd ?? exprInput.value.length;
@@ -4555,6 +4620,8 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
     const pos = start + text.length;
     exprInput.focus();
     exprInput.setSelectionRange(pos, pos);
+    closeFormulaAutocomplete();
+    refreshFormulaHighlight();
     schedulePreview();
   };
   let previewSeq = 0;
@@ -4570,9 +4637,153 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
     previewEl.replaceChildren(el("span", { class: "formula-preview-label" }, "Preview: "), el("span", { class: "formula-preview-value" }, r.result.display === "" ? "—" : String(r.result.display)), el("span", { class: "formula-preview-type" }, ` (${r.result.type})`));
   };
   const schedulePreview = () => { clearTimeout(previewTimer); previewTimer = setTimeout(runPreview, 160); };
-  exprInput.addEventListener("input", schedulePreview);
-  exprInput.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
-  const propBtns = defs.map((d) => el("button", { class: "formula-prop-btn", type: "button", title: `Insert prop("${d.label || d.key}")`, onmousedown: (e) => { e.preventDefault(); insertAtCursor(`prop("${(d.label || d.key).replace(/"/g, '\\"')}")`); } }, d.label || d.key));
+
+  function positionFormulaAutocomplete() {
+    if (!exprInput || acList.hidden) return;
+    const rect = exprInput.getBoundingClientRect();
+    const cs = getComputedStyle(exprInput);
+    const lineHeight = parseFloat(cs.lineHeight) || 20;
+    const padLeft = parseFloat(cs.paddingLeft) || 12;
+    const padTop = parseFloat(cs.paddingTop) || 10;
+    let charW = (parseFloat(cs.fontSize) || 13) * 0.6;
+    try {
+      const canvas = positionFormulaAutocomplete._canvas || (positionFormulaAutocomplete._canvas = document.createElement("canvas"));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const measured = ctx.measureText("M").width;
+        if (measured > 0) charW = measured;
+      }
+    } catch { /* use the approximation */ }
+    const caret = exprInput.selectionStart ?? exprInput.value.length;
+    const before = exprInput.value.slice(0, caret);
+    const lines = before.split("\n");
+    const row = lines.length - 1;
+    const col = lines[lines.length - 1].length;
+    const left = Math.max(8, Math.min(window.innerWidth - 8, rect.left + padLeft + col * charW - exprInput.scrollLeft));
+    const top = rect.top + padTop + (row + 1) * lineHeight - exprInput.scrollTop;
+    acList.style.left = `${Math.round(left)}px`;
+    acList.style.top = `${Math.round(top)}px`;
+    const self = acList;
+    requestAnimationFrame(() => {
+      if (self.hidden) return;
+      const r = self.getBoundingClientRect();
+      if (r.right > window.innerWidth - 8) self.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+      if (r.bottom > window.innerHeight - 8) {
+        const above = rect.top + padTop + row * lineHeight - exprInput.scrollTop - r.height - 4;
+        self.style.top = `${Math.max(8, above)}px`;
+      }
+    });
+  }
+  function drawFormulaAutocomplete() {
+    if (!acState || !acState.items.length) { closeFormulaAutocomplete(); return; }
+    acList.replaceChildren(...acState.items.map((item, idx) => el("button", {
+      class: `formula-ac-item${idx === acState.index ? " active" : ""}`,
+      type: "button", role: "option",
+      "aria-selected": idx === acState.index ? "true" : "false",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); applyFormulaCompletion(item); },
+    },
+      el("span", { class: "formula-ac-kind" }, item.kind === "method" ? "method" : item.kind === "property" ? "prop" : item.kind === "function" ? "fn" : "kw"),
+      el("span", { class: "formula-ac-label" }, item.label),
+      el("span", { class: "formula-ac-detail" }, item.detail || ""),
+    )));
+    acList.hidden = false;
+    positionFormulaAutocomplete();
+    acList.querySelector(".formula-ac-item.active")?.scrollIntoView?.({ block: "nearest" });
+  }
+  function applyFormulaCompletion(item) {
+    if (!item || !acState) return;
+    const { from, to } = acState;
+    const insert = item.insertText ?? item.label;
+    const offset = Number.isFinite(item.cursorOffset) ? item.cursorOffset : insert.length;
+    exprInput.value = exprInput.value.slice(0, from) + insert + exprInput.value.slice(to);
+    const pos = from + offset;
+    exprInput.focus();
+    exprInput.setSelectionRange(pos, pos);
+    closeFormulaAutocomplete();
+    refreshFormulaHighlight();
+    schedulePreview();
+  }
+  function updateFormulaAutocomplete(explicit = false) {
+    const pos = exprInput.selectionStart ?? exprInput.value.length;
+    const res = autocompleteFormula(exprInput.value, pos, defs, { explicit });
+    if (!res || !res.items.length) { closeFormulaAutocomplete(); return; }
+    acState = { items: res.items, index: 0, from: res.from, to: res.to, context: res.context };
+    drawFormulaAutocomplete();
+  }
+  function moveFormulaAutocomplete(delta) {
+    if (!acState || !acState.items.length) return;
+    const n = acState.items.length;
+    acState.index = ((acState.index + delta) % n + n) % n;
+    drawFormulaAutocomplete();
+  }
+
+  exprInput.addEventListener("input", () => {
+    refreshFormulaHighlight();
+    updateFormulaAutocomplete(false);
+    schedulePreview();
+  });
+  exprInput.addEventListener("keydown", (e) => {
+    if (acState) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        moveFormulaAutocomplete(e.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
+        const item = acState.items[acState.index];
+        if (item) {
+          e.preventDefault();
+          applyFormulaCompletion(item);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFormulaAutocomplete();
+        return;
+      }
+    }
+    if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
+      e.preventDefault();
+      updateFormulaAutocomplete(true);
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const next = indentFormula(exprInput.value, exprInput.selectionStart ?? 0, exprInput.selectionEnd ?? 0, e.shiftKey, "  ");
+      exprInput.value = next.value;
+      exprInput.setSelectionRange(next.start, next.end);
+      refreshFormulaHighlight();
+      schedulePreview();
+      return;
+    }
+    if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const next = autoIndentEnter(exprInput.value, exprInput.selectionStart ?? 0, exprInput.selectionEnd ?? 0, "  ");
+      exprInput.value = next.value;
+      exprInput.setSelectionRange(next.start, next.end);
+      refreshFormulaHighlight();
+      schedulePreview();
+      return;
+    }
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+  });
+  const propTypeLabel = (d) => {
+    const pt = propTypeForColumn(d);
+    return (PROPERTY_TYPES.find((t) => t.id === pt)?.label) || pt;
+  };
+  const propBtns = defs.map((d) => {
+    const name = d.label || d.key;
+    const typeLabel = propTypeLabel(d);
+    const title = `${name} · ${typeLabel} — insert prop("${name}")`;
+    return el("button", {
+      class: "formula-prop-btn", type: "button", title,
+      "data-type": typeLabel, "aria-label": title,
+      onmousedown: (e) => { e.preventDefault(); insertAtCursor(`prop("${name.replace(/"/g, '\\"')}")`); },
+    }, name);
+  });
   const save = async () => {
     errorEl.textContent = "";
     const expr = exprInput.value.trim();
@@ -4590,6 +4801,18 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
     close();
     if (onDone) await onDone(r.result);
   };
+  const formulaDocs = el("div", { class: "formula-docs" },
+    el("div", { class: "formula-sec-title" }, "Documentation"),
+    el("div", { class: "formula-doc-list" },
+      ...FORMULA_DOC_SECTIONS.map((sec) => el("section", { class: "formula-doc-section" },
+        el("div", { class: "formula-doc-title" }, sec.title),
+        ...sec.items.map((item) => el("div", { class: "formula-doc-item" },
+          el("code", { class: "formula-doc-syntax" }, item.syntax),
+          el("div", { class: "formula-doc-text" }, item.text),
+        )),
+      )),
+    ),
+  );
   overlay.append(el("div", { class: "confirm-dialog formula-dialog" },
     el("h3", {}, `Formula — ${label}`),
     el("div", { class: "formula-layout" },
@@ -4599,10 +4822,11 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
       ),
       el("div", { class: "formula-main" },
         el("div", { class: "formula-sec-title" }, "Expression"),
-        exprInput,
+        formulaCode,
         errorEl,
         previewEl,
       ),
+      formulaDocs,
     ),
     el("div", { class: "form-hint formula-hint" },
       "Operators: + - * / % ^, == != > >= < <=, and/or/not, ternary ? : . Properties: prop(\"Name\") or the property name. Relations: prop(\"Rel\").first().Prop, map(Rel, current.title). Functions: if, ifs, empty, length, upper, lower, trim, substring, contains, test, match, replace, replaceAll, repeat, format, toNumber, add/subtract/multiply/divide/mod/pow, min, max, sum, mean, median, abs, round, ceil, floor, sqrt, now, today, parseDate, dateAdd, dateSubtract, dateBetween, year/month/date/day/hour/minute, formatDate, first, last, at, slice, concat, sort, reverse, join, split, unique, includes, find, findIndex, filter, some, every, map, flat, let, lets."),
@@ -4613,7 +4837,11 @@ async function openFormulaDialog({ tableId, def = null, label = "Formula", exist
   ));
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   document.body.append(overlay);
+  document.body.append(acList);
+  document.addEventListener("mousedown", onAcDocDown, true);
+  refreshFormulaHighlight();
   exprInput.focus();
+  requestAnimationFrame(syncFormulaScroll);
   if (exprInput.value.trim()) schedulePreview();
 }
 
@@ -4879,7 +5107,7 @@ function openBulkPropertiesDialog(tableId, data) {
       const fmt = (dateConfigForColumn(def) || {}).format || "date";
       return fmt === "range" ? "YYYY-MM-DD/YYYY-MM-DD" : fmt === "datetime" ? "YYYY-MM-DDTHH:MM" : "YYYY-MM-DD";
     }
-    if (ptype === "multi_select" || ptype === "person") return "Comma-separated values";
+    if (ptype === "multi_select") return "Comma-separated values";
     if (ptype === "number") return "Number";
     if (ptype === "select") return "Choose option";
     return "Value";
@@ -6062,6 +6290,13 @@ function renderEditableTable(tableId, data) {
   const boardMode = layout === "board";
   const columns = displayTableColumns(tableId, data);
   const rows = displayTableRows(tableId, data);
+  const rowFormatColors = (layout === "table" || layout === "list")
+    ? rowFormattingColorMap(data.rows || rows, data.row_formatting, defs, { today: todayIso() })
+    : new Map();
+  const rowFormatFor = (row) => {
+    const color = rowFormatColors.get(row.id);
+    return color ? { cls: "row-formatted", style: `--row-format-bg: ${rowFormattingBackground(color)}` } : { cls: "", style: null };
+  };
   const sortSpec = state.tableSort[tableId] || null;
   const setSort = (next) => {
     if (next) state.tableSort[tableId] = next; else delete state.tableSort[tableId];
@@ -6147,7 +6382,13 @@ function renderEditableTable(tableId, data) {
     table.append(el("thead", {}, headRow));
     const tbody = el("tbody", {});
     for (const row of gridRows) {
-      const tr = el("tr", { "data-row-id": row.id, class: (state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id)) ? "row-selected" : "" });
+      const fmt = rowFormatFor(row);
+      const selectedRow = !!(state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id));
+      const tr = el("tr", {
+        "data-row-id": row.id,
+        class: `${selectedRow ? "row-selected" : ""}${fmt.cls ? ` ${fmt.cls}` : ""}`.trim(),
+        style: fmt.style,
+      });
       for (const c of columns) {
         const def = columnDefByLabel(defs, c);
         if (def) {
@@ -6211,8 +6452,10 @@ function renderEditableTable(tableId, data) {
           || defaultTypeIcon("page", "db-list-icon");
         const title = row[titleLabel] == null ? "" : String(row[titleLabel]);
         const selected = !!(state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id));
+        const fmt = rowFormatFor(row);
         return el("button", {
-          class: `db-list-item${selected ? " row-selected" : ""}`, type: "button", role: "listitem", "data-row-id": row.id,
+          class: `db-list-item${selected ? " row-selected" : ""}${fmt.cls ? ` ${fmt.cls}` : ""}`, type: "button", role: "listitem", "data-row-id": row.id,
+          style: fmt.style,
           title: row.page ? "Open page" : title,
           onclick: () => { if (row.page) openDatabaseRow(row.page, data); },
         },
@@ -6708,10 +6951,44 @@ function numberCssColor(name) {
  *  the column's number format + regional separators, booleans ✓/—, lists
  *  comma-joined, empty → —. */
 const FORMULA_STYLE_COLORS = { gray: "#b0b6c6", brown: "#c99a7a", orange: "#f0a35e", yellow: "#e8c65a", green: "#5fd08a", blue: "#6f9cff", purple: "#b48cff", pink: "#e88cc0", red: "#ff7b7b" };
+/** Row-reference results (single ref or list) render as read-only clickable
+ *  relation chips; lists show up to 8 chips plus a +N overflow marker. */
+function formulaRelationNode(value) {
+  const items = formulaValueItems(value);
+  const nodes = [];
+  const MAX = 8;
+  const hidden = [];
+  for (const item of items) {
+    const title = item.kind === "ref" ? (item.ref.title || item.ref.id) : formatFormulaValue(item.value, null);
+    if (nodes.length >= MAX) {
+      hidden.push(title);
+      continue;
+    }
+    if (item.kind === "ref") {
+      const ref = item.ref;
+      nodes.push(el("span", {
+        class: "chip chip-link formula-ref-chip",
+        title: `Open reference: ${title}`,
+        onmousedown: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void openRefTarget(ref.id, { kind: "row" });
+        },
+      }, title));
+    } else {
+      nodes.push(el("span", { class: "formula-ref-text" }, title));
+    }
+  }
+  if (hidden.length) nodes.push(el("span", { class: "formula-ref-more", title: hidden.join(", ") }, `+${hidden.length}`));
+  return el("span", { class: "formula-relation" }, ...nodes);
+}
+
 /** DOM node for a formula result: styled values ({$style, text}) render as a
  *  styled span (bold/italic/underline/code/strikethrough + colours /
- *  _background), everything else as plain formatted text. */
+ *  _background), relation row refs as clickable chips, everything else as
+ *  plain formatted text. */
 function formulaValueNode(val, def) {
+  if (formulaHasRowRef(val)) return formulaRelationNode(val);
   if (val && typeof val === "object" && !Array.isArray(val) && Array.isArray(val.$style)) {
     const classes = [];
     let color = null;
@@ -6735,8 +7012,14 @@ function formatFormulaValue(val, def) {
   if (val == null || val === "") return "—";
   if (typeof val === "boolean") return val ? "✓" : "—";
   if (typeof val === "number") return formatNumber(val, normalizeNumberFormat(def && def.config && def.config.number), state.meta.regional);
-  if (Array.isArray(val)) return val.length ? val.map((x) => (x == null ? "" : String(x))).join(", ") : "—";
-  if (typeof val === "object") return val.title != null ? String(val.title) : JSON.stringify(val);
+  if (typeof val === "string") return val;
+  if (formulaHasRowRef(val)) return formulaDisplayText(val) || "—";
+  if (Array.isArray(val)) return val.length ? val.map((x) => (x == null ? "" : typeof x === "object" ? (formulaRowRef(x)?.title || x.text || x.title || JSON.stringify(x)) : String(x))).join(", ") : "—";
+  if (typeof val === "object") {
+    const ref = formulaRowRef(val);
+    if (ref) return ref.title;
+    return val.text != null ? String(val.text) : val.title != null ? String(val.title) : JSON.stringify(val);
+  }
   return String(val);
 }
 
@@ -8253,6 +8536,24 @@ function openViewsSettingsPopover(anchor, tableId, data) {
           },
         }, el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "timeline"), "Timeline options")
       : null;
+    const viewFormattingCount = normalizeRowFormattingConfig(d.row_formatting).rules.filter((r) => r.enabled !== false).length;
+    const viewFormattingBtn = (layoutNow === "table" || layoutNow === "list")
+      ? el("button", {
+          class: "views-settings-opt views-formatting-btn", type: "button", disabled: locked ? "disabled" : null,
+          title: "Conditional formatting: colour whole rows from property conditions",
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            close();
+            openRowFormattingPopover({ getBoundingClientRect: () => rect }, tableId, d);
+          },
+        },
+          el("span", { class: "mi views-opt-icon", "aria-hidden": "true" }, "format_color_fill"),
+          "Formatting",
+          viewFormattingCount ? el("span", { class: "db-filter-count" }, String(viewFormattingCount)) : null,
+        )
+      : null;
     const boardSettingsBtns = layoutNow === "board"
       ? [
           el("button", {
@@ -8330,10 +8631,16 @@ function openViewsSettingsPopover(anchor, tableId, data) {
       ...(layoutNow === "table" ? [
         el("div", { class: "filter-sec-title" }, "Table options"),
         el("div", { class: "views-settings-row" }, columnSettingsBtn),
+        el("div", { class: "filter-sec-title" }, "Conditional formatting"),
+        el("div", { class: "views-settings-row" }, viewFormattingBtn),
+        el("div", { class: "filter-name-hint" }, viewFormattingCount ? `${viewFormattingCount} rule${viewFormattingCount === 1 ? "" : "s"} — first matching rule colours the row.` : "Colour whole rows from property conditions."),
       ] : []),
       ...(layoutNow === "list" ? [
         el("div", { class: "filter-sec-title" }, "List layout"),
         el("div", { class: "views-settings-row" }, listSettingsBtn),
+        el("div", { class: "filter-sec-title" }, "Conditional formatting"),
+        el("div", { class: "views-settings-row" }, viewFormattingBtn),
+        el("div", { class: "filter-name-hint" }, viewFormattingCount ? `${viewFormattingCount} rule${viewFormattingCount === 1 ? "" : "s"} — first matching rule colours the row.` : "Colour whole rows from property conditions."),
       ] : []),
       ...(layoutNow === "board" ? [
         el("div", { class: "filter-sec-title" }, "Board layout"),
@@ -9124,7 +9431,7 @@ function openGroupsPopover(anchor, tableId, data) {
  *  groups, nested groups, and value inputs per property type. Edits mutate
  *  `group` in place and call `onChange()`. Returns a container element. */
 let filterEditorSeq = 0;
-function renderFilterEditor(defs, group, onChange) {
+function renderFilterEditor(defs, group, onChange, opts = {}) {
   const host = el("div", { class: "filter-editor" });
   const editorId = `fe-${++filterEditorSeq}`;
   const defFor = (key) => defs.find((d) => d.key === key) || null;
@@ -9148,10 +9455,12 @@ const valueInput = (rule, def) => {
   }
   const isNum = pt === "number";
   const isDate = pt === "date" || pt === "created_time" || pt === "last_edited_time";
+  const isTodaySentinel = (v) => !!v && typeof v === "object" && !Array.isArray(v) && v.today === true;
+  const todayValue = isDate && isTodaySentinel(rule.value);
   const inp = el("input", {
     class: "filter-value", type: isDate ? "date" : (isNum ? "number" : "text"),
     placeholder: isNum ? "0" : isDate ? "" : "Value",
-    value: rule.value == null ? "" : String(rule.value),
+    value: todayValue ? "" : (rule.value == null ? "" : String(rule.value)),
     spellcheck: "false", autocomplete: "off",
     oninput: (e) => {
       const raw = e.target.value;
@@ -9160,6 +9469,26 @@ const valueInput = (rule, def) => {
       onChange();
     },
   });
+  if (isDate && opts && opts.allowToday) {
+    const todayBtn = el("button", {
+      class: `filter-today-btn${todayValue ? " active" : ""}`, type: "button",
+      title: "Use today's date (updates every day)", "aria-pressed": todayValue ? "true" : "false",
+      onmousedown: (e) => {
+        e.preventDefault();
+        const useToday = !isTodaySentinel(rule.value);
+        rule.value = useToday ? { today: true } : "";
+        inp.value = "";
+        todayBtn.classList.toggle("active", useToday);
+        todayBtn.setAttribute("aria-pressed", useToday ? "true" : "false");
+        onChange();
+      },
+    }, "Today");
+    inp.addEventListener("input", () => {
+      todayBtn.classList.remove("active");
+      todayBtn.setAttribute("aria-pressed", "false");
+    });
+    return el("span", { class: "filter-value-wrap filter-date-today" }, inp, todayBtn);
+  }
   if (pt === "select" || pt === "multi_select") {
     const opts = def && def.config && Array.isArray(def.config.options) ? def.config.options : [];
     const dl = el("datalist", { id: `${editorId}-${rule.field}` }, ...opts.map((o) => el("option", { value: o.name })));
@@ -9242,7 +9571,7 @@ const renderGroup = (grp, parent, depth) => {
       } }, "close") : null,
     ),
     ...children,
-    children.length === 0 ? el("div", { class: "filter-empty-hint" }, "No rules — shows all pages.") : null,
+    children.length === 0 ? el("div", { class: "filter-empty-hint" }, (opts && opts.emptyHint) || "No rules — shows all pages.") : null,
   );
   return box;
 };
@@ -9373,6 +9702,172 @@ function openFilterPopover(anchor, tableId, data) {
   });
   setTimeout(() => document.addEventListener("mousedown", onDoc, true), 0);
   pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  return pop;
+}
+
+/** Conditional formatting popover for Table and List rows (ADR-0070).
+ *  Rules match a filter tree over column keys and paint the whole row with
+ *  the first matching rule's palette colour. Saved on the active view, or on
+ *  the database for All pages. */
+function openRowFormattingPopover(anchor, tableId, data) {
+  document.querySelectorAll(".row-formatting-popover").forEach((n) => n.remove());
+  const ro = currentReadonly();
+  const locked = !!data.locked || ro;
+  const defs = data.column_defs || [];
+  const st = tableViewState(tableId);
+  const activeView = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  let draft = normalizeRowFormattingConfig(structuredClone(data.row_formatting));
+  const pop = el("div", { class: "prop-popover row-formatting-popover" });
+  const body = el("div", { class: "row-formatting-body" });
+  const preview = el("span", { class: "filter-pop-count" });
+  const close = () => { pop.remove(); document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true); };
+  const onDoc = (e) => { if (!pop.isConnected) { close(); return; } if (e.target.closest?.(".row-formatting-popover")) return; close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+
+  const updatePreview = () => {
+    const rows = data.rows || [];
+    const matched = rowFormattingColorMap(rows, draft, defs, { today: todayIso() }).size;
+    if (!rows.length) preview.textContent = "No pages loaded";
+    else if (matched) preview.textContent = `${matched} of ${rows.length} page${rows.length === 1 ? "" : "s"} highlighted`;
+    else preview.textContent = `${rows.length} page${rows.length === 1 ? "" : "s"}`;
+  };
+
+  const redraw = () => {
+    const rows = draft.rules.map((rule, idx) => {
+      const enabledBox = el("input", {
+        type: "checkbox", class: "row-format-enabled", title: "Enable rule",
+        checked: rule.enabled !== false ? "checked" : null,
+        disabled: locked ? "disabled" : null,
+      });
+      enabledBox.addEventListener("change", () => {
+        rule.enabled = enabledBox.checked;
+        ruleNode.classList.toggle("disabled", rule.enabled === false);
+        updatePreview();
+      });
+      const moveRule = (delta) => {
+        const next = idx + delta;
+        if (locked || next < 0 || next >= draft.rules.length) return;
+        const [moved] = draft.rules.splice(idx, 1);
+        draft.rules.splice(next, 0, moved);
+        redraw();
+      };
+      const swatches = el("div", { class: "row-format-swatches", role: "group", "aria-label": "Row background colour" },
+        ...ROW_FORMAT_COLORS.map((color) => el("button", {
+          class: `row-format-swatch${rule.color === color ? " selected" : ""}`,
+          type: "button", title: color, "aria-label": `Colour ${color}`,
+          style: `background: var(--hl-${color})`,
+          disabled: locked ? "disabled" : null,
+          onmousedown: (e) => {
+            e.preventDefault();
+            if (locked) return;
+            rule.color = color;
+            redraw();
+          },
+        })),
+      );
+      const filterEditor = renderFilterEditor(defs, rule.filter, updatePreview, { allowToday: true, emptyHint: "No conditions — this rule never matches." });
+      const ruleNode = el("div", {
+        class: `row-format-rule${rule.enabled === false ? " disabled" : ""}${locked ? " locked" : ""}`,
+        "data-rule-id": rule.id,
+      },
+        el("div", { class: "row-format-rule-head" },
+          el("span", { class: "row-format-swatch-preview", style: `background: var(--hl-${rule.color})`, "aria-hidden": "true" }),
+          enabledBox,
+          el("span", { class: "row-format-rule-title" }, `Rule ${idx + 1}`),
+          el("button", {
+            class: "row-format-move mi", type: "button", title: "Move rule up", "aria-label": "Move rule up",
+            disabled: idx === 0 || locked ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); moveRule(-1); },
+          }, "arrow_upward"),
+          el("button", {
+            class: "row-format-move mi", type: "button", title: "Move rule down", "aria-label": "Move rule down",
+            disabled: idx === draft.rules.length - 1 || locked ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); moveRule(1); },
+          }, "arrow_downward"),
+          el("button", {
+            class: "filter-remove mi", type: "button", title: "Remove rule", "aria-label": "Remove rule",
+            disabled: locked ? "disabled" : null,
+            onmousedown: (e) => {
+              e.preventDefault();
+              if (locked) return;
+              draft.rules.splice(idx, 1);
+              redraw();
+            },
+          }, "close"),
+        ),
+        swatches,
+        filterEditor,
+      );
+      return ruleNode;
+    });
+    body.replaceChildren(
+      ...(rows.length ? rows : [el("div", { class: "filter-empty-hint" }, "No rules yet — add a rule to colour matching rows.")]),
+      el("button", {
+        class: "small-btn row-format-add", type: "button",
+        disabled: locked ? "disabled" : null,
+        onmousedown: (e) => {
+          e.preventDefault();
+          if (locked) return;
+          draft.rules.push(createRowFormatRule());
+          redraw();
+        },
+      }, "+ Add rule"),
+    );
+    updatePreview();
+  };
+
+  const save = async () => {
+    if (locked) return;
+    const cleaned = normalizeRowFormattingConfig({
+      ...draft,
+      rules: draft.rules.map((rule) => ({ ...rule, filter: cleanFilterDraft(rule.filter) })),
+    });
+    const payload = cleaned.rules.length ? cleaned : null;
+    if (activeView) {
+      const res = await dbRequest("upsert_view", { id: activeView.id, name: activeView.name, row_formatting: payload });
+      if (!res) return;
+    } else {
+      const r = await setTableViewOptions("database", tableId, { row_formatting: payload });
+      if (!r.ok) { showToast(`Conditional formatting failed: ${r.error}`); return; }
+    }
+    close();
+    await loadTable(tableId);
+    rerenderMain();
+  };
+
+  pop.append(
+    el("div", { class: "filter-pop-title" }, "Conditional formatting"),
+    el("div", { class: "filter-name-hint" }, "Colour whole rows in Table and List views. First matching rule wins."),
+    body,
+    el("div", { class: "filter-pop-footer" },
+      preview,
+      el("div", { class: "filter-pop-buttons" },
+        el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+        el("button", {
+          class: "small-btn primary-btn row-format-save", type: "button",
+          disabled: locked ? "disabled" : null,
+          onmousedown: (e) => { e.preventDefault(); void save(); },
+        }, "Save"),
+      ),
+    ),
+    el("div", { class: "filter-name-hint" }, locked ? "Locked — conditional formatting is read-only" : (activeView ? `Saved on the “${activeView.name}” view` : "Saved on the database (All pages)")),
+  );
+  redraw();
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.round(r.left - 260)}px`;
+  pop.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.left < 8) pop.style.left = "8px";
+    if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+  });
+  setTimeout(() => {
+    document.addEventListener("mousedown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+  pop.addEventListener("mousedown", (e) => e.stopPropagation());
   return pop;
 }
 
@@ -9565,6 +10060,8 @@ function renderCompactSidebar() {
     return el("button", {
       class: `compact-btn compact-recent-btn${active ? " active" : ""}`,
       type: "button",
+      "data-kind": r.kind,
+      "data-id": r.id,
       title,
       "aria-label": title,
       onclick: async () => { await openElement(r.kind, r.id); },
@@ -11931,12 +12428,79 @@ function dropIntoColumnStack(draggedUid, targetUid, side) {
   return true;
 }
 
+/** Sidebar page row under the pointer while dragging a block handle. */
+function sidebarPageDropTarget(clientX, clientY, sourcePageId) {
+  const under = document.elementFromPoint(clientX, clientY);
+  const row = under?.closest?.('.sidebar-row[data-kind="page"][data-id], .compact-recent-btn[data-kind="page"][data-id]');
+  if (!row) return null;
+  const pageId = row.getAttribute("data-id") || row.dataset.id || "";
+  if (!pageId || pageId === sourcePageId) return null;
+  return { pageId, row };
+}
+
+/** Move dragged block(s) from the open source page to the end of another
+ *  page (dragging onto a sidebar page row, ADR-0071). Saves the target first;
+ *  if saving the source fails, restores the target before reporting. */
+async function moveBlocksToSidebarPage(sourcePageId, targetPageId, movedUids) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data || sel.id !== sourcePageId) return false;
+  if (!targetPageId || targetPageId === sourcePageId) return false;
+  if (currentReadonly()) { showToast("Read-only — cannot move blocks"); return false; }
+  const uids = movedUids instanceof Set ? movedUids : new Set(movedUids || []);
+  if (!uids.size) return false;
+  clearTimeout(bodySaveTimer);
+  const targetRes = await api.request("page", { id: targetPageId });
+  if (!targetRes.ok || !targetRes.result) {
+    showToast(`Could not move block: ${targetRes.error || "target page not found"}`);
+    return false;
+  }
+  const target = targetRes.result;
+  const targetTitle = typeof target.title === "string" ? target.title : "";
+  const targetBlocksBefore = Array.isArray(target.blocks) ? target.blocks : [];
+  const plan = planBlockMoveToPage(editorBlocks(), uids, targetBlocksBefore);
+  if (!plan) return false;
+  const saveTarget = await api.request("save_page", {
+    id: targetPageId, title: targetTitle, blocks: plan.targetBlocks,
+  });
+  if (!saveTarget.ok) {
+    showToast(`Could not move block: ${saveTarget.error || "target save failed"}`);
+    return false;
+  }
+  const saveSource = await api.request("save_page", {
+    id: sourcePageId, title: sel.data.title || "", blocks: plan.sourceBlocks,
+  });
+  if (!saveSource.ok) {
+    const rollback = await api.request("save_page", {
+      id: targetPageId, title: targetTitle, blocks: targetBlocksBefore,
+    });
+    showToast(rollback.ok
+      ? `Could not move block: ${saveSource.error || "source save failed"}`
+      : `Could not move block and could not restore the target page: ${saveSource.error || "source save failed"}`);
+    return false;
+  }
+  const all = editorBlocks();
+  all.splice(0, all.length, ...plan.sourceBlocks);
+  state.selectedBlocks.clear();
+  for (const key of Object.keys(state.drawingRefs || {})) {
+    if (key.startsWith(`${sourcePageId}:`) || key.startsWith(`${targetPageId}:`)) delete state.drawingRefs[key];
+  }
+  sel.data.title = saveSource.result.title;
+  sel.data.properties = saveSource.result.properties;
+  sel.data.body = saveSource.result.body;
+  recordPageHistory(sourcePageId, saveSource.result.title, all, 0);
+  await refresh();
+  rerenderMain();
+  const name = target.title || "Untitled";
+  showToast(`Moved ${plan.movedCount} block${plan.movedCount === 1 ? "" : "s"} to ${name}`);
+  return true;
+}
+
 function startBlockDrag(e, block, blocks) {
   const handle = e.currentTarget;
   const startX = e.clientX;
   const startY = e.clientY;
   const groupUids = dragGroupUids(block.__uid);
-  blockDrag = { uid: block.__uid, groupUids, startX, startY, dragging: false, dropIndex: null, indicatorY: null };
+  blockDrag = { uid: block.__uid, groupUids, startX, startY, dragging: false, dropIndex: null, indicatorY: null, pageDrop: null, pageDropRow: null };
   closeBlockMenu();
 
   const onMove = (ev) => {
@@ -11950,6 +12514,40 @@ function startBlockDrag(e, block, blocks) {
       for (const uid of blockDrag.groupUids) {
         document.querySelector(`[data-block-uid="${uid}"]`)?.classList.add("block-dragging");
       }
+    }
+    // Sidebar page drop: dragging onto a page row moves the block(s) to the
+    // end of that page's document instead of reordering the editor.
+    const sourcePageId = state.selection.kind === "page" ? state.selection.id : null;
+    const pageTarget = sourcePageId ? sidebarPageDropTarget(ev.clientX, ev.clientY, sourcePageId) : null;
+    if (pageTarget) {
+      if (blockDrag.pageDropRow !== pageTarget.row) {
+        blockDrag.pageDropRow?.classList.remove("block-page-target");
+        blockDrag.pageDropRow = pageTarget.row;
+        blockDrag.pageDropRow.classList.add("block-page-target");
+      }
+      blockDrag.pageDrop = { pageId: pageTarget.pageId };
+      blockDrag.columnDrop = null;
+      blockDrag.columnInsert = null;
+      document.querySelector(".col-drop-indicator")?.remove();
+      document.querySelectorAll(".column-drop-target").forEach((r) => r.classList.remove("column-drop-target", "left", "right"));
+      removeDropIndicator();
+      return;
+    }
+    if (blockDrag.pageDropRow) {
+      blockDrag.pageDropRow.classList.remove("block-page-target");
+      blockDrag.pageDropRow = null;
+    }
+    blockDrag.pageDrop = null;
+    // Over the sidebar but not on another page (e.g. a database row or the
+    // current page): cancel the editor drop instead of using a stale index.
+    if (document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".sidebar, .sidebar-hover-panel")) {
+      blockDrag.columnDrop = null;
+      blockDrag.columnInsert = null;
+      blockDrag.dropIndex = null;
+      document.querySelector(".col-drop-indicator")?.remove();
+      document.querySelectorAll(".column-drop-target").forEach((r) => r.classList.remove("column-drop-target", "left", "right"));
+      removeDropIndicator();
+      return;
     }
     // Column drop: hovering near the left/right edge of another block offers to
     // put the dragged block beside it as a new column (single block only).
@@ -12007,17 +12605,23 @@ function startBlockDrag(e, block, blocks) {
     }
   };
 
-  const onUp = () => {
+  const onUp = async () => {
     document.removeEventListener("mousemove", onMove);
     document.removeEventListener("mouseup", onUp);
     const d = blockDrag;
     blockDrag = null;
     document.body.classList.remove("dragging-block");
     document.querySelectorAll(".block-dragging").forEach((r) => r.classList.remove("block-dragging"));
+    document.querySelectorAll(".sidebar-row.block-page-target, .compact-recent-btn.block-page-target").forEach((r) => r.classList.remove("block-page-target"));
     document.querySelector(".col-drop-indicator")?.remove();
     document.querySelectorAll(".column-drop-target").forEach((r) => r.classList.remove("column-drop-target", "left", "right"));
     removeDropIndicator();
     if (!d) return;
+    if (d.dragging && d.pageDrop) {
+      const sourcePageId = state.selection.kind === "page" ? state.selection.id : null;
+      if (sourcePageId) await moveBlocksToSidebarPage(sourcePageId, d.pageDrop.pageId, d.groupUids);
+      return;
+    }
     if (d.dragging && d.columnDrop) {
       if (dropIntoColumn(d.uid, d.columnDrop.targetUid, d.columnDrop.side)) {
         blocksCommit();
@@ -12611,6 +13215,17 @@ function renderBlockMenu() {
     );
   }
 
+  if (!multi && block.type === "spoiler") {
+    const spoilerShown = state.revealedSpoilers.has(String(block.__uid));
+    menu.append(
+      item(spoilerShown ? "Hide spoiler" : "Show spoiler", () => {
+        closeBlockMenu();
+        setSpoilerRevealed(block, !spoilerShown, { focus: !spoilerShown, select: spoilerShown });
+      }),
+      el("div", { class: "menu-sep" }),
+    );
+  }
+
   // Copy / Cut / Paste: the whole group when several blocks are selected,
   // otherwise just this block.
   menu.append(
@@ -12730,6 +13345,7 @@ function turnBlockInto(blocksOrOne, type) {
   for (const block of blocks) {
     const wasTable = block.type === "table";
     block.type = type;
+    if (type === "spoiler") state.revealedSpoilers.add(String(block.__uid));
     if (type === "divider") block.text = "";
     if (type === "table") block.text = serializeTable(createTable(3, 3));
     if (type === "todo") block.checked = !!block.checked;
@@ -12773,12 +13389,80 @@ function setActiveBlock(uid) {
   }
 }
 
+/** Recompute numbered-list markers in place after inserting/splitting items. */
+function refreshNumberedMarkers(blocks) {
+  const list = Array.isArray(blocks) ? blocks : editorBlocks();
+  for (const row of document.querySelectorAll(".block-editor .block-row.block-numbered")) {
+    const block = list.find((b) => String(b && b.__uid) === String(row.dataset.blockUid));
+    if (!block) continue;
+    const index = list.indexOf(block);
+    const depth = block.depth || 0;
+    let n = 1;
+    for (let i = index - 1; i >= 0 && list[i].type === "numbered"; i--) {
+      const d = list[i].depth || 0;
+      if (d < depth) break;
+      if (d === depth) n++;
+    }
+    const marker = row.querySelector(".block-marker");
+    if (marker) marker.textContent = `${n}.`;
+  }
+}
+
+/** Replace one block row in place (no page rebuild, so scroll/async blocks stay put). */
+function replaceBlockRowInPlace(block, blocks) {
+  const row = document.querySelector(`.block-row[data-block-uid="${block.__uid}"]`);
+  if (!row) return false;
+  const fresh = renderBlockRow(block, blocks.indexOf(block), blocks);
+  markMainStale(row);
+  row.replaceWith(fresh);
+  refreshNumberedMarkers(blocks);
+  return true;
+}
+
+/** Insert a new block row directly after its sibling without rerendering the page. */
+function insertBlockRowInPlace(block, next, blocks) {
+  const row = document.querySelector(`.block-row[data-block-uid="${block.__uid}"]`);
+  if (!row || (block.columns || 0) >= 2) return false;
+  const nextRow = renderBlockRow(next, blocks.indexOf(next), blocks);
+  row.after(nextRow);
+  refreshNumberedMarkers(blocks);
+  return true;
+}
+
+/** Show/hide a spoiler row in place (session-only reveal state) and move
+ *  focus into its text when shown, or select the block when hidden. */
+function setSpoilerRevealed(block, revealed, opts = {}) {
+  const uid = String(block.__uid);
+  if (revealed) state.revealedSpoilers.add(uid);
+  else state.revealedSpoilers.delete(uid);
+  if (!replaceBlockRowInPlace(block, editorBlocks())) rerenderMain();
+  if (revealed) {
+    if (opts.focus !== false) focusBlock(block.__uid, opts.caret || "end");
+  } else if (opts.select) {
+    selectBlockForKeyboard(block.__uid);
+  }
+}
+
+/** Append a block row at the end of the editor, before the "+ New block" affordance. */
+function appendBlockRowToEditor(block, blocks) {
+  const add = document.querySelector(".block-editor > .block-add");
+  if (!add) return false;
+  const row = renderBlockRow(block, blocks.indexOf(block), blocks);
+  add.before(row);
+  refreshNumberedMarkers(blocks);
+  return true;
+}
+
 function insertBlockBelow(block, blocks) {
   const idx = blocks.indexOf(block);
   const nb = newBlock("paragraph", "");
   nb.__uid = blockEditorData().__uid.next++;
   blocks.splice(idx + 1, 0, nb);
   blocksCommit();
+  if (insertBlockRowInPlace(block, nb, blocks)) {
+    focusBlock(nb.__uid, "end");
+    return;
+  }
   rerenderMain();
   focusBlock(nb.__uid, "end");
 }
@@ -20713,7 +21397,7 @@ function renderBlockRow(block, index, blocks) {
     onkeydown: (e) => {
       const t = e.target;
       if (t instanceof Element && t !== e.currentTarget && t.closest?.("input, textarea, select, button, a, [contenteditable='true'], .db-table-editor, .table-block, .drawing-block")) return;
-      onBlockKeydown(e, block, index, blocks);
+      onBlockKeydown(e, block, blocks.indexOf(block), blocks);
     },
     onfocus: () => setActiveBlock(uid),
   });
@@ -20776,9 +21460,7 @@ function renderBlockRow(block, index, blocks) {
       onmousedown: (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (revealed) state.revealedSpoilers.delete(String(uid));
-        else state.revealedSpoilers.add(String(uid));
-        rerenderMain();
+        setSpoilerRevealed(block, !revealed, { focus: !revealed, select: revealed });
       },
     }, revealed ? "visibility_off" : "visibility"),
     revealed ? el("button", {
@@ -20825,7 +21507,7 @@ function renderBlockRow(block, index, blocks) {
         }
       }
     },
-    onkeydown: (e) => onBlockKeydown(e, block, index, blocks),
+    onkeydown: (e) => onBlockKeydown(e, block, blocks.indexOf(block), blocks),
     onfocus: () => setActiveBlock(uid),
     onmousedown: (e) => {
       const ref = e.target.closest?.("[data-page-ref]");
@@ -21017,7 +21699,19 @@ function renderBlockRow(block, index, blocks) {
     ));
   } else editable.innerHTML = renderInlineHtml(block.text || "");
 
-  if (isSpoiler) return el("div", selectableAttrs(), controls(), marker(), editable, spoilerActions);
+  if (isSpoiler) {
+    const attrs = selectableAttrs();
+    if (!revealed) {
+      attrs.onmousedown = (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest?.(".spoiler-btn, .block-controls")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        selectBlockForKeyboard(uid);
+      };
+    }
+    return el("div", attrs, controls(), marker(), editable, spoilerActions);
+  }
   return el("div", rowAttrs(), controls(), marker(), editable);
 }
 
@@ -21104,6 +21798,12 @@ function onBlockKeydown(e, block, index, blocks) {
   if (keyboardSelected && e.key === "Escape") {
     e.preventDefault();
     clearBlockSelection({ restoreFocus: true });
+    return;
+  }
+  if (keyboardSelected && block.type === "spoiler" && !state.revealedSpoilers.has(String(block.__uid))
+    && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    setSpoilerRevealed(block, true, { focus: true });
     return;
   }
   if (keyboardSelected && (e.key === "Backspace" || e.key === "Delete")) {
@@ -21278,9 +21978,9 @@ function onBlockKeydown(e, block, index, blocks) {
       } else {
         block.type = "paragraph";
       }
-      rerenderMain();
-      focusBlock(block.__uid, "end");
       blocksCommit();
+      if ((block.columns || 0) >= 2 || !replaceBlockRowInPlace(block, blocks)) rerenderMain();
+      focusBlock(block.__uid, "end");
       return;
     }
     // Split at caret: keep left side in this block, put the right side in a new
@@ -21300,13 +22000,24 @@ function onBlockKeydown(e, block, index, blocks) {
         right = rangeFragmentMarkdown(after);
       }
     }
+    const prevText = block.text || "";
     block.text = left;
     const nextType = ["h1", "h2", "h3", "h4", "quote"].includes(block.type) ? "paragraph" : block.type;
     const next = newBlock(nextType === "todo" ? "todo" : nextType, right, false, LIST_TYPES.has(nextType) ? (block.depth || 0) : 0);
     const data = blockEditorData();
     next.__uid = data.__uid.next++;
+    if (next.type === "spoiler") state.revealedSpoilers.add(String(next.__uid));
     blocks.splice(index + 1, 0, next);
     blocksCommit();
+    // Patch only the affected rows when possible so the page DOM (and async
+    // blocks like charts/images) is not rebuilt and cannot blink/stutter.
+    if ((block.columns || 0) < 2) {
+      if (left !== prevText) replaceBlockRowInPlace(block, blocks);
+      if (insertBlockRowInPlace(block, next, blocks)) {
+        focusBlock(next.__uid, "start");
+        return;
+      }
+    }
     rerenderMain();
     focusBlock(next.__uid, "start");
     return;
@@ -22216,15 +22927,24 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     } }, shown ? placeChip(shown) : el("span", { class: "prop-placeholder" }, "Empty"));
   }
   if (type === "url" || type === "email" || type === "phone") {
-    const shown = value == null ? "" : String(value);
-    const label = type === "url" ? el("a", { class: "prop-link", href: shown, onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (type === "url" && shown && typeof api.openExternal === "function") api.openExternal(shown); }, oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); openPropertyMenu(e.clientX, e.clientY, pageId, entry, props); } }, shown.replace(/^https?:\/\//i, "")) : el("span", { class: "prop-link" }, shown);
+    const { href, text } = propertyLinkHref(type, value);
+    const open = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (href && typeof api.openExternal === "function") api.openExternal(href);
+    };
+    const menu = (e) => { e.preventDefault(); e.stopPropagation(); openPropertyMenu(e.clientX, e.clientY, pageId, entry, props); };
+    const label = el(href ? "a" : "span", {
+      class: `prop-link prop-link-${type}`, href: href || null,
+      title: href ? (type === "url" ? `Open ${text}` : type === "email" ? `Email ${text}` : `Call ${text}`) : null,
+      onmousedown: open, oncontextmenu: menu,
+    }, text);
     // Editable via a small popover (keeps the link clickable in the row).
     return el("div", { class: "prop-link-wrap" },
-      shown ? label : el("span", { class: "prop-placeholder" }, "Empty"),
+      href ? label : el("span", { class: "prop-placeholder" }, "Empty"),
       ro ? null : el("button", { class: "prop-edit-btn", title: "Edit", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openTextPopover(e.currentTarget, pageId, entry, props); } }, "✎"),
     );
   }
-  // files/person/created_*/last_edited_*/button/place/id/text/anything else: inline text
+  // files/created_*/last_edited_*/button/id/text/anything else: inline text
   if (type === "created_time" || type === "created_by" || type === "last_edited_time" || type === "last_edited_by") {
     return el("span", { class: "prop-readonly" }, value ? String(value) : "—");
   }
@@ -22373,8 +23093,9 @@ function openLongTextPopover(anchor, pageId, entry, props, ctx = {}) {
 }
 
 function openTextPopover(anchor, pageId, entry, props) {
-  const shown = entry.value == null ? "" : String(entry.value);
-  const inp = el("input", { class: "form-input prop-pop-text", type: entry.type === "url" ? "url" : entry.type === "email" ? "email" : "text", placeholder: entry.type === "url" ? "https://…" : "Empty", value: shown });
+  const shown = Array.isArray(entry.value) ? entry.value.join(", ") : (entry.value == null ? "" : String(entry.value));
+  const placeholder = entry.type === "url" ? "https://…" : entry.type === "email" ? "name@example.com" : entry.type === "phone" ? "+45 30 12 34 56" : "Empty";
+  const inp = el("input", { class: "form-input prop-pop-text", type: entry.type === "url" ? "url" : entry.type === "email" ? "email" : "text", placeholder, value: shown });
   const warning = el("div", { class: "form-warning", role: "alert" });
   const apply = async () => {
     const res = parsePropertyValue(entry.type, inp.value);
@@ -22719,12 +23440,224 @@ function openPropertyMenu(x, y, pageId, entry, props) {
   );
 }
 
+/** Save the database-wide row-page property layout (null resets to the
+ *  default flat property list) and refresh the current page/database data. */
+async function savePageLayout(tableId, layout) {
+  const payload = layout ? normalizePageLayout(layout, null) : null;
+  const r = await setTableViewOptions("database", tableId, { page_layout: payload });
+  if (!r.ok) { showToast(`Page layout failed: ${r.error || "request failed"}`); return null; }
+  const sel = state.selection;
+  if (sel.kind === "page" && sel.data && (
+    (sel.data.row && sel.data.row.table_id === tableId)
+    || (sel.data.properties && sel.data.properties.template_for === tableId)
+  )) {
+    sel.data.page_layout = r.result.page_layout ?? null;
+  }
+  const dbData = currentTableData(tableId);
+  if (dbData) dbData.page_layout = r.result.page_layout ?? null;
+  await refresh();
+  rerenderMain();
+  return r.result;
+}
+
+/** Layout organizer dialog for database row pages: custom sections, optional
+ *  tabs, and per-property size/display-mode controls. Stored on the database
+ *  so every row page uses the same organization. */
+function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
+  document.querySelectorAll(".page-layout-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay page-layout-overlay" });
+  const keys = entries.map((e) => e.name);
+  const labels = new Map(entries.map((e) => [e.name, e.label || e.name]));
+  const icons = new Map(entries.map((e) => [e.name, e.icon]));
+  let draft = normalizePageLayout(layout, keys);
+  const body = el("div", { class: "page-layout-body" });
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+
+  const draw = () => {
+    const tabsBlock = el("section", { class: "page-layout-block" },
+      el("div", { class: "page-layout-block-head" },
+        el("div", { class: "filter-sec-title" }, "Tabs"),
+        el("button", {
+          class: "small-btn page-layout-add-tab", type: "button",
+          onmousedown: (e) => { e.preventDefault(); draft = addPageLayoutTab(draft, ""); draw(); },
+        }, "+ Add tab"),
+      ),
+      draft.tabs.length
+        ? el("div", { class: "page-layout-tab-list" }, ...draft.tabs.map((tab) => {
+            const input = el("input", {
+              class: "filter-name-input page-layout-name-input", type: "text", value: tab.name,
+              placeholder: "Tab name", "aria-label": "Tab name",
+            });
+            input.addEventListener("change", () => {
+              draft = updatePageLayoutTab(draft, tab.id, { name: input.value });
+              draw();
+            });
+            return el("div", { class: "page-layout-tab-row", "data-tab-id": tab.id },
+              el("span", { class: "mi page-layout-row-icon", "aria-hidden": "true" }, "layout-board"),
+              input,
+              el("button", {
+                class: "filter-remove mi", type: "button", title: "Remove tab", "aria-label": "Remove tab",
+                onmousedown: (e) => { e.preventDefault(); draft = removePageLayoutTab(draft, tab.id); draw(); },
+              }, "close"),
+            );
+          }))
+        : el("div", { class: "form-hint" }, "No tabs — sections are shown one after another. Add a tab and assign sections to it."),
+    );
+
+    const sections = draft.sections.map((sec, secIdx) => {
+      const nameInput = el("input", {
+        class: "filter-name-input page-layout-name-input", type: "text", value: sec.name,
+        placeholder: "Section name", "aria-label": "Section name",
+      });
+      nameInput.addEventListener("change", () => {
+        draft = updatePageLayoutSection(draft, sec.id, { name: nameInput.value });
+        draw();
+      });
+      const tabSel = el("select", { class: "filter-op page-layout-select", title: "Place section in tab", "aria-label": "Section tab" },
+        el("option", { value: "" }, "No tab"),
+        ...draft.tabs.map((t) => el("option", { value: t.id }, t.name)),
+      );
+      tabSel.value = sec.tab || "";
+      tabSel.addEventListener("change", () => {
+        draft = updatePageLayoutSection(draft, sec.id, { tab: tabSel.value || null });
+        draw();
+      });
+      const moveSection = (delta) => {
+        const to = secIdx + delta;
+        if (to < 0 || to >= draft.sections.length) return;
+        const next = draft.sections.slice();
+        const [moved] = next.splice(secIdx, 1);
+        next.splice(to, 0, moved);
+        draft.sections = next;
+        draw();
+      };
+      const propRows = sec.properties.map((prop, propIdx) => {
+        const label = labels.get(prop.key) || prop.key;
+        const moveSel = draft.sections.length > 1
+          ? el("select", { class: "filter-op page-layout-move-select", title: "Move to another section", "aria-label": `Move ${label} to section` },
+              el("option", { value: "" }, "Move to…"),
+              ...draft.sections.filter((s) => s.id !== sec.id).map((s) => el("option", { value: s.id }, s.name)),
+            )
+          : null;
+        if (moveSel) {
+          moveSel.addEventListener("change", () => {
+            if (!moveSel.value) return;
+            draft = movePageLayoutProperty(draft, prop.key, moveSel.value);
+            draw();
+          });
+        }
+        const sizeSel = el("select", { class: "filter-op page-layout-size-select", title: "Property size", "aria-label": `${label} size` },
+          ...PAGE_PROPERTY_SIZES.map((o) => el("option", { value: o.id }, o.label)),
+        );
+        sizeSel.value = prop.size;
+        sizeSel.addEventListener("change", () => {
+          draft = updatePageLayoutProperty(draft, prop.key, { size: sizeSel.value });
+          draw();
+        });
+        const modeSel = el("select", { class: "filter-op page-layout-mode-select", title: "Display mode", "aria-label": `${label} display mode` },
+          ...PAGE_PROPERTY_MODES.map((o) => el("option", { value: o.id }, o.label)),
+        );
+        modeSel.value = prop.mode;
+        modeSel.addEventListener("change", () => {
+          draft = updatePageLayoutProperty(draft, prop.key, { mode: modeSel.value });
+          draw();
+        });
+        const propRow = el("div", { class: "page-layout-prop-row", "data-key": prop.key },
+          el("span", { class: "prop-type-icon mi page-layout-prop-icon", "aria-hidden": "true" }, icons.get(prop.key) || "segment"),
+          el("span", { class: "page-layout-prop-label", title: prop.key }, label),
+          el("button", {
+            class: "filter-remove mi", type: "button", title: "Move up", "aria-label": `Move ${label} up`,
+            disabled: propIdx === 0 ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); draft = reorderPageLayoutProperty(draft, prop.key, -1); draw(); },
+          }, "arrow_upward"),
+          el("button", {
+            class: "filter-remove mi", type: "button", title: "Move down", "aria-label": `Move ${label} down`,
+            disabled: propIdx === sec.properties.length - 1 ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); draft = reorderPageLayoutProperty(draft, prop.key, 1); draw(); },
+          }, "arrow_downward"),
+          moveSel,
+          sizeSel,
+          modeSel,
+        );
+        return propRow;
+      });
+      return el("section", { class: "page-layout-section", "data-section-id": sec.id },
+        el("div", { class: "page-layout-section-head" },
+          el("span", { class: "mi page-layout-row-icon", "aria-hidden": "true" }, "folder"),
+          nameInput,
+          tabSel,
+          el("button", {
+            class: "filter-remove mi", type: "button", title: "Move section up", "aria-label": "Move section up",
+            disabled: secIdx === 0 ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); moveSection(-1); },
+          }, "arrow_upward"),
+          el("button", {
+            class: "filter-remove mi", type: "button", title: "Move section down", "aria-label": "Move section down",
+            disabled: secIdx === draft.sections.length - 1 ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); moveSection(1); },
+          }, "arrow_downward"),
+          el("button", {
+            class: "filter-remove mi", type: "button", title: "Remove section", "aria-label": "Remove section",
+            disabled: draft.sections.length <= 1 ? "disabled" : null,
+            onmousedown: (e) => { e.preventDefault(); draft = removePageLayoutSection(draft, sec.id); draw(); },
+          }, "close"),
+        ),
+        el("div", { class: "page-layout-props" },
+          ...(propRows.length ? propRows : [el("div", { class: "form-hint page-layout-empty" }, "No properties in this section — move one here from another section.")]),
+        ),
+      );
+    });
+
+    body.replaceChildren(
+      tabsBlock,
+      el("section", { class: "page-layout-block" },
+        el("div", { class: "page-layout-block-head" },
+          el("div", { class: "filter-sec-title" }, "Sections"),
+          el("button", {
+            class: "small-btn page-layout-add-section", type: "button",
+            onmousedown: (e) => { e.preventDefault(); draft = addPageLayoutSection(draft, "", null); draw(); },
+          }, "+ Add section"),
+        ),
+        ...sections,
+      ),
+    );
+  };
+
+  const save = async (reset = false) => {
+    errorEl.textContent = "";
+    const res = reset ? await savePageLayout(tableId, null) : await savePageLayout(tableId, draft);
+    if (!res) { errorEl.textContent = "Could not save the page property layout."; return; }
+    close();
+  };
+  overlay.append(el("div", { class: "confirm-dialog page-layout-dialog", role: "dialog", "aria-label": "Organize properties" },
+    el("h3", {}, "Organize properties"),
+    el("div", { class: "form-hint" }, "Sections, tabs, sizes and display modes are saved on this database and apply to every page in it."),
+    body,
+    errorEl,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: () => void save(true) }, "Reset to default"),
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: () => void save(false) }, "Save"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  draw();
+  void pageId;
+}
+
 /** Inline typed property list for a page (Notion-style rows + "+ Add property"). */
 function renderProperties(props, pageId, ro = false, opts = {}) {
   const rowMode = !!opts.rowMode;
   const entries = rowMode ? (opts.entries || []) : pagePropertyEntries(props);
   if (entries.length === 0) return null;
-  const visible = rowMode ? rowPropertyVisibility(entries).visible : visibleEntries(entries);
+  const visibility = rowMode ? rowPropertyVisibility(entries) : null;
+  const visible = rowMode ? visibility.visible : visibleEntries(entries);
+  const layout = rowMode ? normalizePageLayout(opts.pageLayout, entries.map((e) => e.name)) : null;
+  const layoutOpts = rowMode ? pageLayoutPropertyOptions(layout) : new Map();
   const rowFor = (entry) => {
     // Row pages: the type icon is the table column's field type; no property
     // menu (columns are managed from the database table), labels from the
@@ -22737,10 +23670,24 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
       else openPropertyMenu(r.left, r.bottom + 2, pageId, entry, props);
     };
     const typeLabel = (PROPERTY_TYPES.find((t) => t.id === entry.type) || {}).label || entry.type || "";
+    const opt = layoutOpts.get(entry.name) || { size: "normal", mode: "default" };
     const nameSpan = el("span", { class: "prop-name", title: rowMode && entry.label && entry.label !== entry.name ? `${entry.label} (${entry.name})` : (entry.label || entry.name) }, entry.label || entry.name);
+    let valueNode = propertyValueElement(entry, pageId, props, ro, { rowMode, templateMode: !!opts.templateMode });
+    if (rowMode && opt.mode === "meter") {
+      const pct = pagePropertyMeterPercent(entry.value, entry.config);
+      const pctText = pct == null ? "0%" : `${pct}%`;
+      const meter = el("div", {
+        class: "prop-meter", role: "meter", "aria-label": `${entry.label || entry.name} meter`,
+        "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": pct == null ? "0" : String(pct),
+      }, el("div", { class: "prop-meter-track" },
+        el("div", { class: "prop-meter-fill", style: `width:${pct == null ? 0 : pct}%` }),
+      ));
+      valueNode = el("div", { class: "prop-meter-wrap" }, el("div", { class: "prop-meter-value" }, valueNode), meter,
+        pct == null ? null : el("span", { class: "prop-meter-pct", title: pctText }, pctText));
+    }
     // Clicking the icon + name opens the property context menu (type label
     // shown there, with Change type / Rename / visibility / duplicate / delete).
-    const row = el("div", { class: "prop-row", "data-prop": entry.name, oncontextmenu: (e) => {
+    const row = el("div", { class: `prop-row prop-size-${opt.size} prop-mode-${opt.mode}`, "data-prop": entry.name, oncontextmenu: (e) => {
       if (!rowMode || !entry.columnId) return;
       e.preventDefault(); e.stopPropagation();
       openRowPropertyMenu(e.clientX, e.clientY, pageId, entry, opts.tableId || null);
@@ -22758,17 +23705,67 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
         // lowercased / sanitised (e.g. `title` vs the label `Title`).
         nameSpan,
       ),
-      el("div", { class: "prop-value" }, propertyValueElement(entry, pageId, props, ro, { rowMode, templateMode: !!opts.templateMode })),
+      el("div", { class: "prop-value" }, valueNode),
     );
     return row;
   };
-  const rows = el("div", { class: "prop-rows" }, ...visible.map(rowFor));
+  const visibleByKey = new Map(visible.map((e) => [e.name, e]));
+  const renderSection = (section) => {
+    const sectionEntries = section.properties.map((p) => visibleByKey.get(p.key)).filter(Boolean);
+    if (!sectionEntries.length) return null;
+    const showTitle = layout.tabs.length > 0 || layout.sections.length > 1 || section.name !== "Properties";
+    return el("section", { class: "prop-section", "data-section-id": section.id },
+      showTitle ? el("div", { class: "prop-section-title" }, section.name) : null,
+      el("div", { class: "prop-rows" }, ...sectionEntries.map(rowFor)),
+    );
+  };
+  let mainNode;
+  if (rowMode) {
+    if (layout.tabs.length) {
+      const scopeKey = opts.tableId || pageId;
+      const untabbed = layout.sections.filter((s) => !s.tab);
+      const activeId = layout.tabs.some((t) => t.id === state.pageLayoutTab[scopeKey])
+        ? state.pageLayoutTab[scopeKey] : layout.tabs[0].id;
+      state.pageLayoutTab[scopeKey] = activeId;
+      const tabBar = el("div", { class: "prop-page-tabs", role: "tablist", "aria-label": "Property tabs" },
+        ...layout.tabs.map((tab) => el("button", {
+          class: `prop-page-tab${tab.id === activeId ? " active" : ""}`, type: "button", role: "tab",
+          "aria-selected": tab.id === activeId ? "true" : "false",
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); state.pageLayoutTab[scopeKey] = tab.id; rerenderMain(); },
+        }, tab.name)),
+      );
+      const activeSections = layout.sections.filter((s) => s.tab === activeId);
+      const nodes = [
+        ...untabbed.map(renderSection).filter(Boolean),
+        tabBar,
+        ...activeSections.map(renderSection).filter(Boolean),
+      ];
+      if (!untabbed.length && !activeSections.some((s) => s.properties.some((p) => visibleByKey.has(p.key)))) {
+        nodes.push(el("div", { class: "form-hint prop-tab-empty" }, "No properties in this tab."));
+      }
+      mainNode = el("div", { class: "prop-page-layout" }, ...nodes);
+    } else {
+      mainNode = el("div", { class: "prop-page-layout" }, ...layout.sections.map(renderSection).filter(Boolean));
+    }
+  } else {
+    mainNode = el("div", { class: "prop-rows" }, ...visible.map(rowFor));
+  }
   // Row pages: a Notion-style "+ Add property" action adding a database column
   // (visible by the column's own visibility setting).
   const addBtn = rowMode && !ro && opts.tableId
     ? el("button", { class: "view-props-add", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddColumnDialog(opts.tableId, null, pageId); } }, "＋ Add property")
     : null;
-  const hidden = rowMode ? rowPropertyVisibility(entries).hidden : hiddenRowEntries(entries);
+  const organizeBtn = rowMode && !ro && opts.tableId
+    ? el("button", {
+        class: "view-props-organize-btn", type: "button",
+        title: "Organize page properties into sections and tabs (stored on this database)",
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          openPageLayoutDialog({ tableId: opts.tableId, pageId, entries, layout });
+        },
+      }, el("span", { class: "mi", "aria-hidden": "true" }, "tune"), "Organize properties")
+    : null;
+  const hidden = rowMode ? visibility.hidden : hiddenRowEntries(entries);
   const hiddenCount = hidden.length;
   // Hidden columns (by property visibility) remain reachable through the
   // "Show N hidden properties" toggle; system properties never appear here.
@@ -22784,12 +23781,14 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
     } }, `Show ${hiddenCount} hidden ${hiddenCount === 1 ? "property" : "properties"}`);
   }
   if (rowMode) {
-    const wrap = el("div", { class: "prop-rows-wrap" }, rows);
+    const wrap = el("div", { class: "prop-rows-wrap" });
+    if (organizeBtn) wrap.append(el("div", { class: "view-props-toolbar" }, organizeBtn));
+    wrap.append(mainNode);
     if (toggle) wrap.append(toggle);
     if (addBtn) wrap.append(addBtn);
     return wrap;
   }
-  return [rows, toggle, addBtn];
+  return [mainNode, toggle, addBtn];
 }
 
 const COVER_GRADIENTS = [
@@ -23215,6 +24214,7 @@ function renderViewChrome(sel, opts) {
     propsEl = el("div", { class: "view-props open view-props-rowpage" },
       el("div", { class: "view-props-body" }, renderProperties(data.properties, opts.id, ro, {
         entries: rowEntries, rowMode: true, templateMode: !!templateFor, tableId: propsTableId,
+        pageLayout: data.page_layout || null,
       })),
     );
   }
@@ -23309,7 +24309,7 @@ function renderPageEditor(d, sel) {
         nb.__uid = data.__uid.next++;
         data.blocks.push(nb);
         blocksCommit();
-        rerenderMain();
+        if (!appendBlockRowToEditor(nb, data.blocks)) rerenderMain();
         focusBlock(nb.__uid, "end");
       },
     }, "+ New block"),
@@ -28859,6 +29859,79 @@ function markMainStale(root) {
   root?.querySelectorAll('[contenteditable="true"], .code-input').forEach((node) => { node.__stale = true; });
 }
 
+/** First block row visible in the main panel, used as a scroll anchor across
+ *  rerenders when async blocks change height after the DOM swap. */
+function captureMainScrollAnchor(main) {
+  if (!main) return null;
+  const mainRect = main.getBoundingClientRect();
+  const rows = [...main.querySelectorAll(".block-row[data-block-uid]")].map((row) => {
+    const r = row.getBoundingClientRect();
+    return { uid: row.dataset.blockUid, top: r.top, bottom: r.bottom };
+  });
+  return pickScrollAnchor(rows, mainRect.top, mainRect.bottom);
+}
+
+/** Restore main-panel scroll after a DOM swap. Keeps the captured block
+ *  anchor at the same viewport offset while async content settles via
+ *  ResizeObserver; a user wheel/touch gesture cancels the adjustment so it can
+ *  never fight intentional scrolling. */
+function restoreMainScroll(fresh, scrollTop, anchor) {
+  if (!fresh) return;
+  fresh.scrollTop = scrollTop;
+  if (!anchor || anchor.uid == null) return;
+  const baselineOffset = anchor.offset;
+  let cancelled = false;
+  let raf = 0;
+  let timer = 0;
+  let ro = null;
+  let cleanup = () => {};
+  const anchorOffsetNow = () => {
+    const row = [...fresh.querySelectorAll(".block-row[data-block-uid]")]
+      .find((r) => r.dataset.blockUid === String(anchor.uid));
+    if (!row) return null;
+    return row.getBoundingClientRect().top - fresh.getBoundingClientRect().top;
+  };
+  const apply = () => {
+    if (cancelled) return;
+    if (!fresh.isConnected) { cleanup(); return; }
+    const rel = anchorOffsetNow();
+    if (rel == null) return;
+    const max = Math.max(0, fresh.scrollHeight - fresh.clientHeight);
+    const next = scrollTopForAnchor({
+      scrollTop: fresh.scrollTop, currentOffset: rel, anchorOffset: baselineOffset, maxScroll: max,
+    });
+    if (Math.abs(next - fresh.scrollTop) > 0.5) fresh.scrollTop = next;
+  };
+  const schedule = () => {
+    if (cancelled || raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; apply(); });
+  };
+  cleanup = () => {
+    if (cancelled) return;
+    cancelled = true;
+    clearTimeout(timer);
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    ro?.disconnect();
+    fresh.removeEventListener("wheel", cleanup, true);
+    fresh.removeEventListener("touchstart", cleanup, true);
+    fresh.removeEventListener("touchmove", cleanup, true);
+  };
+  apply();
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(schedule);
+    const pageContent = fresh.querySelector(".page-container");
+    if (pageContent) ro.observe(pageContent);
+    const coverSlot = fresh.querySelector(".view-cover-slot");
+    if (coverSlot) ro.observe(coverSlot);
+    ro.observe(fresh);
+  }
+  fresh.addEventListener("wheel", cleanup, { capture: true, passive: true });
+  fresh.addEventListener("touchstart", cleanup, { capture: true, passive: true });
+  fresh.addEventListener("touchmove", cleanup, { capture: true, passive: true });
+  timer = setTimeout(cleanup, 5000);
+  schedule();
+}
+
 /** Replace only the <main> panel (editor interactions keep the sidebar intact). */
 function rerenderMain() {
   teardownPageToc();
@@ -28867,10 +29940,11 @@ function rerenderMain() {
     const oldModalMain = document.querySelector(".card-modal-body > main.main");
     if (!oldModalMain) { render(); return; }
     const scrollModal = oldModalMain.scrollTop;
+    const modalAnchor = captureMainScrollAnchor(oldModalMain);
     const freshModal = renderMain();
     markMainStale(oldModalMain);
     oldModalMain.replaceWith(freshModal);
-    freshModal.scrollTop = scrollModal;
+    restoreMainScroll(freshModal, scrollModal, modalAnchor);
     const oldToolbar = document.querySelector(".card-modal-toolbar");
     if (oldToolbar) oldToolbar.replaceWith(renderCardModalToolbar());
     syncAudioUi();
@@ -28879,12 +29953,13 @@ function rerenderMain() {
   const old = document.querySelector("main.main");
   if (!old) { render(); return; }
   const scroll = old.scrollTop;
+  const anchor = captureMainScrollAnchor(old);
   // Keep the database tables' horizontal scroll positions across the rebuild.
   const hscroll = [...old.querySelectorAll(".db-table-editor .tablewrap")].map((w) => w.scrollLeft);
   const fresh = renderMain();
   markMainStale(old);
   old.replaceWith(fresh);
-  fresh.scrollTop = scroll;
+  restoreMainScroll(fresh, scroll, anchor);
   const restoreH = () => {
     const wraps = [...fresh.querySelectorAll(".db-table-editor .tablewrap")];
     wraps.forEach((w, i) => { if (hscroll[i] && w.scrollLeft !== hscroll[i]) w.scrollLeft = hscroll[i]; });

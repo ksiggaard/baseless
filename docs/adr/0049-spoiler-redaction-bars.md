@@ -1,6 +1,6 @@
 # ADR-0049: Spoiler blocks hide text with redaction bars
 
-- **Status:** accepted
+- **Status:** accepted (selection and creation behaviour superseded by ADR-0072)
 - **Date:** 2026-12-25
 - **Deciders:** Kasper (project owner)
 

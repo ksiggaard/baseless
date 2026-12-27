@@ -110,7 +110,7 @@ function inferRuleDefault(rule, defs) {
     return null;
   }
 
-  if (pt === "text" || pt === "person" || pt === "email" || pt === "url" || pt === "phone" || pt === "long_text") {
+  if (pt === "text" || pt === "email" || pt === "url" || pt === "phone" || pt === "long_text") {
     if (op === "=" || op === "contains" || op === "starts_with" || op === "ends_with") {
       return str ? { [key]: str } : null;
     }
@@ -169,7 +169,7 @@ export function inferGroupDefaults(groupBy, group, defs) {
     return Number.isFinite(n) ? { [g.field]: n } : {};
   }
   if (pt === "multi_select") return { [g.field]: [textValue(label)] };
-  if (pt === "select" || pt === "text" || pt === "person" || pt === "email" || pt === "url" || pt === "phone" || pt === "long_text") {
+  if (pt === "select" || pt === "text" || pt === "email" || pt === "url" || pt === "phone" || pt === "long_text") {
     return { [g.field]: textValue(label) };
   }
   return {};

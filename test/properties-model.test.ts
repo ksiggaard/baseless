@@ -8,7 +8,7 @@ import {
 
 test("PROPERTY_TYPES lists Notion-like types with ids/labels/icons and disabled stubs", () => {
   const ids = PROPERTY_TYPES.map((t: any) => t.id);
-  for (const id of ["text", "number", "select", "multi_select", "date", "person", "files", "checkbox", "url", "email", "phone", "long_text", "created_time", "created_by", "last_edited_time", "last_edited_by"]) {
+  for (const id of ["text", "number", "select", "multi_select", "date", "files", "checkbox", "url", "email", "phone", "long_text", "created_time", "created_by", "last_edited_time", "last_edited_by"]) {
     assert.ok(ids.includes(id), `missing type ${id}`);
   }
   assert.ok((TYPE_BY_ID.select?.label.length ?? 0) > 0 && (TYPE_BY_ID.select?.icon.length ?? 0) > 0);
@@ -175,7 +175,6 @@ test("columnSpecFor maps Notion property types to column field_type + config", (
   assert.deepEqual(columnSpecFor("number"), { field_type: "scalar", config: { prop_type: "number" } });
   assert.deepEqual(columnSpecFor("select"), { field_type: "scalar", config: { prop_type: "select", options: [] } });
   assert.deepEqual(columnSpecFor("multi_select"), { field_type: "set", config: { prop_type: "multi_select", options: [] } });
-  assert.deepEqual(columnSpecFor("person"), { field_type: "set", config: { prop_type: "person" } });
   assert.deepEqual(columnSpecFor("files"), { field_type: "set", config: { prop_type: "files" } });
   assert.deepEqual(columnSpecFor("relation"), { field_type: "edge_ref", config: { prop_type: "relation" } });
   assert.deepEqual(columnSpecFor("formula"), { field_type: "formula", config: { prop_type: "formula", formula: { expr: "" } } });

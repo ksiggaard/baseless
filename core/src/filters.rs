@@ -229,15 +229,33 @@ fn cmp_any(cur: &Value, target: &Value, pred: fn(std::cmp::Ordering) -> bool) ->
     }
 }
 
+/// Formula values can carry styled text or row references (`{$row: {id,
+/// table_id, title}}`); filters and comparisons see their display text (and
+/// lists of row refs match by target titles, like relation columns).
+fn filter_value(v: &Value) -> Value {
+    match v {
+        Value::Object(o) if o.get("$style").is_some() => {
+            Value::String(o.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string())
+        }
+        Value::Object(o) if o.get("$row").is_some() => {
+            let r = o.get("$row");
+            Value::String(
+                r.and_then(|x| x.get("title")).and_then(|t| t.as_str())
+                    .or_else(|| r.and_then(|x| x.get("id")).and_then(|t| t.as_str()))
+                    .unwrap_or("")
+                    .to_string(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.iter().map(filter_value).collect()),
+        other => other.clone(),
+    }
+}
+
 fn match_rule(row: &Value, rule: &serde_json::Map<String, Value>) -> bool {
     let field = rule.get("field").and_then(|f| f.as_str()).unwrap_or("");
     let op = rule.get("op").and_then(|o| o.as_str()).unwrap_or("=");
     let target = rule.get("value").cloned().unwrap_or(Value::Null);
-    let cur = match row.get(field) {
-        // A styled formula value ({$style: [...], text}) matches as its text.
-        Some(Value::Object(o)) if o.get("$style").is_some() => Value::String(o.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string()),
-        other => other.cloned().unwrap_or(Value::Null),
-    };
+    let cur = filter_value(row.get(field).unwrap_or(&Value::Null));
     match op {
         "=" => eq_value(&cur, &target),
         "!=" => !is_empty(&cur) && !eq_value(&cur, &target),

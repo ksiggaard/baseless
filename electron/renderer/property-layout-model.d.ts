@@ -1,0 +1,15 @@
+export declare const PAGE_PROPERTY_SIZES: Array<{ id: string; label: string }>;
+export declare const PAGE_PROPERTY_MODES: Array<{ id: string; label: string }>;
+export declare function generatePageLayoutId(prefix: string, taken?: Set<string> | string[]): string;
+export declare function normalizePageLayout(raw: unknown, keys?: string[] | null): { v: number; tabs: any[]; sections: any[]; [key: string]: any };
+export declare function addPageLayoutTab(layout: any, name?: string): any;
+export declare function updatePageLayoutTab(layout: any, tabId: string, patch?: Record<string, any>): any;
+export declare function removePageLayoutTab(layout: any, tabId: string): any;
+export declare function addPageLayoutSection(layout: any, name?: string, tab?: string | null): any;
+export declare function updatePageLayoutSection(layout: any, sectionId: string, patch?: Record<string, any>): any;
+export declare function removePageLayoutSection(layout: any, sectionId: string): any;
+export declare function movePageLayoutProperty(layout: any, key: string, targetSectionId: string, index?: number | null): any;
+export declare function reorderPageLayoutProperty(layout: any, key: string, delta: number): any;
+export declare function updatePageLayoutProperty(layout: any, key: string, patch?: Record<string, any>): any;
+export declare function pagePropertyMeterPercent(value: unknown, config?: any): number | null;
+export declare function pageLayoutPropertyOptions(layout: any): Map<string, { size: string; mode: string }>;

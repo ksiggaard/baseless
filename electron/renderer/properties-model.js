@@ -8,7 +8,6 @@ export const PROPERTY_TYPES = [
   { id: "select", label: "Select", icon: "arrow_drop_down_circle" },
   { id: "multi_select", label: "Multi-select", icon: "format_list_bulleted" },
   { id: "date", label: "Date", icon: "event" },
-  { id: "person", label: "Person", icon: "person" },
   { id: "files", label: "Files & media", icon: "attach_file" },
   { id: "checkbox", label: "Checkbox", icon: "check_box" },
   { id: "url", label: "URL", icon: "link" },
@@ -75,7 +74,7 @@ export function normalizeMeta(raw) {
 }
 
 export const TYPE_DEFAULTS = {
-  text: "", number: null, select: "", multi_select: [], date: "", person: [],
+  text: "", number: null, select: "", multi_select: [], date: "",
   files: [], checkbox: false, url: "", email: "", phone: "", long_text: "",
   created_time: "", created_by: "", last_edited_time: "", last_edited_by: "",
   button: "", place: "", id: "",
@@ -190,7 +189,7 @@ export function coerceValue(fromType, toType, value) {
     return String(value ?? "").trim() !== "" && Number.isFinite(n) ? n : null;
   }
   if (toType === "checkbox") return value === true || String(value).toLowerCase() === "true";
-  if (toType === "multi_select" || toType === "person" || toType === "files") return splitList(value);
+  if (toType === "multi_select" || toType === "files") return splitList(value);
   if (toType === "select") return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
   if (toType === "text" || toType === "long_text" || toType === "url" || toType === "email" || toType === "phone" || toType === "date") {
     if (value == null) return "";
@@ -230,12 +229,24 @@ export function parsePropertyValue(type, raw) {
     case "select":
       return { ok: true, value: text, error: null };
     case "multi_select":
-    case "person":
     case "files":
       return { ok: true, value: [...new Set(splitList(text))], error: null };
     default:
       return { ok: true, value: String(raw ?? ""), error: null };
   }
+}
+
+/** Clickable target + display text for url / email / phone property values. */
+export function propertyLinkHref(type, raw) {
+  const shown = raw == null ? "" : String(raw).trim();
+  if (!shown) return { href: "", text: "" };
+  if (type === "url") {
+    const href = /^https?:\/\//i.test(shown) ? shown : `https://${shown}`;
+    return { href, text: shown.replace(/^https?:\/\//i, "") };
+  }
+  if (type === "email") return { href: `mailto:${shown}`, text: shown };
+  if (type === "phone") return { href: `tel:${shown.replace(/[^\d+]/g, "")}`, text: shown };
+  return { href: "", text: shown };
 }
 
 /** Value as an editable string. */
@@ -340,7 +351,6 @@ export function columnSpecFor(propType) {
   const withOptions = (cfg) => (["select", "multi_select"].includes(propType) ? { ...cfg, options: [] } : cfg);
   switch (propType) {
     case "multi_select":
-    case "person":
     case "files":
       return { field_type: "set", config: withOptions({ prop_type: propType }) };
     case "relation":

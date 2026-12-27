@@ -3,7 +3,7 @@ import { columnKeyFor, columnSpecFor, propTypeForColumn, OPTION_COLORS } from ".
 
 export const SPREADSHEET_IMPORT_TYPES = [
   "text", "long_text", "number", "checkbox", "date", "select", "multi_select",
-  "url", "email", "phone", "person",
+  "url", "email", "phone",
 ];
 
 export function cellString(value) {
@@ -124,7 +124,7 @@ function makeDateValue(value) {
 
 /** Convert a raw spreadsheet cell to the stored value for a property type. */
 export function convertCellValue(raw, type) {
-  if (isBlankCell(raw)) return { value: type === "multi_select" || type === "person" ? [] : null, problem: null };
+  if (isBlankCell(raw)) return { value: type === "multi_select" ? [] : null, problem: null };
   if (type === "number") {
     if (typeof raw === "number" && Number.isFinite(raw)) return { value: raw, problem: null };
     if (typeof raw === "boolean") return { value: raw ? 1 : 0, problem: null };
@@ -149,7 +149,7 @@ export function convertCellValue(raw, type) {
     if (d) return { value: d, problem: null };
     return { value: null, problem: `Invalid date: ${cellString(raw)}` };
   }
-  if (type === "multi_select" || type === "person") {
+  if (type === "multi_select") {
     const list = Array.isArray(raw) ? raw : String(raw).split(/[;,]/);
     const vals = list.map((x) => String(x).trim()).filter(Boolean);
     return { value: [...new Set(vals)], problem: null };
