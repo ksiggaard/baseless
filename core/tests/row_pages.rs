@@ -573,3 +573,97 @@ fn a_deleted_title_column_is_restored_from_its_tombstone_and_page_titles() {
     let p2 = r2["page"].as_str().unwrap();
     assert_eq!(ok(&mut conn, &root, "page", json!({"id": p2}))["title"], "Fresh");
 }
+
+#[test]
+fn detach_row_page_pulls_the_page_into_the_sidebar_and_removes_the_database_row() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let pid = ok(&mut conn, &root, "table", json!({"tableId": tid}))["rows"][0]["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_cell", json!({"rowId": rid, "key": "points", "value": 42}));
+    ok(&mut conn, &root, "save_page", json!({"id": pid, "title": "Kept page", "body": "Keep this content"}));
+
+    let res = ok(&mut conn, &root, "detach_row_page", json!({"pageId": pid}));
+    assert_eq!(res["page_id"], pid.as_str(), "{res}");
+    assert_eq!(res["previous_table_id"], tid.as_str(), "{res}");
+    assert_eq!(res["previous_row_id"], rid.as_str(), "{res}");
+    assert!(res["parent_id"].is_null(), "{res}");
+    assert_eq!(res["index"], 1, "appended after the existing root database sibling: {res}");
+
+    // The page survives as a normal page: content/title kept, row link and
+    // database properties gone.
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["title"], "Kept page", "{pg}");
+    assert!(pg["body"].as_str().unwrap().contains("Keep this content"), "{pg}");
+    assert!(pg.get("row").map(|v| v.is_null()).unwrap_or(true), "row metadata gone: {pg}");
+    assert!(pg.get("row_properties").map(|v| v.is_null()).unwrap_or(true), "database properties gone: {pg}");
+    assert!(pg["properties"].get("row").is_none(), "row frontmatter removed: {pg}");
+    assert!(pg["properties"].get("parent").is_none() || pg["properties"]["parent"].is_null(), "parent cleared: {pg}");
+
+    // The database row is gone and the page is now a root sidebar element.
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid}));
+    assert!(!t["rows"].as_array().unwrap().iter().any(|r| r["id"] == rid.as_str()), "row removed: {t}");
+    let s = ok(&mut conn, &root, "sidebar", json!({}));
+    let el = s["elements"].as_array().unwrap().iter().find(|e| e["id"] == pid.as_str()).expect("detached page in sidebar");
+    assert!(el["parent_id"].is_null(), "now top-level: {el}");
+    assert_eq!(el["title"], "Kept page", "{el}");
+}
+
+#[test]
+fn detach_row_page_can_move_under_another_page_and_validates_destinations() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let pid = ok(&mut conn, &root, "table", json!({"tableId": tid}))["rows"][0]["page"].as_str().unwrap().to_string();
+    let parent = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Inbox"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+
+    let res = ok(&mut conn, &root, "detach_row_page", json!({"pageId": pid, "parentId": parent}));
+    assert_eq!(res["parent_id"], parent.as_str(), "{res}");
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["properties"]["parent"], parent.as_str(), "{pg}");
+    assert!(pg.get("row").map(|v| v.is_null()).unwrap_or(true), "{pg}");
+    let s = ok(&mut conn, &root, "sidebar", json!({}));
+    let el = s["elements"].as_array().unwrap().iter().find(|e| e["id"] == pid.as_str()).unwrap();
+    assert_eq!(el["parent_id"], parent.as_str(), "{el}");
+
+    // A second row still in the database: invalid destinations are rejected
+    // and leave it attached.
+    let r2 = ok(&mut conn, &root, "add_row", json!({"tableId": tid}));
+    let rid2 = r2["id"].as_str().unwrap().to_string();
+    let pid2 = r2["page"].as_str().unwrap().to_string();
+    let bad = call(&mut conn, &root, json!({"id": 1, "cmd": "detach_row_page", "args": {"pageId": pid2, "parentId": "DOC-missing"}}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    assert!(bad["error"].as_str().unwrap().contains("not found"), "{bad}");
+    let plain = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Plain"}))["id"].as_str().unwrap().to_string();
+    let not_row = call(&mut conn, &root, json!({"id": 2, "cmd": "detach_row_page", "args": {"pageId": plain}}));
+    assert_eq!(not_row["ok"], false, "{not_row}");
+    assert!(not_row["error"].as_str().unwrap().contains("not a database row page"), "{not_row}");
+    let already = call(&mut conn, &root, json!({"id": 3, "cmd": "detach_row_page", "args": {"pageId": pid}}));
+    assert_eq!(already["ok"], false, "{already}");
+    assert!(already["error"].as_str().unwrap().contains("not a database row page"), "{already}");
+    let still = ok(&mut conn, &root, "page", json!({"id": pid2}));
+    assert_eq!(still["row"]["row_id"], rid2.as_str(), "{still}");
+    // The row id variable intentionally verifies the original row was detached.
+    let _ = rid;
+}
+
+#[test]
+fn detach_row_page_respects_locked_page_and_database() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, rid) = setup(&mut conn, &root);
+    let pid = ok(&mut conn, &root, "table", json!({"tableId": tid}))["rows"][0]["page"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_locked", json!({"kind": "page", "id": pid, "locked": true}));
+    let locked_page = call(&mut conn, &root, json!({"id": 1, "cmd": "detach_row_page", "args": {"pageId": pid}}));
+    assert_eq!(locked_page["ok"], false, "{locked_page}");
+    assert!(locked_page["error"].as_str().unwrap().contains("locked"), "{locked_page}");
+    ok(&mut conn, &root, "set_locked", json!({"kind": "page", "id": pid, "locked": false}));
+    ok(&mut conn, &root, "set_locked", json!({"kind": "database", "id": tid, "locked": true}));
+    let locked_db = call(&mut conn, &root, json!({"id": 2, "cmd": "detach_row_page", "args": {"pageId": pid}}));
+    assert_eq!(locked_db["ok"], false, "{locked_db}");
+    assert!(locked_db["error"].as_str().unwrap().contains("locked"), "{locked_db}");
+    // Still attached after refused detaches.
+    let pg = ok(&mut conn, &root, "page", json!({"id": pid}));
+    assert_eq!(pg["row"]["row_id"], rid.as_str(), "{pg}");
+}

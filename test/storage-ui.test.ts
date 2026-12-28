@@ -53,6 +53,8 @@ test("Workspace view renders the S3 storage card with selection, modes, overview
   assert.match(app, /Local first \+ S3 backup|info\.modes/);
   assert.match(app, /storage-download|storage-remove-local|storage-delete-remote/);
   assert.match(app, /crossorigin/);
+  assert.match(app, /regionPlaceholder \|\| "eu-central-1"/, "custom region example uses a European region");
+  assert.doesNotMatch(app, /regionPlaceholder \|\| "us-east-1"/);
   assert.match(css, /\.storage-hosting-card\s*\{/);
   assert.match(css, /\.storage-usage-grid\s*\{/);
   assert.match(css, /\.storage-file-list\s*\{/);

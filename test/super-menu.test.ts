@@ -18,7 +18,7 @@ test("super menu offers context-aware actions for database and page views", () =
     platform: "linux",
   });
   const ids = db.map((x: any) => x.id);
-  for (const id of ["db-add-row", "ai-open", "ai-new-chat", "ai-summarize", "theme-change", "zoom-in", "zoom-out", "zoom-reset", "reload", "switch-workspace", "settings", "git-sync", "git-pull", "git-push"]) {
+  for (const id of ["db-add-row", "ai-open", "ai-new-chat", "ai-summarize", "theme-change", "zoom-in", "zoom-out", "zoom-reset", "reload", "switch-workspace", "settings", "pull-article", "git-sync", "git-pull", "git-push", "git-switch-branch", "git-new-branch", "git-merge-branch", "git-close-branch"]) {
     assert.ok(ids.includes(id), `database menu should include ${id}`);
   }
   assert.match(db.find((x: any) => x.id === "db-add-row")!.label, /Tasks/);
@@ -42,7 +42,11 @@ test("super menu offers context-aware actions for database and page views", () =
   assert.equal(page.find((x: any) => x.id === "ai-open")!.shortcut, "Cmd+Shift+A");
   assert.equal(page.find((x: any) => x.id === "ai-new-chat")!.shortcut, "Cmd+Shift+N");
   assert.ok(!pageIds.includes("git-sync"), "no git actions without a repo");
+  assert.ok(!pageIds.includes("git-new-branch"), "no branch actions without a repo");
   assert.ok(!pageIds.includes("db-add-row"));
+  const localGit = superMenuItems({ selection: { kind: "welcome" }, gitStatus: { repo: true, remoteUrl: "", branch: "main" }, platform: "linux" }).map((x: any) => x.id);
+  assert.ok(localGit.includes("git-new-branch"), "local Git still gets branch tooling");
+  assert.ok(!localGit.includes("git-sync") && !localGit.includes("git-pull") && !localGit.includes("git-push"), "local-only Git has no remote sync actions");
 });
 
 test("super menu reflects AI on/off state and settings shortcut", () => {

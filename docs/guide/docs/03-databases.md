@@ -73,6 +73,10 @@ item.
   above/below, select, delete). **Open page** follows the view's **Open pages
   as** setting (page, modal or right side panel). You can also hold `Ctrl/Cmd`
   and click a page's name to open the page directly in a new tab.
+- Right-click a page in **Table** or **List** view for its context menu:
+  **Open page**, **Open in new tab**, **Pull out of database…**, **Insert page
+  above/below**, **Select page**, **Copy link** and **Delete page**. Right-click
+  inside an editable cell keeps the normal text editing menu.
 - On a database page, the database columns appear as editable properties under
   the title. The title itself appears once at the top; it is not repeated in
   the properties list. Editing a property there updates the cell in the
@@ -84,6 +88,11 @@ item.
   type.
 - Deleting a page also deletes its content. Deleting a database in orphan
   mode keeps other child pages but removes the database's pages.
+- To keep a database page as an ordinary page, use **Pull out of database…**
+  from the page `⋯` menu or the page's row/card menu. Choose **Sidebar (top
+  level)** or **Inside a page** as its new home. The page content is kept, but
+  its database properties and values are lost and it disappears from the
+  database (and any extension siblings).
 - **Locked page properties** (the built-in id, timestamps, author and
   favourite fields) are only offered in the page properties panel on ordinary
   pages. Database pages and template pages derive their attributes from the
@@ -274,6 +283,50 @@ a fixed date, or a **dynamic** date relative to today: Today, Tomorrow,
 Yesterday, in one week, in one month or in one year. The date popover for
 cells and page properties uses the same format and shows a familiar calendar
 picker for human-readable and ISO displays.
+
+**Recurring dates** are an optional setting in **Date options…**: tick
+**Recurring** and choose **Every** N days, weeks, months or years (for example
+every year for a birthday, or every 2 weeks for a repeating event). The stored
+date is the starting point; the calendar view repeats occurrences from that
+date onward every X days, weeks, months or years. Months and years clamp to
+shorter months (Jan 31 repeats on Feb 28; a Feb 29 birthday appears on Feb 28
+in non-leap years). Date ranges repeat with the same span, datetimes keep
+their time, and no occurrence appears before the stored date. This setting
+affects the calendar view (including the Overall calendar) only — stored
+values and other views stay unchanged. Leave **Recurring** unticked for a
+normal single date.
+
+### Column summaries
+
+Table layout has a slim summary line under the table. It is inactive by
+default; hover a footer cell (or open a column's menu → **Summary below
+table**) to choose a calculation for that column. Choices are saved on the
+active view, or on the database for the **All pages** view, and inline
+databases support the same footer.
+
+Calculations adapt to the column type:
+
+- **Number / numeric formula / rollup** — **Sum**, **Average**, **Median**,
+  **Min**, **Max**, **Count filled**, **Count empty**, **Count unique**.
+- **Text, URL, email, phone, long text, place, files, relation** — **Count
+  filled**, **Count empty**, **Count unique** (files and relations also
+  **Total items**).
+- **Select** — count filled/empty/unique and **Most common**.
+- **Multi-select** — count filled/empty/unique, **Unique items**, **Total
+  items** and **Most common**.
+- **Checkbox** — **Checked**, **Unchecked** and **Percent checked**.
+- **Date / created / last edited** — **Earliest**, **Latest**, count
+  filled/empty/unique.
+- **Button** columns have no summary options.
+
+Numeric summaries follow the column's number format, dates follow the
+workspace regional date format, and active footer cells show the calculation
+name and value. Empty cells are ignored for sums, averages, min/max, dates and
+unique counts (zero is a real value). In grouped tables the footer appears
+below **each group** and counts only that group's rows. If a filter or search
+is active, only the rows visible in the table are counted (including the
+current **Load more** page), and hidden groups are excluded. Choose **No
+summary** in the footer menu to turn a cell off again.
 
 ### Long text display
 
@@ -605,6 +658,10 @@ properties. **Every date format and range is supported**:
 - **Date range** values span every day from the start date to the end date
   (an open-ended range appears on its start date). Multi-day events show
   continuation styling across the days they cover.
+- **Recurring dates** repeat from their stored date according to the date
+  column's optional **Recurring** setting — for example a yearly birthday or
+  every X days, weeks, months or years. Recurring events show a repeat icon,
+  and previous/next month jumps take their occurrences into account.
 
 Open **Calendar options** under **Calendar layout** in the **View** popover to
 choose **which date fields appear in the calendar**. All date properties

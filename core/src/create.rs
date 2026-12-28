@@ -1176,10 +1176,10 @@ pub const VIEW_TABS_VISIBILITIES: [&str; 3] = ["visible", "auto", "hidden"];
 pub const VIEW_OPEN_MODES: [&str; 3] = ["page", "modal", "panel"];
 
 pub fn table_view(conn: &Connection, table_id: &str) -> Value {
-    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
-        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?)))
+    let row: Option<(Option<String>, Option<String>, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
+        .query_row("SELECT density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json, summaries_json FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?)))
         .ok();
-    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None, None, None, None, None, None));
+    let (density, font, toc, max_width, row_limit, vt_pos, vt_vis, hide_all, show_counts, layout, list_items_json, board_json, open_mode, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json, summaries_json) = row.unwrap_or((None, None, 1, None, None, None, None, 0, 1, None, None, None, None, None, None, None, None, None, None));
     let layout = layout.as_deref().filter(|l| VIEW_LAYOUTS.contains(l)).unwrap_or("table");
     let list_items: Value = list_items_json
         .as_deref()
@@ -1216,6 +1216,11 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         .and_then(|t| serde_json::from_str::<Value>(t).ok())
         .filter(|v| v.is_object())
         .unwrap_or(Value::Null);
+    let summaries: Value = summaries_json
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null);
     let density = density.as_deref().filter(|s| DENSITIES.contains(s)).unwrap_or("normal");
     let font = font.as_deref().filter(|s| FONTS.contains(s)).unwrap_or("sans");
     let max_width = max_width.filter(|w| *w >= MIN_MAX_WIDTH);
@@ -1236,6 +1241,7 @@ pub fn table_view(conn: &Connection, table_id: &str) -> Value {
         "timeline": timeline,
         "row_formatting": row_formatting,
         "page_layout": page_layout,
+        "summaries": summaries,
         "open_mode": open_mode,
     })
 }
@@ -1488,6 +1494,38 @@ pub fn validate_row_formatting_config(v: &Value) -> Result<(), String> {
             return Err("row_formatting rule filter must be an object".into());
         }
         crate::filters::validate_filter(filter).map_err(|e| format!("row_formatting filter: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Valid table footer column summary aggregation ids (ADR-0092).
+pub const TABLE_SUMMARY_AGGREGATIONS: [&str; 16] = [
+    "filled", "empty", "unique", "sum", "avg", "median", "min", "max",
+    "most_common", "checked", "unchecked", "percent_checked", "earliest",
+    "latest", "total_items", "unique_items",
+];
+
+/// Validate a table footer summaries config: `{ <columnKey>: <aggregationId> }`.
+pub fn validate_summaries_config(v: &Value) -> Result<(), String> {
+    let Some(o) = v.as_object() else {
+        return Err("summaries config must be an object".into());
+    };
+    if o.len() > 128 {
+        return Err("summaries supports at most 128 columns".into());
+    }
+    for (key, val) in o {
+        if key.trim().is_empty() {
+            return Err("summaries keys must be non-empty column keys".into());
+        }
+        let Some(agg) = val.as_str() else {
+            return Err(format!("summaries.{key} must be an aggregation id"));
+        };
+        if !TABLE_SUMMARY_AGGREGATIONS.contains(&agg) {
+            return Err(format!(
+                "invalid summaries aggregation '{agg}' for column '{key}' (expected {})",
+                TABLE_SUMMARY_AGGREGATIONS.join("|")
+            ));
+        }
     }
     Ok(())
 }
@@ -1898,7 +1936,7 @@ pub fn validate_dashboard_config(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, row_formatting: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
+pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, table_id: Option<&str>, name: Option<&str>, filter: Option<&Value>, visible_columns: Option<&Value>, sort: Option<&Value>, group_by: Option<&Value>, hidden_groups: Option<&Value>, hide_ungrouped: Option<bool>, group_order: Option<&Value>, icon: Option<&Value>, layout: Option<&str>, list_items: Option<&Value>, hidden_columns: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, row_formatting: Option<&Value>, summaries: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     let existing: Option<(String, String, String, String)> = id.and_then(|vid| {
         conn.query_row("SELECT table_id, name, query_json, layout FROM views WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![vid], |r| {
             Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
@@ -1949,6 +1987,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     let prev_dashboard = prev_query.as_ref().and_then(|q| q.pointer("/ast/dashboard")).cloned();
     let prev_timeline = prev_query.as_ref().and_then(|q| q.pointer("/ast/timeline")).cloned();
     let prev_row_formatting = prev_query.as_ref().and_then(|q| q.pointer("/ast/row_formatting")).cloned();
+    let prev_summaries = prev_query.as_ref().and_then(|q| q.pointer("/ast/summaries")).cloned();
     let prev_open_mode = prev_query.as_ref().and_then(|q| q.pointer("/ast/open_mode")).and_then(|v| v.as_str()).map(|s| s.to_string());
 
     let name_final = match name {
@@ -2111,6 +2150,14 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         }
         None => prev_row_formatting.filter(|v| v.is_object()),
     };
+    let summaries_final: Option<Value> = match summaries {
+        Some(Value::Null) => None,
+        Some(v) => {
+            validate_summaries_config(v)?;
+            Some(v.clone())
+        }
+        None => prev_summaries.filter(|v| v.is_object()),
+    };
     let list_items_final: Option<Value> = match list_items {
         Some(Value::Null) => None,
         Some(v) => {
@@ -2171,6 +2218,9 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
     if let Some(rf) = &row_formatting_final {
         ast.insert("row_formatting".into(), rf.clone());
     }
+    if let Some(sm) = &summaries_final {
+        ast.insert("summaries".into(), sm.clone());
+    }
     if let Some(m) = &open_mode_final {
         ast.insert("open_mode".into(), json!(m));
     }
@@ -2213,6 +2263,7 @@ pub fn upsert_view(sync_root: &Path, conn: &mut Connection, id: Option<&str>, ta
         "dashboard": dashboard_final.unwrap_or(Value::Null),
         "timeline": timeline_final.unwrap_or(Value::Null),
         "row_formatting": row_formatting_final.unwrap_or(Value::Null),
+        "summaries": summaries_final.unwrap_or(Value::Null),
         "open_mode": match &open_mode_final { Some(m) => json!(m), None => Value::Null },
     }))
 }
@@ -2296,7 +2347,7 @@ pub const MIN_MAX_WIDTH: i64 = 320;
 
 /// Set per-view layout options on a page (frontmatter) or database (table op).
 /// Only the provided fields are updated; values are validated. Respects locks.
-pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, row_formatting: Option<&Value>, page_layout: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
+pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id: &str, density: Option<&str>, font: Option<&str>, toc: Option<bool>, max_width: Option<Option<i64>>, row_limit: Option<Option<i64>>, view_tabs_position: Option<&str>, view_tabs_visibility: Option<&str>, hide_all_rows: Option<bool>, show_view_counts: Option<bool>, layout: Option<&str>, list_items: Option<&Value>, board: Option<&Value>, calendar: Option<&Value>, dashboard: Option<&Value>, timeline: Option<&Value>, row_formatting: Option<&Value>, summaries: Option<&Value>, page_layout: Option<&Value>, open_mode: Option<Option<&str>>) -> Result<Value, String> {
     if let Some(l) = layout {
         if !VIEW_LAYOUTS.contains(&l) {
             return Err(format!("unknown layout '{l}' (expected table|list|board|calendar|dashboard|timeline)"));
@@ -2325,6 +2376,11 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
     if let Some(rf) = row_formatting {
         if !rf.is_null() {
             validate_row_formatting_config(rf)?;
+        }
+    }
+    if let Some(sm) = summaries {
+        if !sm.is_null() {
+            validate_summaries_config(sm)?;
         }
     }
     if let Some(pl) = page_layout {
@@ -2412,6 +2468,7 @@ pub fn set_view_options(sync_root: &Path, conn: &mut Connection, kind: &str, id:
             if let Some(d) = dashboard { fields.insert("dashboard".into(), if d.is_null() { Value::Null } else { d.clone() }); }
             if let Some(tl) = timeline { fields.insert("timeline".into(), if tl.is_null() { Value::Null } else { tl.clone() }); }
             if let Some(rf) = row_formatting { fields.insert("row_formatting".into(), if rf.is_null() { Value::Null } else { rf.clone() }); }
+            if let Some(sm) = summaries { fields.insert("summaries".into(), if sm.is_null() { Value::Null } else { sm.clone() }); }
             if let Some(pl) = page_layout { fields.insert("page_layout".into(), if pl.is_null() { Value::Null } else { pl.clone() }); }
             if let Some(om) = open_mode { fields.insert("open_mode".into(), match om { Some(m) => json!(m), None => Value::Null }); }
             if !fields.is_empty() {
@@ -5170,6 +5227,82 @@ pub fn row_page_id(conn: &Connection, row_id: &str) -> Option<String> {
     raw.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_str().map(|s| s.to_string()))
 }
 
+/// Pull a database row page out of its database: remove the backing row and
+/// turn the page into a normal page (`parent_id` = root sidebar when None, or
+/// a child of another page). The row's database properties/values are
+/// discarded with the row; the page title, body and other metadata survive.
+pub fn detach_row_page(sync_root: &Path, conn: &mut Connection, page_id: &str, parent_id: Option<&str>) -> Result<Value, String> {
+    let docs_dir = sync_root.join("docs");
+    let Some((_rel, _path, fm, body)) = find_page_file(&docs_dir, page_id) else {
+        return Err(format!("page {page_id} not found"));
+    };
+    let Some((table_id, row_id)) = page_row_link(conn, &fm) else {
+        return Err(format!("page {page_id} is not a database row page"));
+    };
+    ensure_page_unlocked(sync_root, page_id)?;
+    ensure_table_unlocked(conn, &table_id)?;
+    if crate::db::table_source_id(conn, &table_id).is_none() {
+        for (ext_id, _name) in live_extensions_of(conn, &table_id) {
+            ensure_table_unlocked(conn, &ext_id)?;
+        }
+    }
+    if let Some(pid) = parent_id {
+        if pid == page_id {
+            return Err("cannot move an element into itself".into());
+        }
+        if find_page_file(&docs_dir, pid).is_none() {
+            return Err(format!("parent page {pid} not found"));
+        }
+        let mut cur = Some(pid.to_string());
+        let mut guard = 0;
+        while let Some(c) = cur {
+            if c == page_id {
+                return Err("cannot move a page into its own descendant".into());
+            }
+            cur = page_parent_of(sync_root, &c);
+            guard += 1;
+            if guard > 200 {
+                return Err("parent chain too deep".into());
+            }
+        }
+    }
+
+    // Append the detached page at the end of the destination's siblings.
+    let mut sibs: Vec<Sibling> = collect_siblings(sync_root, conn)
+        .into_iter()
+        .filter(|s| s.parent.as_deref() == parent_id && !(s.kind == "page" && s.id == page_id))
+        .collect();
+    sibs.sort_by(|a, b| sibling_sort_key(a).partial_cmp(&sibling_sort_key(b)).unwrap_or(std::cmp::Ordering::Equal));
+    for (i, s) in sibs.iter().enumerate() {
+        match s.kind.as_str() {
+            "page" => {
+                let cur = read_page(sync_root, &s.id)?;
+                let title = cur.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let body = cur.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                save_page(sync_root, &s.id, &title, &body, Some(&json!({"order": i})), None)?;
+            }
+            "database" => {
+                write_table_fields_segment(sync_root, &s.id, json!({"sort_order": i}))?;
+            }
+            _ => {}
+        }
+    }
+    let at = sibs.len();
+    let title = fm.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let overrides = json!({"row": Value::Null, "parent": parent_id, "order": at});
+    save_page(sync_root, page_id, &title, &body, Some(&overrides), None)?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &row_id, "row", "del", json!({}))])?;
+    crate::db::scan_docs(conn, sync_root).map_err(|e| e.to_string())?;
+    Ok(json!({
+        "id": page_id,
+        "page_id": page_id,
+        "previous_table_id": table_id,
+        "previous_row_id": row_id,
+        "parent_id": parent_id,
+        "index": at,
+    }))
+}
+
 /// Clear the `page` link on a row (used when its page is deleted).
 pub fn clear_row_page(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Result<(), String> {
     let node = crate::node::node_id(sync_root)?;
@@ -6943,6 +7076,20 @@ pub fn validate_date_config(cfg: &Value) -> Result<(), String> {
     if display == "pattern" {
         let pat = obj.get("pattern").and_then(|v| v.as_str()).unwrap_or("");
         if pat.trim().is_empty() { return Err("custom date display requires a pattern".into()); }
+    }
+    // Optional recurrence: { every: 1..=9999, unit: day|week|month|year }.
+    if let Some(rec) = obj.get("recurrence") {
+        if !rec.is_null() {
+            let Some(robj) = rec.as_object() else { return Err("date recurrence must be an object".into()); };
+            let unit = robj.get("unit").and_then(|v| v.as_str()).unwrap_or("");
+            if !["day", "week", "month", "year"].contains(&unit) {
+                return Err(format!("invalid date recurrence unit '{unit}' (expected day|week|month|year)"));
+            }
+            let every = robj.get("every").and_then(|v| v.as_u64()).unwrap_or(0);
+            if !(1..=9999).contains(&every) {
+                return Err("date recurrence every must be an integer between 1 and 9999".into());
+            }
+        }
     }
     let def = obj.get("default").and_then(|v| v.as_str()).unwrap_or("none");
     match def {

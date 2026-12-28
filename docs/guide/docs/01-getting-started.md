@@ -95,7 +95,7 @@ the same finder.
 | `Ctrl/Cmd + N` | Create a new page or database |
 | `Ctrl/Cmd + P` | Open the fuzzy finder |
 | `Ctrl/Cmd + W` | Close the current tab |
-| `Ctrl/Cmd + Shift + B` | Cycle sidebar: full → compact rail → hidden (`Ctrl/Cmd + \` also works where available) |
+| `Ctrl/Cmd + Shift + B` | Cycle sidebar: full → compact rail → hidden |
 | `Ctrl + Shift + M` | Show or hide the application menu bar (Linux/Windows) |
 | `Ctrl/Cmd + ,` | Open Settings |
 | `Ctrl/Cmd + Shift + P` | Open the Super tool menu (theme, AI, zoom, Git, workspace actions) |
@@ -104,18 +104,27 @@ the same finder.
 | `Ctrl/Cmd + Shift + U` / `L` / `S` | Git push / pull / sync (Git workspaces) |
 | `Ctrl/Cmd + =` / `-` / `0` | Zoom in / out / reset zoom |
 | `/` | Insert a block on an empty line |
-| `Ctrl/Cmd + B` / `I` / `U` | Bold / italic / underline |
+| `Ctrl/Cmd + B / I / U` | Bold / italic / underline selected text |
+| `Ctrl/Cmd + Shift + X` | Strikethrough selected text |
+| `Ctrl/Cmd + Shift + H` | Highlight selected text with the default highlight color |
+| `Ctrl/Cmd + Shift + C` | Open the text color palette for selected text |
+| `Ctrl/Cmd + Shift + E` | Clear formatting from selected text |
 | `Escape` | Close menus, pickers and dialogs |
+
+When text is selected in a page block, applying a format with a shortcut or
+the formatting bar keeps the selection active so you can stack styles without
+selecting the text again.
 
 ## Super tool menu
 
 Press `Ctrl/Cmd + Shift + P` anywhere to open the **Super tool menu**: a
 searchable list of actions based on what you are looking at. From it you can
 change the color theme, open AI actions, zoom in, out or reset zoom, reload
-the workspace, run Git sync/pull/push actions, switch workspace, open
-Settings or Documentation, add a page to the open database, or add the current
-page to a database. Type to filter the list, use the arrow keys to choose an
-action and press `Enter` to run it; `Escape` closes the menu.
+the workspace, run Git sync/pull/push or branch actions (new/switch/merge/
+close), **Pull article from URL…**, switch workspace, open Settings or
+Documentation, add a page to the open database, or add the current page to a
+database. Type to filter the list, use the arrow keys to choose an action and
+press `Enter` to run it; `Escape` closes the menu.
 
 **Picking a color theme from the list:** choose **Change color theme…**, then
 use the arrow keys (or hover) to move through themes — the whole app previews

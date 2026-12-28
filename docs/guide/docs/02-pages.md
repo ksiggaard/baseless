@@ -36,6 +36,24 @@ is a database row's page, **Delete page** also deletes that database row (so
 it disappears from table, list, board, calendar, dashboard and timeline views) and returns you to
 the view you came from — for example the calendar you opened it from.
 
+To keep a database page as a normal page instead, open its `⋯` menu (or the
+row/card menu in the database) and choose **Pull out of database…**. Pick
+**Sidebar (top level)** or **Inside a page**. The page title and content are
+kept, but its database properties and values will be lost and it disappears
+from the database.
+
+## Pull article from URL
+
+From the **Super tool menu** (`Ctrl/Cmd + Shift + P`) choose **Pull article from
+URL…** and paste a web address. Baseless asks for the URL, fetches only that
+page (not the whole site) and extracts the readable article part. If the page
+is not clearly a single article, it asks **what to pull** so you can edit or
+choose the text before saving. Images on the page are downloaded into the
+workspace and embedded in the new page, along with a source link. The article
+opens as a normal page you can edit. If a site challenges an automated fetch
+with HTTP 403, Baseless retries through its browser network stack (and a
+generic preview user agent); no site-specific rules are used.
+
 ## The block editor
 
 Every paragraph, heading, list, quote, code block, divider, image, link and
@@ -159,6 +177,16 @@ Write normally, then use these blocks:
   Use the stop button to finish and save a recording (it is added to the page
   where you started), or discard it. Audio respects the workspace's allowed
   file formats in Settings → Content.
+- **Video** — type `/video` (or choose **Video** from the `/` menu) to insert
+  a local video block. Choose **Choose video file** to upload a video from this
+  computer, or **Record with webcam** on a computer with a webcam and
+  microphone (recording is disabled when the device cannot capture video).
+  Recordings use WebM, show a live preview with an elapsed timer while
+  recording, and can be saved or discarded; stopping saves the video into the
+  workspace and inserts the block on the page. Videos play inline with native
+  controls and respect the workspace's allowed file formats. If you navigate
+  away while recording, the controls move to a thin bottom bar so you can
+  return, stop or discard.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
   right in the page.
@@ -197,7 +225,12 @@ choose a **Theme-based** or **Color-blind friendly** highlight palette in
 **Settings → Themes**.
 
 Press `/` on an empty line to insert any block type, or type continuously and
-use `Ctrl/Cmd + B / I / U` for quick formatting.
+use `Ctrl/Cmd + B / I / U` for bold, italic and underline. With text selected
+you can also press `Ctrl/Cmd + Shift + X` for strikethrough,
+`Ctrl/Cmd + Shift + H` for the default highlight, `Ctrl/Cmd + Shift + C` to
+open the text colour palette, and `Ctrl/Cmd + Shift + E` to clear formatting. Applying
+a style from a shortcut or the formatting bar keeps your selection active, so
+you can stack formatting without selecting the text again.
 
 ## Keyboard shortcuts overview
 

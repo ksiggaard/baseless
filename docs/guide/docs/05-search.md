@@ -40,7 +40,7 @@ or keep a database open while reading notes beside it.
 ## The sidebar
 
 The sidebar holds your workspace navigation. You can switch between three
-modes with `Ctrl/Cmd + Shift + B` (or `Ctrl/Cmd + \` where available):
+modes with `Ctrl/Cmd + Shift + B`:
 
 1. **Expanded** — the full tree with sections, favourites and page names.
 2. **Compact** — a narrow icon rail with search, new page/database, Library
@@ -121,7 +121,10 @@ its date properties and shows a partial state when only some are selected;
 on Escape or clicking outside. The month navigation, Go to… dialog, Today
 button, non-empty month jumps, regional week start and multi-day range bars
 match the per-database calendar view. Click an event to open its database page;
-event chips show the source database and date property.
+event chips show the source database and date property. Date fields with an
+optional recurring setting (every X days, weeks, months or years, such as a
+yearly birthday) also show their repeating occurrences here, marked with a
+repeat icon; the source picker labels recurring date properties.
 
 ## Finding your way back
 

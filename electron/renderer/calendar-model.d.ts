@@ -11,6 +11,8 @@ export interface CalendarEvent {
   end: string;
   time: string;
   isRange: boolean;
+  recurrence: { every: number; unit: string } | null;
+  recurring?: boolean;
   value: string;
 }
 export interface CalendarDay { iso: string; day: number; inMonth: boolean; }
@@ -25,13 +27,14 @@ export declare function parseCalendarDateValue(value: unknown): { start: string;
 export declare function isoDateParts(iso: unknown): { year: number; month: number; day: number } | null;
 export declare function formatIsoDate(year: number, month: number, day: number): string;
 export declare function addCalendarDays(iso: string, delta: number): string;
+export declare function recurrenceOccurrenceForDay(ev: any, iso: string): { start: string; end: string; index: number } | null;
 export declare function todayIso(now?: Date | number): string;
 export declare function calendarDateValueForDay(iso: unknown, format?: string): string | null;
 export declare function calendarMonthLabel(year: number, month: number): string;
 export declare function calendarWeekdayLabels(weekStart?: number): string[];
 export declare function shiftCalendarMonth(year: number, month: number, delta: number): { year: number; month: number };
 export declare function calendarEventMonthKeys(events: Array<{ start?: string; end?: string }>): Set<number>;
-export declare function adjacentEventMonth(events: Array<{ start?: string; end?: string }>, year: number, month: number, direction: number): { year: number; month: number } | null;
+export declare function adjacentEventMonth(events: Array<{ start?: string; end?: string; recurrence?: any }>, year: number, month: number, direction: number): { year: number; month: number } | null;
 export declare function normalizeCalendarMonthInput(yearValue: unknown, monthValue: unknown): { year: number; month: number } | null;
 export declare function monthGrid(year: number, month: number, weekStart?: number): CalendarDay[][];
 export declare function calendarEventsFromRow(row: any, def: any, fieldIndex?: number, titleLabel?: string): CalendarEvent | null;

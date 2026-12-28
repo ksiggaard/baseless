@@ -21,7 +21,7 @@ export const STORAGE_MODES = [
 ];
 
 export const STORAGE_PROVIDERS = [
-  { id: "custom", label: "Custom S3-compatible", endpointPlaceholder: "https://s3.example.com", regionPlaceholder: "us-east-1" },
+  { id: "custom", label: "Custom S3-compatible", endpointPlaceholder: "https://s3.example.com", regionPlaceholder: "eu-central-1" },
   { id: "hetzner", label: "Hetzner Object Storage", endpointPlaceholder: "https://<location>.your-objectstorage.com", regionPlaceholder: "eu-central" },
   { id: "scaleway", label: "Scaleway Object Storage", endpointPlaceholder: "https://s3.<region>.scw.cloud", regionPlaceholder: "fr-par" },
   { id: "ovhcloud", label: "OVHcloud Object Storage", endpointPlaceholder: "https://s3.<region>.io.cloud.ovh.net", regionPlaceholder: "gra" },
@@ -30,7 +30,7 @@ export const STORAGE_PROVIDERS = [
   { id: "r2", label: "Cloudflare R2", endpointPlaceholder: "https://<account-id>.r2.cloudflarestorage.com", regionPlaceholder: "auto" },
   { id: "b2", label: "Backblaze B2", endpointPlaceholder: "https://s3.<region>.backblazeb2.com", regionPlaceholder: "eu-central-003" },
   { id: "wasabi", label: "Wasabi", endpointPlaceholder: "https://s3.<region>.wasabisys.com", regionPlaceholder: "eu-central-1" },
-  { id: "minio", label: "MinIO / Garage / self-hosted", endpointPlaceholder: "https://storage.example.org:9000", regionPlaceholder: "us-east-1" },
+  { id: "minio", label: "MinIO / Garage / self-hosted", endpointPlaceholder: "https://storage.example.org:9000", regionPlaceholder: "eu-central-1" },
 ];
 
 const AUTH_REL = ".baseless/storage-auth.json";

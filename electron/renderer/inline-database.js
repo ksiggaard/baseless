@@ -2,6 +2,7 @@
 // `inlinedb` block (fenced ```inline-database in markdown). The source
 // database rows/columns live in the core; views belong only to this block.
 import { normalizeFilter, filterIsEmpty, applyFilter } from "./filter-model.js";
+import { normalizeSummaries } from "./table-summary-model.js";
 
 const LAYOUTS = new Set(["table", "list", "board", "calendar", "dashboard", "timeline"]);
 const OPEN_MODES = new Set(["page", "modal", "panel"]);
@@ -57,6 +58,7 @@ function normalizeView(v, tableId, index = 0) {
     dashboard: v.dashboard && typeof v.dashboard === "object" && !Array.isArray(v.dashboard) ? clone(v.dashboard) : null,
     timeline: v.timeline && typeof v.timeline === "object" && !Array.isArray(v.timeline) ? clone(v.timeline) : null,
     row_formatting: v.row_formatting && typeof v.row_formatting === "object" && !Array.isArray(v.row_formatting) ? clone(v.row_formatting) : null,
+    summaries: normalizeSummaries(v.summaries),
     open_mode: OPEN_MODES.has(v.open_mode) ? v.open_mode : null,
   };
 }
@@ -85,6 +87,7 @@ export function normalizeInlineConfig(raw) {
     dashboard: raw.dashboard && typeof raw.dashboard === "object" && !Array.isArray(raw.dashboard) ? clone(raw.dashboard) : null,
     timeline: raw.timeline && typeof raw.timeline === "object" && !Array.isArray(raw.timeline) ? clone(raw.timeline) : null,
     row_formatting: raw.row_formatting && typeof raw.row_formatting === "object" && !Array.isArray(raw.row_formatting) ? clone(raw.row_formatting) : null,
+    summaries: normalizeSummaries(raw.summaries),
     open_mode: OPEN_MODES.has(raw.open_mode) ? raw.open_mode : null,
     view_tabs_position: raw.view_tabs_position === "top" ? "top" : "left",
     view_tabs_visibility: typeof raw.view_tabs_visibility === "string" ? raw.view_tabs_visibility : "visible",
@@ -136,6 +139,7 @@ function withViewPayload(view, payload) {
   if ("dashboard" in payload) next.dashboard = payload.dashboard && typeof payload.dashboard === "object" && !Array.isArray(payload.dashboard) ? clone(payload.dashboard) : null;
   if ("timeline" in payload) next.timeline = payload.timeline && typeof payload.timeline === "object" && !Array.isArray(payload.timeline) ? clone(payload.timeline) : null;
   if ("row_formatting" in payload) next.row_formatting = payload.row_formatting && typeof payload.row_formatting === "object" && !Array.isArray(payload.row_formatting) ? clone(payload.row_formatting) : null;
+  if ("summaries" in payload) next.summaries = normalizeSummaries(payload.summaries);
   if ("open_mode" in payload) next.open_mode = OPEN_MODES.has(payload.open_mode) ? payload.open_mode : null;
   return next;
 }
@@ -202,6 +206,7 @@ export function updateInlineViewOptions(config, patch = {}) {
   if ("dashboard" in patch) next.dashboard = patch.dashboard && typeof patch.dashboard === "object" && !Array.isArray(patch.dashboard) ? clone(patch.dashboard) : null;
   if ("timeline" in patch) next.timeline = patch.timeline && typeof patch.timeline === "object" && !Array.isArray(patch.timeline) ? clone(patch.timeline) : null;
   if ("row_formatting" in patch) next.row_formatting = patch.row_formatting && typeof patch.row_formatting === "object" && !Array.isArray(patch.row_formatting) ? clone(patch.row_formatting) : null;
+  if ("summaries" in patch) next.summaries = normalizeSummaries(patch.summaries);
   if (patch.view_tabs_position === "left" || patch.view_tabs_position === "top") next.view_tabs_position = patch.view_tabs_position;
   if (typeof patch.view_tabs_visibility === "string") next.view_tabs_visibility = patch.view_tabs_visibility;
   if ("hide_all_rows" in patch) next.hide_all_rows = patch.hide_all_rows === true;
@@ -221,6 +226,7 @@ export function inlineViewOptions(config) {
     dashboard: base.dashboard,
     timeline: base.timeline,
     row_formatting: base.row_formatting,
+    summaries: base.summaries,
     open_mode: base.open_mode,
     row_limit: base.row_limit,
     view_tabs_position: base.view_tabs_position,
@@ -255,6 +261,7 @@ export function buildInlineTableData(raw, config) {
     dashboard: activeView ? activeView.dashboard : base.dashboard,
     timeline: activeView ? activeView.timeline : base.timeline,
     row_formatting: activeView ? activeView.row_formatting : base.row_formatting,
+    summaries: activeView ? activeView.summaries : base.summaries,
     open_mode: (activeView && activeView.open_mode) || base.open_mode,
     view_tabs_position: base.view_tabs_position,
     view_tabs_visibility: base.view_tabs_visibility,

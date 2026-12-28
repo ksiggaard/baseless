@@ -30,7 +30,8 @@ finished Baseless workspace looks like.
 ## What you can do with Baseless
 
 - **Write pages** — notes with headings, lists, checkboxes, tables, images,
-  audio, drawings, charts, buttons, formula summaries and nested pages.
+  local video, audio, drawings, charts, buttons, formula summaries and nested
+  pages.
 - **Build databases** — tables of projects, tasks, books, clients or
   anything else, with typed columns such as dates, numbers, tags and places.
   Databases can have reusable page templates, custom page-property layouts,

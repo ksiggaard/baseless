@@ -41,6 +41,8 @@ export function runGitJob(op, { root, args } = {}) {
       return git.checkoutBranch(root, a.name);
     case "merge-branch":
       return git.mergeBranch(root, a.name);
+    case "close-branch":
+      return git.closeBranch(root, a.name);
     case "conflicts":
       return { ok: true, conflicts: git.listConflicts(root) };
     case "resolve-conflict":

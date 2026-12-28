@@ -33,10 +33,12 @@ export function gitConfigPath(root) {
 }
 
 /** UI presets for background Git auto-sync intervals (minutes). */
-export const AUTO_SYNC_INTERVALS = [1, 5, 10, 30, 60];
+export const AUTO_SYNC_INTERVALS = [1, 2, 5, 10, 30, 60];
+export const DEFAULT_AUTO_SYNC_MINUTES = 2;
 
 function normalizeAutoSyncMinutes(v) {
-  if (v === undefined || v === null || v === "" || v === false) return 0;
+  if (v === undefined || v === null || v === "") return DEFAULT_AUTO_SYNC_MINUTES;
+  if (v === false) return 0;
   if (typeof v === "string") {
     const s = v.trim().toLowerCase();
     if (s === "off" || s === "manual" || s === "none" || s === "false" || s === "0") return 0;
@@ -339,7 +341,10 @@ export function configureGitWorkspace(root, patch = {}) {
   const next = sanitizeConfig({ ...cur, ...patch });
   if (!next.auth && next.remoteUrl) next.auth = authModeForUrl(next.remoteUrl) || "";
   writeGitConfig(root, next);
-  if (isGitRepo(root) && next.remoteUrl) setRemote(root, next.remoteUrl);
+  if (isGitRepo(root)) {
+    if (next.remoteUrl) setRemote(root, next.remoteUrl);
+    else if (remoteUrlOf(root)) runGit(root, ["remote", "remove", "origin"], { allowFail: true });
+  }
   return gitStatus(root);
 }
 
@@ -456,6 +461,13 @@ export function pushWorkspace(root) {
 }
 
 export function syncWorkspace(root) {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  if (!remoteUrlOf(root)) {
+    const paused = pausedMergeResult(root);
+    if (paused) return paused;
+    const committed = commitPending(root, "Version from Baseless");
+    return { ok: true, localOnly: true, skipped: !committed.committed, changed: committed.committed, committed: committed.committed, pulled: false, pushed: false, status: gitStatus(root) };
+  }
   const pulled = pullWorkspace(root);
   if (!pulled.ok) return pulled;
   const pushed = pushWorkspace(root);
@@ -470,7 +482,16 @@ export function autoSyncWorkspace(root) {
   const statusNow = () => gitStatus(root);
   try {
     if (!isGitRepo(root)) return { ok: false, error: "workspace is not a Git repository", status: statusNow() };
-    if (!remoteUrlOf(root)) return { ok: false, error: "no Git remote URL is configured", status: statusNow() };
+    if (!remoteUrlOf(root)) {
+      const paused = pausedMergeResult(root);
+      if (paused) return { ...paused, changed: false, committed: false, pulled: false, pushed: false, localOnly: true };
+      const before = gitStatus(root);
+      if (!before.dirty) {
+        return { ok: true, skipped: true, reason: "unchanged", changed: false, committed: false, pulled: false, pushed: false, localOnly: true, status: before };
+      }
+      const c = commitPending(root, "Auto-version from Baseless");
+      return { ok: true, skipped: false, changed: !!c.committed, committed: !!c.committed, pulled: false, pushed: false, localOnly: true, status: gitStatus(root) };
+    }
     const paused = pausedMergeResult(root);
     if (paused) return { ...paused, changed: false, committed: false, pulled: false, pushed: false };
     const before = gitStatus(root);
@@ -563,6 +584,37 @@ export function mergeBranch(root, name) {
   const res = runGit(root, ["merge", "--no-ff", "--no-edit", ref], { allowFail: true });
   if (!res.ok) return conflictResult(root, res);
   return { ok: true, status: gitStatus(root) };
+}
+
+/** Close a feature branch: commit its pending changes, switch to main, merge
+ *  the branch into main and delete the local branch. Refuses to close main. */
+export function closeBranch(root, name = "") {
+  if (!isGitRepo(root)) throw new Error("workspace is not a Git repository");
+  const paused = pausedMergeResult(root);
+  if (paused) return paused;
+  const branch = String(name || "").trim() || currentBranch(root);
+  if (!branch) throw new Error("branch name is required");
+  const main = DEFAULT_BRANCH;
+  if (branch === main) throw new Error("cannot close the main branch");
+  const branchLocal = runGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { allowFail: true }).ok;
+  const branchRemote = runGit(root, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${branch}`], { allowFail: true }).ok;
+  if (!branchLocal && !branchRemote) throw new Error(`branch '${branch}' not found`);
+  commitPending(root, `Auto-commit before closing ${branch}`);
+  if (currentBranch(root) !== main) {
+    const mainLocal = runGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${main}`], { allowFail: true }).ok;
+    if (mainLocal) {
+      runGit(root, ["checkout", main]);
+    } else {
+      const mainRemote = runGit(root, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${main}`], { allowFail: true }).ok;
+      if (!mainRemote) throw new Error(`branch '${main}' not found`);
+      runGit(root, ["checkout", "-b", main, "--track", `origin/${main}`]);
+    }
+  }
+  const ref = branchLocal ? branch : `origin/${branch}`;
+  const res = runGit(root, ["merge", "--no-ff", "--no-edit", ref], { allowFail: true });
+  if (!res.ok) return conflictResult(root, res);
+  if (branchLocal) runGit(root, ["branch", "-d", branch], { allowFail: true });
+  return { ok: true, closed: branch, merged_into: main, status: gitStatus(root), branches: listBranches(root) };
 }
 
 export function conflictPaths(root) {

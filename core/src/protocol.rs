@@ -464,6 +464,13 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 None => tv.get("row_formatting").filter(|r| r.is_object()).cloned().unwrap_or(Value::Null),
             };
             out.insert("row_formatting".into(), row_formatting);
+            // Table footer column summaries: selected view's own config when a
+            // view is active, else the database's All pages config.
+            let summaries = match selected_view.as_ref() {
+                Some(v) => v.get("summaries").filter(|s| s.is_object()).cloned().unwrap_or(Value::Null),
+                None => tv.get("summaries").filter(|s| s.is_object()).cloned().unwrap_or(Value::Null),
+            };
+            out.insert("summaries".into(), summaries);
             out.insert("page_layout".into(), tv.get("page_layout").cloned().unwrap_or(Value::Null));
             // Open mode: the selected view's own mode when set, else the
             // database-level (All rows) setting, else unset (renderer default).
@@ -647,6 +654,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "delete_template" => {
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("delete_template requires args.id")?;
             crate::create::delete_template(sync_root, conn, id)
+        }
+        "detach_row_page" => {
+            let page_id = args.get("pageId").and_then(|v| v.as_str()).ok_or("detach_row_page requires args.pageId")?;
+            let parent_id = args.get("parentId").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+            crate::create::detach_row_page(sync_root, conn, page_id, parent_id)
         }
         "delete_row" => {
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("delete_row requires args.rowId")?;
@@ -895,13 +907,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let dashboard = args.get("dashboard");
             let timeline = args.get("timeline");
             let row_formatting = args.get("row_formatting");
+            let summaries = args.get("summaries");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, dashboard, timeline, row_formatting, open_mode)
+            crate::create::upsert_view(sync_root, conn, id, table_id, name, filter, visible_columns, sort, group_by, hidden_groups, hide_ungrouped, group_order, icon, layout, list_items, hidden_columns, board, calendar, dashboard, timeline, row_formatting, summaries, open_mode)
         }
         "reorder_views" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("reorder_views requires args.tableId")?;
@@ -946,6 +959,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let dashboard = args.get("dashboard");
             let timeline = args.get("timeline");
             let row_formatting = args.get("row_formatting");
+            let summaries = args.get("summaries");
             let page_layout = args.get("page_layout");
             let open_mode: Option<Option<&str>> = match args.get("open_mode") {
                 None => None,
@@ -953,7 +967,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 Some(Value::String(s)) => Some(Some(s.as_str())),
                 Some(_) => return Err("open_mode must be a string or null".into()),
             };
-            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, dashboard, timeline, row_formatting, page_layout, open_mode)
+            crate::create::set_view_options(sync_root, conn, kind, id, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items, board, calendar, dashboard, timeline, row_formatting, summaries, page_layout, open_mode)
         }
         "add_section" => {
             let name = args.get("name").and_then(|v| v.as_str()).ok_or("add_section requires args.name")?;
@@ -1263,6 +1277,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
         let dashboard = ast.and_then(|a| a.get("dashboard")).filter(|v| v.is_object()).cloned();
         let timeline = ast.and_then(|a| a.get("timeline")).filter(|v| v.is_object()).cloned();
         let row_formatting = ast.and_then(|a| a.get("row_formatting")).filter(|v| v.is_object()).cloned();
+        let summaries = ast.and_then(|a| a.get("summaries")).filter(|v| v.is_object()).cloned();
         let open_mode = ast
             .and_then(|a| a.get("open_mode").and_then(|v| v.as_str()))
             .filter(|m| crate::create::VIEW_OPEN_MODES.contains(m))
@@ -1281,6 +1296,7 @@ fn list_views(conn: &Connection, table_id: Option<&str>) -> Result<Vec<Value>, S
             "dashboard": dashboard,
             "timeline": timeline,
             "row_formatting": row_formatting,
+            "summaries": summaries,
             "open_mode": open_mode,
             "query": query,
         }));

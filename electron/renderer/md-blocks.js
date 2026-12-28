@@ -89,6 +89,13 @@ export function parseMarkdownBlocks(md) {
       i++; continue;
     }
 
+    // Standalone local video line.
+    if (/^\[video\]\(assets\/[^)\s]+\)\s*$/.test(t)) {
+      flush();
+      blocks.push({ type: "video", text: t.trimEnd() });
+      i++; continue;
+    }
+
     // Standalone page link [[id]].
     if (/^\[\[[A-Za-z0-9_-]+\]\]$/.test(t.trim())) {
       flush();
@@ -172,7 +179,7 @@ export function looksLikeMarkdown(text) {
   const s = String(text ?? "");
   if (s.includes("\n")) return true;
   const t = s.trimStart();
-  return /^(#{1,4} )/.test(t) || /^[-*] \[[ xX]\] /.test(t) || /^[-*] /.test(t) || /^\d+[.)] /.test(t) || /^> /.test(t) || /^-{3,}$/.test(t) || /^```/.test(t) || /^!\[[^\]]*\]\(assets\//.test(t) || /^\[audio\]\(assets\//.test(t) || /^\[\[[A-Za-z0-9_-]+\]\]$/.test(t);
+  return /^(#{1,4} )/.test(t) || /^[-*] \[[ xX]\] /.test(t) || /^[-*] /.test(t) || /^\d+[.)] /.test(t) || /^> /.test(t) || /^-{3,}$/.test(t) || /^```/.test(t) || /^!\[[^\]]*\]\(assets\//.test(t) || /^\[audio\]\(assets\//.test(t) || /^\[video\]\(assets\//.test(t) || /^\[\[[A-Za-z0-9_-]+\]\]$/.test(t);
 }
 
 /**

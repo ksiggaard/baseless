@@ -99,6 +99,8 @@ test("reload menu has local reload plus git actions for git workspaces and local
   const conflicted = reloadMenuItems({ repo: true, branch: "main", conflicts: ["docs/DOC-1.md"] });
   assert.deepEqual(conflicted.map((i: any) => i.id), ["reload", "resolve", "sync", "pull", "push", "hosting"]);
   assert.match(conflicted[1]!.label, /Resolve Git conflicts \(1\)/);
+  const localGit = reloadMenuItems({ repo: true, branch: "main", remoteUrl: "", conflicts: [] });
+  assert.deepEqual(localGit.map((i: any) => i.id), ["reload", "hosting"], "local-only Git has no sync/pull/push");
 });
 
 test("git shortcut labels are contextual and reload menu shows them next to git actions", () => {
@@ -123,6 +125,8 @@ test("git sync indicator highlights dirty branches, unpushed/unpulled commits an
   assert.equal(dirty?.badge, "3");
   assert.match(dirty?.title ?? "", /3 uncommitted changes/);
   assert.match(dirty?.title ?? "", /sync with Git/i);
+  const localDirty = gitSyncIndicator({ repo: true, remoteUrl: "", dirty: true, changedCount: 2, ahead: 0, behind: 0, conflicts: [] });
+  assert.match(localDirty?.title ?? "", /save a local version/i);
   const ahead = gitSyncIndicator({ repo: true, dirty: false, changedCount: 0, ahead: 2, behind: 0, conflicts: [] });
   assert.equal(ahead?.badge, "↑");
   assert.match(ahead?.title ?? "", /2 to push/);

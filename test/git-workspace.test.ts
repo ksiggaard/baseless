@@ -8,7 +8,7 @@ import {
   gitAvailable, authModeForUrl, expandKeyPath, shellQuote, sshCommandForKey, gitEnv,
   readGitConfig, writeGitConfig, gitConfigPath, gitStatus, initGitWorkspace, cloneGitWorkspace,
   configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
-  createBranch, checkoutBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
+  createBranch, checkoutBranch, closeBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
   conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
   autoSyncWorkspace, AUTO_SYNC_INTERVALS,
   pushWorkspace as push,
@@ -613,19 +613,19 @@ test("new and cloned Git workspaces default all file formats off but preserve ex
   }
 });
 
-test("git config stores the auto-sync interval (default off, 1/5/10/30/60 supported, clamped 1-60)", () => {
+test("git config stores the auto-sync interval (default 2, 1/2/5/10/30/60 supported, clamped 1-60)", () => {
   const dir = mkdtempSync(join(tmpdir(), "baseless-git-autosync-config-"));
   try {
     seedWorkspace(dir);
-    assert.deepEqual([...AUTO_SYNC_INTERVALS], [1, 5, 10, 30, 60]);
-    assert.equal(readGitConfig(dir).autoSyncMinutes, 0);
-    assert.equal(gitStatus(dir).autoSyncMinutes, 0);
+    assert.deepEqual([...AUTO_SYNC_INTERVALS], [1, 2, 5, 10, 30, 60]);
+    assert.equal(readGitConfig(dir).autoSyncMinutes, 2);
+    assert.equal(gitStatus(dir).autoSyncMinutes, 2);
     assert.equal(readGitConfig(dir).syncOnChange, false);
     assert.equal(gitStatus(dir).syncOnChange, false);
     assert.equal(writeGitConfig(dir, { syncOnChange: true }).syncOnChange, true);
     assert.equal(gitStatus(dir).syncOnChange, true);
     assert.equal(writeGitConfig(dir, { syncOnChange: false }).syncOnChange, false);
-    for (const n of [1, 5, 10, 30, 60]) assert.equal(writeGitConfig(dir, { autoSyncMinutes: n }).autoSyncMinutes, n);
+    for (const n of [1, 2, 5, 10, 30, 60]) assert.equal(writeGitConfig(dir, { autoSyncMinutes: n }).autoSyncMinutes, n);
     assert.equal(writeGitConfig(dir, { autoSyncMinutes: 0 }).autoSyncMinutes, 0);
     assert.equal(writeGitConfig(dir, { autoSyncMinutes: 999 }).autoSyncMinutes, 60);
     assert.equal(writeGitConfig(dir, { autoSyncMinutes: -5 }).autoSyncMinutes, 0);
@@ -682,6 +682,78 @@ test("autoSyncWorkspace skips unchanged repos and syncs only when local or remot
     assert.match(readFileSync(join(root, "docs", "DOC-1.md"), "utf8"), /remote auto-sync change/);
     assert.equal(gitStatus(root).dirty, false);
     assert.equal(gitStatus(root).behind, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("local-only git workspaces keep revision history without remote sync", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-local-only-"));
+  try {
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    const init = initGitWorkspace(root, {});
+    assert.equal(init.status.repo, true);
+    assert.equal(init.status.remoteUrl, "");
+    assert.equal(init.status.branch, "main");
+    assert.equal(init.status.autoSyncMinutes, 2, "new Git workspaces default to auto-version every 2 minutes");
+    assert.equal(init.status.dirty, false);
+    assert.equal(git(root, ["remote"]), "", "no origin remote is added");
+    const head0 = git(root, ["rev-parse", "HEAD"]);
+
+    // Clean local repo: auto-version is skipped.
+    const clean = autoSyncWorkspace(root);
+    assert.equal(clean.ok, true, JSON.stringify(clean));
+    assert.equal(clean.skipped, true);
+    assert.equal(clean.committed, false);
+    assert.equal(clean.localOnly, true);
+    assert.equal(git(root, ["rev-parse", "HEAD"]), head0);
+
+    // Dirty local repo: auto-version commits locally without remote sync.
+    writeFileSync(join(root, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nlocal version\n");
+    const saved = autoSyncWorkspace(root);
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+    assert.equal(saved.committed, true);
+    assert.equal(saved.localOnly, true);
+    assert.equal(saved.pulled, false);
+    assert.equal(saved.pushed, false);
+    assert.equal(gitStatus(root).dirty, false);
+    assert.notEqual(git(root, ["rev-parse", "HEAD"]), head0);
+    assert.match(git(root, ["log", "-1", "--format=%s"]), /version|Baseless/i);
+
+    // Remote-only actions remain unavailable without an origin.
+    assert.throws(() => testGitConnection(root), /no Git remote/);
+    assert.throws(() => pushWorkspace(root), /no Git remote/);
+    assert.throws(() => pullWorkspace(root), /no Git remote/);
+
+    // Manual sync also works as a local commit.
+    writeFileSync(join(root, "docs", "DOC-1.md"), "---\nid: DOC-1\ntitle: \"Home\"\n---\n# Home\n\nmanual version\n");
+    const synced = syncWorkspace(root);
+    assert.equal(synced.ok, true, JSON.stringify(synced));
+    assert.equal(synced.localOnly, true);
+    assert.equal(synced.committed, true);
+    assert.equal(gitStatus(root).dirty, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("closeBranch merges the current branch into main and deletes it", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-close-branch-"));
+  try {
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    initGitWorkspace(root, {});
+    createBranch(root, "feature");
+    writeFileSync(join(root, "docs", "DOC-FEATURE.md"), "---\nid: DOC-FEATURE\ntitle: \"Feature\"\n---\n# Feature\n");
+    const closed = closeBranch(root, "feature");
+    assert.equal(closed.ok, true, JSON.stringify(closed));
+    assert.equal(closed.closed, "feature");
+    assert.equal(closed.merged_into, "main");
+    assert.equal(gitStatus(root).branch, "main");
+    assert.equal(existsSync(join(root, "docs", "DOC-FEATURE.md")), true);
+    assert.ok(!listBranches(root).local.includes("feature"), "closed branch is deleted");
+    assert.throws(() => closeBranch(root, "main"), /cannot close/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

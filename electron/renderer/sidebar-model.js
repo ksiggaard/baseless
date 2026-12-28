@@ -130,17 +130,13 @@ export function compactRecentLimit(viewportHeight) {
 }
 
 /** True for the sidebar-toggle chord: Ctrl/Cmd+Shift+B works on every layout
- *  (Nordic keyboards have no direct backslash key); Ctrl/Cmd+\ is kept as an
- *  alias and also accepts AltGr-produced backslash (AltGraph modifier). */
+ *  and avoids special-character keys that are hard to type on Nordic keyboards. */
 export function isSidebarToggleShortcut(e) {
   if (!e || !(e.ctrlKey || e.metaKey)) return false;
   const key = typeof e.key === "string" ? e.key.toLowerCase() : "";
-  if (e.shiftKey && !e.altKey && key === "b") return true;
-  if (!e.shiftKey && e.key === "\\") {
-    if (!e.altKey) return true;
-    if (typeof e.getModifierState === "function" && e.getModifierState("AltGraph")) return true;
-  }
-  return false;
+  // Only Ctrl/Cmd+Shift+B; special characters like backslash are avoided
+  // because they are hard to type on Nordic keyboards.
+  return !!(e.shiftKey && !e.altKey && key === "b");
 }
 
 /** Move the section at `from` to index `to` (immutable; out-of-range → copy). */

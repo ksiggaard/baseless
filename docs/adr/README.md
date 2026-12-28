@@ -52,7 +52,7 @@ status line.
 | [0019](0019-formula-property.md) | Formula property type (database-inspired expression language) | accepted |
 | [0020](0020-per-install-ui-prefs-hide-app-menu.md) | Per-install UI preferences; hide the native application menu bar | accepted |
 | [0021](0021-native-wayland-for-os-display-scaling.md) | Native Wayland backend on Wayland sessions so Electron follows OS display scaling | accepted |
-| [0022](0022-sidebar-modes-and-compact-icon-rail.md) | Three sidebar modes (expanded, compact icon rail, hidden) with `Ctrl/Cmd+\` | accepted |
+| [0022](0022-sidebar-modes-and-compact-icon-rail.md) | Three sidebar modes (expanded, compact icon rail, hidden) with `Ctrl/Cmd+Shift+B` (backslash alias removed by 0091) | accepted |
 | [0023](0023-themes-and-fonts.md) | Themes settings: color schemes, code schemes, default highlight, fonts, saved presets | accepted |
 | [0024](0024-persisted-zoom-shortcuts.md) | In-app zoom shortcuts (50–300%) persisted per install | accepted |
 | [0025](0025-workspace-database-migrations.md) | Versioned workspace database migrations with a blocking data-loss warning | accepted |
@@ -108,10 +108,18 @@ status line.
 | [0075](0075-person-address-book.md) | Person properties use a predefined, extensible People address-book database with default contact fields/options | superseded by 0076 |
 | [0076](0076-remove-person-address-book.md) | Remove the Person property type and the predefined People address-book database | accepted |
 | [0077](0077-page-layout-advanced.md) | Advanced page-property layouts (drag, columns/collapse, styles, linked records, copy/add) and numeric rollup formatting | accepted |
-| [0078](0078-git-auto-sync.md) | Optional background Git auto-sync at 1/5/10/30/60 minute intervals, skipped when nothing changed | accepted |
+| [0078](0078-git-auto-sync.md) | Optional background Git auto-sync at 1/5/10/30/60 minute intervals, skipped when nothing changed | superseded by 0086 |
 | [0079](0079-pinned-properties.md) | Pin page-layout properties above tabs across every page in a database | accepted |
 | [0080](0080-summary-blocks-sparklines.md) | Formula summary blocks and sparkline SVG blocks driven by database numeric/formula columns | accepted |
 | [0081](0081-button-property-block.md) | Button property and block with flow-scoped temporary variables, branching, dialogs and database/page actions | accepted |
 | [0082](0082-ai-button-formula-assist.md) | Inline AI assistance in Button and Formula editors (describe flow/formula, AI fills the editor for review) | accepted |
 | [0083](0083-s3-workspace-storage.md) | Workspace-level S3-compatible large-file storage with file selection, backup/on-demand modes, on-demand asset loading and usage overview | accepted |
 | [0084](0084-extended-databases.md) | Throw-away extended databases bound to a source database share canonical rows, store extra columns/values under qualified keys, isolate siblings, warn on row deletion, support discard and dry-run merge | accepted |
+| [0085](0085-pull-page-out-of-database.md) | Pull a database page out of its database into the sidebar or under another page, keeping content and dropping database properties with a clear warning | accepted |
+| [0086](0086-local-git-versioning-and-branch-close.md) | Local-only Git versioning with 2-minute default auto-versioning, active branch indicators and Close branch (merge into main + delete) | accepted |
+| [0087](0087-pull-article-from-url.md) | Power-menu Pull article from URL with independent web fetch IPC, clarity prompt, and local image materialization | accepted |
+| [0088](0088-video-blocks.md) | Local video page blocks with native player, video file upload and webcam recording (WebM) | accepted |
+| [0089](0089-recurring-date-calendar.md) | Optional recurring date settings (every N days/weeks/months/years) expanding occurrences in database and Overall calendars | accepted |
+| [0090](0090-inline-format-shortcuts.md) | Keyboard shortcuts for inline text formatting (bold, italic, underline, strikethrough, highlight, color, clear formatting with Shift+E) with selection preserved | accepted |
+| [0091](0091-no-backslash-shortcuts.md) | Never use the backslash key for keyboard shortcuts; remove the sidebar backslash alias and use Ctrl/Cmd+Shift+E for clear formatting | accepted |
+| [0092](0092-table-column-summaries.md) | Database table footer column summaries (sum, average, count filled/empty/unique, most common, checkbox/date stats), per-group and filtered-visible rows | accepted |

@@ -1,7 +1,7 @@
 // Pure calendar-view helpers for database date fields, date parsing (date,
 // datetime and date ranges), month grids and event placement. Shared by the
 // renderer and node:test.
-import { propTypeForColumn } from "./properties-model.js";
+import { propTypeForColumn, dateConfigForColumn, normalizeRecurrence } from "./properties-model.js";
 
 export const CALENDAR_DATE_TYPES = ["date", "created_time", "last_edited_time"];
 
@@ -152,6 +152,88 @@ export function calendarDateValueForDay(iso, format = "date") {
   return day;
 }
 
+function monthIndex(year, month) {
+  return year * 12 + (month - 1);
+}
+
+function monthFromIndex(index) {
+  const y = Math.floor(index / 12);
+  return { year: y, month: ((index % 12) + 12) % 12 + 1 };
+}
+
+function daysBetweenIso(a, b) {
+  const pa = isoDateParts(a);
+  const pb = isoDateParts(b);
+  if (!pa || !pb) return NaN;
+  return Math.round((Date.UTC(pb.year, pb.month - 1, pb.day) - Date.UTC(pa.year, pa.month - 1, pa.day)) / 86400000);
+}
+
+/** Find the occurrence of a recurring event that covers ISO day `iso`.
+ *  The stored event start is the anchor; occurrences repeat forward from it
+ *  every N days/weeks/months/years (months/years clamp to shorter months).
+ *  Returns the occurrence's `{start, end, index}` or null. */
+export function recurrenceOccurrenceForDay(ev, iso) {
+  if (!ev) return null;
+  const rule = normalizeRecurrence(ev.recurrence);
+  if (!rule) return null;
+  const baseStart = isoDateParts(ev.start);
+  const baseEnd = isoDateParts(ev.end || ev.start);
+  const target = isoDateParts(iso);
+  if (!baseStart || !baseEnd || !target) return null;
+  const every = rule.every;
+  if (rule.unit === "day" || rule.unit === "week") {
+    const stepDays = every * (rule.unit === "week" ? 7 : 1);
+    const durationDays = Math.max(0, daysBetweenIso(ev.start, ev.end || ev.start));
+    const diff = daysBetweenIso(ev.start, iso);
+    if (!Number.isFinite(diff) || diff < 0) return null;
+    const k = Math.floor(diff / stepDays);
+    const offset = k * stepDays;
+    if (diff - offset > durationDays) return null;
+    const start = addCalendarDays(ev.start, offset);
+    const end = addCalendarDays(start, durationDays);
+    return { start, end, index: k };
+  }
+  if (rule.unit === "month") {
+    const anchorM = monthIndex(baseStart.year, baseStart.month);
+    const endM = monthIndex(baseEnd.year, baseEnd.month);
+    const targetM = monthIndex(target.year, target.month);
+    if (targetM < anchorM) return null;
+    const durationMonths = Math.max(0, endM - anchorM);
+    const diff = targetM - anchorM;
+    const kMax = Math.floor(diff / every);
+    const kMin = Math.max(0, Math.ceil((diff - durationMonths) / every));
+    for (let k = kMax; k >= kMin; k--) {
+      const startM = anchorM + k * every;
+      const sm = monthFromIndex(startM);
+      const sd = Math.min(baseStart.day, daysInMonth(sm.year, sm.month));
+      const start = formatIsoDate(sm.year, sm.month, sd);
+      const em = monthFromIndex(startM + durationMonths);
+      const ed = Math.min(baseEnd.day, daysInMonth(em.year, em.month));
+      const end = formatIsoDate(em.year, em.month, ed);
+      if (start <= iso && iso <= end) return { start, end, index: k };
+    }
+    return null;
+  }
+  if (rule.unit === "year") {
+    if (target.year < baseStart.year) return null;
+    const durationYears = Math.max(0, baseEnd.year - baseStart.year);
+    const diff = target.year - baseStart.year;
+    const kMax = Math.floor(diff / every);
+    const kMin = Math.max(0, Math.ceil((diff - durationYears) / every));
+    for (let k = kMax; k >= kMin; k--) {
+      const sy = baseStart.year + k * every;
+      const sd = Math.min(baseStart.day, daysInMonth(sy, baseStart.month));
+      const start = formatIsoDate(sy, baseStart.month, sd);
+      const ey = baseEnd.year + k * every;
+      const ed = Math.min(baseEnd.day, daysInMonth(ey, baseEnd.month));
+      const end = formatIsoDate(ey, baseEnd.month, ed);
+      if (start <= iso && iso <= end) return { start, end, index: k };
+    }
+    return null;
+  }
+  return null;
+}
+
 export function calendarMonthLabel(year, month) {
   const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const y = Math.trunc(Number(year));
@@ -183,22 +265,55 @@ export function calendarEventMonthKeys(events) {
   return out;
 }
 
+function monthHasAnyEvent(events, year, month) {
+  const grid = monthGrid(year, month, 1);
+  for (const week of grid) {
+    for (const day of week) {
+      if (day.inMonth && eventsForDay(events, day.iso).length) return true;
+    }
+  }
+  return false;
+}
+
+function eventMonthBounds(events) {
+  let min = Infinity;
+  let max = -Infinity;
+  let hasRecurring = false;
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev) continue;
+    const a = isoDateParts(ev.start);
+    const b = isoDateParts(ev.end || ev.start) || a;
+    if (!a) continue;
+    min = Math.min(min, monthIndex(a.year, a.month));
+    max = Math.max(max, monthIndex(a.year, a.month), b ? monthIndex(b.year, b.month) : -Infinity);
+    if (normalizeRecurrence(ev.recurrence)) hasRecurring = true;
+  }
+  return { min, max, hasRecurring };
+}
+
 /** Previous/next month (direction -1/+1) that has at least one event; null
- *  when there is no such month in that direction. */
+ *  when there is no such month in that direction. Recurring events are
+ *  checked through their computed occurrences. */
 export function adjacentEventMonth(events, year, month, direction) {
+  const list = Array.isArray(events) ? events : [];
+  if (!list.length) return null;
   const dir = Number(direction) < 0 ? -1 : 1;
   const y = Math.trunc(Number(year));
   const m = Math.max(1, Math.min(12, Math.trunc(Number(month)) || 1));
-  const current = y * 12 + (m - 1);
-  const months = [...calendarEventMonthKeys(events)].sort((a, b) => a - b);
+  const current = monthIndex(y, m);
+  const bounds = eventMonthBounds(list);
+  if (!Number.isFinite(bounds.min)) return null;
   if (dir < 0) {
-    for (let i = months.length - 1; i >= 0; i--) {
-      if (months[i] < current) return { year: Math.floor(months[i] / 12), month: (months[i] % 12) + 1 };
+    for (let idx = current - 1; idx >= bounds.min; idx--) {
+      const ym = monthFromIndex(idx);
+      if (monthHasAnyEvent(list, ym.year, ym.month)) return ym;
     }
     return null;
   }
-  for (const idx of months) {
-    if (idx > current) return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
+  const upper = bounds.hasRecurring ? Math.max(bounds.max, current + 12) : bounds.max;
+  for (let idx = current + 1; idx <= upper; idx++) {
+    const ym = monthFromIndex(idx);
+    if (monthHasAnyEvent(list, ym.year, ym.month)) return ym;
   }
   return null;
 }
@@ -265,6 +380,7 @@ export function calendarEventsFromRow(row, def, fieldIndex = 0, titleLabel = "ti
     end: parsed.end,
     time: parsed.time,
     isRange: parsed.isRange,
+    recurrence: dateConfigForColumn(def).recurrence || null,
     value: value == null ? "" : String(value),
   };
 }
@@ -289,22 +405,31 @@ export function buildCalendarEvents(rows, defs, selectedKeys) {
 }
 
 /** Events covering an ISO day (inclusive range), sorted all-day first then
- *  by time, title and field label. */
+ *  by time, title and field label. Recurring events are substituted with the
+ *  occurrence that covers the day. */
 export function eventsForDay(events, iso) {
   const day = String(iso || "");
-  return (Array.isArray(events) ? events : [])
-    .filter((e) => e && e.start <= day && day <= e.end)
-    .slice()
-    .sort((a, b) => {
-      const at = a.time || "";
-      const bt = b.time || "";
-      if (at !== bt) {
-        if (!at) return -1;
-        if (!bt) return 1;
-        return at.localeCompare(bt);
-      }
-      const titleCmp = String(a.title || "").localeCompare(String(b.title || ""));
-      if (titleCmp) return titleCmp;
-      return String(a.fieldLabel || "").localeCompare(String(b.fieldLabel || ""));
-    });
+  const out = [];
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev) continue;
+    if (ev.recurrence) {
+      const occ = recurrenceOccurrenceForDay(ev, day);
+      if (!occ) continue;
+      out.push({ ...ev, start: occ.start, end: occ.end, recurring: true });
+    } else if (ev.start <= day && day <= ev.end) {
+      out.push(ev);
+    }
+  }
+  return out.sort((a, b) => {
+    const at = a.time || "";
+    const bt = b.time || "";
+    if (at !== bt) {
+      if (!at) return -1;
+      if (!bt) return 1;
+      return at.localeCompare(bt);
+    }
+    const titleCmp = String(a.title || "").localeCompare(String(b.title || ""));
+    if (titleCmp) return titleCmp;
+    return String(a.fieldLabel || "").localeCompare(String(b.fieldLabel || ""));
+  });
 }

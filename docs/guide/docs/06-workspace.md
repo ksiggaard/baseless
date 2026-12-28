@@ -45,22 +45,30 @@ open the workspace menu:
   Settings tab (reusing the existing Settings tab if already open).
 - **Documentation** — opens this bundled read-only guide.
 
-In the Workspace view you can:
+The Workspace view is divided into tabs:
 
-- rename the workspace and choose an emoji, Tabler icon or uploaded image
-  icon with an optional colour;
-- toggle **Read-only** to block all edits in this workspace;
-- set **Content settings** for what this workspace allows (see below);
-- see the workspace folder and open it in your file browser;
-- **Choose folder…** to open another workspace;
-- **New workspace…** to create a fresh workspace in an empty or new folder;
-- switch to a recent workspace, remove it from the list or reveal its folder;
-- toggle the workspace's read-only state.
+- **Workspaces** — switch to another recently opened workspace, remove one
+  from the list or reveal its folder; **Choose folder…** to open another
+  workspace; **New workspace…** to create a fresh workspace in an empty or new
+  folder; or open **Documentation**.
+- **This workspace** — rename the workspace and choose an emoji, Tabler icon
+  or uploaded image icon with an optional colour; toggle **Read-only** to block
+  all edits in this workspace; set **Content settings** for what this workspace
+  allows (see below); allow or disallow MCP access; and see the workspace
+  folder path.
+- **Remote hosting** — optional Git hosting and S3 file storage. Remote hosting
+  is a way to share a workspace with other people or your own devices, and to
+  have more control over where its files live and who can access them. Git
+  hosting syncs pages and databases with a repository; S3 file storage keeps
+  large files such as images and attachments in object storage. Both are
+  optional — this workspace works normally without them.
+
+The bundled Documentation workspace has no remote hosting tab.
 
 ### Content settings
 
-The **Content settings** card in the Workspace view controls what can be added
-to this workspace (saved in `workspace.json` and synced with Git):
+The **Content settings** card in the **This workspace** tab controls what can
+be added to this workspace (saved in `workspace.json` and synced with Git):
 
 - **Allow emojis** — emoji icons for pages, databases and the workspace icon.
 - **Allow images** — inserting images into pages (paste, drop, `/image` and
@@ -110,7 +118,7 @@ page, guide pages and demo databases clearly separated.
 
 There are three ways to protect content:
 
-- **Whole workspace** — turn on **Read-only** in the Workspace view. Reads,
+- **Whole workspace** — turn on **Read-only** in the **This workspace** tab. Reads,
   search, export and index maintenance still work, but every edit is refused.
 - **One page** — page `⋯` menu → **Lock page**.
 - **One database** — database `⋯` menu → **Lock database**.
@@ -249,10 +257,13 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
 
 - **Enable Git hosting…** turns the current folder into a Git repository on
   branch **main**, adds ignore files for the disposable `local/` cache and
-  private data, makes an initial commit and connects to a remote URL. If the
-  workspace has no explicit content policy yet, all file formats are disabled
-  by default to keep Git history small; enable the categories you need in the
-  Workspace view's **Content settings**.
+  private data, makes an initial commit and optionally connects to a remote
+  URL. Leave the remote URL empty to use a **local-only Git repository for
+  version history**: it has no origin remote and shows no Sync/Pull/Push
+  actions, and its changes are committed locally for **Revision history**.
+  If the workspace has no explicit content policy yet, all file formats are
+  disabled by default to keep Git history small; enable the categories you
+  need in the Workspace view's **Content settings**.
 - **Clone from Git…** clones an existing workspace into an empty or new
   folder and opens it.
 - **Remote URL** accepts HTTPS (`https://…`) or SSH
@@ -277,29 +288,36 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   sidebar reload button shows a small count badge and an explanatory tooltip.
   Opening its dropdown shows the same status at the top, with the keyboard
   shortcuts beside Sync, Pull and Push.
-- **Online check** — in a Git workspace Baseless fetches the remote in the
-  background every 5 minutes by default so the sidebar indicator knows when
-  your branch is behind or ahead. Change the **Online check** interval under
-  **Workspace → Git hosting → Remote & auth…** to anywhere from 1–60 minutes,
-  or choose **Manual only** to skip periodic checks.
-- **Auto-sync** — optionally let Baseless sync in the background on a fixed
-  interval: **1, 5, 10, 30, 60 minutes** (default **Off**). Choose the
-  interval in **Workspace → Git hosting → Remote & auth…**. Each run fetches
-  the remote and syncs only when something actually changed — local
-  uncommitted changes, commits ahead, or remote commits behind; unchanged
-  workspaces are skipped with no commit or push. Local changes are committed
-  and pushed, remote changes are pulled/merged first, and conflicts pause for
-  the normal resolver.
+- **Online check** — in a Git workspace with a remote, Baseless fetches the
+  remote in the background every 5 minutes by default so the sidebar indicator
+  knows when your branch is behind or ahead. Change the **Online check**
+  interval under **Workspace → Git hosting → Remote & auth…** to anywhere from
+  1–60 minutes, or choose **Manual only** to skip periodic checks. Local-only
+  repositories do not run online checks.
+- **Auto-sync** — sync in the background on a fixed interval:
+  **1, 2, 5, 10, 30, 60 minutes** (default **2 minutes**). Choose the interval in
+  **Workspace → Git hosting → Remote & auth…**. For a workspace with a remote,
+  each run fetches the remote and syncs only when something actually changed —
+  local uncommitted changes, commits ahead, or remote commits behind;
+  unchanged workspaces are skipped with no commit or push. Local changes are
+  committed and pushed, remote changes are pulled/merged first, and conflicts
+  pause for the normal resolver. For a local-only repository the same interval
+  commits changes locally as versions without any remote sync.
 - **Sync on local change** — tick this option in **Workspace → Git hosting →
   Remote & auth…** to run auto-sync shortly after synced workspace files
   change. The file watcher ignores `.git`, the `local/` cache and
   `.baseless/`, debounces bursts of edits, and still skips unchanged syncs.
   It works independently of the interval auto-sync (which can stay Off).
-- **Switch branch…**, **New branch…** and **Merge branch…** manage branches.
-  The app uses merge commits and never force-pushes.
-- **Revision history** — in a Git workspace, **Revision history** is
-  available from the **⋯** menu in the top-right corner of every page and
-  database. Page history lists the commits
+- **Switch branch…**, **New branch…**, **Merge branch…** and **Close branch…**
+  manage branches. **Close branch…** commits pending changes on the current
+  branch, switches to **main**, merges the branch into main and deletes the
+  branch. The active branch is shown in the sidebar footer, at the top of the
+  reload menu and in the Git card. Branch actions are also available in the
+  **Super tool menu** (`Ctrl/Cmd + Shift + P`). The app uses merge commits and
+  never force-pushes.
+- **Revision history** — in a Git workspace (including a local-only
+  repository), **Revision history** is available from the **⋯** menu in the
+  top-right corner of every page and database. Page history lists the commits
   that changed the page, with author, date and message. For the selected
   commit, **Changes** is shown first as the colour-coded diff; switch to
   **Document** to see the complete page rendered read-only as it looks in the
@@ -337,14 +355,19 @@ A workspace can stay a plain local folder, or it can be hosted in Git. Open
   If the same change file does conflict, **Use local** or **Use remote** keeps
   that side, **Keep both** keeps both sets of changes, and **Edit manually…**
   lets you repair the file (Baseless checks the file before accepting it).
-- Local-only workspaces have no Git dependency and no `.git` folder. Git
-  settings are per-machine and never committed.
+- Workspaces that never enabled Git have no Git dependency and no `.git`
+  folder. A local-only Git workspace has `.git` for local version history but
+  no remote origin; it has no Sync/Pull/Push actions and offers **Save
+  version** to commit a snapshot manually. Git settings are per-machine and
+  never committed.
 - The **reload** button in the sidebar header becomes a small dropdown. For a
-  Git workspace it shows a tiny Git logo and offers **Reload workspace (this
-  folder)** alongside **Sync**, **Pull**, **Push**, **Resolve Git conflicts**
-  (when a merge is paused) and **Git hosting…**. Local-only workspaces get
-  **Reload workspace**, **Enable Git hosting…** and **Clone from Git…**. The
-  button shows an active state while its dropdown is open.
+  Git workspace it shows a tiny Git logo, the active branch and offers
+  **Reload workspace (this folder)** alongside **Sync**, **Pull**, **Push**,
+  **Resolve Git conflicts** (when a merge is paused) and **Git hosting…**.
+  Local-only Git repositories show the branch and **Git hosting…** but no
+  remote sync actions. Non-Git local workspaces get **Reload workspace**,
+  **Enable Git hosting…** and **Clone from Git…**. The button shows an active
+  state while its dropdown is open.
 
 **Private repositories and authentication:** GitHub reports
 `Repository not found` for a private repository when Git is not authenticated —
