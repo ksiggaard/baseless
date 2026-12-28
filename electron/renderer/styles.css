@@ -2654,8 +2654,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
   .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-label { flex: 0 1 auto; }
   .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-count { margin-left: -4px; }
   .db-with-views:not(.top) .db-view-tabs.left .db-view-add-btn { width: 28px; height: 28px; margin: 0 0 0 2px; }
-  .db-with-views:not(.top) .db-side-groups { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 0 0 auto; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
-  .db-with-views:not(.top) .db-side-groups-title { display: none; }
+  .db-with-views:not(.top) .db-side-groups { display: none; }
   .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-top::before { left: -2px; right: auto; top: 4px; bottom: 4px; width: 2px; height: auto; }
   .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-bottom::after { left: auto; right: -2px; top: 4px; bottom: 4px; width: 2px; height: auto; }
 }
@@ -2668,8 +2667,7 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-label { flex: 0 1 auto; }
 .block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab-count { margin-left: -4px; }
 .block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-add-btn { width: 28px; height: 28px; margin: 0 0 0 2px; }
-.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-side-groups { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 0 0 auto; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
-.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-side-groups-title { display: none; }
+.block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-side-groups { display: none; }
 .block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-top::before { left: -2px; right: auto; top: 4px; bottom: 4px; width: 2px; height: auto; }
 .block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top) .db-view-tabs.left .db-view-tab.drag-over-bottom::after { left: auto; right: -2px; top: 4px; bottom: 4px; width: 2px; height: auto; }
 
