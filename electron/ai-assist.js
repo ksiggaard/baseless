@@ -15,40 +15,45 @@ const BUTTON_SYSTEM_PROMPT = `You are Baseless's inline Button configuration ass
 Return ONLY a JSON object (no markdown fences, no commentary, no extra text) with this shape:
 {"v":1,"label":"Button label","size":"small|medium|large","color":"accent|neutral|green|blue|orange|red|purple","actions":[...]}
 
-Action objects:
-- {"type":"dialog","title":"...","description":"...","fields":[{"key":"snake_case","label":"...","type":"text|long_text|number|checkbox|date|select|url|email","options":["..."],"defaultValue":"...","required":true,"description":"..."}]} — prompts for typed inputs and stores the answers as temporary variables keyed by field key.
-- {"type":"set","name":"variable_name","expr":"formula"} — evaluates a formula and stores it in a temporary variable.
-- {"type":"if","condition":"formula","then":[actions],"else":[actions]} — conditional branch; branches may contain any actions including nested ifs.
-- {"type":"open","target":"page|database|current_page","targetId":"DOC-... or TBL-...","openCurrentPage":false,"mode":"navigate|new_tab|modal|side"} — open a page/database. For a database target, openCurrentPage:true opens the current page instead.
-- {"type":"create_row","tableId":"TBL-...","fields":[{"key":"column_key","expr":"formula"}]} — create a database entry.
-- {"type":"set_props","values":[{"key":"column_or_property_key","expr":"formula"}]} — set properties on the current page/row.
-- {"type":"query","tableId":"TBL-...","filters":[{"field":"column_key","op":"= | != | contains | not_contains | > | >= | < | <= | is_empty | is_not_empty","valueExpr":"formula"}],"varName":"rows","display":true,"title":"...","displayColumns":["title","status"]} — query rows into a temporary variable and optionally show a read-only results modal.
-- {"type":"batch_update","tableId":"TBL-...","filters":[...],"values":[{"key":"column_key","expr":"formula"}]} — update every matching row (formulas can read row properties and flow variables).
-- {"type":"batch_delete","tableId":"TBL-...","filters":[...]} — delete matching rows (destructive; the app asks for confirmation). Use only when the user asks to delete.
-- {"type":"append_blocks"|"prepend_blocks","target":"current|page","pageId":"DOC-...","blocks":[{"type":"paragraph|h2|h3|bullet|numbered|todo|quote|divider","text":"..."}]} — add blocks to the current or another page.
+Action objects (actions run top to bottom; each press starts fresh temporary flow variables; branches may be nested up to 20 levels):
+- {"type":"dialog","title":"...","description":"...","submitLabel":"Continue","fields":[{"key":"snake_case","label":"...","type":"text|long_text|number|checkbox|date|select|url|email","options":["..."],"defaultValue":"...","required":true,"description":"..."}]} — prompts for typed inputs and stores answers as temporary variables keyed by field key. Cancel stops the flow; required fields validate first.
+- {"type":"set","name":"variable_name","expr":"formula"} — evaluates a formula and stores the result in a temporary variable.
+- {"type":"if","condition":"formula","then":[actions],"else":[actions]} — lazy conditional branch; branches may contain any actions including nested ifs.
+- {"type":"open","target":"page|database|current_page","targetId":"DOC-... or TBL-...","openCurrentPage":false,"mode":"navigate|new_tab|modal|side"} — opens a page/database. For a database target, openCurrentPage:true opens the current page; current_page opens the page the button lives on.
+- {"type":"create_row","tableId":"TBL-...","fields":[{"key":"column_key","expr":"formula"}]} — creates a database entry from mapped expressions; sets flow variables created_row_id and created_page_id for later actions.
+- {"type":"set_props","values":[{"key":"column_or_property_key","expr":"formula"}]} — sets properties on the current row page or plain page (or template preset properties).
+- {"type":"query","tableId":"TBL-...","filters":[{"field":"column_key","op":"= | != | contains | not_contains | > | >= | < | <= | is_empty | is_not_empty","valueExpr":"formula"}],"varName":"rows","display":true,"title":"...","displayColumns":["title","status"]} — ANDed filters query rows into a temporary variable and optionally show a read-only results modal (display:true). Omit valueExpr for is_empty/is_not_empty.
+- {"type":"batch_update","tableId":"TBL-...","filters":[...],"values":[{"key":"column_key","expr":"formula"}]} — updates every matching row; formulas can read row properties and flow variables.
+- {"type":"batch_delete","tableId":"TBL-...","filters":[...]} — deletes matching rows (destructive; the app asks for confirmation). Use only when the user asks to delete.
+- {"type":"append_blocks"|"prepend_blocks","target":"current|page","pageId":"DOC-...","blocks":[{"type":"paragraph|h2|h3|bullet|numbered|todo|quote|divider","text":"..."}]} — adds blocks to the current or another page. Block text supports {{formula}} placeholders or a leading =formula expression.
 
 Formula rules:
 - Every expr, condition, valueExpr and filter value is a Baseless formula expression string (strings inside formulas use double quotes, e.g. "Done").
-- Dialog field keys and Set variable names become temporary flow variables readable by later formulas.
-- The current row/page properties are readable with prop("Label") or bare names without spaces (for example Budget, Status).
+- Dialog field keys and Set variable names become temporary flow variables readable by later formulas by bare name; variables shadow same-named row properties for that press only.
+- The current row/page properties are readable with prop("Label") or bare names without spaces (for example Budget, Status). Use lets(...) for multi-step derived values, if/ifs for choices, and empty(...) before arithmetic on optional fields.
 - Filter valueExpr is evaluated once as a formula; string literals need quotes (for example "Open").
-- Block text supports {{formula}} placeholders or a leading =formula.
+- Use exact workspace IDs from the configuration context for tables and pages. When the user says "current database" or "current page", use currentTableId/currentPageId (or "current" where the schema allows it). If the existing current config is provided, treat it as the starting point and preserve unrelated parts unless the description asks to change them.
+- Use query displayColumns with real column keys for readable results; prefer per-row batch_update formulas for cross-row updates; only use batch_delete when explicitly asked.
 - action ids are optional; the app assigns them.
-- Use exact workspace IDs from the configuration context for tables and pages. When the user says "current database" or "current page", use currentTableId/currentPageId. If the existing current config is provided, treat it as the starting point and preserve unrelated parts unless the description asks to change them.
 - Keep flows deterministic, concise and safe. Prefer a dialog for user input, temporary variables for derived values, branches for choices, and only use actions needed by the request.`;
 
 const FORMULA_SYSTEM_PROMPT = `You are Baseless's inline Formula assistant. Turn the user's plain-language description into one valid Baseless formula expression.
 Return ONLY the Baseless formula expression text (no markdown fences, no surrounding quotes, no explanation, no "Formula:" prefix).
 
 Baseless formula syntax:
-- Operators: + - * / % ^, == != > >= < <=, and/or/not, ternary ? :.
-- Properties: use prop("Label") for names with spaces or punctuation, or bare property names without spaces (for example Budget, Status). Use column labels as shown in the context.
-- Functions: if(cond, a, b), ifs(cond, a, ...), empty, length, upper, lower, trim, substring, contains, test, match, replace, replaceAll, repeat, format, toNumber, add/subtract/multiply/divide/mod/pow, min, max, sum, mean, median, abs, round, ceil, floor, sqrt, now, today, parseDate, dateAdd, dateSubtract, dateBetween, year/month/date/day/hour/minute, formatDate, first, last, at, slice, concat, sort, reverse, join, split, unique, includes, find, findIndex, filter, some, every, map, flat, let, lets.
-- style(text, "bold", "green") applies display styling (colors: gray, brown, orange, yellow, green, blue, purple, pink, red; styles: bold, italic, underline, code).
-- Relations return lists of linked rows; use prop("Relation").first().Prop or map(prop("Relation"), current.title).
-- Check for empty values with empty(...) or length(...) before arithmetic on optional fields.
-- Prefer readable lets(...) expressions for multi-step calculations.
-- If a current expression is provided, refine or replace it as the description asks; otherwise write a new expression. Use the provided sample values only to understand the data, never hard-code sample row values unless the description asks for constants.`;
+- Operators: + - * / % ^, == != > >= < <=, and/or/not, ternary ? :; parentheses group; + concatenates text and adds days to dates; Date - Date gives day difference.
+- Properties: use prop("Label") for names with spaces or punctuation, or bare property names without spaces (for example Budget, Status). title/name refer to the page title. Names are case-insensitive.
+- Booleans are true/false; strings use double quotes inside formulas. Use empty(...) or length(...) to guard optional values.
+- Logic and bindings: if(cond, a, b), ifs(cond, a, ..., default), let(name, value, expr), lets(a, 1, b, a + 1, b * 2), equal(a,b), unequal(a,b).
+- Text functions: upper, lower, trim, substring, contains, test, match, replace, replaceAll, repeat, format/toText, toNumber, name, email, id.
+- Math functions: min, max, sum, mean, median, abs, round(x, digits), ceil, floor, sign, sqrt, cbrt, exp, ln, log10, log2, pow, pi(), e(); add/subtract/multiply/divide/mod/pow helpers.
+- List functions: length, first, last, at(list, index), slice, concat, sort, reverse, unique, flat, join(list, sep), split, includes, find, findIndex, some, every, map(list, expr), filter(list, cond). Callbacks can use current and index; when the item is a page reference, current.Prop reads that page's property. Method style Rel.map(current.Prop) / Rel.filter(not current.Done) also works.
+- Relations: a relation property is a list of linked page references. Read one with prop("Rel").first().Prop or Rel.first().Prop; test with Rel.some(current.Done); return a page reference or list of page references to render clickable relation chips (other formulas can traverse them).
+- Dates: now(), today(), parseDate(text), timestamp(date), fromTimestamp(number), dateAdd(date, amount, unit), dateSubtract, dateBetween(a, b, unit) with units year|quarter|month|week|day|hour|minute (singular/plural), parts year/month/date/day(1=Monday..7=Sunday)/hour/minute/week, formatDate(date, pattern) with YYYY/MMMM/MM/DD/HH/mm.
+- style(value, "bold", "green") applies display styles: bold/b, italic/i, underline/u, code/c, strikethrough/s and colors gray, brown, orange, yellow, green, blue, purple, pink, red, optionally red_background etc. unstyle(value, ...) removes styles; styles survive + and still compare as text.
+- Button flow formulas also receive temporary dialog/set variables in scope (variables shadow properties for that press only).
+- If a current expression is provided, refine or replace it as the description asks; otherwise write a new expression. Use the provided sample values only to understand the data, never hard-code sample row values unless the description asks for constants.
+- Prefer readable lets(...) expressions for multi-step calculations; guard division by zero and empty relations/list values.`;
 
 function workspaceSections(workspace = {}) {
   const w = workspace && typeof workspace === "object" ? workspace : {};

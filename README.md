@@ -98,6 +98,18 @@ your `claude` binary.
 Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
 libraries and services it uses and their licences.
 
+## Licence and community
+
+Baseless is open source under the [Apache License 2.0](LICENSE). You can use,
+modify and distribute it, including commercially. Redistributed copies and
+forks must keep the copyright, licence and [NOTICE](NOTICE) attribution. The
+[Baseless name and brand policy](TRADEMARK.md) explains how forks can credit
+the project without confusing anyone about which version is official.
+
+- [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) ·
+  [Security policy](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) ·
+  [How we work](docs/how-we-work.md)
+
 ## For developers
 
 Looking to build from source, run the tests or understand how Baseless works

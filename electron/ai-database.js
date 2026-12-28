@@ -22,6 +22,7 @@ const TYPE_ALIASES = {
   files: "files", file: "files",
   place: "place", location: "place",
   relation: "relation", rollup: "rollup", formula: "formula",
+  button: "button", action: "button",
 };
 
 function inferTypeFromName(name) {
@@ -190,6 +191,10 @@ function normalizeValue(type, raw, config) {
     case "long_text":
     case "place":
       return String(raw).trim();
+    case "formula":
+    case "rollup":
+    case "button":
+      return undefined;
     default:
       return raw;
   }

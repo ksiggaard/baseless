@@ -19,6 +19,7 @@ export function superMenuItems({ selection = null, gitStatus = null, aiEnabled =
     } else {
       items.push(item("page-add-to-db", `Add “${title || "page"}” to a database…`, "Context", ["page", "row", "database", "add", "convert"], "Add the open page to a database"));
       items.push(item("page-open-new-tab", `Open “${title || "page"}” in a new tab`, "Context", ["tab", "open", "window"], "Keep this page open in another tab"));
+      items.push(item("page-export-pdf", `Export “${title || "page"}” as PDF…`, "Context", ["pdf", "export", "print", "save", "page"], "Save this page, its images and blocks as a PDF file"));
     }
   }
 

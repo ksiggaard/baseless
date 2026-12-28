@@ -239,6 +239,48 @@ shortcuts** (or **View all…** in the Keyboard shortcuts card on the welcome
 screen) to open a searchable overlay of every shortcut. Type to filter by key
 or action; press `Esc` or click outside to close it.
 
+## Slides pages
+
+Create a **Slides** page from the New page menu (press `S` in the menu) or
+switch any normal page with the page `⋯` menu → **Page type** → **Slides**.
+Slides pages are still ordinary markdown blocks: a standalone `---` line on its
+own starts a new slide. For example:
+
+```
+---
+
+# Welcome to my presentation
+
+---
+
+![Photo](assets/photo.png)
+
+- List item 1
+- List item 2
+
+---
+```
+
+While you edit, the right side shows a live preview of the slide containing
+the cursor, with a **Present** button. Slide layouts adapt to their content:
+single headings become title/section slides, consecutive images become an image
+grid, multiple independent body blocks become cards, and lists, quotes, code,
+tables, links, drawings, video and audio are rendered in the slide. Click the
+preview's **Present** button to open the fullscreen presentation; arrow keys
+(or Space/PageDown, Home/End), on-screen buttons, clicking the stage and
+right-click navigate slides. Press `Esc` or use the Exit button to leave. The
+lower-right **All slides** button animates out a card overview of every slide;
+click a card to zoom/navigate to that slide.
+
+## Exporting pages
+
+Open a page's `⋯` menu and choose **Export as PDF…** (or use the Super tool
+menu `Ctrl/Cmd + Shift + P` → **Export … as PDF…**) to save the page as a PDF
+file. The export includes the page title, formatted text, lists, tables,
+code blocks, drawings, checkboxes and loaded images; it uses a print-friendly
+white layout without the app sidebar or editing controls. Images are allowed to
+finish loading before the PDF is generated.
+
 ## Editing and deleting blocks with the keyboard
 
 Press `Enter` to add a block below; pressing `Enter` in the page title moves

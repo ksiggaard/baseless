@@ -8,4 +8,5 @@ export declare function buildSystemPrompt(input?: {
   clientMemory?: string;
   tools?: any[];
   includeToolSchemas?: boolean;
+  mode?: string;
 }): string;

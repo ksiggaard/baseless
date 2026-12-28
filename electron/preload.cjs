@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld("baseless", {
   storageDeleteRemote: (rel) => ipcRenderer.invoke("storage:delete-remote", rel),
   pickSpreadsheetImport: () => ipcRenderer.invoke("spreadsheet:import"),
   exportSpreadsheet: (payload) => ipcRenderer.invoke("spreadsheet:export", payload || {}),
+  exportPagePdf: (payload) => ipcRenderer.invoke("page:export-pdf", payload || {}),
   exportDiagramSvg: (payload) => ipcRenderer.invoke("diagram:export-svg", payload || {}),
   renameWorkspace: (name) => ipcRenderer.invoke("workspace:rename", name),
   openDocumentation: () => ipcRenderer.invoke("workspace:documentation"),

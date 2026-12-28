@@ -66,6 +66,7 @@ async function fetchWebImageForApp(url) {
 }
 import { applySystemPath } from "./system-path.js";
 import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
+import { pdfFileName } from "./pdf-export.js";
 import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
 import { deleteRemoteFile, downloadStorageFile, ensureLocalFile, getStorageInfo, mimeTypeForPath, normalizeStoragePath, removeLocalCopy, saveStorageSettings, setStorageSelection, syncStorage, testStorageConnection } from "./workspace-storage.js";
 
@@ -1220,6 +1221,24 @@ app.whenReady().then(async () => {
       return { ok: true, path: out.path, format: out.format };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("page:export-pdf", async (e, payload = {}) => {
+    const target = windowForEvent(e);
+    if (!target) return { ok: false, error: "Window is not available" };
+    const res = await dialog.showSaveDialog(target, {
+      title: "Export page as PDF",
+      defaultPath: join(app.getPath("documents"), pdfFileName(payload.title || "page")),
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    try {
+      const outPath = /\.pdf$/i.test(res.filePath) ? res.filePath : `${res.filePath}.pdf`;
+      const pdf = await target.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+      writeFileSync(outPath, pdf);
+      return { ok: true, path: outPath };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
     }
   });
   ipcMain.handle("diagram:export-svg", async (_e, payload = {}) => {

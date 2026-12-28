@@ -19,6 +19,7 @@ import { moveTab, tabDropIndex } from "./tab-drag.js";
 import { normalizeViewOptions, viewClasses, DENSITIES, FONTS, containerMaxWidth, MAX_WIDTH_MIN, validateMaxWidth } from "./view-options.js";
 import { scrollAffordanceState } from "./scroll-affordance.js";
 import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
+import { viewTabItems, shouldCollapseViewTabs } from "./view-tabs-model.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlockAt, deleteBlocksAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { planBlockMoveToPage } from "./block-move-model.js";
@@ -40,6 +41,7 @@ import { tableTemplates, defaultTemplate, newRowArgs, templateSummary, templateP
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } from "./table-summary-model.js";
+import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor } from "./slides-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue, rollupNumberFormat } from "./rollup-model.js";
@@ -83,6 +85,7 @@ import { convertMarkdownTables } from "./ai-page-tables.js";
 import { normalizeArticleUrl, articleNeedsClarification, articleTitle, articleMarkdown } from "../article-clip.js";
 import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../ai-database.js";
 import { buildAiDrawing } from "../ai-drawing.js";
+import { AI_FEATURE_GUIDE_TOPICS, featureGuideFor } from "../ai-feature-guide.js";
 
 const api = window.baseless;
 // Current OS for contextual shortcut labels: Cmd on macOS, Ctrl elsewhere.
@@ -3619,6 +3622,7 @@ function openNewPageMenu(evOrAnchor, opts = {}) {
     { key: "p", label: "Page", hint: "A blank page with blocks", hintKey: "P", fn: () => choose("page") },
     { key: "d", label: "Database", hint: "A table of pages", hintKey: "D", fn: () => choose("database") },
     { key: "r", label: "Drawing", hint: "A drawing canvas", hintKey: "R", fn: () => choose("drawing") },
+    { key: "s", label: "Slides", hint: "A presentation split by ---", hintKey: "S", fn: () => choose("slides") },
   ];
   const buttons = items.map((it) =>
     el("button", { class: "sidebar-menu-item", onmousedown: (e) => { e.preventDefault(); it.fn(); } },
@@ -3656,8 +3660,9 @@ function openNewPageMenu(evOrAnchor, opts = {}) {
 
 async function createElement(kind, opts = {}) {
   const isDrawing = kind === "drawing";
-  const apiKind = isDrawing ? "page" : kind;
-  const title = isDrawing ? "Untitled drawing" : kind === "page" ? "Untitled" : "Untitled database";
+  const isSlides = kind === "slides";
+  const apiKind = isDrawing || isSlides ? "page" : kind;
+  const title = isDrawing ? "Untitled drawing" : isSlides ? "Untitled slides" : kind === "page" ? "Untitled" : "Untitled database";
   const r = await api.request("create", { kind: apiKind, title });
   if (!r.ok) {
     state.queryError = r.error;
@@ -3673,8 +3678,33 @@ async function createElement(kind, opts = {}) {
     const save = await api.request("save_page", { id: r.result.id, title, blocks: [{ type: "drawing", text: initial }] });
     if (!save.ok) { showToast(save.error || "Could not create drawing"); return; }
   }
+  if (isSlides) {
+    const save = await api.request("save_page", { id: r.result.id, title, blocks: defaultSlidesBlocks(), properties: { page_type: SLIDES_PAGE_TYPE } });
+    if (!save.ok) { showToast(save.error || "Could not create slides page"); return; }
+  }
   await reload();
   await openElement(apiKind, r.result.id);
+}
+
+/** Change a page between the normal Document type and Slides. */
+async function setPageType(pageId, pageType) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return;
+  if (currentReadonly() || isElementLocked(sel.data)) { showToast("This page is read-only"); return; }
+  const d = sel.data;
+  const nextType = pageType === SLIDES_PAGE_TYPE ? SLIDES_PAGE_TYPE : null;
+  const res = await api.request("save_page", {
+    id: pageId,
+    title: d.title || "",
+    blocks: d.blocks || [],
+    properties: { page_type: nextType },
+  });
+  if (!res || !res.ok) { showToast(`Page type failed: ${(res && res.error) || "unknown error"}`); return; }
+  if (!d.properties) d.properties = {};
+  if (nextType) d.properties.page_type = nextType; else delete d.properties.page_type;
+  await refresh();
+  rerenderMain();
+  showToast(nextType ? "Page type: Slides" : "Page type: Document");
 }
 
 async function runQuery() {
@@ -7944,13 +7974,17 @@ function tabDragAttrs(view, tableId, data) {
  *  menu: Rename, Change icon…, Delete view. */
 function renderDbViewTabs(tableId, data) {
   const st = tableViewState(tableId);
-  const views = data.views || [];
   const position = data.view_tabs_position === "top" ? "top" : "left";
   const ro = currentReadonly();
   const locked = !!data.locked || ro;
   const ro0 = currentReadonly();
   const locked0 = !!data.locked || ro0;
-  const tab = (view, label, active, count = null) => {
+  const entries = viewTabItems(data, st.activeViewId);
+  const tab = (entry) => {
+    const view = entry.view;
+    const label = entry.label;
+    const active = entry.active;
+    const count = entry.count;
     const showCount = data.show_view_counts !== false && count != null;
     const node = el("div", {
       class: `db-view-tab${active ? " active" : ""}${view ? " saved" : ""}`,
@@ -7988,10 +8022,30 @@ function renderDbViewTabs(tableId, data) {
     );
     return node;
   };
-  // "All pages" is hidden only when the database hides it AND other views exist.
-  const showAllRows = !(data.hide_all_rows && views.length > 0);
-  const nodes = showAllRows ? [tab(null, "All pages", !st.activeViewId, data.all_rows_count ?? null)] : [];
-  for (const v of views) nodes.push(tab(v, v.name, v.id === st.activeViewId, v.count ?? null));
+  const nodes = entries.map((entry) => tab(entry));
+  // Compact horizontal selector: shown by CSS only when the tab bar is
+  // horizontal and the full row would overflow (syncCompactViewTabs sets
+  // .is-compact after measuring). It expands into a full view list.
+  const activeEntry = entries.find((entry) => entry.active) || entries[0] || { label: "All pages", count: null, view: null };
+  const activeCount = data.show_view_counts !== false && activeEntry.count != null;
+  const pickerBtn = el("button", {
+    class: "db-view-picker-btn",
+    type: "button",
+    title: "Switch view",
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+    onclick: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openViewPicker(e.currentTarget, tableId, data);
+    },
+  },
+    viewIconEl(activeEntry.view),
+    el("span", { class: "db-view-picker-label" }, activeEntry.label),
+    activeCount ? el("span", { class: "db-view-picker-count" }, `(${activeEntry.count})`) : null,
+    el("span", { class: "mi db-view-picker-chevron", "aria-hidden": "true" }, "expand_more"),
+  );
+  const picker = el("div", { class: "db-view-picker" }, pickerBtn);
   // Left sidebar: a compact group index below the view tabs (grouped views
   // only). Each group shows an icon; hovering reveals its name like the
   // sidebar's hover chevron; clicking scrolls to the group section.
@@ -8024,7 +8078,226 @@ function renderDbViewTabs(tableId, data) {
       openNewViewDialog(tableId, data);
     },
   }, "add"));
-  return el("div", { class: `db-view-tabs ${position}`, role: "tablist", "aria-label": "View list" }, ...nodes, groupIndex);
+  return el("div", { class: `db-view-tabs ${position}`, role: "tablist", "aria-label": "View list" }, picker, ...nodes, groupIndex);
+}
+
+// Compact horizontal view picker (opened from the active-view button when
+// the horizontal tabs would overflow). It lists every view and keeps view
+// options (rename/icon/delete) reachable from each row's ⋯ button.
+let viewPicker = null;
+let viewTabsResizeObserver = null;
+const viewTabsObserved = new Set();
+let viewTabsSyncQueued = false;
+
+function closeViewPicker() {
+  if (!viewPicker) return;
+  const { trigger, close } = viewPicker;
+  if (typeof close === "function") close();
+  if (trigger && trigger.isConnected) trigger.setAttribute("aria-expanded", "false");
+}
+
+function openViewPicker(trigger, tableId, data) {
+  if (!trigger || !trigger.isConnected) return;
+  if (viewPicker && viewPicker.trigger === trigger) { closeViewPicker(); return; }
+  closeViewPicker();
+  const st = tableViewState(tableId);
+  const entries = viewTabItems(data, st.activeViewId);
+  const locked = !!(data.locked || currentReadonly());
+  const menu = el("div", { class: "db-view-picker-menu", role: "menu", "aria-label": "Switch view" });
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    if (trigger.isConnected) trigger.setAttribute("aria-expanded", "false");
+    menu.remove();
+    document.removeEventListener("mousedown", onDoc, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", close);
+    window.removeEventListener("scroll", onScroll, true);
+    if (viewPicker && viewPicker.menu === menu) viewPicker = null;
+  };
+  const onDoc = (e) => {
+    if (!menu.isConnected) { close(); return; }
+    if (e.target.closest?.(".db-view-picker-menu, .db-view-picker-btn, .view-menu, .view-icon-popover, .confirm-overlay")) return;
+    close();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      trigger.focus?.({ preventScroll: true });
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      const options = [...menu.querySelectorAll(".db-view-picker-option")];
+      if (!options.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const current = options.indexOf(document.activeElement);
+      let next = 0;
+      if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = options.length - 1;
+      else {
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        next = current < 0 ? (delta > 0 ? 0 : options.length - 1) : (current + delta + options.length) % options.length;
+      }
+      options[next]?.focus?.({ preventScroll: true });
+    }
+  };
+  const onScroll = (e) => {
+    if (e.target instanceof Element && e.target.closest?.(".db-view-picker-menu")) return;
+    close();
+  };
+  const choose = async (entry) => {
+    if (!entry) return;
+    const wasActive = entry.active;
+    close();
+    if (!wasActive) await selectTableView(tableId, entry.id);
+  };
+  for (const entry of entries) {
+    const showCount = data.show_view_counts !== false && entry.count != null;
+    const optionBtn = el("button", {
+      class: "db-view-picker-option",
+      type: "button",
+      role: "menuitemradio",
+      "aria-checked": entry.active ? "true" : "false",
+      title: entry.view ? `${entry.label}\nSwitch to this view` : entry.label,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); void choose(entry); },
+      oncontextmenu: entry.view ? (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const r = e.currentTarget.getBoundingClientRect();
+        close();
+        openViewMenu(entry.view, r.left, r.bottom + 2, tableId, data);
+      } : null,
+    },
+      viewIconEl(entry.view),
+      el("span", { class: "db-view-picker-option-label" }, entry.label),
+      showCount ? el("span", { class: "db-view-picker-count" }, `(${entry.count})`) : null,
+      entry.active ? el("span", { class: "mi db-view-picker-check", "aria-hidden": "true" }, "check") : null,
+    );
+    menu.append(el("div", { class: `db-view-picker-item${entry.active ? " active" : ""}`, role: "none" },
+      optionBtn,
+      entry.view ? el("button", {
+        class: "db-view-picker-dots mi",
+        type: "button",
+        title: "View options",
+        "aria-label": "View options",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+        onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
+          close();
+          openViewMenu(entry.view, r.left, r.bottom + 2, tableId, data);
+        },
+      }, "more_horiz") : null,
+    ));
+  }
+  if (!locked) {
+    menu.append(
+      el("div", { class: "menu-sep" }),
+      el("button", {
+        class: "db-view-picker-option db-view-picker-new",
+        type: "button",
+        role: "menuitem",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); close(); openNewViewDialog(tableId, data); },
+      },
+        el("span", { class: "mi", "aria-hidden": "true" }, "add"),
+        el("span", { class: "db-view-picker-option-label" }, "New view…"),
+      ),
+    );
+  }
+  document.body.append(menu);
+  trigger.setAttribute("aria-expanded", "true");
+  const ar = trigger.getBoundingClientRect();
+  const mr = menu.getBoundingClientRect();
+  let left = ar.left;
+  let top = ar.bottom + 4;
+  if (left + mr.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mr.width - 8);
+  if (top + mr.height > window.innerHeight - 8) top = Math.max(8, ar.top - mr.height - 4);
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+  viewPicker = { trigger, menu, close };
+  document.addEventListener("mousedown", onDoc, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", close);
+  window.addEventListener("scroll", onScroll, true);
+  requestAnimationFrame(() => {
+    if (!menu.isConnected) return;
+    const activeOption = menu.querySelector(".db-view-picker-item.active .db-view-picker-option") || menu.querySelector(".db-view-picker-option");
+    activeOption?.focus?.({ preventScroll: true });
+  });
+}
+
+/** Measure horizontal view bars and collapse them into the compact selector
+ *  when every tab/add button does not fit on one row. Vertical left tabs are
+ *  left untouched. */
+function syncCompactViewTabs(force = false) {
+  if (typeof document === "undefined") return;
+  for (const tabsEl of document.querySelectorAll(".db-view-tabs")) {
+    if (!(tabsEl instanceof HTMLElement)) continue;
+    const cs = getComputedStyle(tabsEl);
+    const horizontal = tabsEl.classList.contains("top") || cs.flexDirection === "row";
+    if (!horizontal) {
+      tabsEl.classList.remove("is-compact", "db-view-tabs-measuring");
+      delete tabsEl.dataset.viewTabsAvail;
+      delete tabsEl.dataset.viewTabsSynced;
+      if (viewPicker && viewPicker.trigger?.closest(".db-view-tabs") === tabsEl) closeViewPicker();
+      continue;
+    }
+    const avail = tabsEl.getBoundingClientRect().width;
+    if (!force && tabsEl.dataset.viewTabsSynced === "1" && tabsEl.dataset.viewTabsAvail === String(avail)) continue;
+    tabsEl.dataset.viewTabsSynced = "1";
+    tabsEl.dataset.viewTabsAvail = String(avail);
+    const wasCompact = tabsEl.classList.contains("is-compact");
+    tabsEl.classList.remove("is-compact");
+    tabsEl.classList.add("db-view-tabs-measuring");
+    const natural = tabsEl.getBoundingClientRect().width;
+    tabsEl.classList.remove("db-view-tabs-measuring");
+    const compact = shouldCollapseViewTabs({ horizontal: true, naturalWidth: natural, availableWidth: avail });
+    tabsEl.classList.toggle("is-compact", compact);
+    if (compact !== wasCompact) {
+      const trigger = tabsEl.querySelector(".db-view-picker-btn");
+      if (trigger) trigger.setAttribute("aria-expanded", compact && viewPicker && viewPicker.trigger === trigger ? "true" : "false");
+    }
+  }
+}
+
+function setupViewTabsResponsive() {
+  if (typeof document === "undefined") return;
+  const nodes = new Set(document.querySelectorAll(".db-view-tabs"));
+  if (typeof ResizeObserver !== "function") { syncCompactViewTabs(true); return; }
+  if (!viewTabsResizeObserver) {
+    viewTabsResizeObserver = new ResizeObserver(() => syncCompactViewTabs(false));
+  }
+  for (const old of [...viewTabsObserved]) {
+    if (!nodes.has(old)) {
+      viewTabsResizeObserver.unobserve(old);
+      viewTabsObserved.delete(old);
+    }
+  }
+  for (const node of nodes) {
+    if (!viewTabsObserved.has(node)) {
+      viewTabsObserved.add(node);
+      viewTabsResizeObserver.observe(node);
+    }
+  }
+  syncCompactViewTabs(true);
+}
+
+function queueViewTabsResponsive() {
+  // Measure synchronously after DOM insertion (layout is forced here, before
+  // paint, so there is no flash of overflowing tabs) and re-check on the next
+  // animation frame once any late layout/font work settles.
+  setupViewTabsResponsive();
+  if (viewTabsSyncQueued || typeof requestAnimationFrame !== "function") return;
+  viewTabsSyncQueued = true;
+  requestAnimationFrame(() => {
+    viewTabsSyncQueued = false;
+    setupViewTabsResponsive();
+  });
 }
 
 /** "New view" dialog: name, layout (Table/List/Board + board base property),
@@ -9823,6 +10096,31 @@ async function fetchTableForSpreadsheet(tableId) {
   return r.result;
 }
 
+/** Wait briefly for page images/fonts so PDF export includes them. */
+async function waitForPagePrintAssets() {
+  const pending = [...document.querySelectorAll("main.main img")].filter((img) => !img.complete).map((img) => new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (done) return; done = true; resolve(); };
+    img.addEventListener("load", finish, { once: true });
+    img.addEventListener("error", finish, { once: true });
+    setTimeout(finish, 4000);
+  }));
+  await Promise.all(pending);
+  try {
+    const fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    await Promise.race([fontsReady, new Promise((resolve) => setTimeout(resolve, 2000))]);
+  } catch { /* fonts are best-effort */ }
+}
+
+async function exportPagePdf(pageId, title) {
+  await waitForPagePrintAssets();
+  const res = await api.exportPagePdf?.({ title: title || "page" });
+  if (!res) { showToast("PDF export is not available"); return; }
+  if (res.canceled) return;
+  if (!res.ok) { showToast(`PDF export failed: ${res.error || "unknown error"}`); return; }
+  showToast(`Exported PDF to ${res.path}`);
+}
+
 async function exportDatabaseSpreadsheet(tableId, data, format) {
   const r = await api.request("table", { tableId: realTableId(tableId), raw: true });
   if (!r.ok) { showToast(`Export failed: ${r.error || "request failed"}`); return; }
@@ -11466,10 +11764,10 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type"];
 
 // System properties that are so internal they aren't shown in the panel at all.
-const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default"];
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type"];
 
 function lockedPropertyEntries(d) {
   const p = d.properties || {};
@@ -11683,6 +11981,7 @@ function favoriteStarButton(kind, id, favorite) {
 
 // White monochrome icons for the page/database menu items (16px, currentColor).
 const PAGE_ICONS = {
+  slides: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="8.5" rx="1.4"/><path d="M8 11.5v2M5.5 13.5h5"/></svg>',
   layout: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
   lock: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>',
   unlock: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0"/></svg>',
@@ -11785,6 +12084,8 @@ function renderPageMenu() {
     setDatabaseViewListOption(patch);
   };
   const fullWidthNow = !!(onCurrent && kind === "page" && sel.data.properties && sel.data.properties.full_width);
+  const pageTypeNow = kind === "page" && onCurrent && sel.data?.properties?.page_type === SLIDES_PAGE_TYPE ? "slides" : "document";
+  const canChangePageType = kind === "page" && onCurrent && !isRowOrTemplatePageData(sel.data);
   const maxWidthNow = viewNow.maxWidth ?? null;
   const openMaxWidthDialog = () => {
     closePageMenu();
@@ -11910,6 +12211,33 @@ function renderPageMenu() {
     sub.style.left = `${Math.round(sx)}px`;
     sub.style.top = `${Math.round(sy)}px`;
   };
+  const renderPageTypeSubmenu = () => {
+    if (state.pageMenu?.submenu !== "pagetype" || !canChangePageType) return;
+    const sub = el("div", { class: "page-menu page-submenu", style: "width:225px" });
+    const closeBoth = (fn) => { closePageMenu(); fn(); };
+    const locked = workspaceReadonly() || isLocked;
+    sub.append(
+      item("Document", () => closeBoth(() => { void setPageType(id, "document"); }), pageTypeNow !== "slides", locked, null, PAGE_ICONS.openFile),
+      item("Slides", () => closeBoth(() => { void setPageType(id, SLIDES_PAGE_TYPE); }), pageTypeNow === "slides", locked, null, PAGE_ICONS.slides),
+      el("div", { class: "filter-name-hint", style: "padding:4px 8px" }, "Slides pages split their blocks into slides on --- lines."),
+    );
+    document.body.append(sub);
+    const mr = menu.getBoundingClientRect();
+    const sr = sub.getBoundingClientRect();
+    let sx = mr.right + 4, sy = mr.top;
+    if (sx + sr.width > window.innerWidth - 8) sx = Math.max(8, mr.left - sr.width - 4);
+    if (sy + sr.height > window.innerHeight - 8) sy = Math.max(8, window.innerHeight - sr.height - 8);
+    sub.style.left = `${Math.round(sx)}px`;
+    sub.style.top = `${Math.round(sy)}px`;
+  };
+  let pageTypeItem = null;
+  if (canChangePageType) {
+    pageTypeItem = item("Page type", () => {
+      state.pageMenu.submenu = state.pageMenu.submenu === "pagetype" ? null : "pagetype";
+      renderPageMenu();
+    }, false, false, "has-submenu", PAGE_ICONS.slides);
+    pageTypeItem.append(el("span", { class: "page-menu-chevron" }, state.pageMenu.submenu === "pagetype" ? "‹" : "›"));
+  }
   const layoutItem = item("Layout", () => {
     state.pageMenu.submenu = state.pageMenu.submenu === "layout" ? null : "layout";
     renderPageMenu();
@@ -12000,6 +12328,7 @@ function renderPageMenu() {
         iconBtn(`Redo (${formatShortcut("Shift+Z", APP_PLATFORM)})`, !(hist && hist.canRedo()), redoIcon, () => redoPage(id)),
       ),
       el("div", { class: "menu-sep" }),
+      ...(pageTypeItem ? [pageTypeItem] : []),
       layoutItem,
       lockItem,
       privateItem,
@@ -12022,6 +12351,10 @@ function renderPageMenu() {
         const n = (r.result?.removed || []).length;
         showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
       }, false, false, null, PAGE_ICONS.clean),
+      item("Export as PDF…", () => {
+        closePageMenu();
+        void exportPagePdf(id, sel.data?.title || "page");
+      }, false, false, null, PAGE_ICONS.exportData),
       item("Open file in default app", () => {
         closePageMenu();
         if (!sel.data.path) return;
@@ -12101,6 +12434,7 @@ function renderPageMenu() {
     const r = menu.getBoundingClientRect();
     if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
     if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    renderPageTypeSubmenu();
     renderLayoutSubmenu();
     renderRowLimitSubmenu();
     renderExportSubmenu();
@@ -14208,6 +14542,7 @@ function setActiveBlock(uid) {
   for (const row of document.querySelectorAll(".block-row")) {
     row.classList.toggle("block-active", row.dataset.blockUid === String(uid));
   }
+  if (isSlidesPageData(state.selection && state.selection.data)) updateSlidesPreview();
 }
 
 /** Recompute numbered-list markers in place after inserting/splitting items. */
@@ -24241,7 +24576,10 @@ function renderBlockRow(block, index, blocks) {
     return el("div", attrs, renderVideoRecordingBlock(videoRecorder));
   }
   if (type === "divider") {
-    return el("div", rowAttrs(), controls(), marker(), el("hr", { class: "block-divider" }));
+    const attrs = rowAttrs();
+    // Clicking a divider previews the slide that starts after it.
+    attrs.onmousedown = (ev) => { if (!ev.target.closest?.(".block-controls")) setActiveBlock(uid); };
+    return el("div", attrs, controls(), marker(), el("hr", { class: "block-divider" }));
   }
   if (type === "image") {
     // Image blocks have no text editable, so the marker/placeholder is skipped.
@@ -24351,6 +24689,7 @@ function renderBlockRow(block, index, blocks) {
           sel.addRange(range);
         }
       }
+      if (isSlidesPageData(state.selection && state.selection.data)) updateSlidesPreview();
     },
     onkeydown: (e) => onBlockKeydown(e, block, blocks.indexOf(block), blocks),
     onfocus: () => setActiveBlock(uid),
@@ -27542,6 +27881,323 @@ function renderViewChrome(sel, opts) {
   );
 }
 
+// ---- Slides pages: slide splitting, preview, presentation player ----------
+let slidesPlayerCleanup = null;
+
+function slideInlineNode(tag, text, cls) {
+  const node = el(tag, { class: cls || null });
+  node.innerHTML = renderInlineHtml(text || "");
+  return node;
+}
+
+function renderSlideListGroup(listBlocks) {
+  const wrap = el("div", { class: "slide-list-group" });
+  for (let i = 0; i < listBlocks.length; i++) {
+    const b = listBlocks[i];
+    const depth = Math.max(0, Number(b.depth) || 0);
+    let marker = "•";
+    if (b.type === "todo") marker = b.checked ? "☑" : "☐";
+    else if (b.type === "numbered") {
+      let n = 1;
+      for (let j = i - 1; j >= 0; j--) {
+        const prev = listBlocks[j];
+        if (prev.type !== "numbered" || (prev.depth || 0) < depth) break;
+        if ((prev.depth || 0) === depth) n++;
+      }
+      marker = `${n}.`;
+    }
+    const row = el("div", {
+      class: `slide-list-row slide-list-${b.type}`,
+      style: depth ? `--slide-indent:${depth * 1.1}em` : null,
+    },
+      el("span", { class: "slide-list-marker", "aria-hidden": "true" }, marker),
+      slideInlineNode("span", b.text || "", "slide-list-text"),
+    );
+    wrap.append(row);
+  }
+  return wrap;
+}
+
+function renderSlideImageBlock(block) {
+  const info = parseImageLine(block.text || "");
+  if (!info) return el("div", { class: "slide-image-missing" }, "Invalid image");
+  const img = el("img", { class: "slide-image", src: assetFileUrl(info.path), alt: info.alt || "", draggable: "false" });
+  if (info.fill === "container" || info.width) img.style.objectFit = "cover";
+  return img;
+}
+
+function renderSlideTableBlock(block) {
+  let model = null;
+  try { model = parseTable(block.text || ""); } catch { model = null; }
+  if (!model || !Array.isArray(model.columns) || !model.columns.length || !Array.isArray(model.rows) || !model.rows.length) {
+    return el("pre", { class: "slide-code" }, block.text || "");
+  }
+  const useHead = model.headerRow === true;
+  const table = el("table", { class: "slide-table" });
+  const tbody = el("tbody");
+  model.rows.forEach((row, ri) => {
+    const tr = el("tr");
+    model.columns.forEach((col) => {
+      const td = el(useHead && ri === 0 ? "th" : "td");
+      td.innerHTML = renderInlineHtml(cellText(model, row.id, col.key) || "");
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+  table.append(tbody);
+  return table;
+}
+
+function renderSlideGroup(group) {
+  if (!group) return null;
+  if (group.kind === "images") {
+    const count = group.blocks.length;
+    return el("div", { class: `slide-image-grid slide-image-grid-${Math.min(count, 4)}` },
+      ...group.blocks.map((b) => renderSlideImageBlock(b)));
+  }
+  if (group.kind === "list") return renderSlideListGroup(group.blocks);
+  const b = group.block || {};
+  if (/^h[1-4]$/.test(b.type)) return slideInlineNode(b.type, b.text || "", `slide-heading slide-${b.type}`);
+  if (b.type === "quote") return slideInlineNode("blockquote", b.text || "", "slide-quote");
+  if (b.type === "spoiler") return slideInlineNode("p", b.text || "", "slide-spoiler");
+  if (b.type === "code" || b.type === "raw") {
+    const pre = el("pre", { class: "slide-code" });
+    const code = el("code");
+    try { code.innerHTML = highlightCode(b.text || "", b.lang || ""); } catch { code.textContent = b.text || ""; }
+    pre.append(code);
+    return pre;
+  }
+  if (b.type === "image") return el("div", { class: "slide-image-grid slide-image-grid-1" }, renderSlideImageBlock(b));
+  if (b.type === "video") {
+    const info = parseVideoLine(b.text || "");
+    if (!info) return el("div", { class: "slide-missing" }, "Invalid video");
+    return el("video", { class: "slide-video", src: attachmentUrl(info.path), controls: "controls", preload: "metadata", playsinline: "true" });
+  }
+  if (b.type === "audio") {
+    const info = parseAudioLine(b.text || "");
+    if (!info) return el("div", { class: "slide-missing" }, "Invalid audio");
+    return el("div", { class: "slide-audio" }, el("audio", { src: attachmentUrl(info.path), controls: "controls", preload: "metadata" }));
+  }
+  if (b.type === "table") return renderSlideTableBlock(b);
+  if (b.type === "drawing") {
+    const wrap = el("div", { class: "slide-drawing" });
+    try {
+      const scene = parseDrawingBlock(b.text || "");
+      if (scene) wrap.innerHTML = renderDrawingSvg(scene, { palette: drawingHighlightPalette(), background: "transparent", ink: "currentColor", resolveLink: drawingLinkResolver() });
+    } catch { /* fall back to text */ }
+    if (!wrap.childNodes.length) wrap.append(el("div", { class: "slide-missing" }, "Drawing"));
+    return wrap;
+  }
+  if (b.type === "link") {
+    const info = parseLinkLine(b.text || "");
+    if (!info) return slideInlineNode("p", b.text || "", "slide-paragraph");
+    const meta = info.meta || {};
+    return el("a", { class: "slide-link-card", href: info.url, onclick: (e) => { e.preventDefault(); api.openExternal?.(info.url); } },
+      meta.image ? el("img", { class: "slide-link-image", src: meta.image, alt: "", draggable: "false" }) : null,
+      el("span", { class: "slide-link-body" },
+        el("span", { class: "slide-link-title" }, meta.title || info.url),
+        meta.description ? el("span", { class: "slide-link-desc" }, meta.description) : null,
+        el("span", { class: "slide-link-url" }, info.url),
+      ),
+    );
+  }
+  if (b.type === "pagelink") {
+    const m = /^\[\[([^\]]+)\]\]$/.exec(String(b.text || "").trim());
+    const target = m ? state.elements.find((x) => x.id === m[1]) : null;
+    return el("div", { class: "slide-link-card slide-pagelink-card" },
+      target ? renderIconEl(target.icon, target.icon_image, { className: "slide-page-icon", color: target.icon_color }) : null,
+      el("span", { class: "slide-link-body" },
+        el("span", { class: "slide-link-title" }, target?.title || m?.[1] || "Missing page"),
+        el("span", { class: "slide-link-url" }, target?.kind === "database" ? "Database" : "Page"),
+      ),
+    );
+  }
+  return slideInlineNode("p", b.text || "", "slide-paragraph");
+}
+
+/** Render one slide's block list as a 16:9 slide canvas with adaptive layout. */
+function renderSlideCanvas(blocks, opts = {}) {
+  const layout = slideLayoutFor(blocks);
+  const canvas = el("div", {
+    class: `slide-canvas slide-layout-${layout}${opts.thumbnail ? " slide-canvas-thumb" : ""}`,
+    "data-slide-layout": layout,
+  });
+  const groups = groupSlideBlocks(blocks);
+  if (!groups.length) {
+    canvas.append(el("div", { class: "slide-empty" }, "Empty slide"));
+    return canvas;
+  }
+  if (layout === "cards") {
+    const headings = groups.filter((g) => /^h[1-4]$/.test(g.kind));
+    const cards = groups.filter((g) => !/^h[1-4]$/.test(g.kind));
+    for (const h of headings) canvas.append(renderSlideGroup(h));
+    const grid = el("div", { class: `slide-cards-grid slide-cards-${Math.min(cards.length, 4)}` },
+      ...cards.map((c) => el("div", { class: "slide-card" }, renderSlideGroup(c))));
+    canvas.append(grid);
+    return canvas;
+  }
+  for (const g of groups) canvas.append(renderSlideGroup(g));
+  return canvas;
+}
+
+function activeSlideIndexForPage() {
+  const blocks = editorBlocks();
+  let idx = blocks.findIndex((b) => String(b.__uid) === String(state.activeBlockUid));
+  if (idx < 0) {
+    const sel = window.getSelection();
+    const n = sel && sel.anchorNode ? sel.anchorNode : null;
+    const elNode = n && (n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement);
+    const row = elNode?.closest?.(".block-row");
+    if (row) idx = blocks.findIndex((b) => String(b.__uid) === String(row.dataset.blockUid));
+  }
+  return slideIndexForBlock(blocks, idx < 0 ? 0 : idx);
+}
+
+function renderSlidesPreviewPanel(host, blocks, currentIndex, pageData) {
+  if (!host) return;
+  const slides = splitSlides(blocks);
+  const idx = Math.max(0, Math.min(slides.length - 1, Math.trunc(Number(currentIndex)) || 0));
+  const slide = slides[idx] || { blocks: [] };
+  const counter = el("span", { class: "slides-preview-counter" }, `Slide ${idx + 1} of ${slides.length}`);
+  const presentBtn = el("button", {
+    class: "small-btn slides-play-btn", type: "button", title: "Present slides (fullscreen)", "aria-label": "Present slides",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openSlidesPlayer(pageData, blocks, idx); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "presentation"), "Present");
+  const canvas = renderSlideCanvas(slide.blocks);
+  canvas.classList.add("slides-preview-canvas");
+  host.replaceChildren(
+    el("div", { class: "slides-preview-head" }, counter, presentBtn),
+    canvas,
+    el("div", { class: "slides-preview-hint" }, "Type --- on its own line to start a new slide."),
+  );
+}
+
+function updateSlidesPreview() {
+  const sel = state.selection;
+  if (!sel || sel.kind !== "page" || !sel.data || state.revision || !isSlidesPageData(sel.data)) return;
+  const host = document.querySelector("[data-slides-preview]");
+  if (!host || !host.isConnected) return;
+  renderSlidesPreviewPanel(host, editorBlocks(), activeSlideIndexForPage(), sel.data);
+}
+
+function closeSlidesPlayer() {
+  if (slidesPlayerCleanup) { slidesPlayerCleanup(); slidesPlayerCleanup = null; }
+  document.querySelector(".slides-player-overlay")?.remove();
+  try {
+    if (document.fullscreenElement) {
+      const p = document.exitFullscreen?.();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
+
+/** Fullscreen slides player: arrows/space/click advance, right-click back,
+ *  bottom controls, overview card grid in the lower-right button, Esc exits. */
+function openSlidesPlayer(pageData, blocks, startIndex = 0) {
+  closeSlidesPlayer();
+  const slides = splitSlides(blocks);
+  if (!slides.length) return;
+  let index = Math.max(0, Math.min(slides.length - 1, Math.trunc(Number(startIndex)) || 0));
+  let overviewOpen = false;
+  const pageTitle = pageData?.title || "Slides";
+  const overlay = el("div", {
+    class: "slides-player-overlay", role: "dialog", "aria-modal": "true",
+    "aria-label": `Slides: ${pageTitle}`, tabindex: "0",
+  });
+  const stage = el("div", { class: "slides-player-stage" });
+  const counter = el("span", { class: "slides-player-counter", "aria-live": "polite" });
+  const overviewGrid = el("div", { class: "slides-player-overview-grid" });
+  const overview = el("div", { class: "slides-player-overview", "aria-hidden": "true" },
+    el("div", { class: "slides-player-overview-head" },
+      el("span", { class: "slides-player-overview-title" }, pageTitle),
+      el("span", { class: "slides-player-overview-count" }, `${slides.length} slide${slides.length === 1 ? "" : "s"}`),
+    ),
+    overviewGrid,
+  );
+  let gridBtn = null;
+  const syncOverview = () => {
+    overlay.classList.toggle("overview-open", overviewOpen);
+    overview.classList.toggle("open", overviewOpen);
+    overview.setAttribute("aria-hidden", overviewOpen ? "false" : "true");
+    gridBtn?.setAttribute("aria-expanded", overviewOpen ? "true" : "false");
+    if (overviewOpen) drawOverview();
+  };
+  const toggleOverview = (open = !overviewOpen) => { overviewOpen = open; syncOverview(); };
+  const draw = () => {
+    stage.replaceChildren(renderSlideCanvas(slides[index].blocks));
+    counter.textContent = `${index + 1} / ${slides.length}`;
+    overviewGrid.querySelectorAll(".slides-player-thumb").forEach((b, i) => b.classList.toggle("active", i === index));
+  };
+  const drawOverview = () => {
+    overviewGrid.replaceChildren(...slides.map((slide, i) => el("button", {
+      class: `slides-player-thumb${i === index ? " active" : ""}`, type: "button",
+      title: `Slide ${i + 1}`, "aria-label": `Go to slide ${i + 1}`,
+      onmousedown: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        index = i;
+        overviewOpen = false;
+        syncOverview();
+        draw();
+      },
+    },
+      el("span", { class: "slides-player-thumb-num" }, String(i + 1)),
+      renderSlideCanvas(slide.blocks, { thumbnail: true }),
+    )));
+  };
+  const next = () => { index = (index + 1) % slides.length; draw(); };
+  const prev = () => { index = (index - 1 + slides.length) % slides.length; draw(); };
+  const iconBtn = (icon, label, fn, extra = "") => el("button", {
+    class: `slides-player-btn mi${extra ? ` ${extra}` : ""}`, type: "button", title: label, "aria-label": label,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); fn(); },
+  }, icon);
+  gridBtn = el("button", {
+    class: "slides-player-btn slides-player-overview-btn mi", type: "button", title: "All slides", "aria-label": "All slides",
+    "aria-expanded": "false",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleOverview(); },
+  }, "layout_grid");
+  const controls = el("div", { class: "slides-player-controls" },
+    iconBtn("chevron_left", "Previous slide", prev),
+    counter,
+    iconBtn("chevron_right", "Next slide", next),
+    el("span", { class: "slides-player-spacer" }),
+    iconBtn("close", "Exit slides (Esc)", () => closeSlidesPlayer(), "slides-player-exit"),
+  );
+  overlay.append(stage, controls, gridBtn, overview);
+  stage.addEventListener("click", (e) => {
+    if (overviewOpen) { toggleOverview(false); return; }
+    if (e.target.closest?.("button, a, video, audio")) return;
+    next();
+  });
+  stage.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!overviewOpen) prev(); });
+  const onKey = (e) => {
+    const key = e.key;
+    if (key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSlidesPlayer(); return; }
+    if (key === "ArrowRight" || key === "ArrowDown" || key === " " || key === "PageDown") {
+      e.preventDefault(); e.stopPropagation();
+      if (!overviewOpen) next();
+      return;
+    }
+    if (key === "ArrowLeft" || key === "ArrowUp" || key === "PageUp") {
+      e.preventDefault(); e.stopPropagation();
+      if (!overviewOpen) prev();
+      return;
+    }
+    if (key === "Home") { e.preventDefault(); e.stopPropagation(); index = 0; draw(); return; }
+    if (key === "End") { e.preventDefault(); e.stopPropagation(); index = slides.length - 1; draw(); return; }
+    if (String(key).toLowerCase() === "g") { e.preventDefault(); e.stopPropagation(); toggleOverview(); }
+  };
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  slidesPlayerCleanup = () => document.removeEventListener("keydown", onKey, true);
+  draw();
+  drawOverview();
+  overlay.focus?.();
+  try {
+    const p = overlay.requestFullscreen?.();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch { /* fullscreen API is best-effort */ }
+}
+
 function renderPageEditor(d, sel) {
   const focus = state.drawingFocus;
   if (focus && focus.pageId === sel.id) {
@@ -27730,23 +28386,33 @@ function renderPageEditor(d, sel) {
     renderPrivateBadge(d),
     ro ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
   );
+  const slidesPage = isSlidesPageData(d);
+  let pageContent = templateBanner ? el("div", { class: "template-page-content" }, templateBanner, editor) : editor;
+  if (slidesPage) {
+    const previewPane = el("aside", { class: "slides-preview-pane", "data-slides-preview": "", "aria-label": "Slide preview" });
+    renderSlidesPreviewPanel(previewPane, editorBlocks(), activeSlideIndexForPage(), d);
+    pageContent = el("div", { class: "slides-editor-layout" },
+      el("div", { class: "slides-editor-pane" }, templateBanner ? el("div", { class: "template-page-content" }, templateBanner, editor) : editor),
+      previewPane,
+    );
+  }
   const chrome = renderViewChrome(sel, {
     kind: "page", id: sel.id, data: d,
-    fullWidth,
+    fullWidth: fullWidth || slidesPage,
     hasCover: !!d.properties?.cover,
     titleNode,
-    content: templateBanner ? el("div", { class: "template-page-content" }, templateBanner, editor) : editor,
+    content: pageContent,
   });
   const view = viewOptionsOf(d, "page");
   // Dynamic width: a manual max-width (Layout → Max width…) or the default
   // narrow (920px) / full width toggle.
   const pageMaxW = containerMaxWidth("page", view, fullWidth);
-  const pageMaxStyle = pageMaxW != null ? `max-width:${pageMaxW}px` : "max-width:none";
+  const pageMaxStyle = slidesPage ? "max-width:none" : (pageMaxW != null ? `max-width:${pageMaxW}px` : "max-width:none");
   // The TOC rail sits below the cover (so it starts under it) and sticks to
   // the top of the scroll viewport once the page scrolls past the cover.
-  return el("main", { class: `main ${viewClasses(view).join(" ")}`.trim() },
+  return el("main", { class: `main ${viewClasses(view).join(" ")}${slidesPage ? " slides-page" : ""}`.trim() },
     el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
-    view.toc ? renderPageToc(editorBlocks()) : null,
+    !slidesPage && view.toc ? renderPageToc(editorBlocks()) : null,
     el("div", { class: "page-container", style: pageMaxStyle }, chrome),
   );
 }
@@ -31034,6 +31700,11 @@ async function executeSuperAction(it) {
       if (sel.kind === "page" && sel.id) await openElement("page", sel.id, { newTab: true });
       return;
     }
+    case "page-export-pdf": {
+      const sel = state.selection;
+      if (sel.kind === "page" && sel.id) await exportPagePdf(sel.id, sel.data?.title || "page");
+      return;
+    }
     case "ai-open": openAiChat(); return;
     case "ai-new-chat": startNewAiChat(); return;
     case "ai-summarize": {
@@ -32270,6 +32941,28 @@ async function aiCoreMutate(cmd, args = {}) {
 async function executeAiTool(name, args = {}, mode = "") {
   const a = args && typeof args === "object" ? args : {};
   switch (name) {
+    case "read_feature_guide": {
+      const topics = Array.isArray(a.topics) ? a.topics : (typeof a.topic === "string" ? [a.topic] : []);
+      if (!topics.length) {
+        return {
+          ok: true,
+          available_topics: AI_FEATURE_GUIDE_TOPICS.map((t) => ({ id: t.id, title: t.title, summary: t.summary })),
+        };
+      }
+      const guide = featureGuideFor(topics);
+      if (!guide.sections.length) {
+        return {
+          ok: false,
+          error: `Unknown feature guide topic${guide.unknown.length === 1 ? "" : "s"}: ${guide.unknown.join(", ")}.`,
+          available_topics: AI_FEATURE_GUIDE_TOPICS.map((t) => t.id),
+        };
+      }
+      return {
+        ok: true,
+        guides: guide.sections.map((s) => ({ id: s.id, title: s.title, content: s.content })),
+        ...(guide.unknown.length ? { unknown: guide.unknown } : {}),
+      };
+    }
     case "list_workspace": {
       const [w, s, l, t] = await Promise.all([
         aiRequest("workspace_info", {}),
@@ -33306,11 +33999,13 @@ function renderCardModal() {
   const body = el("div", { class: "card-modal-body" }, renderMainContent());
   overlay.replaceChildren(el("div", { class: "card-modal-panel" }, toolbar, body));
   syncAudioUi();
+  queueViewTabsResponsive();
 }
 
 function render() {
   hideChartTooltip();
   closeDbRowMenu();
+  closeViewPicker();
   const modal = state.cardModal;
   const modalSelection = modal ? state.selection : null;
   if (modal) state.selection = modal.previous.selection;
@@ -33354,6 +34049,7 @@ function render() {
     renderCardModal();
   }
   syncAudioUi();
+  queueViewTabsResponsive();
   // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
   requestAnimationFrame(() => {
     const active = document.querySelector(".sidebar-row.active");
@@ -33455,6 +34151,7 @@ window.addEventListener("resize", () => {
   if (slash) renderSlashMenu();
   if (state.sidebarMode === "compact" && compactRecentLimit(window.innerHeight) !== lastCompactRecentLimit) render();
   refreshAiPlacement();
+  queueViewTabsResponsive();
 });
 document.addEventListener("mousedown", (e) => {
   if (state.sidebarOverlayOpen && !e.target.closest?.(".sidebar-hover-panel") && !e.target.closest?.(".compact-overlay-btn")) closeSidebarOverlay();
@@ -34074,6 +34771,7 @@ function restoreMainScroll(fresh, scrollTop, anchor) {
 function rerenderMain() {
   teardownPageToc();
   closeDbRowMenu();
+  closeViewPicker();
   if (state.cardModal) {
     const oldModalMain = document.querySelector(".card-modal-body > main.main");
     if (!oldModalMain) { render(); return; }
@@ -34086,6 +34784,7 @@ function rerenderMain() {
     const oldToolbar = document.querySelector(".card-modal-toolbar");
     if (oldToolbar) oldToolbar.replaceWith(renderCardModalToolbar());
     syncAudioUi();
+    queueViewTabsResponsive();
     return;
   }
   const old = document.querySelector("main.main");
@@ -34113,6 +34812,7 @@ function rerenderMain() {
   else if (frame && !nextFrame) frame.remove();
   else if (!frame && nextFrame && host) host.prepend(nextFrame);
   syncAudioUi();
+  queueViewTabsResponsive();
 }
 
 // ---- Fuzzy finder (Ctrl/Cmd+P): search + preview ---------------------------

@@ -4,6 +4,7 @@
   "private": true,
   "description": "A local-first, file-driven relational + document database with an editor-friendly UI.",
   "author": "Kasper Siggaard",
+  "license": "Apache-2.0",
   "desktopName": "baseless",
   "type": "module",
   "main": "electron/main.js",
@@ -29,6 +30,10 @@
     "files": [
       "electron/**/*",
       "package.json",
+      "LICENSE",
+      "NOTICE",
+      "CREDITS.md",
+      "TRADEMARK.md",
       "!electron/**/*.d.ts"
     ],
     "extraResources": [
