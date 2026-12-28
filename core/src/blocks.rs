@@ -15,6 +15,9 @@ pub enum BlockType {
     Quote,
     Code,
     Divider,
+    /// Slides step break: a standalone `+++` line. Reveals the next step in a
+    /// presentation; harmless on ordinary pages.
+    Step,
     /// Standalone image line: `![alt](assets/…){width=… crop=…}` kept verbatim in `text`.
     Image,
     /// Standalone audio line: `[audio](assets/…)` kept verbatim in `text`.
@@ -53,6 +56,7 @@ impl BlockType {
             BlockType::Quote => "quote",
             BlockType::Code => "code",
             BlockType::Divider => "divider",
+            BlockType::Step => "step",
             BlockType::Image => "image",
             BlockType::Audio => "audio",
             BlockType::Video => "video",
@@ -78,6 +82,7 @@ impl BlockType {
             "quote" | "blockquote" => BlockType::Quote,
             "code" | "codeblock" => BlockType::Code,
             "divider" | "hr" => BlockType::Divider,
+            "step" | "stepbreak" | "step-break" => BlockType::Step,
             "image" => BlockType::Image,
             "audio" => BlockType::Audio,
             "video" => BlockType::Video,
@@ -430,6 +435,14 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             continue;
         }
 
+        // Step break (Slides): a line of 3+ pluses.
+        if t.chars().all(|c| c == '+') && t.len() >= 3 {
+            flush(&mut para, &mut blocks);
+            blocks.push(Block::new(BlockType::Step, ""));
+            i += 1;
+            continue;
+        }
+
         // Headings (longest prefix first).
         if let Some(rest) = t.strip_prefix("#### ") {
             flush(&mut para, &mut blocks);
@@ -632,6 +645,7 @@ fn render_single(b: &Block) -> String {
             format!("```{}\n{}\n```", info.join(" "), b.text)
         }
         BlockType::Divider => "---".to_string(),
+        BlockType::Step => "+++".to_string(),
         BlockType::Image => b.text.clone(),
         BlockType::Audio => b.text.clone(),
         BlockType::Video => b.text.clone(),
@@ -653,6 +667,10 @@ pub fn markdown_input_rule(text: &str) -> Option<(BlockType, String)> {
     // Divider: a line of only dashes (3+).
     if text.len() >= 3 && text.chars().all(|c| c == '-') {
         return Some((BlockType::Divider, String::new()));
+    }
+    // Slides step break: a line of only pluses (3+).
+    if text.len() >= 3 && text.chars().all(|c| c == '+') {
+        return Some((BlockType::Step, String::new()));
     }
     // Fenced code start.
     if text == "```" || text == "~~~" {

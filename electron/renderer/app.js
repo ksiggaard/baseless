@@ -24,7 +24,7 @@ import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks 
 import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlockAt, deleteBlocksAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
 import { planBlockMoveToPage } from "./block-move-model.js";
 import { pickScrollAnchor, scrollTopForAnchor } from "./main-scroll.js";
-import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement } from "./sidebar-model.js";
+import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement, sidebarRowScrollDelta } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
 import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport, mermaidBackgroundColor } from "./mermaid-block.js";
@@ -41,8 +41,9 @@ import { tableTemplates, defaultTemplate, newRowArgs, templateSummary, templateP
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } from "./table-summary-model.js";
-import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor } from "./slides-model.js";
+import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, newSlideAppendPlan, splitSlideSteps, slideSettingsFor, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS, reorderSlides, moveSlide } from "./slides-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
+import { TABLE_RENDER_CHUNK, TABLE_AUTOFIT_ROW_CAP, cellEditNeedsReload, tableChunkEnd } from "./database-perf-model.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue, rollupNumberFormat } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, RECURRENCE_UNITS, normalizeRecurrence, recurrenceSummary, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
@@ -107,10 +108,13 @@ function stripBlockRuntime(block) {
 }
 
 function pageSnapshotFrom(title, blocks) {
-  return JSON.parse(JSON.stringify({
+  // Block fields are flat primitives; shallow-copying each block is enough to
+  // isolate the snapshot from future edits without a JSON deep-clone pass on
+  // every autosave. (createHistory also serializes it once for comparisons.)
+  return {
     title: title || "",
     blocks: (blocks || []).map(stripBlockRuntime),
-  }));
+  };
 }
 
 function historyForPage(id) {
@@ -257,9 +261,14 @@ function adoptMeta(info) {
   };
 }
 
+/** While rendering a read-only slide snapshot (e.g. an inline database on a
+ *  slide), force every table/cell renderer into its non-interactive mode. */
+let forceReadonlyRender = 0;
+
 /** True when the current selection is read-only: workspace readonly or the
  *  element is locked (page/database). */
 function currentReadonly() {
+  if (forceReadonlyRender > 0) return true;
   if (workspaceReadonly()) return true;
   const sel = state.selection;
   if (sel && sel.data && isElementLocked(sel.data)) return true;
@@ -1405,7 +1414,7 @@ async function savePage(id, title, blocks, properties, historyOpts = {}) {
     }
     // Record the saved content for page undo/redo (typing coalesces).
     recordPageHistory(id, r.result.title, (sel.kind === "page" && sel.id === id && sel.data ? sel.data.blocks : blocks), historyOpts.coalesce || 0);
-    await refresh();
+    if (!historyOpts.skipRefresh) await refresh();
   } else {
     state.queryError = r.error;
   }
@@ -1418,12 +1427,9 @@ function scheduleBodySave() {
   bodySaveTimer = setTimeout(async () => {
     const sel = state.selection;
     if (sel.kind !== "page" || !sel.data) return;
-    await savePage(sel.id, sel.data.title || "", sel.data.blocks || [], undefined, { coalesce: 1200 });
-    // Do not re-render the editor: the editable is the source of focus/cursor.
-    // Refresh only the sidebar so the title/order follows.
-    await refresh();
-    const items = document.querySelector(".sidebar .items");
-    if (items) items.replaceWith(renderSidebarItems());
+    // Body typing never changes sidebar title/order, so skip the extra sidebar
+    // IPC refresh + DOM rebuild after an autosave.
+    await savePage(sel.id, sel.data.title || "", sel.data.blocks || [], undefined, { coalesce: 1200, skipRefresh: true });
   }, 500);
 }
 
@@ -1447,8 +1453,7 @@ function saveTitle(id, title) {
     await refresh();
     const tab = state.tabs.find((t) => t.kind === "page" && t.id === id);
     if (tab) tab.title = title;
-    const items = document.querySelector(".sidebar .items");
-    if (items) items.replaceWith(renderSidebarItems());
+    refreshSidebarItems();
     refreshTopChrome();
   });
 }
@@ -1483,6 +1488,7 @@ const BLOCK_COMMANDS = [
   { type: "__button", keywords: ["button", "action", "flow", "automation", "run", "script"], label: "Button", hint: "Add a button that runs actions (dialog, set variable, branch, database…)" },
   { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
+  { type: "step", keywords: ["step", "step break", "+++", "reveal", "slides"], label: "Step break", hint: "Reveal the next part of a slide during a presentation (+++)" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
   { type: "__audio", keywords: ["audio", "sound", "voice", "record", "recording", "microphone", "mic", "music"], label: "Audio", hint: "Insert an audio file or record from the microphone" },
   { type: "__video", keywords: ["video", "movie", "clip", "record", "recording", "webcam", "camera", "film"], label: "Video", hint: "Upload a video file or record with the webcam" },
@@ -1498,7 +1504,7 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 }
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
-const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "audio", "video", "link", "table", "inlinedb", "pagelink", "drawing"]);
+const NON_EDITABLE_BLOCKS = new Set(["divider", "step", "image", "audio", "video", "link", "table", "inlinedb", "pagelink", "drawing"]);
 
 /** Table, inline database and drawing blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
@@ -2093,7 +2099,7 @@ function applyCommand(type) {
   }
   b.type = type;
   if (type === "spoiler") state.revealedSpoilers.add(String(uid));
-  if (type === "divider") {
+  if (type === "divider" || type === "step") {
     b.text = "";
   } else if (type === "drawing") {
     b.text = serializeDrawingBlock(emptyDrawing());
@@ -2103,7 +2109,7 @@ function applyCommand(type) {
   // Re-render edits and focus keeps the same block at the end of its text.
   blocksCommit();
   rerenderMain();
-  focusBlock(uid, type === "divider" ? "none" : "end");
+  focusBlock(uid, type === "divider" || type === "step" ? "none" : "end");
 }
 
 let pendingBlockFocusFrame = 0;
@@ -2304,9 +2310,27 @@ function focusTitleEnd() {
  * - select a non-text block (page-link, image, link) as a block;
  * - go back to the title (up from the first block).
  */
+/** Structural blocks hidden from the Slides editor body (dividers become
+ *  accordion headers; ```slide settings are edited via the visual popover). */
+function isSlidesStructuralBlock(block) {
+  return !!block && (block.type === "divider" || isSlideSettingsBlock(block));
+}
+
 function applyBlockNav(blocks, result) {
   if (!result) return;
   if (result.mode === "title") { focusTitleEnd(); return; }
+  // Slides pages render dividers as accordion headers instead of block rows, so
+  // arrow navigation skips over divider blocks to the next visible block.
+  if (document.querySelector(".block-editor.slides-accordion") && isSlidesStructuralBlock(blocks[result.index])) {
+    const activeIdx = blocks.findIndex((b) => String(b && b.__uid) === String(state.activeBlockUid));
+    const dir = activeIdx >= 0 && result.index < activeIdx ? -1 : 1;
+    let i = result.index;
+    while (i >= 0 && i < blocks.length && isSlidesStructuralBlock(blocks[i])) i += dir;
+    if (i < 0) { focusTitleEnd(); return; }
+    if (i >= blocks.length) return;
+    const textTarget = navKind(blocks[i].type) === "text";
+    result = { index: i, mode: textTarget ? "focus" : "select", caret: dir > 0 ? "start" : "end" };
+  }
   const b = blocks[result.index];
   if (!b) return;
   if (result.mode === "select") { selectBlockForKeyboard(b.__uid); return; }
@@ -3144,14 +3168,12 @@ async function appendPageReference(parentId, pageId) {
 function toggleExpanded(id) {
   if (state.expanded.has(id)) state.expanded.delete(id);
   else state.expanded.add(id);
-  const items = document.querySelector(".sidebar .items");
-  if (items) items.replaceWith(renderSidebarItems());
+  refreshSidebarItems();
 }
 
 function toggleSidebarSection(key) {
   state.sidebarSections[key] = !state.sidebarSections[key];
-  const items = document.querySelector(".sidebar .items");
-  if (items) items.replaceWith(renderSidebarItems());
+  refreshSidebarItems();
 }
 
 function renderSidebarSection(key, label, count, body, opts = {}) {
@@ -6005,6 +6027,143 @@ async function addRowNear(tableId, rowId, above) {
   await reloadTable(tableId);
 }
 
+/** Update every local copy of a row's display value (paged grouped responses
+ *  may carry separate copies in `rows` and `groups[].rows`). Returns snapshots
+ *  for rollback. */
+function setLocalTableRowValue(data, rowId, label, value, rowObj = null) {
+  const refs = [];
+  const seen = new Set();
+  const add = (r) => {
+    if (!r || r.id !== rowId || seen.has(r)) return;
+    seen.add(r);
+    refs.push({ row: r, label, prev: r[label] });
+    r[label] = value;
+  };
+  add(rowObj);
+  for (const r of data.rows || []) add(r);
+  for (const g of data.groups || []) for (const r of g.rows || []) add(r);
+  return refs;
+}
+
+function restoreLocalTableRowValues(refs) {
+  for (const ref of refs || []) ref.row[ref.label] = ref.prev;
+}
+
+/** True when an edit to `def` may change row filtering/sorting/grouping,
+ *  computed columns, conditional formatting, or a non-table layout. */
+function tableCellEditNeedsReload(tableId, data, def) {
+  const layout = normalizeViewLayout(data.layout);
+  const st = tableViewState(tableId);
+  const views = data.views || [];
+  const f = effectiveFilter(st, views);
+  const sorts = effectiveSorts(tableId, data);
+  const session = state.tableSort[tableId] || null;
+  const gb = effectiveGroupBy(tableId, data);
+  const defs = data.column_defs || [];
+  return cellEditNeedsReload({
+    layout,
+    defKeys: [def.key, def.label].filter(Boolean),
+    filterFields: filterIsEmpty(f) ? [] : [...filterFields(f)],
+    sortFields: (sorts || []).map((s) => s && s.field).filter(Boolean),
+    sessionSortKey: session ? session.key : null,
+    groupField: gb ? gb.field : null,
+    searchQuery: st.tempSearch || "",
+    hasComputedColumn: defs.some((d) => propTypeForColumn(d) === "formula" || !!rollupConfig(d)),
+    hasRowFormatting: !!(data.row_formatting && Array.isArray(data.row_formatting.rules) && data.row_formatting.rules.length),
+  });
+}
+
+/** Re-render just one cell after a local row value update. */
+function patchTableCellDom(tableId, rowId, def, row) {
+  const tables = [...document.querySelectorAll("table.db-grid")].filter((t) => t.dataset.tableId === tableId);
+  for (const table of tables) {
+    for (const tr of table.querySelectorAll("tbody tr[data-row-id]")) {
+      if (tr.dataset.rowId !== rowId) continue;
+      const td = [...tr.children].find((c) => c.dataset.colKey === def.key);
+      if (td) td.replaceWith(renderEditableCell(row, def, tableId));
+    }
+  }
+}
+
+/** Recompute visible summary-footer cells from the table's full row list. */
+function refreshTableSummaryCells(tableId, data) {
+  if (!data) return;
+  const defs = data.column_defs || [];
+  const summaryConfig = normalizeSummaries(data.summaries);
+  const tables = [...document.querySelectorAll("table.db-grid")].filter((t) => t.dataset.tableId === tableId);
+  for (const table of tables) {
+    const gridRows = table.__dbRows || [];
+    for (const td of table.querySelectorAll("tfoot .db-summary-cell[data-summary-key]")) {
+      const key = td.dataset.summaryKey;
+      const def = defs.find((d) => d.key === key);
+      if (!def) continue;
+      const aggId = summaryConfig[def.key] || "";
+      const result = aggId ? computeColumnSummary(gridRows, def, aggId) : null;
+      const btn = td.querySelector(".db-summary-btn");
+      if (!btn) continue;
+      btn.classList.toggle("db-summary-active", !!result);
+      btn.dataset.summaryAgg = aggId;
+      if (result) btn.replaceChildren(summaryValueNode(result, def));
+      else btn.replaceChildren(el("span", { class: "mi db-summary-add", "aria-hidden": "true" }, "add"));
+    }
+  }
+}
+
+/** Commit one table cell edit optimistically + in place; only reload the table
+ *  when the changed value affects the view structure/computed display. */
+async function commitTableCellValue(tableId, row, def, value) {
+  const data = currentTableData(tableId);
+  if (!data) return false;
+  const label = def.label || def.key;
+  const localRefs = setLocalTableRowValue(data, row.id, label, value, row);
+  patchTableCellDom(tableId, row.id, def, row);
+  refreshTableSummaryCells(tableId, data);
+  const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: realTableId(tableId), value });
+  if (!res) {
+    restoreLocalTableRowValues(localRefs);
+    patchTableCellDom(tableId, row.id, def, row);
+    refreshTableSummaryCells(tableId, data);
+    return false;
+  }
+  if (currentTableData(tableId) !== data) return true;
+  if (tableCellEditNeedsReload(tableId, data, def)) {
+    await reloadTable(tableId);
+    return true;
+  }
+  if ((def.key === "title" || def.key === "name") && row.page) {
+    const entry = state.elements.find((e) => e.kind === "page" && e.id === row.page);
+    if (entry) {
+      entry.title = value == null ? "" : String(value);
+      refreshSidebarItems();
+    }
+    const tab = state.tabs.find((t) => t.kind === "page" && t.id === row.page);
+    if (tab) tab.title = value == null ? "" : String(value);
+  }
+  return true;
+}
+
+let dbRenderMoreObserver = null;
+function observeDbRenderMore(target, load) {
+  if (!target || typeof IntersectionObserver === "undefined") return;
+  if (!dbRenderMoreObserver) {
+    dbRenderMoreObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const fn = entry.target.__loadMore;
+        if (fn) fn();
+      }
+    }, { rootMargin: "400px 0px" });
+  }
+  target.__loadMore = load;
+  dbRenderMoreObserver.observe(target);
+}
+function resetDbRenderMoreObserver() {
+  if (dbRenderMoreObserver) {
+    dbRenderMoreObserver.disconnect();
+    dbRenderMoreObserver = null;
+  }
+}
+
 /** Typed cell editor for the database table (ADR-0010/typed columns). */
 function renderEditableCell(row, def, tableId) {
   const label = def.label;
@@ -6019,13 +6178,12 @@ function renderEditableCell(row, def, tableId) {
   const overflow = columnOverflow(def);
   // Mark the cell with its column's long-content mode (ellipsis | wrap | resize).
   const cell = (attrs, ...kids) => {
-    const td = el("td", { ...attrs, class: `${attrs.class || ""} cell-ov-${overflow}`.trim() }, ...kids);
+    const td = el("td", { "data-col-key": def.key, ...attrs, class: `${attrs.class || ""} cell-ov-${overflow}`.trim() }, ...kids);
     return td;
   };
 
   const commit = async (value) => {
-    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value });
-    if (res) await reloadTable(tableId);
+    await commitTableCellValue(tableId, row, def, value);
   };
 
   // Formula: computed read-only value (evaluated by the core).
@@ -6082,36 +6240,12 @@ function renderEditableCell(row, def, tableId) {
 
   if (ptype === "checkbox") {
     const on = val === true;
-    const paint = (btn, state) => {
-      btn.classList.toggle("checked", state);
-      btn.title = state ? "Checked" : "Unchecked";
-      btn.textContent = state ? "✓" : "";
-    };
     const btn = el("button", {
       class: `prop-check${on ? " checked" : ""}`, title: on ? "Checked" : "Unchecked",
       onmousedown: async (e) => {
         e.preventDefault(); e.stopPropagation();
         if (ro) return;
-        // Optimistic: flip the row model + the button right away, then persist
-        // in the background. A full table reload only happens when the active
-        // view's filter/sort/grouping depends on this column (so the row may
-        // move or disappear), and scroll positions are preserved.
-        const next = row[label] !== true;
-        row[label] = next;
-        paint(btn, next);
-        const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value: next });
-        if (!res) { row[label] = !next; paint(btn, !next); return; }
-        const data = currentTableData(tableId);
-        if (!data) return;
-        const st = tableViewState(tableId);
-        const views = data.views || [];
-        const f = effectiveFilter(st, views);
-        const dependsOnFilter = !filterIsEmpty(f) && filterFields(f).has(def.key);
-        const sorts = effectiveSorts(tableId, data) || [];
-        const dependsOnSort = sorts.some((x) => x && x.field === def.key);
-        const gb = effectiveGroupBy(tableId, data);
-        const dependsOnGroup = !!(gb && gb.field === def.key);
-        if (dependsOnFilter || dependsOnSort || dependsOnGroup) await reloadTable(tableId);
+        await commitTableCellValue(tableId, row, def, row[label] !== true);
       },
     }, on ? "✓" : "");
     return cell({ class: "cell-edit cell-check" }, btn);
@@ -6355,8 +6489,7 @@ function renderEditableCell(row, def, tableId) {
     }
     const newVal = text === "" ? null : text;
     if ((val == null ? null : String(val)) === (newVal == null ? null : String(newVal))) return;
-    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value: newVal });
-    if (res) await reloadTable(tableId);
+    await commit(newVal);
   });
   if (isTitle) {
     // The title column shows the row page's icon (emoji/material/image, or the
@@ -7154,8 +7287,12 @@ function renderEditableTable(tableId, data) {
     }
     headRow.append(el("th", { class: "th-filler" }));
     table.append(el("thead", {}, headRow));
+    table.__dbRows = gridRows;
     const tbody = el("tbody", {});
-    for (const row of gridRows) {
+    const rowCount = gridRows.length;
+    let rendered = 0;
+    let sentinel = null;
+    const makeRow = (row) => {
       const fmt = rowFormatFor(row);
       const selectedRow = !!(state.rowSelection[tableId] && state.rowSelection[tableId].has(row.id));
       const tr = el("tr", {
@@ -7166,16 +7303,42 @@ function renderEditableTable(tableId, data) {
       });
       for (const c of columns) {
         const def = columnDefByLabel(defs, c);
-        if (def) {
-          tr.append(renderEditableCell(row, def, tableId));
-        } else {
-          tr.append(renderValue(row[c]));
-        }
+        if (def) tr.append(renderEditableCell(row, def, tableId));
+        else tr.append(renderValue(row[c]));
       }
       if (!ro) tr.append(el("td", { class: "cell-actions" }));
       tr.append(el("td", { class: "cell-filler" }));
-      tbody.append(tr);
+      return tr;
+    };
+    const appendUpTo = (end) => {
+      const frag = document.createDocumentFragment();
+      for (let i = rendered; i < end; i++) frag.append(makeRow(gridRows[i]));
+      rendered = end;
+      if (sentinel) sentinel.before(frag);
+      else tbody.append(frag);
+    };
+    if (rowCount > TABLE_RENDER_CHUNK) {
+      const moreBtn = el("button", { class: "small-btn db-more-rows-btn", type: "button" });
+      const loadMore = () => {
+        const before = rendered;
+        appendUpTo(tableChunkEnd(rendered, rowCount, TABLE_RENDER_CHUNK));
+        if (rendered >= rowCount) {
+          if (dbRenderMoreObserver && sentinel) dbRenderMoreObserver.unobserve(sentinel);
+          sentinel?.remove();
+          sentinel = null;
+        } else {
+          moreBtn.textContent = `Show more rows (${rendered} of ${rowCount})`;
+        }
+        return rendered > before;
+      };
+      moreBtn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); loadMore(); });
+      sentinel = el("tr", { class: "db-more-rows-row" },
+        el("td", { colspan: String(columns.length + (!ro ? 1 : 0) + 1) }, moreBtn));
+      tbody.append(sentinel);
+      observeDbRenderMore(sentinel, loadMore);
     }
+    appendUpTo(Math.min(TABLE_RENDER_CHUNK, rowCount));
+    if (sentinel) sentinel.querySelector(".db-more-rows-btn").textContent = `Show more rows (${rendered} of ${rowCount})`;
     table.append(tbody);
     const summaryRow = el("tr", { class: "db-summary-row" });
     for (const c of columns) {
@@ -10986,7 +11149,9 @@ function fitResizeColumnsInTable(table) {
     // Header: icon + label (+ sort arrow). With the narrow starting width the
     // header overflows, so scrollWidth is its natural content width.
     let need = Math.ceil(th.scrollWidth) + 6;
+    let measuredRows = 0;
     for (const tr of table.querySelectorAll("tbody tr[data-row-id]")) {
+      if (++measuredRows > TABLE_AUTOFIT_ROW_CAP) break;
       const td = tr.cells[idx];
       if (!td) continue;
       const inp = td.querySelector(".cell-input");
@@ -11965,10 +12130,23 @@ async function toggleFavorite(kind, id) {
   rerenderMain();
 }
 
-/** Re-render just the sidebar item list (sections, favorites, tree). */
+/** Re-render just the sidebar item list (sections, favorites, tree) while
+ *  keeping its scroll position exactly where the user left it. */
 function refreshSidebarItems() {
   const items = document.querySelector(".sidebar .items");
-  if (items) items.replaceWith(renderSidebarItems());
+  if (!items) return;
+  const scrollTop = items.scrollTop;
+  const next = renderSidebarItems();
+  items.replaceWith(next);
+  next.scrollTop = scrollTop;
+}
+
+/** Bring an active sidebar row into view only when it is completely outside
+ *  the scroller; partially/fully visible rows never move the sidebar. */
+function ensureSidebarRowVisible(scroller, row) {
+  if (!scroller || !row) return;
+  const delta = sidebarRowScrollDelta(scroller.getBoundingClientRect(), row.getBoundingClientRect());
+  if (delta) scroller.scrollTop += delta;
 }
 
 function favoriteStarButton(kind, id, favorite) {
@@ -12471,14 +12649,37 @@ function renderPageRefHtml(id) {
 }
 
 function renderInlineHtml(text) {
-  // Copied app links (`baseless://page/<id>` / `baseless://database/<id>`) are
-  // page references: convert them before tokenizing so they render as chips.
+  return inlineHtmlFromTokens(inlineTokensFor(text));
+}
+
+/** Tokenize inline markdown, converting copied baseless:// links to page refs. */
+function inlineTokensFor(text) {
   const src = convertBaselessLinks(text);
-  // Recursive tokenizer (mirrors core/src/blocks.rs inline_tokens): wrappers
-  // recurse into their inner text and combine flags on the produced tokens,
-  // so nested formats (bold+underline, highlight+bold, ...) work.
   const tokens = [];
   tokenizeInline(src, tokens);
+  return tokens;
+}
+
+/** Structural signature of inline tokens (formatting/links, ignoring text
+ *  lengths) so plain typing inside a block does not rewrite its DOM. */
+function inlineTokenSignature(tokens) {
+  if (!tokens || !tokens.length) return "";
+  return tokens.map((t) => {
+    let s = "";
+    if (t.code) s += "c";
+    if (t.pageRef) s += `p:${t.pageRef};`;
+    if (t.link) s += `l:${t.link};`;
+    if (t.strike) s += "s";
+    if (t.highlight) s += `h:${t.highlight};`;
+    if (t.color) s += `f:${t.color};`;
+    if (t.underline) s += "u";
+    if (t.italic) s += "i";
+    if (t.bold) s += "b";
+    return s || "-";
+  }).join("|");
+}
+
+function inlineHtmlFromTokens(tokens) {
   return tokens.map((t) => {
     let html = escapeHtml(t.text);
     if (t.code) return `<code>${html}</code>`;
@@ -12496,6 +12697,59 @@ function renderInlineHtml(text) {
     if (t.bold) html = `<strong>${html}</strong>`;
     return html;
   }).join("");
+}
+
+/** Render inline markdown into an editable and remember its structural sig. */
+function setEditableInlineHtml(editable, text) {
+  const tokens = inlineTokensFor(text || "");
+  editable.innerHTML = inlineHtmlFromTokens(tokens);
+  editable.__inlineSig = inlineTokenSignature(tokens);
+}
+
+const PLAIN_INLINE_RE = /[*~`<\[\]]|baseless:\/\//;
+
+/** Live inline formatting while typing: only touch the contenteditable DOM
+ *  when the markdown formatting structure actually changes. Plain keystrokes
+ *  keep the browser's native text editing (no innerHTML swap, no caret work). */
+function syncEditableInlineRendering(editable, markdown) {
+  if (!editable || !editable.isConnected) return;
+  const text = markdown == null ? "" : String(markdown);
+  const plainDom = editable.children.length === 0;
+  if (plainDom && !PLAIN_INLINE_RE.test(text)) {
+    editable.__inlineSig = text ? "-" : "";
+    return;
+  }
+  const tokens = inlineTokensFor(text);
+  const sig = inlineTokenSignature(tokens);
+  if (editable.__inlineSig === sig) return;
+  const structured = tokens.some((t) => t.code || t.pageRef || t.link || t.strike || t.highlight || t.color || t.underline || t.italic || t.bold);
+  if (plainDom && !structured) {
+    // Still plain source (e.g. typing an incomplete ** marker): leave the DOM
+    // and caret untouched; the markers stay visible as typed.
+    editable.__inlineSig = sig;
+    return;
+  }
+  const caretOff = caretOffsetInEditable(editable);
+  const selectedOff = caretOff == null ? selectionOffsetsInEditable(editable) : null;
+  editable.innerHTML = inlineHtmlFromTokens(tokens);
+  editable.__inlineSig = sig;
+  const range = document.createRange();
+  if (caretOff != null) {
+    const pt = pointAtTextOffset(editable, caretOff);
+    range.setStart(pt.node, pt.offset);
+    range.collapse(true);
+  } else if (selectedOff) {
+    const startPt = pointAtTextOffset(editable, selectedOff.start);
+    const endPt = pointAtTextOffset(editable, selectedOff.end);
+    range.setStart(startPt.node, startPt.offset);
+    range.setEnd(endPt.node, endPt.offset);
+  } else {
+    range.selectNodeContents(editable);
+    range.collapse(false);
+  }
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
 /** Tokenize inline markdown into an array of tokens. */
@@ -12528,100 +12782,105 @@ function plainTextOfMarkdown(md) {
 }
 
 function tokenizeInline(text, tokens) {
+  tokenizeInlineRange(text, 0, text.length, tokens);
+}
+
+/** Index-based recursive inline tokenizer (avoids O(n²) substring slicing). */
+function tokenizeInlineRange(text, from, to, tokens) {
   let plain = "";
   const pushPlain = () => { if (plain) { tokens.push({ text: plain }); plain = ""; } };
-  // Recurse into inner, then apply `apply` to the tokens it produced.
-  const nested = (inner, apply) => {
-    const start = tokens.length;
-    tokenizeInline(inner, tokens);
-    for (let k = start; k < tokens.length; k++) apply(tokens[k]);
+  const nested = (start, end, apply) => {
+    const tokStart = tokens.length;
+    tokenizeInlineRange(text, start, end, tokens);
+    for (let k = tokStart; k < tokens.length; k++) apply(tokens[k]);
   };
-  let i = 0;
-  while (i < text.length) {
-    const rest = text.slice(i);
-    if (rest[0] === "`") {
-      const end = rest.indexOf("`", 1);
-      if (end > 1) { pushPlain(); tokens.push({ text: rest.slice(1, end), code: true }); i += end + 1; continue; }
+  let i = from;
+  while (i < to) {
+    const ch = text[i];
+    if (ch === "`") {
+      const end = text.indexOf("`", i + 1);
+      if (end > i + 1 && end < to) { pushPlain(); tokens.push({ text: text.slice(i + 1, end), code: true }); i = end + 1; continue; }
     }
-    if (rest.startsWith("<u>")) {
-      const end = rest.indexOf("</u>", 3);
-      if (end > 3) { pushPlain(); nested(rest.slice(3, end), (t) => { t.underline = true; }); i += end + 4; continue; }
+    if (ch === "<" && text.startsWith("<u>", i)) {
+      const end = text.indexOf("</u>", i + 3);
+      if (end > i + 3 && end < to) { pushPlain(); nested(i + 3, end, (t) => { t.underline = true; }); i = end + 4; continue; }
     }
-    if (rest.startsWith("<mark data-color=\"")) {
-      const afterPrefix = rest.slice("<mark data-color=\"".length);
-      const q = afterPrefix.indexOf("\"");
-      if (q > 0 && afterPrefix.slice(q, q + 2) === "\">") {
-        const color = afterPrefix.slice(0, q);
-        const innerStart = "<mark data-color=\"".length + q + 2;
-        const end = rest.indexOf("</mark>", innerStart);
-        if (end > innerStart) {
+    if (ch === "<" && text.startsWith("<mark data-color=\"", i)) {
+      const prefixLen = "<mark data-color=\"".length;
+      const q = text.indexOf("\"", i + prefixLen);
+      if (q > i + prefixLen && q + 2 <= to && text.startsWith("\">", q)) {
+        const color = text.slice(i + prefixLen, q);
+        const innerStart = q + 2;
+        const end = text.indexOf("</mark>", innerStart);
+        if (end > innerStart && end < to) {
           pushPlain();
           const c = HIGHLIGHT_COLORS.includes(color) ? color : "yellow";
-          nested(rest.slice(innerStart, end), (t) => { t.highlight = c; });
-          i += end + 7;
+          nested(innerStart, end, (t) => { t.highlight = c; });
+          i = end + 7;
           continue;
         }
       }
     }
-    if (rest.startsWith("<span data-color=\"")) {
-      const afterPrefix = rest.slice("<span data-color=\"".length);
-      const q = afterPrefix.indexOf("\"");
-      if (q > 0 && afterPrefix.slice(q, q + 2) === "\">") {
-        const color = afterPrefix.slice(0, q);
-        const innerStart = "<span data-color=\"".length + q + 2;
-        const end = rest.indexOf("</span>", innerStart);
-        if (end > innerStart) {
+    if (ch === "<" && text.startsWith("<span data-color=\"", i)) {
+      const prefixLen = "<span data-color=\"".length;
+      const q = text.indexOf("\"", i + prefixLen);
+      if (q > i + prefixLen && q + 2 <= to && text.startsWith("\">", q)) {
+        const color = text.slice(i + prefixLen, q);
+        const innerStart = q + 2;
+        const end = text.indexOf("</span>", innerStart);
+        if (end > innerStart && end < to) {
           pushPlain();
           const c = HIGHLIGHT_COLORS.includes(color) ? color : "yellow";
-          nested(rest.slice(innerStart, end), (t) => { t.color = c; });
-          i += end + 7;
+          nested(innerStart, end, (t) => { t.color = c; });
+          i = end + 7;
           continue;
         }
       }
     }
-    if (rest.startsWith("~~")) {
-      const end = rest.indexOf("~~", 2);
-      if (end > 2) { pushPlain(); nested(rest.slice(2, end), (t) => { t.strike = true; }); i += end + 2; continue; }
+    if (ch === "~" && text.startsWith("~~", i)) {
+      const end = text.indexOf("~~", i + 2);
+      if (end > i + 2 && end < to) { pushPlain(); nested(i + 2, end, (t) => { t.strike = true; }); i = end + 2; continue; }
     }
-    if (rest.startsWith("[[")) {
-      const end = rest.indexOf("]]", 2);
-      if (end > 2) {
-        const id = rest.slice(2, end);
+    if (ch === "[" && text.startsWith("[[", i)) {
+      const end = text.indexOf("]]", i + 2);
+      if (end > i + 2 && end < to) {
+        const id = text.slice(i + 2, end);
         if (/^[A-Za-z0-9_-]+$/.test(id)) {
-          pushPlain(); tokens.push({ text: id, pageRef: id }); i += end + 2; continue;
+          pushPlain(); tokens.push({ text: id, pageRef: id }); i = end + 2; continue;
         }
       }
     }
-    if (rest[0] === "[") {
-      const close = rest.indexOf("](");
-      if (close > 1) {
-        const urlEnd = rest.indexOf(")", close + 2);
-        if (urlEnd > close + 2) {
-          const t = rest.slice(1, close);
-          const url = rest.slice(close + 2, urlEnd);
-          if (t && url && !url.includes(" ")) {
-            pushPlain(); nested(t, (tok) => { tok.link = url; }); i += urlEnd + 1; continue;
+    if (ch === "[") {
+      const close = text.indexOf("](", i + 1);
+      if (close > i + 1 && close < to) {
+        const urlEnd = text.indexOf(")", close + 2);
+        if (urlEnd > close + 2 && urlEnd < to) {
+          const label = text.slice(i + 1, close);
+          const url = text.slice(close + 2, urlEnd);
+          if (label && url && !url.includes(" ")) {
+            pushPlain(); nested(i + 1, close, (tok) => { tok.link = url; }); i = urlEnd + 1; continue;
           }
         }
       }
     }
-    if (rest.startsWith("***")) {
-      const end = rest.indexOf("***", 3);
-      if (end > 3) { pushPlain(); nested(rest.slice(3, end), (t) => { t.bold = true; t.italic = true; }); i += end + 3; continue; }
+    if (ch === "*" && text.startsWith("***", i)) {
+      const end = text.indexOf("***", i + 3);
+      if (end > i + 3 && end < to) { pushPlain(); nested(i + 3, end, (t) => { t.bold = true; t.italic = true; }); i = end + 3; continue; }
     }
-    if (rest.startsWith("**")) {
-      const end = rest.indexOf("**", 2);
-      if (end > 2) { pushPlain(); nested(rest.slice(2, end), (t) => { t.bold = true; }); i += end + 2; continue; }
+    if (ch === "*" && text.startsWith("**", i)) {
+      const end = text.indexOf("**", i + 2);
+      if (end > i + 2 && end < to) { pushPlain(); nested(i + 2, end, (t) => { t.bold = true; }); i = end + 2; continue; }
     }
-    if (rest[0] === "*" && !rest.startsWith("**")) {
-      const end = rest.indexOf("*", 1);
-      if (end > 1) { pushPlain(); nested(rest.slice(1, end), (t) => { t.italic = true; }); i += end + 1; continue; }
+    if (ch === "*" && !text.startsWith("**", i)) {
+      const end = text.indexOf("*", i + 1);
+      if (end > i + 1 && end < to) { pushPlain(); nested(i + 1, end, (t) => { t.italic = true; }); i = end + 1; continue; }
     }
-    plain += rest[0];
+    plain += ch;
     i++;
   }
   pushPlain();
 }
+
 
 /** Serialize an editable DOM back to markdown inline source (inverse of renderInlineHtml). */
 function domToMarkdown(root) {
@@ -12687,6 +12946,7 @@ function domToMarkdown(root) {
 /** Markdown input rule mirroring core/src/blocks.rs markdown_input_rule. */
 function markdownInputRule(text) {
   if (text.length >= 3 && /^-+$/.test(text)) return { type: "divider", text: "", checked: false };
+  if (text.length >= 3 && /^\+{3,}$/.test(text)) return { type: "step", text: "", checked: false };
   if (text === "```" || text === "~~~") return { type: "code", text: "", checked: false };
   for (const [prefix, type] of [["#### ", "h4"], ["### ", "h3"], ["## ", "h2"], ["# ", "h1"]]) {
     if (text.startsWith(prefix)) return { type, text: text.slice(prefix.length), checked: false };
@@ -13430,23 +13690,32 @@ function dragGroupUids(uid) {
 }
 
 function dropTargetIndex(clientY, groupUids) {
-  const rows = [...document.querySelectorAll(".block-editor .block-row")];
-  // Slot = number of non-dragged rows whose vertical midpoint is above the pointer.
-  let slot = 0;
+  const rows = [...document.querySelectorAll(".block-editor .block-row[data-block-uid]")];
+  const remaining = editorBlocks().filter((b) => !groupUids.has(String(b.__uid)));
+  // Map the row under the pointer back to its index in the block array so
+  // hidden structural blocks (Slides divider headers, column wrappers) do not
+  // throw off the insertion index.
+  let insertAt = remaining.length;
   let indicatorY = null;
   for (const row of rows) {
     if (groupUids.has(String(row.dataset.blockUid))) continue;
     const r = row.getBoundingClientRect();
-    if (clientY > r.top + r.height / 2) { slot++; indicatorY = r.bottom; }
-    else if (indicatorY === null) { indicatorY = r.top; }
+    if (!r.height) continue;
+    if (clientY <= r.top + r.height / 2) {
+      const idx = remaining.findIndex((b) => String(b.__uid) === String(row.dataset.blockUid));
+      if (idx >= 0) insertAt = idx;
+      indicatorY = r.top;
+      break;
+    }
+    indicatorY = r.bottom;
   }
   if (indicatorY === null) {
     const ed = document.querySelector(".block-editor");
     indicatorY = ed ? ed.getBoundingClientRect().top : 0;
   }
   blockDrag.indicatorY = indicatorY;
-  blockDrag.dropIndex = slot;
-  return slot;
+  blockDrag.dropIndex = insertAt;
+  return insertAt;
 }
 
 function renderDropIndicator(y, x, width) {
@@ -13877,6 +14146,7 @@ function blockMarkdownForClipboard(b) {
       return "```" + info + "\n" + t + "\n```";
     }
     case "divider": return "---";
+    case "step": return "+++";
     case "raw": return t;
     case "table": return "```table\n" + t + "\n```";
     case "paragraph": return t === "" ? EMPTY_PARAGRAPH_MARKER : t;
@@ -14158,7 +14428,7 @@ document.addEventListener("mousedown", (e) => {
   const t = e.target;
   if (!(t instanceof Element)) return;
   if (!t.closest("main.main")) return;
-  if (t.closest('[contenteditable="true"], button, input, textarea, select, a, .props-panel, .icon-btn, .block-menu, .page-menu, .fmt-bar, .icon-picker, .slash-menu, .linkpage-picker, .sidebar, .topstrip')) return;
+  if (t.closest('[contenteditable="true"], button, input, textarea, select, a, .props-panel, .icon-btn, .block-menu, .page-menu, .fmt-bar, .icon-picker, .slash-menu, .linkpage-picker, .sidebar, .topstrip, .slide-section-head')) return;
   startMarquee(e);
 }, true);
 
@@ -14473,7 +14743,7 @@ function renderBlockMenu() {
 
   if (blockMenu.submenu === "turn") {
     const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
-    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "divider", "table"];
+    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "divider", "step", "table"];
     for (const t of turnTypes) {
       const c = BLOCK_COMMANDS.find((x) => x.type === t);
       if (!c) continue;
@@ -14501,16 +14771,16 @@ function turnBlockInto(blocksOrOne, type) {
     const wasTable = block.type === "table";
     block.type = type;
     if (type === "spoiler") state.revealedSpoilers.add(String(block.__uid));
-    if (type === "divider") block.text = "";
+    if (type === "divider" || type === "step") block.text = "";
     if (type === "table") block.text = serializeTable(createTable(3, 3));
     if (type === "todo") block.checked = !!block.checked;
-    if (type !== "paragraph" && type !== "divider" && block.depth) block.depth = block.depth;
+    if (type !== "paragraph" && type !== "divider" && type !== "step" && block.depth) block.depth = block.depth;
     if (wasTable && type !== "table") block.text = "";
   }
   closeBlockMenu();
   blocksCommit();
   rerenderMain();
-  if (type !== "divider" && type !== "table") focusBlock(blocks[0].__uid, "end");
+  if (type !== "divider" && type !== "step" && type !== "table") focusBlock(blocks[0].__uid, "end");
 }
 
 /** Indent a list block (Tab). Clamped: can only go one level deeper than the previous block. */
@@ -14537,12 +14807,13 @@ function outdentBlock(block) {
 }
 
 function setActiveBlock(uid) {
+  state.slidesHeaderIndex = null;
   if (state.activeBlockUid === uid) return;
   state.activeBlockUid = uid;
   for (const row of document.querySelectorAll(".block-row")) {
     row.classList.toggle("block-active", row.dataset.blockUid === String(uid));
   }
-  if (isSlidesPageData(state.selection && state.selection.data)) updateSlidesPreview();
+  if (isSlidesPageData(state.selection && state.selection.data)) scheduleSlidesPreviewUpdate();
 }
 
 /** Recompute numbered-list markers in place after inserting/splitting items. */
@@ -14599,14 +14870,64 @@ function setSpoilerRevealed(block, revealed, opts = {}) {
   }
 }
 
-/** Append a block row at the end of the editor, before the "+ New block" affordance. */
+/** Append a block row at the end of the editor, before the "+ New block" /
+ *  "+ New slide" affordance row. */
 function appendBlockRowToEditor(block, blocks) {
-  const add = document.querySelector(".block-editor > .block-add");
+  const add = document.querySelector(".block-editor > .block-add-row, .block-editor > .block-add");
   if (!add) return false;
+  if (add.closest(".slides-accordion")) {
+    const sections = document.querySelectorAll(".slides-accordion .slide-section");
+    const last = sections[sections.length - 1];
+    if (!last) return false;
+    const idx = Math.trunc(Number(last.dataset.slideIndex)) || 0;
+    if (slidesCollapsedSet().delete(idx)) {
+      last.classList.remove("collapsed");
+      const btn = last.querySelector(".slide-collapse-btn");
+      if (btn) {
+        btn.setAttribute("aria-expanded", "true");
+        btn.title = "Collapse slide";
+        btn.setAttribute("aria-label", "Collapse slide");
+      }
+    }
+    const body = last.querySelector(".slide-section-body");
+    if (!body) return false;
+    body.querySelector(".slide-section-empty")?.remove();
+    body.append(renderBlockRow(block, blocks.indexOf(block), blocks));
+    refreshNumberedMarkers(blocks);
+    return true;
+  }
   const row = renderBlockRow(block, blocks.indexOf(block), blocks);
   add.before(row);
   refreshNumberedMarkers(blocks);
   return true;
+}
+
+/** Add a new slide to a Slides page: separator (when needed) + empty paragraph. */
+function appendNewSlideToEditor() {
+  if (currentReadonly()) return;
+  const data = blockEditorData();
+  if (!data) return;
+  const plan = newSlideAppendPlan(data.blocks);
+  if (!plan.length) return;
+  const accordion = !!document.querySelector(".block-editor.slides-accordion");
+  let inPlace = true;
+  let focusTarget = null;
+  for (const spec of plan) {
+    const b = newBlock(spec.type, spec.text || "");
+    b.__uid = data.__uid.next++;
+    data.blocks.push(b);
+    if (spec.type === "paragraph") focusTarget = b;
+    if (!accordion && !appendBlockRowToEditor(b, data.blocks)) inPlace = false;
+  }
+  if (accordion) {
+    const newIndex = splitSlides(data.blocks).length - 1;
+    slidesCollapsedSet().delete(newIndex);
+    state.slidesHeaderIndex = null;
+  }
+  blocksCommit();
+  if (!inPlace || accordion) rerenderMain();
+  if (focusTarget) focusBlock(focusTarget.__uid, "end");
+  else updateSlidesPreview();
 }
 
 function insertBlockBelow(block, blocks) {
@@ -16502,6 +16823,45 @@ function updateCodeHighlight(codeBlockEl, text, lang) {
   }
 }
 
+/** Coalesce textarea auto-sizing to one layout read per animation frame. */
+function scheduleCodeAutoSize(codeInput) {
+  if (!codeInput || !codeInput.isConnected) return;
+  if (codeInput.__autoSizeRaf) return;
+  codeInput.__autoSizeRaf = requestAnimationFrame(() => {
+    codeInput.__autoSizeRaf = 0;
+    if (!codeInput.isConnected) return;
+    codeInput.style.height = "auto";
+    codeInput.style.height = `${Math.max(codeInput.scrollHeight, 22)}px`;
+  });
+}
+
+/** Coalesce code highlighting off the keystroke path. Normal blocks highlight
+ *  on the next frame; very large blocks show plain textarea text immediately
+ *  and debounce highlight.js until typing pauses briefly. */
+function scheduleCodeHighlight(codeBlockEl, text, lang) {
+  if (!codeBlockEl) return;
+  const src = String(text || "");
+  codeBlockEl.__pendingCodeText = src;
+  codeBlockEl.__pendingCodeLang = lang;
+  if (codeBlockEl.__codeHighlightTimer) { clearTimeout(codeBlockEl.__codeHighlightTimer); codeBlockEl.__codeHighlightTimer = 0; }
+  if (codeBlockEl.__codeHighlightRaf) { cancelAnimationFrame(codeBlockEl.__codeHighlightRaf); codeBlockEl.__codeHighlightRaf = 0; }
+  const run = () => {
+    codeBlockEl.__codeHighlightRaf = 0;
+    codeBlockEl.__codeHighlightTimer = 0;
+    if (!codeBlockEl.isConnected) return;
+    codeBlockEl.classList.remove("code-live-plain");
+    updateCodeHighlight(codeBlockEl, codeBlockEl.__pendingCodeText || "", codeBlockEl.__pendingCodeLang || "");
+  };
+  const length = src.length;
+  const large = length > 6000 || (length > 3000 && (src.match(/\n/g) || []).length > 120);
+  if (large) {
+    codeBlockEl.classList.add("code-live-plain");
+    codeBlockEl.__codeHighlightTimer = setTimeout(run, 120);
+  } else {
+    codeBlockEl.__codeHighlightRaf = requestAnimationFrame(run);
+  }
+}
+
 /** Render the code block component: language picker (top-left), copy (top-right),
  *  optional line-number gutter, highlighted <pre> behind a transparent textarea,
  *  and Mermaid actions (hide code, save SVG, fullscreen viewer). */
@@ -16647,20 +17007,11 @@ function renderCodeBlock(block, uid, blocks) {
   const codeInput = el("textarea", { class: "code-input", spellcheck: "false", wrap: "off", "data-uid": String(uid) });
   codeInput.value = text;
 
-  const autoSize = () => {
-    codeInput.style.height = "auto";
-    codeInput.style.height = `${Math.max(codeInput.scrollHeight, 22)}px`;
-  };
   codeInput.addEventListener("input", () => {
     const newText = codeInput.value;
     block.text = newText;
-    updateCodeHighlight(codeBlockEl, newText, block.lang);
-    if (isMermaidLang(block.lang)) {
-      const mermaidHost = codeBlockEl.querySelector(".mermaid-preview");
-      if (mermaidHost) scheduleMermaidRender(mermaidHost, newText);
-    }
-    if (isChartLang(block.lang)) scheduleChartRender(chartHost, newText);
-    autoSize();
+    scheduleCodeHighlight(codeBlockEl, newText, block.lang);
+    scheduleCodeAutoSize(codeInput);
     blocksCommit();
   });
   codeInput.addEventListener("scroll", () => {
@@ -16693,7 +17044,7 @@ function renderCodeBlock(block, uid, blocks) {
       chartJsonBtn.title = showCode ? "Hide JSON" : "Show JSON";
       chartJsonBtn.setAttribute("aria-label", chartJsonBtn.title);
       chartJsonBtn.setAttribute("aria-pressed", showCode ? "true" : "false");
-      if (showCode) { autoSize(); requestAnimationFrame(autoSize); }
+      if (showCode) scheduleCodeAutoSize(codeInput);
     } else {
       codeBlockEl.classList.remove("chart-code-visible");
     }
@@ -16729,7 +17080,7 @@ function renderCodeBlock(block, uid, blocks) {
   syncChartControls();
   if (isMermaid) scheduleMermaidRender(mermaidHost, text, true);
   if (isChart) scheduleChartRender(chartHost, text, true);
-  requestAnimationFrame(autoSize);
+  scheduleCodeAutoSize(codeInput);
   return codeBlockEl;
 }
 
@@ -16743,9 +17094,8 @@ function onCodeKeydown(e, block, uid, blocks, input) {
   const sync = () => {
     block.text = input.value;
     const cb = input.closest(".code-block");
-    if (cb) updateCodeHighlight(cb, input.value, block.lang);
-    input.style.height = "auto";
-    input.style.height = `${Math.max(input.scrollHeight, 22)}px`;
+    if (cb) scheduleCodeHighlight(cb, input.value, block.lang);
+    scheduleCodeAutoSize(input);
     blocksCommit();
   };
   const INDENT = "  ";
@@ -16865,16 +17215,200 @@ function newEmptyBlock() {
   return nb;
 }
 
-/** Render block rows, wrapping column groups into a CSS grid row with equal columns. */
-function renderBlocksForEditor() {
+// ---- Slides editor accordion: collapsible, reorderable slide sections ------
+let slidesCollapsedByPage = new Map();
+let slideDrag = null; // { fromIndex, pageId, dropRawIndex }
+
+function slidesCollapsedSet() {
+  const sel = state.selection;
+  const pageId = sel && sel.kind === "page" ? sel.id : "";
+  if (!slidesCollapsedByPage.has(pageId)) slidesCollapsedByPage.set(pageId, new Set());
+  return slidesCollapsedByPage.get(pageId);
+}
+
+function ensureMissingBlockUids(blocks) {
+  const data = blockEditorData();
+  if (!data) return;
+  for (const b of blocks) {
+    if (b && b.__uid == null) b.__uid = data.__uid.next++;
+  }
+}
+
+function toggleSlideCollapsed(index, force) {
+  const set = slidesCollapsedSet();
+  const collapsed = force == null ? !set.has(index) : !!force;
+  if (collapsed) set.add(index); else set.delete(index);
+  const section = document.querySelector(`.slide-section[data-slide-index="${index}"]`);
+  if (!section) return;
+  section.classList.toggle("collapsed", collapsed);
+  const btn = section.querySelector(".slide-collapse-btn");
+  if (btn) {
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    const label = collapsed ? "Expand slide" : "Collapse slide";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
+}
+
+function activateSlideHeader(index) {
+  state.slidesHeaderIndex = index;
+  const sel = state.selection;
+  if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) updateSlidesPreview();
+}
+
+function slideSummaryText(blocks) {
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    if (!b || b.type === "divider" || b.type === "step" || isSlideSettingsBlock(b)) continue;
+    if (typeof b.text === "string" && b.text.trim()) return b.text.replace(/\s+/g, " ").trim();
+    if (b.type === "image") return "Image";
+    if (b.type === "inlinedb") return "Inline database";
+    if (b.type === "video") return "Video";
+    if (b.type === "audio") return "Audio";
+    if (b.type === "drawing") return "Drawing";
+    if (b.type === "table") return "Table";
+    if (b.type === "pagelink" || b.type === "link") return "Link";
+  }
+  return "";
+}
+
+/** Tooltip summary of the active settings for a slide header tune button. */
+function slideSettingsTitle(settings) {
+  const s = settings && typeof settings === "object" ? settings : {};
+  const parts = [];
+  if (s.layout) parts.push(`layout: ${s.layout}`);
+  if (s.background) parts.push("background image");
+  if (s.backgroundGradient) parts.push(`${s.backgroundGradient} gradient`);
+  if (s.transition) parts.push(`transition: ${s.transition}`);
+  if (s.align) parts.push(`align: ${s.align}`);
+  return parts.length ? `Slide settings — ${parts.join(", ")}` : "Slide settings";
+}
+
+function shiftCollapsedSlides(from, to) {
+  const set = slidesCollapsedSet();
+  if (!set.size || from === to) return;
+  const next = new Set();
+  for (const idx of set) {
+    if (idx === from) next.add(to);
+    else if (from < to && idx > from && idx <= to) next.add(idx - 1);
+    else if (from > to && idx >= to && idx < from) next.add(idx + 1);
+    else next.add(idx);
+  }
+  set.clear();
+  for (const idx of next) set.add(idx);
+}
+
+function moveSlideAt(index, delta) {
+  if (currentReadonly()) return;
   const blocks = editorBlocks();
+  const count = splitSlides(blocks).length;
+  const target = index + delta;
+  if (target < 0 || target >= count) return;
+  const next = moveSlide(blocks, index, delta);
+  blocks.splice(0, blocks.length, ...next);
+  ensureMissingBlockUids(blocks);
+  shiftCollapsedSlides(index, target);
+  state.slidesHeaderIndex = null;
+  blocksCommit();
+  rerenderMain();
+}
+
+// Whole-slide drag & drop (HTML5 DnD from the accordion header handle).
+function clearSlideDropMarks() {
+  document.querySelectorAll(".slide-section.slide-drop-before, .slide-section.slide-drop-after").forEach((s) => s.classList.remove("slide-drop-before", "slide-drop-after"));
+}
+
+function endSlideDrag() {
+  clearSlideDropMarks();
+  document.querySelectorAll(".slide-section.slide-dragging").forEach((s) => s.classList.remove("slide-dragging"));
+  document.body.classList.remove("dragging-slide");
+  slideDrag = null;
+}
+
+function startSlideDrag(e, index) {
+  if (currentReadonly()) { e.preventDefault(); return; }
+  const sel = state.selection;
+  const pageId = sel && sel.kind === "page" ? sel.id : "";
+  slideDrag = { fromIndex: index, pageId, dropRawIndex: null };
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = "move";
+    try {
+      e.dataTransfer.setData("application/x-baseless-slide", String(index));
+      e.dataTransfer.setData("text/plain", `Slide ${index + 1}`);
+    } catch { /* ignore */ }
+  }
+  const section = e.currentTarget.closest?.(".slide-section");
+  requestAnimationFrame(() => { if (slideDrag) section?.classList.add("slide-dragging"); });
+  document.body.classList.add("dragging-slide");
+}
+
+function slideDropIndexForEvent(e, index) {
+  const sec = e.currentTarget.closest?.(".slide-section") || e.currentTarget;
+  const rect = sec.getBoundingClientRect();
+  return e.clientY < rect.top + rect.height / 2 ? index : index + 1;
+}
+
+function onSlideSectionDragOver(e, index) {
+  if (!slideDrag) return;
+  const sel = state.selection;
+  const pageId = sel && sel.kind === "page" ? sel.id : "";
+  if (slideDrag.pageId !== pageId) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+  const raw = slideDropIndexForEvent(e, index);
+  slideDrag.dropRawIndex = raw;
+  clearSlideDropMarks();
+  const sec = e.currentTarget.closest?.(".slide-section") || e.currentTarget;
+  const rect = sec.getBoundingClientRect();
+  sec.classList.add(e.clientY < rect.top + rect.height / 2 ? "slide-drop-before" : "slide-drop-after");
+}
+
+function applySlideDrop(fromIndex, rawIndex) {
+  if (currentReadonly()) return;
+  const blocks = editorBlocks();
+  const count = splitSlides(blocks).length;
+  const from = Math.trunc(Number(fromIndex));
+  const raw = Math.trunc(Number(rawIndex));
+  if (!Number.isFinite(from) || !Number.isFinite(raw) || from < 0 || from >= count || raw < 0 || raw > count) return;
+  if (raw === from || raw === from + 1) return;
+  const dest = from < raw ? raw - 1 : raw;
+  if (dest === from || dest < 0 || dest >= count) return;
+  const next = reorderSlides(blocks, from, dest);
+  blocks.splice(0, blocks.length, ...next);
+  ensureMissingBlockUids(blocks);
+  shiftCollapsedSlides(from, dest);
+  state.slidesHeaderIndex = null;
+  blocksCommit();
+  rerenderMain();
+}
+
+function onSlideSectionDrop(e, index) {
+  if (!slideDrag) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const d = slideDrag;
+  const raw = typeof d.dropRawIndex === "number" ? d.dropRawIndex : slideDropIndexForEvent(e, index);
+  endSlideDrag();
+  applySlideDrop(d.fromIndex, raw);
+}
+
+/** Render block rows for a list of blocks (a whole page or one slide),
+ *  wrapping column groups into a CSS grid row with equal columns. */
+function renderBlockRowsForList(blocks, list) {
+  const items = Array.isArray(list) ? list : [];
   const out = [];
   let i = 0;
-  while (i < blocks.length) {
-    const b = blocks[i];
+  while (i < items.length) {
+    const b = items[i];
+    if (!b || b.type === "divider") { i++; continue; }
     if ((b.columns || 0) >= 2) {
       const row = columnRowOf(b, blocks);
+      if (!row) {
+        out.push(renderBlockRow(b, blocks.indexOf(b), blocks));
+        i++;
+        continue;
+      }
       const n = row.n;
+      const rowSet = new Set(row.rowBlocks);
       const cells = [];
       for (let c = 0; c < n; c++) {
         const colBlocks = row.rowBlocks.filter((x) => (x.column || 0) === c);
@@ -16883,13 +17417,114 @@ function renderBlocksForEditor() {
         ));
       }
       out.push(el("div", { class: "column-row", "data-columns": String(n), style: `grid-template-columns:repeat(${n},minmax(0,1fr))` }, ...cells));
-      i = row.end;
-    } else {
-      out.push(renderBlockRow(b, i, blocks));
-      i++;
+      let j = i + 1;
+      while (j < items.length && rowSet.has(items[j])) j++;
+      i = j;
+      continue;
     }
+    out.push(renderBlockRow(b, blocks.indexOf(b), blocks));
+    i++;
   }
   return out;
+}
+
+/** Slides editor: group blocks into collapsible accordion slide sections with
+ *  a step-break-style labeled divider header and whole-slide reorder tools. */
+function renderSlidesAccordion(blocks) {
+  const ro = currentReadonly();
+  const slides = splitSlides(blocks);
+  const collapsedSet = slidesCollapsedSet();
+  const out = [];
+  slides.forEach((slide, i) => {
+    const collapsed = collapsedSet.has(i);
+    const summary = slideSummaryText(slide.blocks);
+    const slideSettings = slideSettingsFor(slide.blocks);
+    const hasSettings = Object.keys(slideSettings).length > 0;
+    const head = el("div", {
+      class: "slide-section-head",
+      "data-slide-index": String(i),
+      onmousedown: (e) => {
+        if (e.target.closest?.("button, .slide-drag-handle")) return;
+        e.preventDefault();
+        activateSlideHeader(i);
+      },
+      onclick: (e) => {
+        if (e.target.closest?.("button, .slide-drag-handle")) return;
+        toggleSlideCollapsed(i);
+      },
+    },
+      el("button", {
+        class: "slide-collapse-btn mi", type: "button",
+        title: collapsed ? "Expand slide" : "Collapse slide",
+        "aria-label": collapsed ? "Expand slide" : "Collapse slide",
+        "aria-expanded": collapsed ? "false" : "true",
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          activateSlideHeader(i);
+          toggleSlideCollapsed(i);
+        },
+        onclick: (e) => e.stopPropagation(),
+      }, "expand_more"),
+      el("div", { class: "slide-section-rule" },
+        el("span", { class: "slide-section-line", "aria-hidden": "true" }),
+        el("span", { class: "slide-section-label" }, `Slide ${i + 1}`),
+        summary ? el("span", { class: "slide-section-summary", title: summary }, summary) : null,
+        el("span", { class: "slide-section-line", "aria-hidden": "true" }),
+      ),
+      ro ? null : el("div", { class: "slide-section-tools" },
+        el("button", {
+          class: `slide-tool-btn mi slide-section-settings${hasSettings ? " has-settings" : ""}`,
+          type: "button",
+          title: slideSettingsTitle(slideSettings),
+          "aria-label": `Slide ${i + 1} settings`,
+          onmousedown: (e) => {
+            e.preventDefault(); e.stopPropagation();
+            activateSlideHeader(i);
+            openSlideSettingsPopover(i, e.currentTarget);
+          },
+          onclick: (e) => e.stopPropagation(),
+        }, "tune"),
+        el("button", {
+          class: "slide-tool-btn mi slide-move-up", type: "button",
+          title: "Move slide up", "aria-label": `Move slide ${i + 1} up`,
+          disabled: i === 0 ? "disabled" : null,
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); activateSlideHeader(i); moveSlideAt(i, -1); },
+        }, "keyboard_arrow_up"),
+        el("button", {
+          class: "slide-tool-btn mi slide-move-down", type: "button",
+          title: "Move slide down", "aria-label": `Move slide ${i + 1} down`,
+          disabled: i === slides.length - 1 ? "disabled" : null,
+          onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); activateSlideHeader(i); moveSlideAt(i, 1); },
+        }, "keyboard_arrow_down"),
+        el("div", {
+          class: "slide-drag-handle", draggable: "true", role: "button", tabindex: "0",
+          title: "Drag to reorder slide", "aria-label": `Drag slide ${i + 1}`,
+          ondragstart: (e) => startSlideDrag(e, i),
+          ondragend: () => endSlideDrag(),
+          onmousedown: (e) => { e.stopPropagation(); activateSlideHeader(i); },
+        }, el("span", { class: "block-handle-dots", "aria-hidden": "true" })),
+      ),
+    );
+    const bodyRows = renderBlockRowsForList(blocks, slide.blocks.filter((b) => !isSlideSettingsBlock(b)));
+    const body = el("div", { class: "slide-section-body" },
+      ...(bodyRows.length ? bodyRows : [el("div", { class: "slide-section-empty" }, "Empty slide")]),
+    );
+    out.push(el("section", {
+      class: `slide-section${collapsed ? " collapsed" : ""}`,
+      "data-slide-index": String(i),
+      ondragover: (e) => onSlideSectionDragOver(e, i),
+      ondrop: (e) => onSlideSectionDrop(e, i),
+    }, head, body));
+  });
+  return out;
+}
+
+/** Render block rows, wrapping column groups into a CSS grid row with equal columns. */
+function renderBlocksForEditor() {
+  const blocks = editorBlocks();
+  const sel = state.selection;
+  if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) return renderSlidesAccordion(blocks);
+  return renderBlockRowsForList(blocks, blocks);
 }
 
 /** Column menu operations. Returns true when the page changed. */
@@ -19543,12 +20178,17 @@ async function pickImageForBlock(afterUid) {
 // OS file drop on the block editor: insert at the nearest block gap.
 let editorFileDropLine = null;
 function blockDropIndexAtY(y) {
-  const rows = [...document.querySelectorAll(".block-editor .block-row")];
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i].getBoundingClientRect();
-    if (y < r.top + r.height / 2) return i;
+  const rows = [...document.querySelectorAll(".block-editor .block-row[data-block-uid]")];
+  const blocks = editorBlocks();
+  for (const row of rows) {
+    const r = row.getBoundingClientRect();
+    if (!r.height) continue;
+    if (y < r.top + r.height / 2) {
+      const idx = blocks.findIndex((b) => String(b.__uid) === String(row.dataset.blockUid));
+      return idx >= 0 ? idx : blocks.length;
+    }
   }
-  return rows.length;
+  return blocks.length;
 }
 function editorHasFiles(ev) {
   return [...(ev.dataTransfer?.types || [])].includes("Files");
@@ -20296,25 +20936,13 @@ function renderTableBlock(block, uid, blocks) {
           "data-block-uid": String(uid),
           "data-r": String(r), "data-c": String(c),
           oninput: (e) => {
-            const md = domToMarkdown(e.target);
+            const target = e.target;
+            const md = target.children.length === 0 ? target.textContent : domToMarkdown(target);
             const next = setCellText(model, row.id, col.key, md);
             block.text = serializeTable(next);
             // Keep the model reference used by later edits in this closure current.
             Object.assign(model, next);
-            // Inline formatting refresh: same as text blocks, when the rendered
-            // HTML differs (e.g. closing **), re-render the cell, caret at end.
-            if (e.target.isConnected) {
-              const html = renderInlineHtml(md);
-              if (html !== e.target.innerHTML) {
-                e.target.innerHTML = html;
-                const rng = document.createRange();
-                rng.selectNodeContents(e.target);
-                rng.collapse(false);
-                const s2 = window.getSelection();
-                s2.removeAllRanges();
-                s2.addRange(rng);
-              }
-            }
+            syncEditableInlineRendering(target, md);
             blocksCommit();
           },
           onkeydown: (e) => {
@@ -20413,7 +21041,7 @@ function renderTableBlock(block, uid, blocks) {
             if (ref) return;
           },
         });
-        editable.innerHTML = renderInlineHtml(text);
+        setEditableInlineHtml(editable, text);
       } else if (colType === "select") {
         const opts = Array.isArray(col.options) ? col.options : [];
         const sel = el("select", { class: "table-cell-control table-cell-select", "aria-label": "Cell value", disabled: ro ? "disabled" : null, onchange: (e) => commitCell(e.target.value) });
@@ -22984,8 +23612,7 @@ async function refreshButtonUi(ctx, tableIds = []) {
   chartTableCache.clear();
   buttonColumnDefsCache.clear();
   await refresh();
-  const items = document.querySelector(".sidebar .items");
-  if (items) items.replaceWith(renderSidebarItems());
+  refreshSidebarItems();
   const sel = state.selection;
   if (sel.kind === "page" && ctx && ctx.pageId && sel.id === ctx.pageId) {
     if (state.cardModal) {
@@ -23415,7 +24042,7 @@ async function runButtonAction(action, vars, ctx, depth) {
       const saved = await api.request("save_page", { id: targetPageId, title: pgRes.result.title || "", blocks });
       if (!saved || !saved.ok) throw new Error((saved && saved.error) || "Could not update page blocks");
       if (targetPageId === ctx.pageId) await refreshButtonUi(ctx, []);
-      else { await refresh(); const items = document.querySelector(".sidebar .items"); if (items) items.replaceWith(renderSidebarItems()); }
+      else { await refresh(); refreshSidebarItems(); }
       return true;
     }
     default:
@@ -24581,6 +25208,15 @@ function renderBlockRow(block, index, blocks) {
     attrs.onmousedown = (ev) => { if (!ev.target.closest?.(".block-controls")) setActiveBlock(uid); };
     return el("div", attrs, controls(), marker(), el("hr", { class: "block-divider" }));
   }
+  if (type === "step") {
+    const attrs = rowAttrs();
+    attrs.onmousedown = (ev) => { if (!ev.target.closest?.(".block-controls")) setActiveBlock(uid); };
+    return el("div", attrs, controls(), marker(), el("div", { class: "block-step-break", role: "separator", "aria-label": "Step break" },
+      el("span", { class: "block-step-break-line", "aria-hidden": "true" }),
+      el("span", { class: "block-step-break-label" }, "Step break"),
+      el("span", { class: "block-step-break-line", "aria-hidden": "true" }),
+    ));
+  }
   if (type === "image") {
     // Image blocks have no text editable, so the marker/placeholder is skipped.
     return el("div", selectableAttrs(), controls(), renderImageBlock(block, uid, blocks));
@@ -24658,38 +25294,18 @@ function renderBlockRow(block, index, blocks) {
     "data-placeholder": isCode ? "Code…" : isSpoiler ? "Spoiler text" : "Press / to insert blocks",
     "data-always-placeholder": index === 0 && type === "paragraph" ? "1" : null,
     oninput: (e) => {
-      const text = isCode ? e.target.innerText.replace(/\n$/, "") : domToMarkdown(e.target);
-      e.target.__raw = text;
-      onBlockInput(block, text, e.target, blocks);
-      // Instant inline formatting: when the markdown toggles formatting state
-      // (e.g. the closing ** of **bold** was just typed), re-render the block
-      // HTML while keeping the caret at the same plain-text offset.
-      if (!isCode && block.type !== "divider" && e.target.isConnected) {
-        const caretOff = caretOffsetInEditable(e.target);
-        const selectedOff = caretOff == null ? selectionOffsetsInEditable(e.target) : null;
-        const html = renderInlineHtml(block.text);
-        if (html !== e.target.innerHTML) {
-          e.target.innerHTML = html;
-          const range = document.createRange();
-          if (caretOff != null) {
-            const pt = pointAtTextOffset(e.target, caretOff);
-            range.setStart(pt.node, pt.offset);
-            range.collapse(true);
-          } else if (selectedOff) {
-            const startPt = pointAtTextOffset(e.target, selectedOff.start);
-            const endPt = pointAtTextOffset(e.target, selectedOff.end);
-            range.setStart(startPt.node, startPt.offset);
-            range.setEnd(endPt.node, endPt.offset);
-          } else {
-            range.selectNodeContents(e.target);
-            range.collapse(false);
-          }
-          const sel = window.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
+      const target = e.target;
+      const text = isCode
+        ? target.innerText.replace(/\n$/, "")
+        : (target.children.length === 0 ? target.textContent : domToMarkdown(target));
+      target.__raw = text;
+      onBlockInput(block, text, target, blocks);
+      // Live inline formatting only re-renders when the markdown structure
+      // changes; plain typing stays on the browser's native fast path.
+      if (!isCode && block.type !== "divider" && target.isConnected) {
+        syncEditableInlineRendering(target, block.text || "");
       }
-      if (isSlidesPageData(state.selection && state.selection.data)) updateSlidesPreview();
+      if (isSlidesPageData(state.selection && state.selection.data)) scheduleSlidesPreviewUpdate();
     },
     onkeydown: (e) => onBlockKeydown(e, block, blocks.indexOf(block), blocks),
     onfocus: () => setActiveBlock(uid),
@@ -24881,7 +25497,7 @@ function renderBlockRow(block, index, blocks) {
         ...bars.map((width) => el("span", { class: "spoiler-redact-bar", style: `width:${width}ch` })),
       )),
     ));
-  } else editable.innerHTML = renderInlineHtml(block.text || "");
+  } else setEditableInlineHtml(editable, block.text || "");
 
   if (isSpoiler) {
     const attrs = selectableAttrs();
@@ -24901,15 +25517,18 @@ function renderBlockRow(block, index, blocks) {
 
 function slashQueryAtEnd(text) {
   // A slash trigger starts at the beginning of the block or after whitespace,
-  // and runs to the end of the text (no spaces inside the query).
-  const m = /(^|\s)(\/[^\s]*)$/.exec(text);
-  return m ? m[2].slice(1) : null;
+  // and runs to the end of the text (no spaces inside the query). Scan only
+  // the final token instead of regex-matching the whole block.
+  let i = text.length - 1;
+  while (i >= 0 && !/\s/.test(text[i])) i--;
+  const token = text.slice(i + 1);
+  return token.startsWith("/") ? token.slice(1) : null;
 }
 
 function onBlockInput(block, text, editable, blocks) {
   // A typed/pasted `baseless://page|database/<id>` link converts into a page
   // reference (`[[id]]`; whole-block link becomes a page-link block).
-  if (block.type !== "code" && block.type !== "raw" && block.type !== "divider" && text.includes("baseless://")) {
+  if (block.type !== "code" && block.type !== "raw" && block.type !== "divider" && block.type !== "step" && text.includes("baseless://")) {
     const converted = convertBaselessLinks(text);
     if (converted !== text) {
       if (/^\[\[[A-Za-z0-9_-]+\]\]$/.test(converted.trim())) {
@@ -24938,7 +25557,7 @@ function onBlockInput(block, text, editable, blocks) {
 
   // Markdown input rule: "# " / "- " / "1. " / "> " / "---" / "- [ ] " / "```"
   // instantly converts the block (only for text blocks, not code/raw).
-  if (block.type !== "code" && block.type !== "raw" && block.type !== "divider") {
+  if (block.type !== "code" && block.type !== "raw" && block.type !== "divider" && block.type !== "step") {
     const rule = markdownInputRule(text);
     if (rule) {
       block.type = rule.type;
@@ -24967,6 +25586,16 @@ function selectAllBlocks() {
 
 function onBlockKeydown(e, block, index, blocks) {
   const editable = e.target;
+  // Fast path for ordinary character typing: with a collapsed caret and no
+  // block selection/slash menu there is nothing for keydown to do, so return
+  // before selection/range work on the hot path.
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !slash && state.selectedBlocks.size === 0) {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount && sel.isCollapsed) {
+      ctrlAllState = null;
+      return;
+    }
+  }
   // A non-text block (page-link, image, link) selected by keyboard: arrow keys
   // keep moving through blocks; text blocks get the caret again.
   const keyboardSelected = state.selectedBlocks.has(String(block.__uid)) && !(editable?.closest?.('[contenteditable="true"], .code-input'));
@@ -27883,6 +28512,21 @@ function renderViewChrome(sel, opts) {
 
 // ---- Slides pages: slide splitting, preview, presentation player ----------
 let slidesPlayerCleanup = null;
+let slidesPlayerRefresh = null;
+
+/** Re-render slides after an embedded drawing reference finishes loading. */
+function refreshSlideDrawingViews() {
+  const sel = state.selection;
+  if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) updateSlidesPreview();
+  if (typeof slidesPlayerRefresh === "function") slidesPlayerRefresh();
+}
+
+/** Re-render slides after an inline database view finishes loading. */
+function refreshSlideInlineViews() {
+  const sel = state.selection;
+  if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) updateSlidesPreview();
+  if (typeof slidesPlayerRefresh === "function") slidesPlayerRefresh();
+}
 
 function slideInlineNode(tag, text, cls) {
   const node = el(tag, { class: cls || null });
@@ -27890,7 +28534,7 @@ function slideInlineNode(tag, text, cls) {
   return node;
 }
 
-function renderSlideListGroup(listBlocks) {
+function renderSlideListGroup(listBlocks, opts = {}) {
   const wrap = el("div", { class: "slide-list-group" });
   for (let i = 0; i < listBlocks.length; i++) {
     const b = listBlocks[i];
@@ -27913,10 +28557,12 @@ function renderSlideListGroup(listBlocks) {
       el("span", { class: "slide-list-marker", "aria-hidden": "true" }, marker),
       slideInlineNode("span", b.text || "", "slide-list-text"),
     );
+    opts.markBlockStep?.(row, b);
     wrap.append(row);
   }
   return wrap;
 }
+
 
 function renderSlideImageBlock(block) {
   const info = parseImageLine(block.text || "");
@@ -27948,100 +28594,382 @@ function renderSlideTableBlock(block) {
   return table;
 }
 
-function renderSlideGroup(group) {
+/** Read-only snapshot of an inline database block for a slide. Loads the
+ *  source table through the same page-local scope as the editor block. */
+function renderSlideInlineDatabase(block, opts = {}) {
+  const wrap = el("div", { class: "slide-inline-db" });
+  wrap.setAttribute("inert", "");
+  const config = parseInlineConfig(block.text);
+  if (!config) {
+    wrap.append(el("div", { class: "slide-missing" }, "Invalid inline database"));
+    return wrap;
+  }
+  const pageId = opts.pageId || (state.selection.kind === "page" ? state.selection.id : "");
+  if (!pageId) {
+    wrap.append(el("div", { class: "slide-missing" }, "Inline database"));
+    return wrap;
+  }
+  const key = inlineKeyFor(pageId, config.id);
+  const nextText = serializeInlineConfig(config);
+  let scope = ensureInlineScope(key, pageId, config);
+  if ((scope.config ? serializeInlineConfig(scope.config) : "") !== nextText) {
+    scope.config = config;
+    scope.tableId = config.table_id;
+    scope.data = null;
+    scope.error = "";
+    scope.loading = false;
+  }
+  if (!scope.data && !scope.loading && !scope.error) {
+    loadInlineTable(key).then(() => refreshSlideInlineViews());
+  }
+  if (scope.error) {
+    wrap.append(el("div", { class: "slide-missing slide-inline-db-error" }, scope.error || "Could not load database"));
+    return wrap;
+  }
+  if (!scope.data) {
+    wrap.append(el("div", { class: "slide-missing slide-inline-db-loading" }, "Loading database…"));
+    return wrap;
+  }
+  const st = tableViewState(key);
+  if (!st.sessionView) st.activeViewId = scope.data.active_view_id ?? null;
+  forceReadonlyRender++;
+  try {
+    const table = renderEditableTable(key, scope.data);
+    wrap.append(table);
+  } catch {
+    wrap.append(el("div", { class: "slide-missing" }, "Could not render database"));
+  } finally {
+    forceReadonlyRender--;
+  }
+  return wrap;
+}
+
+function renderSlideGroup(group, opts = {}) {
   if (!group) return null;
+  const mark = (node, b) => { opts.markBlockStep?.(node, b); return node; };
+  if (group.kind === "columns") {
+    const n = Math.max(2, group.columnsCount || group.columns?.length || 2);
+    return el("div", { class: "slide-columns", style: `grid-template-columns:repeat(${n},minmax(0,1fr))` },
+      ...(group.columns || []).map((colGroups) => el("div", { class: "slide-column" },
+        ...(colGroups || []).map((g) => renderSlideGroup(g, opts)).filter(Boolean))));
+  }
   if (group.kind === "images") {
     const count = group.blocks.length;
     return el("div", { class: `slide-image-grid slide-image-grid-${Math.min(count, 4)}` },
-      ...group.blocks.map((b) => renderSlideImageBlock(b)));
+      ...group.blocks.map((b) => mark(renderSlideImageBlock(b), b)));
   }
-  if (group.kind === "list") return renderSlideListGroup(group.blocks);
+  if (group.kind === "list") return renderSlideListGroup(group.blocks, opts);
   const b = group.block || {};
-  if (/^h[1-4]$/.test(b.type)) return slideInlineNode(b.type, b.text || "", `slide-heading slide-${b.type}`);
-  if (b.type === "quote") return slideInlineNode("blockquote", b.text || "", "slide-quote");
-  if (b.type === "spoiler") return slideInlineNode("p", b.text || "", "slide-spoiler");
+  if (/^h[1-4]$/.test(b.type)) return mark(slideInlineNode(b.type, b.text || "", `slide-heading slide-${b.type}`), b);
+  if (b.type === "quote") return mark(slideInlineNode("blockquote", b.text || "", "slide-quote"), b);
+  if (b.type === "spoiler") return mark(slideInlineNode("p", b.text || "", "slide-spoiler"), b);
   if (b.type === "code" || b.type === "raw") {
     const pre = el("pre", { class: "slide-code" });
     const code = el("code");
     try { code.innerHTML = highlightCode(b.text || "", b.lang || ""); } catch { code.textContent = b.text || ""; }
     pre.append(code);
-    return pre;
+    return mark(pre, b);
   }
-  if (b.type === "image") return el("div", { class: "slide-image-grid slide-image-grid-1" }, renderSlideImageBlock(b));
+  if (b.type === "image") return el("div", { class: "slide-image-grid slide-image-grid-1" }, mark(renderSlideImageBlock(b), b));
   if (b.type === "video") {
     const info = parseVideoLine(b.text || "");
-    if (!info) return el("div", { class: "slide-missing" }, "Invalid video");
-    return el("video", { class: "slide-video", src: attachmentUrl(info.path), controls: "controls", preload: "metadata", playsinline: "true" });
+    if (!info) return mark(el("div", { class: "slide-missing" }, "Invalid video"), b);
+    const auto = !opts.thumbnail && !opts.noAutoplay;
+    return mark(el("video", {
+      class: "slide-video", src: attachmentUrl(info.path),
+      controls: "controls", preload: "metadata", playsinline: "true",
+      autoplay: auto ? "autoplay" : null,
+      muted: auto ? "muted" : null,
+    }), b);
   }
   if (b.type === "audio") {
     const info = parseAudioLine(b.text || "");
-    if (!info) return el("div", { class: "slide-missing" }, "Invalid audio");
-    return el("div", { class: "slide-audio" }, el("audio", { src: attachmentUrl(info.path), controls: "controls", preload: "metadata" }));
+    if (!info) return mark(el("div", { class: "slide-missing" }, "Invalid audio"), b);
+    return mark(el("div", { class: "slide-audio" }, el("audio", { src: attachmentUrl(info.path), controls: "controls", preload: "metadata" })), b);
   }
-  if (b.type === "table") return renderSlideTableBlock(b);
+  if (b.type === "table") return mark(renderSlideTableBlock(b), b);
+  if (b.type === "inlinedb") return mark(renderSlideInlineDatabase(b, opts), b);
   if (b.type === "drawing") {
     const wrap = el("div", { class: "slide-drawing" });
     try {
-      const scene = parseDrawingBlock(b.text || "");
-      if (scene) wrap.innerHTML = renderDrawingSvg(scene, { palette: drawingHighlightPalette(), background: "transparent", ink: "currentColor", resolveLink: drawingLinkResolver() });
+      const parsed = parseDrawingBlock(b.text || "");
+      if (!parsed) {
+        wrap.append(el("div", { class: "slide-missing" }, "Invalid drawing"));
+        return mark(wrap, b);
+      }
+      let scene = parsed;
+      const embedRef = normalizeDrawingRef(parsed.ref);
+      if (embedRef) {
+        const cached = state.drawingRefs[drawingRefKey(embedRef)];
+        if (!cached || cached.loading) {
+          if (!cached) {
+            void loadDrawingRef(embedRef).then(() => refreshSlideDrawingViews());
+          }
+          wrap.append(el("div", { class: "slide-missing slide-drawing-loading" }, "Loading drawing…"));
+          return mark(wrap, b);
+        }
+        if (cached.error || !cached.scene) {
+          wrap.append(el("div", { class: "slide-missing slide-drawing-error" }, cached.error || "Drawing not found"));
+          return mark(wrap, b);
+        }
+        scene = { ...cached.scene };
+        const crop = parsed.crop || cached.scene.crop;
+        if (crop) scene.crop = crop;
+      }
+      if (!Array.isArray(scene.elements) || !scene.elements.length) {
+        wrap.append(el("div", { class: "slide-missing" }, "Empty drawing"));
+        return mark(wrap, b);
+      }
+      const view = scene.crop || DRAWING_DEFAULT_VIEW;
+      wrap.innerHTML = renderDrawingSvg(scene, {
+        view,
+        palette: drawingHighlightPalette(),
+        background: "transparent",
+        ink: "currentColor",
+        resolveLink: drawingLinkResolver(),
+      });
     } catch { /* fall back to text */ }
     if (!wrap.childNodes.length) wrap.append(el("div", { class: "slide-missing" }, "Drawing"));
-    return wrap;
+    return mark(wrap, b);
   }
   if (b.type === "link") {
     const info = parseLinkLine(b.text || "");
-    if (!info) return slideInlineNode("p", b.text || "", "slide-paragraph");
+    if (!info) return mark(slideInlineNode("p", b.text || "", "slide-paragraph"), b);
     const meta = info.meta || {};
-    return el("a", { class: "slide-link-card", href: info.url, onclick: (e) => { e.preventDefault(); api.openExternal?.(info.url); } },
+    return mark(el("a", { class: "slide-link-card", href: info.url, onclick: (e) => { e.preventDefault(); api.openExternal?.(info.url); } },
       meta.image ? el("img", { class: "slide-link-image", src: meta.image, alt: "", draggable: "false" }) : null,
       el("span", { class: "slide-link-body" },
         el("span", { class: "slide-link-title" }, meta.title || info.url),
         meta.description ? el("span", { class: "slide-link-desc" }, meta.description) : null,
         el("span", { class: "slide-link-url" }, info.url),
       ),
-    );
+    ), b);
   }
   if (b.type === "pagelink") {
     const m = /^\[\[([^\]]+)\]\]$/.exec(String(b.text || "").trim());
     const target = m ? state.elements.find((x) => x.id === m[1]) : null;
-    return el("div", { class: "slide-link-card slide-pagelink-card" },
+    return mark(el("div", { class: "slide-link-card slide-pagelink-card" },
       target ? renderIconEl(target.icon, target.icon_image, { className: "slide-page-icon", color: target.icon_color }) : null,
       el("span", { class: "slide-link-body" },
         el("span", { class: "slide-link-title" }, target?.title || m?.[1] || "Missing page"),
         el("span", { class: "slide-link-url" }, target?.kind === "database" ? "Database" : "Page"),
       ),
-    );
+    ), b);
   }
-  return slideInlineNode("p", b.text || "", "slide-paragraph");
+  return mark(slideInlineNode("p", b.text || "", "slide-paragraph"), b);
 }
 
-/** Render one slide's block list as a 16:9 slide canvas with adaptive layout. */
+
+/** Render one slide's block list as a 16:9 slide canvas with settings,
+ *  adaptive/explicit layout, background image/gradient and step visibility. */
 function renderSlideCanvas(blocks, opts = {}) {
-  const layout = slideLayoutFor(blocks);
+  const settings = opts.settings || slideSettingsFor(blocks);
+  const layout = slideLayoutFor(blocks, settings);
+  const gradient = settings.backgroundGradient === "dark" || settings.backgroundGradient === "light" ? settings.backgroundGradient : null;
   const canvas = el("div", {
-    class: `slide-canvas slide-layout-${layout}${opts.thumbnail ? " slide-canvas-thumb" : ""}`,
+    class: `slide-canvas slide-layout-${layout}${opts.thumbnail ? " slide-canvas-thumb" : ""}${settings.background ? " slide-has-background" : ""}${gradient === "light" ? " slide-bg-light" : ""}${settings.align === "center" ? " slide-align-center" : settings.align === "left" ? " slide-align-left" : ""}`,
     "data-slide-layout": layout,
   });
+  if (settings.background) {
+    const bg = el("div", { class: "slide-background", "aria-hidden": "true" });
+    if (String(settings.background).startsWith("assets/")) {
+      bg.append(el("img", {
+        class: "slide-background-image", src: assetFileUrl(settings.background), alt: "", draggable: "false",
+        style: `object-fit:${settings.backgroundFit === "contain" ? "contain" : "cover"};object-position:${settings.backgroundPosition || "center"}`,
+      }));
+    }
+    const dim = settings.backgroundDim == null ? 35 : Math.max(0, Math.min(100, Number(settings.backgroundDim) || 0));
+    bg.append(el("div", { class: "slide-background-dim", style: `opacity:${dim / 100}` }));
+    if (gradient) {
+      const strength = settings.backgroundGradientStrength == null ? 65 : Math.max(0, Math.min(100, Number(settings.backgroundGradientStrength) || 0));
+      bg.append(el("div", {
+        class: `slide-background-gradient slide-background-gradient-${gradient}`,
+        style: `opacity:${strength / 100}`,
+      }));
+    }
+    canvas.append(bg);
+  }
+  // The canvas is the inline-size query container; its inner layer carries
+  // the padding/gap/type styles so cqw units resolve against the full slide
+  // width instead of the content box left after padding.
+  const inner = el("div", { class: "slide-canvas-inner" });
+  canvas.append(inner);
+  // Step blocks reserve their layout space (hidden via visibility) so already
+  // visible text never jumps when the presenter reveals the next step.
+  const steps = splitSlideSteps(blocks);
+  const stepOf = new Map();
+  steps.forEach((stepBlocks, si) => { for (const b of stepBlocks) stepOf.set(b, si); });
+  const maxStep = steps.length - 1;
+  const visibleMax = opts.stepLimit != null
+    ? Math.max(0, Math.min(maxStep, Math.trunc(Number(opts.stepLimit)) || 0))
+    : maxStep;
+  const markBlockStep = opts.thumbnail ? null : (node, blockOrBlocks) => {
+    if (!node || maxStep <= 0) return node;
+    const list = Array.isArray(blockOrBlocks) ? blockOrBlocks : [blockOrBlocks];
+    let step = 0;
+    for (const b of list) {
+      if (stepOf.has(b)) step = Math.max(step, stepOf.get(b));
+    }
+    node.setAttribute("data-slide-step", String(step));
+    if (step > visibleMax) {
+      node.classList.add("slide-step-future");
+      node.setAttribute("aria-hidden", "true");
+    } else {
+      node.classList.remove("slide-step-future");
+      node.removeAttribute("aria-hidden");
+      if (opts.animateSteps && step === visibleMax) node.classList.add("slide-step-enter");
+    }
+    return node;
+  };
+  const groupOpts = { ...opts, markBlockStep };
   const groups = groupSlideBlocks(blocks);
+  const groupBlocks = (group) => {
+    if (!group) return [];
+    if (group.kind === "columns") return (group.columns || []).flatMap((col) => (col || []).flatMap(groupBlocks));
+    if (group.blocks) return group.blocks;
+    return group.block ? [group.block] : [];
+  };
+  const groupStepSpan = (group) => {
+    const list = groupBlocks(group);
+    let min = Infinity;
+    let max = -Infinity;
+    for (const b of list) {
+      const s = stepOf.has(b) ? stepOf.get(b) : 0;
+      min = Math.min(min, s);
+      max = Math.max(max, s);
+    }
+    return { min, max };
+  };
   if (!groups.length) {
-    canvas.append(el("div", { class: "slide-empty" }, "Empty slide"));
+    inner.append(el("div", { class: "slide-empty" }, "Empty slide"));
     return canvas;
   }
   if (layout === "cards") {
     const headings = groups.filter((g) => /^h[1-4]$/.test(g.kind));
     const cards = groups.filter((g) => !/^h[1-4]$/.test(g.kind));
-    for (const h of headings) canvas.append(renderSlideGroup(h));
+    for (const h of headings) inner.append(renderSlideGroup(h, groupOpts));
     const grid = el("div", { class: `slide-cards-grid slide-cards-${Math.min(cards.length, 4)}` },
-      ...cards.map((c) => el("div", { class: "slide-card" }, renderSlideGroup(c))));
-    canvas.append(grid);
+      ...cards.map((c) => {
+        const span = groupStepSpan(c);
+        const splitAcrossSteps = span.min !== span.max;
+        const card = el("div", { class: "slide-card" },
+          renderSlideGroup(c, splitAcrossSteps ? groupOpts : { ...groupOpts, markBlockStep: null }));
+        if (!splitAcrossSteps) markBlockStep(card, groupBlocks(c));
+        return card;
+      }));
+    inner.append(grid);
     return canvas;
   }
-  for (const g of groups) canvas.append(renderSlideGroup(g));
+  if (layout === "split" || layout === "media-left") {
+    const headings = groups.filter((g) => /^h[1-4]$/.test(g.kind));
+    for (const h of headings) inner.append(renderSlideGroup(h, groupOpts));
+    const rest = groups.filter((g) => !/^h[1-4]$/.test(g.kind));
+    const mediaKinds = new Set(["images", "image", "video", "drawing"]);
+    const media = rest.filter((g) => mediaKinds.has(g.kind));
+    const text = rest.filter((g) => !mediaKinds.has(g.kind));
+    let left;
+    let right;
+    if (media.length && text.length) {
+      if (layout === "media-left") { left = media; right = text; }
+      else { left = text; right = media; }
+    } else {
+      const half = Math.ceil(rest.length / 2);
+      left = rest.slice(0, half);
+      right = rest.slice(half);
+    }
+    const col = (items) => el("div", { class: "slide-split-col" },
+      ...items.map((g) => renderSlideGroup(g, groupOpts)).filter(Boolean));
+    inner.append(el("div", { class: "slide-split-grid" }, col(left), col(right)));
+    return canvas;
+  }
+  if (layout === "columns-2" || layout === "columns-3" || layout === "columns-4") {
+    const n = layout === "columns-4" ? 4 : layout === "columns-3" ? 3 : 2;
+    const headings = groups.filter((g) => /^h[1-4]$/.test(g.kind));
+    for (const h of headings) inner.append(renderSlideGroup(h, groupOpts));
+    const rest = groups.filter((g) => !/^h[1-4]$/.test(g.kind));
+    if (rest.length) {
+      const per = Math.ceil(rest.length / n);
+      const cols = [];
+      for (let c = 0; c < n; c++) {
+        const items = rest.slice(c * per, (c + 1) * per);
+        cols.push(el("div", { class: "slide-column" },
+          ...items.map((g) => renderSlideGroup(g, groupOpts)).filter(Boolean)));
+      }
+      inner.append(el("div", { class: "slide-columns slide-columns-fill", style: `grid-template-columns:repeat(${n},minmax(0,1fr))` }, ...cols));
+    }
+    return canvas;
+  }
+  if (layout === "sidebar-left" || layout === "sidebar-right") {
+    const headings = groups.filter((g) => /^h[1-4]$/.test(g.kind));
+    for (const h of headings) inner.append(renderSlideGroup(h, groupOpts));
+    const rest = groups.filter((g) => !/^h[1-4]$/.test(g.kind));
+    const mediaKinds = new Set(["images", "image", "video", "drawing"]);
+    const media = rest.filter((g) => mediaKinds.has(g.kind));
+    const text = rest.filter((g) => !mediaKinds.has(g.kind));
+    let side = [];
+    let mainItems = rest;
+    if (media.length && text.length) { side = media; mainItems = text; }
+    else if (rest.length >= 2) { side = [rest[0]]; mainItems = rest.slice(1); }
+    const sideCol = el("div", { class: "slide-sidebar-col" },
+      ...side.map((g) => renderSlideGroup(g, groupOpts)).filter(Boolean));
+    const mainCol = el("div", { class: "slide-sidebar-main" },
+      ...mainItems.map((g) => renderSlideGroup(g, groupOpts)).filter(Boolean));
+    const sideLeft = layout === "sidebar-left";
+    if (side.length) {
+      inner.append(el("div", {
+        class: `slide-sidebar-grid slide-sidebar-${sideLeft ? "left" : "right"}`,
+        style: `grid-template-columns:${sideLeft ? "minmax(0,1fr) minmax(0,2fr)" : "minmax(0,2fr) minmax(0,1fr)"}`,
+      }, ...(sideLeft ? [sideCol, mainCol] : [mainCol, sideCol])));
+    } else {
+      inner.append(mainCol);
+    }
+    return canvas;
+  }
+  if (layout === "comparison") {
+    const headingIdx = groups.map((g, idx) => (/^h[1-4]$/.test(g.kind) ? idx : -1)).filter((idx) => idx >= 0);
+    let left;
+    let right;
+    if (headingIdx.length >= 2) {
+      const at = headingIdx[1];
+      left = groups.slice(0, at);
+      right = groups.slice(at);
+    } else {
+      const half = Math.ceil(groups.length / 2);
+      left = groups.slice(0, half);
+      right = groups.slice(half);
+    }
+    const col = (items) => el("div", { class: "slide-comparison-col" },
+      ...items.map((g) => renderSlideGroup(g, groupOpts)).filter(Boolean));
+    inner.append(el("div", { class: "slide-comparison-grid" }, col(left), col(right)));
+    return canvas;
+  }
+  if (layout === "full-image") {
+    const mediaKinds = new Set(["images", "image", "video"]);
+    const media = groups.filter((g) => mediaKinds.has(g.kind));
+    const rest = groups.filter((g) => !mediaKinds.has(g.kind));
+    if (media.length) {
+      canvas.classList.add("slide-full-image-has-media");
+      for (const g of media) inner.append(renderSlideGroup(g, groupOpts));
+      if (rest.length) {
+        inner.append(el("div", { class: "slide-full-image-caption" },
+          ...rest.map((g) => renderSlideGroup(g, groupOpts)).filter(Boolean)));
+      }
+    } else {
+      for (const g of groups) inner.append(renderSlideGroup(g, groupOpts));
+    }
+    return canvas;
+  }
+  for (const g of groups) inner.append(renderSlideGroup(g, groupOpts));
   return canvas;
 }
 
+
 function activeSlideIndexForPage() {
   const blocks = editorBlocks();
+  if (Number.isInteger(state.slidesHeaderIndex)) {
+    const count = splitSlides(blocks).length;
+    if (state.slidesHeaderIndex >= 0 && state.slidesHeaderIndex < count) return state.slidesHeaderIndex;
+  }
   let idx = blocks.findIndex((b) => String(b.__uid) === String(state.activeBlockUid));
   if (idx < 0) {
     const sel = window.getSelection();
@@ -28053,26 +28981,303 @@ function activeSlideIndexForPage() {
   return slideIndexForBlock(blocks, idx < 0 ? 0 : idx);
 }
 
+// ---- Slide settings popover (per-slide block + page default transition) ----
+let slidesSettingsPopover = null;
+
+function closeSlideSettingsPopover() {
+  if (!slidesSettingsPopover) return;
+  slidesSettingsPopover.cleanup?.();
+  slidesSettingsPopover.el?.remove();
+  slidesSettingsPopover = null;
+}
+
+/** Apply a settings patch to the slide at `slideIndex`: update its ```slide
+ *  JSON block in place, insert one at the top of the slide when missing, or
+ *  remove it when all settings are cleared. */
+function patchSlideSettings(slideIndex, patch) {
+  const sel = state.selection;
+  if (!sel || sel.kind !== "page" || !sel.data || !isSlidesPageData(sel.data) || currentReadonly()) return false;
+  const blocks = editorBlocks();
+  const range = slideBlockRange(blocks, slideIndex) || { start: 0, end: blocks.length };
+  const content = blocks.slice(range.start, range.end);
+  const settings = slideSettingsFor(content);
+  const next = mergeSlideSettings(settings, patch);
+  const existingIdx = blocks.findIndex((b, i) => i >= range.start && i < range.end && isSlideSettingsBlock(b));
+  const serialized = serializeSlideSettings(next);
+  if (!serialized) {
+    if (existingIdx >= 0) blocks.splice(existingIdx, 1);
+  } else if (existingIdx >= 0) {
+    blocks[existingIdx].text = serialized;
+  } else {
+    const b = newBlock("code", serialized);
+    b.lang = "slide";
+    b.__uid = blockEditorData().__uid.next++;
+    blocks.splice(range.start, 0, b);
+  }
+  blocksCommit();
+  closeSlideSettingsPopover();
+  rerenderMain();
+  return true;
+}
+
+/** Pick an image, store it as a workspace asset and use it as the slide
+ *  background. */
+async function pickSlideBackgroundImage(slideIndex) {
+  if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  const pick = await api.pickImage();
+  if (!pick) return;
+  if (pick.error) { showToast(`Couldn't open image: ${pick.error}`); return; }
+  if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+  const processed = await compressImageForStorage(pick.name || "slide-background.png", pick.base64, pick.mime || "");
+  const r = await api.request("store_asset", { filename: processed.name || "slide-background.webp", data_base64: processed.base64 });
+  if (!r || !r.ok) { showToast(`Couldn't store image: ${(r && r.error) || "unknown error"}`); return; }
+  if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+  patchSlideSettings(slideIndex, { background: r.result.path });
+}
+
+/** Tiny wireframe schematic for a slide layout option in the picker. */
+function slideLayoutMini(id) {
+  const line = (strong = false) => el("span", { class: `slm-line${strong ? " strong" : ""}` });
+  const box = () => el("span", { class: "slm-box" });
+  const col = (...kids) => el("span", { class: "slm-col" }, ...kids);
+  const row = (...kids) => el("span", { class: "slm-row" }, ...kids);
+  const mini = (cls, ...kids) => el("span", { class: `slides-layout-mini${cls ? ` ${cls}` : ""}` }, ...kids);
+  switch (id) {
+    case "title": return mini("slm-center", line(true), line());
+    case "section": return mini("slm-center", line(true));
+    case "content": return mini("", line(true), line(), line());
+    case "media": return mini("", line(true), box());
+    case "split": return mini("", line(true), row(col(line(), line(), line()), col(box())));
+    case "media-left": return mini("", line(true), row(col(box()), col(line(), line(), line())));
+    case "sidebar-left": return mini("", line(true), row(el("span", { class: "slm-col", style: "flex:1" }, box()), el("span", { class: "slm-col", style: "flex:2" }, line(), line(), line())));
+    case "sidebar-right": return mini("", line(true), row(el("span", { class: "slm-col", style: "flex:2" }, line(), line(), line()), el("span", { class: "slm-col", style: "flex:1" }, box())));
+    case "columns-2": return mini("", line(true), row(col(line(), line()), col(line(), line())));
+    case "columns-3": return mini("", line(true), row(col(line(), line()), col(line(), line()), col(line(), line())));
+    case "columns-4": return mini("", line(true), row(col(line(), line()), col(line(), line()), col(line(), line()), col(line(), line())));
+    case "comparison": return mini("", row(col(line(true), line(), line()), col(line(true), line(), line())));
+    case "cards": return mini("", line(true), row(box(), box(), box()));
+    case "image-grid": return mini("", row(box(), box()), row(box(), box()));
+    case "full-image": return mini("slm-filled", box(), line());
+    case "quote": return mini("slm-center", line(true), line());
+    case "statement": return mini("slm-center", line(true), line(true));
+    case "center": return mini("slm-center", line(true), line(), line());
+    case "cover": return mini("slm-cover", line(true), line());
+    default: return mini("", line(), line(), line());
+  }
+}
+
+/** Keep the settings popover fully inside the window: below the anchor when
+ *  it fits, otherwise above it, otherwise clamped; the popover scrolls
+ *  internally when its content is taller than the window. */
+function positionSlidesSettingsPopover(pop, anchor) {
+  const rect = pop.getBoundingClientRect();
+  const width = rect.width || 360;
+  const height = rect.height || 1;
+  const ar = anchor?.getBoundingClientRect?.();
+  const left = Math.max(12, Math.min(window.innerWidth - width - 12, (ar ? ar.right : width + 12) - width));
+  let top = 12;
+  if (ar) {
+    const below = ar.bottom + 8;
+    const above = ar.top - 8 - height;
+    if (below + height <= window.innerHeight - 12) top = below;
+    else if (above >= 12) top = above;
+    else top = Math.max(12, Math.min(window.innerHeight - 12 - height, below));
+  }
+  pop.style.left = `${left}px`;
+  pop.style.top = `${Math.max(12, Math.min(window.innerHeight - 12 - height, top))}px`;
+}
+
+function openSlideSettingsPopover(slideIndex, anchor) {
+  closeSlideSettingsPopover();
+  const sel = state.selection;
+  if (!sel || sel.kind !== "page" || !sel.data || !isSlidesPageData(sel.data) || currentReadonly()) return;
+  const blocks = editorBlocks();
+  const range = slideBlockRange(blocks, slideIndex);
+  const slideBlocks = range ? blocks.slice(range.start, range.end) : blocks;
+  const settings = slideSettingsFor(slideBlocks);
+  const pageId = sel.id;
+  const pageTransition = normalizeSlideTransition(sel.data.properties?.slide_transition) || "";
+  const titleCase = (s) => s.replace(/(^|[- ])(\w)/g, (m, sep, ch) => (sep === "-" ? " " : sep) + ch.toUpperCase());
+  const makeSelect = (value, options, onChange) => {
+    const s = el("select", { class: "form-input", onchange: (e) => onChange(e.target.value) },
+      ...options.map(([v, label]) => el("option", { value: v }, label)));
+    s.value = value;
+    return s;
+  };
+  const field = (label, control) => el("div", { class: "slides-settings-field" }, el("span", {}, label), control);
+  const pop = el("div", { class: "slides-settings-popover", role: "dialog", "aria-label": "Slide settings" });
+  pop.append(el("div", { class: "slides-settings-title" }, `Slide ${slideIndex + 1} settings`));
+
+  const currentLayout = settings.layout || "auto";
+  const layoutGrid = el("div", { class: "slides-layout-picker", role: "group", "aria-label": "Slide layout" });
+  const layoutButtons = [];
+  const previewLayoutCanvas = (layoutId) => {
+    const oldCanvas = document.querySelector("[data-slides-preview] .slides-preview-canvas");
+    if (!oldCanvas || !oldCanvas.isConnected) return;
+    const override = mergeSlideSettings(settings, layoutId === "auto" ? { layout: null } : { layout: layoutId });
+    const nextCanvas = renderSlideCanvas(slideBlocks, { settings: override, pageId });
+    nextCanvas.classList.add("slides-preview-canvas");
+    oldCanvas.replaceWith(nextCanvas);
+  };
+  const setLayoutPreview = (layoutId) => {
+    for (const b of layoutButtons) {
+      const on = b.dataset.layout === layoutId;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    previewLayoutCanvas(layoutId);
+  };
+  for (const info of SLIDE_LAYOUT_INFO) {
+    const active = info.id === currentLayout;
+    const btn = el("button", {
+      class: `slides-layout-option${active ? " active" : ""}`,
+      type: "button",
+      title: info.hint,
+      "aria-label": `${info.label} layout — ${info.hint}`,
+      "aria-pressed": active ? "true" : "false",
+      "data-layout": info.id,
+      onmouseenter: () => setLayoutPreview(info.id),
+      onfocus: () => setLayoutPreview(info.id),
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        patchSlideSettings(slideIndex, { layout: info.id === "auto" ? null : info.id });
+      },
+    }, slideLayoutMini(info.id), el("span", { class: "slides-layout-option-label" }, info.label));
+    layoutButtons.push(btn);
+    layoutGrid.append(btn);
+  }
+  layoutGrid.addEventListener("mouseleave", () => setLayoutPreview(currentLayout));
+  layoutGrid.addEventListener("focusout", (e) => {
+    if (!layoutGrid.contains(e.relatedTarget)) setLayoutPreview(currentLayout);
+  });
+  pop.append(el("div", { class: "slides-settings-field" }, el("span", {}, "Layout"), layoutGrid));
+  pop.append(field("Alignment", makeSelect(settings.align || "", [["", "Auto"], ["left", "Left"], ["center", "Center"]], (v) => patchSlideSettings(slideIndex, { align: v || null }))));
+
+  const bgField = el("div", { class: "slides-settings-field" }, el("span", {}, "Background image"));
+  const bgRow = el("div", { class: "slides-settings-row" });
+  if (settings.background) {
+    bgRow.append(
+      el("span", { class: "slides-settings-bg-path", title: settings.background }, settings.background),
+      el("button", { class: "small-btn", type: "button", onclick: (e) => { e.preventDefault(); patchSlideSettings(slideIndex, { background: null, backgroundFit: null, backgroundPosition: null, backgroundDim: null, backgroundGradient: null, backgroundGradientStrength: null }); } }, "Remove"),
+    );
+  }
+  bgRow.append(el("button", { class: "small-btn", type: "button", onclick: (e) => { e.preventDefault(); void pickSlideBackgroundImage(slideIndex); } }, settings.background ? "Change image…" : "Choose image…"));
+  bgField.append(bgRow);
+  pop.append(bgField);
+
+  if (settings.background) {
+    pop.append(field("Background fit", makeSelect(settings.backgroundFit || "cover", [["cover", "Cover"], ["contain", "Contain"]], (v) => patchSlideSettings(slideIndex, { backgroundFit: v }))));
+    pop.append(field("Background position", makeSelect(settings.backgroundPosition || "center", [
+      ["center", "Center"], ["center top", "Top"], ["center bottom", "Bottom"],
+      ["left center", "Left"], ["right center", "Right"],
+    ], (v) => patchSlideSettings(slideIndex, { backgroundPosition: v === "center" ? null : v }))));
+    const dimVal = settings.backgroundDim == null ? 35 : settings.backgroundDim;
+    const dimLabel = el("span", { class: "slides-settings-range-val" }, `${dimVal}%`);
+    const dimInput = el("input", {
+      class: "slides-settings-range", type: "range", min: "0", max: "100", step: "1",
+      oninput: (e) => { dimLabel.textContent = `${e.target.value}%`; },
+      onchange: (e) => patchSlideSettings(slideIndex, { backgroundDim: Number(e.target.value) }),
+    });
+    dimInput.value = String(dimVal);
+    pop.append(field("Darken background", el("div", { class: "slides-settings-row" }, dimInput, dimLabel)));
+    pop.append(field("Gradient overlay", makeSelect(settings.backgroundGradient || "", [
+      ["", "None"], ["dark", "Darker gradient"], ["light", "Lighter gradient"],
+    ], (v) => patchSlideSettings(slideIndex, v ? { backgroundGradient: v } : { backgroundGradient: null, backgroundGradientStrength: null }))));
+    if (settings.backgroundGradient) {
+      const gsVal = settings.backgroundGradientStrength == null ? 65 : settings.backgroundGradientStrength;
+      const gsLabel = el("span", { class: "slides-settings-range-val" }, `${gsVal}%`);
+      const gsInput = el("input", {
+        class: "slides-settings-range", type: "range", min: "0", max: "100", step: "1",
+        oninput: (e) => { gsLabel.textContent = `${e.target.value}%`; },
+        onchange: (e) => patchSlideSettings(slideIndex, { backgroundGradientStrength: Number(e.target.value) }),
+      });
+      gsInput.value = String(gsVal);
+      pop.append(field("Gradient strength", el("div", { class: "slides-settings-row" }, gsInput, gsLabel)));
+    }
+  }
+
+  const transitionOptions = [["", "Default (page)"], ...SLIDE_TRANSITIONS.map((t) => [t, titleCase(t)])];
+  pop.append(field("Transition for this slide", makeSelect(settings.transition || "", transitionOptions, (v) => patchSlideSettings(slideIndex, { transition: v || null }))));
+  const pageOptions = [["", "Default (slide)"], ...SLIDE_TRANSITIONS.map((t) => [t, titleCase(t)])];
+  const pageSelect = makeSelect(pageTransition, pageOptions, (v) => {
+    closeSlideSettingsPopover();
+    void savePageProperties(pageId, { slide_transition: v || null });
+  });
+  pop.append(field("All slides transition", pageSelect));
+
+  pop.style.position = "fixed";
+  pop.style.left = "12px";
+  pop.style.top = "12px";
+  pop.style.visibility = "hidden";
+  document.body.append(pop);
+  pop.style.maxHeight = `${Math.max(60, window.innerHeight - 24)}px`;
+  positionSlidesSettingsPopover(pop, anchor);
+  pop.style.visibility = "";
+  const onDocDown = (e) => {
+    if (pop.contains(e.target)) return;
+    if (anchor && anchor.contains(e.target)) return;
+    closeSlideSettingsPopover();
+  };
+  const onDocKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeSlideSettingsPopover();
+  };
+  document.addEventListener("mousedown", onDocDown, true);
+  document.addEventListener("keydown", onDocKey, true);
+  slidesSettingsPopover = {
+    el: pop,
+    cleanup: () => {
+      document.removeEventListener("mousedown", onDocDown, true);
+      document.removeEventListener("keydown", onDocKey, true);
+      setLayoutPreview(currentLayout);
+    },
+  };
+}
+
 function renderSlidesPreviewPanel(host, blocks, currentIndex, pageData) {
   if (!host) return;
+  closeSlideSettingsPopover();
   const slides = splitSlides(blocks);
   const idx = Math.max(0, Math.min(slides.length - 1, Math.trunc(Number(currentIndex)) || 0));
   const slide = slides[idx] || { blocks: [] };
+  const pageId = pageData?.id || (state.selection.kind === "page" ? state.selection.id : "");
   const counter = el("span", { class: "slides-preview-counter" }, `Slide ${idx + 1} of ${slides.length}`);
+  const settingsBtn = !currentReadonly() ? el("button", {
+    class: "small-btn slides-settings-btn", type: "button", title: "Slide settings", "aria-label": "Slide settings",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openSlideSettingsPopover(idx, settingsBtn); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "tune")) : null;
   const presentBtn = el("button", {
     class: "small-btn slides-play-btn", type: "button", title: "Present slides (fullscreen)", "aria-label": "Present slides",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openSlidesPlayer(pageData, blocks, idx); },
   }, el("span", { class: "mi", "aria-hidden": "true" }, "presentation"), "Present");
-  const canvas = renderSlideCanvas(slide.blocks);
+  const canvas = renderSlideCanvas(slide.blocks, { pageId });
   canvas.classList.add("slides-preview-canvas");
   host.replaceChildren(
-    el("div", { class: "slides-preview-head" }, counter, presentBtn),
+    el("div", { class: "slides-preview-head" }, counter, el("div", { class: "slides-preview-actions" }, settingsBtn, presentBtn)),
     canvas,
-    el("div", { class: "slides-preview-hint" }, "Type --- on its own line to start a new slide."),
+    el("div", { class: "slides-preview-hint" }, "Type --- on its own line to start a new slide, and +++ for a step within a slide."),
   );
 }
 
+let slidesPreviewTimer = 0;
+
+/** Trailing debounce for live slide previews while typing: keeps per-key input
+ *  handlers free of full slide rendering (which can include databases/drawings). */
+function scheduleSlidesPreviewUpdate() {
+  if (slidesPreviewTimer) clearTimeout(slidesPreviewTimer);
+  slidesPreviewTimer = setTimeout(() => {
+    slidesPreviewTimer = 0;
+    updateSlidesPreview();
+  }, 60);
+}
+
 function updateSlidesPreview() {
+  if (slidesPreviewTimer) { clearTimeout(slidesPreviewTimer); slidesPreviewTimer = 0; }
   const sel = state.selection;
   if (!sel || sel.kind !== "page" || !sel.data || state.revision || !isSlidesPageData(sel.data)) return;
   const host = document.querySelector("[data-slides-preview]");
@@ -28091,14 +29296,26 @@ function closeSlidesPlayer() {
   } catch { /* ignore */ }
 }
 
-/** Fullscreen slides player: arrows/space/click advance, right-click back,
- *  bottom controls, overview card grid in the lower-right button, Esc exits. */
+/** Fullscreen slides player: arrows/space/click advance steps then slides,
+ *  right-click back, transition animations, hideable controls (H), full-screen
+ *  zooming overview and Esc to exit. */
 function openSlidesPlayer(pageData, blocks, startIndex = 0) {
   closeSlidesPlayer();
   const slides = splitSlides(blocks);
   if (!slides.length) return;
+  const pageId = pageData?.id || (state.selection.kind === "page" ? state.selection.id : "");
+  const pageDefaultTransition = pageData?.properties?.slide_transition || DEFAULT_SLIDE_TRANSITION;
   let index = Math.max(0, Math.min(slides.length - 1, Math.trunc(Number(startIndex)) || 0));
+  let stepIndex = 0;
   let overviewOpen = false;
+  let overviewAnimating = false;
+  let transitionAnimating = false;
+  let controlsHidden = false;
+  let playerClosed = false;
+  let pendingPlayerRefresh = false;
+  const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ZOOM_MS = 300;
+  const TRANSITION_MS = 280;
   const pageTitle = pageData?.title || "Slides";
   const overlay = el("div", {
     class: "slides-player-overlay", role: "dialog", "aria-modal": "true",
@@ -28107,45 +29324,359 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0) {
   const stage = el("div", { class: "slides-player-stage" });
   const counter = el("span", { class: "slides-player-counter", "aria-live": "polite" });
   const overviewGrid = el("div", { class: "slides-player-overview-grid" });
+  let gridBtn = null;
+  const alive = () => !playerClosed && overlay.isConnected;
+  const currentSlide = () => slides[index] || { blocks: [] };
+  const stepsFor = (i) => splitSlideSteps(slides[i]?.blocks || []);
+  const clampStep = (i, step) => Math.max(0, Math.min(stepsFor(i).length - 1, Math.trunc(Number(step)) || 0));
+
+  const finishOverviewState = (open) => {
+    overviewOpen = open;
+    overlay.classList.toggle("overview-open", open);
+    overview.classList.toggle("open", open);
+    overview.setAttribute("aria-hidden", open ? "false" : "true");
+    gridBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
   const overview = el("div", { class: "slides-player-overview", "aria-hidden": "true" },
     el("div", { class: "slides-player-overview-head" },
-      el("span", { class: "slides-player-overview-title" }, pageTitle),
-      el("span", { class: "slides-player-overview-count" }, `${slides.length} slide${slides.length === 1 ? "" : "s"}`),
+      el("div", { class: "slides-player-overview-heading" },
+        el("span", { class: "slides-player-overview-title" }, pageTitle),
+        el("span", { class: "slides-player-overview-count" }, `${slides.length} slide${slides.length === 1 ? "" : "s"}`),
+      ),
+      el("button", {
+        class: "slides-player-overview-close slides-player-btn mi", type: "button",
+        title: "Close overview", "aria-label": "Close overview",
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); void closeOverviewWithZoom(); },
+      }, "close"),
     ),
+    el("div", { class: "slides-player-overview-hint" }, "Choose a slide to present"),
     overviewGrid,
   );
-  let gridBtn = null;
-  const syncOverview = () => {
-    overlay.classList.toggle("overview-open", overviewOpen);
-    overview.classList.toggle("open", overviewOpen);
-    overview.setAttribute("aria-hidden", overviewOpen ? "false" : "true");
-    gridBtn?.setAttribute("aria-expanded", overviewOpen ? "true" : "false");
-    if (overviewOpen) drawOverview();
+
+  const thumbRect = (thumb) => {
+    if (!thumb) return null;
+    const can = thumb.querySelector(".slide-canvas") || thumb;
+    const r = can.getBoundingClientRect();
+    return r && r.width > 0 ? r : thumb.getBoundingClientRect();
   };
-  const toggleOverview = (open = !overviewOpen) => { overviewOpen = open; syncOverview(); };
-  const draw = () => {
-    stage.replaceChildren(renderSlideCanvas(slides[index].blocks));
-    counter.textContent = `${index + 1} / ${slides.length}`;
+  const makeGhost = (blocksForGhost, destRect, ghostOpts = {}) => {
+    const ghost = renderSlideCanvas(blocksForGhost, { noAutoplay: true, pageId, ...ghostOpts });
+    ghost.classList.add("slide-zoom-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.position = "fixed";
+    ghost.style.left = `${destRect.left}px`;
+    ghost.style.top = `${destRect.top}px`;
+    ghost.style.width = `${destRect.width}px`;
+    ghost.style.height = `${destRect.height}px`;
+    ghost.style.transformOrigin = "top left";
+    ghost.style.pointerEvents = "none";
+    ghost.style.zIndex = "8";
+    overlay.append(ghost);
+    return ghost;
+  };
+  const animateGhost = (ghost, fromRect, toRect, ms = ZOOM_MS) => {
+    if (reduceMotion || typeof ghost.animate !== "function" || !fromRect || !toRect || !fromRect.width || !toRect.width) {
+      return Promise.resolve();
+    }
+    const scale = fromRect.width / toRect.width;
+    const dx = fromRect.left - toRect.left;
+    const dy = fromRect.top - toRect.top;
+    const anim = ghost.animate([
+      { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+      { transform: "translate(0px, 0px) scale(1)" },
+    ], { duration: ms, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "forwards" });
+    try {
+      return anim.finished && typeof anim.finished.then === "function" ? anim.finished.catch(() => {}) : Promise.resolve();
+    } catch { return Promise.resolve(); }
+  };
+
+  const updateCounter = () => {
+    const steps = stepsFor(index);
+    const totalSteps = steps.length;
+    stepIndex = Math.max(0, Math.min(totalSteps - 1, stepIndex));
+    counter.textContent = totalSteps > 1
+      ? `Slide ${index + 1} / ${slides.length} · Step ${stepIndex + 1} / ${totalSteps}`
+      : `${index + 1} / ${slides.length}`;
+  };
+
+  const draw = (opts = {}) => {
+    const slideBlocks = currentSlide().blocks;
+    const steps = splitSlideSteps(slideBlocks);
+    stepIndex = Math.max(0, Math.min(steps.length - 1, stepIndex));
+    const canvas = renderSlideCanvas(slideBlocks, {
+      pageId,
+      stepLimit: stepIndex,
+      animateSteps: !!opts.animateSteps,
+    });
+    stage.replaceChildren(canvas);
+    updateCounter();
     overviewGrid.querySelectorAll(".slides-player-thumb").forEach((b, i) => b.classList.toggle("active", i === index));
   };
+
+  /** Reveal/hide step nodes on the current canvas in place. Future steps
+   *  already occupy layout space (visibility hidden), so existing text stays
+   *  exactly where it was when the next step enters. */
+  const updateStepsInPlace = (revealStep = null, direction = 0) => {
+    const canvas = stage.querySelector(".slide-canvas");
+    if (!canvas) { draw(); return; }
+    const nodes = [...canvas.querySelectorAll("[data-slide-step]")];
+    for (const node of nodes) {
+      const s = Number(node.getAttribute("data-slide-step")) || 0;
+      const future = s > stepIndex;
+      node.classList.toggle("slide-step-future", future);
+      if (future) {
+        node.setAttribute("aria-hidden", "true");
+        node.classList.remove("slide-step-enter");
+      } else {
+        node.removeAttribute("aria-hidden");
+        if (s < stepIndex || direction < 0) node.classList.remove("slide-step-enter");
+      }
+    }
+    if (revealStep != null && direction > 0) {
+      const fresh = nodes.filter((n) => (Number(n.getAttribute("data-slide-step")) || 0) === revealStep);
+      for (const node of fresh) {
+        node.classList.remove("slide-step-enter");
+        void node.offsetWidth;
+        node.classList.add("slide-step-enter");
+        if (node.tagName === "VIDEO") { try { node.play?.()?.catch?.(() => {}); } catch { /* ignore */ } }
+      }
+    }
+    updateCounter();
+  };
+
   const drawOverview = () => {
     overviewGrid.replaceChildren(...slides.map((slide, i) => el("button", {
       class: `slides-player-thumb${i === index ? " active" : ""}`, type: "button",
       title: `Slide ${i + 1}`, "aria-label": `Go to slide ${i + 1}`,
-      onmousedown: (e) => {
-        e.preventDefault(); e.stopPropagation();
-        index = i;
-        overviewOpen = false;
-        syncOverview();
-        draw();
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selectSlideFromOverview(i);
       },
     },
       el("span", { class: "slides-player-thumb-num" }, String(i + 1)),
-      renderSlideCanvas(slide.blocks, { thumbnail: true }),
+      renderSlideCanvas(slide.blocks, { thumbnail: true, pageId }),
     )));
   };
-  const next = () => { index = (index + 1) % slides.length; draw(); };
-  const prev = () => { index = (index - 1 + slides.length) % slides.length; draw(); };
+
+  const refreshPlayerSlides = () => {
+    if (!alive()) return;
+    if (overviewAnimating || transitionAnimating) { pendingPlayerRefresh = true; return; }
+    const currentCanvas = stage.querySelector(".slide-canvas");
+    const wasHidden = !!(currentCanvas && currentCanvas.style.visibility === "hidden");
+    draw();
+    if (wasHidden) {
+      const nextCanvas = stage.querySelector(".slide-canvas");
+      if (nextCanvas) nextCanvas.style.visibility = "hidden";
+    }
+    if (overviewOpen) drawOverview();
+  };
+  const flushPlayerRefresh = () => {
+    if (!pendingPlayerRefresh) return;
+    pendingPlayerRefresh = false;
+    refreshPlayerSlides();
+  };
+  slidesPlayerRefresh = refreshPlayerSlides;
+
+  // ---- Slide-to-slide transitions (incoming slide's transition setting) ----
+  let activeTransitionFinish = null;
+  const finishActiveTransition = () => {
+    if (activeTransitionFinish) activeTransitionFinish();
+  };
+  const goToSlide = (nextIndex, nextStep, direction = 1) => {
+    if (!alive() || overviewOpen) return;
+    finishActiveTransition();
+    const fromIndex = index;
+    const targetIndex = ((Math.trunc(Number(nextIndex)) % slides.length) + slides.length) % slides.length;
+    if (targetIndex === fromIndex) {
+      stepIndex = clampStep(targetIndex, nextStep);
+      draw();
+      return;
+    }
+    const targetBlocks = slides[targetIndex]?.blocks || [];
+    const transition = resolveSlideTransition(targetBlocks, pageDefaultTransition);
+    const oldCanvas = stage.querySelector(".slide-canvas");
+    if (reduceMotion || transition === "none" || !oldCanvas || typeof oldCanvas.animate !== "function") {
+      index = targetIndex;
+      stepIndex = clampStep(index, nextStep);
+      draw();
+      return;
+    }
+    const rect = oldCanvas.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) {
+      index = targetIndex;
+      stepIndex = clampStep(index, nextStep);
+      draw();
+      return;
+    }
+    const ghost = renderSlideCanvas(currentSlide().blocks, { pageId, noAutoplay: true, stepLimit: stepIndex });
+    ghost.classList.add("slide-zoom-ghost", "slide-transition-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.position = "fixed";
+    ghost.style.left = `${rect.left}px`;
+    ghost.style.top = `${rect.top}px`;
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    ghost.style.transformOrigin = "center center";
+    ghost.style.pointerEvents = "none";
+    ghost.style.zIndex = "6";
+    overlay.append(ghost);
+    index = targetIndex;
+    stepIndex = clampStep(index, nextStep);
+    draw();
+    const newCanvas = stage.querySelector(".slide-canvas");
+    if (!newCanvas || typeof newCanvas.animate !== "function") {
+      ghost.remove();
+      return;
+    }
+    transitionAnimating = true;
+    let finished = false;
+    const anims = [];
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      for (const a of anims) { try { a.cancel(); } catch { /* ignore */ } }
+      ghost.remove();
+      if (newCanvas.isConnected) {
+        newCanvas.style.opacity = "";
+        newCanvas.style.transform = "";
+      }
+      transitionAnimating = false;
+      if (activeTransitionFinish === done) activeTransitionFinish = null;
+      if (alive()) flushPlayerRefresh();
+    };
+    activeTransitionFinish = done;
+    const ease = "cubic-bezier(.2, .8, .2, 1)";
+    try {
+      if (transition === "fade") {
+        anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease", fill: "forwards" }));
+        anims.push(newCanvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease", fill: "forwards" }));
+      } else if (transition === "zoom") {
+        anims.push(ghost.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.08)", opacity: 0 }], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
+        anims.push(newCanvas.animate([{ transform: "scale(0.9)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
+      } else {
+        const dir = direction >= 0 ? 1 : -1;
+        anims.push(ghost.animate([
+          { transform: "translateX(0)", opacity: 1 },
+          { transform: `translateX(${-dir * rect.width}px)`, opacity: 0 },
+        ], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
+        anims.push(newCanvas.animate([
+          { transform: `translateX(${dir * rect.width}px)`, opacity: 0 },
+          { transform: "translateX(0)", opacity: 1 },
+        ], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
+      }
+    } catch {
+      done();
+      return;
+    }
+    Promise.all(anims.map((a) => (a.finished && typeof a.finished.then === "function" ? a.finished.catch(() => {}) : Promise.resolve())))
+      .then(done);
+  };
+
+  const openOverview = () => {
+    if (!alive() || overviewOpen || overviewAnimating) return;
+    finishActiveTransition();
+    finishOverviewState(true);
+    drawOverview();
+    const activeThumb = overviewGrid.querySelector(".slides-player-thumb.active");
+    const stageCanvas = stage.querySelector(".slide-canvas");
+    const fromRect = stageCanvas?.getBoundingClientRect();
+    const toRect = thumbRect(activeThumb);
+    if (reduceMotion || !stageCanvas || !fromRect || !toRect || !fromRect.width || !toRect.width) return;
+    stageCanvas.style.visibility = "hidden";
+    overviewAnimating = true;
+    const ghost = makeGhost(currentSlide().blocks, toRect, { stepLimit: stepIndex });
+    animateGhost(ghost, fromRect, toRect).then(() => {
+      ghost.remove();
+      overviewAnimating = false;
+      if (!alive()) return;
+      flushPlayerRefresh();
+    });
+  };
+
+  const closeOverviewWithZoom = () => {
+    if (!alive() || !overviewOpen || overviewAnimating) return Promise.resolve();
+    const activeThumb = overviewGrid.querySelector(".slides-player-thumb.active");
+    const stageCanvas = stage.querySelector(".slide-canvas");
+    const fromRect = thumbRect(activeThumb);
+    const toRect = stageCanvas?.getBoundingClientRect();
+    finishOverviewState(false);
+    if (reduceMotion || !stageCanvas || !fromRect || !toRect || !fromRect.width || !toRect.width) {
+      if (stageCanvas) stageCanvas.style.visibility = "";
+      return Promise.resolve();
+    }
+    overviewAnimating = true;
+    const ghost = makeGhost(currentSlide().blocks, toRect, { stepLimit: stepIndex });
+    return animateGhost(ghost, fromRect, toRect).then(() => {
+      ghost.remove();
+      overviewAnimating = false;
+      if (!alive()) return;
+      if (stageCanvas.isConnected) stageCanvas.style.visibility = "";
+      flushPlayerRefresh();
+    });
+  };
+
+  const selectSlideFromOverview = (nextIndex) => {
+    if (!alive() || !overviewOpen || overviewAnimating) return;
+    if (nextIndex === index) { void closeOverviewWithZoom(); return; }
+    const thumb = overviewGrid.querySelectorAll(".slides-player-thumb")[nextIndex];
+    const stageCanvas = stage.querySelector(".slide-canvas");
+    const fromRect = thumbRect(thumb);
+    const toRect = stageCanvas?.getBoundingClientRect();
+    finishOverviewState(false);
+    if (reduceMotion || !stageCanvas || !fromRect || !toRect || !fromRect.width || !toRect.width) {
+      index = nextIndex;
+      stepIndex = 0;
+      draw();
+      return;
+    }
+    stageCanvas.style.visibility = "hidden";
+    overviewAnimating = true;
+    const ghost = makeGhost(slides[nextIndex].blocks, toRect, { stepLimit: 0 });
+    animateGhost(ghost, fromRect, toRect).then(() => {
+      ghost.remove();
+      overviewAnimating = false;
+      if (!alive()) return;
+      index = nextIndex;
+      stepIndex = 0;
+      draw();
+      flushPlayerRefresh();
+    });
+  };
+
+  const toggleOverview = (open = !overviewOpen) => {
+    if (!alive() || overviewAnimating) return;
+    if (open) openOverview();
+    else void closeOverviewWithZoom();
+  };
+  const next = () => {
+    if (!alive() || overviewOpen) return;
+    finishActiveTransition();
+    const steps = stepsFor(index);
+    if (stepIndex < steps.length - 1) {
+      stepIndex++;
+      updateStepsInPlace(stepIndex, 1);
+      return;
+    }
+    goToSlide(index + 1, 0, 1);
+  };
+  const prev = () => {
+    if (!alive() || overviewOpen) return;
+    finishActiveTransition();
+    if (stepIndex > 0) {
+      stepIndex--;
+      updateStepsInPlace(null, -1);
+      return;
+    }
+    const prevIndex = (index - 1 + slides.length) % slides.length;
+    goToSlide(prevIndex, stepsFor(prevIndex).length - 1, -1);
+  };
+
+  const setControlsHidden = (hidden) => {
+    controlsHidden = !!hidden;
+    overlay.classList.toggle("controls-hidden", controlsHidden);
+  };
   const iconBtn = (icon, label, fn, extra = "") => el("button", {
     class: `slides-player-btn mi${extra ? ` ${extra}` : ""}`, type: "button", title: label, "aria-label": label,
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); fn(); },
@@ -28155,20 +29686,30 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0) {
     "aria-expanded": "false",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleOverview(); },
   }, "layout_grid");
+  const hideBtn = el("button", {
+    class: "slides-player-btn slides-player-hide-controls mi", type: "button",
+    title: "Hide controls (H)", "aria-label": "Hide controls (H)",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setControlsHidden(true); },
+  }, "visibility_off");
   const controls = el("div", { class: "slides-player-controls" },
     iconBtn("chevron_left", "Previous slide", prev),
     counter,
     iconBtn("chevron_right", "Next slide", next),
     el("span", { class: "slides-player-spacer" }),
+    hideBtn,
     iconBtn("close", "Exit slides (Esc)", () => closeSlidesPlayer(), "slides-player-exit"),
   );
   overlay.append(stage, controls, gridBtn, overview);
   stage.addEventListener("click", (e) => {
-    if (overviewOpen) { toggleOverview(false); return; }
+    if (overviewOpen) return;
     if (e.target.closest?.("button, a, video, audio")) return;
     next();
   });
   stage.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!overviewOpen) prev(); });
+  overlay.addEventListener("mousemove", (e) => {
+    if (!controlsHidden || overviewOpen) return;
+    if (e.clientY >= window.innerHeight - 90) setControlsHidden(false);
+  });
   const onKey = (e) => {
     const key = e.key;
     if (key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSlidesPlayer(); return; }
@@ -28182,13 +29723,26 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0) {
       if (!overviewOpen) prev();
       return;
     }
-    if (key === "Home") { e.preventDefault(); e.stopPropagation(); index = 0; draw(); return; }
-    if (key === "End") { e.preventDefault(); e.stopPropagation(); index = slides.length - 1; draw(); return; }
-    if (String(key).toLowerCase() === "g") { e.preventDefault(); e.stopPropagation(); toggleOverview(); }
+    if (key === "Home") { e.preventDefault(); e.stopPropagation(); if (!overviewOpen) goToSlide(0, 0, -1); return; }
+    if (key === "End") {
+      e.preventDefault(); e.stopPropagation();
+      if (!overviewOpen) goToSlide(slides.length - 1, stepsFor(slides.length - 1).length - 1, 1);
+      return;
+    }
+    if (String(key).toLowerCase() === "g") { e.preventDefault(); e.stopPropagation(); toggleOverview(); return; }
+    if (String(key).toLowerCase() === "h") {
+      e.preventDefault(); e.stopPropagation();
+      if (!overviewOpen) setControlsHidden(!controlsHidden);
+    }
   };
   document.addEventListener("keydown", onKey, true);
   document.body.append(overlay);
-  slidesPlayerCleanup = () => document.removeEventListener("keydown", onKey, true);
+  slidesPlayerCleanup = () => {
+    playerClosed = true;
+    finishActiveTransition();
+    if (slidesPlayerRefresh === refreshPlayerSlides) slidesPlayerRefresh = null;
+    document.removeEventListener("keydown", onKey, true);
+  };
   draw();
   drawOverview();
   overlay.focus?.();
@@ -28225,7 +29779,7 @@ function renderPageEditor(d, sel) {
   const editor = el(
     "div",
     {
-      class: "block-editor",
+      class: `block-editor${isSlidesPageData(d) ? " slides-accordion" : ""}`,
       ondragover: (ev) => {
         if (!editorHasFiles(ev)) return;
         if (blockDrag?.dragging) return;
@@ -28237,10 +29791,14 @@ function renderPageEditor(d, sel) {
           document.body.append(editorFileDropLine);
         }
         const idx = blockDropIndexAtY(y);
-        const rows = [...document.querySelectorAll(".block-editor .block-row")];
-        const next = rows[idx];
-        const prev = rows[idx - 1];
-        const lineY = next ? next.getBoundingClientRect().top : (prev ? prev.getBoundingClientRect().bottom : ev.currentTarget.getBoundingClientRect().top);
+        const blocks = editorBlocks();
+        const nextBlock = blocks[idx];
+        const prevBlock = blocks[idx - 1];
+        const nextRow = nextBlock ? document.querySelector(`.block-row[data-block-uid="${nextBlock.__uid}"]`) : null;
+        const prevRow = prevBlock ? document.querySelector(`.block-row[data-block-uid="${prevBlock.__uid}"]`) : null;
+        const nextRect = nextRow?.getBoundingClientRect?.();
+        const prevRect = prevRow?.getBoundingClientRect?.();
+        const lineY = nextRect ? nextRect.top : (prevRect ? prevRect.bottom : ev.currentTarget.getBoundingClientRect().top);
         const edRect = ev.currentTarget.getBoundingClientRect();
         editorFileDropLine.style.top = `${Math.round(lineY - 1)}px`;
         editorFileDropLine.style.left = `${Math.round(edRect.left)}px`;
@@ -28275,18 +29833,39 @@ function renderPageEditor(d, sel) {
       },
     },
     ...renderBlocksForEditor(),
-    el("div", {
-      class: "block-add",
-      onclick: () => {
-        const data = blockEditorData();
-        const nb = newBlock("paragraph", "");
-        nb.__uid = data.__uid.next++;
-        data.blocks.push(nb);
-        blocksCommit();
-        if (!appendBlockRowToEditor(nb, data.blocks)) rerenderMain();
-        focusBlock(nb.__uid, "end");
-      },
-    }, "+ New block"),
+    el("div", { class: "block-add-row" },
+      el("div", {
+        class: "block-add",
+        role: "button",
+        tabindex: "0",
+        onclick: () => {
+          const data = blockEditorData();
+          const nb = newBlock("paragraph", "");
+          nb.__uid = data.__uid.next++;
+          data.blocks.push(nb);
+          blocksCommit();
+          if (!appendBlockRowToEditor(nb, data.blocks)) rerenderMain();
+          focusBlock(nb.__uid, "end");
+        },
+        onkeydown: (e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          e.currentTarget.click();
+        },
+      }, "+ New block"),
+      isSlidesPageData(d) && !currentReadonly() ? el("div", {
+        class: "block-add block-add-slide",
+        role: "button",
+        tabindex: "0",
+        title: "Add a new slide (standalone --- separator)",
+        onclick: () => { appendNewSlideToEditor(); },
+        onkeydown: (e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          e.currentTarget.click();
+        },
+      }, "+ New slide") : null,
+    ),
   );
   const ro = currentReadonly();
   const templateFor = d.properties && typeof d.properties.template_for === "string" ? d.properties.template_for : "";
@@ -29004,6 +30583,8 @@ function renderRevisionDocument(sel, rev) {
       page.append(el("div", { class: `${cls} revision-doc-spoiler` }, revisionInline("p", {}, b.text)));
     } else if (b.type === "divider") {
       page.append(el("hr", { class: cls }));
+    } else if (b.type === "step") {
+      page.append(el("div", { class: `${cls} revision-doc-step` }, "Step break"));
     } else if (b.type === "bullet" || b.type === "numbered" || b.type === "todo") {
       let marker = "•";
       if (b.type === "todo") marker = b.checked ? "☑" : "☐";
@@ -34006,6 +35587,9 @@ function render() {
   hideChartTooltip();
   closeDbRowMenu();
   closeViewPicker();
+  resetDbRenderMoreObserver();
+  const prevSidebarSections = document.querySelector(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections");
+  const prevSidebarScroll = prevSidebarSections ? prevSidebarSections.scrollTop : 0;
   const modal = state.cardModal;
   const modalSelection = modal ? state.selection : null;
   if (modal) state.selection = modal.previous.selection;
@@ -34050,10 +35634,16 @@ function render() {
   }
   syncAudioUi();
   queueViewTabsResponsive();
-  // Keep the active sidebar item visible (expanded ancestors + scrolled into view).
+  // Preserve the sidebar's exact scroll position across rebuilds, then only
+  // scroll if the active row is completely outside the viewport (e.g. opened
+  // via search/link/history). Clicking a visible row must never move it.
+  for (const sc of document.querySelectorAll(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections")) {
+    if (sc.scrollTop !== prevSidebarScroll) sc.scrollTop = prevSidebarScroll;
+  }
   requestAnimationFrame(() => {
-    const active = document.querySelector(".sidebar-row.active");
-    if (active) active.scrollIntoView({ block: "nearest" });
+    const scroller = document.querySelector(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections");
+    const active = document.querySelector(".sidebar .sidebar-row.active, .sidebar-hover-panel .sidebar-row.active");
+    if (active && scroller) ensureSidebarRowVisible(scroller, active);
     const aiMessages = document.querySelector(".ai-messages");
     if (aiMessages) aiMessages.scrollTop = aiMessages.scrollHeight;
   });
@@ -34457,6 +36047,7 @@ function commitEditable(editable) {
   if (!block) return;
   const md = domToMarkdown(editable);
   editable.__raw = md;
+  editable.__inlineSig = inlineTokenSignature(inlineTokensFor(md));
   block.text = md;
   blocksCommit();
   setActiveBlock(block.__uid);
@@ -34772,6 +36363,7 @@ function rerenderMain() {
   teardownPageToc();
   closeDbRowMenu();
   closeViewPicker();
+  resetDbRenderMoreObserver();
   if (state.cardModal) {
     const oldModalMain = document.querySelector(".card-modal-body > main.main");
     if (!oldModalMain) { render(); return; }
@@ -34914,6 +36506,7 @@ function renderPreviewBlocks(blocks) {
   for (const b of (blocks || []).slice(0, 20)) {
     const type = b.type;
     if (type === "divider") { out.push(el("hr", { class: "fuzzy-pv-hr" })); continue; }
+    if (type === "step") continue;
     if (type === "link") {
     return el("div", rowAttrs(), controls(), renderLinkBlock(block));
   }

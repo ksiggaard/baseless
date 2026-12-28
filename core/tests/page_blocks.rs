@@ -52,6 +52,7 @@ fn save_page_with_blocks_writes_markdown_and_reads_back_same_blocks() {
         {"type":"quote","text":"q"},
         {"type":"code","text":"let x = 1;"},
         {"type":"divider","text":""},
+        {"type":"step","text":""},
     ]);
     let r = call(&mut conn, &root, json!({"id":3,"cmd":"save_page","args":{"id": id, "title":"B", "blocks": blocks}}));
     assert_eq!(r["ok"], true, "{r}");
@@ -63,11 +64,12 @@ fn save_page_with_blocks_writes_markdown_and_reads_back_same_blocks() {
     assert!(md.contains("1. first"), "{md}");
     assert!(md.contains("```\nlet x = 1;\n```"), "{md}");
     assert!(md.contains("---"), "{md}");
+    assert!(md.contains("+++"), "{md}");
 
     // Read back: same block types/text/checked.
     let back = call(&mut conn, &root, json!({"id":4,"cmd":"page","args":{"id": id}}));
     let got = back["result"]["blocks"].as_array().unwrap();
-    assert_eq!(got.len(), 8);
+    assert_eq!(got.len(), 9);
     assert_eq!(got[0]["type"], "h2");
     assert_eq!(got[0]["text"], "Section");
     assert_eq!(got[4]["type"], "todo");
@@ -77,6 +79,7 @@ fn save_page_with_blocks_writes_markdown_and_reads_back_same_blocks() {
     assert_eq!(got[6]["type"], "code");
     assert_eq!(got[6]["text"], "let x = 1;");
     assert_eq!(got[7]["type"], "divider");
+    assert_eq!(got[8]["type"], "step");
 }
 
 #[test]

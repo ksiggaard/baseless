@@ -128,3 +128,13 @@ status line.
 | [0095](0095-ai-progressive-feature-guide.md) | Progressive-disclosure advanced feature playbook for the internal AI (`read_feature_guide`, compact prompt map, tool schema support) | accepted |
 | [0096](0096-compact-horizontal-view-tabs.md) | Compact expandable view selector when horizontal database view tabs overflow (no wrapping; menu lists all views) | accepted |
 | [0097](0097-license-and-community-health.md) | Apache-2.0 licence, attribution/NOTICE and Baseless name policy, plus GitHub community health files and templates | accepted |
+| [0098](0098-slides-new-slide-and-fullscreen-overview.md) | Slides "+ New slide" button next to New block and full-screen overview with FLIP zoom out/in transitions | accepted |
+| [0099](0099-slides-steps-settings-transitions-inline-db-controls.md) | Slides step breaks (`+++`), ```slide settings block (layout/background/transition), slide transitions, manual columns, read-only inline database views and hideable presenter controls | accepted |
+| [0100](0100-slides-editor-accordion-and-reordering.md) | Slides editor accordion with step-break-style labeled headers, collapsible sections and whole-slide drag/button reordering | accepted |
+| [0101](0101-slide-background-gradients-and-stable-steps.md) | Slide background dark/light gradient overlays and stable in-place step reveal that reserves layout space | accepted |
+| [0102](0102-slide-layout-gallery-more-layouts.md) | More slide layouts (2/3 columns, media-left, full-image, quote) and a visual layout picker with live hover preview | accepted |
+| [0103](0103-hide-raw-slide-settings-in-editor.md) | Hide the raw ```slide JSON settings block in the Slides editor; edit settings via the visual popover from the preview or slide accordion header | accepted |
+| [0104](0104-more-slide-layouts-and-popover-fit.md) | More slide layouts (sidebar left/right, 4 columns, comparison, statement, center) and viewport-fitting scrollable settings popover | accepted |
+| [0105](0105-smooth-page-writing-hot-path.md) | Smooth page-writing hot path: inline structural fast path, coalesced code highlighting/slide previews, cheaper autosave | accepted |
+| [0106](0106-database-table-editing-and-large-database-performance.md) | Incremental in-place database table cell editing, chunked/auto-loading large-table rendering and capped autofit measurement | accepted |
+| [0107](0107-sidebar-scroll-stability.md) | Keep sidebar scroll position stable across item clicks, refreshes and re-renders; only reveal completely off-screen rows minimally | accepted |

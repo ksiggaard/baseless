@@ -197,7 +197,7 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
   assert.match(css, /\.chart-zoom-selection\s*\{/);
   const syncChart = /function syncChartControls\(\)[\s\S]*?\n  \}/.exec(app)?.[0] ?? "";
   assert.ok(syncChart, "found syncChartControls");
-  assert.match(syncChart, /autoSize\(\)/, "showing chart JSON resizes the code editor to show the full config");
+  assert.match(syncChart, /scheduleCodeAutoSize\(codeInput\)/, "showing chart JSON resizes the code editor to show the full config");
   assert.match(guide, /\/chart/);
   assert.match(guide, /Chart/);
   assert.match(guide, /hover|tooltip/i);

@@ -172,3 +172,24 @@ fn sidebar_database_elements_include_views_in_order() {
     assert_eq!(db["views"].as_array().unwrap().len(), 1);
     assert_eq!(db["views"][0]["id"], va.as_str());
 }
+
+#[test]
+fn mutations_defer_search_rebuild_until_search_queries() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let id = ok(&mut conn, &root, "create", json!({"kind": "page", "title": "Deferred"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "save_page", json!({"id": id, "title": "Deferred", "body": "unique deferred kumquat"}));
+    // A mutation marks the search cache dirty instead of rebuilding the whole
+    // workspace index synchronously.
+    let q = ok(&mut conn, &root, "query", json!({"sql": "SELECT COUNT(*) AS n FROM search_docs WHERE kind = 'page' AND entity_id = '".to_string() + &id + "'"}));
+    assert_eq!(q["rows"][0]["n"], 0, "mutation should not rebuild search_docs: {q}");
+    // The next search rebuilds lazily and finds the new text.
+    let s = ok(&mut conn, &root, "search", json!({"query": "kumquat"}));
+    assert!(s["results"].as_array().unwrap().iter().any(|h| h["id"] == id.as_str()), "{s}");
+    // Editing again still searches fresh content (dirty again).
+    ok(&mut conn, &root, "save_page", json!({"id": id, "title": "Deferred", "body": "updated starfruit text"}));
+    let s2 = ok(&mut conn, &root, "search", json!({"query": "starfruit"}));
+    assert!(s2["results"].as_array().unwrap().iter().any(|h| h["id"] == id.as_str()), "{s2}");
+    let s3 = ok(&mut conn, &root, "search", json!({"query": "kumquat"}));
+    assert!(!s3["results"].as_array().unwrap().iter().any(|h| h["id"] == id.as_str()), "{s3}");
+}

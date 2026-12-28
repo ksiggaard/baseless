@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { sidebarRowScrollDelta } from "../electron/renderer/sidebar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -31,4 +32,33 @@ test("expanded sidebar content uses the scrollable list to push the footer down 
   assert.match(guide, /scroll/i);
   assert.match(guide, /sidebar/i);
   assert.match(adr, /scroll/i);
+});
+
+test("sidebar row scroll delta keeps visible rows completely still", () => {
+  const scroller = { top: 100, bottom: 400 };
+  // Fully visible and partially visible rows never trigger a scroll when clicked.
+  assert.equal(sidebarRowScrollDelta(scroller, { top: 150, bottom: 174 }), 0);
+  assert.equal(sidebarRowScrollDelta(scroller, { top: 380, bottom: 410 }), 0);
+  assert.equal(sidebarRowScrollDelta(scroller, { top: 80, bottom: 120 }), 0);
+  // Rows completely outside the viewport scroll minimally into view with padding.
+  assert.equal(sidebarRowScrollDelta(scroller, { top: 50, bottom: 74 }, 4), 50 - 104);
+  assert.equal(sidebarRowScrollDelta(scroller, { top: 450, bottom: 474 }, 4), 474 - 396);
+  assert.equal(sidebarRowScrollDelta(null, { top: 0, bottom: 10 }), 0);
+});
+
+test("clicking sidebar items preserves scroll position and avoids scrollIntoView jumps", () => {
+  assert.match(app, /import \{[^}]*sidebarRowScrollDelta[^}]*\} from "\.\/sidebar-model\.js"/);
+  const renderFn = /function render\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(renderFn, "found render()");
+  assert.match(renderFn, /const prevSidebarScroll =/);
+  assert.match(renderFn, /\.sidebar \.sidebar-sections, \.sidebar-hover-panel \.sidebar-sections/);
+  assert.match(renderFn, /sc\.scrollTop = prevSidebarScroll/);
+  assert.match(renderFn, /ensureSidebarRowVisible\(scroller, active\)/);
+  assert.doesNotMatch(renderFn, /active\.scrollIntoView\(/);
+  assert.match(app, /function ensureSidebarRowVisible\(/);
+  const refreshFn = /function refreshSidebarItems\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(refreshFn, "found refreshSidebarItems");
+  assert.match(refreshFn, /const scrollTop = items\.scrollTop/);
+  assert.match(refreshFn, /next\.scrollTop = scrollTop/);
+  assert.doesNotMatch(app, /items\.replaceWith\(renderSidebarItems\(\)\)/, "all item refreshes go through the scroll-preserving helper");
 });

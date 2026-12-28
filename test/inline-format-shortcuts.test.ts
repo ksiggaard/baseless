@@ -52,9 +52,11 @@ test("formatting selection stays active after styles are applied", () => {
   // Inline input re-render restores a non-collapsed selection range, not just a caret.
   const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
   const input = row.slice(row.indexOf("oninput: (e) => {"), row.indexOf("onkeydown: (e) => onBlockKeydown"));
-  assert.match(input, /selectionOffsetsInEditable\(e\.target\)/);
-  assert.match(input, /pointAtTextOffset\(e\.target, selectedOff\.start\)/);
-  assert.match(input, /pointAtTextOffset\(e\.target, selectedOff\.end\)/);
+  const sync = /function syncEditableInlineRendering\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(input, /syncEditableInlineRendering\(/);
+  assert.match(sync, /selectionOffsetsInEditable\(editable\)/);
+  assert.match(sync, /pointAtTextOffset\(editable, selectedOff\.start\)/);
+  assert.match(sync, /pointAtTextOffset\(editable, selectedOff\.end\)/);
   assert.match(app, /function selectionOffsetsInEditable\(editable\)/);
   // Bold/italic/underline/strike capture and restore the selection around execCommand.
   const apply = app.slice(app.indexOf("function applyInlineFormat("), app.indexOf("\nfunction rerenderFormatBar("));

@@ -70,10 +70,11 @@ test("Backspace/Delete merges keep the caret at the join point instead of jumpin
 test("inline formatting rerender preserves the caret offset", () => {
   const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
   const input = row.slice(row.indexOf("oninput: (e) => {"), row.indexOf("onkeydown: (e) => onBlockKeydown"));
-  const reRender = input.slice(input.indexOf("if (!isCode && block.type !== \"divider\" && e.target.isConnected)"));
-  assert.match(reRender, /const caretOff = caretOffsetInEditable\(e\.target\)/);
-  assert.match(reRender, /pointAtTextOffset\(e\.target, caretOff\)/);
-  assert.match(reRender, /if \(caretOff != null\) \{[\s\S]*?pointAtTextOffset\(e\.target, caretOff\)[\s\S]*?\} else \{/, "restore offset when available");
+  assert.match(input, /syncEditableInlineRendering\(target, block\.text \|\| ""\)/);
+  const sync = /function syncEditableInlineRendering\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(sync, /const caretOff = caretOffsetInEditable\(editable\)/);
+  assert.match(sync, /pointAtTextOffset\(editable, caretOff\)/);
+  assert.match(sync, /if \(caretOff != null\) \{[\s\S]*?pointAtTextOffset\(editable, caretOff\)[\s\S]*?\} else \{/, "restore offset when available");
 });
 
 test("code blocks use the same block navigation, only merge text blocks, and do not steal focus on failed selection", () => {

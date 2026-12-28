@@ -2776,9 +2776,9 @@ pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u6
 pub fn write_and_ingest(sync_root: &Path, conn: &mut Connection, ops: Vec<Value>) -> Result<crate::db::IngestStats, String> {
     write_segment_ops(sync_root, ops)?;
     let stats = crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
-    // Keep the search cache fresh after mutations (cheap: text from SQLite +
-    // doc files already parsed for the index).
-    let _ = crate::search::rebuild_search_index(conn, sync_root);
+    // Defer search reindexing: mark the cache dirty and let the next search
+    // rebuild lazily instead of rescanning the workspace on every mutation.
+    crate::db::mark_search_dirty(conn);
     Ok(stats)
 }
 
@@ -6568,25 +6568,27 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
 /// row-field first (ascending), then rows without a position in insertion
 /// order (rowid).
 pub fn ordered_row_ids(conn: &Connection, table_id: &str) -> Vec<String> {
-    let mut stmt = match conn.prepare("SELECT id, rowid FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid") {
+    // One query loads every row and its optional `position` field (previously
+    // this ran one scalar query per row, which dominated large table loads).
+    let mut stmt = match conn.prepare(
+        "SELECT r.id, r.rowid, s.value_json
+         FROM rows r
+         LEFT JOIN row_field_scalar s
+           ON s.row_id = r.id AND s.overlay = r.overlay AND s.field_key = 'position' AND s.deleted = 0
+         WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = ''
+         ORDER BY r.rowid",
+    ) {
         Ok(s) => s,
         Err(_) => return Vec::new(),
     };
-    let base: Vec<(String, i64)> = stmt
-        .query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+    let base: Vec<(String, i64, Option<String>)> = stmt
+        .query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?)))
         .map(|it| it.filter_map(|r| r.ok()).collect())
         .unwrap_or_default();
     let mut with_pos: Vec<(f64, i64, String)> = Vec::new();
     let mut no_pos: Vec<(i64, String)> = Vec::new();
-    for (id, rid) in base {
-        let pos: Option<f64> = conn
-            .query_row(
-                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = 'position' AND overlay = '' AND deleted = 0",
-                rusqlite::params![id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .ok()
-            .flatten()
+    for (id, rid, pos_raw) in base {
+        let pos: Option<f64> = pos_raw
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .and_then(|v| v.as_f64());
         match pos {
