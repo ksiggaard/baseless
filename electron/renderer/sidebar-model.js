@@ -147,3 +147,14 @@ export function moveSection(sections, from, to) {
   list.splice(to, 0, moved);
   return list;
 }
+
+/** Scroll delta needed to bring a sidebar row just into view. Returns 0 for
+ *  any row that is at least partially visible (clicked rows must never move the
+ *  sidebar), and a minimal delta only when the row is completely outside. */
+export function sidebarRowScrollDelta(scrollerRect, rowRect, padding = 4) {
+  if (!scrollerRect || !rowRect) return 0;
+  const outside = rowRect.bottom <= scrollerRect.top || rowRect.top >= scrollerRect.bottom;
+  if (!outside) return 0;
+  if (rowRect.top < scrollerRect.top) return rowRect.top - (scrollerRect.top + padding);
+  return rowRect.bottom - (scrollerRect.bottom - padding);
+}

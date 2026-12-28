@@ -54,6 +54,11 @@ When the workspace has more pages or sections than fit, the expanded
 sidebar's navigation list scrolls on its own; the brand header, Library row,
 **Customize sidebar** button and workspace footer stay visible. The compact
 mode's full sidebar overlay uses the same independently scrollable list.
+Clicking an item never moves the list — even a partially visible item at the
+edge, or an item reached by scrolling to the bottom. Only opening an item that
+is completely outside the visible list (for example from search or a link)
+scrolls it minimally into view. Expanding, collapsing or re-rendering the tree
+also keeps the scroll position exactly where you left it.
 
 ### Favourites
 

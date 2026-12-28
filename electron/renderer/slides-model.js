@@ -1,16 +1,131 @@
 // Pure model for Slides pages: markdown blocks split into slides by divider
-// (`---`) blocks, plus adaptive layout and grouping helpers.
+// (`---`) blocks, plus step breaks (`+++`), per-slide settings, adaptive and
+// explicit layouts, columns and navigation helpers.
 export const SLIDES_PAGE_TYPE = "slides";
+
+export const SLIDE_SETTINGS_LANG = "slide";
+export const SLIDE_LAYOUT_INFO = [
+  { id: "auto", label: "Auto", hint: "Choose a layout from the slide content" },
+  { id: "title", label: "Title", hint: "Large centered title" },
+  { id: "section", label: "Section", hint: "Centered section heading" },
+  { id: "content", label: "Content", hint: "Heading and top-aligned body" },
+  { id: "media", label: "Media", hint: "Heading with a large image, video or drawing" },
+  { id: "split", label: "Text + media", hint: "Text on the left, media on the right" },
+  { id: "media-left", label: "Media + text", hint: "Media on the left, text on the right" },
+  { id: "sidebar-left", label: "Sidebar left", hint: "Narrow sidebar on the left with wide main content beside it" },
+  { id: "sidebar-right", label: "Sidebar right", hint: "Narrow sidebar on the right with wide main content beside it" },
+  { id: "columns-2", label: "2 columns", hint: "Distribute content into two equal columns" },
+  { id: "columns-3", label: "3 columns", hint: "Distribute content into three equal columns" },
+  { id: "columns-4", label: "4 columns", hint: "Distribute content into four equal columns" },
+  { id: "comparison", label: "Comparison", hint: "Two side-by-side columns, each starting with its own heading" },
+  { id: "cards", label: "Cards", hint: "Body blocks as a grid of cards" },
+  { id: "image-grid", label: "Image grid", hint: "Consecutive images in a grid" },
+  { id: "full-image", label: "Full image", hint: "Edge-to-edge image with a caption overlay" },
+  { id: "quote", label: "Quote", hint: "Centered pull quote" },
+  { id: "statement", label: "Statement", hint: "Large centered statement text" },
+  { id: "center", label: "Center", hint: "Center content vertically and horizontally" },
+  { id: "cover", label: "Cover", hint: "Centered cover title — great over a background image" },
+];
+export const SLIDE_LAYOUTS = SLIDE_LAYOUT_INFO.map((l) => l.id);
+export const SLIDE_TRANSITIONS = ["slide", "fade", "zoom", "none"];
+export const DEFAULT_SLIDE_TRANSITION = "slide";
 
 export function isSlidesPageData(data) {
   return !!(data && data.properties && data.properties.page_type === SLIDES_PAGE_TYPE);
 }
 
+/** True for the fenced ```slide JSON settings block. */
+export function isSlideSettingsBlock(block) {
+  return !!(block && block.type === "code" && String(block.lang || "").trim() === SLIDE_SETTINGS_LANG);
+}
+
 function isMeaningfulBlock(block) {
   if (!block || typeof block !== "object") return false;
-  if (block.type === "divider") return false;
+  if (block.type === "divider" || block.type === "step") return false;
+  if (isSlideSettingsBlock(block)) return false;
   if (typeof block.text === "string") return block.text.trim() !== "";
   return true;
+}
+
+/** Normalize a slide settings object. Unknown keys, defaults and invalid
+ *  values are dropped; an empty object means "all defaults". */
+export function normalizeSlideSettings(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out = {};
+  if (typeof raw.layout === "string" && SLIDE_LAYOUTS.includes(raw.layout) && raw.layout !== "auto") out.layout = raw.layout;
+  if (typeof raw.transition === "string" && SLIDE_TRANSITIONS.includes(raw.transition)) out.transition = raw.transition;
+  if (raw.align === "left" || raw.align === "center") out.align = raw.align;
+  if (typeof raw.background === "string" && raw.background.trim()) out.background = raw.background.trim();
+  if (raw.backgroundFit === "cover" || raw.backgroundFit === "contain") out.backgroundFit = raw.backgroundFit;
+  if (typeof raw.backgroundPosition === "string" && /^[\w\s%.-]+$/.test(raw.backgroundPosition.trim())) {
+    out.backgroundPosition = raw.backgroundPosition.trim();
+  }
+  if (raw.backgroundDim !== undefined && raw.backgroundDim !== null && raw.backgroundDim !== "") {
+    const dim = Number(raw.backgroundDim);
+    if (Number.isFinite(dim)) out.backgroundDim = Math.max(0, Math.min(100, Math.round(dim)));
+  }
+  if (raw.backgroundGradient === "dark" || raw.backgroundGradient === "light") out.backgroundGradient = raw.backgroundGradient;
+  if (raw.backgroundGradientStrength !== undefined && raw.backgroundGradientStrength !== null && raw.backgroundGradientStrength !== "") {
+    const strength = Number(raw.backgroundGradientStrength);
+    if (Number.isFinite(strength)) out.backgroundGradientStrength = Math.max(0, Math.min(100, Math.round(strength)));
+  }
+  return out;
+}
+
+/** Parse a ```slide code block. Returns null for non-settings or invalid JSON. */
+export function parseSlideSettings(block) {
+  if (!isSlideSettingsBlock(block)) return null;
+  try {
+    return normalizeSlideSettings(JSON.parse(block.text || ""));
+  } catch {
+    return null;
+  }
+}
+
+/** Serialize settings as pretty JSON; empty settings serialize to "" so the
+ *  caller can remove the block instead of keeping an empty one. */
+export function serializeSlideSettings(settings) {
+  const normalized = normalizeSlideSettings(settings) || {};
+  if (!Object.keys(normalized).length) return "";
+  return JSON.stringify(normalized, null, 2);
+}
+
+/** Merge a patch into existing settings. null/undefined/"" values delete a
+ *  key; the result is normalized and never contains defaults. */
+export function mergeSlideSettings(base, patch) {
+  const merged = { ...(normalizeSlideSettings(base) || {}) };
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (value === null || value === undefined || value === "") delete merged[key];
+    else merged[key] = value;
+  }
+  return normalizeSlideSettings(merged) || {};
+}
+
+/** Settings for one slide's block list (the first ```slide code block). */
+export function slideSettingsFor(blocks) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  for (const b of list) {
+    if (!isSlideSettingsBlock(b)) continue;
+    return parseSlideSettings(b) || {};
+  }
+  return {};
+}
+
+/** Explicit layout from the slide settings, or "auto" when unset. */
+export function slideLayoutSettingsFor(blocks) {
+  return slideSettingsFor(blocks).layout || "auto";
+}
+
+export function normalizeSlideTransition(value) {
+  return typeof value === "string" && SLIDE_TRANSITIONS.includes(value) ? value : null;
+}
+
+/** Transition used when moving into a slide: its own setting overrides the
+ *  page-level default, which falls back to the standard slide transition. */
+export function resolveSlideTransition(blocks, pageDefault = DEFAULT_SLIDE_TRANSITION) {
+  const settings = slideSettingsFor(blocks);
+  if (settings.transition) return settings.transition;
+  return normalizeSlideTransition(pageDefault) || DEFAULT_SLIDE_TRANSITION;
 }
 
 function slideRanges(blocks) {
@@ -32,6 +147,14 @@ function slideRanges(blocks) {
   return ranges;
 }
 
+/** Block range `[start, end)` for a slide index (null when out of range). */
+export function slideBlockRange(blocks, slideIndex) {
+  const ranges = slideRanges(blocks);
+  const idx = Math.trunc(Number(slideIndex));
+  if (!Number.isFinite(idx) || idx < 0 || idx >= ranges.length) return null;
+  return { ...ranges[idx] };
+}
+
 /** Split page blocks into slides; divider blocks are omitted from slide bodies.
  *  Leading, trailing and repeated dividers never create empty slides. */
 export function splitSlides(blocks) {
@@ -42,6 +165,37 @@ export function splitSlides(blocks) {
     index,
     blocks: list.slice(r.start, r.end).filter((b) => b && b.type !== "divider"),
   }));
+}
+
+/** Reorder whole slides: move the slide at `fromIndex` to `toIndex` and
+ *  rebuild canonical `---` separators between slides. Content blocks (settings,
+ *  steps, columns, etc.) travel with their slide; the input array is untouched. */
+export function reorderSlides(blocks, fromIndex, toIndex) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const slides = splitSlides(list);
+  const from = Math.trunc(Number(fromIndex));
+  const to = Math.trunc(Number(toIndex));
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || from >= slides.length || to < 0 || to >= slides.length || from === to) {
+    return list.slice();
+  }
+  const ordered = slides.map((slide) => slide.blocks.slice());
+  const [moved] = ordered.splice(from, 1);
+  ordered.splice(to, 0, moved);
+  const dividers = list.filter((b) => b && b.type === "divider");
+  const out = [];
+  ordered.forEach((content, i) => {
+    if (i > 0) out.push(dividers[i - 1] || { type: "divider", text: "" });
+    out.push(...content);
+  });
+  return out;
+}
+
+/** Move a slide by a relative delta (e.g. -1 up, +1 down), clamped/no-op at edges. */
+export function moveSlide(blocks, index, delta) {
+  const from = Math.trunc(Number(index));
+  const step = Math.trunc(Number(delta));
+  if (!Number.isFinite(from) || !Number.isFinite(step) || step === 0) return reorderSlides(blocks, -1, -1);
+  return reorderSlides(blocks, from, from + step);
 }
 
 /** Slide index for the block at `blockIndex` (a divider previews the next slide). */
@@ -60,11 +214,38 @@ export function slideIndexForBlock(blocks, blockIndex) {
   return prev;
 }
 
-const isListType = (type) => type === "bullet" || type === "numbered" || type === "todo";
+/** Split one slide's blocks into reveal steps on `step` (+++) blocks.
+ *  Settings blocks and dividers are omitted; empty leading/trailing steps are
+ *  dropped, and a slide always has at least one step. */
+export function splitSlideSteps(blocks) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const chunks = [];
+  let cur = [];
+  for (const b of list) {
+    if (!b) continue;
+    if (b.type === "step") { chunks.push(cur); cur = []; continue; }
+    if (b.type === "divider" || isSlideSettingsBlock(b)) continue;
+    cur.push(b);
+  }
+  chunks.push(cur);
+  const meaningful = chunks.filter((step) => step.some(isMeaningfulBlock));
+  if (meaningful.length) return meaningful;
+  const structural = chunks.find((step) => step.length);
+  return [structural || []];
+}
 
-/** Group a slide's blocks: consecutive images -> image grid, consecutive list
- *  items -> list group, everything else stays one group per block. */
-export function groupSlideBlocks(blocks) {
+export function slideStepCount(blocks) {
+  return splitSlideSteps(blocks).length;
+}
+
+/** Concatenated blocks visible up to and including `stepIndex`. */
+export function slideBlocksUpToStep(blocks, stepIndex) {
+  const steps = splitSlideSteps(blocks);
+  const idx = Math.max(0, Math.min(steps.length - 1, Math.trunc(Number(stepIndex)) || 0));
+  return steps.slice(0, idx + 1).flat();
+}
+
+function groupSlideBlocksBasic(blocks) {
   const out = [];
   let images = [];
   let lists = [];
@@ -94,10 +275,53 @@ export function groupSlideBlocks(blocks) {
   return out;
 }
 
+/** Group a slide's blocks: consecutive images -> image grid, consecutive list
+ *  items -> list group, manual column rows (`::: columns`) -> a columns group,
+ *  everything else stays one group per block. */
+export function groupSlideBlocks(blocks) {
+  const meaningful = (Array.isArray(blocks) ? blocks : []).filter(isMeaningfulBlock);
+  const out = [];
+  let i = 0;
+  while (i < meaningful.length) {
+    const b = meaningful[i];
+    if ((b.columns || 0) >= 2) {
+      const n = b.columns;
+      const group = b.column_group || null;
+      const rowBlocks = [];
+      let j = i;
+      while (j < meaningful.length) {
+        const next = meaningful[j];
+        if ((next.columns || 0) !== n) break;
+        if (group && next.column_group && next.column_group !== group) break;
+        rowBlocks.push(next);
+        j++;
+      }
+      const columns = [];
+      for (let c = 0; c < n; c++) {
+        columns.push(groupSlideBlocksBasic(rowBlocks.filter((x) => (x.column || 0) === c)));
+      }
+      out.push({ kind: "columns", columns, columnsCount: n });
+      i = j;
+      continue;
+    }
+    let j = i;
+    while (j < meaningful.length && (meaningful[j].columns || 0) < 2) j++;
+    out.push(...groupSlideBlocksBasic(meaningful.slice(i, j)));
+    i = j;
+  }
+  return out;
+}
+
+const isListType = (type) => type === "bullet" || type === "numbered" || type === "todo";
 const HEADING_TYPES = new Set(["h1", "h2", "h3", "h4"]);
 
-/** Adaptive slide layout: title, section, image-grid, cards, media, content or empty. */
-export function slideLayoutFor(blocks) {
+/** Slide layout: an explicit settings layout wins, otherwise adaptive:
+ *  title, section, image-grid, cards, media, content or empty. */
+export function slideLayoutFor(blocks, settings = null) {
+  const explicit = settings && typeof settings === "object"
+    ? settings.layout
+    : (Array.isArray(settings) ? slideSettingsFor(settings).layout : null);
+  if (typeof explicit === "string" && explicit !== "auto" && SLIDE_LAYOUTS.includes(explicit)) return explicit;
   const meaningful = (Array.isArray(blocks) ? blocks : []).filter(isMeaningfulBlock);
   if (!meaningful.length) return "empty";
   const groups = groupSlideBlocks(meaningful);
@@ -115,10 +339,21 @@ export function slideLayoutFor(blocks) {
 export function defaultSlidesBlocks() {
   return [
     { type: "h1", text: "Welcome to your presentation" },
-    { type: "paragraph", text: "Use a standalone --- line on its own to start a new slide." },
+    { type: "paragraph", text: "Use --- on its own line for a new slide, and +++ for the next step on the same slide." },
     { type: "divider", text: "" },
     { type: "h2", text: "Next slide" },
     { type: "bullet", text: "Add bullet points or images" },
     { type: "bullet", text: "Consecutive images become an image grid" },
   ];
+}
+
+/** Blocks to append for a new slide: a divider separator unless the page is
+ *  empty or already ends in a divider, then an empty paragraph to type into. */
+export function newSlideAppendPlan(blocks) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const last = list[list.length - 1];
+  const out = [];
+  if (list.length > 0 && !(last && last.type === "divider")) out.push({ type: "divider", text: "" });
+  out.push({ type: "paragraph", text: "" });
+  return out;
 }

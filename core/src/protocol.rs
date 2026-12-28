@@ -4,6 +4,7 @@
 use crate::db;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub fn handle_request(conn: &mut Connection, sync_root: &Path, req: &Value) -> Value {
@@ -133,38 +134,66 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 let _ = crate::create::ensure_title_column(sync_root, conn, table_id);
             }
             // Reconcile every row's title cell with its page file title (the
-            // page title is the source of truth). This also backfills legacy
-            // rows whose title is null/empty (ADR-0010). Extensions share the
-            // source rows, so reconciliation walks the source row set.
+            // page title is the source of truth). Batched: load title/page cells
+            // and page titles up front, and only repair actual mismatches.
             let tlocked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
             let source_locked = source_table_id.as_deref().map(|s| crate::create::table_is_locked(conn, s)).unwrap_or(false);
             if tlocked == 0 && !source_locked && !crate::workspace::is_readonly(sync_root) {
                 if let Some(tkey) = crate::create::title_column_key(conn, table_id) {
-                    let row_ids: Vec<String> = conn
-                        .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+                    let rows_meta: Vec<(String, Option<String>, Option<String>)> = conn
+                        .prepare(
+                            "SELECT r.id, s.value_json, p.value_json
+                             FROM rows r
+                             LEFT JOIN row_field_scalar s ON s.row_id = r.id AND s.overlay = r.overlay AND s.field_key = ?2 AND s.deleted = 0
+                             LEFT JOIN row_field_scalar p ON p.row_id = r.id AND p.overlay = r.overlay AND p.field_key = 'page' AND p.deleted = 0
+                             WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = ''",
+                        )
                         .and_then(|mut st| {
-                            let it = st.query_map(rusqlite::params![row_table_id], |r| r.get::<_, String>(0))?;
+                            let it = st.query_map(rusqlite::params![row_table_id, tkey], |r| {
+                                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?))
+                            })?;
                             Ok(it.filter_map(|r| r.ok()).collect())
                         })
                         .unwrap_or_default();
-                    for rid in row_ids {
-                        let cur: Option<String> = conn
-                            .query_row(
-                                "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
-                                rusqlite::params![rid, tkey],
-                                |r| r.get::<_, Option<String>>(0),
-                            )
-                            .ok()
-                            .flatten()
-                            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    let mut page_ids: Vec<String> = Vec::new();
+                    let mut parsed_rows: Vec<(String, Option<String>, Option<String>)> = Vec::with_capacity(rows_meta.len());
+                    for (rid, cur_raw, page_raw) in rows_meta {
+                        let cur = cur_raw
+                            .as_deref()
+                            .and_then(|t| serde_json::from_str::<Value>(t).ok())
                             .and_then(|v| v.as_str().map(|x| x.to_string()))
                             .filter(|t| !t.trim().is_empty());
-                        let page = crate::create::row_page_id(conn, &rid)
-                            .and_then(|pid| crate::create::read_page(sync_root, &pid).ok().map(|p| (pid, p)));
-                        let page_title: Option<String> = page
+                        let page_id = page_raw
+                            .as_deref()
+                            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                            .and_then(|v| v.as_str().map(|x| x.to_string()));
+                        if let Some(pid) = &page_id {
+                            page_ids.push(pid.clone());
+                        }
+                        parsed_rows.push((rid, cur, page_id));
+                    }
+                    let mut page_titles: HashMap<String, (bool, Option<String>)> = HashMap::new();
+                    for chunk in page_ids.chunks(400) {
+                        let ph = vec!["?"; chunk.len()].join(",");
+                        let sql = format!("SELECT id, title FROM doc_ref WHERE active = 1 AND id IN ({ph})");
+                        if let Ok(mut stmt) = conn.prepare(&sql) {
+                            if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                            }) {
+                                for (pid, title) in rows.flatten() {
+                                    let ttl = title.filter(|t| !t.trim().is_empty());
+                                    page_titles.insert(pid, (true, ttl));
+                                }
+                            }
+                        }
+                    }
+                    for (rid, cur, page_id) in parsed_rows {
+                        let (page_exists, page_ttl) = page_id
                             .as_ref()
-                            .and_then(|(_pid, p)| p.get("title").and_then(|v| v.as_str()).map(|x| x.to_string()))
-                            .filter(|t| !t.trim().is_empty());
+                            .and_then(|pid| page_titles.get(pid))
+                            .cloned()
+                            .unwrap_or((false, None));
+                        let page_title = page_ttl.filter(|t| !t.trim().is_empty());
                         if let Some(ptitle) = page_title {
                             // Page file title is the source of truth: repair a stale/empty cell.
                             if cur.as_deref() != Some(ptitle.as_str()) {
@@ -174,7 +203,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             // Page exists but its title is empty: repair the page file.
                             // If the page was deleted, keep the link lazy until a write
                             // recreates it (existing row-without-page behaviour).
-                            if page.is_some() {
+                            if page_exists {
                                 let _ = crate::create::set_cell(sync_root, conn, &rid, &tkey, &json!(ctitle));
                             }
                         } else {
@@ -1370,6 +1399,123 @@ fn project_columns(result: &Value, visible: &[String]) -> Value {
 
 /// Minimal AST executor for a single-table source: filter → sort → select.
 /// (Join/group_by/aggregates come next; SQL is the escape hatch meanwhile.)
+/// Resolve a batch of reference ids to display titles (same rules as
+/// `db::resolve_ref_title`: active refs only, row titles prefer the row's
+/// title/name/first scalar field, falling back to the refs title then raw id).
+fn resolve_ref_titles_batch(conn: &Connection, ids: &HashSet<String>) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    if ids.is_empty() {
+        return out;
+    }
+    let all: Vec<String> = ids.iter().cloned().collect();
+    let mut ref_rows: HashMap<String, (String, Option<String>, i64, i64)> = HashMap::new();
+    for chunk in all.chunks(400) {
+        let ph = vec!["?"; chunk.len()].join(",");
+        let sql = format!("SELECT entity_id, kind, title, active, deleted FROM refs WHERE overlay = '' AND entity_id IN ({ph})");
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?))
+            }) {
+                for (id, kind, title, active, deleted) in rows.flatten() {
+                    ref_rows.insert(id, (kind, title, active, deleted));
+                }
+            }
+        }
+    }
+    let row_ids: Vec<String> = ref_rows
+        .iter()
+        .filter(|(_, (kind, _title, active, deleted))| kind == "row" && *active != 0 && *deleted == 0)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut row_titles: HashMap<String, String> = HashMap::new();
+    if !row_ids.is_empty() {
+        let mut row_tables: HashMap<String, String> = HashMap::new();
+        for chunk in row_ids.chunks(400) {
+            let ph = vec!["?"; chunk.len()].join(",");
+            let sql = format!("SELECT id, table_id FROM rows WHERE overlay = '' AND deleted = 0 AND id IN ({ph})");
+            if let Ok(mut stmt) = conn.prepare(&sql) {
+                if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                }) {
+                    for (id, tid) in rows.flatten() {
+                        row_tables.insert(id, tid);
+                    }
+                }
+            }
+        }
+        let mut table_candidates: HashMap<String, Vec<String>> = HashMap::new();
+        let tables: HashSet<String> = row_tables.values().cloned().collect();
+        for tid in &tables {
+            let mut cands: Vec<String> = vec!["title".into(), "name".into()];
+            let mut non_scalar: HashSet<String> = HashSet::new();
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT key, field_type FROM columns WHERE table_id = ?1 AND overlay = '' AND deleted = 0 ORDER BY (sort_order IS NULL), sort_order, rowid",
+            ) {
+                if let Ok(rows) = stmt.query_map(rusqlite::params![tid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+                    for (k, ft) in rows.flatten() {
+                        if matches!(ft.as_str(), "set" | "edge_ref" | "ordered_list") {
+                            non_scalar.insert(k);
+                        } else if !cands.contains(&k) {
+                            cands.push(k);
+                        }
+                    }
+                }
+            }
+            cands.retain(|k| !non_scalar.contains(k));
+            table_candidates.insert(tid.clone(), cands);
+        }
+        let mut target_scalars: HashMap<String, HashMap<String, Value>> = HashMap::new();
+        for chunk in row_ids.chunks(400) {
+            let ph = vec!["?"; chunk.len()].join(",");
+            let sql = format!("SELECT row_id, field_key, value_json FROM row_field_scalar WHERE overlay = '' AND deleted = 0 AND row_id IN ({ph})");
+            if let Ok(mut stmt) = conn.prepare(&sql) {
+                if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+                }) {
+                    for (rid, key, raw) in rows.flatten() {
+                        if let Some(raw) = raw {
+                            let v = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+                            target_scalars.entry(rid).or_default().insert(key, v);
+                        }
+                    }
+                }
+            }
+        }
+        for rid in &row_ids {
+            if let Some(tid) = row_tables.get(rid) {
+                if let Some(cands) = table_candidates.get(tid) {
+                    let sm = target_scalars.get(rid);
+                    for key in cands {
+                        if let Some(Value::String(s)) = sm.and_then(|m| m.get(key)) {
+                            if !s.is_empty() {
+                                row_titles.insert(rid.clone(), s.clone());
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (id, (kind, title, active, deleted)) in ref_rows {
+        if active == 0 || deleted != 0 {
+            continue;
+        }
+        if kind == "row" {
+            if let Some(t) = row_titles.get(&id) {
+                out.insert(id, t.clone());
+                continue;
+            }
+        }
+        if let Some(t) = title.filter(|t| !t.is_empty()) {
+            out.insert(id, t);
+        } else if kind == "row" {
+            out.insert(id.clone(), id);
+        }
+    }
+    out
+}
+
 fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> Result<Value, String> {
     let source = ast.get("source").ok_or("ast requires source")?;
     let kind = source.get("kind").and_then(|v| v.as_str()).unwrap_or("table");
@@ -1381,123 +1527,222 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
 
     // For table sources, assemble rows in Rust from the normalized tables.
     if table == "rows" {
-        // Extensions read the source columns plus their own columns over the
-        // source row set; source values use plain keys, extension values use
-        // qualified `__ext__/<ext>/<key>` keys.
         let effective = crate::create::effective_columns(conn, table_id);
         let row_table_id = crate::db::table_source_id(conn, table_id).unwrap_or_else(|| table_id.to_string());
         let col_defs: Vec<(String, String)> = effective.iter().map(|c| (c.key.clone(), c.label.clone())).collect();
         // Rows in custom row order (`position` row-field, then insertion order).
         let row_ids: Vec<String> = crate::create::ordered_row_ids(conn, &row_table_id);
+
+        // ---- Batched row hydration ------------------------------------------
+        // Load all field values for the table's rows up front (instead of
+        // preparing ≳ columns queries per row). This keeps large table loads
+        // proportional to the data size, not to rows × columns.
+        let mut scalars: HashMap<String, HashMap<String, Option<Value>>> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT s.row_id, s.field_key, s.value_json, s.deleted
+             FROM row_field_scalar s
+             JOIN rows r ON r.id = s.row_id AND r.overlay = s.overlay
+             WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = '' AND s.overlay = ''",
+        ) {
+            if let Ok(rows) = stmt.query_map(rusqlite::params![row_table_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, i64>(3)?))
+            }) {
+                for (rid, key, raw, deleted) in rows.flatten() {
+                    let value = if deleted != 0 {
+                        None
+                    } else {
+                        raw.map(|t| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null))
+                    };
+                    scalars.entry(rid).or_default().insert(key, value);
+                }
+            }
+        }
+        let mut sets: HashMap<String, HashMap<String, Vec<String>>> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT s.row_id, s.field_key, s.value
+             FROM row_field_set s
+             JOIN rows r ON r.id = s.row_id AND r.overlay = s.overlay
+             WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = '' AND s.overlay = ''
+               AND (s.tomb_hlc IS NULL OR s.add_hlc > s.tomb_hlc OR (s.add_hlc = s.tomb_hlc AND s.add_node > s.tomb_node))
+             ORDER BY s.row_id, s.field_key, s.value",
+        ) {
+            if let Ok(rows) = stmt.query_map(rusqlite::params![row_table_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            }) {
+                for (rid, key, value) in rows.flatten() {
+                    sets.entry(rid).or_default().entry(key).or_default().push(value);
+                }
+            }
+        }
+        let mut lists: HashMap<String, HashMap<String, Vec<String>>> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT l.row_id, l.field_key, l.item_id
+             FROM row_field_list l
+             JOIN rows r ON r.id = l.row_id AND r.overlay = l.overlay
+             WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = '' AND l.overlay = '' AND l.deleted = 0
+             ORDER BY l.row_id, l.field_key, l.pos, l.item_id",
+        ) {
+            if let Ok(rows) = stmt.query_map(rusqlite::params![row_table_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            }) {
+                for (rid, key, item) in rows.flatten() {
+                    lists.entry(rid).or_default().entry(key).or_default().push(item);
+                }
+            }
+        }
+        let mut rollup_values: HashMap<String, HashMap<String, Value>> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT f.row_id, f.field_key, f.value_json
+             FROM row_field_rollup f
+             JOIN rows r ON r.id = f.row_id AND r.overlay = f.overlay
+             WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = '' AND f.overlay = ''",
+        ) {
+            if let Ok(rows) = stmt.query_map(rusqlite::params![row_table_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+            }) {
+                for (rid, key, raw) in rows.flatten() {
+                    if let Some(raw) = raw {
+                        let v = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+                        rollup_values.entry(rid).or_default().insert(key, v);
+                    }
+                }
+            }
+        }
+        let mut formula_values: HashMap<String, HashMap<String, Value>> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT f.row_id, f.field_key, f.value_json
+             FROM row_field_formula f
+             JOIN rows r ON r.id = f.row_id AND r.overlay = f.overlay
+             WHERE r.table_id = ?1 AND r.deleted = 0 AND r.overlay = '' AND f.overlay = ''",
+        ) {
+            if let Ok(rows) = stmt.query_map(rusqlite::params![row_table_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+            }) {
+                for (rid, key, raw) in rows.flatten() {
+                    if let Some(raw) = raw {
+                        let v = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+                        formula_values.entry(rid).or_default().insert(key, v);
+                    }
+                }
+            }
+        }
+
+        // Row pages + frontmatter props (icons/covers) in one batch.
+        let mut page_ids: Vec<String> = Vec::new();
+        let mut seen_pages: HashSet<String> = HashSet::new();
+        for rid in &row_ids {
+            if let Some(Some(Value::String(pid))) = scalars.get(rid).and_then(|m| m.get("page")) {
+                if seen_pages.insert(pid.clone()) {
+                    page_ids.push(pid.clone());
+                }
+            }
+        }
+        let mut doc_props: HashMap<String, Value> = HashMap::new();
+        for chunk in page_ids.chunks(400) {
+            let ph = vec!["?"; chunk.len()].join(",");
+            let sql = format!("SELECT id, properties_json FROM doc_ref WHERE active = 1 AND id IN ({ph})");
+            if let Ok(mut stmt) = conn.prepare(&sql) {
+                if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                }) {
+                    for (pid, raw) in rows.flatten() {
+                        let v = raw.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or(Value::Null);
+                        doc_props.insert(pid, v);
+                    }
+                }
+            }
+        }
+
+        // Resolve relation target ids -> display titles in one batch.
+        let edge_storage: HashSet<String> = effective
+            .iter()
+            .filter(|c| c.field_type == "edge_ref")
+            .map(|c| c.storage_key.clone())
+            .collect();
+        let mut edge_ids: HashSet<String> = HashSet::new();
+        for rmap in sets.values() {
+            for (field, vals) in rmap {
+                if edge_storage.contains(field) {
+                    for v in vals {
+                        edge_ids.insert(v.clone());
+                    }
+                }
+            }
+        }
+        let resolved_refs = resolve_ref_titles_batch(conn, &edge_ids);
+
+        let col_meta: Vec<(String, String, String, Option<String>)> = effective
+            .iter()
+            .map(|c| (c.key.clone(), c.storage_key.clone(), c.field_type.clone(), c.config_json.clone()))
+            .collect();
         let mut out_rows: Vec<Value> = Vec::new();
-        for row_id in row_ids {
+        for row_id in &row_ids {
             let mut obj = Map::new();
-            obj.insert("id".into(), json!(row_id));
+            obj.insert("id".into(), Value::String(row_id.clone()));
+            let row_scalars = scalars.get(row_id);
             // ADR-0010: every row references a page (row field `page`, hidden from columns).
-            if let Some(pid) = crate::create::row_page_id(conn, &row_id) {
-                obj.insert("page".into(), json!(pid));
-                // The row page's icon (frontmatter, via the doc_ref index) so
-                // the table can show it next to the title.
-                let props: Option<String> = conn
-                    .query_row("SELECT properties_json FROM doc_ref WHERE id = ?1 AND active = 1", rusqlite::params![pid], |r| r.get(0))
-                    .ok()
-                    .flatten();
-                let pv: Value = props.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
+            let page_id = row_scalars
+                .and_then(|m| m.get("page"))
+                .and_then(|v| v.as_ref())
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if let Some(pid) = page_id {
+                obj.insert("page".into(), Value::String(pid.clone()));
+                let pv = doc_props.get(&pid).cloned().unwrap_or(Value::Null);
                 obj.insert("page_icon".into(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
                 obj.insert("page_icon_image".into(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
                 obj.insert("page_icon_color".into(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                // The row page's cover (frontmatter `cover`) for board cards.
                 obj.insert("page_cover".into(), pv.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
             } else {
                 obj.insert("page".into(), Value::Null);
             }
-            for col in &effective {
-                let key = &col.key;
-                let storage = &col.storage_key;
-                let scalar: Option<(Option<String>, i64)> = conn
-                    .query_row(
-                        "SELECT value_json, deleted FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = ''",
-                        rusqlite::params![row_id, storage],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .ok();
-                if let Some((v, deleted)) = scalar {
-                    if deleted == 0 {
-                        if let Some(t) = v {
-                            obj.insert(key.clone(), serde_json::from_str(&t).unwrap_or(Value::Null));
-                        }
+            for (key, storage, field_type, config_json) in &col_meta {
+                if let Some(vopt) = row_scalars.and_then(|m| m.get(storage)) {
+                    if let Some(v) = vopt {
+                        obj.insert(key.clone(), v.clone());
                     }
                     continue;
                 }
-                if col.field_type == "ordered_list" {
-                    let vals: Vec<String> = conn
-                        .prepare("SELECT item_id FROM row_field_list WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0 ORDER BY pos, item_id")
-                        .and_then(|mut st| {
-                            let it = st.query_map(rusqlite::params![row_id, storage], |r| r.get::<_, String>(0))?;
-                            Ok(it.filter_map(|r| r.ok()).collect())
-                        })
-                        .unwrap_or_default();
+                if field_type == "ordered_list" {
+                    if let Some(vals) = lists.get(row_id).and_then(|m| m.get(storage)) {
+                        if !vals.is_empty() {
+                            obj.insert(key.clone(), json!(vals));
+                            continue;
+                        }
+                    }
+                }
+                if let Some(vals) = sets.get(row_id).and_then(|m| m.get(storage)) {
                     if !vals.is_empty() {
-                        obj.insert(key.clone(), json!(vals));
+                        if field_type == "edge_ref" {
+                            let resolved: Vec<String> = vals
+                                .iter()
+                                .map(|id| resolved_refs.get(id).cloned().unwrap_or_else(|| id.clone()))
+                                .collect();
+                            obj.insert(key.clone(), json!(resolved));
+                        } else {
+                            obj.insert(key.clone(), json!(vals));
+                        }
                         continue;
                     }
                 }
-                let mut sset = conn
-                    .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
-                    .map_err(|e| e.to_string())?;
-                let vals: Vec<String> = sset
-                    .query_map(rusqlite::params![row_id, storage], |r| r.get(0))
-                    .map_err(|e| e.to_string())?
-                    .filter_map(|r| r.ok())
-                    .collect();
-                if !vals.is_empty() {
-                    // Relation fields show the target's title/cell (or the raw
-                    // id for a dangling target) rather than internal ids.
-                    if col.field_type == "edge_ref" {
-                        let resolved: Vec<String> = vals
-                            .iter()
-                            .map(|id| crate::db::resolve_ref_title(conn, id, "").unwrap_or_else(|| id.clone()))
-                            .collect();
-                        // The UI picks targets by id, so keep the member ids
-                        // alongside the display titles: {id, title} per member,
-                        // displayed as titles in columns.
-                        obj.insert(key.clone(), json!(resolved));
-                    } else {
-                        obj.insert(key.clone(), json!(vals));
-                    }
-                    continue;
-                }
-                // Rollup columns read their computed value from the read model
-                // (only while the column is still a rollup — a stale
-                // row_field_rollup row must not resurface on a column whose
-                // type/config changed away from rollup).
-                let is_rollup_col = col.field_type == "rollup"
-                    || col.config_json.as_deref().map(|c| c.contains("\"rollup\"")).unwrap_or(false);
+                let is_rollup_col = field_type == "rollup"
+                    || config_json.as_deref().map(|c| c.contains("\"rollup\"")).unwrap_or(false);
                 if is_rollup_col {
-                    if let Ok(Some(vj)) = conn.query_row(
-                        "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
-                        rusqlite::params![row_id, storage],
-                        |r| r.get::<_, Option<String>>(0),
-                    ) {
-                        obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
+                    if let Some(v) = rollup_values.get(row_id).and_then(|m| m.get(storage)) {
+                        obj.insert(key.clone(), v.clone());
                     }
                 }
-                // Formula columns read their computed value from the formula
-                // read model (only while the column is still a formula).
-                let is_formula_col = col.field_type == "formula"
-                    || col.config_json.as_deref().map(|c| c.contains("\"formula\"")).unwrap_or(false);
+                let is_formula_col = field_type == "formula"
+                    || config_json.as_deref().map(|c| c.contains("\"formula\"")).unwrap_or(false);
                 if is_formula_col {
-                    if let Ok(Some(vj)) = conn.query_row(
-                        "SELECT value_json FROM row_field_formula WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
-                        rusqlite::params![row_id, storage],
-                        |r| r.get::<_, Option<String>>(0),
-                    ) {
-                        obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
+                    if let Some(v) = formula_values.get(row_id).and_then(|m| m.get(storage)) {
+                        obj.insert(key.clone(), v.clone());
                     }
                 }
             }
             out_rows.push(Value::Object(obj));
         }
+
         // Apply AST filters/sort/select. `filter` is a group tree (ADR-0017);
         // `filters` is the legacy implicit-AND array (both may be present).
         let known_fields: std::collections::HashSet<String> = col_defs.iter().map(|(k, _)| k.clone()).collect();

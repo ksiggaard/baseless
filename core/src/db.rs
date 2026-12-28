@@ -8,6 +8,7 @@
 //! through reads is deferred until overlays are actually built.
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -18,6 +19,10 @@ CREATE TABLE IF NOT EXISTS applied_segments (
   sha256 TEXT NOT NULL,
   op_count INTEGER NOT NULL DEFAULT 0,
   applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS applied_segment_files (
+  path TEXT PRIMARY KEY,
+  segment_id TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS quarantine (
   path TEXT PRIMARY KEY,
@@ -533,8 +538,23 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
     };
     files.sort();
 
+    // Filenames remembered as already applied let repeated ingests skip reading
+    // every historical segment (large logs/many rows would otherwise re-read
+    // the whole log directory on every mutation).
+    let applied_files: std::collections::HashSet<String> = conn
+        .prepare("SELECT path FROM applied_segment_files")
+        .and_then(|mut st| {
+            let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(rows.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
     let mut stats = IngestStats { applied: 0, skipped: 0, quarantined: 0 };
     for path in files {
+        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        if applied_files.contains(&fname) {
+            stats.skipped += 1;
+            continue;
+        }
         let bytes = match fs::read(&path) {
             Ok(b) => b,
             Err(_) => continue,
@@ -573,6 +593,10 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
             .ok();
         match existing_sha {
             Some(sha) if sha == actual => {
+                let _ = conn.execute(
+                    "INSERT OR REPLACE INTO applied_segment_files (path, segment_id) VALUES (?1, ?2)",
+                    params![fname, segment_id],
+                );
                 stats.skipped += 1;
                 continue;
             }
@@ -608,56 +632,219 @@ pub fn ingest_log(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<I
             apply_op(&tx, op)?;
             apply_row_fields(&tx, op)?;
         }
-        // Rollups are derived from rows + row_field_set (and the edges mirror),
-        // so any row/column mutation can change them: recompute the affected
-        // table(s). A column config change can also affect other tables that
-        // roll up over this table, so when a `column` op changes a rollup
-        // definition, or a row field changes, do a full rollup pass.
-        let mut touched_tables: Vec<String> = Vec::new();
-        let mut full_recompute = false;
-        for op in &ops {
-            let etype = op.get("entity_type").and_then(|v| v.as_str()).unwrap_or("");
-            let eid = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
-            let kind = op.get("op").and_then(|v| v.as_str()).unwrap_or("");
-            if etype == "column" {
-                // A rollup/relation definition may live on any table.
-                full_recompute = true;
-            } else if etype == "row" {
-                let tid = op
-                    .get("fields")
-                    .and_then(|f| f.get("table_id"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| tx.query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ''", params![eid], |r| r.get(0)).ok());
-                if let Some(t) = tid {
-                    touched_tables.push(t);
-                }
-            } else if etype == "table" || kind == "del" {
-                // no rollup impact directly
-            }
-        }
-        // A row edit on the source table changes rollups on the target table
-        // (and a target row edit changes its own rollups), so recompute all
-        // rollup definitions whenever a row or column op is present.
-        let _ = (&touched_tables, full_recompute);
-        if has_rollup_columns(&tx)? && (full_recompute || !touched_tables.is_empty()) {
-            recompute_all_rollups(&tx)?;
-        }
-        // Formula columns are derived from the row's properties (and related
-        // rows): recompute them on the same triggers as rollups.
-        if has_formula_columns(&tx)? && (full_recompute || !touched_tables.is_empty()) {
-            crate::formula::recompute_all_formulas(&tx)?;
-        }
+        // Recompute only the rollup/formula tables whose inputs actually
+        // changed (column-definition ops still trigger a full pass).
+        recompute_dependents_for_ops(&tx, &ops)?;
         tx.execute(
             "INSERT OR REPLACE INTO applied_segments (segment_id, origin_node, sha256, op_count, applied_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![segment_id, origin_node, actual, ops.len() as i64, now_utc()],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO applied_segment_files (path, segment_id) VALUES (?1, ?2)",
+            params![fname, segment_id],
         )?;
         let _ = created_at;
         tx.commit()?;
         stats.applied += 1;
     }
     Ok(stats)
+}
+
+fn add_changed_name(set: &mut HashSet<String>, raw: &str) {
+    let key = raw.trim().to_lowercase();
+    if !key.is_empty() {
+        set.insert(key);
+    }
+}
+
+fn expr_mentions_any(expr: &str, names: &HashSet<String>) -> bool {
+    let e = expr.to_lowercase();
+    for name in names {
+        if name.len() >= 2 {
+            if e.contains(name) {
+                return true;
+            }
+        } else if e.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|t| t == name) {
+            return true;
+        }
+    }
+    false
+}
+
+fn collect_rollup_specs(conn: &Connection) -> HashMap<String, Vec<(String, String)>> {
+    let mut out: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT table_id, config_json FROM columns WHERE overlay = '' AND deleted = 0 AND config_json LIKE '%rollup%'") {
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) {
+            for (tid, cfg) in rows.flatten() {
+                let Some(r) = cfg.as_deref().and_then(|c| serde_json::from_str::<serde_json::Value>(c).ok()).and_then(|v| v.get("rollup").cloned()) else { continue };
+                if !r.is_object() { continue; }
+                let relation = r.get("relation").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let target = r.get("target_field").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                out.entry(tid).or_default().push((relation, target));
+            }
+        }
+    }
+    out
+}
+
+fn collect_formula_tables(conn: &Connection) -> HashMap<String, Vec<String>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT table_id, config_json FROM columns WHERE overlay = '' AND deleted = 0 AND (field_type = 'formula' OR config_json LIKE '%\"formula\"%')") {
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) {
+            for (tid, cfg) in rows.flatten() {
+                let Some(v) = cfg.as_deref().and_then(|c| serde_json::from_str::<serde_json::Value>(c).ok()) else { continue };
+                let is_formula = v.get("prop_type").and_then(|p| p.as_str()) == Some("formula") || v.get("formula").map(|f| f.is_object()).unwrap_or(false);
+                if !is_formula { continue; }
+                if let Some(expr) = v.pointer("/formula/expr").and_then(|e| e.as_str()) {
+                    if !expr.trim().is_empty() {
+                        out.entry(tid).or_default().push(expr.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn recompute_dependents_for_ops(conn: &Connection, ops: &[serde_json::Value]) -> rusqlite::Result<()> {
+    let mut touched_tables: HashSet<String> = HashSet::new();
+    let mut forced_tables: HashSet<String> = HashSet::new();
+    let mut changed_names: HashSet<String> = HashSet::new();
+    let mut wildcard = false;
+    let mut had_row_op = false;
+    for op in ops {
+        let etype = op.get("entity_type").and_then(|v| v.as_str()).unwrap_or("");
+        if etype == "column" {
+            wildcard = true;
+            continue;
+        }
+        if etype != "row" {
+            continue;
+        }
+        had_row_op = true;
+        let kind = op.get("op").and_then(|v| v.as_str()).unwrap_or("");
+        if kind == "del" {
+            wildcard = true;
+            continue;
+        }
+        let eid = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
+        let tid = op
+            .get("fields")
+            .and_then(|f| f.get("table_id"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .or_else(|| conn.query_row("SELECT table_id FROM rows WHERE id = ?1 AND overlay = ''", params![eid], |r| r.get(0)).ok());
+        if let Some(tid) = tid {
+            touched_tables.insert(tid.clone());
+            if op.get("fields").and_then(|f| f.get("table_id")).is_some() {
+                // New-row upsert: the new row itself needs computed values.
+                forced_tables.insert(tid);
+            }
+        }
+        let mut keys: Vec<String> = Vec::new();
+        if let Some(obj) = op.get("fields").and_then(|v| v.as_object()) {
+            keys.extend(obj.keys().cloned());
+        }
+        if let Some(arr) = op.get("fields").and_then(|v| v.as_array()) {
+            for v in arr {
+                if let Some(s) = v.as_str() {
+                    keys.push(s.to_string());
+                }
+            }
+        }
+        if let Some(f) = op.get("field").and_then(|v| v.as_str()) {
+            keys.push(f.to_string());
+        }
+        for k in keys {
+            if k == "table_id" || k == "page" {
+                continue;
+            }
+            add_changed_name(&mut changed_names, &k);
+            if let Some(rest) = k.strip_prefix("__ext__/") {
+                if let Some((_, local)) = rest.split_once('/') {
+                    add_changed_name(&mut changed_names, local);
+                }
+            }
+        }
+    }
+    if !had_row_op && !wildcard {
+        return Ok(());
+    }
+    // Resolve column labels too: formulas may reference the label rather than key.
+    if !changed_names.is_empty() {
+        let before: HashSet<String> = changed_names.clone();
+        if let Ok(mut stmt) = conn.prepare("SELECT key, label FROM columns WHERE overlay = '' AND deleted = 0") {
+            if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) {
+                for (key, label) in rows.flatten() {
+                    if before.contains(&key.to_lowercase()) {
+                        if let Some(l) = label {
+                            add_changed_name(&mut changed_names, &l);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let rollups = collect_rollup_specs(conn);
+    let formulas = collect_formula_tables(conn);
+    if rollups.is_empty() && formulas.is_empty() {
+        return Ok(());
+    }
+    let has_name = |name: &str| !name.is_empty() && changed_names.contains(&name.to_lowercase());
+    let mut rollup_affected: HashSet<String> = HashSet::new();
+    for (tid, specs) in &rollups {
+        if wildcard {
+            rollup_affected.insert(tid.clone());
+            continue;
+        }
+        let forced_here = forced_tables.contains(tid) && touched_tables.contains(tid);
+        for (relation, target) in specs {
+            if has_name(relation) || has_name(target) || forced_here {
+                rollup_affected.insert(tid.clone());
+                break;
+            }
+        }
+    }
+    for tid in &rollup_affected {
+        recompute_rollups_for_table(conn, tid)?;
+    }
+    let mut formula_affected: HashSet<String> = HashSet::new();
+    if wildcard {
+        for tid in formulas.keys() {
+            formula_affected.insert(tid.clone());
+        }
+    } else {
+        for tid in &rollup_affected {
+            if formulas.contains_key(tid) {
+                formula_affected.insert(tid.clone());
+            }
+        }
+        for tid in &forced_tables {
+            if formulas.contains_key(tid) {
+                formula_affected.insert(tid.clone());
+            }
+        }
+        if !changed_names.is_empty() {
+            for (tid, exprs) in &formulas {
+                if exprs.iter().any(|expr| expr_mentions_any(expr, &changed_names)) {
+                    formula_affected.insert(tid.clone());
+                }
+            }
+        }
+    }
+    if !formula_affected.is_empty() {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as f64)
+            .unwrap_or(0.0);
+        let mut tids: Vec<String> = formula_affected.into_iter().collect();
+        tids.sort();
+        for tid in tids {
+            crate::formula::recompute_formulas_for_table(conn, &tid, now_ms)?;
+        }
+    }
+    Ok(())
 }
 
 fn quarantine(conn: &Connection, path: &Path, segment_id: Option<&str>, reason: &str) -> rusqlite::Result<()> {
@@ -1437,6 +1624,24 @@ pub struct RollupSpec {
     pub display: String,
 }
 
+/// Mark the materialized search index stale; the next search rebuilds lazily.
+pub fn mark_search_dirty(conn: &Connection) {
+    let _ = conn.execute(
+        "INSERT INTO local_meta (key, value) VALUES ('search_dirty', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+        [],
+    );
+}
+
+pub fn clear_search_dirty(conn: &Connection) {
+    let _ = conn.execute("DELETE FROM local_meta WHERE key = 'search_dirty'", []);
+}
+
+pub fn search_is_dirty(conn: &Connection) -> bool {
+    conn.query_row("SELECT value FROM local_meta WHERE key = 'search_dirty'", [], |r| r.get::<_, String>(0))
+        .map(|v| v == "1")
+        .unwrap_or(false)
+}
+
 pub fn has_formula_columns(conn: &Connection) -> rusqlite::Result<bool> {
     let n: i64 = conn.query_row(
         "SELECT COUNT(*) FROM columns WHERE overlay = '' AND deleted = 0 AND (field_type = 'formula' OR config_json LIKE '%\"formula\"%')",
@@ -1882,7 +2087,8 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         }
     }
     tx.commit()?;
-    // Keep the search cache (search_docs) fresh with the scanned docs/rows.
-    let _ = crate::search::rebuild_search_index(conn, sync_root);
+    // Mark the search cache (search_docs) dirty; searches rebuild it lazily so
+    // editing one row/page never scans and reindexes the whole workspace.
+    mark_search_dirty(conn);
     Ok(DocScanStats { indexed: seen.len(), conflicts })
 }

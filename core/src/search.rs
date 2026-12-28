@@ -184,6 +184,7 @@ pub fn rebuild_search_index(conn: &Connection, sync_root: &Path) -> Result<Searc
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
+    crate::db::clear_search_dirty(conn);
     Ok(SearchIndexStats { indexed: docs.len(), pages, databases, text_chars, elapsed_ms: started.elapsed().as_millis() as u64 })
 }
 
@@ -204,7 +205,7 @@ pub fn search_elements_filtered(sync_root: &Path, conn: &Connection, query: &str
     if q.is_empty() {
         return Ok(Vec::new());
     }
-    if index_is_empty(conn) {
+    if index_is_empty(conn) || crate::db::search_is_dirty(conn) {
         rebuild_search_index(conn, sync_root)?;
     }
     let tokens: Vec<&str> = q.split_whitespace().collect();

@@ -110,6 +110,13 @@ export function parseMarkdownBlocks(md) {
       i++; continue;
     }
 
+    // Step break (Slides): 3+ pluses.
+    if (/^\+{3,}$/.test(t.trim())) {
+      flush();
+      blocks.push({ type: "step", text: "" });
+      i++; continue;
+    }
+
     // Headings.
     const hm = /^(#{1,4}) (.*)$/.exec(t);
     if (hm) {

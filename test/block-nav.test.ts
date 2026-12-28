@@ -8,7 +8,7 @@ test("navKind classifies blocks: text and selectable non-text (including divider
   for (const t of ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "code", "raw"]) {
     assert.equal(navKind(t), "text", t);
   }
-  for (const t of ["pagelink", "image", "link", "table", "inlinedb", "divider"]) assert.equal(navKind(t), "select", t);
+  for (const t of ["pagelink", "image", "link", "table", "inlinedb", "divider", "step"]) assert.equal(navKind(t), "select", t);
 });
 
 test("ArrowDown from a text block moves to the next text block (caret at start)", () => {

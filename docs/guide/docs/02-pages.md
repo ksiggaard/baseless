@@ -262,15 +262,114 @@ own starts a new slide. For example:
 ```
 
 While you edit, the right side shows a live preview of the slide containing
-the cursor, with a **Present** button. Slide layouts adapt to their content:
-single headings become title/section slides, consecutive images become an image
+the cursor, with a **Present** button and a slide settings button. Use
+**+ New slide** next to **+ New block** at the end of the editor to add a
+slide — it inserts the standalone `---` divider when needed plus a fresh empty
+paragraph and focuses it for typing.
+
+**Slide accordion and reordering.** The editor groups each slide into a
+collapsible accordion section. Each slide header is styled like a step break —
+a dashed rule with a **Slide N** pill (plus a short content summary).
+Click the header or its chevron to collapse/expand the slide. Drag the handle
+on the right of the header to reorder the entire slide (including its
+settings, steps, columns and blocks), or use the up/down buttons for the same
+move without dragging.
+
+**Steps inside a slide.** A standalone `+++` line (3+ plus signs) starts the
+next step within the same slide (it also formats instantly when typed, or
+insert **Step break** from the `/` menu):
+
+```
+## Why Baseless?
+
+- Notes are plain files
+
++++
+
+- Databases live beside them
+
++++
+
+- Works offline
+```
+
+Next/Right/Space/click reveals the next step before moving to the next slide;
+Previous/Left reverses steps and enters a previous slide at its last step. The
+presenter counter shows `Slide 2 / 6 · Step 1 / 3` when a slide has steps. The
+editor preview and overview always show the complete slide. While presenting,
+future steps reserve their layout space (hidden until revealed), so text that
+is already on screen does not jump or reflow when the next step enters.
+
+**Slide settings.** Settings are stored as a fenced `slide` JSON block at the
+top of a slide, but that block is hidden from the Slides editor so you never
+have to look at JSON. Use the tune/settings button on a slide's accordion
+header (or the settings gear in the preview header) to edit the slide
+visually; a small accent dot on the header button shows the slide has
+settings, and hovering it summarizes them. Hand-writing the block in the
+markdown file still works:
+
+```slide
+{
+  "background": "assets/photo.webp",
+  "backgroundFit": "cover",
+  "backgroundPosition": "center",
+  "backgroundDim": 45,
+  "backgroundGradient": "dark",
+  "backgroundGradientStrength": 65,
+  "layout": "cover",
+  "align": "center",
+  "transition": "zoom"
+}
+```
+
+Click the settings gear in the preview header or the tune button on a slide
+accordion header to change the same fields without writing JSON. **Layout** is
+a visual picker with a small wireframe
+preview for every layout — hover or focus an option to preview it live on the
+slide beside the editor, then click to apply it. The popover always fits inside
+the program window and scrolls when its settings/layouts are taller than the
+window. Available layouts are **Auto** (chooses from content), **Title**,
+**Section**, **Content**, **Media** (large media under the heading), **Text +
+media** (`split`), **Media + text** (`media-left`), **Sidebar left**
+(`sidebar-left`), **Sidebar right** (`sidebar-right`), **2 columns**
+(`columns-2`), **3 columns** (`columns-3`), **4 columns** (`columns-4`),
+**Comparison** (`comparison` — two columns split at their headings), **Cards**,
+**Image grid**, **Full image** (`full-image` — edge-to-edge image with a caption
+overlay), **Quote** (`quote` — centered pull quote), **Statement** (`statement`
+— large centered statement), **Center** (`center` — centered content) and
+**Cover** — great over a background image. Other settings: **Alignment** (left/center),
+**Background image** (choose/change/remove an asset; fit `cover`/`contain`,
+position presets, and a 0–100% darkening scrim), **Gradient overlay** (`None`,
+`Darker gradient` or `Lighter gradient`, with a 0–100% strength), this slide's
+**Transition**, and the **All slides transition** page default. Gradients sit
+on top of the background image to keep text readable; the lighter gradient
+switches slide text to a dark ink. Auto layouts adapt to their content: single
+headings become title/section slides, consecutive images become an image
 grid, multiple independent body blocks become cards, and lists, quotes, code,
-tables, links, drawings, video and audio are rendered in the slide. Click the
-preview's **Present** button to open the fullscreen presentation; arrow keys
-(or Space/PageDown, Home/End), on-screen buttons, clicking the stage and
-right-click navigate slides. Press `Esc` or use the Exit button to leave. The
-lower-right **All slides** button animates out a card overview of every slide;
-click a card to zoom/navigate to that slide.
+tables, links, drawings, video, audio and **inline database views** are
+rendered in the slide. Manual side-by-side layouts can also use the regular
+`::: columns` blocks.
+
+**Presentation.** Click **Present** to open the fullscreen presentation;
+arrow keys (or Space/PageDown, Home/End), on-screen buttons, clicking the
+stage and right-click navigate steps and slides. Slides animate with a
+direction-aware `slide` push by default, or `fade`, `zoom` or `none` per slide
+(overriding the page default); reduced-motion settings skip animations. Press
+`Esc` or use the Exit button to leave. Press `H` (or the visibility button in
+the control bar) to hide/show the bottom presenter controls and overview
+button; moving the mouse to the bottom edge reveals them again. The
+lower-right **All slides** button opens a **full-screen** overview grid of
+every slide: the current slide zooms out into its card, and clicking another
+slide smoothly zooms it back into the presenter stage. Use the grid button,
+the overview close button or `G` to return to the current slide (zooming it
+back in), and `Esc` to exit the presentation. Videos on a slide autoplay
+(muted) when the slide is shown in the editor preview or presentation, with
+controls to unmute; overview thumbnails stay paused until selected. Drawings on
+a slide render live and fit the slide area, including embedded **existing
+drawing** references (their source drawings load automatically and use the
+referenced crop frame when set). Inline databases on slides show a compact,
+read-only snapshot of the block's active view (table, list, board, calendar,
+dashboard or timeline) and never change data during presentation.
 
 ## Exporting pages
 

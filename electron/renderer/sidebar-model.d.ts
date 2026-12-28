@@ -36,3 +36,8 @@ export declare function isSidebarToggleShortcut(e: {
   altKey?: boolean;
   getModifierState?(key: string): boolean;
 } | null | undefined): boolean;
+export declare function sidebarRowScrollDelta(
+  scrollerRect: { top: number; bottom: number } | null | undefined,
+  rowRect: { top: number; bottom: number } | null | undefined,
+  padding?: number,
+): number;

@@ -583,6 +583,16 @@ drag freely again. Use **Column settings** under **Table options** in the
 columns…** box searches the title and visible cells without changing the
 view. New pages inherit matching filters, groups and templates as described
 above. Good for editing lots of data at once.
+Editing a cell in Table view updates just that cell and the summary footer in
+place when the view's filter/sort/grouping does not depend on that column;
+views that depend on the edited column, or tables with computed columns or
+conditional row formatting, reload to stay accurate. Large tables render their
+rows in chunks: only the first chunk is created initially, and more rows load
+automatically as you scroll near the bottom (or click **Show more rows** in the
+table). This keeps opening, scrolling and editing large databases responsive.
+The database **Page limit** setting and its **Load more** paging continue to
+work alongside this.
+
 When the table is wider than its frame, subtle fades and arrow buttons appear
 on the sides that still have more columns; click an arrow to scroll that way.
 Drag diagonally to select pages for bulk editing (see **Selecting many

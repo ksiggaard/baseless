@@ -19,6 +19,7 @@ fn block_prefix_rules_convert_text_blocks_instantly() {
         ("- [x] done", BlockType::Todo, "done"),
         ("```", BlockType::Code, ""),
         ("---", BlockType::Divider, ""),
+        ("+++", BlockType::Step, ""),
     ];
     for (typed, ty, rest) in cases {
         let got = markdown_input_rule(typed);
@@ -29,7 +30,7 @@ fn block_prefix_rules_convert_text_blocks_instantly() {
 
 #[test]
 fn non_rule_text_is_not_converted() {
-    for s in ["hello", "#hash no space", "-dash", "1.5 million", "*emphasis no space", "[ ] no dash", "##"] {
+    for s in ["hello", "#hash no space", "-dash", "1.5 million", "*emphasis no space", "[ ] no dash", "##", "++"] {
         assert!(markdown_input_rule(s).is_none(), "{s:?} should not convert");
     }
 }
@@ -39,6 +40,13 @@ fn h4_is_supported_both_ways() {
     let blocks = markdown_to_blocks("#### Small\n");
     assert_eq!(blocks[0].ty, BlockType::Heading4);
     assert_eq!(blocks_to_markdown(&blocks), "#### Small\n");
+}
+
+#[test]
+fn step_break_round_trips_through_markdown() {
+    let blocks = markdown_to_blocks("First\n\n+++\n\nSecond\n");
+    assert_eq!(blocks.iter().map(|b| b.ty).collect::<Vec<_>>(), vec![BlockType::Paragraph, BlockType::Step, BlockType::Paragraph]);
+    assert_eq!(blocks_to_markdown(&blocks), "First\n\n+++\n\nSecond\n");
 }
 
 #[test]

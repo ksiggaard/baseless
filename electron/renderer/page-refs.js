@@ -31,6 +31,7 @@ export function isSingleBaselessLink(text) {
 /** Convert `baseless://page|database/<id>` links into `[[id]]` page refs. */
 export function convertBaselessLinks(text) {
   let s = String(text ?? "");
+  if (!s.includes("baseless://")) return s;
   // Markdown link first: `[label](baseless://page/ID)` -> `[[ID]]`.
   s = s.replace(BASELESS_MD_LINK_RE, (_m, _label, id) => `[[${id}]]`);
   s = s.replace(BASELESS_LINK_RE, (_m, id) => `[[${id}]]`);

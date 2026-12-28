@@ -92,7 +92,10 @@ test("code blocks render a sanitized Mermaid preview, live update and friendly e
   assert.match(render, /isMermaidLang\(lang\)/);
   assert.match(render, /mermaid-preview/);
   assert.match(render, /scheduleMermaidRender/);
-  assert.match(render, /updateCodeHighlight\(codeBlockEl, newText, block\.lang\)[\s\S]{0,180}mermaid/i);
+  assert.match(render, /scheduleCodeHighlight\(codeBlockEl, newText, block\.lang\)/);
+  const codeHighlight = /function scheduleCodeHighlight\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(codeHighlight, /updateCodeHighlight\(/);
+  assert.match(app, /function updateCodeHighlight\([\s\S]*?scheduleMermaidRender\(mermaidHost, text\)/);
   assert.match(app, /function scheduleMermaidRender\(/);
   assert.match(app, /function renderMermaidPreview\(/);
   assert.match(app, /securityLevel:\s*"strict"/);
