@@ -183,6 +183,548 @@ pub fn create_database(sync_root: &Path, title: &str, parent_id: Option<&str>) -
     Ok(Created { id, path: format!("log/{filename}") })
 }
 
+/// Create a throw-away extension database bound to `source_table_id`
+/// (ADR-0084). The extension shares the source rows and starts with no extra
+/// columns; it nests under its source in the sidebar.
+pub fn create_extension(sync_root: &Path, conn: &mut Connection, source_table_id: &str, title: &str) -> Result<Created, String> {
+    if title.trim().is_empty() {
+        return Err("title is required".into());
+    }
+    if !table_exists_id(conn, source_table_id) {
+        return Err(format!("database {source_table_id} not found"));
+    }
+    if crate::db::table_source_id(conn, source_table_id).is_some() {
+        return Err("cannot extend an extension database: extensions are limited to one level".into());
+    }
+    let id = format!("TBL-{}", rand_hex(6));
+    let mut fields = serde_json::Map::new();
+    fields.insert("name".into(), json!(title));
+    fields.insert("description".into(), json!(""));
+    fields.insert("parent_id".into(), json!(source_table_id));
+    fields.insert("source_table_id".into(), json!(source_table_id));
+    let op = local_op_node(sync_root, &id, "table", "upsert", Value::Object(fields));
+    let filename = write_segment_ops_returning(sync_root, vec![op])?;
+    Ok(Created { id, path: format!("log/{filename}") })
+}
+
+/// Column keys with the reserved extension prefix are rejected on every table.
+fn is_reserved_column_key(key: &str) -> bool {
+    key.starts_with("__ext__/")
+}
+
+fn norm_column_label(label: &str) -> String {
+    label.trim().to_lowercase()
+}
+
+/// Live columns of a table as (id, key, label, field_type).
+pub(crate) fn live_columns_of(conn: &Connection, table_id: &str) -> Vec<(String, String, String, String)> {
+    conn.prepare("SELECT id, key, COALESCE(label, key), field_type FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Live extension tables bound to `source_table_id` as (id, name).
+pub(crate) fn live_extensions_of(conn: &Connection, source_table_id: &str) -> Vec<(String, String)> {
+    conn.prepare("SELECT id, COALESCE(name, 'Untitled') FROM tables WHERE source_table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE, id")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![source_table_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Reject a column key/label that collides with the other namespace:
+/// extension columns vs. their source columns, and source columns vs. any live
+/// extension column of that source. Key comparison is exact; labels are
+/// case-insensitive and trimmed.
+fn check_column_namespace_conflicts(conn: &Connection, table_id: &str, key: &str, label: &str, exclude_column_id: Option<&str>) -> Result<(), String> {
+    let norm_label = norm_column_label(label);
+    let conflicts = |other_key: &str, other_label: &str, other_id: &str| -> bool {
+        if exclude_column_id == Some(other_id) {
+            return false;
+        }
+        key == other_key || norm_label == norm_column_label(other_label)
+    };
+    if let Some(source_id) = crate::db::table_source_id(conn, table_id) {
+        for (id, skey, slabel, _) in live_columns_of(conn, &source_id) {
+            if conflicts(&skey, &slabel, &id) {
+                return Err(format!("column '{}' or label '{}' collides with source column '{}' in table {}", key, label, skey, source_id));
+            }
+        }
+    } else {
+        for (ext_id, _ext_name) in live_extensions_of(conn, table_id) {
+            for (id, ekey, elabel, _) in live_columns_of(conn, &ext_id) {
+                if conflicts(&ekey, &elabel, &id) {
+                    return Err(format!("column '{}' or label '{}' collides with extension column '{}' in extension {}", key, label, ekey, ext_id));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validate extension-column restrictions: no formula/rollup, no reverse-column
+/// creation, and no relation targets that are themselves extensions.
+fn validate_extension_column_spec(conn: &Connection, field_type: &str, config: Option<&Value>, opts: &Value) -> Result<(), String> {
+    if field_type == "formula" || field_type == "rollup" {
+        return Err(format!("extension columns do not support {field_type} columns"));
+    }
+    if opts.get("create_reverse_column").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return Err("extension columns cannot create reverse relation columns".into());
+    }
+    if let Some(c) = config {
+        if let Some(pt) = c.get("prop_type").and_then(|v| v.as_str()) {
+            if pt == "formula" || pt == "rollup" {
+                return Err(format!("extension columns do not support prop_type '{pt}'"));
+            }
+        }
+        if c.get("formula").map(|v| !v.is_null()).unwrap_or(false) {
+            return Err("extension columns do not support formula config".into());
+        }
+        if c.get("rollup").map(|v| !v.is_null()).unwrap_or(false) {
+            return Err("extension columns do not support rollup config".into());
+        }
+        if let Some(tt) = c.pointer("/relation/target_table").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            if crate::db::table_source_id(conn, tt).is_some() {
+                return Err(format!("relation target_table {tt} is an extension database"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Storage field key for a logical column on `table_id`: extension columns are
+/// namespaced as `__ext__/<extension_id>/<key>`, source columns stay plain.
+pub(crate) fn column_storage_key(table_id: &str, is_extension: bool, key: &str) -> String {
+    if is_extension {
+        format!("__ext__/{table_id}/{key}")
+    } else {
+        key.to_string()
+    }
+}
+
+/// Live columns of a table as (id, key, label, field_type, config_json,
+/// sort_order) in display order.
+fn live_columns_full(conn: &Connection, table_id: &str) -> Vec<(String, String, String, String, Option<String>, Option<i64>)> {
+    conn.prepare("SELECT id, key, COALESCE(label, key), field_type, config_json, sort_order FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![table_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Live columns of an extension as (id, key, label, field_type, config_json,
+/// sort_order) in display order.
+fn extension_columns_full(conn: &Connection, ext_id: &str) -> Vec<(String, String, String, String, Option<String>, Option<i64>)> {
+    live_columns_full(conn, ext_id)
+}
+
+/// A column as seen in a table context. For an extension the source columns
+/// are inherited read-only (storage key = plain source key), followed by the
+/// extension's own columns (storage key = `__ext__/<ext>/<key>`).
+#[derive(Clone)]
+pub(crate) struct EffectiveColumn {
+    pub id: String,
+    pub key: String,
+    pub label: String,
+    pub field_type: String,
+    pub config_json: Option<String>,
+    pub sort_order: Option<i64>,
+    pub storage_key: String,
+    pub inherited: bool,
+    pub read_only: bool,
+}
+
+/// Effective columns of a table in both source and extension contexts.
+pub(crate) fn effective_columns(conn: &Connection, table_id: &str) -> Vec<EffectiveColumn> {
+    if let Some(source_id) = crate::db::table_source_id(conn, table_id) {
+        let mut out: Vec<EffectiveColumn> = Vec::new();
+        for (id, key, label, field_type, config_json, sort_order) in live_columns_full(conn, &source_id) {
+            out.push(EffectiveColumn {
+                id,
+                storage_key: key.clone(),
+                key,
+                label,
+                field_type,
+                config_json,
+                sort_order,
+                inherited: true,
+                read_only: true,
+            });
+        }
+        for (id, key, label, field_type, config_json, sort_order) in live_columns_full(conn, table_id) {
+            let storage_key = column_storage_key(table_id, true, &key);
+            out.push(EffectiveColumn {
+                id,
+                key,
+                label,
+                field_type,
+                config_json,
+                sort_order,
+                storage_key,
+                inherited: false,
+                read_only: false,
+            });
+        }
+        out
+    } else {
+        live_columns_full(conn, table_id)
+            .into_iter()
+            .map(|(id, key, label, field_type, config_json, sort_order)| {
+                let storage_key = key.clone();
+                EffectiveColumn {
+                    id,
+                    key,
+                    label,
+                    field_type,
+                    config_json,
+                    sort_order,
+                    storage_key,
+                    inherited: false,
+                    read_only: false,
+                }
+            })
+            .collect()
+    }
+}
+
+/// Reject mutations through a locked table, and through an extension whose
+/// source is locked (and vice versa for shared rows).
+pub(crate) fn ensure_table_context_unlocked(conn: &Connection, table_id: &str) -> Result<(), String> {
+    ensure_table_unlocked(conn, table_id)?;
+    if let Some(source_id) = crate::db::table_source_id(conn, table_id) {
+        ensure_table_unlocked(conn, &source_id)?;
+    }
+    Ok(())
+}
+
+/// The canonical table that owns rows for `table_id` (the source table for an
+/// extension, otherwise the table itself).
+fn row_owner_table(conn: &Connection, table_id: &str) -> String {
+    crate::db::table_source_id(conn, table_id).unwrap_or_else(|| table_id.to_string())
+}
+
+fn live_set_members(conn: &Connection, row_id: &str, storage_key: &str) -> Vec<String> {
+    conn.prepare(
+        "SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
+    )
+    .and_then(|mut st| {
+        let it = st.query_map(rusqlite::params![row_id, storage_key], |r| r.get::<_, String>(0))?;
+        Ok(it.filter_map(|r| r.ok()).collect())
+    })
+    .unwrap_or_default()
+}
+
+fn live_list_items(conn: &Connection, row_id: &str, storage_key: &str) -> Vec<String> {
+    conn.prepare(
+        "SELECT item_id FROM row_field_list WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0 ORDER BY pos, item_id",
+    )
+    .and_then(|mut st| {
+        let it = st.query_map(rusqlite::params![row_id, storage_key], |r| r.get::<_, String>(0))?;
+        Ok(it.filter_map(|r| r.ok()).collect())
+    })
+    .unwrap_or_default()
+}
+
+fn live_scalar_value(conn: &Connection, row_id: &str, storage_key: &str) -> Option<Value> {
+    conn.query_row(
+        "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
+        rusqlite::params![row_id, storage_key],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+}
+
+fn column_has_live_value(conn: &Connection, row_id: &str, storage_key: &str, ftype: &str) -> bool {
+    match ftype {
+        "set" | "edge_ref" => !live_set_members(conn, row_id, storage_key).is_empty(),
+        "ordered_list" => !live_list_items(conn, row_id, storage_key).is_empty(),
+        _ => live_scalar_value(conn, row_id, storage_key).is_some_and(|v| !v.is_null()),
+    }
+}
+
+fn row_unset_op(node: &str, row_id: &str, fields: Vec<String>) -> Value {
+    json!({
+        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": node,
+        "entity_id": row_id, "entity_type": "row", "op": "unset", "fields": fields,
+    })
+}
+
+/// Append ops clearing every live value of one (possibly qualified) column.
+/// Used before deleting an extension column and when discarding/merging an
+/// extension, while the column definition is still resolvable.
+fn push_column_value_clear_ops(
+    sync_root: &Path,
+    conn: &Connection,
+    source_id: &str,
+    storage_key: &str,
+    ftype: &str,
+    ops: &mut Vec<Value>,
+) -> Result<(), String> {
+    let row_ids = ordered_row_ids(conn, source_id);
+    let node = crate::node::node_id(sync_root)?;
+    for rid in row_ids {
+        if !column_has_live_value(conn, &rid, storage_key, ftype) {
+            continue;
+        }
+        match ftype {
+            "set" | "edge_ref" => {
+                ops.push(row_unset_op(&node, &rid, vec![storage_key.to_string()]));
+            }
+            "ordered_list" => {
+                for item in live_list_items(conn, &rid, storage_key) {
+                    ops.push(json!({
+                        "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(), "node_id": node,
+                        "entity_id": rid, "entity_type": "row", "op": "remove_element",
+                        "field": storage_key, "element": item,
+                    }));
+                }
+            }
+            _ => {
+                ops.push(row_unset_op(&node, &rid, vec![storage_key.to_string()]));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Ops that discard an extension: clear its qualified values (while its
+/// columns still resolve), delete its columns and views, then delete the
+/// extension table. Source rows, source columns/values and siblings untouched.
+fn extension_discard_ops(sync_root: &Path, conn: &Connection, ext_id: &str) -> Result<Vec<Value>, String> {
+    let Some(source_id) = crate::db::table_source_id(conn, ext_id) else {
+        return Err(format!("database {ext_id} is not an extension"));
+    };
+    let mut ops: Vec<Value> = Vec::new();
+    let cols = extension_columns_full(conn, ext_id);
+    for (_col_id, key, _label, ftype, _cfg, _so) in &cols {
+        let storage = column_storage_key(ext_id, true, key);
+        push_column_value_clear_ops(sync_root, conn, &source_id, &storage, ftype, &mut ops)?;
+    }
+    for (col_id, _key, _label, _ftype, _cfg, _so) in &cols {
+        ops.push(local_op_node(sync_root, col_id, "column", "del", json!({})));
+    }
+    let view_ids: Vec<String> = conn
+        .prepare("SELECT id FROM views WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![ext_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
+    for vid in view_ids {
+        ops.push(local_op_node(sync_root, &vid, "view", "del", json!({})));
+    }
+    ops.push(local_op_node(sync_root, ext_id, "table", "del", json!({})));
+    Ok(ops)
+}
+
+/// Extensions of a source that currently hold at least one live value for a row.
+fn extensions_with_row_data(conn: &Connection, source_id: &str, row_id: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (ext_id, name) in live_extensions_of(conn, source_id) {
+        let has = extension_columns_full(conn, &ext_id).iter().any(|(_id, key, _label, ftype, _cfg, _so)| {
+            let storage = column_storage_key(&ext_id, true, key);
+            column_has_live_value(conn, row_id, &storage, ftype)
+        });
+        if has {
+            out.push((ext_id, name));
+        }
+    }
+    out
+}
+
+/// Preview or apply merging an extension into its source (ADR-0084).
+pub fn merge_extension(sync_root: &Path, conn: &mut Connection, extension_id: &str, dry_run: bool) -> Result<Value, String> {
+    let Some(source_id) = crate::db::table_source_id(conn, extension_id) else {
+        return Err(format!("database {extension_id} is not an extension"));
+    };
+    ensure_table_unlocked(conn, extension_id)?;
+    ensure_table_unlocked(conn, &source_id)?;
+    let ext_cols = live_columns_full(conn, extension_id);
+    let src_cols = live_columns_full(conn, &source_id);
+    let mut sibling_cols: Vec<(String, String, String)> = Vec::new();
+    for (sib_id, _sib_name) in live_extensions_of(conn, &source_id) {
+        if sib_id == extension_id { continue; }
+        for (_id, key, label, _ft, _cfg, _so) in live_columns_full(conn, &sib_id) {
+            sibling_cols.push((sib_id.clone(), key, label));
+        }
+    }
+    let mut conflicts: Vec<Value> = Vec::new();
+    for (col_id, key, label, _ft, _cfg, _so) in &ext_cols {
+        let norm = norm_column_label(label);
+        for (_sid, skey, slabel, _sft, _scfg, _sso) in &src_cols {
+            if key == skey || norm == norm_column_label(slabel) {
+                conflicts.push(json!({
+                    "column_id": col_id, "key": key, "label": label,
+                    "conflicts_with": "source", "existing_key": skey, "existing_label": slabel,
+                }));
+            }
+        }
+        for (sib_id, skey, slabel) in &sibling_cols {
+            if key == skey || norm == norm_column_label(slabel) {
+                conflicts.push(json!({
+                    "column_id": col_id, "key": key, "label": label,
+                    "conflicts_with": "extension", "extension_id": sib_id,
+                    "existing_key": skey, "existing_label": slabel,
+                }));
+            }
+        }
+    }
+    let row_ids = ordered_row_ids(conn, &source_id);
+    let mut rows_with_values = 0usize;
+    let mut value_count = 0usize;
+    for rid in &row_ids {
+        let mut had = false;
+        for (_col_id, key, _label, ftype, _cfg, _so) in &ext_cols {
+            let storage = column_storage_key(extension_id, true, key);
+            if column_has_live_value(conn, rid, &storage, ftype) {
+                had = true;
+                value_count += 1;
+            }
+        }
+        if had { rows_with_values += 1; }
+    }
+    let columns_json: Vec<Value> = ext_cols
+        .iter()
+        .map(|(id, key, label, ftype, cfg, sort_order)| {
+            json!({
+                "id": id, "key": key, "label": label, "field_type": ftype,
+                "config": cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()),
+                "sort_order": sort_order,
+            })
+        })
+        .collect();
+    let preview = json!({
+        "extension_id": extension_id,
+        "source_table_id": source_id,
+        "dry_run": dry_run,
+        "can_merge": conflicts.is_empty(),
+        "conflicts": conflicts,
+        "columns": columns_json,
+        "rows_with_values": rows_with_values,
+        "values": value_count,
+        "row_count": row_ids.len(),
+    });
+    if dry_run {
+        return Ok(preview);
+    }
+    if !conflicts.is_empty() {
+        let first_key = conflicts[0].get("key").and_then(|v| v.as_str()).unwrap_or("");
+        return Err(format!("merge conflict: extension column '{}' collides with an existing column", first_key));
+    }
+    let mut ops: Vec<Value> = Vec::new();
+    let ext_has_order = ext_cols.iter().any(|c| c.5.is_some());
+    if ext_has_order {
+        // Rewrite the whole resulting column order so moved columns stay last.
+        let mut ordered: Vec<(String, String, String, String, Option<String>)> = Vec::new();
+        for (id, key, label, ftype, cfg, _so) in &src_cols {
+            ordered.push((id.clone(), key.clone(), label.clone(), ftype.clone(), cfg.clone()));
+        }
+        for (id, key, label, ftype, cfg, _so) in &ext_cols {
+            ordered.push((id.clone(), key.clone(), label.clone(), ftype.clone(), cfg.clone()));
+        }
+        for (i, (id, key, label, ftype, cfg)) in ordered.iter().enumerate() {
+            let mut fields = serde_json::Map::new();
+            fields.insert("table_id".into(), json!(source_id));
+            fields.insert("key".into(), json!(key));
+            fields.insert("label".into(), json!(label));
+            fields.insert("field_type".into(), json!(ftype));
+            if let Some(c) = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) {
+                fields.insert("config".into(), c);
+            }
+            fields.insert("sort_order".into(), json!(i));
+            ops.push(local_op_node(sync_root, id, "column", "upsert", Value::Object(fields)));
+        }
+    } else {
+        for (id, key, label, ftype, cfg, _so) in &ext_cols {
+            let mut fields = serde_json::Map::new();
+            fields.insert("table_id".into(), json!(source_id));
+            fields.insert("key".into(), json!(key));
+            fields.insert("label".into(), json!(label));
+            fields.insert("field_type".into(), json!(ftype));
+            if let Some(c) = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) {
+                fields.insert("config".into(), c);
+            }
+            ops.push(local_op_node(sync_root, id, "column", "upsert", Value::Object(fields)));
+        }
+    }
+    // Copy live qualified values into plain source keys.
+    for (_col_id, key, _label, ftype, _cfg, _so) in &ext_cols {
+        let storage = column_storage_key(extension_id, true, key);
+        for rid in &row_ids {
+            match ftype.as_str() {
+                "set" | "edge_ref" => {
+                    for member in live_set_members(conn, rid, &storage) {
+                        ops.push(json!({
+                            "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(),
+                            "node_id": crate::node::node_id(sync_root)?,
+                            "entity_id": rid, "entity_type": "row", "op": "add_element",
+                            "field": key, "element": member,
+                        }));
+                    }
+                }
+                "ordered_list" => {
+                    for (idx, item) in live_list_items(conn, rid, &storage).into_iter().enumerate() {
+                        ops.push(json!({
+                            "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc_now(),
+                            "node_id": crate::node::node_id(sync_root)?,
+                            "entity_id": rid, "entity_type": "row", "op": "add_element",
+                            "field": key, "element": item, "pos": format!("{:010}", idx),
+                        }));
+                    }
+                }
+                _ => {
+                    if let Some(v) = live_scalar_value(conn, rid, &storage) {
+                        if !v.is_null() {
+                            let hlc = hlc_now();
+                            let node = crate::node::node_id(sync_root)?;
+                            let mut f = serde_json::Map::new();
+                            f.insert(key.clone(), v);
+                            let mut fh = serde_json::Map::new();
+                            fh.insert(key.clone(), json!(hlc));
+                            ops.push(json!({
+                                "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+                                "entity_id": rid, "entity_type": "row", "op": "upsert",
+                                "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+        // Tombstone/clear the qualified values while the merged column resolves.
+        push_column_value_clear_ops(sync_root, conn, &source_id, &storage, ftype, &mut ops)?;
+    }
+    // Delete the extension's views, then the extension table itself.
+    let view_ids: Vec<String> = conn
+        .prepare("SELECT id FROM views WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![extension_id], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
+    for vid in view_ids {
+        ops.push(local_op_node(sync_root, &vid, "view", "del", json!({})));
+    }
+    ops.push(local_op_node(sync_root, extension_id, "table", "del", json!({})));
+    write_and_ingest(sync_root, conn, ops)?;
+    let mut out = preview;
+    if let Some(o) = out.as_object_mut() {
+        o.insert("dry_run".into(), json!(false));
+        o.insert("merged".into(), json!(true));
+        o.insert("can_merge".into(), json!(true));
+    }
+    Ok(out)
+}
+
 /// Inline database blocks embedded in a page, summarized for the sidebar tree
 /// (the source database plus its page-local views).
 fn inline_databases_for_page(sync_root: &Path, rel: &str) -> Value {
@@ -302,7 +844,7 @@ pub fn sidebar(sync_root: &Path, conn: &Connection) -> Result<Value, String> {
     elements.extend(pages);
 
     let mut tstmt = conn
-        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc, max_width, section FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
+        .prepare("SELECT id, name, icon, icon_image, favorite, parent_id, icon_color, sort_order, cover, cover_pos, locked, density, font, toc, max_width, section, source_table_id FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name COLLATE NOCASE")
         .map_err(|e| e.to_string())?;
     let dbs: Vec<Value> = tstmt
         .query_map([], |r| {
@@ -334,6 +876,7 @@ pub fn sidebar(sync_root: &Path, conn: &Connection) -> Result<Value, String> {
                 "icon_image": r.get::<_, Option<String>>(3)?,
                 "favorite": r.get::<_, i64>(4)? != 0,
                 "parent_id": r.get::<_, Option<String>>(5)?,
+                "source_table_id": r.get::<_, Option<String>>(16)?,
                 "icon_color": r.get::<_, Option<String>>(6)?,
                 "cover": r.get::<_, Option<String>>(8)?,
                 "cover_pos": r.get::<_, Option<i64>>(9)?,
@@ -392,6 +935,7 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
         icon_color: Value,
         favorite: bool,
         section: Option<String>,
+        source_table_id: Option<String>,
         /// True when the candidate is a root sidebar element (seed).
         anchored: bool,
     }
@@ -437,6 +981,7 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
                 icon_color: fm.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
                 favorite: fm.get("favorite").and_then(|v| v.as_bool()).unwrap_or(false),
                 section,
+                source_table_id: None,
                 anchored,
             });
         }
@@ -445,18 +990,18 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
     // Databases.
     {
         let mut stmt = conn
-            .prepare("SELECT id, name, icon, icon_image, icon_color, favorite, parent_id, section FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY id")
+            .prepare("SELECT id, name, icon, icon_image, icon_color, favorite, parent_id, section, source_table_id FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY id")
             .map_err(|e| e.to_string())?;
-        let rows: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>, i64, Option<String>, Option<String>)> = stmt
+        let rows: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>, i64, Option<String>, Option<String>, Option<String>)> = stmt
             .query_map([], |r| {
                 Ok((
-                    r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?,
+                    r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?,
                 ))
             })
             .map_err(|e| e.to_string())?
             .filter_map(|r| r.ok())
             .collect();
-        for (id, name, icon, icon_image, icon_color, favorite, parent_id, section) in rows {
+        for (id, name, icon, icon_image, icon_color, favorite, parent_id, section, source_table_id) in rows {
             let parent = parent_id.filter(|s| !s.is_empty());
             let section = section.filter(|s| !s.is_empty());
             let anchored = parent.is_none() || section.is_some();
@@ -472,6 +1017,7 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
                 icon_color: icon_color.map(Value::String).unwrap_or(Value::Null),
                 favorite: favorite != 0,
                 section,
+                source_table_id: source_table_id.filter(|s| !s.is_empty()),
                 anchored,
             });
         }
@@ -575,6 +1121,7 @@ pub fn library(conn: &Connection, sync_root: &Path) -> Result<Value, String> {
                 "icon_color": c.icon_color,
                 "favorite": c.favorite,
                 "section": c.section,
+                "source_table_id": c.source_table_id,
             })
         })
         .collect();
@@ -2461,6 +3008,13 @@ pub fn delete_element_mode(sync_root: &Path, conn: &mut Connection, kind: &str, 
     }
     let mut order: Vec<(String, String)> = Vec::new();
     collect(conn, kind, id, &mut order);
+    // A locked extension cannot be discarded, including as part of deleting
+    // its source database. Check before any writes so deletion is all-or-nothing.
+    for (k, eid) in &order {
+        if k == "database" && crate::db::table_source_id(conn, eid).is_some() {
+            ensure_table_unlocked(conn, eid)?;
+        }
+    }
 
     if mode == "orphan" {
         return delete_element_orphan(sync_root, conn, kind, id, &order);
@@ -2481,8 +3035,13 @@ pub fn delete_element_mode(sync_root: &Path, conn: &mut Connection, kind: &str, 
                 }
             }
             "database" => {
-                write_segment_ops(sync_root, vec![local_op_node(sync_root, eid, "table", "del", json!({}))])?;
-                crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+                if crate::db::table_source_id(conn, eid).is_some() {
+                    let ops = extension_discard_ops(sync_root, conn, eid)?;
+                    write_and_ingest(sync_root, conn, ops)?;
+                } else {
+                    write_segment_ops(sync_root, vec![local_op_node(sync_root, eid, "table", "del", json!({}))])?;
+                    crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
+                }
             }
             _ => {}
         }
@@ -2516,18 +3075,30 @@ fn delete_element_orphan(sync_root: &Path, conn: &mut Connection, kind: &str, id
             }
         }
         "database" => {
-            // The table's rows and their row pages belong to the table.
-            let row_ids: Vec<String> = conn
-                .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
-                .map_err(|e| e.to_string())?
-                .query_map(rusqlite::params![id], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?
-                .filter_map(|r| r.ok())
-                .collect();
-            for rid in row_ids {
-                let _ = delete_row_raw(sync_root, conn, &rid);
+            if crate::db::table_source_id(conn, id).is_some() {
+                // Discarding an extension removes only its own state.
+                let ops = extension_discard_ops(sync_root, conn, id)?;
+                write_and_ingest(sync_root, conn, ops)?;
+            } else {
+                // A source database's live extensions are discarded with it
+                // (even in orphan mode) so no extension metadata/values remain.
+                for (ext_id, _name) in live_extensions_of(conn, id) {
+                    let ops = extension_discard_ops(sync_root, conn, &ext_id)?;
+                    write_and_ingest(sync_root, conn, ops)?;
+                }
+                // The table's rows and their row pages belong to the table.
+                let row_ids: Vec<String> = conn
+                    .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
+                    .map_err(|e| e.to_string())?
+                    .query_map(rusqlite::params![id], |r| r.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?
+                    .filter_map(|r| r.ok())
+                    .collect();
+                for rid in row_ids {
+                    let _ = delete_row_raw(sync_root, conn, &rid);
+                }
+                write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, id, "table", "del", json!({}))])?;
             }
-            write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, id, "table", "del", json!({}))])?;
         }
         _ => {}
     }
@@ -2551,6 +3122,9 @@ fn delete_element_orphan(sync_root: &Path, conn: &mut Connection, kind: &str, id
                 orphaned_ids.push(eid.clone());
             }
             "database" => {
+                if !table_exists_id(conn, eid) {
+                    continue;
+                }
                 if table_is_locked(conn, eid) {
                     continue;
                 }
@@ -3633,6 +4207,9 @@ pub fn validate_relation_config(cfg: &Value, table_id: &str, _self_column_id: Op
         if !table_exists_id(conn, tt) && _self_column_id.is_none() {
             return Err(format!("relation target_table {tt} not found"));
         }
+        if table_exists_id(conn, tt) && crate::db::table_source_id(conn, tt).is_some() {
+            return Err(format!("relation target_table {tt} is an extension database"));
+        }
     }
     if let Some(pair) = rel.get("paired_column") {
         let Some(pair) = pair.as_str().filter(|s| !s.is_empty()) else {
@@ -3753,7 +4330,10 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     if !table_exists_id(conn, table_id) {
         return Err(format!("table {table_id} not found"));
     }
-    ensure_table_unlocked(conn, table_id)?;
+    ensure_table_context_unlocked(conn, table_id)?;
+    if is_reserved_column_key(key) {
+        return Err("column keys beginning with '__ext__/' are reserved".into());
+    }
     let dup: bool = conn
         .query_row("SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id, key], |_| Ok(true))
         .unwrap_or(false);
@@ -3761,6 +4341,11 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
         return Err(format!("column '{key}' already exists in table {table_id}"));
     }
     let ftype = field_type.unwrap_or("scalar");
+    let effective_label = label.map(|l| l.trim()).filter(|l| !l.is_empty()).unwrap_or(key);
+    if crate::db::table_source_id(conn, table_id).is_some() {
+        validate_extension_column_spec(conn, ftype, config, opts)?;
+    }
+    check_column_namespace_conflicts(conn, table_id, key, effective_label, None)?;
     let allow_stale = opts.get("_allow_stale_relation").and_then(|v| v.as_bool()).unwrap_or(false);
     if let Some(c) = config {
         validate_prop_type(c)?;
@@ -3873,7 +4458,21 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
     let Some((table_id, key, old_label, old_type, old_config, sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
-    ensure_table_unlocked(conn, &table_id)?;
+    ensure_table_context_unlocked(conn, &table_id)?;
+    if is_reserved_column_key(&key) {
+        return Err("column keys beginning with '__ext__/' are reserved".into());
+    }
+    let new_label_eff = label.unwrap_or(&old_label);
+    let proposed_type = field_type.unwrap_or(&old_type);
+    if crate::db::table_source_id(conn, &table_id).is_some() {
+        let proposed_cfg: Option<Value> = match config {
+            Some(c) if c.is_null() => None,
+            Some(c) => Some(c.clone()),
+            None => old_config.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()),
+        };
+        validate_extension_column_spec(conn, proposed_type, proposed_cfg.as_ref(), opts)?;
+    }
+    check_column_namespace_conflicts(conn, &table_id, &key, new_label_eff, Some(column_id))?;
     if title_column_key(conn, &table_id).as_deref() == Some(key.as_str()) {
         if let Some(ft) = field_type {
             if ft != "scalar" {
@@ -4072,16 +4671,21 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
 }
 
 pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -> Result<Value, String> {
-    let Some((table_id, key, _label, _ftype, old_config, _)) = column_row(conn, column_id) else {
+    let Some((table_id, key, _label, ftype, old_config, _)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
     if let Some(tid) = table_of_column(conn, column_id) {
-        ensure_table_unlocked(conn, &tid)?;
+        ensure_table_context_unlocked(conn, &tid)?;
     }
     // The title column belongs to the row page title and is locked: it may be
     // renamed but never deleted (ADR-0010).
     if title_column_key(conn, &table_id).as_deref() == Some(key.as_str()) {
         return Err("the title column cannot be deleted".into());
+    }
+    let mut pre_ops: Vec<Value> = Vec::new();
+    if let Some(source_id) = crate::db::table_source_id(conn, &table_id) {
+        let storage = column_storage_key(&table_id, true, &key);
+        push_column_value_clear_ops(sync_root, conn, &source_id, &storage, &ftype, &mut pre_ops)?;
     }
     let mut ops: Vec<Value> = Vec::new();
     // A paired relation column unlinks its partner in the same segment (the
@@ -4107,7 +4711,9 @@ pub fn delete_column(sync_root: &Path, conn: &mut Connection, column_id: &str) -
         }
     }
     ops.insert(0, local_op_node(sync_root, column_id, "column", "del", json!({})));
-    write_and_ingest(sync_root, conn, ops)?;
+    let mut all_ops = pre_ops;
+    all_ops.extend(ops);
+    write_and_ingest(sync_root, conn, all_ops)?;
     Ok(json!({"id": column_id, "deleted": true}))
 }
 
@@ -4407,19 +5013,23 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     if !table_exists_id(conn, table_id) {
         return Err(format!("table {table_id} not found"));
     }
-    ensure_table_unlocked(conn, table_id)?;
+    ensure_table_context_unlocked(conn, table_id)?;
     let _ = ensure_title_column(sync_root, conn, table_id);
+    let is_extension = crate::db::table_source_id(conn, table_id).is_some();
+    let row_table_id = row_owner_table(conn, table_id);
+    let effective = effective_columns(conn, table_id);
+    let storage_by_key: std::collections::HashMap<String, String> = effective
+        .iter()
+        .map(|c| (c.key.clone(), c.storage_key.clone()))
+        .collect();
     let id = format!("ROW-{}", rand_hex(6));
     // ADR-0010: every row references a page (hidden from the sidebar tree).
-    let page_id = create_row_page(sync_root, table_id, &id)?;
-    let columns: Vec<(String, String)> = conn
-        .prepare("SELECT key, COALESCE(label, key) FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
-        .map_err(|e| e.to_string())?
-        .query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
+    let page_id = create_row_page(sync_root, &row_table_id, &id)?;
+    let columns: Vec<(String, String)> = effective
+        .iter()
+        .map(|c| (c.key.clone(), c.label.clone()))
         .collect();
-    let templates = list_templates(conn, table_id).unwrap_or_default();
+    let templates = list_templates(conn, &row_table_id).unwrap_or_default();
     let chosen_id: Option<String> = match template_id {
         None => templates.iter().find(|t| t.get("default").and_then(|v| v.as_bool()) == Some(true)).and_then(|t| t.get("id").and_then(|v| v.as_str()).map(|s| s.to_string())),
         Some("") => None,
@@ -4433,6 +5043,11 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
         _ => None,
     };
     let caller_fields = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    for k in caller_fields.keys() {
+        if is_reserved_column_key(k) {
+            return Err("field keys beginning with '__ext__/' are reserved".into());
+        }
+    }
     // Template preset properties are the base; caller-supplied fields win.
     let mut f: serde_json::Map<String, Value> = serde_json::Map::new();
     if let Some(t) = &template {
@@ -4441,7 +5056,7 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
         }
     }
     for (k, v) in caller_fields { f.insert(k, v); }
-    f.insert("table_id".into(), json!(table_id));
+    f.insert("table_id".into(), json!(row_table_id));
     f.insert("page".into(), json!(page_id));
     let title_key = title_column_key(conn, table_id);
     let caller_title = title_key.as_ref().and_then(|tk| f.get(tk).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(|s| s.to_string()));
@@ -4486,9 +5101,25 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
             f.insert(key, json!(dv));
         }
     }
+    // Route known extension-column fields to their qualified storage keys;
+    // source fields stay plain canonical row fields.
+    let stored_fields: serde_json::Map<String, Value> = f
+        .iter()
+        .map(|(k, v)| {
+            if k == "table_id" || k == "page" {
+                return (k.clone(), v.clone());
+            }
+            if is_extension {
+                let storage = storage_by_key.get(k).cloned().unwrap_or_else(|| k.clone());
+                (storage, v.clone())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect();
     let title_at_creation: Option<String> = final_title.clone().into();
     let title_at_creation = if title_at_creation.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) { title_at_creation } else { None };
-    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(f.clone()))])?;
+    write_and_ingest(sync_root, conn, vec![local_op_node(sync_root, &id, "row", "upsert", Value::Object(stored_fields))])?;
     // The row page's title mirrors the title column (including a title given
     // at creation time).
     if let Some(t) = title_at_creation.as_deref() {
@@ -4509,7 +5140,7 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     }
     // Index the new row page so it is immediately searchable/openable.
     let _ = crate::db::scan_docs(conn, sync_root);
-    Ok(json!({"id": id, "table_id": table_id, "page": page_id}))
+    Ok(json!({"id": id, "table_id": row_table_id, "page": page_id}))
 }
 
 /// Create the page backing a database row (frontmatter: parent = table id,
@@ -4581,7 +5212,7 @@ pub fn row_properties(conn: &Connection, table_id: &str, row_id: &str) -> Result
     let mut out: Vec<Value> = Vec::new();
     for (col_id, key, label, ftype, cfg_json) in cols {
         let cfg_val: Option<Value> = cfg_json.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok());
-        // A column's Notion-style property type comes from `config.prop_type`
+        // A column's database-style property type comes from `config.prop_type`
         // when present (set by "Add column"); otherwise it is inferred.
         let mut cfg_val = cfg_val;
         if let Some(cv) = cfg_val.as_mut() {
@@ -4826,7 +5457,7 @@ pub fn template_properties(conn: &Connection, table_id: &str, preset: &Value) ->
 }
 
 /// Property types a database column can declare via `config.prop_type`
-/// (the Notion-style "Add column" types).
+/// (the database-style "Add column" types).
 pub const COLUMN_PROPERTY_TYPES: [&str; 16] = [
     "text", "number", "select", "multi_select", "date", "files", "checkbox",
     "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula",
@@ -5064,7 +5695,7 @@ fn validate_button_config(config: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Validate a column's declared Notion-style property type (`config.prop_type`)
+/// Validate a column's declared database-style property type (`config.prop_type`)
 /// if present: it must be one of COLUMN_PROPERTY_TYPES. The legacy "status"
 /// primitive was removed (ADR-0018); new/updated columns must use "select".
 fn validate_prop_type(config: &Value) -> Result<(), String> {
@@ -5100,16 +5731,63 @@ pub fn set_row_property(sync_root: &Path, conn: &mut Connection, page_id: &str, 
 }
 
 pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Result<Value, String> {
+    delete_row_in_table(sync_root, conn, row_id, None, false)
+}
+
+/// Delete a row with optional table context (an extension context always warns,
+/// as does any source-row delete where the row carries extension data) and an
+/// explicit confirmation flag. The canonical source row is deleted once, so all
+/// sibling extensions lose it.
+pub fn delete_row_in_table(sync_root: &Path, conn: &mut Connection, row_id: &str, table_id: Option<&str>, confirm: bool) -> Result<Value, String> {
     let exists: bool = conn
         .query_row("SELECT 1 FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |_| Ok(true))
         .unwrap_or(false);
     if !exists {
         return Err(format!("row {row_id} not found"));
     }
-    let page_id = row_page_id(conn, row_id);
-    if let Some(tid) = table_of_row(conn, row_id) {
-        ensure_table_unlocked(conn, &tid)?;
+    let row_table_id = table_of_row(conn, row_id).ok_or_else(|| format!("row {row_id} not found"))?;
+    let context_table = match table_id {
+        Some(tid) => {
+            if !table_exists_id(conn, tid) {
+                return Err(format!("table {tid} not found"));
+            }
+            if row_owner_table(conn, tid) != row_table_id {
+                return Err(format!("row {row_id} not found in table {tid}"));
+            }
+            tid.to_string()
+        }
+        None => row_table_id.clone(),
+    };
+    let context_is_ext = crate::db::table_source_id(conn, &context_table).is_some();
+    ensure_table_context_unlocked(conn, &context_table)?;
+    if !context_is_ext {
+        // Deleting a shared source row also changes every sibling extension.
+        for (ext_id, _name) in live_extensions_of(conn, &row_table_id) {
+            ensure_table_unlocked(conn, &ext_id)?;
+        }
     }
+    let mut exts = extensions_with_row_data(conn, &row_table_id, row_id);
+    if context_is_ext && !exts.iter().any(|(id, _)| id == &context_table) {
+        let name: String = conn
+            .query_row("SELECT COALESCE(name, 'Untitled') FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![context_table], |r| r.get(0))
+            .unwrap_or_else(|_| "Untitled".into());
+        exts.push((context_table.clone(), name));
+    }
+    let needs_confirmation = context_is_ext || !exts.is_empty();
+    if needs_confirmation && !confirm {
+        let extensions: Vec<Value> = exts
+            .iter()
+            .map(|(id, name)| json!({"id": id, "title": name, "name": name}))
+            .collect();
+        return Ok(json!({
+            "needs_confirmation": true,
+            "row_id": row_id,
+            "table_id": row_table_id,
+            "source_table_id": row_table_id,
+            "extensions": extensions,
+        }));
+    }
+    let page_id = row_page_id(conn, row_id);
     if let Some(pid) = &page_id {
         // Do not let a locked row page block deleting the row, but respect locks:
         ensure_page_unlocked(sync_root, pid)?;
@@ -5129,25 +5807,57 @@ pub fn delete_row(sync_root: &Path, conn: &mut Connection, row_id: &str) -> Resu
 /// set/edge_ref/ordered_list columns replace their member list: members added
 /// get `add_element` ops, members dropped get `remove_element` ops.
 pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str, value: &Value) -> Result<Value, String> {
+    set_cell_in_table(sync_root, conn, row_id, key, value, None)
+}
+
+pub fn set_cell_in_table(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str, value: &Value, table_id: Option<&str>) -> Result<Value, String> {
+    if is_reserved_column_key(key) {
+        return Err("field keys beginning with '__ext__/' are reserved".into());
+    }
     let row: Option<(String, String)> = conn
         .query_row("SELECT table_id, overlay FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .ok();
-    let Some((table_id, _overlay)) = row else {
+    let Some((row_table_id, _overlay)) = row else {
         return Err(format!("row {row_id} not found"));
     };
-    ensure_table_unlocked(conn, &table_id)?;
-    let _ = ensure_title_column(sync_root, conn, &table_id);
-    let Some(ftype) = field_type_of(conn, &table_id, key) else {
-        return Err(format!("column '{key}' not found in table {table_id}"));
+    let context_table = match table_id {
+        Some(tid) => {
+            if !table_exists_id(conn, tid) {
+                return Err(format!("table {tid} not found"));
+            }
+            if row_owner_table(conn, tid) != row_table_id {
+                return Err(format!("row {row_id} not found in table {tid}"));
+            }
+            tid.to_string()
+        }
+        None => row_table_id.clone(),
+    };
+    let source_context = crate::db::table_source_id(conn, &context_table);
+    ensure_table_context_unlocked(conn, &context_table)?;
+    let _ = ensure_title_column(sync_root, conn, &context_table);
+    let (storage_key, ftype): (String, String) = if let Some(source_id) = &source_context {
+        let ext_id = &context_table;
+        if let Some(ft) = field_type_of(conn, ext_id, key) {
+            (column_storage_key(ext_id, true, key), ft)
+        } else if field_type_of(conn, source_id, key).is_some() {
+            return Err(format!("column '{key}' is inherited from source table {source_id} and is read-only in extension {ext_id}"));
+        } else {
+            return Err(format!("column '{key}' not found in table {ext_id}"));
+        }
+    } else {
+        match field_type_of(conn, &row_table_id, key) {
+            Some(ft) => (key.to_string(), ft),
+            None => return Err(format!("column '{key}' not found in table {row_table_id}")),
+        }
     };
     // The title column is required: null / empty / whitespace-only is rejected.
-    if title_column_key(conn, &table_id).as_deref() == Some(key) {
+    if title_column_key(conn, &context_table).as_deref() == Some(key) {
         let ok = value.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false);
         if !ok {
             return Err("the title cannot be empty".into());
         }
     }
-    ensure_row_page(sync_root, conn, &table_id, row_id)?;
+    ensure_row_page(sync_root, conn, &row_table_id, row_id)?;
     let hlc = hlc_now();
     match ftype.as_str() {
         "set" | "edge_ref" | "ordered_list" => {
@@ -5167,7 +5877,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
             // Cardinality only applies to a configured relation (with a
             // target_table); a bare relation block without one keeps the old
             // unlimited behaviour.
-            let rel = if ftype == "edge_ref" { relation_block_of(conn, &table_id, key) } else { None };
+            let rel = if ftype == "edge_ref" { relation_block_of(conn, &context_table, key) } else { None };
             let rel_cardinality: &str = rel
                 .as_ref()
                 .filter(|r| r.get("target_table").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).is_some())
@@ -5181,7 +5891,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                     "SELECT value FROM row_field_set WHERE row_id = ?1 AND overlay = '' AND field_key = ?2
                      AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value",
                 ).map_err(|e| e.to_string())?;
-                let it = stmt.query_map(rusqlite::params![row_id, key], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+                let it = stmt.query_map(rusqlite::params![row_id, storage_key], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
                 it.filter_map(|r| r.ok()).collect()
             };
             // Paired column (relation partner): live edge_ref column on a live table.
@@ -5208,7 +5918,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 ops.push(json!({
                     "op_id": format!("op-{}", rand_hex(6)), "hlc": link_hlc, "node_id": node,
                     "entity_id": row_id, "entity_type": "row", "op": "remove_element",
-                    "field": key, "element": m,
+                    "field": storage_key, "element": m,
                 }));
                 if let Some((_, p_key)) = &pair {
                     ops.push(json!({
@@ -5223,7 +5933,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
                 ops.push(json!({
                     "op_id": format!("op-{}", rand_hex(6)), "hlc": link_hlc, "node_id": node,
                     "entity_id": row_id, "entity_type": "row", "op": "add_element",
-                    "field": key, "element": m,
+                    "field": storage_key, "element": m,
                 }));
                 if let Some((_, p_key)) = &pair {
                     ops.push(json!({
@@ -5243,13 +5953,13 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
             let op = if value.is_null() {
                 json!({
                     "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
-                    "entity_id": row_id, "entity_type": "row", "op": "unset", "fields": [key],
+                    "entity_id": row_id, "entity_type": "row", "op": "unset", "fields": [storage_key],
                 })
             } else {
                 let mut f = serde_json::Map::new();
-                f.insert(key.to_string(), value.clone());
+                f.insert(storage_key.clone(), value.clone());
                 let mut fh = serde_json::Map::new();
-                fh.insert(key.to_string(), json!(hlc));
+                fh.insert(storage_key.clone(), json!(hlc));
                 json!({
                     "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
                     "entity_id": row_id, "entity_type": "row", "op": "upsert",
@@ -5258,7 +5968,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
             };
             write_and_ingest(sync_root, conn, vec![op])?;
             // ADR-0010: the row page's title mirrors the title/name column.
-            if (key == "title" || key == "name") && !value.is_null() {
+            if title_column_key(conn, &row_table_id).as_deref() == Some(key) && !value.is_null() {
                 if let Some(t) = value.as_str() {
                     if let Some(pid) = row_page_id(conn, row_id) {
                         let _ = write_row_page_title(sync_root, conn, &pid, t);
@@ -5549,6 +6259,8 @@ pub fn ensure_row_page(sync_root: &Path, conn: &mut Connection, table_id: &str, 
 /// The column key that holds a table's row title: `title` or `name`
 /// (preferring `title`). Row titles are required (non-nullable).
 pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
+    let owner = crate::db::table_source_id(conn, table_id).unwrap_or_else(|| table_id.to_string());
+    let table_id = owner.as_str();
     conn.query_row(
         "SELECT key FROM columns WHERE table_id = ?1 AND COALESCE(label, key) = key AND key IN ('title','name') AND deleted = 0 AND overlay = '' ORDER BY CASE key WHEN 'title' THEN 0 ELSE 1 END, rowid LIMIT 1",
         rusqlite::params![table_id],
@@ -5571,6 +6283,9 @@ pub fn title_column_key(conn: &Connection, table_id: &str) -> Option<String> {
 /// The column is internal bookkeeping for queries; the page file title is the
 /// source of truth and is reconciled with the cell on read.
 pub fn ensure_title_column(sync_root: &Path, conn: &mut Connection, table_id: &str) -> Result<Option<String>, String> {
+    if let Some(source_id) = crate::db::table_source_id(conn, table_id) {
+        return ensure_title_column(sync_root, conn, &source_id);
+    }
     if let Some(key) = title_column_key(conn, table_id) {
         return Ok(Some(key));
     }
@@ -5615,21 +6330,11 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
     let Some((table_id, key, old_label, field_type, old_config, _sort_order)) = column_row(conn, column_id) else {
         return Err(format!("column {column_id} not found"));
     };
-    ensure_table_unlocked(conn, &table_id)?;
-    let existing: Vec<String> = conn
-        .prepare("SELECT key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
-        .and_then(|mut st| {
-            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
-            Ok(it.filter_map(|r| r.ok()).collect())
-        })
-        .unwrap_or_default();
-    let existing_labels: Vec<String> = conn
-        .prepare("SELECT COALESCE(label, key) FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
-        .and_then(|mut st| {
-            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
-            Ok(it.filter_map(|r| r.ok()).collect())
-        })
-        .unwrap_or_default();
+    ensure_table_context_unlocked(conn, &table_id)?;
+    let is_extension = crate::db::table_source_id(conn, &table_id).is_some();
+    let effective = effective_columns(conn, &table_id);
+    let existing: Vec<String> = effective.iter().map(|c| c.key.clone()).collect();
+    let existing_labels: Vec<String> = effective.iter().map(|c| c.label.clone()).collect();
     let mut new_key = format!("{key}_copy");
     let base_label = if old_label.is_empty() { format!("{key} copy") } else { format!("{old_label} copy") };
     let mut label = base_label.clone();
@@ -5667,10 +6372,13 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
     // All copied cells go into ONE segment (an op per value) instead of one
     // segment + full ingest per cell, so duplicating a column on a large
     // table is fast.
+    let row_table_id = row_owner_table(conn, &table_id);
+    let old_storage_key = column_storage_key(&table_id, is_extension, &key);
+    let new_storage_key = column_storage_key(&table_id, is_extension, &new_key);
     let row_ids: Vec<String> = conn
         .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
         .and_then(|mut st| {
-            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+            let it = st.query_map(rusqlite::params![row_table_id], |r| r.get::<_, String>(0))?;
             Ok(it.filter_map(|r| r.ok()).collect())
         })
         .unwrap_or_default();
@@ -5680,7 +6388,7 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
         let scalar: Option<Value> = conn
             .query_row(
                 "SELECT value_json FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0",
-                rusqlite::params![rid, key],
+                rusqlite::params![rid, old_storage_key],
                 |r| r.get::<_, Option<String>>(0),
             )
             .ok()
@@ -5690,9 +6398,9 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             if !v.is_null() {
                 let hlc = hlc_now();
                 let mut f = serde_json::Map::new();
-                f.insert(new_key.clone(), v);
+                f.insert(new_storage_key.clone(), v);
                 let mut fh = serde_json::Map::new();
-                fh.insert(new_key.clone(), json!(hlc));
+                fh.insert(new_storage_key.clone(), json!(hlc));
                 ops.push(json!({
                     "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
                     "entity_id": rid, "entity_type": "row", "op": "upsert",
@@ -5704,7 +6412,7 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
         let vals: Vec<String> = conn
             .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
             .and_then(|mut st| {
-                let it = st.query_map(rusqlite::params![rid, key], |r| r.get::<_, String>(0))?;
+                let it = st.query_map(rusqlite::params![rid, old_storage_key], |r| r.get::<_, String>(0))?;
                 Ok(it.filter_map(|r| r.ok()).collect())
             })
             .unwrap_or_default();
@@ -5713,7 +6421,7 @@ pub fn duplicate_column(sync_root: &Path, conn: &mut Connection, column_id: &str
             ops.push(json!({
                 "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
                 "entity_id": rid, "entity_type": "row", "op": "add_element",
-                "field": new_key, "element": m,
+                "field": new_storage_key, "element": m,
             }));
         }
     }
@@ -5764,12 +6472,29 @@ pub fn ordered_row_ids(conn: &Connection, table_id: &str) -> Vec<String> {
 /// sequential `position` row-field for every row whose position changed
 /// (one op per row, single segment).
 pub fn move_row(sync_root: &Path, conn: &mut Connection, row_id: &str, index: usize) -> Result<Value, String> {
+    move_row_in_table(sync_root, conn, row_id, index, None)
+}
+
+/// Move a row in the shared source row order; `table_id` may be an extension
+/// context for the lock check.
+pub fn move_row_in_table(sync_root: &Path, conn: &mut Connection, row_id: &str, index: usize, context_table: Option<&str>) -> Result<Value, String> {
     let table_id: Option<String> = conn
         .query_row("SELECT table_id FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| r.get(0))
         .ok();
     let Some(table_id) = table_id else {
         return Err(format!("row {row_id} not found"));
     };
+    if let Some(tid) = context_table {
+        if !table_exists_id(conn, tid) {
+            return Err(format!("table {tid} not found"));
+        }
+        if row_owner_table(conn, tid) != table_id {
+            return Err(format!("row {row_id} not found in table {tid}"));
+        }
+        ensure_table_context_unlocked(conn, tid)?;
+    } else {
+        ensure_table_unlocked(conn, &table_id)?;
+    }
     ensure_table_unlocked(conn, &table_id)?;
     let mut ids = ordered_row_ids(conn, &table_id);
     let Some(cur) = ids.iter().position(|x| x == row_id) else {
@@ -5811,7 +6536,7 @@ pub fn move_row(sync_root: &Path, conn: &mut Connection, row_id: &str, index: us
     Ok(json!({"row_id": row_id, "table_id": table_id, "index": at}))
 }
 
-// ---- Column option lists (Notion-style select / multi-select options) ------
+// ---- Column option lists (select / multi-select options) -------------------
 // Options live on the column's config: `config.options = [{name, color}]`
 // (array order = display order). Colors come from OPTION_COLORS.
 
@@ -5977,11 +6702,11 @@ pub fn rename_column_option(sync_root: &Path, conn: &mut Connection, column_id: 
                     let v = if m == from { to.to_string() } else { m.clone() };
                     if !next.contains(&v) { next.push(v); }
                 }
-                set_cell(sync_root, conn, &rid, &key, &json!(next))?;
+                set_cell_in_table(sync_root, conn, &rid, &key, &json!(next), Some(&table_id))?;
                 affected += 1;
             }
         } else if current_scalar_value(conn, &rid, &key).and_then(|v| v.as_str().map(|s| s.to_string())).as_deref() == Some(from) {
-            set_cell(sync_root, conn, &rid, &key, &json!(to))?;
+            set_cell_in_table(sync_root, conn, &rid, &key, &json!(to), Some(&table_id))?;
             affected += 1;
         }
     }
@@ -6008,11 +6733,11 @@ pub fn delete_column_option(sync_root: &Path, conn: &mut Connection, column_id: 
             let cur = current_cell_members(conn, &rid, &key);
             if cur.iter().any(|m| m == name) {
                 let next: Vec<String> = cur.into_iter().filter(|m| m != name).collect();
-                set_cell(sync_root, conn, &rid, &key, &json!(next))?;
+                set_cell_in_table(sync_root, conn, &rid, &key, &json!(next), Some(&table_id))?;
                 affected += 1;
             }
         } else if current_scalar_value(conn, &rid, &key).and_then(|v| v.as_str().map(|s| s.to_string())).as_deref() == Some(name) {
-            set_cell(sync_root, conn, &rid, &key, &Value::Null)?;
+            set_cell_in_table(sync_root, conn, &rid, &key, &Value::Null, Some(&table_id))?;
             affected += 1;
         }
     }
@@ -6074,7 +6799,7 @@ pub fn reorder_columns(sync_root: &Path, conn: &mut Connection, table_id: &str, 
     if !table_exists_id(conn, table_id) {
         return Err(format!("table {table_id} not found"));
     }
-    ensure_table_unlocked(conn, table_id)?;
+    ensure_table_context_unlocked(conn, table_id)?;
     let current: Vec<(String, String, String, String, Option<String>, Option<i64>)> = {
         let mut stmt = conn
             .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json, sort_order FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
@@ -6281,12 +7006,10 @@ pub fn resolve_date_default(cfg: &Value) -> Option<String> {
 /// Date-column keys of a table with their resolved defaults (for `add_row`).
 fn table_date_defaults(conn: &Connection, table_id: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let Ok(mut stmt) = conn.prepare("SELECT key, config_json FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid") else { return out };
-    let Ok(rows) = stmt.query_map(rusqlite::params![table_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))) else { return out };
-    for (key, cfg) in rows.flatten() {
-        let Some(cfgv) = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) else { continue };
+    for col in effective_columns(conn, table_id) {
+        let Some(cfgv) = col.config_json.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) else { continue };
         if cfgv.get("prop_type").and_then(|v| v.as_str()) != Some("date") { continue; }
-        if let Some(v) = resolve_date_default(&cfgv) { out.push((key, v)); }
+        if let Some(v) = resolve_date_default(&cfgv) { out.push((col.key, v)); }
     }
     out
 }

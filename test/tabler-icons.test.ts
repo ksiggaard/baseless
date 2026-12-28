@@ -29,6 +29,7 @@ test("tabler icon catalog and legacy Material-name mapping resolve to valid Tabl
   assert.equal(tablerIconName("first_page"), "chevron-left-pipe");
   assert.equal(tablerIconName("format_color_text"), "text-color");
   assert.equal(tablerIconName("ink_highlighter"), "highlight");
+  assert.equal(tablerIconName("crop_square"), "square");
   assert.equal(tablerIconName("home"), "home");
   assert.equal(tablerIconName("some_unknown_material_icon"), "help-circle");
   assert.equal(tablerIconName("material:person"), "user");
@@ -49,7 +50,7 @@ test("renderer uses Tabler webfont and renders every .mi icon through the Tabler
   }
   assert.match(app, /setTablerIcon\(icon, playing \? "pause" : "play_arrow"\)/);
   assert.match(app, /setTablerIcon\(toggleCodeBtn, hidden \? "code" : "code_off"\)/);
-  assert.match(app, /setTablerIcon\(mi, state\.windowMaximized \? "filter_none" : "crop_square"\)/);
+  assert.match(app, /setTablerIcon\(mi, state\.windowMaximized \? "box-multiple" : "square"\)/);
   assert.match(app, /TABLER_ICONS/);
   assert.ok((app.match(/TABLER_ICONS/g) || []).length >= 4, "all icon pickers use Tabler icons");
   assert.doesNotMatch(app, /MATERIAL_ICONS/);

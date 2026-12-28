@@ -54,6 +54,11 @@ test("bottom placement renders the assistant as a draggable bottom sheet with a 
   assert.match(trigger, /position:\s*fixed/);
   assert.match(trigger, /bottom:/);
   assert.match(trigger, /right:/);
+  assert.match(
+    css,
+    /#app\[data-ai-placement="bottom"\]:has\(\.ai-panel[^)]*\)[^{]*\.ai-toggle-btn\s*\{[^}]*display:\s*none[^}]*\}/,
+    "the floating trigger hides while the bottom sheet is visible so it cannot cover the send button",
+  );
 });
 
 test("assistant panel position is a persisted setting with adaptive, right and bottom choices", () => {

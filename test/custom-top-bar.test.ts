@@ -75,10 +75,11 @@ test("renderer shows a themed custom top bar with window controls and no workspa
   assert.match(app, /customTopBarActive \? \[renderCustomTopBar\(\)\]/);
   const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
-  for (const token of ["custom-topbar-brand", "custom-topbar-controls", "custom-topbar-close", "minimizeWindow", "toggleMaximizeWindow", "closeWindow", "filter_none", "crop_square", "is-mac"]) {
+  for (const token of ["custom-topbar-brand", "custom-topbar-controls", "custom-topbar-close", "minimizeWindow", "toggleMaximizeWindow", "closeWindow", "box-multiple", "square", "is-mac"]) {
     assert.ok(bar.includes(token), `custom top bar uses ${token}`);
   }
   assert.doesNotMatch(bar, /custom-topbar-workspace|displayWorkspaceName|workspaceName/);
+  assert.doesNotMatch(bar, /crop_square/, "maximize uses a square glyph, not the crop icon");
   assert.match(app, /onWindowMaximized\?\./);
   assert.match(app, /windowIsMaximized\?\./);
   assert.match(app, /updateCustomTopBarMaxButton/);

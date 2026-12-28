@@ -23,7 +23,7 @@ for new pages/databases, and parentless elements are reached from the Library.
 Row pages (`row: ROW-…` with a live table parent) are excluded: they are
 database-owned and reached from their row.
 
-**Two orphan notions.**
+**Two orphan cases.**
 
 1. **Parentless** — no parent: page frontmatter `parent` absent/empty, or
    `tables.parent_id` NULL/empty. Already representable; no format change.

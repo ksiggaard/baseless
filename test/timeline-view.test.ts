@@ -340,3 +340,10 @@ test("timeline UI, CSS, guide and ADR are wired", () => {
   assert.match(adr, /No date/i);
   assert.match(adrIndex, /0069-timeline-view\.md/);
 });
+
+test("timeline tooltip does not render null placeholders when there are no properties or notes", () => {
+  const body = /function showTimelineTooltip\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(body, "found showTimelineTooltip");
+  assert.doesNotMatch(body, /replaceChildren\(head, rowsNode, notesNode\)/);
+  assert.match(body, /replaceChildren\(\.\.\.\[head, rowsNode, notesNode\]\.filter\(Boolean\)\)/);
+});

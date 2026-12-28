@@ -73,6 +73,10 @@ invoices or ideas.
 
 Want columns that update themselves or link two databases together? See
 **Relations, rollups & formulas** after you are comfortable with the basics.
+Once you are comfortable, open the database `⋯` menu to explore **Templates**,
+**Create extension**, **Page layouts**, **Private** and **Lock**, or use the
+view tabs to switch to **List**, **Board**, **Calendar**, **Dashboard** and
+**Timeline** layouts.
 
 ## Find things in a hurry
 
@@ -123,9 +127,12 @@ theme.
 
 - **Pages & writing** — make your notes look good and organise them into a
   page tree.
-- **Databases** — learn every column type, views, filters and boards.
-- **Relations, rollups & formulas** — connect databases and save time with
-  automatic calculations.
+- **Databases** — learn every column type, all six view layouts, filters,
+  grouping, conditional formatting, templates, page-property layouts,
+  buttons, formula summaries, charts, tables and extended databases.
+- **Relations, rollups & formulas** — connect databases, configure forward
+  and inbound rollups, and master the full formula language including
+  relation traversal, list callbacks, dates and styled output.
 - **Workspace tour** — see a complete, well-organised example and copy
   its ideas into your own workspace.
 

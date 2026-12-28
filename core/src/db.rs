@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS entity_state (
 );
 CREATE TABLE IF NOT EXISTS tables (
   id TEXT NOT NULL, overlay TEXT NOT NULL DEFAULT '', name TEXT, description TEXT,
-  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, row_limit INTEGER, view_tabs_position TEXT, view_tabs_visibility TEXT, hide_all_rows INTEGER NOT NULL DEFAULT 0, show_view_counts INTEGER NOT NULL DEFAULT 1, layout TEXT, list_items_json TEXT, view_order_json TEXT, section TEXT, board_json TEXT, open_mode TEXT, calendar_json TEXT, dashboard_json TEXT, timeline_json TEXT, row_formatting_json TEXT, page_layout_json TEXT,
+  icon TEXT, icon_image TEXT, icon_color TEXT, favorite INTEGER NOT NULL DEFAULT 0, parent_id TEXT, sort_order INTEGER, cover TEXT, cover_pos INTEGER, locked INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, density TEXT, font TEXT, toc INTEGER NOT NULL DEFAULT 1, max_width INTEGER, row_limit INTEGER, view_tabs_position TEXT, view_tabs_visibility TEXT, hide_all_rows INTEGER NOT NULL DEFAULT 0, show_view_counts INTEGER NOT NULL DEFAULT 1, layout TEXT, list_items_json TEXT, view_order_json TEXT, section TEXT, board_json TEXT, open_mode TEXT, calendar_json TEXT, dashboard_json TEXT, timeline_json TEXT, row_formatting_json TEXT, page_layout_json TEXT, source_table_id TEXT,
   deleted INTEGER NOT NULL DEFAULT 0, active_view_id TEXT, PRIMARY KEY (id, overlay)
 );
 CREATE TABLE IF NOT EXISTS columns (
@@ -337,6 +337,12 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_open_mode {
         conn.execute_batch("ALTER TABLE tables ADD COLUMN open_mode TEXT")?;
+    }
+    let has_source_table_id: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'source_table_id'")?
+        .exists([])?;
+    if !has_source_table_id {
+        conn.execute_batch("ALTER TABLE tables ADD COLUMN source_table_id TEXT")?;
     }
     let has_view_icon: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('views') WHERE name = 'icon'")?
@@ -792,13 +798,18 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                     let open_mode_field = fields.get("open_mode");
                     let clears_open_mode = open_mode_field == Some(&serde_json::Value::Null);
                     let open_mode: Option<&str> = open_mode_field.and_then(|v| v.as_str());
+                    // source_table_id binds an extension to its source database.
+                    let source_field = fields.get("source_table_id");
+                    let clears_source = source_field == Some(&serde_json::Value::Null)
+                        || source_field.and_then(|v| v.as_str()) == Some("");
+                    let source_value: Option<&str> = source_field.and_then(|v| v.as_str()).filter(|s| !s.is_empty());
                     // view_order: absent = keep; null = clear; array = set (JSON text).
                     let view_order_field = fields.get("view_order");
                     let clears_view_order = view_order_field == Some(&serde_json::Value::Null);
                     let view_order_json: Option<String> = view_order_field.filter(|v| v.is_array()).map(|v| v.to_string());
                     conn.execute(
-                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, private, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, view_order_json, section, active_view_id, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),COALESCE(?39,0),?17,?18,COALESCE(?19,1),?20,?26,?28,?29,COALESCE(?30,0),COALESCE(?33,1),?34,?35,?37,?40,?31,?22,?24,?42,?44,?46,?48,?50,0)
-                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), private = COALESCE(?39, tables.private), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, row_limit = CASE WHEN ?27 THEN NULL ELSE COALESCE(?26, tables.row_limit) END, view_tabs_position = COALESCE(?28, tables.view_tabs_position), view_tabs_visibility = COALESCE(?29, tables.view_tabs_visibility), hide_all_rows = COALESCE(?30, tables.hide_all_rows), show_view_counts = COALESCE(?33, tables.show_view_counts), layout = COALESCE(?34, tables.layout), list_items_json = CASE WHEN ?36 THEN NULL ELSE COALESCE(?35, tables.list_items_json) END, board_json = CASE WHEN ?38 THEN NULL ELSE COALESCE(?37, tables.board_json) END, open_mode = CASE WHEN ?41 THEN NULL ELSE COALESCE(?40, tables.open_mode) END, view_order_json = CASE WHEN ?32 THEN NULL ELSE COALESCE(?31, tables.view_order_json) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, active_view_id = CASE WHEN ?25 THEN NULL ELSE COALESCE(?24, tables.active_view_id) END, calendar_json = CASE WHEN ?43 THEN NULL ELSE COALESCE(?42, tables.calendar_json) END, dashboard_json = CASE WHEN ?45 THEN NULL ELSE COALESCE(?44, tables.dashboard_json) END, timeline_json = CASE WHEN ?47 THEN NULL ELSE COALESCE(?46, tables.timeline_json) END, row_formatting_json = CASE WHEN ?49 THEN NULL ELSE COALESCE(?48, tables.row_formatting_json) END, page_layout_json = CASE WHEN ?51 THEN NULL ELSE COALESCE(?50, tables.page_layout_json) END, deleted = 0",
+                        "INSERT INTO tables (id, overlay, name, description, icon, icon_image, icon_color, favorite, parent_id, sort_order, cover, cover_pos, locked, private, density, font, toc, max_width, row_limit, view_tabs_position, view_tabs_visibility, hide_all_rows, show_view_counts, layout, list_items_json, board_json, open_mode, view_order_json, section, active_view_id, calendar_json, dashboard_json, timeline_json, row_formatting_json, page_layout_json, source_table_id, deleted) VALUES (?1,?2,?3,?4,?5,?6,?9,COALESCE(?7,0),?8,?10,?12,?14,COALESCE(?16,0),COALESCE(?39,0),?17,?18,COALESCE(?19,1),?20,?26,?28,?29,COALESCE(?30,0),COALESCE(?33,1),?34,?35,?37,?40,?31,?22,?24,?42,?44,?46,?48,?50,?52,0)
+                         ON CONFLICT(id, overlay) DO UPDATE SET name = COALESCE(excluded.name, tables.name), description = COALESCE(excluded.description, tables.description), icon = COALESCE(excluded.icon, tables.icon), icon_image = COALESCE(excluded.icon_image, tables.icon_image), icon_color = COALESCE(excluded.icon_color, tables.icon_color), favorite = COALESCE(?7, tables.favorite), parent_id = CASE WHEN ?11 THEN NULL ELSE COALESCE(excluded.parent_id, tables.parent_id) END, sort_order = COALESCE(?10, tables.sort_order), cover = CASE WHEN ?13 THEN NULL ELSE COALESCE(excluded.cover, tables.cover) END, cover_pos = CASE WHEN ?15 THEN NULL ELSE COALESCE(excluded.cover_pos, tables.cover_pos) END, locked = COALESCE(?16, tables.locked), private = COALESCE(?39, tables.private), density = COALESCE(?17, tables.density), font = COALESCE(?18, tables.font), toc = COALESCE(?19, tables.toc), max_width = CASE WHEN ?21 THEN NULL ELSE COALESCE(?20, tables.max_width) END, row_limit = CASE WHEN ?27 THEN NULL ELSE COALESCE(?26, tables.row_limit) END, view_tabs_position = COALESCE(?28, tables.view_tabs_position), view_tabs_visibility = COALESCE(?29, tables.view_tabs_visibility), hide_all_rows = COALESCE(?30, tables.hide_all_rows), show_view_counts = COALESCE(?33, tables.show_view_counts), layout = COALESCE(?34, tables.layout), list_items_json = CASE WHEN ?36 THEN NULL ELSE COALESCE(?35, tables.list_items_json) END, board_json = CASE WHEN ?38 THEN NULL ELSE COALESCE(?37, tables.board_json) END, open_mode = CASE WHEN ?41 THEN NULL ELSE COALESCE(?40, tables.open_mode) END, view_order_json = CASE WHEN ?32 THEN NULL ELSE COALESCE(?31, tables.view_order_json) END, section = CASE WHEN ?23 THEN NULL ELSE COALESCE(?22, tables.section) END, active_view_id = CASE WHEN ?25 THEN NULL ELSE COALESCE(?24, tables.active_view_id) END, calendar_json = CASE WHEN ?43 THEN NULL ELSE COALESCE(?42, tables.calendar_json) END, dashboard_json = CASE WHEN ?45 THEN NULL ELSE COALESCE(?44, tables.dashboard_json) END, timeline_json = CASE WHEN ?47 THEN NULL ELSE COALESCE(?46, tables.timeline_json) END, row_formatting_json = CASE WHEN ?49 THEN NULL ELSE COALESCE(?48, tables.row_formatting_json) END, page_layout_json = CASE WHEN ?51 THEN NULL ELSE COALESCE(?50, tables.page_layout_json) END, source_table_id = CASE WHEN ?53 THEN NULL ELSE COALESCE(?52, tables.source_table_id) END, deleted = 0",
                         params![entity_id, overlay,
                             fields.get("name").and_then(|v| v.as_str()),
                             fields.get("description").and_then(|v| v.as_str()),
@@ -848,7 +859,9 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
                             row_formatting_json,
                             clears_row_formatting,
                             page_layout_json,
-                            clears_page_layout],
+                            clears_page_layout,
+                            source_value,
+                            clears_source],
                     )?;
                 }
                 "column" => {
@@ -936,6 +949,71 @@ pub fn apply_op(conn: &Connection, op: &serde_json::Value) -> rusqlite::Result<(
     Ok(())
 }
 
+/// Split a qualified extension field key `__ext__/<ext_id>/<local_key>`.
+pub fn parse_ext_key(key: &str) -> Option<(&str, &str)> {
+    let rest = key.strip_prefix("__ext__/")?;
+    let (ext, local) = rest.split_once('/')?;
+    if ext.is_empty() || local.is_empty() {
+        None
+    } else {
+        Some((ext, local))
+    }
+}
+
+/// The live source table id of an extension table, if `table_id` is an extension.
+pub fn table_source_id(conn: &Connection, table_id: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT source_table_id FROM tables WHERE id = ?1 AND deleted = 0 AND overlay = ''",
+        params![table_id],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .filter(|s| !s.is_empty())
+}
+
+/// Resolve a row-field key's column type. Qualified extension keys look up the
+/// extension's own column first (live, then tombstoned so leftover values can
+/// still be unset), then fall back to the source table column of the same local
+/// key (used after a merge moves the column definition onto the source).
+fn resolve_row_field_type(conn: &Connection, row_table_id: &str, key: &str, overlay: &str) -> Option<String> {
+    if let Some((ext_id, local_key)) = parse_ext_key(key) {
+        let live: Option<String> = conn
+            .query_row(
+                "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
+                params![ext_id, local_key, overlay],
+                |r| r.get(0),
+            )
+            .ok();
+        if live.is_some() {
+            return live;
+        }
+        let any: Option<String> = conn
+            .query_row(
+                "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 ORDER BY deleted, rowid LIMIT 1",
+                params![ext_id, local_key, overlay],
+                |r| r.get(0),
+            )
+            .ok();
+        if any.is_some() {
+            return any;
+        }
+        return conn
+            .query_row(
+                "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
+                params![row_table_id, local_key, overlay],
+                |r| r.get(0),
+            )
+            .ok();
+    }
+    conn.query_row(
+        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
+        params![row_table_id, key, overlay],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
 /// Apply row field values for an upsert (`row` entities only). Field types are
 /// resolved from the row's table_id via `columns`. This is the SQL mirror of
 /// the reducer's `applyOp` upsert branch.
@@ -965,13 +1043,7 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
                 // arrive with row ops before the column definitions. An array
                 // value without a matching definition is a set. `columns` has
                 // no per-row HLC, so the first (stable rowid) definition wins.
-                let field_type: Option<String> = conn
-                    .query_row(
-                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
-                        params![table_id, key, overlay],
-                        |r| r.get(0),
-                    )
-                    .ok();
+                let field_type: Option<String> = resolve_row_field_type(conn, &table_id, key, overlay);
                 let field_type: String = field_type
                     .unwrap_or_else(|| if value.is_array() { "set".into() } else { "scalar".into() });
                 match field_type.as_str() {
@@ -1007,13 +1079,8 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
             let Some(fields) = op.get("fields").and_then(|v| v.as_array()) else { return Ok(()) };
             for f in fields {
                 let Some(key) = f.as_str() else { continue };
-                let field_type: String = conn
-                    .query_row(
-                        "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
-                        params![table_id, key, overlay],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or_else(|_| "scalar".into());
+                let field_type: String = resolve_row_field_type(conn, &table_id, key, overlay)
+                    .unwrap_or_else(|| "scalar".into());
                 match field_type.as_str() {
                     "set" | "edge_ref" => {
                         let mut stmt = conn.prepare(
@@ -1052,13 +1119,8 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
         "add_element" => {
             let key = s(op, "field");
             let element = s(op, "element");
-            let field_type: String = conn
-                .query_row(
-                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
-                    params![table_id, key, overlay],
-                    |r| r.get(0),
-                )
-                .unwrap_or_else(|_| "set".into());
+            let field_type: String = resolve_row_field_type(conn, &table_id, &key, overlay)
+                .unwrap_or_else(|| "set".into());
             if field_type == "ordered_list" {
                 let pos = s(op, "pos");
                 conn.execute(
@@ -1076,13 +1138,8 @@ pub fn apply_row_fields(conn: &Connection, op: &serde_json::Value) -> rusqlite::
         "remove_element" => {
             let key = s(op, "field");
             let element = s(op, "element");
-            let field_type: String = conn
-                .query_row(
-                    "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = ?3 AND deleted = 0 ORDER BY rowid LIMIT 1",
-                    params![table_id, key, overlay],
-                    |r| r.get(0),
-                )
-                .unwrap_or_else(|_| "set".into());
+            let field_type: String = resolve_row_field_type(conn, &table_id, &key, overlay)
+                .unwrap_or_else(|| "set".into());
             if field_type == "ordered_list" {
                 conn.execute(
                     "UPDATE row_field_list SET deleted = 1 WHERE row_id = ?1 AND overlay = ?2 AND field_key = ?3 AND item_id = ?4 AND (hlc < ?5 OR (hlc = ?5 AND node_id < ?6))",

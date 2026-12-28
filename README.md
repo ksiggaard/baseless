@@ -36,9 +36,10 @@ no cloud service required.
 - **Optional AI assistant** — off by default. Enable it in Settings with your
   own API key (Anthropic, OpenAI, DeepSeek or an OpenAI-compatible endpoint)
   or an installed Claude CLI, and it can work across the whole workspace
-  while asking for confirmation before any destructive action. Chats stay on
-  your computer; workspace instructions, memory and skills can be shared
-  through Git, while personal memory stays local.
+  while asking for confirmation before any destructive action. Chats are saved
+  locally and never synced to Git; messages go to the provider you choose.
+  Workspace instructions, memory and skills can be shared through Git, while
+  personal memory stays local.
 
 ## Your data stays yours
 

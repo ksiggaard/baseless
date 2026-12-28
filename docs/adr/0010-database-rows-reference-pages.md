@@ -7,7 +7,7 @@
 ## Context
 
 Typed user properties were added to pages (frontmatter `types` / `prop_meta`
-sidecars, Notion-style UI). In Notion properties belong to a *database*: a row
+sidecars, database-style UI). In database tools properties belong to a *database*: a row
 is a page, and that page's property panel shows the database's columns. In
 Baseless a database row is an op-log entity (`rows` table, `ROW-…` id) with
 cell values in `row_field_scalar` / `row_field_set` / `row_field_list`, and a
@@ -42,7 +42,7 @@ that had nothing to do with the table's columns, and rows had no page at all.
 3b. **Row titles are required**: every database is created with a default
    first column `title` (label `Name`, scalar); column-less legacy tables are
    healed with it on table read and rows with a null title are backfilled.
-   Columns carry a Notion-style property type in `config.prop_type`
+   Columns carry a database-style property type in `config.prop_type`
    (set by the **Add column** property picker / **Change type…**):
    text/number/select/status/date/url/email/phone/long_text/checkbox →
    `scalar`, multi_select/person/files → `set`, relation → `edge_ref`;

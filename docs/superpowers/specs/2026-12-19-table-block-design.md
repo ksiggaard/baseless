@@ -9,7 +9,7 @@ stored in the page markdown.
 
 ## Intent
 
-Pages need a real table editor (like Notion's simple table / a sheets-lite grid) for
+Pages need a real table editor (like a simple rich-text table / a sheets-lite grid) for
 structured content that is not a database: initial rows/columns, add/remove rows and
 columns, optional header row / header column, per-column width and per-row height,
 merged cells, rich inline content (basic formatting + page links).

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
@@ -41,6 +41,7 @@ import { searchWeb, fetchWebPage, fetchWebImage } from "./ai-web.js";
 import { applySystemPath } from "./system-path.js";
 import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
 import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
+import { deleteRemoteFile, downloadStorageFile, ensureLocalFile, getStorageInfo, mimeTypeForPath, normalizeStoragePath, removeLocalCopy, saveStorageSettings, setStorageSelection, syncStorage, testStorageConnection } from "./workspace-storage.js";
 
 // GUI launches (especially macOS Finder/Dock) lack the login shell PATH.
 // BASELESS_SYSTEM_PATH lets the user supply it for Baseless' child tools
@@ -56,6 +57,13 @@ if (process.platform === "linux") {
 }
 
 app.setName("Baseless");
+
+// Custom protocol for workspace assets so on-demand S3 files can be fetched
+// transparently when an image/audio/file is requested (see workspace-storage).
+protocol.registerSchemesAsPrivileged([{
+  scheme: "baseless-asset",
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true },
+}]);
 
 // Loopback wrapper host for YouTube embeds: YouTube rejects the player (error
 // 153) when the embedding page has no http(s) origin. A tiny local HTTP server
@@ -1368,10 +1376,18 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("workspace:open-path", async (_e, rel) => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };
-    const abs = resolve(currentRoot, String(rel || ""));
+    const relStr = String(rel || "");
+    const abs = resolve(currentRoot, relStr);
     // Stay inside the workspace folder.
     const rootAbs = resolve(currentRoot);
     if (abs !== rootAbs && !abs.startsWith(rootAbs + sep)) return { ok: false, error: "path outside workspace" };
+    if (!existsSync(abs)) {
+      const normalized = normalizeStoragePath(relStr);
+      if (normalized) {
+        const ensured = await ensureLocalFile(currentRoot, normalized, storageOpts());
+        if (!ensured.ok) return { ok: false, error: ensured.error || "File not found" };
+      }
+    }
     const error = await shell.openPath(abs);
     return error ? { ok: false, error } : { ok: true };
   });
@@ -1418,6 +1434,89 @@ app.whenReady().then(async () => {
     return workspaceInfo();
   });
   ipcMain.handle("workspace:sync-guide", async () => ensureGuide());
+
+  // Workspace S3-compatible file storage (ADR-0083). Non-secret settings and
+  // the uploaded manifest live in workspace.json; credentials are protected
+  // locally in .baseless/storage-auth.json via safeStorage.
+  const storageOpts = () => ({ protect: protectSecret, unprotect: unprotectSecret });
+  const storageInfoResult = () => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { return { ok: true, info: getStorageInfo(currentRoot, { unprotect: unprotectSecret }) }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  };
+  ipcMain.handle("storage:info", () => storageInfoResult());
+  ipcMain.handle("storage:save", (_e, patch = {}) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      const info = saveStorageSettings(currentRoot, patch || {}, storageOpts());
+      return { ok: true, info };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("storage:test", async (_e, patch = null) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { return await testStorageConnection(currentRoot, { ...storageOpts(), patch: patch || null }); }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("storage:select", (_e, paths = []) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      const info = setStorageSelection(currentRoot, Array.isArray(paths) ? paths : [], storageOpts());
+      return { ok: true, info };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("storage:sync", async () => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      const result = await syncStorage(currentRoot, storageOpts());
+      return { ok: result.errors.length === 0, result, info: result.info, ...(result.errors.length ? { error: result.errors[0].error || "Some files failed to upload" } : {}) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("storage:download", async (_e, rel) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try {
+      const r = await downloadStorageFile(currentRoot, rel, storageOpts());
+      if (!r.ok) return r;
+      return { ok: true, info: getStorageInfo(currentRoot, { unprotect: unprotectSecret }) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("storage:remove-local", (_e, rel) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { return { ok: true, info: removeLocalCopy(currentRoot, rel, storageOpts()) }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("storage:delete-remote", async (_e, rel) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    try { return { ok: true, info: await deleteRemoteFile(currentRoot, rel, storageOpts()) }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+
+  protocol.handle("baseless-asset", async (request) => {
+    try {
+      if (!currentRoot) return new Response("No workspace open", { status: 404 });
+      const u = new URL(request.url);
+      if (u.hostname !== "workspace") return new Response("Not found", { status: 404 });
+      const rawRel = decodeURIComponent(u.pathname.replace(/^\/+/, ""));
+      const rel = normalizeStoragePath(rawRel);
+      if (!rel) return new Response("Invalid path", { status: 400 });
+      const abs = resolve(currentRoot, ...rel.split("/"));
+      if (!isInsideDir(currentRoot, abs)) return new Response("Forbidden", { status: 403 });
+      if (!existsSync(abs)) {
+        const ensured = await ensureLocalFile(currentRoot, rel, storageOpts());
+        if (!ensured.ok) return new Response(ensured.error || "Not found", { status: 404 });
+      }
+      const data = await readFile(abs);
+      return new Response(data, {
+        status: 200,
+        headers: {
+          "content-type": mimeTypeForPath(abs),
+          "cache-control": "no-cache",
+          "access-control-allow-origin": "*",
+        },
+      });
+    } catch (e) {
+      return new Response(String((e && e.message) || e), { status: 500 });
+    }
+  });
 
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([

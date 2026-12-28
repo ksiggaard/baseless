@@ -35,10 +35,11 @@ fn is_workspace_command(cmd: &str) -> bool {
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
-    if !is_read_only(cmd) && !is_workspace_command(cmd) && crate::workspace::is_readonly(sync_root) {
+    let merge_dry_run = cmd == "merge_extension" && args.get("dryRun").and_then(|v| v.as_bool()).unwrap_or(false);
+    if !is_read_only(cmd) && !is_workspace_command(cmd) && !merge_dry_run && crate::workspace::is_readonly(sync_root) {
         return Err("workspace is read-only: edits are disabled".into());
     }
-    if !is_read_only(cmd) {
+    if !is_read_only(cmd) && !merge_dry_run {
         if let Some(ov) = args.get("overlay").and_then(|v| v.as_str()) {
             if !ov.is_empty() {
                 return Err("overlay not supported yet: only the default ('') overlay is writable".into());
@@ -74,11 +75,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "tables" => {
             let mut stmt = conn
-                .prepare("SELECT id, name, description, icon, icon_image FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name")
+                .prepare("SELECT id, name, description, icon, icon_image, source_table_id FROM tables WHERE deleted = 0 AND overlay = '' ORDER BY name")
                 .map_err(|e| e.to_string())?;
             let base: Vec<Value> = stmt
                 .query_map([], |r| {
-                    Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, Option<String>>(1)?, "description": r.get::<_, Option<String>>(2)?, "icon": r.get::<_, Option<String>>(3)?, "icon_image": r.get::<_, Option<String>>(4)?}))
+                    Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, Option<String>>(1)?, "description": r.get::<_, Option<String>>(2)?, "icon": r.get::<_, Option<String>>(3)?, "icon_image": r.get::<_, Option<String>>(4)?, "source_table_id": r.get::<_, Option<String>>(5)?}))
                 })
                 .map_err(|e| e.to_string())?
                 .filter_map(|r| r.ok())
@@ -122,22 +123,27 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let Some((name, icon, icon_image, cover, cover_pos, icon_color)) = row else {
                 return Err(format!("table {table_id} not found"));
             };
+            let source_table_id = crate::db::table_source_id(conn, table_id);
+            let row_table_id = source_table_id.clone().unwrap_or_else(|| table_id.to_string());
             // Heal databases missing their required title column (legacy tables
             // or a title column deleted by an older client): restore it from its
             // tombstone/default so the table title and page title stay linked.
+            // For an extension this redirects to the source table.
             if !crate::workspace::is_readonly(sync_root) {
                 let _ = crate::create::ensure_title_column(sync_root, conn, table_id);
             }
             // Reconcile every row's title cell with its page file title (the
             // page title is the source of truth). This also backfills legacy
-            // rows whose title is null/empty (ADR-0010).
+            // rows whose title is null/empty (ADR-0010). Extensions share the
+            // source rows, so reconciliation walks the source row set.
             let tlocked: i64 = conn.query_row("SELECT locked FROM tables WHERE id = ?1 AND overlay = ''", rusqlite::params![table_id], |r| r.get(0)).unwrap_or(0);
-            if tlocked == 0 && !crate::workspace::is_readonly(sync_root) {
+            let source_locked = source_table_id.as_deref().map(|s| crate::create::table_is_locked(conn, s)).unwrap_or(false);
+            if tlocked == 0 && !source_locked && !crate::workspace::is_readonly(sync_root) {
                 if let Some(tkey) = crate::create::title_column_key(conn, table_id) {
                     let row_ids: Vec<String> = conn
                         .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = ''")
                         .and_then(|mut st| {
-                            let it = st.query_map(rusqlite::params![table_id], |r| r.get::<_, String>(0))?;
+                            let it = st.query_map(rusqlite::params![row_table_id], |r| r.get::<_, String>(0))?;
                             Ok(it.filter_map(|r| r.ok()).collect())
                         })
                         .unwrap_or_default();
@@ -469,6 +475,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                 .or_else(|| tv.get("open_mode").and_then(|m| m.as_str()).filter(|m| crate::create::VIEW_OPEN_MODES.contains(m)).map(|m| m.to_string()));
             out.insert("open_mode".into(), json!(open_mode));
             out.insert("id".into(), json!(table_id));
+            out.insert("source_table_id".into(), json!(source_table_id));
             out.insert("name".into(), json!(name));
             out.insert("icon".into(), json!(icon));
             out.insert("icon_image".into(), json!(icon_image));
@@ -599,7 +606,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "move_row" => {
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("move_row requires args.rowId")?;
             let index = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            crate::create::move_row(sync_root, conn, row_id, index)
+            let table_id = args.get("tableId").and_then(|v| v.as_str());
+            crate::create::move_row_in_table(sync_root, conn, row_id, index, table_id)
         }
         "add_row" => {
             let table_id = args.get("tableId").and_then(|v| v.as_str()).ok_or("add_row requires args.tableId")?;
@@ -642,7 +650,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         }
         "delete_row" => {
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("delete_row requires args.rowId")?;
-            crate::create::delete_row(sync_root, conn, row_id)
+            let table_id = args.get("tableId").and_then(|v| v.as_str());
+            let confirm = args.get("confirm").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::create::delete_row_in_table(sync_root, conn, row_id, table_id, confirm)
         }
         "set_row_property" => {
             let page_id = args.get("pageId").and_then(|v| v.as_str()).ok_or("set_row_property requires args.pageId")?;
@@ -654,7 +664,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let row_id = args.get("rowId").and_then(|v| v.as_str()).ok_or("set_cell requires args.rowId")?;
             let key = args.get("key").and_then(|v| v.as_str()).ok_or("set_cell requires args.key")?;
             let value = args.get("value").cloned().unwrap_or(Value::Null);
-            crate::create::set_cell(sync_root, conn, row_id, key, &value)
+            let table_id = args.get("tableId").and_then(|v| v.as_str());
+            crate::create::set_cell_in_table(sync_root, conn, row_id, key, &value, table_id)
         }
         "set_locked" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).ok_or("set_locked requires args.kind")?;
@@ -851,6 +862,17 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             };
             Ok(json!({"id": created.id, "path": created.path}))
         }
+        "create_extension" => {
+            let source_table_id = args.get("sourceTableId").and_then(|v| v.as_str()).ok_or("create_extension requires args.sourceTableId")?;
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let created = crate::create::create_extension(sync_root, conn, source_table_id, title)?;
+            Ok(json!({"id": created.id, "path": created.path}))
+        }
+        "merge_extension" => {
+            let extension_id = args.get("extensionId").and_then(|v| v.as_str()).ok_or("merge_extension requires args.extensionId")?;
+            let dry_run = args.get("dryRun").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::create::merge_extension(sync_root, conn, extension_id, dry_run)
+        }
         "upsert_view" => {
             let id = args.get("id").and_then(|v| v.as_str());
             let table_id = args.get("tableId").and_then(|v| v.as_str());
@@ -1045,32 +1067,23 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
 
 /// Column definitions of a table for editing UI (id/key/label/type/config).
 fn table_column_defs(conn: &Connection, table_id: &str) -> Result<Value, String> {
-    let mut stmt = conn
-        .prepare("SELECT id, key, COALESCE(label, key), field_type, config_json, sort_order FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
-        .map_err(|e| e.to_string())?;
-    let defs: Vec<Value> = stmt
-        .query_map(rusqlite::params![table_id], |r| {
-            let id: String = r.get(0)?;
-            let key: String = r.get(1)?;
-            let label: String = r.get(2)?;
-            let ftype: String = r.get(3)?;
-            let cfg: Option<String> = r.get(4)?;
-            // Legacy `prop_type: "status"` columns read as plain selects
-            // (ADR-0018: the status property primitive was removed).
-            let mut cfg_val = cfg.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok());
+    let defs: Vec<Value> = crate::create::effective_columns(conn, table_id)
+        .into_iter()
+        .map(|c| {
+            let mut cfg_val = c.config_json.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok());
             if let Some(cv) = cfg_val.as_mut() {
                 if cv.get("prop_type").and_then(|v| v.as_str()) == Some("status") {
                     if let Some(o) = cv.as_object_mut() { o.insert("prop_type".into(), json!("select")); }
                 }
             }
-            Ok(json!({
-                "id": id, "key": key, "label": label, "field_type": ftype,
+            json!({
+                "id": c.id, "key": c.key, "label": c.label, "field_type": c.field_type,
                 "config": cfg_val,
-                "sort_order": r.get::<_, Option<i64>>(5)?,
-            }))
+                "sort_order": c.sort_order,
+                "read_only": c.read_only,
+                "inherited": c.inherited,
+            })
         })
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
         .collect();
     Ok(Value::Array(defs))
 }
@@ -1350,30 +1363,16 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
         other => return Err(format!("source kind not yet supported: {other}")),
     };
 
-    // Columns available: from the columns table for a table source.
-    let mut col_defs: Vec<(String, String)> = Vec::new();
-    let mut stmt = conn
-        .prepare("SELECT id, key FROM columns WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY (sort_order IS NULL), sort_order, rowid")
-        .map_err(|e| e.to_string())?;
-    let ids: Vec<String> = stmt
-        .query_map(rusqlite::params![table_id], |r| r.get(0))
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
-    for col_id in ids {
-        let key: String = conn
-            .query_row("SELECT key FROM columns WHERE id = ?1", rusqlite::params![col_id], |r| r.get(0))
-            .unwrap_or_default();
-        let label: String = conn
-            .query_row("SELECT COALESCE(label, key) FROM columns WHERE id = ?1", rusqlite::params![col_id], |r| r.get(0))
-            .unwrap_or_else(|_| key.clone());
-        col_defs.push((key, label));
-    }
-
     // For table sources, assemble rows in Rust from the normalized tables.
     if table == "rows" {
+        // Extensions read the source columns plus their own columns over the
+        // source row set; source values use plain keys, extension values use
+        // qualified `__ext__/<ext>/<key>` keys.
+        let effective = crate::create::effective_columns(conn, table_id);
+        let row_table_id = crate::db::table_source_id(conn, table_id).unwrap_or_else(|| table_id.to_string());
+        let col_defs: Vec<(String, String)> = effective.iter().map(|c| (c.key.clone(), c.label.clone())).collect();
         // Rows in custom row order (`position` row-field, then insertion order).
-        let row_ids: Vec<String> = crate::create::ordered_row_ids(conn, table_id);
+        let row_ids: Vec<String> = crate::create::ordered_row_ids(conn, &row_table_id);
         let mut out_rows: Vec<Value> = Vec::new();
         for row_id in row_ids {
             let mut obj = Map::new();
@@ -1396,11 +1395,13 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             } else {
                 obj.insert("page".into(), Value::Null);
             }
-            for (key, _label) in &col_defs {
+            for col in &effective {
+                let key = &col.key;
+                let storage = &col.storage_key;
                 let scalar: Option<(Option<String>, i64)> = conn
                     .query_row(
                         "SELECT value_json, deleted FROM row_field_scalar WHERE row_id = ?1 AND field_key = ?2 AND overlay = ''",
-                        rusqlite::params![row_id, key],
+                        rusqlite::params![row_id, storage],
                         |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .ok();
@@ -1412,26 +1413,31 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                     }
                     continue;
                 }
+                if col.field_type == "ordered_list" {
+                    let vals: Vec<String> = conn
+                        .prepare("SELECT item_id FROM row_field_list WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND deleted = 0 ORDER BY pos, item_id")
+                        .and_then(|mut st| {
+                            let it = st.query_map(rusqlite::params![row_id, storage], |r| r.get::<_, String>(0))?;
+                            Ok(it.filter_map(|r| r.ok()).collect())
+                        })
+                        .unwrap_or_default();
+                    if !vals.is_empty() {
+                        obj.insert(key.clone(), json!(vals));
+                        continue;
+                    }
+                }
                 let mut sset = conn
                     .prepare("SELECT value FROM row_field_set WHERE row_id = ?1 AND field_key = ?2 AND overlay = '' AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value")
                     .map_err(|e| e.to_string())?;
                 let vals: Vec<String> = sset
-                    .query_map(rusqlite::params![row_id, key], |r| r.get(0))
+                    .query_map(rusqlite::params![row_id, storage], |r| r.get(0))
                     .map_err(|e| e.to_string())?
                     .filter_map(|r| r.ok())
                     .collect();
                 if !vals.is_empty() {
                     // Relation fields show the target's title/cell (or the raw
                     // id for a dangling target) rather than internal ids.
-                    let ftype = col_defs.iter().find(|(k, _)| k == key).map(|_| {
-                        conn.query_row(
-                            "SELECT field_type FROM columns WHERE table_id = ?1 AND key = ?2 AND overlay = '' AND deleted = 0 ORDER BY rowid LIMIT 1",
-                            rusqlite::params![table_id, key],
-                            |r| r.get::<_, String>(0),
-                        )
-                        .unwrap_or_default()
-                    }).unwrap_or_default();
-                    if ftype == "edge_ref" {
+                    if col.field_type == "edge_ref" {
                         let resolved: Vec<String> = vals
                             .iter()
                             .map(|id| crate::db::resolve_ref_title(conn, id, "").unwrap_or_else(|| id.clone()))
@@ -1449,17 +1455,12 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 // (only while the column is still a rollup — a stale
                 // row_field_rollup row must not resurface on a column whose
                 // type/config changed away from rollup).
-                let is_rollup_col: bool = conn
-                    .query_row(
-                        "SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' AND (field_type = 'rollup' OR config_json LIKE '%\"rollup\"%') ORDER BY rowid LIMIT 1",
-                        rusqlite::params![table_id, key],
-                        |_| Ok(()),
-                    )
-                    .is_ok();
+                let is_rollup_col = col.field_type == "rollup"
+                    || col.config_json.as_deref().map(|c| c.contains("\"rollup\"")).unwrap_or(false);
                 if is_rollup_col {
                     if let Ok(Some(vj)) = conn.query_row(
                         "SELECT value_json FROM row_field_rollup WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
-                        rusqlite::params![row_id, key],
+                        rusqlite::params![row_id, storage],
                         |r| r.get::<_, Option<String>>(0),
                     ) {
                         obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));
@@ -1467,17 +1468,12 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 }
                 // Formula columns read their computed value from the formula
                 // read model (only while the column is still a formula).
-                let is_formula_col: bool = conn
-                    .query_row(
-                        "SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' AND (field_type = 'formula' OR config_json LIKE '%\"formula\"%') ORDER BY rowid LIMIT 1",
-                        rusqlite::params![table_id, key],
-                        |_| Ok(()),
-                    )
-                    .is_ok();
+                let is_formula_col = col.field_type == "formula"
+                    || col.config_json.as_deref().map(|c| c.contains("\"formula\"")).unwrap_or(false);
                 if is_formula_col {
                     if let Ok(Some(vj)) = conn.query_row(
                         "SELECT value_json FROM row_field_formula WHERE row_id = ?1 AND overlay = '' AND field_key = ?2",
-                        rusqlite::params![row_id, key],
+                        rusqlite::params![row_id, storage],
                         |r| r.get::<_, Option<String>>(0),
                     ) {
                         obj.insert(key.clone(), serde_json::from_str(&vj).unwrap_or(Value::Null));

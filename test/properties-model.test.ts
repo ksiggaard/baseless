@@ -6,7 +6,7 @@ import {
   parsePropertyValue, propertyDraft, optionsFor, statusColor, longShapeOf, longShapeFromConfig, nextOptionColor,
 } from "../electron/renderer/properties-model.js";
 
-test("PROPERTY_TYPES lists Notion-like types with ids/labels/icons and disabled stubs", () => {
+test("PROPERTY_TYPES lists database-style types with ids/labels/icons and disabled stubs", () => {
   const ids = PROPERTY_TYPES.map((t: any) => t.id);
   for (const id of ["text", "number", "select", "multi_select", "date", "files", "checkbox", "url", "email", "phone", "long_text", "created_time", "created_by", "last_edited_time", "last_edited_by"]) {
     assert.ok(ids.includes(id), `missing type ${id}`);
@@ -169,7 +169,7 @@ test("rowPropertyEntries maps database columns + cell values to property entries
 });
 
 import { columnSpecFor, propTypeForColumn, columnKeyFor } from "../electron/renderer/properties-model.js";
-test("columnSpecFor maps Notion property types to column field_type + config", () => {
+test("columnSpecFor maps typed property types to column field_type + config", () => {
   assert.deepEqual(columnSpecFor("text"), { field_type: "scalar", config: { prop_type: "text" } });
   assert.deepEqual(columnSpecFor("url"), { field_type: "scalar", config: { prop_type: "url" } });
   assert.deepEqual(columnSpecFor("number"), { field_type: "scalar", config: { prop_type: "number" } });
