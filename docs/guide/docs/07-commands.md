@@ -172,6 +172,7 @@ rejected with `locked`.
 | `library` | flat list of every page and database with parent (Source) and `parentless` / `unreferenced` flags |
 | `duplicate_element` | duplicate a page/database with descendants |
 | `move_element` | set parent and sibling order |
+| `detach_row_page` | pull a database row page out of its database into a normal page (`pageId`, optional `parentId` = destination page; omitted/null = root sidebar). Removes the backing row and its database property values (properties are lost) while keeping the page title and content; appends at the end of the destination siblings; rejects plain pages, missing destinations, locked pages/databases and read-only workspaces |
 | `set_icon` | emoji/icon, uploaded image icon, or color; `kind: "workspace"` sets the workspace icon in `workspace.json` |
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |

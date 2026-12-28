@@ -242,7 +242,8 @@ export function gitSyncIndicator(gitStatus) {
   else if (dirty) badge = dirty > 99 ? "99+" : String(dirty);
   else if (ahead && behind) badge = "↕";
   else if (ahead) badge = "↑";
-  const title = `${parts.join(" · ")} — ${conflicts ? "resolve conflicts" : "sync with Git"}`;
+  const localOnly = Object.prototype.hasOwnProperty.call(gitStatus, "remoteUrl") && !gitStatus.remoteUrl;
+  const title = `${parts.join(" · ")} — ${conflicts ? "resolve conflicts" : localOnly ? "save a local version" : "sync with Git"}`;
   return { tone, badge, title, conflicts, dirty, ahead, behind };
 }
 
@@ -254,12 +255,15 @@ export function reloadMenuItems(gitStatus, platform = process.platform) {
   if (gitStatus && gitStatus.repo) {
     const conflicts = Array.isArray(gitStatus.conflicts) ? gitStatus.conflicts : [];
     if (conflicts.length) items.push({ id: "resolve", label: `Resolve Git conflicts (${conflicts.length})…`, kind: "git" });
-    items.push(
-      { id: "sync", label: "Sync with Git", kind: "git", shortcut: gitShortcutLabel("sync", platform) },
-      { id: "pull", label: "Pull from Git", kind: "git", shortcut: gitShortcutLabel("pull", platform) },
-      { id: "push", label: "Push to Git", kind: "git", shortcut: gitShortcutLabel("push", platform) },
-      { id: "hosting", label: "Git hosting…", kind: "git" },
-    );
+    const remote = !Object.prototype.hasOwnProperty.call(gitStatus, "remoteUrl") || !!gitStatus.remoteUrl;
+    if (remote) {
+      items.push(
+        { id: "sync", label: "Sync with Git", kind: "git", shortcut: gitShortcutLabel("sync", platform) },
+        { id: "pull", label: "Pull from Git", kind: "git", shortcut: gitShortcutLabel("pull", platform) },
+        { id: "push", label: "Push to Git", kind: "git", shortcut: gitShortcutLabel("push", platform) },
+      );
+    }
+    items.push({ id: "hosting", label: "Git hosting…", kind: "git" });
   } else {
     items.push(
       { id: "enable-git", label: "Enable Git hosting…", kind: "git" },

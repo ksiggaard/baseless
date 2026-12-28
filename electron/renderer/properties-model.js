@@ -484,6 +484,31 @@ export const DATE_DISPLAYS = [
   { id: "pattern", label: "Custom pattern…" },
 ];
 export const DEFAULT_DATE_PATTERN = "YYYY-MM-DD HH:mm:ss";
+/** Optional recurring-date rule: repeat from the stored date every N units. */
+export const RECURRENCE_UNITS = [
+  { id: "day", label: "day", plural: "days" },
+  { id: "week", label: "week", plural: "weeks" },
+  { id: "month", label: "month", plural: "months" },
+  { id: "year", label: "year", plural: "years" },
+];
+export const MAX_RECURRENCE_EVERY = 9999;
+/** Validate/normalize a date recurrence rule, or null when absent/invalid. */
+export function normalizeRecurrence(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const unit = RECURRENCE_UNITS.some((u) => u.id === raw.unit) ? raw.unit : "";
+  if (!unit) return null;
+  const n = typeof raw.every === "string" && raw.every.trim() !== "" ? Number(raw.every) : raw.every;
+  const every = Number.isFinite(n) && Number.isFinite(Math.trunc(n)) ? Math.max(1, Math.min(MAX_RECURRENCE_EVERY, Math.trunc(n))) : 1;
+  return { every, unit };
+}
+/** Human summary of a recurrence rule, e.g. "every 2 weeks" or "every year". */
+export function recurrenceSummary(raw) {
+  const rec = normalizeRecurrence(raw);
+  if (!rec) return "";
+  const u = RECURRENCE_UNITS.find((x) => x.id === rec.unit);
+  if (rec.every === 1) return `every ${u ? u.label : rec.unit}`;
+  return `every ${rec.every} ${u ? u.plural : rec.unit}`;
+}
 export function normalizeDateConfig(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const format = DATE_FORMATS.some((f) => f.id === r.format) ? r.format : "date";
@@ -492,7 +517,10 @@ export function normalizeDateConfig(raw) {
   const dynamic = def === "dynamic" && DATE_DYNAMICS.some((d) => d.id === r.dynamic) ? r.dynamic : "";
   const display = DATE_DISPLAYS.some((d) => d.id === r.display) ? r.display : "friendly";
   const pattern = display === "pattern" && typeof r.pattern === "string" && r.pattern.trim() ? r.pattern : "";
-  return { format, default: def, value, dynamic, display, pattern };
+  const recurrence = normalizeRecurrence(r.recurrence);
+  const out = { format, default: def, value, dynamic, display, pattern };
+  if (recurrence) out.recurrence = recurrence;
+  return out;
 }
 export function dateConfigForColumn(def) {
   return normalizeDateConfig(def && def.config ? def.config.date : null);

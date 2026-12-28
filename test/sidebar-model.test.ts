@@ -64,13 +64,12 @@ test("sidebar modes normalize, cycle expanded → compact → hidden, and fall b
   assert.equal(nextSidebarMode("bogus"), "compact");
 });
 
-test("sidebar toggle shortcut handles Ctrl/Cmd+Shift+B (all layouts) and Ctrl/Cmd+\\ (AltGr-aware)", () => {
-  const ev = (over: any = {}) => ({ key: "", ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, getModifierState: () => false, ...over });
+test("sidebar toggle shortcut is Ctrl/Cmd+Shift+B and never uses backslash", () => {
+  const ev = (props: any) => ({ ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...props });
   assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, shiftKey: true, key: "B" })), true);
   assert.equal(isSidebarToggleShortcut(ev({ metaKey: true, shiftKey: true, key: "b" })), true);
-  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, key: "\\" })), true);
-  // Nordic layouts type backslash with AltGr, which sets altKey on some systems.
-  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, altKey: true, key: "\\", getModifierState: (k: string) => k === "AltGraph" })), true);
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, key: "\\" })), false);
+  assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, altKey: true, key: "\\", getModifierState: (k: string) => k === "AltGraph" })), false);
   // Ctrl/Cmd+B is Bold, not the sidebar toggle; plain B and Alt+Shift+B are not either.
   assert.equal(isSidebarToggleShortcut(ev({ ctrlKey: true, key: "b" })), false);
   assert.equal(isSidebarToggleShortcut(ev({ key: "b" })), false);

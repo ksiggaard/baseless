@@ -39,10 +39,16 @@ export declare function clampColumnWidth(w: unknown): number | null;
 export declare function columnWidth(def: any): number | null;
 export declare const COLUMN_OVERFLOWS: string[];
 export declare function columnOverflow(def: any): "ellipsis" | "wrap" | "resize";
+export interface DateRecurrence { every: number; unit: "day" | "week" | "month" | "year"; }
+export interface DateConfig { format: string; default: string; value: string; dynamic: string; display: string; pattern: string; recurrence?: DateRecurrence; }
 export declare const DATE_FORMATS: Array<{ id: string; label: string }>;
 export declare const DATE_DYNAMICS: Array<{ id: string; label: string }>;
-export declare function normalizeDateConfig(raw: any): { format: string; default: string; value: string; dynamic: string; display: string; pattern: string };
-export declare function dateConfigForColumn(def: any): { format: string; default: string; value: string; dynamic: string; display: string; pattern: string };
+export declare const RECURRENCE_UNITS: Array<{ id: string; label: string; plural: string }>;
+export declare const MAX_RECURRENCE_EVERY: number;
+export declare function normalizeRecurrence(raw: any): DateRecurrence | null;
+export declare function recurrenceSummary(raw: any): string;
+export declare function normalizeDateConfig(raw: any): DateConfig;
+export declare function dateConfigForColumn(def: any): DateConfig;
 export declare function formatDateDisplay(value: unknown, format?: string, display?: string, pattern?: string): string;
 export declare function formatDatePattern(part: string, pattern: string): string;
 export declare function formatDateValue(value: unknown, cfg: any): string;

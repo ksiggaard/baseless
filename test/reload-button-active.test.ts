@@ -12,6 +12,16 @@ test("the sidebar reload button shows an active/expanded state while its dropdow
   assert.match(app, /classList\.remove\("active"\)/, "closing the menu removes the active class");
 });
 
+test("git dirty badge keeps high contrast across themes", () => {
+  const badge = /\.workspace-sync-badge\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.ok(badge, "found git sync badge style");
+  assert.match(badge, /background:\s*#ffc04d/, "uses a fixed high-contrast amber");
+  assert.match(badge, /color:\s*#15171c/, "uses dark text on the badge");
+  assert.match(badge, /border:\s*1px solid rgba\(0,\s*0,\s*0,\s*0\.65\)/, "has a dark outline");
+  assert.match(badge, /box-shadow:\s*0 0 0 1px var\(--panel\)/, "separates the badge from any surface");
+  assert.match(css, /\.workspace-reload-btn\.needs-sync \.workspace-reload-glyph\s*\{[^}]*color:\s*var\(--text\)/, "glyph stays readable instead of relying on the warning colour");
+});
+
 test("git documentation warns that repositories may not be private and large files bloat Git history", () => {
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");

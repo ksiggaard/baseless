@@ -4,6 +4,10 @@
 - **Date:** 2026-12-21
 - **Deciders:** owner (product) + implementer
 
+> **Update 2026-12-28:** The `Ctrl/Cmd + \` alias was removed by
+> ADR-0091; cycling the sidebar is only `Ctrl/Cmd + Shift + B` so no shortcut
+> requires the backslash key on Nordic keyboards.
+
 ## Context
 
 The sidebar was either expanded or fully hidden (`sidebarCollapsed`), with no

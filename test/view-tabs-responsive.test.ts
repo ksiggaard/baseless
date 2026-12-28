@@ -26,3 +26,18 @@ test("inline databases that are not full width always use horizontal view tabs",
   assert.match(tabs, /width:\s*auto/);
   assert.match(tabs, /position:\s*static/);
 });
+
+
+test("groups index is only shown with vertical view tabs, never horizontal listings", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const fn = /function renderDbViewTabs\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(fn, "found renderDbViewTabs");
+  assert.match(fn, /if \(position === "left"\) \{[\s\S]*?databaseGroupList\(tableId, data\)/, "group index renders only in vertical left tabs");
+  const start = css.indexOf("@container main (max-width: 780px)");
+  const block = css.slice(start, css.indexOf("\n}", start));
+  assert.match(block, /\.db-with-views:not\(\.top\) \.db-side-groups\s*\{[^}]*display:\s*none/, "narrow responsive horizontal tabs hide groups");
+  assert.doesNotMatch(block, /\.db-side-groups\s*\{[^}]*flex-direction:\s*row/, "groups are not laid out horizontally");
+  const base = ".block-row.block-inlinedb:not(.block-full-width) .db-with-views:not(.top)";
+  const inlineGroups = new RegExp("\\.block-row\\.block-inlinedb:not\\(\\.block-full-width\\) \\.db-with-views:not\\(\\.top\\) \\.db-side-groups\\s*\\{([^}]*)\\}").exec(css)?.[1] ?? "";
+  assert.match(inlineGroups, /display:\s*none/, "narrow inline databases hide the groups index with horizontal tabs");
+});

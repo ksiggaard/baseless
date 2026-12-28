@@ -1,6 +1,6 @@
 # ADR-0078: Background Git auto-sync with fixed intervals
 
-- **Status:** accepted
+- **Status:** superseded by ADR-0086
 - **Date:** 2026-12-27
 - **Deciders:** Baseless maintainers
 

@@ -20,13 +20,14 @@ test("Git auto-sync runs on a configurable timer through the Git worker", () => 
   assert.match(app, /60_000|60 \* 1000|\* 60 \* 1000/);
 });
 
-test("Git settings offer auto-sync at 1, 5, 10, 30 or 60 minutes and explain only-when-changed", () => {
+test("Git settings offer auto-sync at 1, 2, 5, 10, 30 or 60 minutes (default 2) and explain only-when-changed", () => {
   assert.match(app, /Auto-sync/);
   assert.match(app, /autoSyncMinutes/);
-  for (const v of ["1", "5", "10", "30", "60"]) {
-    assert.ok(app.includes(`Every ${v === "1" ? "minute" : "minutes"}`) || app.includes(`value: "${v}"`) || app.includes(`[1, 5, 10, 30, 60]`), `interval ${v} offered`);
+  for (const v of ["1", "2", "5", "10", "30", "60"]) {
+    assert.ok(app.includes(`Every ${v === "1" ? "minute" : "minutes"}`) || app.includes(`value: "${v}"`) || app.includes(`[1, 2, 5, 10, 30, 60]`), `interval ${v} offered`);
   }
   assert.match(guide, /Auto-sync/);
-  assert.match(guide, /1, 5, 10, 30, 60|1\/5\/10\/30\/60/);
+  assert.match(guide, /1, 2, 5, 10, 30, 60|1\/2\/5\/10\/30\/60/);
+  assert.match(guide, /default.*2|2 minutes.*default/i);
   assert.match(guide, /only when.*changed|only if.*changed|unchanged/i);
 });

@@ -83,7 +83,12 @@ test("storage settings are workspace-level, preserve workspace.json fields and h
   assert.equal(STORAGE_MODES.some((m: any) => m.id === "backup"), true);
   assert.equal(STORAGE_MODES.some((m: any) => m.id === "on_demand"), true);
   assert.ok(STORAGE_PROVIDERS.some((p: any) => p.id === "hetzner"));
-  assert.ok(STORAGE_PROVIDERS.some((p: any) => p.id === "custom"));
+  const custom = STORAGE_PROVIDERS.find((p: any) => p.id === "custom");
+  assert.ok(custom);
+  assert.equal(custom.regionPlaceholder, "eu-central-1");
+  const minio = STORAGE_PROVIDERS.find((p: any) => p.id === "minio");
+  assert.ok(minio);
+  assert.equal(minio.regionPlaceholder, "eu-central-1");
   const initial = getStorageInfo(root, { unprotect });
   assert.equal(initial.config.enabled, false);
   assert.equal(initial.config.mode, "backup");

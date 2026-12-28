@@ -41,11 +41,19 @@ export function superMenuItems({ selection = null, gitStatus = null, aiEnabled =
   items.push(item("switch-workspace", "Switch workspace…", "Workspace", ["workspace", "open", "recent", "folder"], "Choose or create another workspace"));
   items.push(item("settings", "Open Settings", "Workspace", ["preferences", "settings", "config"], "Open Settings"));
   items.push(item("documentation", "Open Documentation", "Workspace", ["guide", "help", "docs", "manual"], "Open the bundled read-only guide"));
+  items.push(item("pull-article", "Pull article from URL…", "Web", ["article", "url", "web", "clip", "import", "website"], "Fetch an article page (with images) and save it as a page"));
 
   if (gitStatus && gitStatus.repo) {
-    items.push(item("git-sync", "Sync with Git", "Git", ["git", "push", "pull", "sync"], "Commit, pull and push workspace changes", formatShortcut("Shift+S", platform)));
-    items.push(item("git-pull", "Pull from Git", "Git", ["git", "pull", "fetch"], "Pull remote changes", formatShortcut("Shift+L", platform)));
-    items.push(item("git-push", "Push to Git", "Git", ["git", "push", "upload"], "Commit and push local changes", formatShortcut("Shift+U", platform)));
+    const remote = !Object.prototype.hasOwnProperty.call(gitStatus, "remoteUrl") || !!gitStatus.remoteUrl;
+    if (remote) {
+      items.push(item("git-sync", "Sync with Git", "Git", ["git", "push", "pull", "sync"], "Commit, pull and push workspace changes", formatShortcut("Shift+S", platform)));
+      items.push(item("git-pull", "Pull from Git", "Git", ["git", "pull", "fetch"], "Pull remote changes", formatShortcut("Shift+L", platform)));
+      items.push(item("git-push", "Push to Git", "Git", ["git", "push", "upload"], "Commit and push local changes", formatShortcut("Shift+U", platform)));
+    }
+    items.push(item("git-switch-branch", "Switch branch…", "Git", ["git", "branch", "checkout", "switch"], "Check out an existing branch"));
+    items.push(item("git-new-branch", "New branch…", "Git", ["git", "branch", "create", "new"], "Create and switch to a new branch"));
+    items.push(item("git-merge-branch", "Merge branch into current…", "Git", ["git", "branch", "merge"], "Merge another branch into the current branch"));
+    items.push(item("git-close-branch", "Close branch…", "Git", ["git", "branch", "close", "merge", "main"], "Merge the current branch into main and delete it"));
     items.push(item("git-hosting", "Git hosting…", "Git", ["git", "remote", "branch", "hosting"], "Open the Git hosting card"));
   }
   return items;

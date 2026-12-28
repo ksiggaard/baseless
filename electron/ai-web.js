@@ -379,12 +379,13 @@ export async function searchWeb(query, { limit = 6, fetchImpl = globalThis.fetch
   throw newsError || webError || new Error("Web search failed.");
 }
 
-export async function fetchWebPage(rawUrl, {
+async function fetchWebPageDirect(rawUrl, {
   fetchImpl = globalThis.fetch,
   lookup = defaultLookup,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxChars = DEFAULT_FETCH_CHARS,
   maxBytes = MAX_FETCH_BYTES,
+  userAgent = USER_AGENT,
 } = {}) {
   const limit = clampInt(maxChars, 1, MAX_CONTENT_CHARS, DEFAULT_FETCH_CHARS);
   const byteLimit = clampInt(maxBytes, 1000, 10_000_000, MAX_FETCH_BYTES);
@@ -398,7 +399,7 @@ export async function fetchWebPage(rawUrl, {
         redirect: "manual",
         signal,
         headers: {
-          "user-agent": USER_AGENT,
+          "user-agent": userAgent,
           accept: "text/html, application/xhtml+xml, text/plain;q=0.9, application/json;q=0.7, */*;q=0.1",
           "accept-language": "en-US,en;q=0.8",
         },
@@ -474,6 +475,24 @@ export async function fetchWebPage(rawUrl, {
     };
   }
   throw new Error("Too many redirects.");
+}
+
+// Some sites answer ordinary automated fetches with 403 challenges but serve
+// the same public page to link-preview clients. Retry once with a generic
+// preview user agent; this is not host-specific.
+const LINK_PREVIEW_USER_AGENT = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+
+export async function fetchWebPage(rawUrl, opts = {}) {
+  try {
+    return await fetchWebPageDirect(rawUrl, opts);
+  } catch (e) {
+    if (/^HTTP 403\b/.test(String((e && e.message) || ""))) {
+      try {
+        return await fetchWebPageDirect(rawUrl, { ...opts, userAgent: LINK_PREVIEW_USER_AGENT });
+      } catch { /* fall back to the original 403 below */ }
+    }
+    throw e;
+  }
 }
 
 function imageNameFromResponse(u, contentType) {

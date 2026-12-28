@@ -39,10 +39,11 @@ import { resolveOpenMode } from "./row-open-mode.js";
 import { tableTemplates, defaultTemplate, newRowArgs, templateSummary, templatePresetPatch } from "./template-model.js";
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
+import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } from "./table-summary-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue, rollupNumberFormat } from "./rollup-model.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, RECURRENCE_UNITS, normalizeRecurrence, recurrenceSummary, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
 import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorArchHandle, setConnectorArchFromPoint, resetConnectorArch, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
@@ -56,6 +57,7 @@ import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
+import { parseVideoLine, formatVideoLine, chooseVideoRecordingFormat, videoRecordingFilename, base64PayloadFromDataUrl, VIDEO_RECORDING_BITS_PER_SECOND, VIDEO_RECORDING_AUDIO_BITS_PER_SECOND } from "./video-block.js";
 import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
 import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalendarEvents } from "./overall-calendar-model.js";
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
@@ -74,9 +76,11 @@ import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight,
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
 import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
+import { inlineFormatAction } from "./inline-format-shortcuts.js";
 import { renderAiMarkdown } from "./ai-markdown.js";
 import { extractRemoteImageLines, replaceRemoteImageLines } from "./ai-page-images.js";
 import { convertMarkdownTables } from "./ai-page-tables.js";
+import { normalizeArticleUrl, articleNeedsClarification, articleTitle, articleMarkdown } from "../article-clip.js";
 import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../ai-database.js";
 import { buildAiDrawing } from "../ai-drawing.js";
 
@@ -171,6 +175,10 @@ function canAddImages() {
 
 function canAddAudio() {
   return !currentReadonly() && canStoreFile(contentSettings(), "audio");
+}
+
+function canAddVideo() {
+  return !currentReadonly() && canStoreFile(contentSettings(), "video");
 }
 
 /** View options (density/font/toc) of the current selection's data. */
@@ -329,6 +337,7 @@ const state = {
   fontSource: null, // "fc-list" when installed fonts were loaded
   themePresets: normalizeSavedThemes(readStoredJson("baseless.themePresets", [])), // named saved themes
   settingsTab: "regional", // active tab in the Settings view: regional | themes | application | ai | maintenance | about
+  workspaceTab: "workspaces", // active tab in the Workspace view: workspaces | current | remote
   ai: {
     prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
@@ -747,7 +756,7 @@ let gitAutoCheckInFlight = false;
 let gitAutoSyncTimer = null;
 let gitAutoSyncInFlight = false;
 let gitChangeSyncTimer = null;
-const GIT_AUTO_SYNC_INTERVALS = [1, 5, 10, 30, 60];
+const GIT_AUTO_SYNC_INTERVALS = [1, 2, 5, 10, 30, 60];
 
 function refreshWorkspaceReloadButton() {
   const old = document.querySelector(".workspace-reload-btn");
@@ -780,6 +789,10 @@ async function runGitAutoSync({ quiet = false } = {}) {
   if (r.ok && !r.skipped) {
     if (r.pulled) { await reload(); render(); }
     if (!quiet) {
+      if (r.localOnly) {
+        showToast(r.committed ? "Saved local version" : "Auto-versioned");
+        return;
+      }
       const parts = [];
       if (r.pulled) parts.push("pulled");
       if (r.pushed) parts.push("pushed");
@@ -1469,6 +1482,7 @@ const BLOCK_COMMANDS = [
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
   { type: "__audio", keywords: ["audio", "sound", "voice", "record", "recording", "microphone", "mic", "music"], label: "Audio", hint: "Insert an audio file or record from the microphone" },
+  { type: "__video", keywords: ["video", "movie", "clip", "record", "recording", "webcam", "camera", "film"], label: "Video", hint: "Upload a video file or record with the webcam" },
   { type: "table", keywords: ["table", "grid", "spreadsheet", "sheet"], label: "Table", hint: "Insert a table with rows, columns and merges" },
 ];
 
@@ -1481,7 +1495,7 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 }
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
-const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "audio", "link", "table", "inlinedb", "pagelink", "drawing"]);
+const NON_EDITABLE_BLOCKS = new Set(["divider", "image", "audio", "video", "link", "table", "inlinedb", "pagelink", "drawing"]);
 
 /** Table, inline database and drawing blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
@@ -1567,7 +1581,7 @@ function closeSlash() {
 
 function filteredCommands() {
   const q = (slash?.query || "").toLowerCase();
-  const commands = BLOCK_COMMANDS.filter((c) => (c.type !== "__image" || canAddImages()) && (c.type !== "__audio" || canAddAudio()));
+  const commands = BLOCK_COMMANDS.filter((c) => (c.type !== "__image" || canAddImages()) && (c.type !== "__audio" || canAddAudio()) && (c.type !== "__video" || canAddVideo()));
   if (!q) return commands;
   return commands.filter((c) => c.keywords.some((k) => k.includes(q)) || c.label.toLowerCase().includes(q));
 }
@@ -1943,6 +1957,19 @@ function applyCommand(type) {
     openAudioChooser(uid);
     return;
   }
+  if (type === "__video") {
+    if (!canAddVideo()) { closeSlash(); showToast("Video files are disabled in this workspace"); return; }
+    const uid = slash.blockUid;
+    const b = editorBlocks().find((x) => x.__uid === uid);
+    if (b && typeof b.text === "string") {
+      b.text = b.text.replace(/\s*\/[^\s]*$/, "").trimEnd();
+      blocksCommit();
+      rerenderMain();
+    }
+    closeSlash();
+    openVideoChooser(uid);
+    return;
+  }
   if (type === "__chart") {
     const uid = slash.blockUid;
     const blocks = editorBlocks();
@@ -2182,6 +2209,20 @@ function caretOffsetInEditable(editable) {
   return textOffsetIn(editable, range.startContainer, range.startOffset);
 }
 
+/** Plain-text start/end offsets of a non-collapsed selection inside an editable. */
+function selectionOffsetsInEditable(editable) {
+  if (!editable) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (range.collapsed) return null;
+  if (!editable.contains(range.startContainer) || !editable.contains(range.endContainer)) return null;
+  const a = textOffsetIn(editable, range.startContainer, range.startOffset);
+  const b = textOffsetIn(editable, range.endContainer, range.endOffset);
+  if (a == null || b == null) return null;
+  return { start: Math.min(a, b), end: Math.max(a, b) };
+}
+
 function pointAtTextOffset(root, offset) {
   let remaining = Math.max(0, offset);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -2194,6 +2235,19 @@ function pointAtTextOffset(root, offset) {
     last = node;
   }
   return last ? { node: last, offset: last.nodeValue.length } : { node: root, offset: root.childNodes.length };
+}
+
+/** Restore a plain-text range selection inside an editable. */
+function selectEditableOffsets(editable, start, end = start) {
+  const a = pointAtTextOffset(editable, start);
+  const b = pointAtTextOffset(editable, end);
+  const range = document.createRange();
+  range.setStart(a.node, a.offset);
+  range.setEnd(b.node, b.offset);
+  const sel = window.getSelection();
+  if (!sel) return;
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
 /** Viewport rect for a collapsed caret range. Chromium can report an empty
@@ -2731,6 +2785,143 @@ async function deleteRowPage(row, pageId = null) {
   await refresh();
   render();
   return true;
+}
+
+/** Pull a database row page out of its database into the sidebar or under a page. */
+function openPullOutOfDatabaseDialog(pageId, row, title = "") {
+  if (!pageId || !row || !row.row_id) return;
+  const tableId = row.table_id || "";
+  const dbEl = state.elements.find((e) => e.kind === "database" && e.id === tableId);
+  const dbName = dbEl?.title || dbEl?.name || "the database";
+  const name = String(title || "").trim() || "Untitled";
+  const blocked = new Set([pageId, ...descendantIds(pageId)]);
+  const pages = state.elements.filter((e) => e.kind === "page" && !blocked.has(e.id));
+  const overlay = el("div", { class: "confirm-overlay pull-out-overlay" });
+  const errorEl = el("div", { class: "form-warning pull-out-error", role: "alert" });
+  let dest = "sidebar";
+  let selectedParentId = null;
+  const sidebarRadio = el("input", { type: "radio", name: "pull-out-dest", value: "sidebar" });
+  sidebarRadio.checked = true;
+  const pageRadio = el("input", { type: "radio", name: "pull-out-dest", value: "page" });
+  const search = el("input", { class: "form-input pull-out-search", type: "search", placeholder: "Search pages…", autocomplete: "off" });
+  const list = el("div", { class: "pull-out-pages" });
+  const drawPages = () => {
+    const q = search.value.trim().toLowerCase();
+    const shown = pages.filter((p) => !q || String(p.title || "").toLowerCase().includes(q));
+    if (!shown.length) {
+      list.replaceChildren(el("div", { class: "form-hint" }, pages.length ? "No pages match." : "No other pages available."));
+      return;
+    }
+    list.replaceChildren(...shown.map((p) => {
+      const selected = p.id === selectedParentId;
+      const iconEl = renderIconEl(p.icon, p.icon_image, { className: "pull-out-page-icon", color: p.icon_color });
+      return el("button", {
+        class: `pull-out-page${selected ? " selected" : ""}`,
+        type: "button",
+        "aria-pressed": selected ? "true" : "false",
+        onclick: () => { selectedParentId = p.id; errorEl.textContent = ""; drawPages(); },
+      },
+        iconEl || el("span", { class: "mi pull-out-page-icon", "aria-hidden": "true" }, "file"),
+        el("span", { class: "pull-out-page-title" }, p.title || "Untitled"),
+        selected ? el("span", { class: "mi pull-out-page-check", "aria-hidden": "true" }, "check") : null,
+      );
+    }));
+  };
+  const pagePicker = el("div", { class: "pull-out-page-picker" },
+    search,
+    list,
+  );
+  pagePicker.style.display = "none";
+  const syncDest = () => {
+    pagePicker.style.display = dest === "page" ? "" : "none";
+    errorEl.textContent = "";
+    if (dest === "page") search.focus();
+  };
+  sidebarRadio.addEventListener("change", () => { dest = "sidebar"; syncDest(); });
+  pageRadio.addEventListener("change", () => { dest = "page"; syncDest(); });
+  search.addEventListener("input", drawPages);
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = list.querySelector(".pull-out-page:not(.selected)") || list.querySelector(".pull-out-page");
+      if (first) first.click();
+    }
+  });
+  const confirmBtn = el("button", { class: "small-btn primary", type: "button" }, "Pull out");
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  const submit = async () => {
+    const parentId = dest === "page" ? selectedParentId : null;
+    if (dest === "page" && !parentId) {
+      errorEl.textContent = "Choose a destination page.";
+      return;
+    }
+    confirmBtn.disabled = true;
+    try {
+      // Flush any pending page-body save so the last edits survive the move.
+      if (bodySaveTimer) {
+        clearTimeout(bodySaveTimer);
+        bodySaveTimer = null;
+        const sel = state.selection;
+        if (sel.kind === "page" && sel.data) await savePage(sel.id, sel.data.title || "", sel.data.blocks || []);
+      }
+      const r = await api.request("detach_row_page", { pageId, parentId });
+      if (!r || !r.ok) {
+        errorEl.textContent = (r && r.error) || "Could not pull page out of database";
+        confirmBtn.disabled = false;
+        return;
+      }
+      close();
+      showToast(`Pulled “${name}” out of ${dbName}`);
+      await refresh();
+      if (state.cardModal) {
+        if (state.cardModal.pageId === pageId) await loadPage(pageId);
+        render();
+      } else if (state.selection.kind === "page" && state.selection.id === pageId) {
+        await loadPage(pageId);
+        syncActiveTabTitle();
+        render();
+      } else {
+        if (state.selection.kind === "database") {
+          const target = state.selection.inlineKey || state.selection.id;
+          await reloadTable(target);
+        }
+        render();
+      }
+    } finally {
+      if (confirmBtn.isConnected) confirmBtn.disabled = false;
+    }
+  };
+  confirmBtn.addEventListener("click", () => { void submit(); });
+  overlay.append(el("div", { class: "confirm-dialog pull-out-dialog", role: "dialog", "aria-label": "Pull page out of database" },
+    el("h3", {}, "Pull out of database"),
+    el("div", { class: "pull-out-warning", role: "note" },
+      el("span", { class: "mi", "aria-hidden": "true" }, "warning"),
+      el("span", {}, `This removes the page from ${dbName} and turns it into a normal page. Its database properties and values will be lost; the page content is kept.`),
+    ),
+    el("div", { class: "form-label" }, "Destination",
+      el("div", { class: "pull-out-dest" },
+        el("label", { class: "settings-check" }, sidebarRadio, el("span", {}, "Sidebar (top level)")),
+        el("label", { class: "settings-check" }, pageRadio, el("span", {}, "Inside a page")),
+      ),
+    ),
+    pagePicker,
+    errorEl,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      confirmBtn,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  drawPages();
+  requestAnimationFrame(() => sidebarRadio.focus());
 }
 
 async function sidebarAction(action, kind, id, element) {
@@ -4278,6 +4469,13 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     pt === "date" ? item("Date options…", () => openDateOptionsDialog(def, tableId), { icon: "event" }) : null,
     (pt === "number" || (pt === "rollup" && rollupConfig(def) && rollupConfig(def).aggregate !== "list")) ? item("Number format…", () => openNumberFormatDialog(def, tableId), { icon: "tag" }) : null,
     pt === "relation" ? item("Relation options…", () => openRelationOptionsDialog(def, tableId), { icon: "hub" }) : null,
+    summaryOptionsForColumn(def).length ? item("Summary below table", () => {}, { icon: "calculate", sub: () => {
+      const cur = normalizeSummaries(currentTableData(tableId)?.summaries)[def.key] || "";
+      openSub([
+        item("No summary", () => { closeMenu(); void saveColumnSummary(tableId, def.key, ""); }, { icon: "close", checked: !cur }),
+        ...summaryOptionsForColumn(def).map((o) => item(o.label, () => { closeMenu(); void saveColumnSummary(tableId, def.key, o.id); }, { icon: "calculate", checked: cur === o.id })),
+      ]);
+    } }) : null,
     el("div", { class: "prop-menu-sep" }),
     isTitleColumnDef(def) ? null : item("Hide column", async () => {
       closeMenu();
@@ -5254,6 +5452,7 @@ function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
     menu.append(
       item("Open page", "open_in_new", () => openDatabaseRow(row.page, currentTableData(tableId))),
       item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })),
+      item("Pull out of database…", "logout", () => openPullOutOfDatabaseDialog(row.page, { table_id: realTableId(tableId), row_id: row.id }, row.Name || row.title || "")),
     );
   }
   const moveColumns = move && Array.isArray(move.columns) ? move.columns : null;
@@ -5349,10 +5548,20 @@ function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
   };
 }
 
-/** Row menu (opened from the in-cell drag handle): open page, insert above/
- *  below, select, delete. Closes on outside click, Escape, scroll, after an
- *  action. */
-function openRowMenu(anchor, rowId, tableId) {
+/** Right-click a database table page or list item: open the page actions at the cursor. */
+function openRowContextMenu(ev, rowId, tableId) {
+  const target = ev.target;
+  if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  openRowMenu(null, rowId, tableId, { x: ev.clientX, y: ev.clientY });
+}
+
+/** Row menu (opened from the in-cell drag handle or right-clicking a table/list
+ *  row): open page, open in new tab, pull out of database, insert above/below,
+ *  select, copy link and delete. Closes on outside click, Escape, scroll,
+ *  resize or after an action. */
+function openRowMenu(anchor, rowId, tableId, point = null) {
   closeDbRowMenu();
   const data = currentTableData(tableId);
   const row = (data?.rows || []).find((r) => r.id === rowId) || null;
@@ -5367,10 +5576,17 @@ function openRowMenu(anchor, rowId, tableId) {
   }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
   const menu = el("div", { class: "page-menu prop-menu row-menu" },
     row && row.page ? item("Open page", "open_in_new", () => openDatabaseRow(row.page, data)) : null,
+    row && row.page ? item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })) : null,
+    row && row.page ? item("Pull out of database…", "logout", () => openPullOutOfDatabaseDialog(row.page, { table_id: realTableId(tableId), row_id: rowId }, row.Name || row.title || "")) : null,
     item("Insert page above", "arrow_upward", () => addRowNear(tableId, rowId, true)),
     item("Insert page below", "arrow_downward", () => addRowNear(tableId, rowId, false)),
     el("div", { class: "menu-sep" }),
     item(selected ? "Deselect page" : "Select page", "check_box", () => toggleRowSelection(tableId, rowId)),
+    row && row.page ? item("Copy link", "link", async () => {
+      const link = linkFor("page", row.page);
+      try { await navigator.clipboard.writeText(link).catch(() => {}); } catch { /* clipboard unavailable */ }
+      showToast(`Link copied: ${link}`);
+    }) : null,
     item("Delete page", "delete", async () => {
       const res = await deleteRowWithConfirmation(rowId, tableId);
       if (res) await reloadTable(tableId);
@@ -5378,13 +5594,17 @@ function openRowMenu(anchor, rowId, tableId) {
   );
 
   document.body.append(menu);
-  const r = anchor.getBoundingClientRect();
+  const r = point
+    ? { left: point.x, top: point.y, bottom: point.y }
+    : anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
-  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  menu.style.top = `${Math.round(point ? r.top : r.bottom + 4)}px`;
   requestAnimationFrame(() => {
     const mr = menu.getBoundingClientRect();
     if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+    if (mr.bottom > window.innerHeight - 8) {
+      menu.style.top = `${Math.max(8, point ? r.top - mr.height : r.top - mr.height - 4)}px`;
+    }
   });
   dbRowMenu = menu;
   const onDown = (e) => {
@@ -6692,6 +6912,116 @@ function openCalendarAddPropertyDialog(tableId, data, iso, dateDefs, opts = {}) 
   document.body.append(overlay);
 }
 
+let columnSummaryMenuCleanup = null;
+
+/** Render the footer value/label for an active column summary. */
+function summaryValueNode(result, def) {
+  const ptype = propTypeForColumn(def);
+  const val = result.value;
+  let valueNode;
+  if (val == null || val === "") {
+    valueNode = el("span", { class: "db-summary-value db-summary-empty" }, "—");
+  } else if (["sum", "avg", "median", "min", "max"].includes(result.agg) && typeof val === "number") {
+    let fmt = def && def.config && def.config.number && typeof def.config.number === "object" ? def.config.number : {};
+    if ((result.agg === "avg" || result.agg === "median") && fmt.decimals == null) {
+      fmt = { ...fmt, decimals: Number.isInteger(val) ? 0 : 2 };
+    }
+    valueNode = el("span", { class: "db-summary-value" }, formatNumber(val, fmt, state.meta.regional));
+  } else if (result.agg === "percent_checked" && typeof val === "number") {
+    valueNode = el("span", { class: "db-summary-value" }, `${Math.round(val * 10) / 10}%`);
+  } else if ((result.agg === "earliest" || result.agg === "latest") && typeof val === "string") {
+    valueNode = el("span", { class: "db-summary-value" }, formatDateRegional(val, state.meta.regional));
+  } else if (typeof val === "number") {
+    valueNode = el("span", { class: "db-summary-value" }, formatNumber(val, { decimals: 0, thousands: true }, state.meta.regional));
+  } else if (result.agg === "most_common" && ptype === "select") {
+    const options = def && def.config && Array.isArray(def.config.options) ? def.config.options : [];
+    valueNode = el("span", { class: "db-summary-value" }, propertyPill(String(val), optionColorMap(options)[String(val)]));
+  } else {
+    valueNode = el("span", { class: "db-summary-value" }, String(val));
+  }
+  return el("span", { class: "db-summary-content" },
+    el("span", { class: "db-summary-label" }, result.shortLabel || result.label),
+    valueNode,
+    result.agg === "most_common" && result.count != null ? el("span", { class: "db-summary-meta" }, `(${result.count})`) : null,
+  );
+}
+
+/** Save one column's summary on the active view, or database All pages. */
+async function saveColumnSummary(tableId, key, agg) {
+  const data = currentTableData(tableId);
+  if (!data || data.locked || currentReadonly()) return;
+  const st = tableViewState(tableId);
+  const active = st.activeViewId ? (data.views || []).find((v) => v.id === st.activeViewId) : null;
+  const next = { ...normalizeSummaries(data.summaries) };
+  if (agg) next[key] = agg; else delete next[key];
+  const payload = Object.keys(next).length ? next : null;
+  if (active) {
+    const res = await dbRequest("upsert_view", { id: active.id, name: active.name, summaries: payload });
+    if (!res) return;
+  } else {
+    const r = await setTableViewOptions("database", tableId, { summaries: payload });
+    if (!r.ok) { showToast(`Column summary failed: ${r.error}`); return; }
+  }
+  await reloadTable(tableId);
+  rerenderMain();
+}
+
+function openColumnSummaryMenu(anchor, tableId, data, def) {
+  if (columnSummaryMenuCleanup) { columnSummaryMenuCleanup(); columnSummaryMenuCleanup = null; }
+  document.querySelectorAll(".column-summary-menu").forEach((n) => n.remove());
+  const opts = summaryOptionsForColumn(def);
+  if (!opts.length) return;
+  const liveData = currentTableData(tableId) || data;
+  const locked = !!liveData && (liveData.locked || currentReadonly());
+  const cur = normalizeSummaries(liveData && liveData.summaries)[def.key] || "";
+  const menu = el("div", { class: "page-menu column-summary-menu", role: "menu", "aria-label": `Column summary for ${def.label || def.key}` });
+  const close = () => {
+    document.removeEventListener("mousedown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+    menu.remove();
+    if (columnSummaryMenuCleanup === close) columnSummaryMenuCleanup = null;
+  };
+  const onDown = (e) => { if (!menu.isConnected) { close(); return; } if (e.target.closest?.(".column-summary-menu")) return; close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  columnSummaryMenuCleanup = close;
+  const item = (label, agg, icon, checked) => el("button", {
+    class: `page-menu-item prop-menu-item${checked ? " checked" : ""}`,
+    type: "button", role: "menuitemradio", "aria-checked": checked ? "true" : "false",
+    disabled: locked ? "disabled" : null,
+    onmousedown: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (locked) return;
+      close();
+      void saveColumnSummary(tableId, def.key, agg);
+    },
+  },
+    el("span", { class: "prop-menu-icon mi", "aria-hidden": "true" }, icon),
+    el("span", { class: "prop-menu-label" }, label),
+    checked ? el("span", { class: "prop-menu-check" }, "✓") : null,
+  );
+  menu.append(
+    el("div", { class: "column-summary-head" }, `Column summary — ${def.label || def.key}`),
+    item("No summary", "", "close", !cur),
+    ...opts.map((o) => item(o.label, o.id, "calculate", cur === o.id)),
+    el("div", { class: "column-summary-hint" }, locked ? "Read-only" : (tableViewState(tableId).activeViewId ? "Saved on this view" : "Saved on the database (All pages)")),
+  );
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.round(r.left)}px`;
+  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  requestAnimationFrame(() => {
+    if (!menu.isConnected) return;
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+  });
+  setTimeout(() => {
+    if (!menu.isConnected) return;
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+}
+
 function renderEditableTable(tableId, data) {
   const ro = currentReadonly();
   const defs = data.column_defs || [];
@@ -6700,6 +7030,8 @@ function renderEditableTable(tableId, data) {
   const boardMode = layout === "board";
   const columns = displayTableColumns(tableId, data);
   const rows = displayTableRows(tableId, data);
+  const summaryConfig = normalizeSummaries(data.summaries);
+  const summaryLocked = ro || !!data.locked;
   const rowFormatColors = (layout === "table" || layout === "list")
     ? rowFormattingColorMap(data.rows || rows, data.row_formatting, defs, { today: todayIso() })
     : new Map();
@@ -6800,6 +7132,7 @@ function renderEditableTable(tableId, data) {
         "data-row-id": row.id,
         class: `${selectedRow ? "row-selected" : ""}${fmt.cls ? ` ${fmt.cls}` : ""}`.trim(),
         style: fmt.style,
+        oncontextmenu: (e) => openRowContextMenu(e, row.id, tableId),
       });
       for (const c of columns) {
         const def = columnDefByLabel(defs, c);
@@ -6814,6 +7147,38 @@ function renderEditableTable(tableId, data) {
       tbody.append(tr);
     }
     table.append(tbody);
+    const summaryRow = el("tr", { class: "db-summary-row" });
+    for (const c of columns) {
+      const def = columnDefByLabel(defs, c);
+      const opts = def ? summaryOptionsForColumn(def) : [];
+      const aggId = def ? summaryConfig[def.key] || "" : "";
+      const result = def && aggId ? computeColumnSummary(gridRows, def, aggId) : null;
+      const hasMenu = opts.length > 0;
+      const title = result
+        ? `${result.label} — ${def.label || def.key} (${result.rows} row${result.rows === 1 ? "" : "s"})`
+        : def ? `Column summary for ${def.label || def.key}` : "Column summary";
+      const btn = hasMenu ? el("button", {
+        class: `db-summary-btn${result ? " db-summary-active" : ""}`,
+        type: "button",
+        title: summaryLocked ? `${title} (read-only)` : `${title} — click to choose`,
+        "aria-label": summaryLocked ? `${title} (read-only)` : `${title} — choose calculation`,
+        "data-summary-key": def.key,
+        "data-summary-agg": aggId,
+        disabled: summaryLocked ? "disabled" : null,
+        onmousedown: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          if (summaryLocked) return;
+          openColumnSummaryMenu(e.currentTarget, tableId, data, def);
+        },
+      }, result ? summaryValueNode(result, def) : el("span", { class: "mi db-summary-add", "aria-hidden": "true" }, "add")) : null;
+      summaryRow.append(el("td", {
+        class: `db-summary-cell${result ? " db-summary-active" : ""}${def ? "" : " db-summary-none"}`,
+        "data-summary-key": def ? def.key : "",
+      }, btn));
+    }
+    if (!ro) summaryRow.append(el("td", { class: "cell-actions db-summary-actions" }));
+    summaryRow.append(el("td", { class: "cell-filler db-summary-filler" }));
+    table.append(el("tfoot", { class: "db-summary-foot" }, summaryRow));
     return table;
   };
 
@@ -6872,6 +7237,7 @@ function renderEditableTable(tableId, data) {
           style: fmt.style,
           title: row.page ? "Open page" : title,
           onclick: () => { if (row.page) openDatabaseRow(row.page, data); },
+          oncontextmenu: (e) => openRowContextMenu(e, row.id, tableId),
         },
           el("span", { class: "db-list-leading" }, iconNode, el("span", { class: "db-list-title" }, title || "Untitled")),
           ...listItems.map((it) => {
@@ -7191,8 +7557,9 @@ function renderEditableTable(tableId, data) {
     const eventChip = (ev, iso) => {
       const before = ev.isRange && iso > ev.start;
       const after = ev.isRange && iso < ev.end;
-      const cls = `db-calendar-event db-calendar-tone-${ev.fieldIndex % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
-      const title = `${ev.title} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+      const cls = `db-calendar-event db-calendar-tone-${ev.fieldIndex % 6}${ev.recurring ? " db-calendar-event-recurring" : ""}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
+      const recurrenceNote = ev.recurring ? ` · repeats ${recurrenceSummary(ev.recurrence)}` : "";
+      const title = `${ev.title} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}${recurrenceNote}`;
       const row = ev.row && typeof ev.row === "object" ? ev.row : {};
       const props = cardPropertyDefs.map((def) => {
         const label = def.label || def.key;
@@ -7208,6 +7575,7 @@ function renderEditableTable(tableId, data) {
       },
         el("span", { class: "db-calendar-event-head" },
           ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+          ev.recurring ? el("span", { class: "db-calendar-event-recur mi", title: `Repeats ${recurrenceSummary(ev.recurrence)}`, "aria-hidden": "true" }, "repeat") : null,
           el("span", { class: "db-calendar-event-title" }, ev.title),
         ),
         showPropertyNames ? el("span", { class: "db-calendar-event-field" }, ev.fieldLabel) : null,
@@ -8138,8 +8506,10 @@ function openCalendarOptionsPopover(anchor, tableId, data) {
         void save(next);
       });
       const tdef = PROPERTY_TYPES.find((t) => t.id === propTypeForColumn(def));
-      const fmt = dateConfigForColumn(def).format;
-      const fmtLabel = fmt === "range" ? "Date range" : fmt === "datetime" ? "Date & time" : "Date";
+      const dcfg = dateConfigForColumn(def);
+      const fmt = dcfg.format;
+      const rec = dcfg.recurrence ? ` · repeats ${recurrenceSummary(dcfg.recurrence)}` : "";
+      const fmtLabel = `${fmt === "range" ? "Date range" : fmt === "datetime" ? "Date & time" : "Date"}${rec}`;
       return el("label", { class: "calendar-options-row", "data-calendar-field": def.key },
         cb,
         el("span", { class: "prop-type-icon mi calendar-options-icon", "aria-hidden": "true" }, columnIcon(def)),
@@ -10571,6 +10941,12 @@ function openReloadMenu(anchor) {
   const onDoc = (e) => { if (!menu.isConnected) { close(); return; } if (e.target.closest?.(".workspace-reload-menu, .workspace-reload-btn")) return; close(); };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
   const icons = { reload: "refresh", sync: "sync", pull: "download", push: "upload", resolve: "warning", hosting: "settings", "enable-git": "add_link", "clone-git": "download" };
+  if (state.gitStatus && state.gitStatus.repo && state.gitStatus.branch) {
+    menu.append(el("div", { class: "workspace-reload-branch", title: "Active Git branch" },
+      el("span", { class: "mi", "aria-hidden": "true" }, "call_split"),
+      el("span", {}, `Branch: ${state.gitStatus.branch}`),
+    ));
+  }
   const sync = gitSyncIndicator(state.gitStatus);
   if (sync) menu.append(el("div", { class: `workspace-reload-status ${sync.tone}` }, sync.title));
   for (const item of reloadMenuItems(state.gitStatus, APP_PLATFORM)) {
@@ -10779,17 +11155,19 @@ function renderSidebarFoot() {
   const name = displayWorkspaceName(state.meta, state.root);
   const ro = workspaceReadonly();
   const iconEl = renderIconEl(state.meta.icon, state.meta.iconImage, { className: "workspace-icon", color: state.meta.iconColor });
+  const branch = state.gitStatus && state.gitStatus.repo ? state.gitStatus.branch : "";
   // One clickable row (icon + name) with a hover background; clicking anywhere
   // on it opens the workspace popup menu (the menu matches the row's width).
   return el("div", { class: "sidebar-foot" },
     el("button", {
       class: "workspace-btn workspace-row",
       type: "button",
-      title: state.root || "",
+      title: `${state.root || ""}${branch ? `\nGit branch: ${branch}` : ""}`,
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); toggleWorkspaceMenu(e.currentTarget); },
     },
       el("span", { class: "workspace-icon-wrap" }, iconEl || el("span", { class: "workspace-icon-empty" }, "▢")),
       el("span", { class: "workspace-btn-name" }, name),
+      branch ? el("span", { class: "workspace-branch-badge", title: `Current Git branch: ${branch}` }, branch) : null,
       ro ? el("span", { class: "workspace-ro-badge", title: "Read-only workspace" }, "read-only") : null,
     ),
     renderSidebarUpdateDot(),
@@ -11314,6 +11692,7 @@ const PAGE_ICONS = {
   panel: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M9.5 3v10"/></svg>',
   clean: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h10M4.5 13 9.8 4l1.8 1.1L6.3 13M11.6 2.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
   openFile: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h3"/></svg>',
+  pullOut: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h3M9 11l3-3-3-3M12 8H6"/></svg>',
   trash: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/></svg>',
   fullWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3"/></svg>',
   maxWidth: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3v10M12.5 3v10M3.5 8h9M6 6 4 8l2 2M10 6l2 2-2 2"/></svg>',
@@ -11651,6 +12030,10 @@ function renderPageMenu() {
           if (r && !r.ok) showToast(`Couldn't open file: ${r.error || "unknown error"}`);
         }).catch((err) => showToast(`Couldn't open file: ${err?.message || err}`));
       }, false, false, null, PAGE_ICONS.openFile),
+      ...(sel.data?.row ? [item("Pull out of database…", () => {
+        closePageMenu();
+        openPullOutOfDatabaseDialog(id, sel.data.row, sel.data.title || "");
+      }, false, workspaceReadonly() || isLocked, null, PAGE_ICONS.pullOut)] : []),
       el("div", { class: "menu-sep" }),
       item("Delete page", () => {
         closePageMenu();
@@ -12107,9 +12490,7 @@ function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => {
-      const s = String(fr.result || "");
-      const i = s.indexOf(",");
-      resolve(i >= 0 ? s.slice(i + 1) : s);
+      resolve(base64PayloadFromDataUrl(fr.result));
     };
     fr.onerror = () => reject(fr.error);
     fr.readAsDataURL(file);
@@ -12692,9 +13073,8 @@ function applyFormatToMultiBlockSelection(kind, value) {
   }
   blocksCommit();
   rerenderMain();
-  requestAnimationFrame(() => {
-    selectPlainOffsets(startBlock.block.__uid, startOff, endBlock.block.__uid, endOff);
-  });
+  selectPlainOffsets(startBlock.block.__uid, startOff, endBlock.block.__uid, endOff);
+  rerenderFormatBar();
 }
 
 // ---- Block drag & drop reordering (mouse on the drag handle) ----
@@ -13280,7 +13660,7 @@ function pasteCopiedBlocks(afterUid) {
 
 /** Clipboard keyboard handling for block selections and multi-block text selections. */
 function handleClipboardKeydown(e) {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
   const key = e.key.toLowerCase();
   if (key !== "c" && key !== "x" && key !== "v") return;
   // Don't hijack copy/paste inside inputs (title, rename, etc.).
@@ -16287,6 +16667,7 @@ const audioPlayer = {
 };
 const AUDIO_SPECTRUM_BARS = 28;
 let audioRecorder = null;
+let videoRecorder = null;
 
 function ensureAudioElement() {
   if (audioPlayer.el) return audioPlayer.el;
@@ -17116,7 +17497,7 @@ function stopAudioRecording(save = true) {
 }
 
 async function startAudioRecording(target = {}) {
-  if (audioRecorder) { showToast("A recording is already in progress"); return; }
+  if (audioRecorder || videoRecorder) { showToast("A recording is already in progress"); return; }
   if (!canAddAudio()) { showToast("Audio files are disabled in this workspace"); return; }
   const meta = audioMetaForCurrentPage();
   const pageId = target.pageId || meta.pageId || null;
@@ -17202,6 +17583,312 @@ async function startAudioRecording(target = {}) {
     return;
   }
   rec.raf = requestAnimationFrame(recordingTick);
+  render();
+}
+
+/** Render a local video block with native playback controls. */
+function renderVideoBlock(block, uid, blocks) {
+  const info = parseVideoLine(block.text || "");
+  if (!info) return el("div", { class: "video-block video-missing" }, el("span", { class: "mi" }, "error"), "Invalid video");
+  const video = el("video", {
+    class: "video-player", controls: true, preload: "metadata", playsinline: true,
+    src: attachmentUrl(info.path),
+  });
+  return el("div", { class: "video-block", "data-video-path": info.path, "data-video-uid": uid, "data-tool": "video" }, video);
+}
+
+function renderVideoRecordingBlock(rec = videoRecorder) {
+  if (!rec) return null;
+  const preview = el("video", { class: "video-rec-preview", "aria-label": "Webcam preview" });
+  preview.muted = true;
+  preview.playsInline = true;
+  preview.autoplay = true;
+  try {
+    preview.srcObject = rec.stream;
+    preview.play?.().catch(() => {});
+  } catch { /* preview is best-effort */ }
+  const stopBtn = el("button", {
+    class: "video-bar-btn video-bar-stop", type: "button", title: "Stop and save recording", "aria-label": "Stop and save recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopVideoRecording(true); },
+  }, el("span", { class: "mi" }, "stop"));
+  const discardBtn = el("button", {
+    class: "video-bar-btn", type: "button", title: "Discard recording", "aria-label": "Discard recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopVideoRecording(false); },
+  }, el("span", { class: "mi" }, "close"));
+  const elapsed = (Date.now() - rec.startedAt) / 1000;
+  return el("div", { class: "video-block video-recording-card", "data-video-recording": "true", "data-video-recording-inline": "true" },
+    preview,
+    el("div", { class: "video-rec-controls" },
+      el("span", { class: "audio-rec-label" }, el("span", { class: "audio-rec-dot", "aria-hidden": "true" }), rec.saving ? "Saving…" : "Recording video"),
+      el("span", { class: "video-bar-time", "data-video-recording-time": "" }, formatAudioTime(elapsed)),
+      el("div", { class: "video-bar-spacer" }),
+      discardBtn,
+      stopBtn,
+    ),
+  );
+}
+
+function renderVideoBar() {
+  if (!videoRecorder) return null;
+  const rec = videoRecorder;
+  if (onRecordingPage(rec)) return null;
+  const pageEl = state.elements.find((e) => e.id === rec.pageId);
+  const srcTitle = pageEl?.title || rec.pageTitle || "Page";
+  const sourceBtn = el("button", {
+    class: "video-bar-source", type: "button", title: `Open page: ${srcTitle}`,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openElement("page", rec.pageId); },
+  },
+    renderIconEl(pageEl?.icon, pageEl?.icon_image, { className: "video-bar-page-icon", color: pageEl?.icon_color }) || el("span", { class: "mi" }, "description"),
+    el("span", { class: "video-bar-source-title" }, srcTitle),
+  );
+  const stopBtn = el("button", {
+    class: "video-bar-btn video-bar-stop", type: "button", title: "Stop and save recording", "aria-label": "Stop and save recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopVideoRecording(true); },
+  }, el("span", { class: "mi" }, "stop"));
+  const discardBtn = el("button", {
+    class: "video-bar-btn", type: "button", title: "Discard recording", "aria-label": "Discard recording",
+    disabled: rec.saving ? "" : null,
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (!rec.saving) stopVideoRecording(false); },
+  }, el("span", { class: "mi" }, "close"));
+  const elapsed = (Date.now() - rec.startedAt) / 1000;
+  return el("div", { class: "video-bar recording", "data-video-bar": "recording", "data-video-recording": "true" },
+    el("span", { class: "audio-rec-label" }, el("span", { class: "audio-rec-dot", "aria-hidden": "true" }), rec.saving ? "Saving…" : "Recording video"),
+    el("span", { class: "video-bar-time", "data-video-recording-time": "" }, formatAudioTime(elapsed)),
+    el("div", { class: "video-bar-spacer" }),
+    sourceBtn,
+    discardBtn,
+    stopBtn,
+  );
+}
+
+function openVideoChooser(uid) {
+  const overlay = el("div", { class: "confirm-overlay video-choose-overlay" });
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  function close() {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  }
+  const webcamAvailable = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function" && typeof MediaRecorder !== "undefined");
+  const choose = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); pickVideoFileForBlock(uid); } },
+    el("span", { class: "mi", "aria-hidden": "true" }, "video"), "Choose video file");
+  const record = el("button", {
+    class: "small-btn primary", type: "button",
+    disabled: webcamAvailable ? null : "",
+    title: webcamAvailable ? "Record a video with the webcam" : "Webcam recording is not available on this device",
+    onmousedown: (e) => { e.preventDefault(); if (!webcamAvailable) return; close(); startVideoRecording({ insertUid: uid }); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "camera"), "Record with webcam");
+  overlay.append(el("div", { class: "confirm-dialog video-choose-dialog", role: "dialog" },
+    el("div", { class: "confirm-title" }, "Add video"),
+    el("div", { class: "confirm-msg" }, "Choose a video file from this computer, or record with your webcam. Recordings are saved as local video in the workspace." + (webcamAvailable ? "" : " Webcam recording is not available on this device.")),
+    el("div", { class: "confirm-actions" },
+      el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+      choose,
+      record,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+}
+
+async function pickVideoFileForBlock(uid) {
+  if (!canAddVideo()) { showToast("Video files are disabled in this workspace"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  let pick = null;
+  try { pick = await api.pickVideo?.(); } catch (e) { pick = { error: String((e && e.message) || e) }; }
+  if (!pick) return;
+  if (pick.error) { showToast(`Couldn't open video: ${pick.error}`); return; }
+  const r = await api.request("store_asset", { filename: pick.name || "video.webm", data_base64: pick.base64 });
+  if (!r || !r.ok) { showToast(`Couldn't store video: ${(r && r.error) || "unknown error"}`); return; }
+  if (state.selection.kind !== "page" || state.selection.id !== pageId) { showToast("Video added to workspace"); return; }
+  insertVideoBlockInCurrentPage(uid, r.result.path);
+  showToast("Video added");
+}
+
+function insertVideoBlockInCurrentPage(uid, path) {
+  const blocks = editorBlocks();
+  if (!blocks) return false;
+  const nb = newBlock("video", formatVideoLine(path));
+  nb.__uid = blockEditorData().__uid.next++;
+  const idx = blocks.findIndex((x) => String(x.__uid) === String(uid));
+  let after = null;
+  if (idx >= 0) {
+    const target = blocks[idx];
+    if (target.type === "paragraph" && !(target.text || "").trim()) {
+      blocks.splice(idx, 1, nb);
+      after = ensureParagraphAfter(blocks, idx);
+    } else {
+      blocks.splice(idx + 1, 0, nb);
+      after = ensureParagraphAfter(blocks, idx + 1);
+    }
+  } else {
+    blocks.push(nb);
+    after = ensureParagraphAfter(blocks, blocks.length - 1);
+  }
+  blocksCommit();
+  rerenderMain();
+  if (after) focusBlock(after.__uid, "end");
+  return true;
+}
+
+async function appendVideoBlockToPage(pageId, path) {
+  let r = null;
+  try { r = await api.request("page", { id: pageId }); } catch { r = null; }
+  if (!r || !r.ok || !r.result) return false;
+  const line = formatVideoLine(path);
+  const body = String(r.result.body || "").replace(/\s+$/, "");
+  const nextBody = body ? `${body}\n\n${line}\n` : `${line}\n`;
+  let sp = null;
+  try { sp = await api.request("save_page", { id: pageId, title: String(r.result.title || ""), body: nextBody }); } catch { sp = null; }
+  return !!(sp && sp.ok);
+}
+
+function updateVideoRecordingTimers(rec = videoRecorder) {
+  if (!rec) return;
+  const elapsed = (Date.now() - rec.startedAt) / 1000;
+  for (const node of document.querySelectorAll("[data-video-recording-time]")) node.textContent = formatAudioTime(elapsed);
+}
+
+function cleanupVideoRecording(rec) {
+  if (!rec) return;
+  if (rec.timer) { clearInterval(rec.timer); rec.timer = 0; }
+  try { rec.stream?.getTracks?.().forEach((t) => t.stop()); } catch { /* ignore */ }
+}
+
+async function finishVideoRecording(rec) {
+  if (!rec || rec.finished) return;
+  rec.finished = true;
+  cleanupVideoRecording(rec);
+  if (rec.cancelled) {
+    if (videoRecorder === rec) videoRecorder = null;
+    render();
+    return;
+  }
+  try {
+    const blob = new Blob(rec.chunks, { type: rec.mime || rec.format.mime || "video/webm" });
+    if (!blob.size) throw new Error("Recording was empty");
+    const base64 = await fileToBase64NoPrefix(blob);
+    const filename = videoRecordingFilename({ extension: rec.extension || "webm" }, rec.startedAt);
+    const r = await api.request("store_asset", { filename, data_base64: base64 });
+    if (!r || !r.ok) throw new Error((r && r.error) || "Could not store recording");
+    const path = r.result.path;
+    const stillOnPage = state.selection.kind === "page" && state.selection.id === rec.pageId && state.selection.data;
+    let inserted = false;
+    if (stillOnPage && rec.insertUid != null && editorBlocks().some((b) => String(b.__uid) === String(rec.insertUid))) {
+      inserted = insertVideoBlockInCurrentPage(rec.insertUid, path);
+    } else {
+      inserted = await appendVideoBlockToPage(rec.pageId, path);
+    }
+    if (!inserted) throw new Error("Could not add the recording to the page");
+    if (videoRecorder === rec) videoRecorder = null;
+    render();
+    showToast(`Video added to “${rec.pageTitle}”`);
+  } catch (e) {
+    if (videoRecorder === rec) videoRecorder = null;
+    render();
+    showToast(`Recording failed: ${String((e && e.message) || e)}`);
+  }
+}
+
+function stopVideoRecording(save = true) {
+  const rec = videoRecorder;
+  if (!rec || rec.saving || rec.finished) return;
+  if (!save) {
+    rec.cancelled = true;
+    try {
+      if (rec.recorder && rec.recorder.state !== "inactive") rec.recorder.stop();
+      else finishVideoRecording(rec);
+    } catch { finishVideoRecording(rec); }
+    return;
+  }
+  rec.saving = true;
+  render();
+  try {
+    if (rec.recorder && rec.recorder.state !== "inactive") rec.recorder.stop();
+    else finishVideoRecording(rec);
+  } catch { finishVideoRecording(rec); }
+}
+
+async function startVideoRecording(target = {}) {
+  if (videoRecorder || audioRecorder) { showToast("A recording is already in progress"); return; }
+  if (!canAddVideo()) { showToast("Video files are disabled in this workspace"); return; }
+  const meta = audioMetaForCurrentPage();
+  const pageId = target.pageId || meta.pageId || null;
+  if (!pageId) { showToast("Open a page to record video"); return; }
+  const pageTitle = target.pageTitle || meta.pageTitle || "Untitled";
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+    showToast("Webcam recording is not available on this device");
+    return;
+  }
+  pauseAudioPlayback();
+  let stream = null;
+  const videoConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: videoConstraints,
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (e) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
+    } catch (e2) {
+      const name = (e2 && e2.name) || (e && e.name) || "";
+      showToast(name === "NotAllowedError" ? "Camera permission was denied" : name === "NotFoundError" ? "No webcam found on this computer" : "Could not access the webcam");
+      return;
+    }
+  }
+  if (videoRecorder) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+    showToast("A recording is already in progress");
+    return;
+  }
+  const format = chooseVideoRecordingFormat((mime) => {
+    try { return typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(mime); }
+    catch { return false; }
+  });
+  let recorder = null;
+  try {
+    const opts = {
+      videoBitsPerSecond: VIDEO_RECORDING_BITS_PER_SECOND,
+      audioBitsPerSecond: VIDEO_RECORDING_AUDIO_BITS_PER_SECOND,
+    };
+    if (format.mime) opts.mimeType = format.mime;
+    recorder = new MediaRecorder(stream, opts);
+  } catch {
+    try { recorder = new MediaRecorder(stream); }
+    catch {
+      try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+      showToast("Could not start recording");
+      return;
+    }
+  }
+  const rec = {
+    recorder, stream,
+    chunks: [],
+    mime: recorder.mimeType || format.mime || "",
+    extension: format.extension || "webm",
+    format,
+    startedAt: Date.now(),
+    pageId, pageTitle,
+    insertUid: target.insertUid != null ? target.insertUid : null,
+    cancelled: false, saving: false, finished: false, timer: 0,
+  };
+  videoRecorder = rec;
+  recorder.addEventListener("dataavailable", (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); });
+  recorder.addEventListener("stop", () => finishVideoRecording(rec));
+  try { recorder.start(1000); } catch {
+    cleanupVideoRecording(rec);
+    videoRecorder = null;
+    showToast("Could not start recording");
+    return;
+  }
+  rec.timer = setInterval(() => updateVideoRecordingTimers(rec), 250);
   render();
 }
 
@@ -18434,9 +19121,7 @@ function fileToBase64NoPrefix(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => {
-      const s = String(fr.result || "");
-      const i = s.indexOf(",");
-      resolve(i >= 0 ? s.slice(i + 1) : s);
+      resolve(base64PayloadFromDataUrl(fr.result));
     };
     fr.onerror = () => reject(fr.error);
     fr.readAsDataURL(file);
@@ -23550,6 +24235,11 @@ function renderBlockRow(block, index, blocks) {
     attrs.class = `${attrs.class} block-audio audio-recording-row`;
     return el("div", attrs, renderAudioRecordingBlock(audioRecorder));
   }
+  if (videoRecorder && videoRecorder.insertUid != null && String(videoRecorder.insertUid) === String(uid) && onRecordingPage(videoRecorder)) {
+    const attrs = rowAttrs();
+    attrs.class = `${attrs.class} block-video video-recording-row`;
+    return el("div", attrs, renderVideoRecordingBlock(videoRecorder));
+  }
   if (type === "divider") {
     return el("div", rowAttrs(), controls(), marker(), el("hr", { class: "block-divider" }));
   }
@@ -23559,6 +24249,9 @@ function renderBlockRow(block, index, blocks) {
   }
   if (type === "audio") {
     return el("div", selectableAttrs(), controls(), renderAudioBlock(block, uid, blocks));
+  }
+  if (type === "video") {
+    return el("div", selectableAttrs(), controls(), renderVideoBlock(block, uid, blocks));
   }
   if (type === "link") {
     return el("div", selectableAttrs(), controls(), renderLinkBlock(block));
@@ -23635,6 +24328,7 @@ function renderBlockRow(block, index, blocks) {
       // HTML while keeping the caret at the same plain-text offset.
       if (!isCode && block.type !== "divider" && e.target.isConnected) {
         const caretOff = caretOffsetInEditable(e.target);
+        const selectedOff = caretOff == null ? selectionOffsetsInEditable(e.target) : null;
         const html = renderInlineHtml(block.text);
         if (html !== e.target.innerHTML) {
           e.target.innerHTML = html;
@@ -23643,6 +24337,11 @@ function renderBlockRow(block, index, blocks) {
             const pt = pointAtTextOffset(e.target, caretOff);
             range.setStart(pt.node, pt.offset);
             range.collapse(true);
+          } else if (selectedOff) {
+            const startPt = pointAtTextOffset(e.target, selectedOff.start);
+            const endPt = pointAtTextOffset(e.target, selectedOff.end);
+            range.setStart(startPt.node, startPt.offset);
+            range.setEnd(endPt.node, endPt.offset);
           } else {
             range.selectNodeContents(e.target);
             range.collapse(false);
@@ -24612,6 +25311,21 @@ function openDateOptionsDialog(def, tableId) {
   const displayHost = el("label", { class: "form-label" }, "Date display", displaySel);
   const patternHost = el("label", { class: "form-label date-pattern-host" }, "Pattern", patternInput,
     el("div", { class: "form-hint" }, "Tokens: YYYY YY MMMM MMM MM M DD D HH mm ss — e.g. YYYY-MM-DD HH:mm:ss or DD/MM/YYYY"));
+  const recurrenceEnabled = el("input", { class: "date-recurrence-enabled", type: "checkbox", checked: cur.recurrence ? "checked" : null });
+  const recurrenceEvery = el("input", {
+    class: "form-input date-recurrence-every", type: "number", min: "1", max: "9999", step: "1",
+    value: String(cur.recurrence ? cur.recurrence.every : 1), "aria-label": "Repeat interval",
+  });
+  const recurrenceUnit = el("select", { class: "form-input date-recurrence-unit", "aria-label": "Repeat unit" },
+    ...RECURRENCE_UNITS.map((u) => el("option", { value: u.id, selected: (cur.recurrence ? cur.recurrence.unit : "year") === u.id }, u.label.charAt(0).toUpperCase() + u.label.slice(1))));
+  const recurrenceSummaryEl = el("span", { class: "date-recurrence-summary" });
+  const recurrenceRow = el("span", { class: "date-recurrence-row" },
+    el("span", { class: "date-recurrence-every-label" }, "Every"), recurrenceEvery, recurrenceUnit, recurrenceSummaryEl);
+  const recurrenceHost = el("div", { class: "form-label date-recurrence-host" },
+    el("label", { class: "settings-check date-recurrence-toggle" }, recurrenceEnabled, el("span", {}, "Recurring")),
+    recurrenceRow,
+    el("div", { class: "form-hint" }, "Repeats in the calendar view from the stored date onward — handy for birthdays or regular events. Stored dates and other views stay unchanged."),
+  );
   const previewEl = el("div", { class: "date-display-preview" });
   const sample = (fmt) => fmt === "range" ? "2026-12-19/2026-12-23" : fmt === "datetime" ? "2026-12-19T14:30" : "2026-12-19";
   const drawPreview = () => {
@@ -24621,7 +25335,17 @@ function openDateOptionsDialog(def, tableId) {
   const formatValuePreview = (v, c) => formatDateValue(v, c);
   const drawDisplay = () => {
     patternHost.style.display = displaySel.value === "pattern" ? "" : "none";
+    drawRecurrence();
     drawPreview();
+  };
+  const drawRecurrence = () => {
+    const on = recurrenceEnabled.checked;
+    recurrenceHost.classList.toggle("off", !on);
+    recurrenceEvery.disabled = !on;
+    recurrenceUnit.disabled = !on;
+    const n = Math.max(1, Math.min(9999, Math.trunc(Number(recurrenceEvery.value)) || 1));
+    const summary = recurrenceSummary({ every: n, unit: recurrenceUnit.value });
+    recurrenceSummaryEl.textContent = on ? `(${summary})` : "";
   };
   const drawDefault = () => {
     const d = defaultSel.value;
@@ -24634,6 +25358,9 @@ function openDateOptionsDialog(def, tableId) {
   defaultSel.addEventListener("change", drawDefault);
   displaySel.addEventListener("change", () => { drawDisplay(); drawStatic(); });
   patternInput.addEventListener("input", () => { drawPreview(); drawStatic(); });
+  recurrenceEnabled.addEventListener("change", drawRecurrence);
+  recurrenceEvery.addEventListener("input", drawRecurrence);
+  recurrenceUnit.addEventListener("change", drawRecurrence);
   // Re-read the static inputs into st before saving (parsing pattern text).
   // Returns false when typed pattern text is not a valid date.
   const readStatic = () => {
@@ -24658,6 +25385,11 @@ function openDateOptionsDialog(def, tableId) {
     readStatic();
     const fmt = formatSel.value, d = defaultSel.value;
     const dateCfg = { format: fmt, default: d, display: displaySel.value };
+    if (recurrenceEnabled.checked) {
+      const every = Math.trunc(Number(recurrenceEvery.value));
+      if (!(Number.isFinite(every) && every >= 1 && every <= 9999)) { showToast("Repeat interval must be between 1 and 9999"); return; }
+      dateCfg.recurrence = { every, unit: recurrenceUnit.value };
+    }
     if (displaySel.value === "pattern") {
       const pat = patternInput.value.trim();
       if (!pat) { showToast("Enter a date pattern"); return; }
@@ -24679,7 +25411,7 @@ function openDateOptionsDialog(def, tableId) {
   overlay.append(el("div", { class: "confirm-dialog date-options-dialog" },
     el("h3", {}, `Date options — ${def.label || def.key}`),
     el("label", { class: "form-label" }, "Format", formatSel),
-    displayHost, patternHost, previewEl,
+    displayHost, patternHost, previewEl, recurrenceHost,
     el("label", { class: "form-label" }, "Default value", defaultSel),
     staticHost, dynHost,
     el("div", { class: "form-actions" },
@@ -27991,14 +28723,14 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
     autoCheckInput.disabled = autoCheckManual.checked;
     if (!autoCheckManual.checked && !autoCheckInput.value) autoCheckInput.value = "5";
   });
-  const curAutoSync = status && Number(status.autoSyncMinutes) > 0 ? Number(status.autoSyncMinutes) : 0;
+  const curAutoSync = status && status.autoSyncMinutes !== undefined && Number(status.autoSyncMinutes) >= 0 ? Number(status.autoSyncMinutes) : 2;
   const autoSyncSel = el("select", { class: "form-input settings-select" },
     el("option", { value: "0", selected: curAutoSync === 0 }, "Off (manual sync)"),
     ...GIT_AUTO_SYNC_INTERVALS.map((n) => el("option", { value: String(n), selected: curAutoSync === n }, `Every ${n} minute${n === 1 ? "" : "s"}`)),
   );
   const autoSyncRow = el("label", { class: "form-label" }, "Auto-sync",
     autoSyncSel,
-    el("span", { class: "form-hint" }, "Commits local changes, pulls remote changes and pushes in the background. Runs at this interval only when the workspace or remote branch changed; unchanged syncs are skipped. Intervals: 1, 5, 10, 30 or 60 minutes."),
+    el("span", { class: "form-hint" }, "Commits local changes, pulls remote changes and pushes in the background. For a local-only repository it commits local versions without syncing. Runs at this interval only when the workspace or remote branch changed; unchanged runs are skipped. Intervals: 1, 2, 5, 10, 30 or 60 minutes (default 2)."),
   );
   const syncOnChangeChk = el("input", { type: "checkbox", checked: status?.syncOnChange === true });
   const syncOnChangeRow = el("label", { class: "form-label" }, "Sync on local change",
@@ -28029,7 +28761,7 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
       autoSyncMinutes: Number(autoSyncSel.value) || 0,
       syncOnChange: syncOnChangeChk.checked,
     };
-    if (!opts.remoteUrl) { error.textContent = "Remote URL is required."; remoteInput.focus(); return; }
+    if (mode === "clone" && !opts.remoteUrl) { error.textContent = "Remote URL is required."; remoteInput.focus(); return; }
     const kind = mode === "clone" ? "clone" : mode === "enable" ? "init" : "configure";
     const label = GIT_BUSY_LABELS[kind];
     const r = await withGitBusy(kind, label, async () => {
@@ -28060,9 +28792,9 @@ function openGitSetupDialog({ title = "Git hosting", mode = "enable", status = n
   };
   const dialog = el("div", { class: "confirm-dialog git-setup-dialog" },
     el("h3", {}, mode === "clone" ? "Clone from Git" : mode === "enable" ? "Enable Git hosting" : "Git remote & auth"),
-    mode === "enable" ? el("p", { class: "form-hint" }, "Creates a Git repository in this workspace on branch main, adds .gitignore/.gitattributes, commits the current files and pushes to the remote.") : null,
+    mode === "enable" ? el("p", { class: "form-hint" }, "Creates a Git repository in this workspace on branch main, adds .gitignore/.gitattributes and commits the current files. Add a remote URL to sync with Git hosting; leave it empty for local version history only.") : null,
     destRow,
-    el("label", { class: "form-label" }, "Remote URL", remoteInput),
+    el("label", { class: "form-label" }, mode === "enable" ? "Remote URL (optional for local versions)" : "Remote URL", remoteInput),
     el("label", { class: "form-label" }, "Branch", branchInput),
     el("label", { class: "form-label" }, "Authentication", authSel),
     el("div", { class: "form-hint" }, "Private repositories need credentials: over HTTPS configure a Git credential helper (for GitHub CLI run `gh auth setup-git`); over SSH register your key with the hosting account or choose a key file below."),
@@ -28358,7 +29090,7 @@ const GIT_BUSY_LABELS = {
   sync: "Syncing with Git", pull: "Pulling from Git", push: "Pushing from Git",
   test: "Testing Git connection", merge: "Merging branch", checkout: "Switching branch",
   create: "Creating branch", abort: "Aborting merge", init: "Enabling Git hosting",
-  clone: "Cloning repository", configure: "Saving Git settings",
+  clone: "Cloning repository", configure: "Saving Git settings", close: "Closing branch",
 };
 
 /** Keep the compact bottom progress bar's visibility and label in sync. */
@@ -28441,11 +29173,16 @@ async function triggerGitSync(kind) {
     showToast("This workspace is not connected to Git");
     return;
   }
+  const localOnly = !state.gitStatus.remoteUrl;
+  if (localOnly && (kind === "pull" || kind === "push" || kind === "test")) {
+    showToast("This workspace has no Git remote configured");
+    return;
+  }
   if (state.gitBusy) {
     showToast(`${state.gitBusyLabel} is already running…`);
     return;
   }
-  const label = GIT_BUSY_LABELS[kind] || "Git operation";
+  const label = localOnly && kind === "sync" ? "Saving local version" : (GIT_BUSY_LABELS[kind] || "Git operation");
   const r = await withGitBusy(kind, label, async () => {
     showToast(`${label}…`);
     if (kind === "pull") return await api.gitPull?.();
@@ -28461,7 +29198,50 @@ async function triggerGitSync(kind) {
     return;
   }
   const ok = await finishGitChange(r, { reloadWorkspace: true, fallback: `Git ${kind} failed` });
-  if (ok) showToast(kind === "pull" ? "Pulled from Git" : kind === "push" ? "Pushed to Git" : "Synced with Git");
+  if (ok) showToast(localOnly && kind === "sync" ? "Saved local version" : kind === "pull" ? "Pulled from Git" : kind === "push" ? "Pushed to Git" : "Synced with Git");
+}
+
+async function gitSwitchBranchPrompt() {
+  if (!state.gitStatus || !state.gitStatus.repo) { showToast("This workspace is not a Git repository"); return; }
+  const br = await api.gitBranches?.();
+  if (!br || !br.ok) { showToast((br && br.error) || "Could not list branches"); return; }
+  const picked = await chooseGitBranchDialog({ title: "Switch branch", branches: br.branches, current: br.branches.current });
+  if (!picked) return;
+  const r = await withGitBusy("checkout", `${GIT_BUSY_LABELS.checkout} to ${picked}`, () => api.gitCheckoutBranch?.(picked));
+  if (r && await finishGitChange(r, { reloadWorkspace: true, fallback: "Switch branch failed" })) showToast(`Switched to ${picked}`);
+}
+
+async function gitNewBranchPrompt() {
+  if (!state.gitStatus || !state.gitStatus.repo) { showToast("This workspace is not a Git repository"); return; }
+  const name = await promptText("New branch", "Branch name (from current branch)", "");
+  if (name === null || !name.trim()) return;
+  const r = await withGitBusy("create", `${GIT_BUSY_LABELS.create} ${name.trim()}`, () => api.gitCreateBranch?.(name.trim()));
+  if (r && await finishGitChange(r, { reloadWorkspace: false, fallback: "Create branch failed" })) showToast(`On branch ${name.trim()}`);
+}
+
+async function gitMergeBranchPrompt() {
+  if (!state.gitStatus || !state.gitStatus.repo) { showToast("This workspace is not a Git repository"); return; }
+  const br = await api.gitBranches?.();
+  if (!br || !br.ok) { showToast((br && br.error) || "Could not list branches"); return; }
+  const picked = await chooseGitBranchDialog({ title: "Merge branch into current", branches: br.branches, current: br.branches.current });
+  if (!picked) return;
+  const r = await withGitBusy("merge", `${GIT_BUSY_LABELS.merge} ${picked}`, () => api.gitMergeBranch?.(picked));
+  if (r && await finishGitChange(r, { reloadWorkspace: true, fallback: "Merge failed" })) showToast(`Merged ${picked}`);
+}
+
+async function gitCloseBranchPrompt() {
+  if (!state.gitStatus || !state.gitStatus.repo) { showToast("This workspace is not a Git repository"); return; }
+  const branch = state.gitStatus.branch || "";
+  if (!branch) { showToast("No active branch to close"); return; }
+  if (branch === "main") { showToast("You are on main — switch to a branch to close it"); return; }
+  const ok = await confirmDialog({
+    title: `Close branch “${branch}”?`,
+    message: `This merges “${branch}” into main and deletes the branch. This can't be undone.`,
+    confirmLabel: "Close branch",
+  });
+  if (!ok) return;
+  const r = await withGitBusy("close", `Closing ${branch}`, () => api.gitCloseBranch?.(branch));
+  if (r && await finishGitChange(r, { reloadWorkspace: true, fallback: "Close branch failed" })) showToast(`Closed ${branch} into main`);
 }
 
 /** Render the Git hosting card in the Workspace view, refreshing from disk. */
@@ -28482,7 +29262,7 @@ async function drawGitHostingCard(host) {
   if (!st.repo) {
     card.append(
       el("h2", { class: "welcome-h2" }, "Git hosting"),
-      el("p", { class: "welcome-p" }, "This workspace is stored only in this folder. Enable Git hosting to sync it with a remote repository over HTTPS or SSH."),
+      el("p", { class: "welcome-p" }, "This workspace is stored only in this folder. Enable Git hosting to sync it with a remote repository over HTTPS or SSH, or leave the remote empty to use local Git version history."),
       el("div", { class: "welcome-actions" },
         el("button", { class: "welcome-btn primary", type: "button", onclick: () => openGitSetupDialog({ mode: "enable" }) }, "Enable Git hosting…"),
         el("button", { class: "welcome-btn", type: "button", onclick: () => openGitSetupDialog({ mode: "clone" }) }, "Clone from Git…"),
@@ -28493,6 +29273,7 @@ async function drawGitHostingCard(host) {
     return;
   }
   const conflictCount = (st.conflicts || []).length;
+  const hasRemote = !!st.remoteUrl;
   const syncBits = [
     st.dirty ? `${st.changedCount || 0} uncommitted change${(st.changedCount || 0) === 1 ? "" : "s"}` : "Clean working tree",
     st.ahead ? `${st.ahead} ahead` : null,
@@ -28507,13 +29288,13 @@ async function drawGitHostingCard(host) {
       el("span", { class: "git-activity-label" }, state.gitBusy ? `${state.gitBusyLabel}…` : ""),
     ),
     el("div", { class: "git-status-grid" },
-      el("div", {}, el("span", { class: "git-status-label" }, "Repository"), el("span", { class: "git-status-value" }, st.remoteUrl || "(no remote configured)")),
+      el("div", {}, el("span", { class: "git-status-label" }, "Repository"), el("span", { class: "git-status-value" }, st.remoteUrl || "Local only — no remote configured")),
       el("div", {}, el("span", { class: "git-status-label" }, "Branch"), el("span", { class: "git-status-value" }, st.branch || "—")),
-      el("div", {}, el("span", { class: "git-status-label" }, "Auth"), el("span", { class: "git-status-value" }, st.auth === "ssh" ? `SSH${st.sshKeyPath ? ` · ${st.sshKeyPath}` : ""}` : st.auth === "https" ? "HTTPS (system Git credentials)" : "Auto")),
+      el("div", {}, el("span", { class: "git-status-label" }, "Auth"), el("span", { class: "git-status-value" }, !hasRemote ? "Not used (local only)" : st.auth === "ssh" ? `SSH${st.sshKeyPath ? ` · ${st.sshKeyPath}` : ""}` : st.auth === "https" ? "HTTPS (system Git credentials)" : "Auto")),
       el("div", {}, el("span", { class: "git-status-label" }, "Sync"), el("span", { class: `git-status-value${conflictCount ? " danger" : ""}` }, syncBits.join(" · "))),
-      el("div", {}, el("span", { class: "git-status-label" }, "Online check"), el("span", { class: "git-status-value" }, st.autoCheckMinutes === 0 ? "Manual only" : `Every ${st.autoCheckMinutes || 5} min`)),
-      el("div", {}, el("span", { class: "git-status-label" }, "Auto-sync"), el("span", { class: "git-status-value" }, st.autoSyncMinutes > 0 ? `Every ${st.autoSyncMinutes} min (only when changed)` : "Off")),
-      el("div", {}, el("span", { class: "git-status-label" }, "On local change"), el("span", { class: "git-status-value" }, st.syncOnChange ? "Sync after changes" : "Off")),
+      el("div", {}, el("span", { class: "git-status-label" }, "Online check"), el("span", { class: "git-status-value" }, !hasRemote ? "Not needed (local only)" : st.autoCheckMinutes === 0 ? "Manual only" : `Every ${st.autoCheckMinutes || 5} min`)),
+      el("div", {}, el("span", { class: "git-status-label" }, "Auto-sync"), el("span", { class: "git-status-value" }, st.autoSyncMinutes > 0 ? `${hasRemote ? `Every ${st.autoSyncMinutes} min (only when changed)` : `Every ${st.autoSyncMinutes} min (local versions)`}` : "Off")),
+      el("div", {}, el("span", { class: "git-status-label" }, "On local change"), el("span", { class: "git-status-value" }, st.syncOnChange ? (hasRemote ? "Sync after changes" : "Save version after changes") : "Off")),
     ),
     conflictCount ? el("div", { class: "git-conflict-banner" },
       `Merge paused with ${conflictCount} conflicted file${conflictCount === 1 ? "" : "s"}. Resolve them to finish merging.`,
@@ -28527,37 +29308,25 @@ async function drawGitHostingCard(host) {
       ),
     ) : null,
     el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Sync with Git (${gitShortcutLabel("sync", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Pull from Git (${gitShortcutLabel("pull", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Push to Git (${gitShortcutLabel("push", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("test")) }, "Test connection"),
+      ...(hasRemote ? [
+        el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Sync with Git (${gitShortcutLabel("sync", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("sync")) }, "Sync"),
+        el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Pull from Git (${gitShortcutLabel("pull", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("pull")) }, "Pull"),
+        el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: `Push to Git (${gitShortcutLabel("push", APP_PLATFORM)})`, onclick: () => run(() => triggerGitSync("push")) }, "Push"),
+        el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(() => triggerGitSync("test")) }, "Test connection"),
+      ] : [
+        el("button", { class: "welcome-btn primary git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, title: "Commit the current workspace as a local version", onclick: () => run(() => triggerGitSync("sync")) }, "Save version"),
+      ]),
     ),
     el("div", { class: "form-hint git-shortcuts-hint" },
-      `Shortcuts: Sync ${gitShortcutLabel("sync", APP_PLATFORM)} · Pull ${gitShortcutLabel("pull", APP_PLATFORM)} · Push ${gitShortcutLabel("push", APP_PLATFORM)}`),
+      hasRemote
+        ? `Shortcuts: Sync ${gitShortcutLabel("sync", APP_PLATFORM)} · Pull ${gitShortcutLabel("pull", APP_PLATFORM)} · Push ${gitShortcutLabel("push", APP_PLATFORM)}`
+        : "Local Git repository — commits are saved locally for revision history; no remote sync is configured."),
     el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: async () => {
-        const br = await api.gitBranches?.();
-        if (!br || !br.ok) { showToast((br && br.error) || "Could not list branches"); return; }
-        const picked = await chooseGitBranchDialog({ title: "Switch branch", branches: br.branches, current: br.branches.current });
-        if (!picked) return;
-        const r = await withGitBusy("checkout", `${GIT_BUSY_LABELS.checkout} to ${picked}`, () => api.gitCheckoutBranch?.(picked));
-        if (r && await finishGitChange(r, { reloadWorkspace: true, fallback: "Switch branch failed" })) showToast(`Switched to ${picked}`);
-      } }, "Switch branch…"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: async () => {
-        const name = await promptText("New branch", "Branch name (from current branch)", "");
-        if (name === null || !name.trim()) return;
-        const r = await withGitBusy("create", `${GIT_BUSY_LABELS.create} ${name.trim()}`, () => api.gitCreateBranch?.(name.trim()));
-        if (r && await finishGitChange(r, { reloadWorkspace: false, fallback: "Create branch failed" })) showToast(`On branch ${name.trim()}`);
-      } }, "New branch…"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: async () => {
-        const br = await api.gitBranches?.();
-        if (!br || !br.ok) { showToast((br && br.error) || "Could not list branches"); return; }
-        const picked = await chooseGitBranchDialog({ title: "Merge branch into current", branches: br.branches, current: br.branches.current });
-        if (!picked) return;
-        const r = await withGitBusy("merge", `${GIT_BUSY_LABELS.merge} ${picked}`, () => api.gitMergeBranch?.(picked));
-        if (r && await finishGitChange(r, { reloadWorkspace: true, fallback: "Merge failed" })) showToast(`Merged ${picked}`);
-      } }, "Merge branch…"),
-      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => openGitSetupDialog({ mode: "settings", status: st }) }, "Remote & auth…"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(gitSwitchBranchPrompt) }, "Switch branch…"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(gitNewBranchPrompt) }, "New branch…"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => run(gitMergeBranchPrompt) }, "Merge branch…"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy || (st.branch || "") === "main" ? "" : null, title: "Merge the current branch into main and delete it", onclick: () => run(gitCloseBranchPrompt) }, "Close branch…"),
+      el("button", { class: "welcome-btn git-action-btn", type: "button", disabled: state.gitBusy ? "" : null, onclick: () => openGitSetupDialog({ mode: "settings", status: st }) }, hasRemote ? "Remote & auth…" : "Add remote…"),
     ),
     el("div", { class: "form-hint git-privacy-hint" }, "Reminder: this Git repository might not be private and large files bloat history. Check repository visibility and avoid syncing large binaries."),
   ].filter(Boolean));
@@ -28609,7 +29378,7 @@ async function drawStorageCard(host) {
   });
   const regionInput = el("input", {
     class: "form-input storage-region", type: "text", value: cfg.region || "",
-    placeholder: initialProvider.regionPlaceholder || "us-east-1", "aria-label": "S3 region",
+    placeholder: initialProvider.regionPlaceholder || "eu-central-1", "aria-label": "S3 region",
   });
   const bucketInput = el("input", { class: "form-input storage-bucket", type: "text", value: cfg.bucket || "", placeholder: "my-bucket", "aria-label": "S3 bucket" });
   const prefixInput = el("input", { class: "form-input storage-prefix", type: "text", value: cfg.prefix || "", placeholder: "baseless/workspace", "aria-label": "Root folder prefix" });
@@ -28627,7 +29396,7 @@ async function drawStorageCard(host) {
   providerSel.addEventListener("change", () => {
     const p = providers.find((x) => x.id === providerSel.value) || {};
     endpointInput.placeholder = p.endpointPlaceholder || "https://s3.example.com";
-    regionInput.placeholder = p.regionPlaceholder || "us-east-1";
+    regionInput.placeholder = p.regionPlaceholder || "eu-central-1";
   });
   const pathStyleBox = el("input", { type: "checkbox", checked: cfg.pathStyle !== false ? "checked" : null, disabled: ro ? "" : null });
   const enabledBox = el("input", { type: "checkbox", checked: cfg.enabled ? "checked" : null, disabled: ro ? "" : null });
@@ -28895,7 +29664,7 @@ function renderWorkspaceView() {
   });
   const mcpGlobal = state.uiPrefs?.mcpEnabled === true;
   const currentCard = el("section", { class: "welcome-card" },
-    el("h2", { class: "welcome-h2" }, docs ? "Documentation" : "Current workspace"),
+    el("h2", { class: "welcome-h2" }, docs ? "Documentation" : "This workspace"),
     docs ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.") : null,
     editRow,
     roToggle ? el("label", { class: "settings-check" }, roToggle, el("span", {}, "Read-only (blocks all edits in this workspace)")) : null,
@@ -28906,11 +29675,6 @@ function renderWorkspaceView() {
     el("div", { class: "form-hint" }, "Pages and databases marked Private (page/database menu → Keep private from AI & MCP) are hidden from the built-in assistant and MCP. Lock only blocks edits — use Private to keep content away from AI. Private content is still stored in the workspace and syncs with Git."),
     el("p", { class: "welcome-p" }, "Your pages and databases are saved in this folder, so copying the folder copies everything."),
     el("div", { class: "welcome-path" }, state.root || "—"),
-    el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…"),
-      docs ? null : el("button", { class: "welcome-btn", onclick: createNew }, "New workspace…"),
-      el("button", { class: "welcome-btn", onclick: immediateOpenDocs }, "Documentation"),
-    ),
   );
 
   // ---- Workspace content settings ------------------------------------------
@@ -29011,14 +29775,60 @@ function renderWorkspaceView() {
   if (!docs) drawGitHostingCard(hostingHost);
   if (!docs) drawStorageCard(storageHost);
   const otherCard = el("section", { class: "welcome-card workspace-others-card" },
-    el("h2", { class: "welcome-h2" }, "Workspaces"),
-    el("p", { class: "welcome-p" }, "Previously opened workspaces on this computer — click one to open it."),
+    el("h2", { class: "welcome-h2" }, "Switch workspace"),
+    el("p", { class: "welcome-p" }, "Open another workspace on this computer, choose a folder, or create a new workspace."),
     recentsHost,
     el("div", { class: "welcome-actions" },
-      el("button", { class: "welcome-btn", onclick: chooseWorkspaceFolder }, "Choose folder…"),
+      el("button", { class: "welcome-btn primary", onclick: chooseWorkspaceFolder }, "Choose folder…"),
       el("button", { class: "welcome-btn", onclick: createNew }, "New workspace…"),
+      el("button", { class: "welcome-btn", onclick: immediateOpenDocs }, "Documentation"),
     ),
   );
+
+  const remoteIntro = el("section", { class: "welcome-card remote-hosting-intro" },
+    el("h2", { class: "welcome-h2" }, "Remote hosting"),
+    el("p", { class: "welcome-p" }, "Remote hosting is a way to share a workspace with other people or your own devices, and to have more control over where its files live and who can access them."),
+    el("p", { class: "welcome-p" }, "Git hosting syncs pages and databases with a repository. S3 file storage keeps large files such as images and attachments in object storage. Both are optional and this workspace works normally without them."),
+  );
+
+  // ---- Tabs ------------------------------------------------------------------
+  const tabs = [
+    ["workspaces", "Workspaces"],
+    ["current", "This workspace"],
+    ...(docs ? [] : [["remote", "Remote hosting"]]),
+  ];
+  if (!tabs.some(([id]) => id === state.workspaceTab)) state.workspaceTab = tabs[0][0];
+  const activeTab = state.workspaceTab;
+  const tabBar = el("div", { class: "settings-tabs workspace-tabs", role: "tablist", "aria-label": "Workspace view" },
+    ...tabs.map(([id, label]) => el("button", {
+      class: `settings-tab${activeTab === id ? " active" : ""}`,
+      type: "button",
+      role: "tab",
+      "aria-selected": activeTab === id ? "true" : "false",
+      onclick: () => { state.workspaceTab = id; render(); },
+    }, label)),
+  );
+
+  const mountRemoteCards = () => {
+    if (!docs) drawGitHostingCard(hostingHost);
+    if (!docs) drawStorageCard(storageHost);
+  };
+  let panel = null;
+  if (activeTab === "workspaces") {
+    panel = el("div", { class: "workspace-tab-panel", role: "tabpanel", "aria-label": "Workspaces" }, otherCard);
+  } else if (activeTab === "current") {
+    panel = el("div", { class: "workspace-tab-panel", role: "tabpanel", "aria-label": "This workspace" },
+      currentCard,
+      docs ? null : contentCard,
+    );
+  } else if (activeTab === "remote") {
+    panel = el("div", { class: "workspace-tab-panel workspace-remote-panel", role: "tabpanel", "aria-label": "Remote hosting" },
+      remoteIntro,
+      hostingHost,
+      storageHost,
+    );
+    mountRemoteCards();
+  }
 
   return el("main", { class: "main" },
     el("div", { class: "page-container narrow" },
@@ -29027,14 +29837,11 @@ function renderWorkspaceView() {
           el("div", { class: "welcome-logo" }, brandSvg()),
           el("div", {},
             el("h1", { class: "welcome-title" }, "Workspace"),
-            el("p", { class: "welcome-sub" }, docs ? "Bundled read-only documentation workspace." : "This workspace and the other workspaces you have opened."),
+            el("p", { class: "welcome-sub" }, docs ? "Bundled read-only documentation workspace." : "Switch workspaces, adjust this workspace or set up remote hosting."),
           ),
         ),
-        currentCard,
-        docs ? null : contentCard,
-        docs ? null : hostingHost,
-        docs ? null : storageHost,
-        otherCard,
+        tabBar,
+        panel,
       ),
     ),
   );
@@ -30258,7 +31065,12 @@ async function executeSuperAction(it) {
     case "git-sync": await triggerGitSync("sync"); return;
     case "git-pull": await triggerGitSync("pull"); return;
     case "git-push": await triggerGitSync("push"); return;
+    case "git-switch-branch": await gitSwitchBranchPrompt(); return;
+    case "git-new-branch": await gitNewBranchPrompt(); return;
+    case "git-merge-branch": await gitMergeBranchPrompt(); return;
+    case "git-close-branch": await gitCloseBranchPrompt(); return;
     case "git-hosting": openWorkspaceView(); return;
+    case "pull-article": openPullArticleDialog(); return;
     default: return;
   }
 }
@@ -31294,10 +32106,11 @@ function aiWebDatabaseWriteAllowed(name, args = {}) {
 }
 
 /** Download remote markdown image lines into workspace assets for Web mode page writes. */
-async function materializeAiPageImages(markdown, { max = 12 } = {}) {
+async function materializeAiPageImages(markdown, { max = 12, fetchImage = null } = {}) {
   const source = String(markdown ?? "");
   const images = extractRemoteImageLines(source, { max });
   if (!images.length) return { markdown: source, saved: [], failed: [] };
+  const imageFetch = fetchImage || ((payload) => api.aiWebImage?.(payload));
   const replacements = [];
   const saved = [];
   const failed = [];
@@ -31314,7 +32127,7 @@ async function materializeAiPageImages(markdown, { max = 12 } = {}) {
         continue;
       }
       let r = null;
-      try { r = await api.aiWebImage?.({ url: image.url }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      try { r = await imageFetch?.({ url: image.url }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
       if (!r || !r.ok) throw new Error((r && r.error) || "Image download failed");
       const img = r.image || r;
       if (!img || !img.base64) throw new Error("Image download returned no data");
@@ -31331,6 +32144,115 @@ async function materializeAiPageImages(markdown, { max = 12 } = {}) {
     }
   }
   return { markdown: replaceRemoteImageLines(source, replacements), saved, failed };
+}
+
+function openArticleClarifyDialog(page) {
+  return new Promise((resolve) => {
+    const overlay = el("div", { class: "confirm-overlay article-clarify-overlay" });
+    const close = (v) => { overlay.remove(); resolve(v); };
+    const titleInput = el("input", { class: "form-input", type: "text", value: page && page.title ? String(page.title) : articleTitle(page) });
+    const textArea = el("textarea", { class: "form-input article-clarify-text", rows: "12" });
+    textArea.value = page && page.content ? String(page.content) : "";
+    const error = el("div", { class: "form-warning", role: "alert" });
+    const confirm = () => {
+      if (!textArea.value.trim()) { error.textContent = "Enter the text to pull from the page."; textArea.focus(); return; }
+      close({ title: titleInput.value.trim() || articleTitle(page), content: textArea.value });
+    };
+    overlay.append(el("div", { class: "confirm-dialog article-clarify-dialog", role: "dialog", "aria-label": "What to pull from the website" },
+      el("h3", {}, "What should we pull?"),
+      el("p", { class: "form-hint" }, "Baseless could not clearly identify the article on this page. Edit or choose the text to pull from the website."),
+      el("label", { class: "form-label" }, "Page title", titleInput),
+      el("label", { class: "form-label" }, "Article text", textArea),
+      error,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", type: "button", onclick: () => close(null) }, "Cancel"),
+        el("button", { class: "small-btn primary", type: "button", onclick: confirm }, "Pull article"),
+      ),
+    ));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.body.append(overlay);
+    requestAnimationFrame(() => titleInput.focus());
+  });
+}
+
+async function pullArticlePage(page, { titleOverride = "", contentOverride = null } = {}) {
+  const title = String(titleOverride || articleTitle(page)).trim() || "Web article";
+  const data = { ...(page || {}), content: contentOverride != null ? contentOverride : (page && page.content) || "" };
+  const initial = convertMarkdownTables(articleMarkdown(data)).markdown;
+  const mat = await materializeAiPageImages(initial, { max: 20, fetchImage: (payload) => api.webArticleImage?.(payload) });
+  const cr = await api.request("create", { kind: "page", title });
+  if (!cr || !cr.ok) throw new Error((cr && cr.error) || "Could not create page");
+  const id = cr.result.id;
+  const sv = await api.request("save_page", { id, title, body: mat.markdown });
+  if (!sv || !sv.ok) throw new Error((sv && sv.error) || "Could not save article page");
+  await reload();
+  await openElement("page", id);
+  const imgNote = mat.saved.length
+    ? ` with ${mat.saved.length} image${mat.saved.length === 1 ? "" : "s"}`
+    : "";
+  const failNote = mat.failed.length ? ` (${mat.failed.length} image${mat.failed.length === 1 ? "" : "s"} failed)` : "";
+  showToast(`Pulled article${imgNote}${failNote}`);
+}
+
+/** Power-menu action: ask for a URL, fetch the article page and pull it (with images). */
+function openPullArticleDialog() {
+  if (workspaceReadonly()) { showToast("Workspace is read-only"); return; }
+  const overlay = el("div", { class: "confirm-overlay article-pull-overlay" });
+  const urlInput = el("input", { class: "form-input article-url-input", type: "url", placeholder: "https://example.com/article", autocomplete: "off" });
+  const error = el("div", { class: "form-warning", role: "alert" });
+  const status = el("div", { class: "form-hint article-pull-status", role: "status" });
+  const close = () => overlay.remove();
+  const submitBtn = el("button", { class: "small-btn primary", type: "button" }, "Fetch article");
+  const submit = async () => {
+    error.textContent = "";
+    const url = normalizeArticleUrl(urlInput.value);
+    if (!url) { error.textContent = "Enter an http(s) URL."; urlInput.focus(); return; }
+    submitBtn.disabled = true;
+    status.textContent = "Fetching article…";
+    let r = null;
+    try { r = await api.webArticleFetch?.({ url, maxChars: 50000 }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      error.textContent = (r && r.error) || "Could not fetch that page.";
+      status.textContent = "";
+      submitBtn.disabled = false;
+      return;
+    }
+    const page = r.page || {};
+    close();
+    // Ask what to pull when the fetched page is not clearly a single article.
+    let titleOverride = "";
+    let contentOverride = null;
+    if (articleNeedsClarification(page)) {
+      const clarified = await openArticleClarifyDialog(page);
+      if (!clarified) return;
+      titleOverride = clarified.title;
+      contentOverride = clarified.content;
+    }
+    try {
+      await pullArticlePage(page, { titleOverride, contentOverride });
+    } catch (e) {
+      showToast(String((e && e.message) || e));
+    }
+  };
+  submitBtn.addEventListener("click", () => { void submit(); });
+  urlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); void submit(); }
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+  });
+  overlay.append(el("div", { class: "confirm-dialog article-pull-dialog", role: "dialog", "aria-label": "Pull article from URL" },
+    el("h3", {}, "Pull article from URL"),
+    el("p", { class: "form-hint" }, "Paste the URL of an article. Baseless fetches only that page (not the whole site), keeps the article text and downloads its images."),
+    el("label", { class: "form-label" }, "Article URL", urlInput),
+    status,
+    error,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      submitBtn,
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  requestAnimationFrame(() => urlInput.focus());
 }
 
 /** Every request made on behalf of the built-in assistant excludes private items. */
@@ -31921,8 +32843,9 @@ function renderOverallCalendarView() {
             onchange: (e) => setFieldHidden(src.id, key, !e.target.checked),
           });
           cb.checked = !hiddenForSource.has(key);
-          const dateFmt = dateConfigForColumn(def).format;
-          const fmtLabel = dateFmt === "range" ? "range" : dateFmt === "datetime" ? "datetime" : "date";
+          const dcfg = dateConfigForColumn(def);
+          const dateFmt = dcfg.format;
+          const fmtLabel = `${dateFmt === "range" ? "range" : dateFmt === "datetime" ? "datetime" : "date"}${dcfg.recurrence ? ` · ${recurrenceSummary(dcfg.recurrence)}` : ""}`;
           return el("label", { class: "overall-calendar-field-row", "data-date-key": key },
             cb,
             el("span", { class: "overall-calendar-field-label" }, label),
@@ -32008,8 +32931,9 @@ function renderOverallCalendarView() {
   const eventChip = (ev, iso) => {
     const before = ev.isRange && iso > ev.start;
     const after = ev.isRange && iso < ev.end;
-    const cls = `db-calendar-event overall-calendar-event db-calendar-tone-${(ev.sourceIndex + ev.fieldIndex) % 6}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
-    const title = `${ev.title} · ${ev.sourceTableName} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}`;
+    const cls = `db-calendar-event overall-calendar-event db-calendar-tone-${(ev.sourceIndex + ev.fieldIndex) % 6}${ev.recurring ? " db-calendar-event-recurring" : ""}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
+    const recurrenceNote = ev.recurring ? ` · repeats ${recurrenceSummary(ev.recurrence)}` : "";
+    const title = `${ev.title} · ${ev.sourceTableName} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}${recurrenceNote}`;
     return el("button", {
       class: cls, type: "button", title,
       onmousedown: (e) => e.stopPropagation(),
@@ -32017,6 +32941,7 @@ function renderOverallCalendarView() {
     },
       el("span", { class: "db-calendar-event-head" },
         ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
+        ev.recurring ? el("span", { class: "db-calendar-event-recur mi", title: `Repeats ${recurrenceSummary(ev.recurrence)}`, "aria-hidden": "true" }, "repeat") : null,
         el("span", { class: "db-calendar-event-title" }, ev.title),
       ),
       el("span", { class: "db-calendar-event-field overall-calendar-event-source" }, `${ev.sourceTableName} · ${ev.fieldLabel}`),
@@ -32419,6 +33344,7 @@ function render() {
       renderTopStrip(),
       contentBody,
       renderAudioBar(),
+      renderVideoBar(),
       renderGitProgressDock(),
     ),
   );
@@ -32586,6 +33512,8 @@ document.addEventListener("keydown", (e) => {
     render();
     return;
   }
+  // Inline text formatting shortcuts while page text is selected.
+  if (handleInlineFormatShortcut(e)) return;
   // Compact sidebar: Ctrl/Cmd+Shift+1..5 jumps to the visible recent page/database.
   const recentIdx = compactRecentShortcutIndex(e);
   if (recentIdx && state.sidebarMode === "compact") {
@@ -32631,7 +33559,7 @@ document.addEventListener("keydown", (e) => {
     triggerGitSync(gitAction);
     return;
   }
-  // Ctrl/Cmd+Shift+B (any layout; Ctrl/Cmd+\ alias): cycle sidebar modes.
+  // Ctrl/Cmd+Shift+B (any layout): cycle sidebar modes.
   if (isSidebarToggleShortcut(e)) {
     e.preventDefault();
     toggleSidebar();
@@ -32743,14 +33671,14 @@ function renderFormatBar(rect) {
     }, label);
 
   const hlSplit = el("div", { class: "fmt-split" },
-    B(el("span", { class: "mi", "aria-hidden": "true" }, "ink_highlighter"), `Highlight (${state.theme.highlightColor})`, () => applyInlineFormat("highlight", state.theme.highlightColor), "fmt-hl"),
+    B(el("span", { class: "mi", "aria-hidden": "true" }, "ink_highlighter"), `Highlight (${state.theme.highlightColor}) (${formatShortcut("Shift+H", APP_PLATFORM)})`, () => applyInlineFormat("highlight", state.theme.highlightColor), "fmt-hl"),
     B("▾", "Choose highlight color", () => toggleHighlightPalette(bar, "highlight"), "fmt-hl-more"),
   );
   bar.append(
-    B("B", "Bold", () => applyInlineFormat("bold"), "fmt-bold"),
-    B("I", "Italic", () => applyInlineFormat("italic"), "fmt-italic"),
-    B("U", "Underline", () => applyInlineFormat("underline"), "fmt-underline"),
-    B("S", "Strikethrough", () => applyInlineFormat("strike"), "fmt-strike"),
+    B("B", `Bold (${formatShortcut("B", APP_PLATFORM)})`, () => applyInlineFormat("bold"), "fmt-bold"),
+    B("I", `Italic (${formatShortcut("I", APP_PLATFORM)})`, () => applyInlineFormat("italic"), "fmt-italic"),
+    B("U", `Underline (${formatShortcut("U", APP_PLATFORM)})`, () => applyInlineFormat("underline"), "fmt-underline"),
+    B("S", `Strikethrough (${formatShortcut("Shift+X", APP_PLATFORM)})`, () => applyInlineFormat("strike"), "fmt-strike"),
     B("</>", "Code", () => applyInlineFormat("code"), "fmt-code"),
     B(el("span", { class: "mi", "aria-hidden": "true" }, "link"), "Link", () => {
       const s = window.getSelection();
@@ -32759,8 +33687,8 @@ function renderFormatBar(rect) {
       renderFormatBar(rect);
     }, "fmt-link"),
     hlSplit,
-    B(el("span", { class: "mi", "aria-hidden": "true" }, "format_color_text"), "Text color", () => toggleHighlightPalette(bar, "color"), "fmt-color"),
-    B("✕", "Clear formatting", () => applyInlineFormat("clear"), "fmt-clear"),
+    B(el("span", { class: "mi", "aria-hidden": "true" }, "format_color_text"), `Text color (${formatShortcut("Shift+C", APP_PLATFORM)})`, () => toggleHighlightPalette(bar, "color"), "fmt-color"),
+    B("✕", `Clear formatting (${formatShortcut("Shift+E", APP_PLATFORM)})`, () => applyInlineFormat("clear"), "fmt-clear"),
   );
   if (fmtLinkInput) {
     const input = el("input", { class: "fmt-link-input", type: "text", placeholder: "https://…" });
@@ -32913,13 +33841,15 @@ function applyInlineFormat(kind, value) {
       sel.addRange(r);
     }
     commitEditable(editable);
-    hideFormatBar();
+    rerenderFormatBar();
     return;
   }
   if (kind === "bold" || kind === "italic" || kind === "underline" || kind === "strike") {
+    const selOff = selectionOffsetsInEditable(editable);
     document.execCommand("styleWithCSS", false, false);
     const cmd = { bold: "bold", italic: "italic", underline: "underline", strike: "strikeThrough" }[kind];
     document.execCommand(cmd, false, null);
+    if (selOff) selectEditableOffsets(editable, selOff.start, selOff.end);
     commitEditable(editable);
     rerenderFormatBar();
     return;
@@ -32984,6 +33914,58 @@ function rerenderFormatBar() {
   const rect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
   if (!rect) { hideFormatBar(); return; }
   renderFormatBar(rect);
+}
+
+/** Ensure the selection formatting toolbar exists for the active selection. */
+function ensureFormatBarForSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  if (isMultiBlockSelection()) {
+    if (!fmtBar || !fmtBar.multi || !document.querySelector(".fmt-bar")) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+      fmtBar = { multi: true };
+      renderFormatBar(rect);
+    }
+    return fmtBar;
+  }
+  const editable = editableFromSelection();
+  if (!editable) return null;
+  if (!fmtBar || fmtBar.editable !== editable || !document.querySelector(".fmt-bar")) showFormatBar(editable);
+  return fmtBar;
+}
+
+/** Apply an inline-formatting keyboard shortcut to the selected page text. */
+function handleInlineFormatShortcut(e) {
+  const action = inlineFormatAction(e);
+  if (!action) return false;
+  const ae = document.activeElement;
+  if (ae?.matches?.("input, textarea, select")) return false;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+  const multi = isMultiBlockSelection();
+  const editable = multi ? null : editableFromSelection();
+  if (!multi && !editable) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  if (action === "color") {
+    const barInfo = ensureFormatBarForSelection();
+    const bar = document.querySelector(".fmt-bar");
+    if (barInfo && bar) {
+      if (activePalette && activePalette.mode === "color") {
+        bar.querySelector(".hl-palette")?.remove();
+        activePalette = null;
+      } else {
+        toggleHighlightPalette(bar, "color");
+      }
+    }
+    return true;
+  }
+  if (editable) ensureFormatBarForSelection();
+  const kind = action === "highlight" ? "highlight" : action;
+  const value = action === "highlight" ? (state.theme.highlightColor || "yellow") : undefined;
+  applyInlineFormat(kind, value);
+  return true;
 }
 
 document.addEventListener("selectionchange", () => {

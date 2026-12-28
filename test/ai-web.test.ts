@@ -281,3 +281,29 @@ test("web image fetch validates public URLs, redirects and image content, return
     /too large/i,
   );
 });
+
+
+test("web fetch retries a 403 once with a generic link-preview user agent", async () => {
+  const html = `<html><head><title>Public article</title></head><body><article><p>Readable article body.</p></article></body></html>`;
+  const uas: string[] = [];
+  const fetchImpl = async (_url: any, options: any) => {
+    const ua = String(options?.headers?.["user-agent"] || "");
+    uas.push(ua);
+    if (uas.length === 1) return new Response("blocked", { status: 403 });
+    return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const page = await fetchWebPage("https://example.com/news/story", { fetchImpl, lookup: publicLookup });
+  assert.equal(uas.length, 2);
+  assert.notEqual(uas[0], uas[1], "second attempt uses a different user agent");
+  assert.match(uas[1]!, /externalhit|preview|bot/i);
+  assert.equal(page.title, "Public article");
+  assert.match(page.content, /Readable article body/);
+
+  let attempts = 0;
+  const alwaysBlocked = async () => { attempts++; return new Response("blocked", { status: 403 }); };
+  await assert.rejects(
+    fetchWebPage("https://example.org/blocked", { fetchImpl: alwaysBlocked, lookup: publicLookup }),
+    /HTTP 403/,
+  );
+  assert.equal(attempts, 2, "only one retry is attempted");
+});

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session, shell, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
@@ -38,6 +38,32 @@ import { buildAiAssistRequest } from "./ai-assist.js";
 import { AI_TOOLS } from "./ai-tools.js";
 import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
 import { searchWeb, fetchWebPage, fetchWebImage } from "./ai-web.js";
+
+/** Some sites answer Node's HTTP client with a 403 challenge while serving the
+ *  same public page to Chromium. Retry a 403 through Electron's browser
+ *  network stack (generic across hosts, no site-specific rules). */
+async function fetchWebPageForApp(url, opts = {}) {
+  try {
+    return await fetchWebPage(url, opts);
+  } catch (e) {
+    if (/^HTTP 403\b/.test(String((e && e.message) || "")) && typeof net?.fetch === "function") {
+      try { return await fetchWebPage(url, { ...opts, fetchImpl: net.fetch }); }
+      catch { /* rethrow the original error below */ }
+    }
+    throw e;
+  }
+}
+async function fetchWebImageForApp(url) {
+  try {
+    return await fetchWebImage(url);
+  } catch (e) {
+    if (/^HTTP 403\b/.test(String((e && e.message) || "")) && typeof net?.fetch === "function") {
+      try { return await fetchWebImage(url, { fetchImpl: net.fetch }); }
+      catch { /* rethrow the original error below */ }
+    }
+    throw e;
+  }
+}
 import { applySystemPath } from "./system-path.js";
 import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
 import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
@@ -858,6 +884,26 @@ app.whenReady().then(async () => {
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
+  ipcMain.handle("web:article-fetch", async (_e, payload = {}) => {
+    try {
+      const url = String(payload && payload.url != null ? payload.url : "").trim();
+      if (!url) return { ok: false, error: "A URL is required." };
+      const page = await fetchWebPageForApp(url, { maxChars: payload && payload.maxChars });
+      return { ok: true, page };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  ipcMain.handle("web:article-image", async (_e, payload = {}) => {
+    try {
+      const url = String(payload && payload.url != null ? payload.url : "").trim();
+      if (!url) return { ok: false, error: "A URL is required." };
+      const image = await fetchWebImageForApp(url);
+      return { ok: true, image };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("ai:web-search", async (_e, payload = {}) => {
     const prefs = getAiPrefs();
     if (!prefs.enabled) return { ok: false, error: "AI assistant is disabled. Enable it in Settings → AI." };
@@ -876,7 +922,7 @@ app.whenReady().then(async () => {
     try {
       const url = String(payload && payload.url != null ? payload.url : "").trim();
       if (!url) return { ok: false, error: "A URL is required." };
-      const page = await fetchWebPage(url, { maxChars: payload && payload.maxChars });
+      const page = await fetchWebPageForApp(url, { maxChars: payload && payload.maxChars });
       return { ok: true, page };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
@@ -888,7 +934,7 @@ app.whenReady().then(async () => {
     try {
       const url = String(payload && payload.url != null ? payload.url : "").trim();
       if (!url) return { ok: false, error: "A URL is required." };
-      const image = await fetchWebImage(url);
+      const image = await fetchWebImageForApp(url);
       return { ok: true, image };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
@@ -1102,6 +1148,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("git:create-branch", gitWorkerHandler("create-branch", (name) => ({ name })));
   ipcMain.handle("git:checkout-branch", gitWorkerHandler("checkout-branch", (name) => ({ name })));
   ipcMain.handle("git:merge-branch", gitWorkerHandler("merge-branch", (name) => ({ name })));
+  ipcMain.handle("git:close-branch", gitWorkerHandler("close-branch", (name) => ({ name })));
   ipcMain.handle("git:conflicts", gitWorkerHandler("conflicts"));
   ipcMain.handle("git:resolve-conflict", gitWorkerHandler("resolve-conflict"));
   ipcMain.handle("git:abort-merge", gitWorkerHandler("abort-merge"));
@@ -1204,20 +1251,35 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const url = details && details.requestingUrl ? details.requestingUrl : (webContents && webContents.getURL ? webContents.getURL() : "");
     const types = details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
-    const audioOnly = types.length ? types.includes("audio") && !types.includes("video") : true;
-    callback(permission === "media" && audioOnly && isAppRenderer(url));
+    const allowedMedia = types.length ? types.every((t) => t === "audio" || t === "video") : true;
+    callback(permission === "media" && allowedMedia && isAppRenderer(url));
   });
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (permission !== "media") return false;
     const type = details && details.mediaType ? details.mediaType : "audio";
     const url = webContents && webContents.getURL ? webContents.getURL() : "";
-    return type === "audio" && (isAppRenderer(url) || isAppRenderer(requestingOrigin));
+    return (type === "audio" || type === "video") && (isAppRenderer(url) || isAppRenderer(requestingOrigin));
   });
   ipcMain.handle("assets:pick-audio", async () => {
     const res = await dialog.showOpenDialog(win, {
       title: "Choose an audio file",
       properties: ["openFile"],
       filters: [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const p = res.filePaths[0];
+    try {
+      const buf = await readFile(p);
+      return { name: basename(p), base64: buf.toString("base64") };
+    } catch (e) {
+      return { error: String(e.message || e) };
+    }
+  });
+  ipcMain.handle("assets:pick-video", async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose a video file",
+      properties: ["openFile"],
+      filters: [{ name: "Video", extensions: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpeg", "mpg", "3gp", "ogv"] }],
     });
     if (res.canceled || !res.filePaths[0]) return null;
     const p = res.filePaths[0];
