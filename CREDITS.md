@@ -1,5 +1,9 @@
 # Credits & attribution
 
+Baseless itself is licensed under the [Apache License 2.0](LICENSE) (see also
+[NOTICE](NOTICE) and [TRADEMARK.md](TRADEMARK.md)). The third-party libraries
+and services below remain under their own licences.
+
 Baseless is only possible because of the open-source software and public services
 it builds on. Thank you to every maintainer and contributor.
 

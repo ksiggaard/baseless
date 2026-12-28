@@ -123,3 +123,8 @@ status line.
 | [0090](0090-inline-format-shortcuts.md) | Keyboard shortcuts for inline text formatting (bold, italic, underline, strikethrough, highlight, color, clear formatting with Shift+E) with selection preserved | accepted |
 | [0091](0091-no-backslash-shortcuts.md) | Never use the backslash key for keyboard shortcuts; remove the sidebar backslash alias and use Ctrl/Cmd+Shift+E for clear formatting | accepted |
 | [0092](0092-table-column-summaries.md) | Database table footer column summaries (sum, average, count filled/empty/unique, most common, checkbox/date stats), per-group and filtered-visible rows | accepted |
+| [0093](0093-page-pdf-export.md) | Page PDF export through the page and Super tool menus using Electron printToPDF with print-only styling | accepted |
+| [0094](0094-slides-page-type.md) | Slides page type from markdown blocks split on `---`, live side-by-side slide preview and fullscreen player with overview cards | accepted |
+| [0095](0095-ai-progressive-feature-guide.md) | Progressive-disclosure advanced feature playbook for the internal AI (`read_feature_guide`, compact prompt map, tool schema support) | accepted |
+| [0096](0096-compact-horizontal-view-tabs.md) | Compact expandable view selector when horizontal database view tabs overflow (no wrapping; menu lists all views) | accepted |
+| [0097](0097-license-and-community-health.md) | Apache-2.0 licence, attribution/NOTICE and Baseless name policy, plus GitHub community health files and templates | accepted |

@@ -40,7 +40,7 @@ test("AI modes are Plan, Build and Web with Plan as the safe default and Shift+T
 });
 
 test("Plan is read-only, Web can write the current page and create new typed databases, and Build authors without web access", () => {
-  const workspaceReads = ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item"];
+  const workspaceReads = ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "read_feature_guide", "open_item"];
   const webTools = ["web_search", "web_fetch"];
   for (const tool of workspaceReads) {
     assert.equal(aiModeAllowsTool("plan", tool), true, `plan allows ${tool}`);

@@ -37,7 +37,7 @@ const AI_MODE_ALIASES = {
 };
 
 const READ_ONLY_TOOLS = new Set([
-  "list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item",
+  "list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "read_feature_guide",
 ]);
 
 const WEB_TOOLS = new Set([

@@ -1,5 +1,6 @@
 // Tool catalogue shared by the renderer (execution + confirmations) and the
 // main-process providers. Pure data/functions so node:test can exercise it.
+import { featureGuideTopicIds } from "./ai-feature-guide.js";
 
 function schema(properties = {}, required = []) {
   return { type: "object", properties, required, additionalProperties: false };
@@ -41,6 +42,13 @@ export const AI_TOOLS = [
     inputSchema: schema({ sql: str("Read-only SQL query (SELECT/WITH/EXPLAIN)") }, ["sql"]),
   },
   {
+    name: "read_feature_guide",
+    description: "Load the built-in Baseless feature playbook before building or configuring advanced features. Returns exact markdown/JSON schemas and tool recipes for the requested topics (buttons, formulas, recurring dates, charts/summaries, database views including dashboards/calendars/timelines/lists/tables, drawings, slides, pages/blocks and typed databases). Pass one or more topic ids in topics; load several together when needed. This is progressive disclosure: the compact map is in the system prompt, detailed schemas are returned here.",
+    inputSchema: schema({
+      topics: arr("Feature guide topic ids to load (for example [\"buttons\",\"formulas\"]). Topic ids: " + featureGuideTopicIds().join(", "), { type: "string", enum: featureGuideTopicIds() }),
+    }, ["topics"]),
+  },
+  {
     name: "open_item",
     description: "Navigate the app UI to a page, database, Library, Settings or Workspace view.",
     inputSchema: schema({
@@ -67,17 +75,18 @@ export const AI_TOOLS = [
   },
   {
     name: "create_page",
-    description: "Create a new page with markdown content and optional parent/section. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block.",
+    description: "Create a new page with markdown content, optional parent/section and optional page properties. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block. For a Slides page pass properties:{page_type:'slides'} and separate slides with standalone --- lines. For advanced blocks/buttons/charts/summaries call read_feature_guide first.",
     inputSchema: schema({
       title: str("Page title"),
       markdown: str("Initial page body as markdown"),
       parentId: str("Optional parent page id"),
       section: str("Optional sidebar section id"),
+      properties: obj("Optional page properties, e.g. {page_type:'slides'} for Slides, icon, cover, full_width, toc"),
     }, ["title"]),
   },
   {
     name: "update_page",
-    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, `[label](url)` links, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property).",
+    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, checkboxes, quotes, dividers, code fences, `::: columns` layouts, `[label](url)` links, page links `[[DOC-id]]`, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property); set {page_type:'slides'} for Slides. Call read_feature_guide before writing advanced blocks (button/chart/summary/inline-database fences), formulas/date/button configs, or advanced views.",
     inputSchema: schema({
       id: str("Page id"),
       title: str("Optional new title"),
@@ -130,7 +139,7 @@ export const AI_TOOLS = [
   },
   {
     name: "create_database",
-    description: "Create a new database with sensible typed properties and optional initial rows in one call. The required title column is the primary page name; use titleColumnLabel (for example 'Phone name') instead of adding a duplicate name column. Choose property types that fit the data: select for brands/categories/status (with options), url for links, number for prices/quantities (with number formatting such as prefix '$' or suffix, decimals and thousands), date, checkbox, multi_select, long_text, email, phone, person, files or place. Avoid making every property text. Include rows keyed by the column keys (use 'title' for the primary title column; numbers as numbers, multi-select as arrays). Add more columns/rows later with add_column/add_row if needed.",
+    description: "Create a new database with sensible typed properties and optional initial rows in one call. The required title column is the primary page name; use titleColumnLabel (for example 'Phone name') instead of adding a duplicate name column. Choose property types that fit the data: select for brands/categories/status (with options), url for links, number for prices/quantities (with number formatting such as prefix '$' or suffix, decimals and thousands), date (including config.date.recurrence for recurring events), checkbox, multi_select, long_text, email, phone, person, files, place, relation, rollup, formula or button. Avoid making every property text. `config` carries advanced property configs (formula:{expr}, date:{format,recurrence}, button:{...}, relation:{target_table,cardinality}, rollup:{...}); call read_feature_guide for exact schemas before creating them. Include rows keyed by the column keys (use 'title' for the primary title column; numbers as numbers, multi-select arrays, relation arrays of page ids). Add more columns/rows later with add_column/add_row if needed.",
     inputSchema: schema({
       title: str("Database name"),
       parentId: str("Optional parent page id"),
@@ -141,10 +150,10 @@ export const AI_TOOLS = [
         properties: {
           key: str("Stable lowercase snake_case column key (derived from label when omitted)"),
           label: str("Display label"),
-          type: str("Property type: text, long_text, number, select, multi_select, date, checkbox, url, email, phone, person, files, place, relation, formula, rollup"),
+          type: str("Property type: text, long_text, number, select, multi_select, date, checkbox, url, email, phone, person, files, place, relation, rollup, formula, button"),
           options: arr("Select/multi-select option names or {name,color} objects", { description: "Option name string or {name, color}" }),
           number: obj("Number format {decimals?, thousands?, style?, prefix?, suffix?}"),
-          config: obj("Optional raw Baseless property config override"),
+          config: obj("Optional Baseless property config override (formula/date/button/relation/rollup/number/options; load read_feature_guide for schemas)"),
         },
         additionalProperties: true,
       }),
@@ -157,14 +166,14 @@ export const AI_TOOLS = [
   },
   {
     name: "add_column",
-    description: "Add a column to a database. Prefer a typed property: prop_type select/multi_select/url/email/phone/date/checkbox/text/long_text/number (number config supports {decimals,thousands,style,prefix,suffix}), or relation/formula/rollup. field_type is scalar|set|edge_ref|ordered_list; config carries property settings, for example {prop_type:'select', options:[{name:'Todo',color:'blue'}]}, {prop_type:'number', number:{decimals:0, prefix:'$'}} or {prop_type:'relation', relation:{target_table:'TBL-...', cardinality:'many'}}.",
+    description: "Add a column to a database. Prefer a typed property: prop_type select/multi_select/url/email/phone/date/checkbox/text/long_text/number (number config supports {decimals,thousands,style,prefix,suffix}), or relation/formula/rollup/button. field_type is scalar|set|edge_ref|formula|rollup|ordered_list; config carries property settings, for example {prop_type:'select', options:[{name:'Todo',color:'blue'}]}, {prop_type:'number', number:{decimals:0, prefix:'$'}}, {prop_type:'relation', relation:{target_table:'TBL-...', cardinality:'many'}}, {prop_type:'formula', formula:{expr:'...'}}, {prop_type:'date', date:{format:'date', recurrence:{every:1,unit:'year'}}} or {prop_type:'button', button:{...}}. Call read_feature_guide for formulas, recurring dates and buttons before creating those configs.",
     inputSchema: schema({
       tableId: str("Database id"),
       key: str("Stable column key (lowercase snake_case)"),
       label: str("Display label"),
       field_type: str("scalar, set, edge_ref or ordered_list (default inferred from prop_type)"),
-      config: obj("Optional property config (prop_type, options, relation, rollup, formula, date, number...)"),
-      prop_type: str("Property type hint: text, long_text, number, select, multi_select, date, checkbox, url, email, phone, person, files, place..."),
+      config: obj("Optional property config (prop_type, options, relation, rollup, formula, date/recurrence, button, number...)"),
+      prop_type: str("Property type hint: text, long_text, number, select, multi_select, date, checkbox, url, email, phone, person, files, place, relation, rollup, formula, button"),
       options: arr("Select/multi-select options (names or {name,color})", { description: "Option name string or {name, color}" }),
       number: obj("Number format {decimals?, thousands?, style?, prefix?, suffix?}"),
       create_reverse_column: bool("Create a paired reverse relation column"),
@@ -175,7 +184,7 @@ export const AI_TOOLS = [
   },
   {
     name: "update_column",
-    description: "Update a column's label, type or config. Pass the complete new config object when changing config.",
+    description: "Update a column's label, type, field_type or config. Pass the complete new config object (merged with existing settings) when changing config, including formula:{expr}, date:{format,display,recurrence}, button:{...}, relation:{...} or rollup:{...}; call read_feature_guide for exact schemas.",
     inputSchema: schema({ columnId: str("Column id"), label: str("New label"), field_type: str("New field type"), config: obj("New config object") }, ["columnId"]),
   },
   {
@@ -220,20 +229,29 @@ export const AI_TOOLS = [
   },
   {
     name: "upsert_view",
-    description: "Create or update a saved database view (table/list/board) with optional filter, visible_columns, hidden_columns, sort, group_by, layout, board and list_items.",
+    description: "Create or update a saved database view. Supports all six layouts: table, list, board, calendar, dashboard and timeline. Pass name, tableId and layout plus layout config: board {by,card_size,properties,show_cover,colored_cards,hidden_options,order}, list_items [{kind:'column'|'spacer'|'flex'|'separator', key?, width?}], calendar {dates,properties,show_property_names}, dashboard {columns:2|3|4, widgets:[{kind:'chart'|'metric', ...}]}, timeline {start,end,zoom,color_by,properties,show_property_names}, plus common filter/sort/group_by/summaries/row_formatting/open_mode. Read read_feature_guide topic 'views' before building advanced layouts (dashboard/timeline/calendar/list configs).",
     inputSchema: schema({
-      id: str("Existing view id (omit to create)"),
+      id: str("Existing view id to update (omit to create)"),
       tableId: str("Database id"),
       name: str("View name"),
-      filter: obj("Filter group {combinator:'and'|'or', children:[...]}"),
+      filter: obj("Filter tree {combinator:'and'|'or', children:[{field, op, value}|nested group]}"),
       visible_columns: arr("Visible column keys in display order", { type: "string" }),
       hidden_columns: arr("Hidden column keys", { type: "string" }),
       sort: arr("Sort entries {field, direction:'asc'|'desc'}", { type: "object" }),
       group_by: obj("Grouping {field, date?, number?}"),
-      layout: str("table, list or board"),
-      board: obj("Board config {by, card_size, properties, show_cover, colored_cards}"),
-      list_items: arr("List layout items", { type: "object" }),
-      icon: str("Optional icon"),
+      hidden_groups: arr("Group keys to hide", { type: "string" }),
+      hide_ungrouped: bool("Hide the ungrouped group"),
+      group_order: arr("Group key order", { type: "string" }),
+      layout: str("table, list, board, calendar, dashboard or timeline"),
+      list_items: arr("List layout items [{kind:'column',key}|{kind:'spacer',width}|{kind:'flex'}|{kind:'separator'}]", { type: "object" }),
+      board: obj("Board config {by, card_size, properties, show_cover, colored_cards, hidden_options, order}"),
+      calendar: obj("Calendar config {dates, properties, show_property_names}"),
+      dashboard: obj("Dashboard config {v:1, columns:2|3|4, widgets:[chart|metric widgets]}"),
+      timeline: obj("Timeline config {start, end, zoom, color_by, properties, show_property_names}"),
+      summaries: obj("Table footer summaries {columnKey: aggregationId}"),
+      row_formatting: obj("Conditional row formatting {rules:[{filter,color,enabled?}]}"),
+      open_mode: str("Row open mode: page, modal or panel"),
+      icon: str("Optional icon (material:name or emoji)"),
     }, ["tableId"]),
   },
   {
@@ -248,7 +266,7 @@ export const AI_TOOLS = [
   },
   {
     name: "set_view_options",
-    description: "Change view options (density, font, toc, max_width, row_limit, layout, view_tabs_position, show_view_counts, hide_all_rows).",
+    description: "Change view options (density, font, toc, max_width, row_limit, layout, view_tabs_position, show_view_counts, hide_all_rows) and layout configs (list_items, board, calendar, dashboard, timeline, row_formatting, summaries, open_mode). Call read_feature_guide topic 'views' before advanced layouts.",
     inputSchema: schema({
       kind: { type: "string", enum: ["page", "database"] },
       id: str("Page or database id"),
@@ -379,6 +397,7 @@ export function toolSpecsForProvider(tools = AI_TOOLS) {
 
 const TOOL_LABELS = {
   list_workspace: "Inspect workspace",
+  read_feature_guide: "Read feature guide",
   read_page: "Read page",
   read_database: "Read database",
   search_workspace: "Search workspace",
@@ -435,6 +454,6 @@ export function describeToolCall(name, args = {}) {
     return `${label} “${shortDetail(a.id || a.title)}”`;
   }
   const label = TOOL_LABELS[name] || name || "Tool";
-  const detail = a.query || a.url || a.title || a.name || a.id || a.tableId || a.rowId || a.columnId || a.slug || a.kind || "";
+  const detail = name === "read_feature_guide" && Array.isArray(a.topics) ? a.topics.join(", ") : (a.query || a.url || a.title || a.name || a.id || a.tableId || a.rowId || a.columnId || a.slug || a.kind || "");
   return detail ? `${label} “${shortDetail(detail)}”` : label;
 }

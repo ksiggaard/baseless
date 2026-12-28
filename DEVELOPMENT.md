@@ -1,7 +1,12 @@
 # Developing Baseless
 
 This file holds the developer-facing details that used to live in the
-README. For the product overview, see [README.md](README.md).
+README. For the product overview, see [README.md](README.md), and for
+contribution guidelines, the code of conduct and security reporting see
+[CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+and [SECURITY.md](SECURITY.md). The project is licensed under the
+[Apache License 2.0](LICENSE) (see [NOTICE](NOTICE) and
+[TRADEMARK.md](TRADEMARK.md)).
 
 Baseless builds on the work of others — see [CREDITS.md](CREDITS.md) for the
 libraries and external services it borrows and their licences.
@@ -128,6 +133,8 @@ commit subjects.
 
 ## Contributing / how we work
 
+- **`CONTRIBUTING.md`** — contributor guide: setup, pull request process,
+  testing expectations, licensing and community links.
 - **`docs/how-we-work.md`** — the working agreement: TDD is mandatory, how
   decisions are recorded, verification checklist, repo conventions.
 - **`docs/adr/`** — Architecture Decision Records: the *why* behind formats,

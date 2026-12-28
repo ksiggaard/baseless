@@ -4,7 +4,7 @@ import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall, toolSpecs
 
 test("AI tools cover reading, navigation, pages, databases and AI workspace, with valid schemas", () => {
   const names = AI_TOOLS.map((t: any) => t.name);
-  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_drawing", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
+  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "read_feature_guide", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_drawing", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
     assert.ok(names.includes(required), `missing AI tool ${required}`);
   }
   assert.equal(new Set(names).size, names.length, "tool names are unique");

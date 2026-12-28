@@ -869,7 +869,13 @@ property values. Open **Formatting** under **Conditional formatting** in the
   choose **Left tabs** or **Top tabs** to suit your window shape. When the
   window is narrow, left view tabs automatically turn into a horizontal bar
   above the database so they never squeeze the content; they return to the
-  left side when there is room again. The same Layout submenu has a
+  left side when there is room again. When horizontal view tabs (Top tabs,
+  the narrow horizontal bar, or an inline database) would overflow the
+  available width, they take one compact row instead of wrapping: the active
+  view becomes an expandable view selector button with a chevron. Click it to
+  open a menu listing every view (with icons, counts and a checkmark) and pick
+  another view; each row also has a `⋯` button for rename/icon/delete, and
+  the menu offers **New view…**. The same Layout submenu has a
   **Show page counts** toggle for the counts next to each view tab.
 - Use **Open pages as** in the **View** popover to choose how opening a page or
   card presents its page: **Page** (normal full page), **Modal** (centered

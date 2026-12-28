@@ -1,0 +1,11 @@
+export type SlideBlock = { type: string; text?: string; [key: string]: any };
+export type Slide = { index: number; blocks: SlideBlock[] };
+export type SlideBlockGroup = { kind: string; blocks?: SlideBlock[]; block?: SlideBlock };
+export type SlideLayout = "empty" | "title" | "section" | "image-grid" | "media" | "cards" | "content";
+export declare const SLIDES_PAGE_TYPE: "slides";
+export declare function isSlidesPageData(data: any): boolean;
+export declare function splitSlides(blocks: SlideBlock[]): Slide[];
+export declare function slideIndexForBlock(blocks: SlideBlock[], blockIndex: number): number;
+export declare function groupSlideBlocks(blocks: SlideBlock[]): SlideBlockGroup[];
+export declare function slideLayoutFor(blocks: SlideBlock[]): SlideLayout;
+export declare function defaultSlidesBlocks(): SlideBlock[];
