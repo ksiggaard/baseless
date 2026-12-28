@@ -1,4 +1,4 @@
-//! Database option lists (Notion-style multi-select/select options stored on
+//! Database option lists (multi-select/select options stored on
 //! the column config): add, rename (cascades to every row), delete (cascades),
 //! color, order; options persist even when no row uses them.
 use baseless_core::db;

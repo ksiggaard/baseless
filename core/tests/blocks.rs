@@ -1,4 +1,4 @@
-//! Notion-style block model: markdown body <-> block array (pure functions,
+//! Block model: markdown body <-> block array (pure functions,
 //! no file I/O). Markdown stays the on-disk format; blocks are the editing model.
 use baseless_core::blocks::{block_from_json, block_to_json, blocks_to_markdown, markdown_to_blocks, Block, BlockType};
 

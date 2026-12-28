@@ -1,4 +1,4 @@
-# ADR-0019: Formula property type (Notion-inspired expression language)
+# ADR-0019: Formula property type (database-inspired expression language)
 
 - **Status:** accepted
 - **Date:** 2026-12-20
@@ -8,7 +8,7 @@
 
 The owner wants formula properties: per-row expressions that can read the
 row's properties, fetch properties from related rows, merge outputs,
-calculate numbers and evaluate conditions — inspired by Notion formulas.
+calculate numbers and evaluate conditions — inspired by database formulas.
 The owner is a developer and accepts a technical syntax for advanced use.
 
 ## Decision
@@ -23,7 +23,7 @@ The owner is a developer and accepts a technical syntax for advanced use.
   postfix member/method calls, ternary, `and`/`or`/`not` + `&&`/`||`/`!`,
   lists `[...]`) and an evaluator over values
   `Null | Bool | Num | Text | Date(ms) | List | Row{id,table_id,title}`.
-  Notion-style built-ins: `if/ifs`, `let/lets`, `empty`, `length`,
+  Standard built-ins: `if/ifs`, `let/lets`, `empty`, `length`,
   `substring`, `contains`, `test/match/replace/replaceAll` (Rust `regex`
   crate), `lower/upper/trim/repeat/format/toNumber`, arithmetic + math
   functions, date functions (`now/today/parseDate/dateAdd/dateSubtract/
@@ -67,7 +67,7 @@ The owner is a developer and accepts a technical syntax for advanced use.
   filters/sorts and API consumers all need the value; the core already
   computes rollups the same way.
 - **A general JS/Python expression sandbox** — rejected: heavy, unsafe and
-  not Notion-like; a small purpose-built language is enough for the common
+  not database-like; a small purpose-built language is enough for the common
   cases and stays deterministic.
 - **Store formula results as ordinary cell values** — rejected: derived
   data in the op-log would go stale; read-model storage matches rollups.

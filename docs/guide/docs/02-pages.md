@@ -93,6 +93,21 @@ Write normally, then use these blocks:
   scatter and bubble charts, **drag across the plot area** to zoom into that
   portion; use **Reset zoom** to return to the full chart (drag again while
   zoomed to zoom further).
+- **Formula summary / sparkline** — type `/summary` to insert a compact live
+  metric or SVG sparkline from a Number, Formula or Rollup column. Choose the
+  database, value property, aggregation (Sum, Average, Minimum, Maximum,
+  Count, Last or First), Metric or Sparkline display, title/prefix/suffix/
+  decimals and colour. The block shows friendly empty/error states when its
+  database or column is missing and updates with the live data. See
+  **Databases → Formula summary blocks and sparklines**.
+- **Button** — type `/button` to insert a page-local button and open the flow
+  editor. A button can prompt for typed inputs, derive temporary variables
+  with formulas, branch with If / else, open pages/databases, create or query
+  database pages, set page properties, run batch update/delete actions, and
+  append or prepend blocks. See **Databases → Button properties and blocks**.
+- **Inline database** — type `/inline-database` to embed an existing or new
+  database in the page with its own page-local views and layouts. See
+  **Databases → Inline databases**.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
 - **Move a block to another page** — drag the block's handle (the dotted grip

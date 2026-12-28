@@ -1,4 +1,4 @@
-# Typed Properties (Notion-style) — Design
+# Typed Properties — Design
 
 **Date:** 2026-12-19
 **Scope:** Renderer (`properties-model.js` pure helpers, `app.js` property UI,
@@ -7,7 +7,7 @@ arbitrary frontmatter properties).
 
 ## Intent
 
-Turn the read-only key/value property list under the page title into Notion-style
+Turn the read-only key/value property list under the page title into database-style
 typed properties:
 
 - Each property row shows a **type icon** (≡ text, # number, ◎ select, ⋯ multi-select,
@@ -17,7 +17,7 @@ typed properties:
 - Clicking a row (or its drag handle) opens the **property menu**: Rename, Edit
   property (change type), Property visibility ▸ (Always show / Hide when empty /
   Always hide), Duplicate property, Delete property, Customize layout.
-- `+ Add property` opens the Notion-style picker: property-name input + searchable
+- `+ Add property` opens the typed property picker: property-name input + searchable
   type list (type icon + label). Choosing a type creates the property with a default
   value and starts editing.
 - Long text properties have a shape submenu: Paragraph / Bullets / One-liner.
@@ -97,7 +97,7 @@ otherwise text. Unknown type names → text.
 
 - Inline list under the title: rows `.prop-row` = `[type icon] [name] [value editor]`.
   Hover shows the drag handle `⋮⋮` and `⋯`; clicking the handle/row opens the
-  property menu. No more boxed table look (borderless rows like Notion).
+  property menu. No more boxed table look (borderless rows).
 - Value editors by type:
   - text/url/email/phone: inline input, Enter/blur commits, Escape cancels (empty
     clears the property value; the property stays with an empty default).

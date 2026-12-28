@@ -1,4 +1,4 @@
-// Pure model for Notion-style typed page properties.
+// Pure model for database-style typed page properties.
 // Types are stored in the page frontmatter as `types: {name: type}` and
 // per-property visibility/long-text shape as `prop_meta: {name: {...}}`.
 
@@ -340,7 +340,7 @@ export function columnIcon(def) {
 }
 
 /**
- * Database column mapping for the Notion-style property types.
+ * Database column mapping for the typed property types.
  * `columnSpecFor(propType)` → { field_type, config?: { prop_type } } for
  * `add_column`/`update_column`; `propTypeForColumn(def)` → the property type
  * id a column def exposes to the UI (config.prop_type or inferred).
@@ -394,7 +394,7 @@ export function columnKeyFor(name, existingKeys = []) {
   return `${base}_${i}`;
 }
 
-/** Notion-style option background colors (mirrors core OPTION_COLORS). */
+/** Option background colors (mirrors core OPTION_COLORS). */
 export const OPTION_COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
 
 /** Map option name → color from a column's config.options array. */

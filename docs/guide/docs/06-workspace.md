@@ -362,9 +362,61 @@ access permissions before syncing personal or sensitive notes.
 
 **Large files are a bad fit for Git.** Images, attachments, PDFs and other big
 binaries are stored in every revision of Git history, so repository size grows
-quickly and clones become slow. Keep large files out of Git workspaces (use a
-local backup or external file storage instead) and check the **assets/** and
-**attachments/** folders before enabling hosting.
+quickly and clones become slow. Use the workspace **S3 file storage** card to
+keep selected large files in S3-compatible object storage (or another local
+backup) and check the **assets/** and **attachments/** folders before enabling
+hosting.
+
+## S3 file storage (optional)
+
+Large files do not have to live in Git. Each workspace has its own **S3 file
+storage** card in the **Workspace** view for any S3-compatible object storage
+provider (AWS S3, Hetzner Object Storage, Scaleway, OVHcloud, IONOS,
+Infomaniak, Cloudflare R2, Backblaze B2, Wasabi, MinIO, Garage and others).
+
+S3 is a flat key/value store, not a folder filesystem. In this card,
+**Root folder (prefix)** is an optional key prefix inside the bucket that acts
+like the workspace's root folder. It defaults to `baseless/<workspace-folder>`
+so several workspaces can share one bucket, and can be cleared to use the
+bucket root. A shared bucket key is `<prefix>/<workspace-relative-path>`, so
+the prefix keeps workspace files separate.
+
+- **Connect** — choose a provider preset or **Custom S3-compatible**, then enter
+  the endpoint, bucket, region, root folder prefix, access key ID and secret
+  access key. **Path-style URLs** puts the bucket in the request path (needed
+  by many self-hosted/compatible services); turn it off for virtual-hosted
+  bucket URLs. **Test connection** checks the endpoint and bucket without
+  changing settings, and **Save settings** stores them for this workspace.
+- **What syncs** — non-secret settings and the small uploaded-file manifest
+  live in `workspace.json` under `storage`, so they travel with the workspace
+  through Git. Access keys stay only on this computer in
+  `.baseless/storage-auth.json` (protected with the system secret store when
+  available) and are never synced or shown back in the UI.
+- **Choose files** — the card lists eligible workspace files (images, audio,
+  attachments and other non-internal files; `docs/`, `log/`, `.git/`,
+  `.baseless/` and `local/` are excluded). Tick the files that should go to
+  S3, or use **Select all** / **Clear**. The selection is workspace-level.
+- **Local first + S3 backup** — the default mode. **Sync selected** uploads
+  new or changed selected files, keeps the local copies in the workspace, and
+  updates the manifest. If a file is missing locally later (for example on
+  another machine after pulling the workspace), visiting/opening it fetches
+  it from S3 automatically.
+- **S3 — load on demand** — uploads selected files and, after each successful
+  upload, removes the local copy from the workspace. Opening an image, audio
+  file or attachment downloads it from S3 on demand (hash-verified) into the
+  local workspace cache; use **Remove local** to drop a cached copy again.
+  **Download** restores a missing local copy explicitly.
+- **Overview** — the card shows how many files and how much data are stored in
+  S3, how many are selected, how many local copies remain, how many are
+  pending upload, the total eligible workspace data and a percentage bar of
+  workspace files stored in S3. Each file row shows its status (**Pending
+  upload**, **Backed up**, **Cached from S3**, **In S3 — load on demand**,
+  **Stored in S3** and so on) and actions for download, removing a local copy
+  or removing the remote copy (with confirmation). Removing a remote copy
+  unselects the file and keeps any local copy.
+- **Read-only workspaces** cannot change storage settings or files; the card
+  still displays the current overview. The bundled Documentation workspace
+  has no storage card.
 
 ## Updates and first launch warnings
 

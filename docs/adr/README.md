@@ -49,7 +49,7 @@ status line.
 | [0016](0016-local-release-notes.md) | Release notes written locally at `docs/releases/<version>.md`; no LLM in CI | accepted |
 | [0017](0017-database-filters-and-views.md) | Database filters (AND/OR groups), named views, group-by and multi-sort | accepted |
 | [0018](0018-board-view-and-status-removal.md) | Board view layout and removal of the status property primitive | accepted |
-| [0019](0019-formula-property.md) | Formula property type (Notion-inspired expression language) | accepted |
+| [0019](0019-formula-property.md) | Formula property type (database-inspired expression language) | accepted |
 | [0020](0020-per-install-ui-prefs-hide-app-menu.md) | Per-install UI preferences; hide the native application menu bar | accepted |
 | [0021](0021-native-wayland-for-os-display-scaling.md) | Native Wayland backend on Wayland sessions so Electron follows OS display scaling | accepted |
 | [0022](0022-sidebar-modes-and-compact-icon-rail.md) | Three sidebar modes (expanded, compact icon rail, hidden) with `Ctrl/Cmd+\` | accepted |
@@ -113,3 +113,5 @@ status line.
 | [0080](0080-summary-blocks-sparklines.md) | Formula summary blocks and sparkline SVG blocks driven by database numeric/formula columns | accepted |
 | [0081](0081-button-property-block.md) | Button property and block with flow-scoped temporary variables, branching, dialogs and database/page actions | accepted |
 | [0082](0082-ai-button-formula-assist.md) | Inline AI assistance in Button and Formula editors (describe flow/formula, AI fills the editor for review) | accepted |
+| [0083](0083-s3-workspace-storage.md) | Workspace-level S3-compatible large-file storage with file selection, backup/on-demand modes, on-demand asset loading and usage overview | accepted |
+| [0084](0084-extended-databases.md) | Throw-away extended databases bound to a source database share canonical rows, store extra columns/values under qualified keys, isolate siblings, warn on row deletion, support discard and dry-run merge | accepted |

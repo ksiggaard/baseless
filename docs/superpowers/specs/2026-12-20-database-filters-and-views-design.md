@@ -428,7 +428,7 @@ renders. A per-database **row limit** controls the page size.
 
 - Per-database table fields (in `tables`, via `set_view_options`, returned by
   `table_view` and `table`): `view_tabs_position`: `"left"` (default) or
-  `"top"` (horizontal tabs above the table, Notion-style); `view_tabs_visibility`:
+  `"top"` (horizontal tabs above the table, database-style); `view_tabs_visibility`:
   `"visible"` (default), `"auto"` (auto-hide: revealed on hover) or `"hidden"`.
   Validation: unknown values rejected (`invalid view_tabs_position '<x>'`,
   `invalid view_tabs_visibility '<x>'`).

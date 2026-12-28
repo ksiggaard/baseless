@@ -10,7 +10,7 @@ read-only mirror).
 ## Intent
 
 Let a database column carry a link to row(s) of **another database** the way
-Notion's relation property does:
+a relation property typically does:
 
 - **Projects.team** → rows of **Employees** (many team members).
 - **Projects.client** → rows of **Clients** (one client).
@@ -79,7 +79,7 @@ A relation column is `field_type: "edge_ref"`, `config.prop_type: "relation"`:
   table. No separate `reverse_of` flag.
 - **Cardinality is per-column and independent**; no automatic inversion.
   The relation setup dialog sets forward cardinality (`one`/`many`) and the
-  reverse column defaults to `many` (the common Notion case: one client ↔
+  reverse column defaults to `many` (the common case: one client ↔
   many projects → `client` forward is `one`, `projects` reverse is `many`).
   The user may pick either value for the reverse column. A write on a `one`
   column replaces what that cell held (see §3); it never re-writes other

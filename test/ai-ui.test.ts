@@ -199,3 +199,41 @@ test("AI workspace is a Library tab and the Library hides all AI UI while AI is 
   assert.match(app, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
   assert.match(app, /state\.ai\.open = false;[\s\S]{0,120}state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
 });
+
+test("assistant chat history lives in a composer popover with per-chat and clear-all deletion", () => {
+  assert.doesNotMatch(app, /class: "ai-chat-bar"/, "old full-width chat select row is gone");
+  assert.doesNotMatch(css, /\.ai-chat-bar\s*\{/, "old chat bar styles are gone");
+  assert.match(app, /chatsMenuOpen:\s*false/);
+  assert.match(app, /function renderAiChatHistoryControl\(/);
+  assert.match(app, /class: "ai-chats-select"/);
+  assert.match(app, /class: "ai-chats-trigger/);
+  assert.match(app, /class: "ai-chats-menu"/);
+  assert.match(app, /class: `ai-chats-option/);
+  assert.match(app, /class: "ai-chat-delete/);
+  assert.match(app, /class: "ai-chats-clear/);
+  assert.match(app, /async function deleteAiChat\(/);
+  assert.match(app, /async function clearAllAiChats\(/);
+  assert.match(app, /Delete all chats\?/);
+  assert.match(app, /state\.ai\.chats = \[\]/);
+  assert.match(app, /renderAiModeControl\(modeInfo\),\s*renderAiChatHistoryControl\(\)/, "chat button sits in the composer actions");
+  assert.match(app, /e\.target\.closest\?\.\("\.ai-chats-select"\)/, "outside click closes the chat list");
+  assert.match(css, /\.ai-chats-menu\s*\{[^}]*position:\s*absolute/);
+  assert.match(css, /\.ai-chats-menu\s*\{[^}]*bottom:/);
+  assert.match(css, /\.ai-chats-menu\s*\{[^}]*max-height:/);
+});
+
+test("assistant copy distinguishes local chat storage from sending messages to the provider", () => {
+  assert.doesNotMatch(app, /Chats stay on this computer/, "UI does not imply chats never leave the computer");
+  assert.doesNotMatch(app, /Chats are stored only on this computer/, "deletion dialogs do not imply chats are never sent");
+  assert.match(app, /Chats are saved on this computer and never synced to Git;\s*messages are sent to your selected AI provider/);
+  assert.doesNotMatch(guide, /Chats are stored only on this computer/);
+  assert.doesNotMatch(guide, /Chats stay on this computer/);
+  assert.match(guide, /Chats are saved on this computer and never synced to Git;\s*messages are sent to your selected AI provider/);
+  assert.match(guide, /messages? (?:are )?sent to (?:that|your selected AI) provider/i);
+  const welcome = readFileSync(new URL("../docs/guide/docs/00-welcome.md", import.meta.url), "utf8");
+  assert.doesNotMatch(welcome, /Chats stay on this computer/);
+  assert.match(welcome, /messages are sent to your chosen AI provider/i);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.doesNotMatch(readme, /Chats stay on/);
+  assert.match(readme, /messages go to the provider you choose/i);
+});

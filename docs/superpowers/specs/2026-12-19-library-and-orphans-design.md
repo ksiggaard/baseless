@@ -31,7 +31,7 @@ behaviour; new pages/databases created from the root still get a root parent.
 
 ## Definitions
 
-Two distinct orphan notions, both exposed in the Library:
+Two distinct orphan cases, both exposed in the Library:
 
 1. **Parentless** — no parent: page frontmatter `parent` absent/empty, or
    database `parent_id` NULL/empty. Already representable (no format change).

@@ -7,9 +7,9 @@
 ## Context
 
 `edge_ref` columns already pointed at rows/pages (ADR-0004), but a relation
-could not target a specific database, had no one-vs-many notion, the Add
+could not target a specific database, had no one-vs-many concept, the Add
 column picker showed Relation as disabled, and there was no way to make the
-link visible on the linked item. Notion-style relations are: pick a related
+link visible on the linked item. Database-style relations are: pick a related
 database, choose one or many, and optionally a reverse column on the related
 database ("Projects" on an Employee, "Team" on a Project).
 

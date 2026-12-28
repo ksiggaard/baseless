@@ -93,7 +93,7 @@ display.
 - **Require explicit `direction` always** — rejected: legacy configs and
   existing tests have none; inference keeps them working.
 - **Direct relation lookup (relation chip shows a target field without a
-  column)** — considered and not chosen; the rollup column is the Notion
+  column)** — considered and not chosen; the rollup column is the standard
   shape and reuses the existing engine.
 - **Enforce cardinality on rollups** — not applicable; the aggregate handles
   any number of linked rows.

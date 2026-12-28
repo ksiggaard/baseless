@@ -18,6 +18,29 @@ see everything on this page in action. Every demo page has a page of its own:
 hover a page and open its drag handle menu to choose **Open page**, hold
 `Ctrl/Cmd` and click the page name, or click a relation chip, to open it.
 
+## Database capabilities at a glance
+
+Baseless databases are more than a grid. Beyond typed columns you can:
+
+- build **Table, List, Board, Calendar, Dashboard and Timeline** views with
+  multiple sorts, nested AND/OR filters, date/number grouping, group
+  visibility/order, temporary view search, conditional row backgrounds,
+  custom tabs/icons and **Open pages as** page/modal/side-panel modes;
+- organise each page's properties with shared **sections, tabs, sizes and
+  display modes** (cards, stat tiles, callouts, meters, linked-record
+  galleries), pin key properties above tabs, and copy or import/export the
+  layout as JSON;
+- add **page templates** with preset properties, default title and content,
+  including dynamic `@prop`, `@date` and `@page` references;
+- create **relations, forward/inbound rollups and formulas** (including
+  formula results that stay clickable relation links);
+- embed **inline databases** with page-local views, and add **buttons**,
+  **formula summary/sparkline blocks** and **chart blocks** to any page;
+- create throw-away **extended databases** for review or campaign-specific
+  columns that share the source pages without changing the source schema;
+- use **locking, privacy and read-only** controls, plus export/import to
+  Excel (`.xlsx`) and OpenDocument (`.ods`) spreadsheets.
+
 ## Selecting many pages
 
 You can select several pages at once in **Table** and **List** views: drag
@@ -78,6 +101,72 @@ for confirmation and permanently removes the database together with its pages.
 4. Click a cell to edit it, then press `Enter` or click away to save.
 5. Resize columns by dragging the right edge of a header; drag a header to
    reorder columns.
+
+## Extended databases (throw-away extra columns)
+
+An **extended database** (extension) is a disposable set of extra properties
+attached to an existing source database without changing the source schema or
+values. The classic example is an **Employees** database with yearly
+**Performance Review 2025** and **Performance Review 2026** extensions: each
+review adds its own fields (performance descriptor, growth potential, impact of
+loss, retention risk) while sharing the same employee pages.
+
+1. Open the source database and choose **Create extension…** from its `⋯`
+   menu. Give it a name such as **Performance Review 2025**.
+2. The extension opens with an **Extension of …** banner and appears nested
+   under its source in the sidebar. Click the source name in the banner to
+   jump back to the source database.
+3. Add columns to the extension with **+ Add column** as usual, then edit the
+   extra cells. The source's own columns appear first with a lock badge and
+   are **read-only** here.
+4. Add pages from either database. A page added in the extension is the same
+   canonical source page, so it appears in the source and every sibling
+   extension immediately. Source edits and new pages also appear in every
+   extension.
+
+How extensions behave:
+
+- Extend a database from its `⋯` menu or via the `create_extension` command
+  (`sourceTableId`, `title`). Only one level is allowed: you cannot extend an
+  extension.
+- Multiple sibling extensions of the same source are independent: each owns its
+  own extra columns and values, and siblings may reuse the same extra
+  key/label. Extra columns cannot collide with source columns (key exact;
+  label case-insensitive/trimmed), and source columns cannot collide with live
+  extension columns.
+- The extension shows the source columns first as inherited, **read-only**
+  properties, followed by its own editable columns. Source page additions,
+  edits and deletions appear immediately in every extension.
+- Editing a source page's cell from an extension is rejected as read-only.
+  Edit inherited values from the source database; edit extra values in the
+  extension.
+- Extension extra columns do not support **Formula** or **Rollup** types and
+  cannot create reverse relation columns. A relation from an extension to a
+  normal database is allowed; a relation targeting an extension is rejected.
+- Deleting a page from an extension warns first: it deletes the single
+  canonical source page (also used by every sibling and the source). Deleting
+  a source page that carries extension data also warns first and lists the
+  affected extensions. Confirm the warning to proceed.
+- **Discard extension** (banner button or `⋯` menu) deletes only the
+  extension's extra columns, values, saved views and table metadata. Source
+  pages, source columns and sibling extensions are untouched. Deleting the
+  source database discards all of its extensions too. A locked extension (or
+  locked source) blocks edits, discard and merge.
+- **Merge into source…** is the explicit escape hatch that folds the
+  extension's columns and values into its source. A preview dialog shows the
+  columns, how many pages carry values, and any column key/label collisions;
+  collisions block the merge. Confirming moves the extension columns to the
+  source (keeping column ids), copies live values into normal source cells,
+  removes the qualified extension values, deletes extension views and deletes
+  the extension itself. Once merged, those properties are permanent source
+  columns. Extension cells are edited from the extension view; source page
+  property panels show source properties.
+- Technical storage: extension extra columns live with the extension table in
+  the change log, and their values are stored on the canonical source page
+  under reserved `__ext__/<extensionId>/<key>` field keys. User column keys
+  beginning with `__ext__/` are reserved and rejected. The source schema and
+  values remain clean; replaying the log recreates the same extension and
+  discard/merge state.
 
 ## Importing and exporting spreadsheets
 
@@ -380,8 +469,9 @@ Pages can embed a database directly: type `/inline-database` on an empty line
 and choose whether to **use an existing database** or **create a new one** as
 a child of the page.
 
-- An inline database supports the same **Table**, **List**, **Board** and
-  **Calendar** layouts and editing as a full database.
+- An inline database supports the same six view layouts (**Table**, **List**,
+  **Board**, **Calendar**, **Dashboard** and **Timeline**), filters, grouping,
+  conditional row formatting, open-page modes and editing as a full database.
 - Its **views belong to that page only** — creating, renaming or changing an
   inline view does not add it to the actual database. The pages and columns are
   still the database's real data, so edits show up everywhere.
@@ -431,20 +521,32 @@ everywhere.
 
 ### Table view
 
-The classic grid. Sort by one or more columns, resize and reorder columns,
-hide columns and show page counts. **Column settings** under **Table
-options** in the **View** popover shows, hides and reorders table columns.
-Good for editing lots of data at once.
+The classic grid. Click a cell to edit inline, drag column edges to resize,
+drag column headers to reorder, and drag a page's title handle to reorder
+pages in the database's custom order. Sorting by a column temporarily
+overrides custom drag order; clear the sort (or choose **Custom order**) to
+drag freely again. Use **Column settings** under **Table options** in the
+**View** popover to show, hide and reorder columns; the **Search visible
+columns…** box searches the title and visible cells without changing the
+view. New pages inherit matching filters, groups and templates as described
+above. Good for editing lots of data at once.
 When the table is wider than its frame, subtle fades and arrow buttons appear
 on the sides that still have more columns; click an arrow to scroll that way.
+Drag diagonally to select pages for bulk editing (see **Selecting many
+pages**), or open **Formatting → Conditional formatting** to colour whole
+page backgrounds from filter rules.
 
 ### List view
 
 A compact list layout that shows each page as a tidy line with selected
 properties. Open **List options** under **List layout** in the **View** popover
-to arrange properties, spacers, flexible spacers and separators with drag handles. Everything above
-the divider line is visible and everything below is hidden; drag items across
-the line (or drag the line) to show or hide them.
+to arrange properties, spacers, flexible spacers and separators with drag
+handles. Everything above the divider line is visible and everything below is
+hidden; drag items across the line (or drag the line) to show or hide them.
+List view supports the same temporary visible-column search, grouping,
+sorting, filters, row-marquee selection/bulk editing, conditional row
+formatting and **Open pages as** modes as Table view; clicking a page opens
+its page.
 
 ### Board view
 
@@ -726,6 +828,28 @@ property values. Open **Formatting** under **Conditional formatting** in the
   **All pages** tab when you have saved views you use more often.
 - Deleting a view removes only that view, never the pages.
 
+## Locking, privacy and read-only databases
+
+- **Lock database** in the database `⋯` menu makes its schema and data
+  read-only while you can still browse views, search, filter, export and use
+  copy-link actions. Unlock from the same menu. A lock blocks cell edits,
+  adding/deleting pages and columns, view/template/layout/button changes and
+  extension discard/merge; buttons render disabled in a locked database.
+- **Keep private from AI & MCP** hides the database and all its pages from the
+  built-in AI assistant and MCP clients while staying fully usable and
+  editable for you. A private badge appears by the title and an eye-off mark
+  in the sidebar.
+- **Workspace read-only** (Workspace view) blocks every edit for the whole
+  workspace; read, search, export and view switching still work. In a
+  read-only or locked view, temporary view/filter/sort/zoom choices work for
+  the session without saving.
+- For an **extended database**, both the source and extension locks matter:
+  shared-page edits, adds and deletes require both to be unlocked, and a
+  locked source or extension blocks discard and merge. Private/read-only rules
+  apply to extensions just like ordinary databases.
+- Inline databases use the same underlying database permissions and locks;
+  page-local view settings still follow the host page.
+
 ## Database page properties
 
 A database itself can have a name, icon, icon colour and cover. Open the
@@ -819,4 +943,8 @@ Rollup property from any database. Choose the database, value property,
 aggregation (Sum, Average, Minimum, Maximum, Count, Last or First), display
 kind (**Metric** or **Sparkline**), title/prefix/suffix/decimals and color.
 The block is read-only and updates from live rows; use **Settings** on the
-block to change it.
+block to change it. It shows a friendly empty state when no numeric values
+exist and an explanatory message when its database or column is missing; the
+configuration lives as JSON in a `summary` code fence in the page. Unlike
+chart blocks it has no axes, tooltips or zoom — use a chart block or
+Dashboard widget for interactive exploration.

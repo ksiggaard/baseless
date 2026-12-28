@@ -332,7 +332,7 @@ const state = {
   ai: {
     prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
-    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null, modeMenuOpen: false,
+    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null, modeMenuOpen: false, chatsMenuOpen: false,
     mode: normalizeAiMode(localStorage.getItem("baseless.aiMode")),
     sheetHeight: AI_SHEET_DEFAULT_FRACTION,
     panelWidth: (() => {
@@ -1438,7 +1438,7 @@ function saveTitle(id, title) {
 }
 
 // ---------------------------------------------------------------------------
-// Block model + Notion-style block editor
+// Block model + block editor
 // ---------------------------------------------------------------------------
 // A block: { type, text, checked? }. Types: paragraph, h1, h2, h3, bullet,
 // numbered, todo, quote, code, divider, raw. The core serializes blocks to
@@ -1533,7 +1533,7 @@ function blockEditorData() {
   if (!d) return null;
   if (!d.blocks) d.blocks = [];
   if (!d.__uid) d.__uid = { next: 1 };
-  // An empty page always has one empty paragraph to type into (like Notion).
+  // An empty page always has one empty paragraph to type into.
   if (d.blocks.length === 0) {
     const p = newBlock("paragraph", "");
     p.__uid = d.__uid.next++;
@@ -2056,8 +2056,8 @@ function applyCommand(type) {
   const uid = slash.blockUid;
   closeSlash();
   if (!b) return;
-  // Strip the "/query" trigger from the block's text (Notion-like: the slash
-  // command converts the block, it isn't content).
+  // Strip the "/query" trigger from the block's text (the slash command
+  // converts the block, it isn't content).
   if (typeof b.text === "string") {
     b.text = b.text.replace(/\s*\/[^\s]*$/, "").trimEnd();
   }
@@ -2464,12 +2464,159 @@ async function deleteElement(kind, id, mode = "cascade") {
   render();
 }
 
+/** Delete a database row through the core protocol, handling the extension
+ *  safety warning: deleting from an extension context or deleting a source row
+ *  that carries extension data asks for confirmation first, then removes the
+ *  single canonical source row. */
+async function deleteRowWithConfirmation(rowId, tableId = null, confirm = false) {
+  const args = { rowId };
+  if (tableId) args.tableId = realTableId(tableId);
+  if (confirm) args.confirm = true;
+  const r = await api.request("delete_row", args);
+  if (!r || !r.ok) { showToast((r && r.error) || "Could not delete page"); return null; }
+  const result = r.result || {};
+  if (result.needs_confirmation && !confirm) {
+    const exts = Array.isArray(result.extensions) ? result.extensions : [];
+    const names = exts.map((e) => e.title || e.name || e.id).filter(Boolean);
+    const list = names.length ? ` It currently carries extension data in: ${names.join(", ")}.` : "";
+    const ok = await confirmDialog({
+      title: "Delete shared page?",
+      message: `This page is shared with an extension. Deleting it removes the canonical row from the source database and from every extension sibling.${list} This can't be undone.`,
+      confirmLabel: "Delete page",
+    });
+    if (!ok) return null;
+    return deleteRowWithConfirmation(rowId, tableId, true);
+  }
+  return result;
+}
+
+/** Create a throw-away extension database bound to `sourceId`. */
+function openCreateExtensionDialog(sourceId, sourceData = null) {
+  document.querySelectorAll(".extension-dialog-overlay").forEach((n) => n.remove());
+  const sourceName = sourceData?.name || state.elements.find((e) => e.kind === "database" && e.id === sourceId)?.title || "database";
+  const overlay = el("div", { class: "confirm-overlay extension-dialog-overlay" });
+  const close = () => overlay.remove();
+  const input = el("input", { class: "form-input", type: "text", placeholder: "e.g. Performance Review 2025", value: `${sourceName} extension` });
+  const warning = el("div", { class: "form-warning", role: "alert" });
+  let busy = false;
+  const submit = async () => {
+    if (busy) return;
+    const title = input.value.trim();
+    if (!title) { warning.textContent = "Enter a name for the extension."; input.focus(); return; }
+    busy = true;
+    const r = await api.request("create_extension", { sourceTableId: sourceId, title });
+    busy = false;
+    if (!r || !r.ok) { warning.textContent = (r && r.error) || "Could not create extension"; return; }
+    close();
+    await api.request("ingest");
+    state.expanded.add(sourceId);
+    await refresh();
+    if (r.result && r.result.id) await openElement("database", r.result.id);
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } if (e.key === "Escape") { e.preventDefault(); close(); } });
+  input.addEventListener("input", () => { warning.textContent = ""; });
+  overlay.append(el("div", { class: "confirm-dialog extension-dialog", role: "dialog", "aria-label": "Create extension" },
+    el("h3", {}, `Extend “${sourceName}”`),
+    el("div", { class: "form-hint" }, "An extension adds its own extra columns and values to this database's rows without changing the source schema. Source rows and edits appear here automatically; sibling extensions stay isolated. You can discard the extension later without touching the source."),
+    input,
+    warning,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", onclick: submit }, "Create extension"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  requestAnimationFrame(() => { input.focus(); input.select?.(); });
+}
+
+/** Discard an extension; only its own columns, values and views are removed. */
+async function confirmDiscardExtension(extId, extData = null) {
+  const name = extData?.name || state.elements.find((e) => e.kind === "database" && e.id === extId)?.title || "extension";
+  const ok = await confirmDialog({
+    title: `Discard “${name}”?`,
+    message: "This removes only the extension's extra columns, values and views. The source database, its rows and sibling extensions are untouched. This can't be undone.",
+    confirmLabel: "Discard extension",
+  });
+  if (!ok) return false;
+  await deleteElement("database", extId, "cascade");
+  return true;
+}
+
+/** Preview then apply merging an extension's columns and values into its source. */
+async function openMergeExtensionDialog(extId, extData = null) {
+  const r = await api.request("merge_extension", { extensionId: extId, dryRun: true });
+  if (!r || !r.ok) { showToast((r && r.error) || "Could not preview merge"); return; }
+  const preview = r.result || {};
+  document.querySelectorAll(".merge-dialog-overlay").forEach((n) => n.remove());
+  const overlay = el("div", { class: "confirm-overlay merge-dialog-overlay" });
+  const close = () => overlay.remove();
+  const sourceName = state.elements.find((e) => e.kind === "database" && e.id === preview.source_table_id)?.title || preview.source_table_id || "source";
+  const extName = extData?.name || state.elements.find((e) => e.kind === "database" && e.id === extId)?.title || "extension";
+  const conflicts = Array.isArray(preview.conflicts) ? preview.conflicts : [];
+  const cols = Array.isArray(preview.columns) ? preview.columns : [];
+  const canMerge = preview.can_merge !== false && conflicts.length === 0;
+  const ro = currentReadonly() || !!(extData?.locked);
+  const rows = Number(preview.rows_with_values || 0);
+  const totalRows = Number(preview.row_count || 0);
+  const colList = el("div", { class: "merge-column-list" },
+    ...cols.map((c) => el("div", { class: "merge-column-row" },
+      el("span", { class: "merge-column-key" }, c.key),
+      el("span", { class: "merge-column-label" }, c.label || c.key),
+      el("span", { class: "merge-column-type" }, c.field_type || "scalar"),
+    )),
+  );
+  const conflictList = conflicts.length ? el("div", { class: "merge-conflicts" },
+    ...conflicts.map((c) => el("div", { class: "merge-conflict-row" }, `“${c.label || c.key}” conflicts with ${c.conflicts_with === "source" ? "source" : "sibling extension"} column “${c.existing_key || c.existing_label || ""}”`)),
+  ) : null;
+  let busy = false;
+  const apply = async () => {
+    if (busy || !canMerge) return;
+    busy = true;
+    const res = await api.request("merge_extension", { extensionId: extId });
+    busy = false;
+    if (!res || !res.ok) { showToast((res && res.error) || "Could not merge extension"); return; }
+    close();
+    await refresh();
+    showToast(`Merged extension into ${sourceName}`);
+    const target = res.result?.source_table_id || preview.source_table_id;
+    if (target) await openElement("database", target);
+  };
+  overlay.append(el("div", { class: "confirm-dialog merge-dialog", role: "dialog", "aria-label": "Merge extension" },
+    el("h3", {}, `Merge “${extName}” into ${sourceName}`),
+    el("div", { class: "form-hint" }, "This moves the extension's columns into the source database, copies its values into normal source cells and deletes the extension. It is the explicit escape hatch from a throw-away extension to permanent source columns."),
+    el("div", { class: "merge-summary" }, `${cols.length} column${cols.length === 1 ? "" : "s"} · ${rows} of ${totalRows} page${totalRows === 1 ? "" : "s"} with values`),
+    colList,
+    conflictList,
+    !canMerge ? el("div", { class: "form-warning", role: "alert" }, "Resolve the column collisions before merging.") : null,
+    ro ? el("div", { class: "form-hint" }, "The extension or workspace is locked/read-only — unlock it to merge.") : null,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary", type: "button", disabled: (!canMerge || ro) ? "" : null, onclick: apply }, "Merge into source"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  requestAnimationFrame(() => overlay.querySelector(".small-btn.primary")?.focus?.());
+}
+
 async function confirmAndDeleteElement(kind, id, element = null) {
   const el = element || state.elements.find((e) => e.kind === kind && e.id === id)
     || (state.selection.kind === kind && state.selection.id === id
-      ? { kind, id, title: kind === "page" ? state.selection.data?.title : state.selection.data?.name }
+      ? { kind, id, title: kind === "page" ? state.selection.data?.title : state.selection.data?.name, source_table_id: state.selection.data?.source_table_id }
       : null);
   const name = el?.title || el?.name || id;
+  const isExtension = kind === "database" && !!(el?.source_table_id || (state.selection.kind === "database" && state.selection.id === id && state.selection.data?.source_table_id));
+  if (isExtension) {
+    const ok = await confirmDialog({
+      title: `Discard “${name}”?`,
+      message: "This removes only the extension's extra columns, values and views. The source database, its rows and sibling extensions are untouched. This can't be undone.",
+      confirmLabel: "Discard extension",
+    });
+    if (!ok) return;
+    await deleteElement(kind, id, "cascade");
+    return;
+  }
   const descendants = descendantIds(id);
   if (descendants.length > 0) {
     const mode = await confirmDeleteDialog({
@@ -2515,8 +2662,20 @@ async function deleteRowPage(row, pageId = null) {
   const gone = new Set([rowId, deletedPageId].filter(Boolean));
   // Drop any debounced save for the page that is about to be deleted.
   if (bodySaveTimer) { clearTimeout(bodySaveTimer); bodySaveTimer = null; }
-  const r = await api.request("delete_row", { rowId });
-  if (!r || !r.ok) { showToast((r && r.error) || "Could not delete page"); return false; }
+  let delRes = await api.request("delete_row", { rowId });
+  if (!delRes || !delRes.ok) { showToast((delRes && delRes.error) || "Could not delete page"); return false; }
+  if (delRes.result && delRes.result.needs_confirmation) {
+    const exts = Array.isArray(delRes.result.extensions) ? delRes.result.extensions : [];
+    const names = exts.map((e) => e.title || e.name || e.id).filter(Boolean);
+    const ok = await confirmDialog({
+      title: "Delete shared page?",
+      message: `This page is shared with an extension. Deleting it removes the canonical page from the source database and from every extension sibling.${names.length ? ` It carries extension data in: ${names.join(", ")}.` : ""} This can't be undone.`,
+      confirmLabel: "Delete page",
+    });
+    if (!ok) return false;
+    delRes = await api.request("delete_row", { rowId, confirm: true });
+    if (!delRes || !delRes.ok) { showToast((delRes && delRes.error) || "Could not delete page"); return false; }
+  }
   // Modal / side-panel row page: close it without saving and reload the view
   // underneath (the calendar, board, table or originating page).
   const modal = state.cardModal;
@@ -2581,6 +2740,17 @@ async function sidebarAction(action, kind, id, element) {
     return;
   }
   if (action === "delete") {
+    const isExtension = kind === "database" && !!(element?.source_table_id || (state.selection.kind === "database" && state.selection.id === id && state.selection.data?.source_table_id));
+    if (isExtension) {
+      const ok = await confirmDialog({
+        title: `Discard “${element?.title || id}”?`,
+        message: "This removes only the extension's extra columns, values and views. The source database, its rows and sibling extensions are untouched. This can't be undone.",
+        confirmLabel: "Discard extension",
+      });
+      if (!ok) return;
+      await deleteElement(kind, id, "cascade");
+      return;
+    }
     const descendants = descendantIds(id);
     const name = element?.title || element?.name || id;
     if (descendants.length > 0) {
@@ -3091,12 +3261,13 @@ function renderSidebarItems() {
       el(
         "div",
         {
-          class: `sidebar-row${active ? " active" : ""}${hasChildren ? " has-children" : ""}${expanded ? " expanded" : ""}`,
+          class: `sidebar-row${active ? " active" : ""}${hasChildren ? " has-children" : ""}${expanded ? " expanded" : ""}${e.kind === "database" && e.source_table_id ? " is-extension" : ""}`,
           style: depth > 0 ? `--tree-depth:${depth * 16}px` : "",
           "data-kind": e.kind,
           "data-id": e.id,
           "data-depth": String(depth),
           "data-parent": e.parent_id || "",
+          "data-source-table-id": e.kind === "database" ? (e.source_table_id || "") : null,
           "data-tree": treeMode ? "1" : null,
           oncontextmenu: (ev) => {
             ev.preventDefault();
@@ -3134,6 +3305,7 @@ function renderSidebarItems() {
               : null,
           ),
           el("span", { class: "item-label" }, e.title || e.id),
+          e.kind === "database" && e.source_table_id ? el("span", { class: "extension-mark mi", title: "Extension of another database" }, "extension") : null,
           isElementPrivate(e) ? el("span", { class: "private-mark mi", title: "Private — hidden from AI and MCP" }, "visibility_off") : null,
         ),
         el(
@@ -3612,7 +3784,7 @@ async function reloadTable(id) {
   rerenderMain();
 }
 
-/** "+ Add column": Notion-style property picker (name + type list). */
+/** "+ Add column": property picker (name + type list). */
 function openAddColumnDialog(tableId, tableData, rowPageId = null, opts = {}) {
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
@@ -3900,7 +4072,7 @@ function openRelationOptionsDialog(def, tableId) {
   });
 }
 
-/** "Change type": pick a Notion-style property type for an existing column. */
+/** "Change type": pick a property type for an existing column. */
 function openChangeColumnTypeDialog(def, tableId) {
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
@@ -3944,9 +4116,9 @@ function openChangeColumnTypeDialog(def, tableId) {
   search.focus();
 }
 
-/** Column (property) menu opened by clicking the column header. Notion-style:
- *  inline name input, Change type ▸, Sort ▸, Edit options…, Icon…, Duplicate,
- *  Configure rollup…, Delete property. */
+/** Column (property) menu opened by clicking the column header: inline name
+ *  input, Change type ▸, Sort ▸, Edit options…, Icon…, Duplicate, Configure
+ *  rollup…, Delete property. */
 function openColumnMenu(anchor, def, tableId, colLabel) {
   closePropPopover();
   document.querySelectorAll(".column-menu").forEach((n) => n.remove());
@@ -4060,7 +4232,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     }
   };
 
-  // Inline property name input (Notion style), with the property icon.
+  // Inline property name input, with the property icon.
   const nameInput = el("input", { class: "col-menu-name", type: "text", value: label, "aria-label": "Property name" });
   nameInput.addEventListener("blur", () => { const v = nameInput.value.trim(); if (v && v !== label) rename(v); });
   nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); nameInput.blur(); } if (e.key === "Escape") { e.preventDefault(); closeMenu(); } });
@@ -5098,7 +5270,7 @@ function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
             e.preventDefault(); e.stopPropagation();
             closeDbRowMenu();
             if (isCurrent) return;
-            const res = await dbRequest("set_cell", { rowId: row.id, key: move.key, value: col === "" ? null : col });
+            const res = await dbRequest("set_cell", { rowId: row.id, key: move.key, tableId: realTableId(tableId), value: col === "" ? null : col });
             if (res) await reloadTable(tableId);
           },
         }, el("span", { class: "prop-menu-icon mi" }, isCurrent ? "check" : "view_column"), el("span", { class: "prop-menu-label" }, label)));
@@ -5129,7 +5301,19 @@ function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
   if (!locked) {
     if (menu.children.length) menu.append(el("div", { class: "menu-sep" }));
     menu.append(item("Delete card", "delete", async () => {
-      const res = await dbRequest("delete_row", { rowId: row.id });
+      const ctxId = realTableId(tableId);
+      let res = await dbRequest("delete_row", { rowId: row.id, tableId: ctxId });
+      if (res && res.needs_confirmation) {
+        const exts = Array.isArray(res.extensions) ? res.extensions : [];
+        const names = exts.map((e) => e.title || e.name || e.id).filter(Boolean);
+        const ok = await confirmDialog({
+          title: "Delete shared page?",
+          message: `This page is shared with an extension. Deleting it removes the canonical page from the source database and from every extension sibling.${names.length ? ` It carries extension data in: ${names.join(", ")}.` : ""} This can't be undone.`,
+          confirmLabel: "Delete page",
+        });
+        if (!ok) return;
+        res = await dbRequest("delete_row", { rowId: row.id, tableId: ctxId, confirm: true });
+      }
       if (res) await reloadTable(tableId);
     }, "danger"));
   }
@@ -5188,7 +5372,7 @@ function openRowMenu(anchor, rowId, tableId) {
     el("div", { class: "menu-sep" }),
     item(selected ? "Deselect page" : "Select page", "check_box", () => toggleRowSelection(tableId, rowId)),
     item("Delete page", "delete", async () => {
-      const res = await dbRequest("delete_row", { rowId });
+      const res = await deleteRowWithConfirmation(rowId, tableId);
       if (res) await reloadTable(tableId);
     }, "danger"),
   );
@@ -5246,8 +5430,9 @@ async function deleteSelectedRows(tableId) {
   const sel = rowSelectionFor(tableId);
   const ids = [...sel];
   for (const id of ids) {
-    const res = await dbRequest("delete_row", { rowId: id });
+    const res = await deleteRowWithConfirmation(id, tableId);
     if (res) sel.delete(id);
+    else break;
   }
   rerenderMain();
   await reloadTable(tableId);
@@ -5397,7 +5582,7 @@ function openBulkPropertiesDialog(tableId, data) {
         }
       }
       for (const change of changes) {
-        const r = await api.request("set_cell", { rowId: row.id, key: change.key, value: change.value });
+        const r = await api.request("set_cell", { rowId: row.id, key: change.key, tableId: realTableId(tableId), value: change.value });
         if (r && r.ok) changed = true;
         else failures.push(r?.error || `Could not update ${row.id}`);
       }
@@ -5577,7 +5762,9 @@ function renderEditableCell(row, def, tableId) {
   const ftype = def.field_type || "scalar";
   const isTitle = def.key === "title" || def.key === "name";
   const ptype = isTitle ? "text" : propTypeForColumn(def);
-  const ro = currentReadonly();
+  const inherited = def.read_only === true || def.inherited === true;
+  const ro = currentReadonly() || inherited;
+  const tableContextId = realTableId(tableId);
   const isSet = ftype === "set" || ftype === "edge_ref" || ftype === "ordered_list";
   const overflow = columnOverflow(def);
   // Mark the cell with its column's long-content mode (ellipsis | wrap | resize).
@@ -5587,7 +5774,7 @@ function renderEditableCell(row, def, tableId) {
   };
 
   const commit = async (value) => {
-    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value });
+    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value });
     if (res) await reloadTable(tableId);
   };
 
@@ -5618,16 +5805,18 @@ function renderEditableCell(row, def, tableId) {
   }
 
   if (ro) {
-    // Read-only cells: plain chips/text, no inputs or add buttons.
-    if (ptype === "place") return cell({ class: "place-cell" }, val ? placeChip(val) : el("span", { class: "prop-placeholder" }, "—"));
-    if (ptype === "date") return cell({ class: "date-cell" }, dateEditorControl(val, dateConfigForColumn(def), true, () => {}));
-    if (ptype === "checkbox") return cell({}, val === true ? "✓" : "—");
-    if (val == null || val === "") return cell({ class: "empty" }, "—");
-    if (Array.isArray(val)) return cell({}, el("div", { class: "cell-pills" }, ...val.map((x) => el("span", { class: "chip" }, String(x)))));
+    // Read-only cells: plain chips/text, no inputs or add buttons. Inherited
+    // source columns in an extension are read-only too.
+    const roAttrs = (attrs = {}) => ({ ...attrs, class: `${attrs.class || ""}${inherited ? " cell-inherited" : ""}`.trim(), title: inherited ? "Inherited from the source database — read-only here" : attrs.title });
+    if (ptype === "place") return cell(roAttrs({ class: "place-cell" }), val ? placeChip(val) : el("span", { class: "prop-placeholder" }, "—"));
+    if (ptype === "date") return cell(roAttrs({ class: "date-cell" }), dateEditorControl(val, dateConfigForColumn(def), true, () => {}));
+    if (ptype === "checkbox") return cell(roAttrs(), val === true ? "✓" : "—");
+    if (val == null || val === "") return cell(roAttrs({ class: "empty" }), "—");
+    if (Array.isArray(val)) return cell(roAttrs(), el("div", { class: "cell-pills" }, ...val.map((x) => el("span", { class: "chip" }, String(x)))));
     if (isTitle) {
       const iconNode = renderIconEl(row.page_icon, row.page_icon_image, { className: "cell-page-icon", color: row.page_icon_color })
         || defaultTypeIcon("page", "cell-page-icon");
-      return cell({ class: "cell-title" }, el("div", {
+      return cell(roAttrs({ class: "cell-title" }), el("div", {
         class: "cell-title-inner",
         title: row.page ? `${PRIMARY_MOD}-click to open page` : null,
         onmousedown: (e) => {
@@ -5638,7 +5827,7 @@ function renderEditableCell(row, def, tableId) {
         },
       }, el("span", { class: "cell-title-icon" }, iconNode), el("span", { class: "cell-title-text" }, typeof val === "object" ? JSON.stringify(val) : String(val))));
     }
-    return cell({}, typeof val === "object" ? JSON.stringify(val) : String(val));
+    return cell(roAttrs(), typeof val === "object" ? JSON.stringify(val) : String(val));
   }
 
   if (ptype === "checkbox") {
@@ -5660,7 +5849,7 @@ function renderEditableCell(row, def, tableId) {
         const next = row[label] !== true;
         row[label] = next;
         paint(btn, next);
-        const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: next });
+        const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value: next });
         if (!res) { row[label] = !next; paint(btn, !next); return; }
         const data = currentTableData(tableId);
         if (!data) return;
@@ -5761,7 +5950,7 @@ function renderEditableCell(row, def, tableId) {
     const shown = cardinality === "one" ? titles.slice(0, 1) : titles;
     const td = cell({ class: "cell-edit cell-relation-cell" });
     const openPicker = async () => {
-      const members = await liveRelationMembers(row.id, def.key);
+      const members = await liveRelationMembers(row.id, def.key, tableId);
       // Display order follows the cell's titles when they match resolved ids.
       const selected = members.map((m) => ({ id: String(m.id), title: String(m.title || m.id) }));
       openRefPicker(td, {
@@ -5771,12 +5960,12 @@ function renderEditableCell(row, def, tableId) {
         filter: rel.filter || null,
         selected,
         onAdd: async (targetId) => {
-          const cur = (await liveRelationMembers(row.id, def.key)).map((m) => String(m.id));
+          const cur = (await liveRelationMembers(row.id, def.key, tableId)).map((m) => String(m.id));
           const next = cardinality === "one" ? [targetId] : [...new Set([...cur, targetId])];
           await setRelationValue(tableId, row.id, def.key, next, cardinality);
         },
         onRemove: async (targetId) => {
-          const cur = (await liveRelationMembers(row.id, def.key)).map((m) => String(m.id));
+          const cur = (await liveRelationMembers(row.id, def.key, tableId)).map((m) => String(m.id));
           await setRelationValue(tableId, row.id, def.key, cur.filter((id) => id !== targetId), cardinality);
         },
       });
@@ -5784,14 +5973,14 @@ function renderEditableCell(row, def, tableId) {
     // Removal resolves the id that actually carries this title (the display
     // list comes from the table read; ids come from the read model).
     const removeByTitle = async (title) => {
-      const members = await liveRelationMembers(row.id, def.key);
+      const members = await liveRelationMembers(row.id, def.key, tableId);
       const hit = members.find((m) => String(m.title) === title) || members.find((m) => m.id === title);
       if (!hit) return;
       const ids = members.map((m) => m.id).filter((id) => id !== hit.id);
       await setRelationValue(tableId, row.id, def.key, ids, cardinality);
     };
     const openChip = async (title) => {
-      const members = await liveRelationMembers(row.id, def.key);
+      const members = await liveRelationMembers(row.id, def.key, tableId);
       const hit = members.find((m) => String(m.title) === title) || members.find((m) => m.id === title);
       if (!hit) { showToast("Reference not found"); return; }
       await openRefTarget(hit.id, hit);
@@ -5854,14 +6043,14 @@ function renderEditableCell(row, def, tableId) {
     // Relation: ref picker. Other sets: inline tag input.
     if (ftype === "edge_ref") {
       const openLegacyPicker = async () => {
-        const cur = (await liveSetMembers(row.id, def.key)).map(String);
+        const cur = (await liveSetMembers(row.id, def.key, tableId)).map(String);
         openRefPicker(td, {
           cardinality: "many",
           selected: cur.map((id) => ({ id, title: id })),
           onAdd: (targetId) => setCellMembers(tableId, row.id, def.key, targetId),
           onRemove: async (targetId) => {
-            const ids = (await liveSetMembers(row.id, def.key)).map(String).filter((id) => id !== targetId);
-            const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: ids.length ? ids : null });
+            const ids = (await liveSetMembers(row.id, def.key, tableId)).map(String).filter((id) => id !== targetId);
+            const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value: ids.length ? ids : null });
             if (res) await reloadTable(tableId);
           },
         });
@@ -5916,7 +6105,7 @@ function renderEditableCell(row, def, tableId) {
     }
     const newVal = text === "" ? null : text;
     if ((val == null ? null : String(val)) === (newVal == null ? null : String(newVal))) return;
-    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, value: newVal });
+    const res = await dbRequest("set_cell", { rowId: row.id, key: def.key, tableId: tableContextId, value: newVal });
     if (res) await reloadTable(tableId);
   });
   if (isTitle) {
@@ -6040,17 +6229,29 @@ function openCellSelectPopover(anchor, current, options, onPick, colorMap = {}) 
  * taken verbatim (an id from the ref picker, or a tag string for a set).
  */
 async function setCellMembers(tableId, rowId, key, change) {
-  const ids = await liveSetMembers(rowId, key);
+  const ids = await liveSetMembers(rowId, key, tableId);
   if (!ids.includes(change)) ids.push(change);
-  const res = await dbRequest("set_cell", { rowId, key, value: ids });
+  const res = await dbRequest("set_cell", { rowId, key, tableId: realTableId(tableId), value: ids });
   if (res) await reloadTable(tableId);
 }
 
+/** Storage field key of a column in a table context: extension columns use
+ *  the reserved qualified key `__ext__/<extensionId>/<localKey>`. */
+function cellStorageKey(tableId, key) {
+  if (!tableId) return key;
+  const real = realTableId(tableId);
+  const data = currentTableData(real);
+  const el = state.elements.find((e) => e.kind === "database" && e.id === real);
+  const isExtension = !!(data && data.source_table_id) || !!(el && el.source_table_id);
+  return isExtension ? `__ext__/${real}/${key}` : key;
+}
+
 /** Current live member ids of a set/edge_ref cell (read model query). */
-async function liveSetMembers(rowId, key) {
+async function liveSetMembers(rowId, key, tableId = null) {
   const q = (v) => String(v).replaceAll("'", "''");
+  const fieldKey = cellStorageKey(tableId, key);
   const cur = await api.request("query", {
-    sql: `SELECT value FROM row_field_set WHERE row_id = '${q(rowId)}' AND field_key = '${q(key)}'
+    sql: `SELECT value FROM row_field_set WHERE row_id = '${q(rowId)}' AND field_key = '${q(fieldKey)}'
           AND (tomb_hlc IS NULL OR add_hlc > tomb_hlc OR (add_hlc = tomb_hlc AND add_node > tomb_node)) ORDER BY value`,
   });
   return cur.ok ? (cur.result.rows || []).map((x) => x.value) : [];
@@ -6060,15 +6261,16 @@ async function liveSetMembers(rowId, key) {
  *  resolved titles shown by `table` (value order = member id order; the
  *  title is the refs title, raw id fallback). The read-model id order is the
  *  canonical one, so removing by id is always correct. */
-async function liveRelationMembers(rowId, key) {
+async function liveRelationMembers(rowId, key, tableId = null) {
   const q = (v) => String(v).replaceAll("'", "''");
+  const fieldKey = cellStorageKey(tableId, key);
   const cur = await api.request("query", {
     sql: `SELECT s.value AS id, COALESCE(NULLIF(r.title, ''), s.value) AS title,
                  COALESCE(r.kind, '') AS kind,
                  (SELECT json_extract(p.value_json, '$') FROM row_field_scalar p
                    WHERE p.row_id = s.value AND p.field_key = 'page' AND p.overlay = '' AND p.deleted = 0 LIMIT 1) AS page
           FROM row_field_set s LEFT JOIN refs r ON r.entity_id = s.value AND r.overlay = ''
-          WHERE s.row_id = '${q(rowId)}' AND s.field_key = '${q(key)}'
+          WHERE s.row_id = '${q(rowId)}' AND s.field_key = '${q(fieldKey)}'
             AND (s.tomb_hlc IS NULL OR s.add_hlc > s.tomb_hlc OR (s.add_hlc = s.tomb_hlc AND s.add_node > s.tomb_node))
           ORDER BY s.value`,
   });
@@ -6099,7 +6301,7 @@ async function openRefTarget(entityId, known = null) {
 /** Set a relation cell's member ids (one-cardinality clamps to one id). */
 async function setRelationValue(tableId, rowId, key, ids, cardinality) {
   const next = relationSetValue([], ids, cardinality);
-  const res = await dbRequest("set_cell", { rowId, key, value: next.length ? next : null });
+  const res = await dbRequest("set_cell", { rowId, key, tableId: realTableId(tableId), value: next.length ? next : null });
   if (res) await reloadTable(tableId);
 }
 
@@ -6545,9 +6747,10 @@ function renderEditableTable(tableId, data) {
     const headRow = el("tr", {});
     for (const c of columns) {
       const def = columnDefByLabel(defs, c);
+      const inherited = !!(def && (def.read_only === true || def.inherited === true));
       const hs = headerSortState(tableId, data, c);
       const sorted = hs ? hs.dir : null;
-      const th = el("th", { class: `th-sortable${sorted ? " sorted" : ""}`, title: sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"}` : "Column options", "data-col-key": c, "data-col-id": def ? def.id : "" });
+      const th = el("th", { class: `th-sortable${inherited ? " col-inherited" : ""}${sorted ? " sorted" : ""}`, title: inherited ? "Inherited from the source database — read-only here" : (sorted ? `Sorted ${sorted === "asc" ? "ascending" : "descending"}` : "Column options"), "data-col-key": c, "data-col-id": def ? def.id : "", "data-inherited": inherited ? "1" : null });
       const w = columnWidth(def);
       if (w != null) th.style.width = `${w}px`;
       if (def) {
@@ -6556,8 +6759,9 @@ function renderEditableTable(tableId, data) {
         th.append(el("span", { class: "prop-type-icon mi th-type-icon", title: tdef ? tdef.label : "" }, columnIcon(def)));
       }
       th.append(el("span", { class: "th-label" }, c));
+      if (inherited) th.append(el("span", { class: "mi th-inherited-lock", title: "Inherited from source — read-only", "aria-hidden": "true" }, "lock"));
       if (sorted) th.append(el("span", { class: `th-sort-arrow${sorted === "desc" ? " desc" : ""}`, "aria-hidden": "true" }, "↑"));
-      if (def && !ro) {
+      if (def && !ro && !inherited) {
         th.classList.add("th-clickable");
         th.addEventListener("mousedown", (e) => {
           if (e.button !== 0) return;
@@ -6818,7 +7022,7 @@ function renderEditableTable(tableId, data) {
     };
     const setCardValue = async (rowId, value) => {
       if (ro2) return;
-      const res = await dbRequest("set_cell", { rowId, key: boardBaseDef.key, value: value === "" ? null : value });
+      const res = await dbRequest("set_cell", { rowId, key: boardBaseDef.key, tableId: realTableId(tableId), value: value === "" ? null : value });
       if (res) await reloadTable(tableId);
     };
     const cols = visibleNames.map((name) => {
@@ -6877,7 +7081,7 @@ function renderEditableTable(tableId, data) {
             if (res) await reloadTable(tableId);
             return;
           }
-          const res = await dbRequest("set_cell", { rowId: dragged.rowId, key: boardBaseDef.key, value: name === "" ? null : name });
+          const res = await dbRequest("set_cell", { rowId: dragged.rowId, key: boardBaseDef.key, tableId: realTableId(tableId), value: name === "" ? null : name });
           if (!res) return;
           if (!sortedBoard) {
             const orderIds = (data.rows || []).map((r) => r.id);
@@ -11164,6 +11368,8 @@ function renderPageMenu() {
   const rowPageNoPropsPanel = kind === "page" && onCurrent && isRowOrTemplatePageData(sel.data);
   const elCfg = state.elements.find((e) => e.kind === kind && e.id === id);
   const isLocked = !!(onCurrent ? isElementLocked(sel.data) : elCfg && isElementLocked(elCfg));
+  const dbSourceId = kind === "database" ? (onCurrent ? sel.data?.source_table_id : elCfg?.source_table_id) : null;
+  const dbIsExtension = !!dbSourceId;
   const lockItem = item(isLocked ? (kind === "page" ? "Unlock page" : "Unlock database") : (kind === "page" ? "Lock page" : "Lock database"), () => {
     closePageMenu();
     toggleLocked(kind, id, !isLocked);
@@ -11469,6 +11675,15 @@ function renderPageMenu() {
         closePageMenu();
         openTemplatesForTable(id, d);
       }, false, false, null, PAGE_ICONS.rows),
+      dbIsExtension
+        ? item("Merge extension into source…", () => {
+            closePageMenu();
+            openMergeExtensionDialog(id, elCfg || (onCurrent ? sel.data : null));
+          }, false, workspaceReadonly() || isLocked, null, PAGE_ICONS.check)
+        : item("Create extension…", () => {
+            closePageMenu();
+            openCreateExtensionDialog(id, onCurrent ? sel.data : elCfg);
+          }, false, workspaceReadonly() || isLocked, null, PAGE_ICONS.rows),
       ...(dataItems.length ? [el("div", { class: "menu-sep" }), ...dataItems] : []),
       el("div", { class: "menu-sep" }),
       lockItem,
@@ -11493,7 +11708,9 @@ function renderPageMenu() {
         showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
       }, false, false, null, PAGE_ICONS.clean),
       el("div", { class: "menu-sep" }),
-      item("Delete database", () => { closePageMenu(); confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
+      dbIsExtension
+        ? item("Discard extension", () => { closePageMenu(); confirmDiscardExtension(id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash)
+        : item("Delete database", () => { closePageMenu(); confirmAndDeleteElement(kind, id, elCfg || (onCurrent ? sel.data : null)); }, false, workspaceReadonly() || isLocked, "danger", PAGE_ICONS.trash),
     );
   }
   document.body.append(menu);
@@ -11818,7 +12035,8 @@ const ALL_EMOJIS = (() => {
 
 function attachmentUrl(rel) {
   if (!rel) return "";
-  return "file://" + encodeURI(state.root.replace(/\/$/, "") + "/" + rel);
+  const path = String(rel).replace(/\\/g, "/").replace(/^\/+/, "");
+  return "baseless-asset://workspace/" + path.split("/").map((seg) => encodeURIComponent(seg)).join("/");
 }
 
 /** Render an element's icon (emoji or image) or an empty placeholder. */
@@ -14756,7 +14974,7 @@ function showTimelineTooltip(item, built, clientX, clientY) {
   if (item.openEnded) notes.push("Ongoing — no end date set");
   const rowsNode = rows.length ? el("div", { class: "timeline-tooltip-rows" }, ...rows) : null;
   const notesNode = notes.length ? el("div", { class: "timeline-tooltip-note" }, notes.join(" · ")) : null;
-  node.replaceChildren(head, rowsNode, notesNode);
+  node.replaceChildren(...[head, rowsNode, notesNode].filter(Boolean));
   node.hidden = false;
   const rect = node.getBoundingClientRect();
   const pad = 8;
@@ -16992,7 +17210,7 @@ function renderImageBlock(block, uid, blocks) {
   const info = parseImageLine(block.text || "");
   const wrap = el("div", { class: "image-wrap" });
   if (!info) { wrap.append(el("span", { class: "image-missing" }, "Invalid image")); return wrap; }
-  const img = el("img", { src: assetFileUrl(info.path), alt: info.alt || "", draggable: "false" });
+  const img = el("img", { src: assetFileUrl(info.path), alt: info.alt || "", draggable: "false", crossorigin: "anonymous" });
   wrap.append(img);
   // Crop is a viewport over the full image: viewport shows the (l..1-r, t..1-b)
   // region of the scaled image, via transform on the inner img.
@@ -17292,7 +17510,7 @@ function openImageAnnotator(block, uid) {
   const crop = info.crop || [0, 0, 0, 0];
   const [cl, ct, cr, cb] = crop;
   const cw = Math.max(0.01, 1 - cl - cr), ch = Math.max(0.01, 1 - ct - cb);
-  const imageEl = el("img", { class: "annotate-img", src: assetFileUrl(info.path), alt: "", draggable: "false" });
+  const imageEl = el("img", { class: "annotate-img", src: assetFileUrl(info.path), alt: "", draggable: "false", crossorigin: "anonymous" });
   const overlay = el("div", { class: "annotate-overlay" });
   const panel = el("div", { class: "annotate-panel" });
   const svg = svgEl("svg", { class: "annotate-svg" });
@@ -18875,7 +19093,7 @@ function tableMoveCell(uid, r, c, dr, dc) {
 }
 
 function openTableChooser(slashUid) {
-  // Notion/Word-style size picker: hover the grid to choose rows x columns.
+  // Table-style size picker: hover the grid to choose rows x columns.
   const overlay = el("div", { class: "confirm-overlay" });
   const close = () => overlay.remove();
   const VISIBLE = 8;
@@ -23866,7 +24084,7 @@ function onBlockKeydown(e, block, index, blocks) {
   }
 
   // Arrow keys: when the caret sits on the first/last visual line of the block,
-  // move to the previous/next block (Notion-like).
+  // move to the previous/next block.
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
     const sel = window.getSelection();
     if (sel.rangeCount && sel.isCollapsed) {
@@ -23899,7 +24117,7 @@ function onBlockKeydown(e, block, index, blocks) {
     e.preventDefault();
     const text = block.text || "";
     // Enter on an empty list item: an indented item outdents first; a root item
-    // turns back into a paragraph (Notion behaviour).
+    // turns back into a paragraph.
     if (LIST_TYPES.has(block.type) && text.trim() === "") {
       if ((block.depth || 0) > 0) {
         outdentBlock(block);
@@ -24015,7 +24233,7 @@ async function toggleFullWidth(id) {
 }
 
 // ---- Shared view chrome (top bar, cover, icon, properties) ----------------
-// ---- Typed properties (Notion-style): rows, editors, menu, add picker ------
+// ---- Typed properties: rows, editors, menu, add picker ---------------------
 // Model helpers live in properties-model.js; types are stored in frontmatter
 // `types: {name: type}` and visibility/shape in `prop_meta: {name: {...}}`.
 
@@ -25166,7 +25384,7 @@ function openTextPopover(anchor, pageId, entry, props) {
   void props;
 }
 
-/** Notion-style type list (used by Add property and Edit property). */
+/** Property type list (used by Add property and Edit property). */
 function propertyTypeList(onPick, currentType) {
   const search = el("input", { class: "prop-type-search", type: "text", placeholder: "Search types…" });
   const list = el("div", { class: "prop-type-list" });
@@ -25194,7 +25412,7 @@ function propertyTypeList(onPick, currentType) {
   return { search, list };
 }
 
-/** "+ Add property": property name + type picker (Notion-style). */
+/** "+ Add property": property name + type picker. */
 function openAddPropertyDialog(pageId, anchorEl) {
   const sel = state.selection;
   if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return;
@@ -25959,7 +26177,7 @@ function openPageLayoutDialog({ tableId, pageId, entries, layout }) {
   void pageId;
 }
 
-/** Inline typed property list for a page (Notion-style rows + "+ Add property"). */
+/** Inline typed property list for a page (rows + "+ Add property"). */
 function renderProperties(props, pageId, ro = false, opts = {}) {
   const rowMode = !!opts.rowMode;
   const entries = rowMode ? (opts.entries || []) : pagePropertyEntries(props);
@@ -26118,7 +26336,7 @@ function renderProperties(props, pageId, ro = false, opts = {}) {
   } else {
     mainNode = el("div", { class: "prop-rows" }, ...visible.map(rowFor));
   }
-  // Row pages: a Notion-style "+ Add property" action adding a database column
+  // Row pages: a "+ Add property" action adding a database column
   // (visible by the column's own visibility setting).
   const addBtn = rowMode && !ro && opts.tableId
     ? el("button", { class: "view-props-add", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openAddColumnDialog(opts.tableId, null, pageId); } }, "＋ Add property")
@@ -26552,7 +26770,7 @@ function renderViewChrome(sel, opts) {
     onmousedown: (e) => { e.preventDefault(); openIconPicker(kind, opts.id, e.currentTarget); },
   }, iconEl || "＋ Add icon");
   // Without a cover banner, offer "+ Add cover" (+ "+ Add icon") inline above
-  // the title, the same way Notion does.
+  // the title.
   let addCoverBtn = null;
   if (!opts.hasCover && !ro && contentSettings().allow_cover_images) {
     addCoverBtn = el("button", {
@@ -26997,7 +27215,7 @@ function updateCustomTopBarMaxButton() {
   btn.title = label;
   btn.setAttribute("aria-label", label);
   const mi = btn.querySelector(".mi");
-  if (mi) setTablerIcon(mi, state.windowMaximized ? "filter_none" : "crop_square");
+  if (mi) setTablerIcon(mi, state.windowMaximized ? "box-multiple" : "square");
 }
 
 /** Optional custom window top bar (replaces the OS title bar when enabled). */
@@ -27025,7 +27243,7 @@ function renderCustomTopBar() {
         else state.windowMaximized = !state.windowMaximized;
         updateCustomTopBarMaxButton();
       },
-    }, el("span", { class: "mi", "aria-hidden": "true" }, state.windowMaximized ? "filter_none" : "crop_square")),
+    }, el("span", { class: "mi", "aria-hidden": "true" }, state.windowMaximized ? "box-multiple" : "square")),
     el("button", {
       class: "custom-topbar-btn custom-topbar-close", type: "button", title: "Close", "aria-label": "Close",
       onclick: () => api.closeWindow?.(),
@@ -27418,7 +27636,7 @@ function renderRevisionDocument(sel, rev) {
       }
     } else if (b.type === "image") {
       const info = parseImageLine(b.text || "");
-      if (info) page.append(el("figure", { class: `${cls} revision-doc-image` }, el("img", { src: assetFileUrl(info.path), alt: info.alt || "" })));
+      if (info) page.append(el("figure", { class: `${cls} revision-doc-image` }, el("img", { src: assetFileUrl(info.path), alt: info.alt || "", crossorigin: "anonymous" })));
     } else if (b.type === "pagelink") {
       const m = /^\[\[([^\]]+)\]\]$/.exec((b.text || "").trim());
       const target = m ? state.elements.find((e) => e.id === m[1]) : null;
@@ -27582,18 +27800,37 @@ function renderMainContent(opts = {}) {
     const dbData = { ...d, favorite: !!sidEl?.favorite, cover: d.cover ?? sidEl?.cover ?? null, cover_pos: d.cover_pos ?? sidEl?.cover_pos ?? null };
     const viewKey = sel.inlineKey || sel.id;
     const dbMain = renderEditableTable(viewKey, d);
+    const sourceTableId = d.source_table_id || null;
+    const sourceEl = sourceTableId ? state.elements.find((e) => e.kind === "database" && e.id === sourceTableId) : null;
+    const sourceName = sourceEl?.title || sourceTableId || "source database";
+    const dbRo = currentReadonly();
+    const extensionLocked = dbRo || !!d.locked || !!(sourceEl && (sourceEl.locked === true || sourceEl.locked === 1));
+    const extensionBanner = sourceTableId
+      ? el("div", { class: "extension-banner", role: "note" },
+          el("span", { class: "mi extension-banner-icon", "aria-hidden": "true" }, "extension"),
+          el("div", { class: "extension-banner-text" },
+            el("strong", {}, "Extension"),
+            " of ",
+            el("button", { class: "link-btn extension-source-link", type: "button", onclick: () => openElement("database", sourceTableId) }, sourceName),
+            " — inherited source columns are read-only here; source edits and row additions appear immediately.",
+          ),
+          el("div", { class: "extension-banner-actions" },
+            el("button", { class: "small-btn", type: "button", disabled: extensionLocked ? "" : null, onclick: () => openMergeExtensionDialog(sel.id, d) }, "Merge into source…"),
+            el("button", { class: "small-btn danger-btn", type: "button", disabled: extensionLocked ? "" : null, onclick: () => confirmDiscardExtension(sel.id, d) }, "Discard extension"),
+          ),
+        )
+      : null;
     const viewTabs = renderDbViewTabs(viewKey, d);
     const topTabs = viewTabs && viewTabs.classList.contains("top");
     const content = topTabs
       ? el("div", { class: "view-content db-with-views top" },
           el("div", { class: "db-top-tabs" }, viewTabs),
-          el("div", { class: "db-main-col" }, dbMain),
+          el("div", { class: "db-main-col" }, extensionBanner, dbMain),
         )
       : el("div", { class: `view-content db-with-views${viewTabs ? " has-left-tabs" : ""}` },
           viewTabs,
-          el("div", { class: "db-main-col" }, dbMain),
+          el("div", { class: "db-main-col" }, extensionBanner, dbMain),
         );
-    const dbRo = currentReadonly();
     const titleNode = el("div", { class: "view-title-row" },
       dbRo
         ? el("h1", { class: "view-title" }, d.name || "Untitled database")
@@ -28327,6 +28564,280 @@ async function drawGitHostingCard(host) {
   host.replaceChildren(card);
 }
 
+/** S3-compatible workspace file storage card (ADR-0083). */
+async function drawStorageCard(host) {
+  if (!host) return;
+  if (!api.storageInfo) { host.replaceChildren(); return; }
+  let res = null;
+  try { res = await api.storageInfo(); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  if (!res || !res.ok) {
+    host.replaceChildren(el("section", { class: "welcome-card storage-hosting-card" },
+      el("h2", { class: "welcome-h2" }, "S3 file storage"),
+      el("p", { class: "welcome-p" }, `Storage status unavailable${res && res.error ? `: ${res.error}` : ""}.`),
+    ));
+    return;
+  }
+  const info = res.info || {};
+  const cfg = info.config || {};
+  const creds = info.credentials || {};
+  const rows = Array.isArray(info.rows) ? info.rows : [];
+  const usage = info.usage || {};
+  const providers = Array.isArray(info.providers) ? info.providers : [];
+  const modes = Array.isArray(info.modes) ? info.modes : [];
+  const ro = !!info.readonly;
+  const fmtBytes = (n) => {
+    n = Number(n) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+  const statusLine = el("div", { class: "storage-action-status form-hint", role: "status", "aria-live": "polite" });
+  const setStatus = (text, isError = false) => {
+    statusLine.textContent = text || "";
+    statusLine.classList.toggle("is-error", !!isError);
+  };
+  const selected = new Set((cfg.selected || []).filter(Boolean));
+
+  const providerSel = el("select", { class: "form-input storage-provider", "aria-label": "Storage provider" },
+    ...providers.map((p) => el("option", { value: p.id }, p.label)));
+  providerSel.value = cfg.provider || "custom";
+  const initialProvider = providers.find((p) => p.id === (cfg.provider || "custom")) || providers[0] || {};
+  const endpointInput = el("input", {
+    class: "form-input storage-endpoint", type: "text", value: cfg.endpoint || "",
+    placeholder: initialProvider.endpointPlaceholder || "https://s3.example.com", "aria-label": "S3 endpoint",
+  });
+  const regionInput = el("input", {
+    class: "form-input storage-region", type: "text", value: cfg.region || "",
+    placeholder: initialProvider.regionPlaceholder || "us-east-1", "aria-label": "S3 region",
+  });
+  const bucketInput = el("input", { class: "form-input storage-bucket", type: "text", value: cfg.bucket || "", placeholder: "my-bucket", "aria-label": "S3 bucket" });
+  const prefixInput = el("input", { class: "form-input storage-prefix", type: "text", value: cfg.prefix || "", placeholder: "baseless/workspace", "aria-label": "Root folder prefix" });
+  const accessInput = el("input", { class: "form-input storage-access-key", type: "text", value: creds.accessKeyId || "", placeholder: "Access key ID", autocomplete: "off", "aria-label": "Access key ID" });
+  const secretInput = el("input", {
+    class: "form-input storage-secret-key", type: "password", value: "",
+    placeholder: creds.hasSecretAccessKey ? "Stored — leave blank to keep" : "Secret access key",
+    autocomplete: "new-password", "aria-label": "Secret access key",
+  });
+  const sessionInput = el("input", {
+    class: "form-input storage-session-token", type: "password", value: "",
+    placeholder: creds.hasSessionToken ? "Stored — leave blank to keep" : "Optional session token",
+    autocomplete: "new-password", "aria-label": "Session token",
+  });
+  providerSel.addEventListener("change", () => {
+    const p = providers.find((x) => x.id === providerSel.value) || {};
+    endpointInput.placeholder = p.endpointPlaceholder || "https://s3.example.com";
+    regionInput.placeholder = p.regionPlaceholder || "us-east-1";
+  });
+  const pathStyleBox = el("input", { type: "checkbox", checked: cfg.pathStyle !== false ? "checked" : null, disabled: ro ? "" : null });
+  const enabledBox = el("input", { type: "checkbox", checked: cfg.enabled ? "checked" : null, disabled: ro ? "" : null });
+  const modeSel = el("select", { class: "form-input storage-mode", "aria-label": "Storage mode" },
+    ...modes.map((m) => el("option", { value: m.id }, m.label)));
+  modeSel.value = cfg.mode || "backup";
+  const modeHint = el("span", { class: "form-hint" }, (modes.find((m) => m.id === modeSel.value) || modes[0] || {}).description || "");
+  modeSel.addEventListener("change", () => {
+    modeHint.textContent = (modes.find((m) => m.id === modeSel.value) || {}).description || "";
+  });
+  const field = (label, control, hint = null, cls = "") => el("label", { class: `form-label storage-field${cls ? ` ${cls}` : ""}` },
+    el("span", { class: "form-label-text" }, label), control,
+    hint ? el("span", { class: "form-hint" }, hint) : null,
+  );
+  const collectPatch = () => {
+    const patch = {
+      enabled: !!enabledBox.checked,
+      mode: modeSel.value,
+      provider: providerSel.value,
+      endpoint: endpointInput.value.trim(),
+      region: regionInput.value.trim(),
+      bucket: bucketInput.value.trim(),
+      prefix: prefixInput.value,
+      pathStyle: !!pathStyleBox.checked,
+      accessKeyId: accessInput.value.trim(),
+    };
+    if (secretInput.value) patch.secretAccessKey = secretInput.value;
+    if (sessionInput.value) patch.sessionToken = sessionInput.value;
+    return patch;
+  };
+  const saveBtn = el("button", {
+    class: "welcome-btn primary storage-save-btn", type: "button", disabled: ro ? "" : null,
+    onclick: async () => {
+      saveBtn.disabled = true;
+      setStatus("Saving storage settings…");
+      try {
+        const r = await api.storageSave(collectPatch());
+        if (!r || !r.ok) { setStatus((r && r.error) || "Could not save storage settings", true); saveBtn.disabled = false; return; }
+        showToast("Storage settings saved");
+        await drawStorageCard(host);
+      } catch (e) { setStatus(String((e && e.message) || e), true); saveBtn.disabled = false; }
+    },
+  }, "Save settings");
+  const testBtn = el("button", {
+    class: "welcome-btn storage-test-btn", type: "button",
+    onclick: async () => {
+      testBtn.disabled = true;
+      setStatus("Testing connection…");
+      try {
+        const r = await api.storageTest(collectPatch());
+        if (r && r.ok) setStatus("Connection OK — bucket reachable and credentials accepted.");
+        else setStatus((r && r.error) || "Connection failed", true);
+      } catch (e) { setStatus(String((e && e.message) || e), true); }
+      finally { testBtn.disabled = false; }
+    },
+  }, "Test connection");
+  const syncBtn = el("button", {
+    class: "welcome-btn primary storage-sync-btn", type: "button",
+    disabled: ro || !cfg.enabled || !creds.configured ? "" : null,
+    title: !cfg.enabled ? "Enable S3 storage and save settings first" : !creds.configured ? "Enter complete endpoint, bucket and credentials first" : "Upload selected local files to S3",
+    onclick: async () => {
+      syncBtn.disabled = true;
+      setStatus("Syncing selected files…");
+      try {
+        const r = await api.storageSync();
+        if (!r || !r.ok) {
+          const infoR = r && r.info;
+          const failMsg = (r && r.error) || "Sync failed";
+          if (infoR) await drawStorageCard(host);
+          if (host.isConnected) setStatus(failMsg, true);
+          showToast(failMsg);
+          return;
+        }
+        const result = r.result || {};
+        const n = (result.uploaded || []).length;
+        const removed = (result.removedLocal || []).length;
+        await drawStorageCard(host);
+        showToast(n ? `Uploaded ${n} file${n === 1 ? "" : "s"}${removed ? ` · removed ${removed} local cop${removed === 1 ? "y" : "ies"}` : ""}` : "Storage is up to date");
+      } catch (e) { setStatus(String((e && e.message) || e), true); if (host.isConnected && !statusLine.isConnected) showToast(String((e && e.message) || e)); }
+      finally { if (syncBtn.isConnected) syncBtn.disabled = false; }
+    },
+  }, "Sync selected");
+
+  const callRowAction = async (btn, label, fn) => {
+    if (btn) btn.disabled = true;
+    setStatus(`${label}…`);
+    try {
+      const r = await fn();
+      if (!r || !r.ok) { setStatus((r && r.error) || `${label} failed`, true); if (btn) btn.disabled = false; return; }
+      await drawStorageCard(host);
+      showToast(`${label} complete`);
+    } catch (e) {
+      setStatus(String((e && e.message) || e), true);
+      if (btn) btn.disabled = false;
+    }
+  };
+  const updateSelection = async (nextPaths) => {
+    setStatus("Saving selection…");
+    const r = await api.storageSelect(nextPaths);
+    if (!r || !r.ok) { setStatus((r && r.error) || "Could not save selection", true); return; }
+    await drawStorageCard(host);
+  };
+  const statusLabels = {
+    local: "Local only",
+    pending: "Pending upload",
+    changed: "Changed — needs upload",
+    backed_up: "Backed up",
+    cached: "Cached from S3",
+    remote_only: "In S3 — load on demand",
+    stored: "Stored in S3",
+    remote_only_unselected: "In S3 (not selected)",
+    missing: "Missing",
+  };
+  const fileRows = rows.map((row) => {
+    const cb = el("input", {
+      type: "checkbox", checked: row.selected ? "checked" : null, disabled: ro ? "" : null,
+      "aria-label": `Store ${row.path} in S3`,
+      onchange: () => {
+        if (cb.checked) selected.add(row.path); else selected.delete(row.path);
+        void updateSelection([...selected]);
+      },
+    });
+    const actions = [];
+    if (row.remote && !row.local) actions.push(el("button", {
+      class: "small-btn storage-file-action storage-download", type: "button", title: "Download from S3 to this workspace",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: (e) => { e.preventDefault(); void callRowAction(e.currentTarget, `Downloaded ${row.path}`, () => api.storageDownload(row.path)); },
+    }, "Download"));
+    if (row.remote && row.local) actions.push(el("button", {
+      class: "small-btn storage-file-action storage-remove-local", type: "button", title: "Remove the local copy; keep the S3 copy",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: (e) => { e.preventDefault(); void callRowAction(e.currentTarget, `Removed local copy of ${row.path}`, () => api.storageRemoveLocal(row.path)); },
+    }, "Remove local"));
+    if (row.remote) actions.push(el("button", {
+      class: "small-btn storage-file-action storage-delete-remote danger-btn", type: "button", title: "Delete the remote copy from S3",
+      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); },
+      onclick: async (e) => {
+        e.preventDefault();
+        const ok = await confirmDialog({
+          title: `Remove “${row.path}” from S3?`,
+          message: "This deletes the object from remote storage and unselects the file. Any local copy is kept.",
+          confirmLabel: "Remove from S3",
+          danger: true,
+        });
+        if (!ok) return;
+        void callRowAction(e.currentTarget, `Removed ${row.path} from S3`, () => api.storageDeleteRemote(row.path));
+      },
+    }, "Remove from S3"));
+    return el("div", { class: `storage-file-row${row.selected ? " selected" : ""}`, "data-path": row.path },
+      cb,
+      el("span", { class: "storage-file-path", title: row.path }, row.path),
+      el("span", { class: "storage-file-size" }, fmtBytes(row.size)),
+      el("span", { class: `storage-file-status storage-status-${row.status}` }, statusLabels[row.status] || row.status),
+      el("span", { class: "storage-file-actions" }, ...actions),
+    );
+  });
+  const pct = usage.workspaceBytes > 0 ? Math.min(100, Math.round((Number(usage.storedBytes) || 0) / usage.workspaceBytes * 100)) : 0;
+  const overview = (cfg.enabled || usage.storedCount > 0 || usage.selectedCount > 0 || rows.length > 0)
+    ? el("div", { class: "storage-overview" },
+        el("div", { class: "storage-usage-grid" },
+          el("div", { class: "storage-usage-tile" }, el("span", { class: "storage-usage-label" }, "Stored in S3"), el("span", { class: "storage-usage-value" }, `${usage.storedCount || 0} file${(usage.storedCount || 0) === 1 ? "" : "s"}`), el("span", { class: "storage-usage-sub" }, fmtBytes(usage.storedBytes))),
+          el("div", { class: "storage-usage-tile" }, el("span", { class: "storage-usage-label" }, "Selected"), el("span", { class: "storage-usage-value" }, `${usage.selectedCount || 0} file${(usage.selectedCount || 0) === 1 ? "" : "s"}`), el("span", { class: "storage-usage-sub" }, fmtBytes(usage.selectedBytes))),
+          el("div", { class: "storage-usage-tile" }, el("span", { class: "storage-usage-label" }, "Local copies"), el("span", { class: "storage-usage-value" }, `${usage.localSelectedCount || 0} selected local`), el("span", { class: "storage-usage-sub" }, fmtBytes(usage.localSelectedBytes))),
+          el("div", { class: "storage-usage-tile" }, el("span", { class: "storage-usage-label" }, "Pending upload"), el("span", { class: "storage-usage-value" }, `${usage.pendingCount || 0} file${(usage.pendingCount || 0) === 1 ? "" : "s"}`), el("span", { class: "storage-usage-sub" }, fmtBytes(usage.pendingBytes))),
+          el("div", { class: "storage-usage-tile" }, el("span", { class: "storage-usage-label" }, "Workspace files"), el("span", { class: "storage-usage-value" }, `${usage.workspaceCount || 0} file${(usage.workspaceCount || 0) === 1 ? "" : "s"}`), el("span", { class: "storage-usage-sub" }, fmtBytes(usage.workspaceBytes))),
+        ),
+        el("div", { class: "storage-usage-bar-row" },
+          el("div", { class: "storage-usage-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) },
+            el("div", { class: "storage-usage-fill", style: `width:${pct}%` }),
+          ),
+          el("span", { class: "storage-usage-pct" }, `${pct}% of workspace files stored in S3`),
+        ),
+        el("div", { class: "storage-file-toolbar" },
+          el("span", { class: "storage-file-count" }, `${rows.length} eligible file${rows.length === 1 ? "" : "s"} · ${selected.size} selected`),
+          el("div", { class: "storage-file-bulk" },
+            el("button", { class: "small-btn", type: "button", disabled: ro || !rows.length ? "" : null, onclick: () => { void updateSelection(rows.map((r) => r.path)); } }, "Select all"),
+            el("button", { class: "small-btn", type: "button", disabled: ro || !selected.size ? "" : null, onclick: () => { void updateSelection([]); } }, "Clear"),
+            syncBtn,
+          ),
+        ),
+        el("div", { class: "storage-file-list" },
+          ...(rows.length ? fileRows : [el("div", { class: "storage-empty" }, "No workspace files available yet. Add images, audio or attachments, then select them here.")]),
+        ),
+      )
+    : null;
+
+  const card = el("section", { class: "welcome-card storage-hosting-card" },
+    el("h2", { class: "welcome-h2" }, "S3 file storage"),
+    el("p", { class: "welcome-p" }, "Store selected workspace files in any S3-compatible provider. Settings and the file manifest are saved with this workspace in workspace.json; credentials stay only on this computer in .baseless/."),
+    el("div", { class: "storage-form-grid" },
+      field("Provider", providerSel, "Preset hints for common S3-compatible providers; use Custom for any endpoint."),
+      field("S3 endpoint", endpointInput, "Base endpoint, e.g. https://s3.fr-par.scw.cloud or a MinIO/Garage URL."),
+      field("Bucket", bucketInput, "Bucket name that holds workspace objects."),
+      field("Root folder (prefix)", prefixInput, "S3 has no real folders — this key prefix acts as the workspace root folder inside the bucket. Leave it empty to use the bucket root."),
+      field("Region", regionInput, "Signing region (e.g. eu-central-1, fr-par or auto for R2)."),
+      field("Access key ID", accessInput, "Use a scoped key limited to this bucket/prefix when possible."),
+      field("Secret access key", secretInput, "Stored encrypted on this computer via .baseless/storage-auth.json; never synced or shown again."),
+      field("Session token", sessionInput, "Optional temporary credential token."),
+      field("Mode", modeSel, null),
+      field("Path-style URLs", pathStyleBox, "Bucket in the path (http://endpoint/bucket/key). Disable for virtual-hosted bucket URLs."),
+    ),
+    el("div", { class: "storage-mode-hint" }, modeHint),
+    el("label", { class: "settings-check storage-enable-row" }, enabledBox, el("span", {}, "Enable S3 file storage for this workspace")),
+    el("div", { class: "welcome-actions storage-actions" }, saveBtn, testBtn),
+    statusLine,
+    overview,
+  );
+  host.replaceChildren(card);
+}
+
 /** Workspace view (workspace menu → Workspace): current workspace (name, icon,
  *  read-only, folder, switch/new) and the other previously opened workspaces. */
 function renderWorkspaceView() {
@@ -28372,6 +28883,7 @@ function renderWorkspaceView() {
         el("button", { class: "small-btn", type: "button", onclick: saveName }, "Rename"))),
   );
   const hostingHost = el("div", { class: "git-hosting-host" });
+  const storageHost = el("div", { class: "storage-hosting-host" });
   const mcpBox = docs ? null : el("input", {
     type: "checkbox", checked: meta.allowMcp !== false,
     onchange: async (e) => {
@@ -28497,6 +29009,7 @@ function renderWorkspaceView() {
   };
   drawRecents();
   if (!docs) drawGitHostingCard(hostingHost);
+  if (!docs) drawStorageCard(storageHost);
   const otherCard = el("section", { class: "welcome-card workspace-others-card" },
     el("h2", { class: "welcome-h2" }, "Workspaces"),
     el("p", { class: "welcome-p" }, "Previously opened workspaces on this computer — click one to open it."),
@@ -28520,6 +29033,7 @@ function renderWorkspaceView() {
         currentCard,
         docs ? null : contentCard,
         docs ? null : hostingHost,
+        docs ? null : storageHost,
         otherCard,
       ),
     ),
@@ -30046,6 +30560,43 @@ function persistAiChats() {
   } catch { /* storage failure is non-fatal for the UI */ }
 }
 
+async function deleteAiChat(id) {
+  const chat = state.ai.chats.find((c) => c.id === id);
+  if (!chat) return;
+  state.ai.chatsMenuOpen = false;
+  render();
+  const ok = await confirmDialog({
+    title: "Delete this chat?",
+    message: "Chats are saved on this computer and never synced to Git; messages are sent to your selected AI provider while you chat. This deletes the conversation.",
+    confirmLabel: "Delete chat",
+  });
+  if (!ok) return;
+  state.ai.chats = state.ai.chats.filter((c) => c.id !== id);
+  if (state.ai.activeChatId === id) {
+    state.ai.activeChatId = null;
+    state.ai.error = "";
+  }
+  persistAiChats();
+  render();
+}
+
+async function clearAllAiChats() {
+  if (!state.ai.chats.length) return;
+  state.ai.chatsMenuOpen = false;
+  render();
+  const ok = await confirmDialog({
+    title: "Delete all chats?",
+    message: "Chats are saved on this computer and never synced to Git; messages are sent to your selected AI provider while you chat. This deletes every conversation.",
+    confirmLabel: "Delete all chats",
+  });
+  if (!ok) return;
+  state.ai.chats = [];
+  state.ai.activeChatId = null;
+  state.ai.error = "";
+  persistAiChats();
+  render();
+}
+
 function focusAiComposer() {
   requestAnimationFrame(() => document.querySelector(".ai-input")?.focus({ preventScroll: true }));
 }
@@ -30075,6 +30626,7 @@ function startNewAiChat() {
   }
   state.ai.activeChatId = null;
   state.ai.error = "";
+  state.ai.chatsMenuOpen = false;
   state.ai.open = true;
   render();
   focusAiComposer();
@@ -30091,7 +30643,7 @@ function toggleAiPanel(next = !state.ai.open) {
     pending.resolve(false);
   }
   state.ai.open = !!next;
-  if (!next) state.ai.modeMenuOpen = false;
+  if (!next) { state.ai.modeMenuOpen = false; state.ai.chatsMenuOpen = false; }
   render();
 }
 
@@ -30137,6 +30689,7 @@ function renderAiModeControl(modeInfo) {
     "aria-label": `Assistant mode: ${modeInfo.label}`,
     onclick: (e) => {
       e.stopPropagation();
+      state.ai.chatsMenuOpen = false;
       state.ai.modeMenuOpen = !menuOpen;
       render();
     },
@@ -30164,6 +30717,72 @@ function renderAiModeControl(modeInfo) {
       )
     : null;
   return el("div", { class: "ai-mode-select" }, trigger, menu);
+}
+
+function renderAiChatHistoryControl() {
+  const menuOpen = state.ai.chatsMenuOpen === true;
+  const chats = state.ai.chats.slice().sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  const trigger = el("button", {
+    class: "ai-chats-trigger",
+    type: "button",
+    title: "Previous chats — saved on this computer, never synced to Git",
+    "aria-haspopup": "menu",
+    "aria-expanded": menuOpen ? "true" : "false",
+    "aria-label": "Previous chats",
+    onclick: (e) => {
+      e.stopPropagation();
+      state.ai.modeMenuOpen = false;
+      state.ai.chatsMenuOpen = !menuOpen;
+      render();
+    },
+  },
+    el("span", { class: "mi", "aria-hidden": "true" }, "history"),
+    el("span", { class: "ai-chats-name" }, "Chats"),
+    el("span", { class: "mi ai-chats-caret", "aria-hidden": "true" }, "expand_more"),
+  );
+  const rows = chats.map((c) => {
+    const title = String(c.title || "").trim() || "New chat";
+    const active = state.ai.activeChatId === c.id;
+    return el("div", { class: `ai-chats-row${active ? " active" : ""}` },
+      el("button", {
+        class: `ai-chats-option${active ? " active" : ""}`,
+        type: "button",
+        role: "menuitemradio",
+        "aria-checked": active ? "true" : "false",
+        title,
+        onclick: (e) => {
+          e.stopPropagation();
+          state.ai.activeChatId = c.id;
+          state.ai.error = "";
+          state.ai.chatsMenuOpen = false;
+          render();
+        },
+      },
+        el("span", { class: "ai-chats-option-title" }, title),
+        active ? el("span", { class: "mi ai-chats-check", "aria-hidden": "true" }, "check") : null,
+      ),
+      el("button", {
+        class: "ai-chat-delete ai-icon-btn",
+        type: "button",
+        title: `Delete chat: ${title}`,
+        "aria-label": `Delete chat: ${title}`,
+        onclick: (e) => { e.stopPropagation(); void deleteAiChat(c.id); },
+      }, el("span", { class: "mi", "aria-hidden": "true" }, "delete")),
+    );
+  });
+  const menu = menuOpen
+    ? el("div", { class: "ai-chats-menu", role: "menu", "aria-label": "Previous chats" },
+        rows.length
+          ? el("div", { class: "ai-chats-list" }, ...rows)
+          : el("div", { class: "ai-chats-empty" }, "No previous chats"),
+        chats.length
+          ? el("div", { class: "ai-chats-foot" },
+              el("button", { class: "ai-chats-clear", type: "button", onclick: (e) => { e.stopPropagation(); void clearAllAiChats(); } }, "Delete all chats"),
+            )
+          : null,
+      )
+    : null;
+  return el("div", { class: "ai-chats-select" }, trigger, menu);
 }
 
 function renderAiMessage(msg) {
@@ -30389,31 +31008,13 @@ function renderAiPanel() {
       el("button", { class: "ai-icon-btn", type: "button", title: `Close assistant (${formatShortcut("Shift+A", APP_PLATFORM)})`, "aria-label": "Close assistant", onclick: () => toggleAiPanel(false) }, "×"),
     ),
   );
-  const chatSelect = el("select", { class: "form-input ai-chat-select", "aria-label": "Chat history", title: "Chat history — stored on this computer only" },
-    el("option", { value: "" }, "New chat"),
-    ...state.ai.chats.slice().sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).map((c) => el("option", { value: c.id }, c.title || "New chat")),
-  );
-  chatSelect.value = state.ai.activeChatId || "";
-  chatSelect.addEventListener("change", () => { state.ai.activeChatId = chatSelect.value || null; state.ai.error = ""; render(); });
-  const deleteChatBtn = chat ? el("button", {
-    class: "small-btn ai-delete-chat", type: "button", title: "Delete this chat from this computer",
-    onclick: async () => {
-      const ok = await confirmDialog({ title: "Delete this chat?", message: "Chats are stored only on this computer and are never synced to Git. This deletes the conversation.", confirmLabel: "Delete chat" });
-      if (!ok) return;
-      state.ai.chats = state.ai.chats.filter((c) => c.id !== chat.id);
-      if (state.ai.activeChatId === chat.id) state.ai.activeChatId = null;
-      persistAiChats();
-      render();
-    },
-  }, "Delete") : null;
-
   const modeInfo = aiModeInfo(state.ai.mode);
   const msgHost = el("div", { class: "ai-messages", role: "log", "aria-live": "polite" });
   if (!messages.length && !state.ai.busy) {
     msgHost.append(el("div", { class: "ai-empty" },
       el("div", { class: "ai-empty-icon mi" }, "auto_awesome"),
       el("p", {}, "Ask me to find, create or update anything in this workspace. Use Plan to explore, Build to make changes, or Web to research the internet (Shift+Tab cycles modes)."),
-      el("p", { class: "form-hint" }, "Chats stay on this computer and are never synced to Git."),
+      el("p", { class: "form-hint" }, "Chats are saved on this computer and never synced to Git; messages are sent to your selected AI provider while you chat."),
     ));
   }
   for (const msg of messages) {
@@ -30449,6 +31050,7 @@ function renderAiPanel() {
     el("div", { class: "ai-composer-actions" },
       el("div", { class: "ai-composer-left" },
         renderAiModeControl(modeInfo),
+        renderAiChatHistoryControl(),
         el("span", { class: "form-hint ai-composer-hint" }, "Enter sends · Shift+Enter new line"),
       ),
       sendBtn,
@@ -30481,7 +31083,6 @@ function renderAiPanel() {
     resizeHandle,
     dragHandle,
     header,
-    el("div", { class: "ai-chat-bar" }, chatSelect, deleteChatBtn),
     el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
     isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
     msgHost,
@@ -31121,7 +31722,7 @@ function renderAiSettingsCard() {
   return [
     el("section", { class: "welcome-card settings-ai-card" },
       el("h2", { class: "welcome-h2" }, "AI assistant"),
-      el("p", { class: "welcome-p" }, "Optional and off by default. When enabled, the assistant knows what you are looking at and can read and act across the entire workspace. Destructive actions always stop for your confirmation first. Chats stay on this computer and are never synced to Git."),
+      el("p", { class: "welcome-p" }, "Optional and off by default. When enabled, the assistant knows what you are looking at and can read and act across the entire workspace. Destructive actions always stop for your confirmation first. Chats are saved on this computer and never synced to Git; messages are sent to your selected AI provider while you chat."),
       el("label", { class: "settings-check" }, enableBox, el("span", {}, "Enable AI assistant")),
       el("label", { class: "form-label" }, "Provider",
         el("div", { class: "git-field-row" },
@@ -31225,7 +31826,7 @@ function renderLibraryAiWorkspace() {
     el("div", { class: "ai-workspace-head" },
       el("div", {},
         el("h2", { class: "library-ai-heading" }, "AI workspace"),
-        el("p", { class: "form-hint" }, "Workspace instructions, memory and skills live in the workspace's ai/ folder and sync with Git. Chats stay on this computer and are never synced."),
+        el("p", { class: "form-hint" }, "Workspace instructions, memory and skills live in the workspace's ai/ folder and sync with Git. Chats are saved on this computer and never synced to Git; messages are sent to your selected AI provider while you chat."),
       ),
       el("span", { class: `ai-status-pill${state.ai.prefs.enabled ? " on" : ""}` }, state.ai.prefs.enabled ? "AI enabled" : "AI off in Settings"),
     ),
@@ -31951,6 +32552,13 @@ document.addEventListener("mousedown", (e) => {
     const trigger = document.querySelector(".ai-mode-trigger");
     if (trigger) trigger.setAttribute("aria-expanded", "false");
   }
+  if (state.ai.chatsMenuOpen && !e.target.closest?.(".ai-chats-select")) {
+    state.ai.chatsMenuOpen = false;
+    const menu = document.querySelector(".ai-chats-menu");
+    if (menu) menu.remove();
+    const trigger = document.querySelector(".ai-chats-trigger");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  }
 });
 document.addEventListener("keydown", (e) => {
   if (shortcutsOverlay) {
@@ -31971,9 +32579,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
-  if (state.ai.modeMenuOpen && e.key === "Escape") {
+  if ((state.ai.modeMenuOpen || state.ai.chatsMenuOpen) && e.key === "Escape") {
     e.preventDefault();
     state.ai.modeMenuOpen = false;
+    state.ai.chatsMenuOpen = false;
     render();
     return;
   }

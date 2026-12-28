@@ -1,9 +1,9 @@
-//! Formula language (ADR-0019), inspired by Notion formulas.
+//! Formula language (ADR-0019), inspired by database formulas.
 //!
 //! A formula is an expression evaluated per row. The context can read the
 //! row's properties (`prop("Name")` or bare `Name`/`name`), follow relations
 //! (a relation property is a list of row references whose properties can be
-//! read with `.prop("X")` / `.X`), and call functions similar to Notion's:
+//! read with `.prop("X")` / `.X`), and call functions similar to database formulas:
 //! text, number, date and list functions, `if`/`ifs`, `let`/`lets`, and the
 //! list callbacks `map/filter/find/some/every/findIndex` with `current`.
 //!
@@ -25,7 +25,7 @@ pub enum Val {
     Date(f64), // unix ms
     List(Vec<Val>),
     Row(RowRef),
-    /// Text with Notion-like styles: `b i u c s` and colours (+ `_background`).
+    /// Text with rich styles: `b i u c s` and colours (+ `_background`).
     Styled(String, Vec<String>),
 }
 
@@ -808,7 +808,7 @@ fn member_access(env: &mut EvalEnv, target: &Val, name: &str) -> Result<Val, Str
             env.ctx.prop(&Some(r.clone()), name).ok_or_else(|| format!("Unknown property '{name}'"))
         }
         Val::List(items) => {
-            // member access maps over a list of rows (Notion allows list.field)
+            // member access maps over a list of rows (list.field is allowed)
             let mut out = Vec::new();
             for it in items {
                 out.push(member_access(env, it, name)?);
@@ -1412,7 +1412,7 @@ fn call_eager(env: &EvalEnv, lname: &str, vals: &[Val]) -> Result<Val, String> {
         "or" => Ok(Val::Bool(vals.iter().any(|v| v.truthy()))),
         "not" => Ok(Val::Bool(!a(0)?.truthy())),
         "style" => {
-            // style(text, style1, style2, ...): Notion-like styles b|i|u|c|s
+            // style(text, style1, style2, ...): rich styles b|i|u|c|s
             // and colours (gray, brown, orange, yellow, green, blue, purple,
             // pink, red), optionally with the `_background` suffix.
             if nargs == 0 { return Err("style() expects text and at least one style".into()); }

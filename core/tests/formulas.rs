@@ -1,4 +1,4 @@
-//! Formula property type (ADR-0019): Notion-like expressions evaluated per
+//! Formula property type (ADR-0019): database-like expressions evaluated per
 //! row in the core, stored in the read model, exposed via `table`/`page`.
 use baseless_core::db;
 use baseless_core::formula::{eval_source, parse, Ctx, RowRef, Val};
@@ -73,7 +73,7 @@ fn formula_engine_arithmetic_text_logic_and_functions() {
     assert_eq!(ev("upper(lower(Name))"), Val::Text("  ADA LOVELACE  ".into()));
     assert_eq!(ev("trim(Name)"), Val::Text("Ada Lovelace".into()));
     assert_eq!(ev("length(trim(Name))"), Val::Num(12.0));
-    assert_eq!(ev("substring(\"Notion\", 0, 3)"), Val::Text("Not".into()));
+    assert_eq!(ev("substring(\"Baseless\", 0, 3)"), Val::Text("Bas".into()));
     assert_eq!(ev("contains(Name, \"Lovelace\")"), Val::Bool(true));
     assert_eq!(ev("contains(\"Ada\", \"Love\")"), Val::Bool(false));
     assert_eq!(ev("contains(\"Lovelace\", \"Love\")"), Val::Bool(true));
