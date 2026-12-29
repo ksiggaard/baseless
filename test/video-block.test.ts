@@ -10,6 +10,8 @@ import { navKind } from "../electron/renderer/block-nav.js";
 import { fileFormatForName, canStoreFile, normalizeContentSettings } from "../electron/renderer/content-settings.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
+const renderer = app + mediaBlocks;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -63,10 +65,10 @@ test("video block UI offers file upload and webcam recording and renders local v
     "video-block", "video-player", "data-video-path", "data-video-recording", "base64PayloadFromDataUrl",
     '"data-tool": "video"', "Choose video file", "Record with webcam",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /getUserMedia\(\{[\s\S]{0,120}video:/);
-  assert.match(app, /videoBitsPerSecond:\s*VIDEO_RECORDING_BITS_PER_SECOND/);
+  assert.match(mediaBlocks, /getUserMedia\(\{[\s\S]{0,120}video:/);
+  assert.match(mediaBlocks, /videoBitsPerSecond:\s*VIDEO_RECORDING_BITS_PER_SECOND/);
   assert.match(main, /ipcMain\.handle\("assets:pick-video"/);
   assert.match(preload, /pickVideo:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("assets:pick-video"\)/);
   assert.match(main, /setPermissionRequestHandler/);

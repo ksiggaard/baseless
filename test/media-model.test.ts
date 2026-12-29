@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { mediaDisplayName, mediaContextLabel, filterMediaItems, summarizeMedia, normalizeMediaViewMode } from "../electron/renderer/media-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
+const renderer = app + mediaBlocks;
 const mediaView = readFileSync(new URL("../electron/renderer/features/media-view.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -53,9 +55,9 @@ test("media library and picker wiring is present in renderer", () => {
   assert.match(app, /title: "Media — images, videos, audio and files", active: state\.selection\.kind === "media", run: \(\) => openMediaLibrary\(\)/);
   assert.match(app, /kind === "media"/);
   assert.match(app, /sel\.kind === "media"/);
-  assert.match(app, /openMediaLibraryPicker\(\{ kind: "image"/);
-  assert.match(app, /openMediaLibraryPicker\(\{ kind: "video"/);
-  assert.match(app, /openMediaLibraryPicker\(\{ kind: "audio"/);
+  assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "image"/);
+  assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "video"/);
+  assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "audio"/);
   assert.match(mediaView, /MEDIA_VIEW_MODES/);
   assert.match(mediaView, /media-card/);
   assert.match(mediaView, /media-cards/);

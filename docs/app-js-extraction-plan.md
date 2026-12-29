@@ -161,3 +161,12 @@ Adjacent targets outside `app.js`:
   35,560 lines (running total 4,735 extracted).
 - Next candidates: audio/video/image blocks and image annotator, then sidebar /
   topbar and page-editor slices — in TypeScript.
+- **2026-12-30 — twelfth slice (TypeScript):** extracted audio and video blocks
+  (inline players, persistent audio bar/spectrum, audio/video recording UI,
+  pickers, choosers and shared recorder state) into
+  `features/audio-video-blocks.ts` via `createAudioVideoBlockFeature(ctx)`.
+  Updated audio/video/media/tabler wiring tests to inspect the TS source; also
+  ordered feature bindings so dependent factories initialize after providers.
+  `app.js`: 35,560 → 34,303 lines (running total 5,992 extracted).
+- Next candidates: image block + annotator, then sidebar/topbar and page-editor
+  slices — in TypeScript.
