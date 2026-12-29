@@ -1,6 +1,7 @@
 // Pure model for database relation columns (edge_ref + config.relation).
 // Config shape: { prop_type: "relation", relation: { target_table,
 // cardinality: "one"|"many", paired_column } }.
+import { rowValue } from "./row-value.js";
 
 /**
  * Normalise a column def's relation config.
@@ -85,7 +86,7 @@ export function relationExtras(defs, rows, displayProperties, ids = null) {
     const extras = [];
     for (const d of extraDefs) {
       const label = d.label || d.key;
-      const raw = row[label] !== undefined ? row[label] : row[d.key];
+      const raw = rowValue(row, d);
       const text = relationDisplayValue(raw);
       if (text !== "") extras.push({ key: d.key, label, text });
     }

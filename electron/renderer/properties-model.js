@@ -1,6 +1,7 @@
 // Pure model for database-style typed page properties.
 // Types are stored in the page frontmatter as `types: {name: type}` and
 // per-property visibility/long-text shape as `prop_meta: {name: {...}}`.
+import { rowValue } from "./row-value.js";
 
 export const PROPERTY_TYPES = [
   { id: "text", label: "Text", icon: "segment" },
@@ -455,7 +456,7 @@ export function unlistedOptionValues(rows, label, options) {
   const known = new Set(optionNames(options));
   const out = [];
   for (const row of Array.isArray(rows) ? rows : []) {
-    const v = row ? row[label] : null;
+    const v = row ? rowValue(row, label) : null;
     const vals = Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
     for (const x of vals) { const s = String(x); if (s && !known.has(s) && !out.includes(s)) out.push(s); }
   }

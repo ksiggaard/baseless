@@ -2,6 +2,7 @@
 // pin toggles, recent opened/edited items, upcoming database dates, pinned
 // items and workspace-size insights. Shared by the renderer and node:test.
 import { addCalendarDays, eventsForDay } from "./calendar-model.js";
+import { rowValue } from "./row-value.js";
 import { overallCalendarSources, buildOverallCalendarEvents } from "./overall-calendar-model.js";
 
 export const HOME_DATE_PAST_DAYS = 7;
@@ -118,7 +119,7 @@ function toMs(value) {
 function rowTitle(row, defs, fallback = "") {
   const titleDef = (Array.isArray(defs) ? defs : []).find((d) => d && (d.key === "title" || d.key === "name"));
   const label = titleDef ? (titleDef.label || titleDef.key) : (row && Object.prototype.hasOwnProperty.call(row, "Name") ? "Name" : "title");
-  const v = row && (row[label] ?? row[titleDef?.key] ?? row.title ?? row.Name);
+  const v = row && ((titleDef ? rowValue(row, titleDef) : rowValue(row, label)) ?? row.title ?? row.Name);
   return v == null || v === "" ? (fallback || "Untitled") : String(v);
 }
 

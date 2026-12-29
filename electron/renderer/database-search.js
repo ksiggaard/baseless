@@ -1,4 +1,5 @@
 // Pure helpers for the temporary database table/list search filter.
+import { rowValue } from "./row-value.js";
 
 /** Convert one cell value to searchable text. */
 export function searchableText(value) {
@@ -32,17 +33,9 @@ export function filterRowsBySearch(rows, defs, visibleColumns, query) {
     return { col, def };
   });
   function valueFor(row, col, def) {
-    if (!row || typeof row !== "object") return undefined;
-    const tries = [];
-    if (def) {
-      if (def.label) tries.push(def.label);
-      if (def.key) tries.push(def.key);
-    }
-    if (typeof col === "string") tries.push(col);
-    for (const label of tries) {
-      if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
-    }
-    return undefined;
+    if (!row || typeof row !== "object") return null;
+    if (def) return rowValue(row, def);
+    return typeof col === "string" ? rowValue(row, col) : null;
   }
   return list.filter((row) => {
     let hay = "";

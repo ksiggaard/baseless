@@ -2,6 +2,7 @@
 // datetime and date ranges), month grids and event placement. Shared by the
 // renderer and node:test.
 import { propTypeForColumn, dateConfigForColumn, normalizeRecurrence } from "./properties-model.js";
+import { rowValue } from "./row-value.js";
 
 export const CALENDAR_DATE_TYPES = ["date", "created_time", "last_edited_time"];
 
@@ -364,8 +365,7 @@ export function monthGrid(year, month, weekStart = 1) {
 
 export function calendarEventsFromRow(row, def, fieldIndex = 0, titleLabel = "title") {
   if (!row || !def) return null;
-  const label = def.label || def.key;
-  const value = Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row[def.key];
+  const value = rowValue(row, def);
   const parsed = parseCalendarDateValue(value);
   if (!parsed) return null;
   const title = row[titleLabel] ?? row[titleLabel === "title" ? "name" : "title"] ?? "";

@@ -3,6 +3,10 @@
 //! rules: pages are markdown with YAML frontmatter, databases are immutable
 //! checksummed NDJSON segments.
 use crate::db;
+use crate::row_model::{
+    check_column_label, is_reserved_column_key, is_reserved_column_label,
+    reserved_column_key_error,
+};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -207,39 +211,7 @@ pub fn create_extension(sync_root: &Path, conn: &mut Connection, source_table_id
     Ok(Created { id, path: format!("log/{filename}") })
 }
 
-/// Hidden row fields stored alongside user columns in `row_field_scalar`.
-const RESERVED_ROW_FIELD_KEYS: &[&str] = &["page", "position", "table_id"];
-/// Row metadata keys emitted alongside label-keyed column values by `table`.
-const RESERVED_ROW_METADATA_LABELS: &[&str] = &[
-    "id", "page", "page_icon", "page_icon_image", "page_icon_color", "page_cover", "private",
-];
 
-/// Column keys with the reserved extension prefix or naming a hidden row field
-/// are rejected on every table.
-fn is_reserved_column_key(key: &str) -> bool {
-    key.starts_with("__ext__/") || RESERVED_ROW_FIELD_KEYS.contains(&key)
-}
-
-fn reserved_column_key_error(key: &str) -> String {
-    if key.starts_with("__ext__/") {
-        "column keys beginning with '__ext__/' are reserved".into()
-    } else {
-        format!("column key '{key}' is reserved by the row model")
-    }
-}
-
-/// Table row responses put column values under their labels and row metadata
-/// under fixed keys; an exact collision would hide one of them.
-fn is_reserved_column_label(label: &str) -> bool {
-    RESERVED_ROW_METADATA_LABELS.contains(&label.trim())
-}
-
-fn check_column_label(label: &str) -> Result<(), String> {
-    if is_reserved_column_label(label) {
-        return Err(format!("column label '{}' is reserved by the row model", label.trim()));
-    }
-    Ok(())
-}
 
 fn norm_column_label(label: &str) -> String {
     label.trim().to_lowercase()

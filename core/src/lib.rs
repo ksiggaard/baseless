@@ -12,6 +12,7 @@ pub mod node;
 pub mod privacy;
 pub mod protocol;
 pub mod reducer;
+pub mod row_model;
 pub mod search;
 pub mod snapshot;
 pub mod workspace;

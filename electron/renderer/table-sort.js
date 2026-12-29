@@ -1,5 +1,6 @@
 // Pure helpers for sorting database table rows in the view (client-side only:
 // the custom row order in the core is untouched; clearing the sort returns to it).
+import { rowValue } from "./row-value.js";
 
 function normalize(v) {
   return Array.isArray(v) ? v.join(", ") : v;
@@ -39,8 +40,8 @@ export function sortTableRows(rows, key, dir) {
   return list
     .map((row, i) => ({ row, i }))
     .sort((x, y) => {
-      const xv = x.row[key];
-      const yv = y.row[key];
+      const xv = rowValue(x.row, key);
+      const yv = rowValue(y.row, key);
       const xe = isEmpty(xv);
       const ye = isEmpty(yv);
       if (xe && ye) return x.i - y.i;

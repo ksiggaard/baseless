@@ -1,5 +1,6 @@
 // Pure spreadsheet import planning / export matrix model. No DOM or IPC.
 import { columnKeyFor, columnSpecFor, propTypeForColumn, OPTION_COLORS } from "./properties-model.js";
+import { rowValue } from "./row-value.js";
 
 export const SPREADSHEET_IMPORT_TYPES = [
   "text", "long_text", "number", "checkbox", "date", "select", "multi_select",
@@ -327,9 +328,7 @@ export function buildExportMatrix(tableData) {
   const defs = Array.isArray(tableData?.column_defs) ? tableData.column_defs : [];
   const header = defs.map((d) => d.label || d.key || "");
   const body = (Array.isArray(tableData?.rows) ? tableData.rows : []).map((row) => defs.map((d) => {
-    const label = d.label || d.key;
-    const v = row && Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row?.[d.key];
-    return exportCell(v);
+    return exportCell(rowValue(row, d));
   }));
   return [header, ...body];
 }

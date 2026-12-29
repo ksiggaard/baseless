@@ -6,6 +6,7 @@ import { breadcrumbChain } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, isAiModeCycleShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
 import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
+import { rowValue } from "./row-value.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { revisionDocumentModel } from "./revision-doc.js";
@@ -6531,9 +6532,8 @@ function openBulkPropertiesDialog(tableId, data) {
   };
   const selectValuesFor = (def) => {
     const names = [...optionNames(def.config && Array.isArray(def.config.options) ? def.config.options : [])];
-    const label = def.label || def.key;
     for (const row of tableData?.rows || []) {
-      const v = row[label];
+      const v = rowValue(row, def);
       const vals = Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
       for (const x of vals) { const s = String(x); if (s && !names.includes(s)) names.push(s); }
     }
@@ -6777,7 +6777,7 @@ async function addRowNear(tableId, rowId, above) {
     const row = (data.rows || []).find((r) => r.id === rowId);
     const ptype = def ? propTypeForColumn(def) : "";
     if (def && row && !["formula", "rollup", "created_time", "last_edited_time", "relation", "place", "files"].includes(ptype)) {
-      const value = row[def.label || def.key] !== undefined ? row[def.label || def.key] : row[def.key];
+      const value = rowValue(row, def);
       if (value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0)) {
         groupFields = { [groupBy.field]: Array.isArray(value) ? value.slice() : value };
       }
@@ -6932,7 +6932,7 @@ function resetDbRenderMoreObserver() {
 /** Typed cell editor for the database table (ADR-0010/typed columns). */
 function renderEditableCell(row, def, tableId) {
   const label = def.label;
-  const val = row[label];
+  const val = rowValue(row, def);
   const ftype = def.field_type || "scalar";
   const isTitle = def.key === "title" || def.key === "name";
   const ptype = isTitle ? "text" : propTypeForColumn(def);
@@ -7010,7 +7010,7 @@ function renderEditableCell(row, def, tableId) {
       onmousedown: async (e) => {
         e.preventDefault(); e.stopPropagation();
         if (ro) return;
-        await commitTableCellValue(tableId, row, def, row[label] !== true);
+        await commitTableCellValue(tableId, row, def, rowValue(row, def) !== true);
       },
     }, on ? "✓" : "");
     return cell({ class: "cell-edit cell-check" }, btn);
@@ -8156,8 +8156,7 @@ function renderEditableTable(tableId, data) {
   const listItems = listDisplayItems(data.list_items, defs);
   const listDefByKey = (key) => defs.find((d) => d.key === key) || null;
   const listValueNode = (row, def) => {
-    const label = def.label || def.key;
-    const val = row[label];
+    const val = rowValue(row, def);
     const ptype = propTypeForColumn(def);
     if (ptype !== "button" && (val == null || val === "" || (Array.isArray(val) && val.length === 0))) return el("span", { class: "db-list-value db-list-empty" }, "—");
     if (ptype === "checkbox") return el("span", { class: "db-list-value" }, val === true ? "✓" : "—");
@@ -16889,8 +16888,7 @@ function openDashboardWidgetDialog(tableId, data, opts = {}) {
 /** Compact display node for a timeline property value/tooltip row. */
 function timelineValueNode(row, def) {
   if (!def || !row) return el("span", { class: "timeline-prop-empty" }, "—");
-  const label = def.label || def.key;
-  const val = Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row[def.key];
+  const val = rowValue(row, def);
   const ptype = propTypeForColumn(def);
   if (val == null || val === "" || (Array.isArray(val) && val.length === 0)) return el("span", { class: "timeline-prop-empty" }, "—");
   if (ptype === "checkbox") return el("span", {}, val === true ? "✓" : "—");
@@ -24786,11 +24784,7 @@ function buttonTableName(tableId) {
 function buttonRowValue(row, defs, key) {
   if (!row || typeof row !== "object") return null;
   const def = (defs || []).find((d) => d && d.key === key) || (defs || []).find((d) => d && (d.label || d.key) === key);
-  const label = def ? (def.label || def.key) : key;
-  if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
-  if (def && Object.prototype.hasOwnProperty.call(row, def.key)) return row[def.key];
-  if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
-  return null;
+  return rowValue(row, def || key);
 }
 
 function buttonIsEmpty(value) {
@@ -35962,7 +35956,7 @@ function buildFormulaAiContext({ tableId, def = null, defs = [], sel = null, ope
     const row = openTableData.rows[0] || {};
     for (const d of defs || []) {
       const label = d.label || d.key;
-      if (row && Object.prototype.hasOwnProperty.call(row, label)) sampleValues[label] = row[label];
+      if (row && Object.prototype.hasOwnProperty.call(row, label)) sampleValues[label] = rowValue(row, d);
     }
   }
   const tid = sampleTable || realTableId(tableId) || "";
