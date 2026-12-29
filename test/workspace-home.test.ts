@@ -7,7 +7,7 @@ import {
 } from "../electron/renderer/home-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-const homeView = readFileSync(new URL("../electron/renderer/features/home-view.js", import.meta.url), "utf8");
+const homeView = readFileSync(new URL("../electron/renderer/features/home-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0121-workspace-home.md", import.meta.url), "utf8");

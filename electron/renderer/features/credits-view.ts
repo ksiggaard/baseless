@@ -4,20 +4,19 @@
 // Dependencies are injected so this DOM-building slice is testable with a
 // stub element builder and has no hidden app-shell globals.
 import { CREDITS_SECTIONS, CREDITS_ENTRY } from "../credits-data.js";
+import type { CreditItem } from "../credits-data.js";
+import type { ElBuilder } from "./types.js";
 
-/** @typedef {import("../credits-data.js").CreditItem} CreditItem */
+export interface CreditsViewContext {
+  el: ElBuilder;
+  brandSvg: () => unknown;
+  openExternal?: (url: string) => void;
+  onBack: () => void;
+}
 
-/**
- * @param {{
- *   el: (tag: string, attrs?: Record<string, any>, ...children: any[]) => any,
- *   brandSvg: () => any,
- *   openExternal?: (url: string) => void,
- *   onBack: () => void,
- * }} ctx
- */
-export function renderCreditsView({ el, brandSvg, openExternal, onBack }) {
-  /** @param {CreditItem} c */
-  const item = (c) => el("li", { class: "credits-item" },
+/** Render the Credits view using an injected element builder and callbacks. */
+export function renderCreditsView({ el, brandSvg, openExternal, onBack }: CreditsViewContext): any {
+  const item = (c: CreditItem) => el("li", { class: "credits-item" },
     el("div", { class: "credits-item-head" },
       el("span", { class: "credits-item-name" }, c.name),
       c.version ? el("span", { class: "credits-item-version" }, c.version) : null,
@@ -25,7 +24,11 @@ export function renderCreditsView({ el, brandSvg, openExternal, onBack }) {
       el("button", {
         class: "credits-item-link",
         title: c.url,
-        onmousedown: (/** @type {{ preventDefault(): void; stopPropagation(): void }} */ e) => { e.preventDefault(); e.stopPropagation(); if (typeof openExternal === "function") openExternal(c.url); },
+        onmousedown: (e: { preventDefault(): void; stopPropagation(): void }) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof openExternal === "function") openExternal(c.url);
+        },
       }, "↗"),
     ),
     c.copyright ? el("div", { class: "credits-item-copy" }, c.copyright) : null,

@@ -6,7 +6,7 @@ import {
 } from "../electron/renderer/overall-calendar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-const calendarView = readFileSync(new URL("../electron/renderer/features/overall-calendar-view.js", import.meta.url), "utf8");
+const calendarView = readFileSync(new URL("../electron/renderer/features/overall-calendar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0066-overall-calendar.md", import.meta.url), "utf8");
@@ -59,7 +59,7 @@ test("Overall calendar is wired near Library with multi-database loading, month 
   assert.match(calendarView, /filterOverallCalendarEvents/);
   assert.match(app, /async function openOverallCalendar|openOverallCalendar\(/);
   assert.match(app, /from "\.\/features\/overall-calendar-view\.js"/);
-  assert.match(calendarView, /export function renderOverallCalendarView\(ctx\)/);
+  assert.match(calendarView, /export function renderOverallCalendarView\(ctx\b/);
   assert.match(app, /kind === "calendar"/);
   assert.match(app, /state\.selection\.kind === "calendar"/);
   assert.match(app, /openElement\("calendar",\s*"calendar"|kind: "calendar", id: "calendar"/);
@@ -73,7 +73,7 @@ test("Overall calendar is wired near Library with multi-database loading, month 
   ]) {
     assert.ok(calendarView.includes(token), `overall calendar source picker includes ${token}`);
   }
-  const viewFn = /export function renderOverallCalendarView\(ctx\)[\s\S]*?\n\}/.exec(calendarView)?.[0] ?? "";
+  const viewFn = /export function renderOverallCalendarView\(ctx\b[\s\S]*?\n\}/.exec(calendarView)?.[0] ?? "";
   assert.match(viewFn, /filterOverallCalendarEvents\(allEvents, new Set\(\), fieldHidden\)|filterOverallCalendarEvents\(allEvents,/, "uses hidden date fields when building events");
   assert.match(viewFn, /src\.dateFields/, "renders nested date-property checkboxes per database");
   assert.match(viewFn, /indeterminate/, "database checkbox shows partial date selection");

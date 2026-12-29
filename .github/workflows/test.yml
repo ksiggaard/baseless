@@ -28,6 +28,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Build renderer features
+        run: npm run build:renderer
+
       - name: JS tests
         run: npm run test:ts
 

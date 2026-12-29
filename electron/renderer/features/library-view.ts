@@ -4,30 +4,65 @@ import {
   libraryTabs, libraryFilters, sortLibraryElements, filterLibraryElements, formatLibraryDate,
 } from "../library-model.js";
 import { isElementPrivate } from "../workspace-ui.js";
+import type { ElBuilder, IconRenderer } from "./types.js";
 
-/** @param {any} ctx */
-function renderLibraryAiWorkspace(ctx) {
+export interface LibraryAiWorkspace {
+  readonly?: boolean;
+  skills?: Array<Record<string, any>>;
+  instructions?: string;
+  memory?: string;
+  clientMemory?: string;
+  [key: string]: unknown;
+}
+
+export interface LibraryViewState {
+  ai: {
+    prefs: { enabled: boolean };
+    workspace: LibraryAiWorkspace;
+  };
+  library: {
+    tab: string;
+    filter: string;
+    query: string;
+    elements: Array<Record<string, any>>;
+  };
+}
+
+export interface LibraryViewContext {
+  el: ElBuilder;
+  state: LibraryViewState;
+  render: () => void;
+  workspaceReadonly: () => boolean;
+  api: {
+    aiWorkspaceSave?: (kind: string, payload: Record<string, unknown>) => Promise<any>;
+    aiWorkspaceDeleteSkill?: (slug: string) => Promise<any>;
+  };
+  showToast: (message: string) => void;
+  confirmDialog: (opts: Record<string, unknown>) => Promise<boolean>;
+  renderIconEl: IconRenderer;
+  defaultTypeIcon: (kind: string, extraClass?: string) => any;
+  openElement: (kind: string, id: string, opts?: Record<string, unknown>) => Promise<unknown>;
+}
+
+function renderLibraryAiWorkspace(ctx: LibraryViewContext): any {
   const { el, state, workspaceReadonly, api, showToast, confirmDialog, render } = ctx;
   const ws = state.ai.workspace || {};
   const ro = workspaceReadonly() || !!ws.readonly;
   const skills = Array.isArray(ws.skills) ? ws.skills : [];
-  /** @param {any} kind @param {any} content @param {any} label */
-  const saveKind = async (kind, content, label) => {
-    let r = null;
-    try { r = await api.aiWorkspaceSave?.(kind, { content }); } catch (/** @type {any} */ e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  const saveKind = async (kind: string, content: string, label: string) => {
+    let r: any = null;
+    try { r = await api.aiWorkspaceSave?.(kind, { content }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (!r || !r.ok) { showToast(`Could not save ${label}: ${(r && r.error) || "unknown error"}`); return; }
     if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
     showToast(`${label} saved`);
     render();
   };
-  /** @param {any} placeholder @param {any} value @param {number} [rows] @param {boolean} [disabled] */
-  const makeArea = (placeholder, value, rows = 5, disabled = false) => {
+  const makeArea = (placeholder: string, value: string, rows = 5, disabled = false) => {
     const ta = el("textarea", { class: "form-input ai-workspace-text", rows: String(rows), placeholder, disabled: disabled ? "" : null });
     ta.value = value || "";
     return ta;
   };
-  /** @param {any} title @param {any} tag @param {any} tagClass @param {any} placeholder @param {any} value @param {any} kind @param {any} label @param {number} [rows] @param {boolean} [disabled] */
-  const block = (title, tag, tagClass, placeholder, value, kind, label, rows = 5, disabled = false) => {
+  const block = (title: string, tag: string, tagClass: string, placeholder: string, value: string, kind: string, label: string, rows = 5, disabled = false) => {
     const ta = makeArea(placeholder, value, rows, disabled);
     return el("div", { class: "ai-workspace-block" },
       el("div", { class: "ai-workspace-block-head" },
@@ -41,15 +76,15 @@ function renderLibraryAiWorkspace(ctx) {
     );
   };
 
-  const skillCards = skills.map((/** @type {any} */ skill) => {
+  const skillCards = skills.map((skill) => {
     const isDraft = !skill.slug;
     const nameInput = el("input", { class: "form-input ai-skill-name", type: "text", placeholder: "Skill name", value: skill.name || "", disabled: ro ? "" : null });
-    const contentInput = makeArea("When to use this skill and how to do it…", skill.content || "", 4, ro);
+    const contentInput = makeArea("When to use this skill and how to do it…", String(skill.content || ""), 4, ro);
     const saveSkill = async () => {
-      let r = null;
+      let r: any = null;
       try {
         r = await api.aiWorkspaceSave?.("skill", { name: nameInput.value, content: contentInput.value, previousSlug: isDraft ? "" : skill.slug });
-      } catch (/** @type {any} */ e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
       if (!r || !r.ok) { showToast(`Could not save skill: ${(r && r.error) || "unknown error"}`); return; }
       if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
       showToast("Skill saved");
@@ -57,7 +92,7 @@ function renderLibraryAiWorkspace(ctx) {
     };
     const removeSkill = async () => {
       if (isDraft) {
-        state.ai.workspace.skills = skills.filter((/** @type {any} */ s) => s !== skill);
+        state.ai.workspace.skills = skills.filter((s) => s !== skill);
         render();
         return;
       }
@@ -67,8 +102,8 @@ function renderLibraryAiWorkspace(ctx) {
         confirmLabel: "Delete skill",
       });
       if (!ok) return;
-      let r = null;
-      try { r = await api.aiWorkspaceDeleteSkill?.(skill.slug); } catch (/** @type {any} */ e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      let r: any = null;
+      try { r = await api.aiWorkspaceDeleteSkill?.(String(skill.slug)); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
       if (!r || !r.ok) { showToast(`Could not delete skill: ${(r && r.error) || "unknown error"}`); return; }
       if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
       showToast("Skill deleted");
@@ -115,9 +150,8 @@ function renderLibraryAiWorkspace(ctx) {
 
 /**
  * Flat Library: every page and database with Source (parent) and orphan filters.
- * @param {any} ctx
  */
-export function renderLibraryView(ctx) {
+export function renderLibraryView(ctx: LibraryViewContext): any {
   const { el, state, render, renderIconEl, defaultTypeIcon, openElement } = ctx;
   const lib = state.library;
   if (!state.ai.prefs.enabled && state.library.tab === "ai") state.library.tab = "pages";
@@ -138,12 +172,11 @@ export function renderLibraryView(ctx) {
   );
   const queryInput = el("input", {
     class: "form-input library-search", type: "search", placeholder: "Search the Library", value: lib.query || "",
-    oninput: (/** @type {any} */ e) => { lib.query = e.target.value; renderLibraryList(); },
+    oninput: (e: any) => { lib.query = e.target.value; renderLibraryList(); },
   });
-  /** @param {any} e */
-  const rowFor = (e) => {
+  const rowFor = (e: Record<string, any>) => {
     const source = e.parent_id && e.parent_title
-      ? el("button", { class: "library-source", onclick: (/** @type {any} */ ev) => { ev.stopPropagation(); openElement(e.parent_kind || "page", e.parent_id); } },
+      ? el("button", { class: "library-source", onclick: (ev: any) => { ev.stopPropagation(); openElement(e.parent_kind || "page", e.parent_id); } },
           e.parent_title)
       : el("span", { class: "library-source-empty" }, "—");
     return el("tr", { class: "library-row", onclick: () => openElement(e.kind, e.id) },
@@ -161,7 +194,7 @@ export function renderLibraryView(ctx) {
   };
   const listHost = el("div", { class: "library-list" });
   const renderLibraryList = () => {
-    const rows = sortLibraryElements(filterLibraryElements(state.library.elements, { filter: state.library.filter, query: state.library.query }));
+    const rows = sortLibraryElements(filterLibraryElements(state.library.elements as any, { filter: state.library.filter, query: state.library.query }));
     if (rows.length === 0) {
       listHost.replaceChildren(el("div", { class: "placeholder library-empty" }, state.library.elements.length === 0 ? "The Library is empty — every page and database in the workspace will appear here." : "No elements match this filter."));
       return;

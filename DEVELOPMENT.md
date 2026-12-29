@@ -45,13 +45,17 @@ process isn't hot-reloaded).
 ## Tests
 
 ```bash
-npm test          # TS reducer oracle + Rust conformance/db/protocol tests
-npm run typecheck # TS tests/src + strict checkJs allowlist in tsconfig.jscheck.json
+npm test          # builds renderer features, TS reducer oracle/tests + Rust tests
+npm run typecheck # TS tests/src/features + strict checkJs allowlist
+npm run build:renderer # compile electron/renderer/features/*.ts to ignored .js
 ```
 
-New pure renderer model modules should get JSDoc types and be added to the
-`tsconfig.jscheck.json` include list; `electron/baseless-api.d.ts` and
-`electron/protocol-types.d.ts` hold the preload/core response contracts.
+New renderer feature slices are authored in TypeScript under
+`electron/renderer/features/*.ts` (ADR-0130); `npm start`/tests/packaging build
+their `.js` outputs via esbuild (dev mode watches them). Existing plain JS
+model modules get JSDoc types and join `tsconfig.jscheck.json` when touched;
+`electron/baseless-api.d.ts` and `electron/protocol-types.d.ts` hold the
+preload/core response contracts.
 
 ## Releases
 

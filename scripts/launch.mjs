@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { linuxElectronArgs } from "../electron/launch-args.js";
+import { buildRendererFeatures } from "./build-renderer-features.mjs";
 
 const require = createRequire(import.meta.url);
 const electronPath = require("electron");
@@ -34,6 +35,7 @@ function launch() {
   return child;
 }
 
+await buildRendererFeatures({ watch: watchMode });
 let current = launch();
 if (watchMode) startCoreWatcher();
 

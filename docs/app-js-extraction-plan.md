@@ -78,6 +78,12 @@ Adjacent targets outside `app.js`:
   render, openElement, openCalendarGotoDialog }`); added d.ts; updated
   overall-calendar wiring tests. Removed ~210 lines from `app.js`. Running
   total: app.js 40,295 → 39,727 lines (~568 extracted).
-- Next candidates: **Media view + picker** (~400 lines), **Fuzzy finder +
-  preview** (~500 lines), **Workspace/Settings views** (~1,000 lines), then
-  larger layout/editor slices.
+- **2026-12-30 — TypeScript migration + fifth slice:** converted all extracted
+  feature slices (`credits`, `home`, `library`, `overall-calendar`) from JS+d.ts
+  to strict TypeScript under `electron/renderer/features/*.ts`; added esbuild
+  compile/watch pipeline (ADR-0130, generated `.js` ignored). Extracted the
+  Media library view, actions and picker into `features/media-view.ts`
+  (`createMediaFeature(ctx)` factory) and bound it in app.js; updated media
+  wiring tests. `app.js`: 39,727 → 39,425 lines (running total 870 extracted).
+- Next candidates: **Fuzzy finder + preview** (~500 lines), **Workspace/Settings
+  views** (~1,000 lines), then larger layout/editor slices — all in TypeScript.

@@ -136,6 +136,9 @@ jobs:
             cargo build --release --manifest-path core/Cargo.toml
           fi
 
+      - name: Build renderer features
+        run: npm run build:renderer
+
       - name: Build installers (electron-builder)
         shell: bash
         env:

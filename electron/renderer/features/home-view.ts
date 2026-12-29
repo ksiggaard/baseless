@@ -4,38 +4,87 @@ import { buildHomeModel, normalizeHomeConfig, HOME_DATE_PAST_DAYS, HOME_DATE_FUT
 import { todayIso } from "../calendar-model.js";
 import { formatDateRegional } from "../number-format.js";
 import { displayWorkspaceName } from "../workspace-ui.js";
+import type { ElBuilder, IconRenderer } from "./types.js";
+
+export interface HomeViewState {
+  root?: string;
+  meta: {
+    name?: string;
+    regional?: unknown;
+    home?: unknown;
+    [key: string]: unknown;
+  };
+  homeActivity?: Array<Record<string, unknown>>;
+  home?: {
+    library?: Array<Record<string, unknown>>;
+    stats?: unknown;
+    tables?: Array<Record<string, unknown>>;
+    subtypes?: Record<string, unknown>;
+    loading?: boolean;
+    error?: string;
+    loadedAt?: number;
+  };
+  workspaceTab?: string;
+}
+
+export interface HomeViewContext {
+  el: ElBuilder;
+  renderIconEl: IconRenderer;
+  state: HomeViewState;
+  workspaceReadonly: () => boolean;
+  createElement: (kind: string, opts?: Record<string, unknown>) => Promise<unknown>;
+  openFuzzyFinder: (opts?: Record<string, unknown>) => void;
+  loadHome: (opts?: { silent?: boolean }) => Promise<unknown>;
+  openWorkspaceView: () => void;
+  toggleHomePinEntry: (entry: Record<string, unknown>) => Promise<unknown>;
+  openElement: (kind: string, id: string, opts?: Record<string, unknown>) => Promise<unknown>;
+}
+
+interface HomeItem {
+  kind?: string;
+  id?: string;
+  table_id?: string;
+  title?: string;
+  typeLabel?: string;
+  icon?: unknown;
+  icon_image?: unknown;
+  icon_color?: unknown;
+  target?: { kind?: string; id?: string };
+  reason?: string;
+  relative?: string;
+  containerTitle?: string;
+  page?: string;
+  sourceTableId?: string;
+  tableName?: string;
+  dateLabel?: string;
+  time?: string;
+  fieldLabel?: string;
+  recurring?: boolean;
+  isRange?: boolean;
+  diff?: number;
+  [key: string]: unknown;
+}
 
 /** Dynamic Workspace Home overview (not directly editable). */
-/**
- * @param {{
- *   el: Function, renderIconEl: Function, state: any,
- *   workspaceReadonly: () => boolean, createElement: Function,
- *   openFuzzyFinder: Function, loadHome: Function, openWorkspaceView: Function,
- *   toggleHomePinEntry: Function, openElement: Function
- * }} ctx
- */
-export function renderHomeView(ctx) {
+export function renderHomeView(ctx: HomeViewContext): any {
   const { el, renderIconEl, state, workspaceReadonly, createElement, openFuzzyFinder, loadHome, openWorkspaceView, toggleHomePinEntry, openElement } = ctx;
-  /** @param {any} item @param {string} [extraClass] */
-  const homeItemIcon = (item, extraClass = "") => {
-    return renderIconEl(item && item.icon, item && item.icon_image, { className: `home-item-icon ${extraClass}`.trim(), color: item && item.icon_color })
-      || el("span", { class: `home-item-icon mi ${extraClass}`.trim(), "aria-hidden": "true" }, item && item.kind === "database" ? "table_chart" : item && item.typeLabel === "Slides" ? "presentation" : item && item.typeLabel === "Drawing" ? "brush" : "description");
+  const homeItemIcon = (item: HomeItem, extraClass = "") => {
+    return renderIconEl(item.icon, item.icon_image, { className: `home-item-icon ${extraClass}`.trim(), color: item.icon_color })
+      || el("span", { class: `home-item-icon mi ${extraClass}`.trim(), "aria-hidden": "true" }, item.kind === "database" ? "table_chart" : item.typeLabel === "Slides" ? "presentation" : item.typeLabel === "Drawing" ? "brush" : "description");
   };
-  /** @param {any} n */
-  const homeFormatBytes = (n) => {
+  const homeFormatBytes = (n: unknown) => {
     let v = Number(n) || 0;
     if (v < 1024) return `${v} B`;
     if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
     return `${(v / (1024 * 1024)).toFixed(1)} MB`;
   };
-  /** @param {any} target */
-  const openHomeTarget = (target) => {
+  const openHomeTarget = (target: { kind?: string; id?: string } | undefined) => {
     if (!target || !target.kind || !target.id) return;
     if (target.kind === "database") { void openElement("database", target.id); return; }
     void openElement("page", target.id);
   };
   const cfg = normalizeHomeConfig(state.meta && state.meta.home);
-  const wsName = displayWorkspaceName(state.meta, state.root);
+  const wsName = displayWorkspaceName(state.meta, state.root || "");
   const data = state.home || {};
   const model = buildHomeModel({
     elements: data.library || [],
@@ -69,8 +118,7 @@ export function renderHomeView(ctx) {
     ),
   );
 
-  /** @param {any} title @param {any} hint @param {any} icon */
-  const head = (title, hint, icon) => el("div", { class: "home-section-head" },
+  const head = (title: string, hint: string | null, icon: string) => el("div", { class: "home-section-head" },
     el("div", { class: "home-section-title-wrap" },
       el("span", { class: "mi home-section-icon", "aria-hidden": "true" }, icon),
       el("h2", { class: "home-section-title" }, title),
@@ -78,9 +126,9 @@ export function renderHomeView(ctx) {
     ),
   );
 
-  const sections = [];
+  const sections: any[] = [];
   if (cfg.show_pinned) {
-    const pinned = model.pinned || [];
+    const pinned = (model.pinned || []) as HomeItem[];
     const pinnedCards = pinned.map((item) => el("div", { class: "home-card home-pin-card" },
       el("button", {
         class: "home-card-open", type: "button", title: item.kind === "row" ? `Open ${item.title} (${item.containerTitle || "database"})` : `Open ${item.title}`,
@@ -94,7 +142,12 @@ export function renderHomeView(ctx) {
       ),
       el("button", {
         class: "home-card-action home-pin-unpin mi", type: "button", title: "Unpin from Home", "aria-label": `Unpin ${item.title} from Home`,
-        onclick: (/** @type {any} */ e) => { e.preventDefault(); e.stopPropagation(); if (item.kind === "row") void toggleHomePinEntry({ kind: "row", id: item.id, table_id: item.table_id }); else void toggleHomePinEntry({ kind: item.kind, id: item.id }); },
+        onclick: (e: { preventDefault(): void; stopPropagation(): void }) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (item.kind === "row") void toggleHomePinEntry({ kind: "row", id: item.id, table_id: item.table_id });
+          else void toggleHomePinEntry({ kind: item.kind, id: item.id });
+        },
       }, "close"),
     ));
     sections.push(el("section", { class: "home-section home-pinned" },
@@ -106,13 +159,13 @@ export function renderHomeView(ctx) {
   }
 
   if (cfg.show_recent) {
-    const recent = model.recent || [];
+    const recent = (model.recent || []) as HomeItem[];
     sections.push(el("section", { class: "home-section home-recent" },
       head("Recent", "Opened or edited", "history"),
       recent.length
         ? el("div", { class: "home-card-grid" }, ...recent.map((item) => el("button", {
             class: "home-card home-recent-card", type: "button", title: `Open ${item.title}`,
-            onclick: () => void openElement(item.kind, item.id),
+            onclick: () => void openElement(String(item.kind), String(item.id)),
           },
             homeItemIcon(item),
             el("span", { class: "home-card-main" },
@@ -125,16 +178,16 @@ export function renderHomeView(ctx) {
   }
 
   if (cfg.show_dates) {
-    const upcoming = model.upcoming || [];
+    const upcoming = (model.upcoming || []) as HomeItem[];
     sections.push(el("section", { class: "home-section home-upcoming" },
       head("Upcoming dates", "Today, recently and soon", "event"),
       upcoming.length
         ? el("div", { class: "home-upcoming-list" }, ...upcoming.map((item) => el("button", {
-            class: `home-upcoming-item${item.diff === 0 ? " is-today" : ""}${item.diff < 0 ? " is-past" : ""}`, type: "button",
+            class: `home-upcoming-item${item.diff === 0 ? " is-today" : ""}${Number(item.diff) < 0 ? " is-past" : ""}`, type: "button",
             title: item.page ? `Open ${item.title}` : `${item.title} · ${item.tableName}`,
             onclick: () => {
-              if (item.page) void openElement("page", item.page);
-              else if (item.sourceTableId) void openElement("database", item.sourceTableId);
+              if (item.page) void openElement("page", String(item.page));
+              else if (item.sourceTableId) void openElement("database", String(item.sourceTableId));
             },
           },
             el("span", { class: "home-date-badge" },
@@ -152,9 +205,8 @@ export function renderHomeView(ctx) {
   }
 
   if (cfg.show_insights) {
-    const ins = model.insights || {};
-    /** @param {any} label @param {any} value @param {string} [sub] @param {string} [icon] */
-    const tile = (label, value, sub = "", icon = "") => el("div", { class: "home-insight-card" },
+    const ins = (model.insights || {}) as Record<string, any>;
+    const tile = (label: string, value: unknown, sub = "", icon = "") => el("div", { class: "home-insight-card" },
       icon ? el("span", { class: "mi home-insight-icon", "aria-hidden": "true" }, icon) : null,
       el("span", { class: "home-insight-value" }, String(value)),
       el("span", { class: "home-insight-label" }, label),

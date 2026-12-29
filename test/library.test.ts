@@ -36,7 +36,7 @@ test("libraryTabs adds the AI workspace tab only when AI is enabled", () => {
 
 test("Library renders AI workspace as a conditional tab, not on top of the page list", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-  const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.js", import.meta.url), "utf8");
+  const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   assert.match(app, /library: \{ elements: \[\], filter: "all", query: "", tab: "pages" \}/);
   assert.match(app, /from "\.\/features\/library-view\.js"/);
@@ -44,9 +44,9 @@ test("Library renders AI workspace as a conditional tab, not on top of the page 
   assert.match(libraryView, /class: `library-tab\$\{[^}]*active/);
   assert.match(libraryView, /role: "tablist"[^)]*"Library sections"/);
   assert.match(libraryView, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
-  assert.match(libraryView, /lib\.tab === "ai"[\s\S]{0,120}renderLibraryAiWorkspace\(ctx\)/);
+  assert.match(libraryView, /lib\.tab === "ai"[\s\S]{0,120}renderLibraryAiWorkspace\(ctx\b/);
   assert.match(app, /state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
-  assert.match(libraryView, /export function renderLibraryView\(ctx\)/);
+  assert.match(libraryView, /export function renderLibraryView\(ctx\b/);
   assert.doesNotMatch(libraryView, /renderLibraryAiWorkspace\(\)\s*,\s*\n\s*el\("div", \{ class: "library-toolbar"/, "AI workspace is not unconditionally rendered on top");
   assert.match(css, /\.library-tabs\s*\{/);
 });

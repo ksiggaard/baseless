@@ -84,12 +84,15 @@ core (Rust)  →  protocol / IPC  →  Electron main adapters  →  preload brid
   modules; don't grow feature logic in `main.js` when it has a clearer home.
 - **Preload (`electron/preload.cjs`, `baseless-api.d.ts`)** is a narrow bridge.
   Any bridge change should update both and pass `test/baseless-api.test.ts`.
-- **Renderer model/helper modules** should stay DOM-free and node-testable
-  where practical; add JSDoc types and `tsconfig.jscheck.json` coverage as
-  modules are touched.
+- **New renderer feature slices are written in TypeScript** under
+  `electron/renderer/features/*.ts` with explicit context/state types and
+  compiled to gitignored sibling `.js` by `npm run build:renderer` (ADR-0130).
+  Do not commit generated feature `.js` or `.d.ts` twins for feature
+  implementations. Existing plain JS model modules stay DOM-free/testable;
+  add JSDoc + `tsconfig.jscheck.json` coverage as touched.
 - **Renderer shell (`electron/renderer/app.js`)** bootstraps state, attaches
   events and delegates. Move feature slices out incrementally; keep wiring
-  here.
+  here and import feature `.js` outputs.
 - **Dependency direction:** pure models shouldn't import the app shell or
   Electron/DOM APIs; avoid circular imports. A feature module imports shared
   helpers/types, not unrelated features.
