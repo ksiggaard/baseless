@@ -30899,7 +30899,7 @@ function detachSlideTransitionCanvas(source, rect) {
   ghost.style.height = `${rect.height}px`;
   ghost.style.transformOrigin = "center center";
   ghost.style.pointerEvents = "none";
-  ghost.style.zIndex = "6";
+  ghost.style.zIndex = "1";
   for (const media of ghost.querySelectorAll("video, audio")) media.removeAttribute("controls");
   return ghost;
 }
@@ -30990,7 +30990,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
         const anim = node.animate([
           { opacity: 0, transform: `translate3d(${dx}px, 18px, 0) scale(.985)` },
           { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-        ], { duration: 480, delay: 60 + i * 42, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "both" });
+        ], { duration: 400, delay: 40 + i * 30, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "both" });
         if (anim.finished && typeof anim.finished.then === "function") {
           anim.finished.then(() => { try { anim.cancel(); } catch { /* ignore */ } }).catch(() => {});
         }
@@ -31338,6 +31338,8 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     };
     activeTransitionFinish = done;
     const ease = "cubic-bezier(.2, .85, .25, 1)";
+    const OUT_MS = 240;
+    const IN_MS = 340;
     const dir = direction >= 0 ? 1 : -1;
     const w = rect.width;
     const add = (target, frames, options) => {
@@ -31346,32 +31348,32 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     };
     try {
       if (transition === "fade") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.025)" }], { duration: 380, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "scale(1)" }], { duration: 440, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.03)" }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "scale(1)" }], { duration: IN_MS, easing: ease });
       } else if (transition === "zoom") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.14)" }], { duration: 460, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "scale(1)" }], { duration: 520, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.12)" }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.84)" }, { opacity: 1, transform: "scale(1)" }], { duration: IN_MS, easing: ease });
       } else if (transition === "push") {
-        add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w}px, 0, 0) scale(.98)`, opacity: .86 }], { duration: 480, easing: ease });
-        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.98)`, opacity: .92 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 480, easing: ease });
+        add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w}px, 0, 0) scale(.98)`, opacity: 0 }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.98)`, opacity: .92 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: IN_MS, easing: ease });
       } else if (transition === "cover") {
-        add(ghost, [{ transform: "scale(1) translateX(0)", opacity: 1 }, { transform: `scale(.9) translateX(${-dir * 6}%)`, opacity: .4 }], { duration: 520, easing: ease });
-        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(1.02)`, opacity: 1 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 560, easing: ease });
+        add(ghost, [{ transform: "scale(1) translateX(0)", opacity: 1 }, { transform: `scale(.94) translateX(${-dir * 5}%)`, opacity: 0 }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(1.01)`, opacity: 1 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: IN_MS, easing: ease });
       } else if (transition === "flip") {
-        add(ghost, [{ transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }, { transform: `perspective(1800px) rotateY(${-dir * 88}deg) translateZ(-80px)`, opacity: .15 }], { duration: 540, easing: ease });
-        add(newCanvas, [{ transform: `perspective(1800px) rotateY(${dir * 88}deg) translateZ(-80px)`, opacity: .1 }, { transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }], { duration: 580, easing: ease });
+        add(ghost, [{ transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }, { transform: `perspective(1800px) rotateY(${-dir * 90}deg) translateZ(-80px)`, opacity: 0 }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ transform: `perspective(1800px) rotateY(${dir * 90}deg) translateZ(-80px)`, opacity: .1 }, { transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }], { duration: IN_MS, easing: ease });
       } else if (transition === "blur") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.06)", filter: "blur(12px)" }], { duration: 460, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: "scale(.95)", filter: "blur(12px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 560, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.04)", filter: "blur(10px)" }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.97)", filter: "blur(10px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: IN_MS, easing: ease });
       } else if (transition === "rise") {
-        add(ghost, [{ opacity: 1, transform: "translate3d(0,0,0) scale(1)" }, { opacity: 0, transform: `translate3d(0, ${-dir * 10}%, 0) scale(.97)` }], { duration: 480, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: `translate3d(0, ${dir * 12}%, 0) scale(.97)` }, { opacity: 1, transform: "translate3d(0,0,0) scale(1)" }], { duration: 580, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "translate3d(0,0,0) scale(1)" }, { opacity: 0, transform: `translate3d(0, ${-dir * 8}%, 0) scale(.98)` }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: `translate3d(0, ${dir * 10}%, 0) scale(.98)` }, { opacity: 1, transform: "translate3d(0,0,0) scale(1)" }], { duration: IN_MS, easing: ease });
       } else if (transition === "wipe") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: .65, transform: "scale(.975)" }], { duration: 540, easing: ease });
-        add(newCanvas, [{ clipPath: dir >= 0 ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)", opacity: 1, transform: "scale(1.015)" }, { clipPath: "inset(0 0 0 0)", opacity: 1, transform: "scale(1)" }], { duration: 580, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.985)" }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ clipPath: dir >= 0 ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)", opacity: 1, transform: "scale(1.01)" }, { clipPath: "inset(0 0 0 0)", opacity: 1, transform: "scale(1)" }], { duration: IN_MS, easing: ease });
       } else {
-        add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w * .62}px, 0, 0) scale(.94)`, opacity: .25 }], { duration: 500, easing: ease });
-        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.96)`, opacity: .35 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 580, easing: ease });
+        add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w * .85}px, 0, 0) scale(.96)`, opacity: 0 }], { duration: OUT_MS, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.97)`, opacity: .35 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: IN_MS, easing: ease });
       }
     } catch {
       done();

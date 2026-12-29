@@ -31,8 +31,11 @@ slide settings popover because `.confirm-overlay` (z-index 210) sat below
   with a smaller radius. The incoming canvas gets `.slide-transition-active`
   (`will-change: transform, opacity; contain: layout paint`) and the ghost has
   `contain: layout paint style`; both are removed/cleaned after the animation.
-  The player control bar no longer uses live `backdrop-filter`. Step reveals
-  animate opacity/transform only with `backwards` fill; content choreography
+  Outgoing layers exit quickly (`OUT_MS = 240`) to full opacity 0 and sit
+  below the incoming canvas (`z-index` 1 vs active `z-index` 2), while incoming
+  slides settle at `IN_MS = 340`, so no outgoing slide lingers over the next
+  one. The player control bar no longer uses live `backdrop-filter`. Step
+  reveals animate opacity/transform only with `backwards` fill; content choreography
   animates at most 8 direct `.slide-canvas-inner` children and cancels its
   Web Animations on finish. Presenter state pushes are coalesced into the next
   animation frame and deferred while a transition/overview animation is

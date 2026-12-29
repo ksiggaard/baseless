@@ -4524,7 +4524,7 @@ body.dragging-slide, body.dragging-slide * { user-select: none !important; }
 .slide-canvas-thumb { pointer-events: none; border-radius: 7px; box-shadow: none; }
 .slide-zoom-ghost { position: fixed; margin: 0 !important; border: 0 !important; border-radius: 12px !important; box-shadow: 0 24px 70px rgba(0,0,0,0.55); pointer-events: none; z-index: 8; will-change: transform; }
 .slide-transition-ghost { border-radius: 0 !important; box-shadow: none !important; contain: layout paint style; will-change: transform, opacity, filter; backface-visibility: hidden; }
-.slide-transition-active { will-change: transform, opacity; contain: layout paint; backface-visibility: hidden; }
+.slide-transition-active { position: relative; z-index: 2; will-change: transform, opacity; contain: layout paint; backface-visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .slide-step-enter, .slide-content-enter, .slides-player-overview.open .slides-player-thumb { animation: none; }
   .slides-player-thumb, .slides-player-btn, .slides-player-controls { transition: none; }
