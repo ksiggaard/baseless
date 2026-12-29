@@ -214,3 +214,13 @@ Adjacent targets outside `app.js`:
   fuzzy finder, Slides, Chart examples, Drawing, database views
   (board/table/dashboard/timeline), page menu, Workspace/Settings tabs and
   revision history in the running app with no renderer errors.
+- **2026-12-30 — new wiring test + eighteenth slice (TypeScript):** added
+  `test/renderer-wiring.test.ts` using the TypeScript AST to guard factory ctx
+  keys, returned/exposed helpers, undeclared app references and top-level
+  initialization order. Extracted the Button property/block runtime, flow
+  engine, dialogs/queries, column cache and visual editor into
+  `features/button-runtime.ts` via `createButtonRuntimeFeature(ctx)`; wired
+  cache clear/get helpers, pending body-save callbacks and initialization order.
+  `app.js`: 29,857 → 28,388 lines (running total 11,907 extracted).
+- Next candidates: slides pages/player (~1,600 lines), table block (~1,000
+  lines), property popovers/layout (~1,100 lines) — in TypeScript.

@@ -21,7 +21,7 @@ test("workspace reload and workspace switch release workspace-scoped caches", ()
   assert.match(reloadFn, /state\.drawingRefs = \{\}/);
   assert.match(reloadFn, /state\.drawingLinks = \{\}/);
   assert.match(reloadFn, /state\.inlineTables = \{\}/);
-  assert.match(reloadFn, /buttonColumnDefsCache\.clear\(\)/);
+  assert.match(reloadFn, /clearButtonColumnDefsCache\(\)/);
   const resetFn = /function resetWorkspaceCaches\(\) \{[\s\S]*?\n  \}/.exec(workspaceSwitch)?.[0] ?? "";
   assert.ok(resetFn, "found resetWorkspaceCaches");
   for (const token of ["state.inlineTables = {}", "state.tableView = {}", "state.drawingRefs = {}", "clearChartTableCache();", "clearButtonColumnDefsCache();"]) {
