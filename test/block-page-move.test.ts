@@ -84,7 +84,7 @@ test("cross-page block drag is wired in the renderer, CSS, guide and ADR", () =>
   assert.match(app, /sidebarPageDropTarget/);
   assert.match(app, /moveBlocksToSidebarPage/);
   assert.match(app, /block-page-target/);
-  assert.match(app, /save_page[\s\S]{0,400}target/);
+  assert.match(app, /savePageRequest\([\s\S]{0,220}targetPageId/);
   assert.match(css, /\.sidebar-row\.block-page-target\s*\{/);
   assert.match(guide, /sidebar/i);
   assert.match(guide, /drag/i);

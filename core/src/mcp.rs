@@ -83,7 +83,11 @@ fn core_call(conn: &mut Connection, root: &Path, cmd: &str, args: Value) -> Resu
     }
     let resp = crate::protocol::handle_request(conn, root, &json!({"id": 1, "cmd": cmd, "args": args}));
     if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-        Ok(resp.get("result").cloned().unwrap_or(Value::Null))
+        let result = resp.get("result").cloned().unwrap_or(Value::Null);
+        if result.get("conflict").and_then(|v| v.as_bool()) == Some(true) {
+            return Err(result.get("error").and_then(|v| v.as_str()).unwrap_or("page changed since it was loaded").to_string());
+        }
+        Ok(result)
     } else {
         Err(resp.get("error").and_then(|v| v.as_str()).unwrap_or("core request failed").to_string())
     }
@@ -591,6 +595,9 @@ fn dispatch_write_tool(conn: &mut Connection, root: &Path, name: &str, args: &Va
                 format!("{}\n\n{}", cur_body.trim_end_matches('\n'), markdown)
             };
             let mut save = json!({"id": id, "title": title, "body": body});
+            if let Some(hash) = page.get("content_hash").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                save["base_hash"] = json!(hash);
+            }
             if let Some(props) = args.get("properties").filter(|v| v.is_object()) {
                 save["properties"] = props.clone();
             }

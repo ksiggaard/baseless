@@ -422,6 +422,25 @@ code blocks, drawings, checkboxes and loaded images; it uses a print-friendly
 white layout without the app sidebar or editing controls. Images are allowed to
 finish loading before the PDF is generated.
 
+## Editing the same page in two windows
+
+Each page save carries a content hash from when the page was loaded. If the
+same page is edited in **another window** (or by an external editor), the
+other window's changes are detected:
+
+- If this window has no unsaved edits, the page reloads automatically and
+  shows a notice.
+- If both windows have edits, autosave pauses and a conflict dialog opens. Your
+  local edits are kept as a draft. Choose **Reload from disk**, **Save as
+  conflict copy** (writes your version to a new page and loads the disk
+  version), **Overwrite with my version**, or **Merge…** to combine
+  non-overlapping block changes and resolve only conflicting blocks.
+- While a page is open in another window, a banner warns that the page is also
+  open elsewhere.
+
+Pages are saved with optimistic concurrency: a stale save is rejected with
+the current page contents instead of silently overwriting the newer version.
+
 ## Editing and deleting blocks with the keyboard
 
 Press `Enter` to add a block below; pressing `Enter` in the page title moves

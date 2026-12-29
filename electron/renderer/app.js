@@ -11,6 +11,7 @@ import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAG
 import { revisionDocumentModel } from "./revision-doc.js";
 import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
 import { rankResults, highlightMatchSegments, orderEmptyHits } from "./fuzzy.js";
+import { mergePageModels, resolvePageMerge } from "./page-merge-model.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep, nextMarqueeSelection } from "./selection.js";
 import { bulkEditableColumns, bulkParseValue } from "./bulk-edit-model.js";
@@ -304,6 +305,10 @@ const state = {
   library: { elements: [], filter: "all", query: "", tab: "pages" }, // flat Library view: all pages + databases, Pages / AI tabs
   media: { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, selectedPath: "", view: (() => { try { return normalizeMediaViewMode(localStorage.getItem("baseless.mediaView")); } catch { return "cards"; } })() }, // central media library view
   selection: { kind: "welcome" },
+  pageHashes: new Map(), // page id -> last known on-disk content_hash (optimistic concurrency)
+  pageBases: new Map(),  // page id -> {title, blocks} baseline at load/last save (for diff/merge)
+  pageConflicts: new Map(), // page id -> {local, remote, base, ...} while unresolved
+  otherWindowPages: new Set(), // page ids open in other windows (presence warnings)
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
   activeTab: -1,
   expanded: new Set(), // sidebar tree: ids of expanded pages
@@ -992,6 +997,27 @@ async function loadPage(id) {
   state.pendingBody = undefined;
   state.selection = { kind: "page", id, data: r.ok ? r.result : null, error: r.ok ? "" : r.error };
   if (r.ok && r.result) {
+    state.pageHashes.set(id, r.result.content_hash || "");
+    rememberPageBase(id, r.result.title, r.result.blocks || []);
+    // Recover an unresolved local draft from a previous conflict, if one exists.
+    const draft = readPageDraft(id);
+    if (draft && Array.isArray(draft.blocks)) {
+      const loadedSnap = pageSnapshotFrom(r.result.title, r.result.blocks || []);
+      const draftSnap = pageSnapshotFrom(draft.title, draft.blocks);
+      if (JSON.stringify(loadedSnap) !== JSON.stringify(draftSnap)) {
+        state.pageConflicts.set(id, {
+          id,
+          local: draftSnap,
+          remote: r.result,
+          base: draft.base || null,
+          expectedHash: "",
+          currentHash: r.result.content_hash || "",
+        });
+        queueMicrotask(() => { if (state.pageConflicts.has(id)) openPageConflictDialog(id); });
+      } else {
+        clearPageDraft(id);
+      }
+    }
     const h = historyForPage(id);
     // First load of this page: establish the baseline snapshot. Later reloads
     // (e.g. after an external change) update the current state without adding
@@ -1449,8 +1475,128 @@ async function togglePrivate(kind, id, isPrivate) {
   showToast(isPrivate ? "Private — hidden from AI and MCP" : "Available to AI and MCP");
 }
 
+// ---- Concurrent page saves: hashes, drafts and conflict state -------------
+function pageDraftKey(id) {
+  return `baseless.pageDraft:${encodeURIComponent(state.root || "")}:${id}`;
+}
+
+function readPageDraft(id) {
+  try {
+    const raw = localStorage.getItem(pageDraftKey(id));
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return d && typeof d === "object" ? d : null;
+  } catch { return null; }
+}
+
+function storePageDraft(id, draft) {
+  try {
+    const snap = pageSnapshotFrom(draft && draft.title, draft && draft.blocks);
+    localStorage.setItem(pageDraftKey(id), JSON.stringify({
+      title: snap.title,
+      blocks: snap.blocks,
+      base: (draft && draft.base) || state.pageBases.get(id) || null,
+      savedAt: Date.now(),
+    }));
+  } catch { /* storage unavailable */ }
+}
+
+function clearPageDraft(id) {
+  try { localStorage.removeItem(pageDraftKey(id)); } catch { /* ignore */ }
+}
+
+function rememberPageBase(id, title, blocks) {
+  state.pageBases.set(id, pageSnapshotFrom(title || "", blocks || []));
+}
+
+function currentPageSnapshot(id) {
+  const sel = state.selection;
+  if (!(sel.kind === "page" && sel.id === id && sel.data)) return null;
+  return pageSnapshotFrom(sel.data.title || "", sel.data.blocks || []);
+}
+
+function isPageDirty(id) {
+  const base = state.pageBases.get(id);
+  if (!base) return false;
+  const cur = currentPageSnapshot(id);
+  return !!cur && JSON.stringify(base) !== JSON.stringify(cur);
+}
+
+function applyRemotePageData(id, remote, { rerender = true } = {}) {
+  state.pageHashes.set(id, remote.content_hash || "");
+  rememberPageBase(id, remote.title || "", remote.blocks || []);
+  state.pageConflicts.delete(id);
+  clearPageDraft(id);
+  closePageConflictDialogs(id);
+  const sel = state.selection;
+  if (!(sel.kind === "page" && sel.id === id)) return false;
+  sel.data = { ...remote };
+  sel.error = "";
+  if (rerender) {
+    rerenderMain();
+    syncActiveTabTitle();
+    refreshTopChrome();
+  }
+  return true;
+}
+
+function handlePageConflict(id, local, remote, meta = {}) {
+  if (!remote) return;
+  const localSnap = pageSnapshotFrom(local && local.title, local && local.blocks);
+  const conflict = {
+    id,
+    local: { title: localSnap.title, blocks: localSnap.blocks, ...(local && local.properties ? { properties: local.properties } : {}) },
+    remote,
+    base: state.pageBases.get(id) || null,
+    expectedHash: meta.expected_hash || state.pageHashes.get(id) || "",
+    currentHash: meta.current_hash || remote.content_hash || "",
+  };
+  state.pageConflicts.set(id, conflict);
+  storePageDraft(id, { title: localSnap.title, blocks: localSnap.blocks, base: conflict.base });
+  if (bodySaveTimer) { clearTimeout(bodySaveTimer); bodySaveTimer = null; }
+  updatePagePresenceBanners();
+  openPageConflictDialog(id);
+}
+
+function applySavedPageState(id, result, fallbackBlocks = null) {
+  if (!result) return;
+  if (result.content_hash) state.pageHashes.set(id, result.content_hash);
+  const sel = state.selection;
+  const savedBlocks = sel.kind === "page" && sel.id === id && sel.data
+    ? sel.data.blocks
+    : (fallbackBlocks || result.blocks || []);
+  rememberPageBase(id, result.title, savedBlocks);
+  state.pageConflicts.delete(id);
+  clearPageDraft(id);
+}
+
+/** Shared save_page request for every page write: injects the last known hash
+ *  and routes stale saves into the conflict dialog. Returns ok:false on conflict. */
+async function savePageRequest(args) {
+  const payload = { ...(args || {}) };
+  const id = payload.id;
+  const base = payload.base_hash !== undefined ? payload.base_hash : state.pageHashes.get(id);
+  if (base && payload.base_hash === undefined) payload.base_hash = base;
+  const r = await api.request("save_page", payload);
+  if (r && r.ok && r.result && r.result.conflict) {
+    const localBlocks = Array.isArray(payload.blocks) ? payload.blocks : (typeof payload.body === "string" ? parseMarkdownBlocks(payload.body) : []);
+    handlePageConflict(id, { title: payload.title || "", blocks: localBlocks, ...(payload.properties ? { properties: payload.properties } : {}) }, r.result.current, r.result);
+    return { ok: false, error: "Page changed elsewhere — resolve the conflict", conflict: true, result: r.result };
+  }
+  if (r && r.ok && r.result) {
+    applySavedPageState(id, r.result, Array.isArray(payload.blocks) ? payload.blocks : null);
+  }
+  return r;
+}
+
 async function savePage(id, title, blocks, properties, historyOpts = {}) {
-  const r = await api.request("save_page", { id, title, blocks, ...(properties ? { properties } : {}) });
+  const baseHash = historyOpts.baseHash !== undefined ? historyOpts.baseHash : state.pageHashes.get(id);
+  const payload = { id, title, blocks, ...(properties ? { properties } : {}), ...(baseHash ? { base_hash: baseHash } : {}) };
+  const r = await savePageRequest( payload);
+  if (r.ok && r.result && r.result.conflict) {
+    handlePageConflict(id, { title, blocks, ...(properties ? { properties } : {}) }, r.result.current, r.result);
+    return r;
+  }
   if (r.ok) {
     for (const key of Object.keys(state.drawingRefs || {})) {
       if (key.startsWith(`${id}:`)) delete state.drawingRefs[key];
@@ -1463,9 +1609,15 @@ async function savePage(id, title, blocks, properties, historyOpts = {}) {
       sel.data.title = r.result.title;
       sel.data.properties = r.result.properties;
       sel.data.body = r.result.body;
+      sel.data.content_hash = r.result.content_hash || sel.data.content_hash || "";
     }
+    if (r.result.content_hash) state.pageHashes.set(id, r.result.content_hash);
+    const savedBlocks = (sel.kind === "page" && sel.id === id && sel.data ? sel.data.blocks : blocks);
+    rememberPageBase(id, r.result.title, savedBlocks);
+    state.pageConflicts.delete(id);
+    clearPageDraft(id);
     // Record the saved content for page undo/redo (typing coalesces).
-    recordPageHistory(id, r.result.title, (sel.kind === "page" && sel.id === id && sel.data ? sel.data.blocks : blocks), historyOpts.coalesce || 0);
+    recordPageHistory(id, r.result.title, savedBlocks, historyOpts.coalesce || 0);
     if (!historyOpts.skipRefresh) await refresh();
   } else {
     state.queryError = r.error;
@@ -1479,10 +1631,347 @@ function scheduleBodySave() {
   bodySaveTimer = setTimeout(async () => {
     const sel = state.selection;
     if (sel.kind !== "page" || !sel.data) return;
+    if (state.pageConflicts.has(sel.id)) {
+      storePageDraft(sel.id, { title: sel.data.title || "", blocks: sel.data.blocks || [], base: state.pageBases.get(sel.id) || null });
+      return;
+    }
     // Body typing never changes sidebar title/order, so skip the extra sidebar
     // IPC refresh + DOM rebuild after an autosave.
     await savePage(sel.id, sel.data.title || "", sel.data.blocks || [], undefined, { coalesce: 1200, skipRefresh: true });
   }, 500);
+}
+
+function closePageConflictDialogs(id = null) {
+  document.querySelectorAll(".page-conflict-overlay").forEach((node) => {
+    if (!id || node.dataset.pageId === id) node.remove();
+  });
+}
+
+let activePageMerge = null;
+function closePageMergeDialogs() {
+  document.querySelectorAll(".page-merge-overlay").forEach((node) => node.remove());
+  activePageMerge = null;
+}
+
+function openPageConflictDialog(id) {
+  const c = state.pageConflicts.get(id);
+  if (!c) return;
+  closePageConflictDialogs(id);
+  closePageMergeDialogs();
+  const title = (c.local && c.local.title) || (c.remote && c.remote.title) || "this page";
+  const overlay = el("div", { class: "confirm-overlay page-conflict-overlay", "data-page-id": id });
+  const dialog = el("div", { class: "confirm-dialog page-conflict-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Page changed in another window" },
+    el("h3", {}, "Page changed in another window"),
+    el("p", { class: "form-hint" }, `“${title}” changed on disk since you opened it. Your edits are kept as a local draft and autosave is paused so neither version is lost.`),
+    el("div", { class: "page-conflict-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: () => { void reloadPageConflict(id); } }, "Reload from disk"),
+      el("button", { class: "small-btn", type: "button", onclick: () => { void saveConflictCopy(id); } }, "Save as conflict copy"),
+      el("button", { class: "small-btn", type: "button", onclick: () => { void overwritePageConflict(id); } }, "Overwrite with my version"),
+      el("button", { class: "small-btn primary", type: "button", onclick: () => { openPageMergeDialog(id); } }, "Merge…"),
+    ),
+  );
+  overlay.append(dialog);
+  document.body.append(overlay);
+}
+
+async function reloadPageConflict(id) {
+  const c = state.pageConflicts.get(id);
+  if (!c) return;
+  applyRemotePageData(id, c.remote, { rerender: true });
+  closePageConflictDialogs(id);
+  showToast("Reloaded page from disk");
+}
+
+async function overwritePageConflict(id) {
+  const c = state.pageConflicts.get(id);
+  if (!c) return;
+  const baseHash = c.currentHash || (c.remote && c.remote.content_hash) || "";
+  const payload = {
+    id,
+    title: c.local.title || "",
+    blocks: c.local.blocks || [],
+    ...(c.local.properties ? { properties: c.local.properties } : {}),
+    ...(baseHash ? { base_hash: baseHash } : {}),
+  };
+  const r = await savePageRequest( payload);
+  if (!r.ok || (r.result && r.result.conflict)) {
+    if (r.result && r.result.current) {
+      c.remote = r.result.current;
+      c.currentHash = r.result.current.content_hash || "";
+    }
+    showToast(`Could not overwrite: ${(r && r.error) || "the page changed again"}`);
+    openPageConflictDialog(id);
+    return;
+  }
+  for (const key of Object.keys(state.drawingRefs || {})) {
+    if (key.startsWith(`${id}:`)) delete state.drawingRefs[key];
+  }
+  const sel = state.selection;
+  const localBlocks = (sel.kind === "page" && sel.id === id && sel.data ? sel.data.blocks : c.local.blocks);
+  if (r.result.content_hash) state.pageHashes.set(id, r.result.content_hash);
+  rememberPageBase(id, r.result.title, localBlocks);
+  if (sel.kind === "page" && sel.id === id && sel.data) {
+    sel.data.title = r.result.title;
+    sel.data.properties = r.result.properties;
+    sel.data.body = r.result.body;
+    sel.data.content_hash = r.result.content_hash || "";
+  }
+  state.pageConflicts.delete(id);
+  clearPageDraft(id);
+  closePageConflictDialogs(id);
+  closePageMergeDialogs();
+  if (sel.kind === "page" && sel.id === id) {
+    await refresh();
+    rerenderMain();
+    syncActiveTabTitle();
+    refreshTopChrome();
+  }
+  showToast("Overwrote page with your version");
+}
+
+async function saveConflictCopy(id) {
+  const c = state.pageConflicts.get(id);
+  if (!c) return;
+  const baseTitle = String((c.local && c.local.title) || (c.remote && c.remote.title) || "Untitled").trim() || "Untitled";
+  const copyTitle = `${baseTitle} (conflict copy)`;
+  closePageConflictDialogs(id);
+  let created = null;
+  try { created = await api.request("create", { kind: "page", title: copyTitle }); } catch { created = null; }
+  if (!created || !created.ok || !created.result || !created.result.id) {
+    showToast(`Could not create conflict copy: ${(created && created.error) || "unknown error"}`);
+    openPageConflictDialog(id);
+    return;
+  }
+  const saveArgs = { id: created.result.id, title: copyTitle, blocks: c.local.blocks || [] };
+  if (c.local.properties) saveArgs.properties = c.local.properties;
+  let saved = null;
+  try { saved = await savePageRequest( saveArgs); } catch { saved = null; }
+  if (!saved || !saved.ok || (saved.result && saved.result.conflict)) {
+    showToast(`Could not save conflict copy: ${(saved && saved.error) || "unknown error"}`);
+    openPageConflictDialog(id);
+    return;
+  }
+  // Current page converges to the version on disk; local edits live in the copy.
+  applyRemotePageData(id, c.remote, { rerender: false });
+  closePageConflictDialogs(id);
+  await reload();
+  await openElement("page", created.result.id, { newTab: true });
+  showToast(`Saved local edits as “${copyTitle}”`);
+}
+
+function mergeBlocksPreview(blocks) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  if (!list.length) return el("div", { class: "page-merge-empty" }, "(empty)");
+  return el("div", { class: "page-merge-blocks" }, ...list.map((b) => el("div", { class: `page-merge-block page-merge-block-${b.type || "paragraph"}` },
+    el("span", { class: "page-merge-block-type" }, b.type || "paragraph"),
+    el("span", { class: "page-merge-block-text" }, b.text || ""),
+  )));
+}
+
+function openPageMergeDialog(id) {
+  const c = state.pageConflicts.get(id);
+  if (!c) return;
+  closePageConflictDialogs(id);
+  closePageMergeDialogs();
+  const remoteModel = { title: c.remote.title || "", blocks: c.remote.blocks || [] };
+  const localModel = { title: c.local.title || "", blocks: c.local.blocks || [] };
+  const baseModel = c.base ? { title: c.base.title || "", blocks: c.base.blocks || [] } : { title: remoteModel.title, blocks: remoteModel.blocks.map((b) => ({ ...b })) };
+  const merged = mergePageModels({ base: baseModel, local: localModel, remote: remoteModel });
+  const overlay = el("div", { class: "confirm-overlay page-merge-overlay" });
+  const dialog = el("div", { class: "confirm-dialog page-merge-dialog wide", role: "dialog", "aria-modal": "true", "aria-label": "Merge page changes" });
+  activePageMerge = { id, merged, choices: {}, titleChoice: null, overlay };
+  const bodyHost = el("div", { class: "page-merge-body" });
+  const applyBtn = el("button", { class: "small-btn primary page-merge-apply", type: "button", disabled: "disabled" }, "Apply merged result");
+  const cancelBtn = el("button", { class: "small-btn", type: "button", onclick: () => { closePageMergeDialogs(); openPageConflictDialog(id); } }, "Back");
+  const draw = () => {
+    const st = activePageMerge;
+    if (!st) return;
+    bodyHost.replaceChildren();
+    if (merged.titleConflict) {
+      const tc = merged.titleConflict;
+      bodyHost.append(el("section", { class: "page-merge-section page-merge-title-conflict" },
+        el("h4", {}, "Title conflict"),
+        el("div", { class: "page-merge-columns" },
+          el("div", { class: "page-merge-col" }, el("div", { class: "page-merge-col-head" }, "Base"), el("div", { class: "page-merge-title-text" }, tc.base || "(empty)")),
+          el("div", { class: "page-merge-col" }, el("div", { class: "page-merge-col-head" }, "Local"), el("div", { class: "page-merge-title-text" }, tc.local || "(empty)")),
+          el("div", { class: "page-merge-col" }, el("div", { class: "page-merge-col-head" }, "Remote"), el("div", { class: "page-merge-title-text" }, tc.remote || "(empty)")),
+        ),
+        el("div", { class: "page-merge-choices" },
+          el("button", { class: `small-btn page-merge-choice${st.titleChoice === "local" ? " active" : ""}`, type: "button", onclick: () => { st.titleChoice = "local"; draw(); } }, "Use local title"),
+          el("button", { class: `small-btn page-merge-choice${st.titleChoice === "remote" ? " active" : ""}`, type: "button", onclick: () => { st.titleChoice = "remote"; draw(); } }, "Use remote title"),
+        ),
+      ));
+    }
+    for (const conflict of merged.conflicts) {
+      const st2 = activePageMerge;
+      bodyHost.append(el("section", { class: "page-merge-section page-merge-conflict", "data-conflict-id": String(conflict.id) },
+        el("h4", {}, `Block conflict ${Number(conflict.id) + 1}`),
+        el("div", { class: "page-merge-columns" },
+          el("div", { class: "page-merge-col" }, el("div", { class: "page-merge-col-head" }, "Base"), mergeBlocksPreview(conflict.baseBlocks)),
+          el("div", { class: "page-merge-col" }, el("div", { class: "page-merge-col-head" }, "Local"), mergeBlocksPreview(conflict.localBlocks)),
+          el("div", { class: "page-merge-col" }, el("div", { class: "page-merge-col-head" }, "Remote"), mergeBlocksPreview(conflict.remoteBlocks)),
+        ),
+        el("div", { class: "page-merge-choices" },
+          ...[["local", "Use local"], ["remote", "Use remote"], ["both", "Keep both"]].map(([choice, label]) =>
+            el("button", {
+              class: `small-btn page-merge-choice${st2 && st2.choices[conflict.id] === choice ? " active" : ""}`,
+              type: "button",
+              onclick: () => { if (!activePageMerge) return; activePageMerge.choices[conflict.id] = choice; draw(); },
+            }, label)),
+        ),
+      ));
+    }
+    if (!merged.titleConflict && !merged.conflicts.length) {
+      bodyHost.append(el("div", { class: "form-hint" }, "Non-overlapping edits were merged automatically. Review the result and apply it."));
+      bodyHost.append(mergeBlocksPreview(resolvePageMerge(merged).blocks));
+    }
+    const resolved = resolvePageMerge(merged, { titleChoice: st.titleChoice, choices: st.choices });
+    if (resolved) applyBtn.removeAttribute("disabled"); else applyBtn.setAttribute("disabled", "disabled");
+  };
+  applyBtn.addEventListener("click", async () => {
+    const st = activePageMerge;
+    if (!st) return;
+    const resolved = resolvePageMerge(merged, { titleChoice: st.titleChoice, choices: st.choices });
+    if (!resolved) return;
+    const baseHash = c.currentHash || (c.remote && c.remote.content_hash) || "";
+    const payload = {
+      id,
+      title: resolved.title,
+      blocks: resolved.blocks,
+      ...(c.local.properties ? { properties: c.local.properties } : {}),
+      ...(baseHash ? { base_hash: baseHash } : {}),
+    };
+    applyBtn.setAttribute("disabled", "disabled");
+    const r = await savePageRequest( payload);
+    if (!r.ok || (r.result && r.result.conflict)) {
+      if (r.result && r.result.current) { c.remote = r.result.current; c.currentHash = r.result.current.content_hash || ""; }
+      showToast(`Could not merge: ${(r && r.error) || "the page changed again"}`);
+      closePageMergeDialogs();
+      openPageConflictDialog(id);
+      return;
+    }
+    closePageMergeDialogs();
+    closePageConflictDialogs(id);
+    for (const key of Object.keys(state.drawingRefs || {})) {
+      if (key.startsWith(`${id}:`)) delete state.drawingRefs[key];
+    }
+    const sel = state.selection;
+    if (r.result.content_hash) state.pageHashes.set(id, r.result.content_hash);
+    rememberPageBase(id, r.result.title, r.result.blocks || resolved.blocks);
+    state.pageConflicts.delete(id);
+    clearPageDraft(id);
+    if (sel.kind === "page" && sel.id === id && sel.data) {
+      sel.data.title = r.result.title;
+      sel.data.properties = r.result.properties;
+      sel.data.body = r.result.body;
+      sel.data.blocks = r.result.blocks || resolved.blocks;
+      sel.data.content_hash = r.result.content_hash || "";
+      rerenderMain();
+      syncActiveTabTitle();
+      refreshTopChrome();
+    }
+    showToast("Merged page changes");
+  });
+  dialog.append(
+    el("h3", {}, "Merge page changes"),
+    el("p", { class: "form-hint" }, "Non-overlapping block edits merge automatically. Choose a side for each conflicting block."),
+    bodyHost,
+    el("div", { class: "form-actions" }, cancelBtn, applyBtn),
+  );
+  overlay.append(dialog);
+  document.body.append(overlay);
+  draw();
+}
+
+// ---- Per-window presence warnings and external file-change reload --------
+let externalPageCheckTimer = null;
+let externalPageCheckPath = "";
+
+function pageStatusNodes(id) {
+  const nodes = [];
+  if (state.otherWindowPages && state.otherWindowPages.has(id)) {
+    nodes.push(el("div", { class: "page-presence-banner", role: "status" },
+      el("span", { class: "mi", "aria-hidden": "true" }, "info"),
+      el("span", {}, " This page is also open in another window. Changes are protected against silent overwrite; resolve a conflict if prompted."),
+    ));
+  }
+  if (state.pageConflicts && state.pageConflicts.has(id)) {
+    nodes.push(el("div", { class: "page-conflict-banner", role: "alert" },
+      el("span", {}, "This page changed in another window. Your edits are kept as a draft."),
+      el("button", { class: "small-btn", type: "button", onclick: () => openPageConflictDialog(id) }, "Resolve conflict…"),
+    ));
+  }
+  return nodes;
+}
+
+function renderPageStatusSlot(sel) {
+  return el("div", { class: "page-status-slot", "data-page-id": sel.id }, ...pageStatusNodes(sel.id));
+}
+
+function updatePagePresenceBanners() {
+  document.querySelectorAll(".page-status-slot").forEach((slot) => {
+    const id = slot.dataset.pageId || "";
+    slot.replaceChildren(...pageStatusNodes(id));
+  });
+}
+
+function syncWindowPresence() {
+  if (!api.setWindowPages) return;
+  const ids = new Set();
+  for (const t of state.tabs || []) {
+    if (t && t.kind === "page" && t.id) ids.add(t.id);
+  }
+  if (state.selection && state.selection.kind === "page" && state.selection.id) ids.add(state.selection.id);
+  if (state.cardModal && state.cardModal.pageId) ids.add(state.cardModal.pageId);
+  const pages = [...ids].sort();
+  const key = pages.join("\n");
+  if (key === windowPresenceKey) return;
+  windowPresenceKey = key;
+  Promise.resolve(api.setWindowPages(pages)).then((res) => {
+    if (!res || !res.ok || !Array.isArray(res.pages)) return;
+    state.otherWindowPages = new Set(res.pages);
+    updatePagePresenceBanners();
+  }).catch(() => {});
+}
+
+function handleWorkspaceFileChange(relPath) {
+  const p = String(relPath || "").replace(/\\/g, "/");
+  if (!p.startsWith("docs/") || !p.endsWith(".md")) return;
+  externalPageCheckPath = p;
+  if (externalPageCheckTimer) clearTimeout(externalPageCheckTimer);
+  externalPageCheckTimer = setTimeout(() => {
+    externalPageCheckTimer = null;
+    void checkExternalPageChange(externalPageCheckPath);
+  }, 150);
+}
+
+async function checkExternalPageChange(relPath) {
+  const sel = state.selection;
+  if (!(sel.kind === "page" && sel.id && sel.data)) return;
+  const expected = `docs/${String(sel.data.path || "").replace(/^\/+/, "").replace(/\/+/g, "/")}`;
+  if (expected !== relPath) return;
+  const id = sel.id;
+  let r = null;
+  try { r = await api.request("page", { id }); } catch { r = null; }
+  if (!r || !r.ok || !r.result) return;
+  if (!(state.selection.kind === "page" && state.selection.id === id && state.selection.data)) return;
+  const remote = r.result;
+  const known = state.pageHashes.get(id) || "";
+  if (remote.content_hash && remote.content_hash === known) return;
+  if (state.pageConflicts.has(id)) {
+    const c = state.pageConflicts.get(id);
+    c.remote = remote;
+    c.currentHash = remote.content_hash || "";
+    return;
+  }
+  if (isPageDirty(id)) {
+    const local = pageSnapshotFrom(sel.data.title || "", sel.data.blocks || []);
+    handlePageConflict(id, local, remote, { expected_hash: known, current_hash: remote.content_hash || "" });
+    return;
+  }
+  if (bodySaveTimer) { clearTimeout(bodySaveTimer); bodySaveTimer = null; }
+  applyRemotePageData(id, remote, { rerender: true });
+  showToast("Reloaded — page changed in another window");
 }
 
 /** Rename a database from its in-view title input (rename_element). */
@@ -3232,7 +3721,7 @@ async function appendPageReference(parentId, pageId) {
   const p = await api.request("page", { id: parentId });
   if (!p.ok) return;
   const nextBody = appendPageRef(p.result.body || "", pageId);
-  await api.request("save_page", { id: parentId, title: p.result.title || "", body: nextBody });
+  await savePageRequest( { id: parentId, title: p.result.title || "", body: nextBody });
 }
 
 function toggleExpanded(id) {
@@ -3767,11 +4256,11 @@ async function createElement(kind, opts = {}) {
   }
   if (isDrawing) {
     const initial = serializeDrawingBlock(emptyDrawing());
-    const save = await api.request("save_page", { id: r.result.id, title, blocks: [{ type: "drawing", text: initial }] });
+    const save = await savePageRequest( { id: r.result.id, title, blocks: [{ type: "drawing", text: initial }] });
     if (!save.ok) { showToast(save.error || "Could not create drawing"); return; }
   }
   if (isSlides) {
-    const save = await api.request("save_page", { id: r.result.id, title, blocks: defaultSlidesBlocks(), properties: { page_type: SLIDES_PAGE_TYPE } });
+    const save = await savePageRequest( { id: r.result.id, title, blocks: defaultSlidesBlocks(), properties: { page_type: SLIDES_PAGE_TYPE } });
     if (!save.ok) { showToast(save.error || "Could not create slides page"); return; }
   }
   await reload();
@@ -3785,7 +4274,7 @@ async function setPageType(pageId, pageType) {
   if (currentReadonly() || isElementLocked(sel.data)) { showToast("This page is read-only"); return; }
   const d = sel.data;
   const nextType = pageType === SLIDES_PAGE_TYPE ? SLIDES_PAGE_TYPE : null;
-  const res = await api.request("save_page", {
+  const res = await savePageRequest( {
     id: pageId,
     title: d.title || "",
     blocks: d.blocks || [],
@@ -3988,7 +4477,7 @@ async function persistInlineConfig(key, config) {
     if (!located) return false;
     located.block.text = text;
     clearTimeout(bodySaveTimer);
-    const r = await api.request("save_page", { id: sel.id, title: sel.data.title || "", blocks: sel.data.blocks || [] });
+    const r = await savePageRequest( { id: sel.id, title: sel.data.title || "", blocks: sel.data.blocks || [] });
     if (!r.ok) { showToast(r.error || "Could not save inline database"); return false; }
     sel.data.properties = r.result.properties;
     sel.data.body = r.result.body;
@@ -4000,7 +4489,7 @@ async function persistInlineConfig(key, config) {
     const located = findInlineBlockInPage({ blocks }, scope.inlineId);
     if (!located) return false;
     located.block.text = text;
-    const r = await api.request("save_page", { id: scope.pageId, title: pg.result.title || "", blocks });
+    const r = await savePageRequest( { id: scope.pageId, title: pg.result.title || "", blocks });
     if (!r.ok) { showToast(r.error || "Could not save inline database"); return false; }
   }
   await refresh();
@@ -11877,8 +12366,17 @@ function ensureWorkspaceMigrations(info) {
 }
 
 /** Release workspace-scoped caches before switching to another workspace. */
+let windowPresenceKey = "";
+
 function resetWorkspaceCaches() {
   state.drawingFocus = null;
+  state.pageHashes.clear();
+  state.pageBases.clear();
+  state.pageConflicts.clear();
+  state.otherWindowPages = new Set();
+  windowPresenceKey = "";
+  closePageConflictDialogs();
+  closePageMergeDialogs();
   state.drawingRefs = {};
   state.drawingLinks = {};
   state.inlineTables = {};
@@ -13987,18 +14485,19 @@ async function moveBlocksToSidebarPage(sourcePageId, targetPageId, movedUids) {
   const targetBlocksBefore = Array.isArray(target.blocks) ? target.blocks : [];
   const plan = planBlockMoveToPage(editorBlocks(), uids, targetBlocksBefore);
   if (!plan) return false;
-  const saveTarget = await api.request("save_page", {
+  const saveTarget = await savePageRequest( {
     id: targetPageId, title: targetTitle, blocks: plan.targetBlocks,
+    ...(target.content_hash ? { base_hash: target.content_hash } : {}),
   });
   if (!saveTarget.ok) {
     showToast(`Could not move block: ${saveTarget.error || "target save failed"}`);
     return false;
   }
-  const saveSource = await api.request("save_page", {
+  const saveSource = await savePageRequest( {
     id: sourcePageId, title: sel.data.title || "", blocks: plan.sourceBlocks,
   });
   if (!saveSource.ok) {
-    const rollback = await api.request("save_page", {
+    const rollback = await savePageRequest( {
       id: targetPageId, title: targetTitle, blocks: targetBlocksBefore,
     });
     showToast(rollback.ok
@@ -14042,8 +14541,9 @@ async function copyBlocksToPage(sourcePageId, targetPageId, movedUids) {
   const targetBlocksBefore = Array.isArray(target.blocks) ? target.blocks : [];
   const plan = planBlockCopyToPage(editorBlocks(), uids, targetBlocksBefore);
   if (!plan) return false;
-  const saveTarget = await api.request("save_page", {
+  const saveTarget = await savePageRequest( {
     id: targetPageId, title: targetTitle, blocks: plan.targetBlocks,
+    ...(target.content_hash ? { base_hash: target.content_hash } : {}),
   });
   if (!saveTarget.ok) {
     showToast(`Could not copy block: ${saveTarget.error || "target save failed"}`);
@@ -18890,7 +19390,7 @@ async function appendAudioBlockToPage(pageId, path) {
   const body = String(r.result.body || "").replace(/\s+$/, "");
   const nextBody = body ? `${body}\n\n${line}\n` : `${line}\n`;
   let sp = null;
-  try { sp = await api.request("save_page", { id: pageId, title: String(r.result.title || ""), body: nextBody }); } catch { sp = null; }
+  try { sp = await savePageRequest( { id: pageId, title: String(r.result.title || ""), body: nextBody }); } catch { sp = null; }
   return !!(sp && sp.ok);
 }
 
@@ -19262,7 +19762,7 @@ async function appendVideoBlockToPage(pageId, path) {
   const body = String(r.result.body || "").replace(/\s+$/, "");
   const nextBody = body ? `${body}\n\n${line}\n` : `${line}\n`;
   let sp = null;
-  try { sp = await api.request("save_page", { id: pageId, title: String(r.result.title || ""), body: nextBody }); } catch { sp = null; }
+  try { sp = await savePageRequest( { id: pageId, title: String(r.result.title || ""), body: nextBody }); } catch { sp = null; }
   return !!(sp && sp.ok);
 }
 
@@ -24533,7 +25033,7 @@ async function runButtonAction(action, vars, ctx, depth) {
         if (!r || !r.ok) throw new Error((r && r.error) || "Page not found");
         pg = r.result;
       }
-      const r = await api.request("save_page", { id: ctx.pageId, title: pg.title || ctx.title || "", blocks: pg.blocks || [], properties: overrides });
+      const r = await savePageRequest( { id: ctx.pageId, title: pg.title || ctx.title || "", blocks: pg.blocks || [], properties: overrides });
       if (!r || !r.ok) throw new Error((r && r.error) || "Could not set page properties");
       await refreshButtonUi(ctx, []);
       return true;
@@ -24610,7 +25110,7 @@ async function runButtonAction(action, vars, ctx, depth) {
       if (!freshBlocks.length) return true;
       const existing = Array.isArray(pgRes.result.blocks) ? pgRes.result.blocks : [];
       const blocks = action.type === "prepend_blocks" ? [...freshBlocks, ...existing] : [...existing, ...freshBlocks];
-      const saved = await api.request("save_page", { id: targetPageId, title: pgRes.result.title || "", blocks });
+      const saved = await savePageRequest( { id: targetPageId, title: pgRes.result.title || "", blocks });
       if (!saved || !saved.ok) throw new Error((saved && saved.error) || "Could not update page blocks");
       if (targetPageId === ctx.pageId) await refreshButtonUi(ctx, []);
       else { await refresh(); refreshSidebarItems(); }
@@ -26465,7 +26965,7 @@ async function toggleFullWidth(id) {
   const sel = state.selection;
   if (sel.kind !== "page" || !sel.data) return;
   const full = !(sel.data.properties && sel.data.properties.full_width);
-  const r = await api.request("save_page", {
+  const r = await savePageRequest( {
     id,
     title: sel.data.title || "",
     blocks: sel.data.blocks || [],
@@ -26509,7 +27009,7 @@ async function savePageProperties(pageId, overrides) {
     rerenderMain();
     return true;
   }
-  const r = await api.request("save_page", {
+  const r = await savePageRequest( {
     id: pageId, title: sel.data.title || "", blocks: sel.data.blocks || [],
     properties: overrides,
   });
@@ -30579,7 +31079,7 @@ function renderPageEditor(d, sel) {
   return el("main", { class: `main ${viewClasses(view).join(" ")}${slidesPage ? " slides-page" : ""}`.trim() },
     el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
     !slidesPage && view.toc ? renderPageToc(editorBlocks()) : null,
-    el("div", { class: "page-container", style: pageMaxStyle }, chrome),
+    el("div", { class: "page-container", style: pageMaxStyle }, renderPageStatusSlot(sel), chrome),
   );
 }
 
@@ -33989,7 +34489,7 @@ async function addCurrentPageToDatabase() {
   const row = await dbRequest("add_row", { tableId: picked.id, fields: { title } });
   if (!row) return;
   if (row.page && sel.data.body) {
-    await api.request("save_page", { id: row.page, title, body: sel.data.body });
+    await savePageRequest( { id: row.page, title, body: sel.data.body });
   }
   await reload();
   if (row.page) await openElement("page", row.page, { newTab: true });
@@ -34370,7 +34870,7 @@ const SUPER_ACTION_HANDLERS = {
     const r = await api.request("create", { kind: "page", title: draft.title });
     if (!r || !r.ok) { showToast((r && r.error) || "Could not create page"); return; }
     const blocks = parseMarkdownBlocks(draft.markdown);
-    const save = await api.request("save_page", { id: r.result.id, title: draft.title, blocks });
+    const save = await savePageRequest( { id: r.result.id, title: draft.title, blocks });
     if (!save || !save.ok) { showToast((save && save.error) || "Could not save page"); return; }
     await reload();
     await openElement("page", r.result.id);
@@ -35657,7 +36157,7 @@ async function pullArticlePage(page, { titleOverride = "", contentOverride = nul
   const cr = await api.request("create", { kind: "page", title });
   if (!cr || !cr.ok) throw new Error((cr && cr.error) || "Could not create page");
   const id = cr.result.id;
-  const sv = await api.request("save_page", { id, title, body: mat.markdown });
+  const sv = await savePageRequest( { id, title, body: mat.markdown });
   if (!sv || !sv.ok) throw new Error((sv && sv.error) || "Could not save article page");
   await reload();
   await openElement("page", id);
@@ -37013,10 +37513,13 @@ async function openBoardCard(pageId, mode = "modal") {
   let r = null;
   try { r = await api.request("page", { id: pageId }); } catch { r = null; }
   if (!r || !r.ok || !r.result) { showToast((r && r.error) || "Could not open card page"); return; }
+  state.pageHashes.set(pageId, r.result.content_hash || "");
+  rememberPageBase(pageId, r.result.title, r.result.blocks || []);
   state.cardModal = { pageId, mode: presentation, previous: { selection: prevSelection, scroll: prevScroll } };
   state.selection = { kind: "page", id: pageId, data: r.result, error: "" };
   state.revision = null;
   renderCardModal();
+  syncWindowPresence();
 }
 
 async function closeCardModal(reload = true) {
@@ -37172,6 +37675,7 @@ function render() {
   }
   syncAudioUi();
   queueViewTabsResponsive();
+  syncWindowPresence();
   // Preserve the sidebar's exact scroll position across rebuilds, then only
   // scroll if the active row is completely outside the viewport (e.g. opened
   // via search/link/history). Clicking a visible row must never move it.
@@ -38564,7 +39068,15 @@ function openFuzzyFinder(opts = {}) {
 
   api.onGitLocalChange?.((info) => {
     if (info && info.path) scheduleGitSyncOnChange();
-  });  state.embedOrigin = (await api.embedOrigin?.()) || "";
+  });
+  api.onWorkspaceFileChanged?.((info) => {
+    if (info && info.path) handleWorkspaceFileChange(info.path);
+  });
+  api.onOtherWindowPages?.((pages) => {
+    state.otherWindowPages = new Set(Array.isArray(pages) ? pages : []);
+    updatePagePresenceBanners();
+  });
+  state.embedOrigin = (await api.embedOrigin?.()) || "";
   const uiPrefs = await api.uiPrefs?.();
   if (uiPrefs) adoptUiPrefs(uiPrefs);
   try { state.windowMaximized = !!(await api.windowIsMaximized?.()); } catch { /* optional */ }

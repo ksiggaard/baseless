@@ -2521,6 +2521,25 @@ fn table_of_column(conn: &Connection, column_id: &str) -> Option<String> {
     conn.query_row("SELECT table_id FROM columns WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![column_id], |r| r.get(0)).ok()
 }
 
+fn hash_bytes(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    format!("{:x}", h.finalize())
+}
+
+fn file_content_hash(path: &Path) -> String {
+    fs::read(path).map(|b| hash_bytes(&b)).unwrap_or_default()
+}
+
+/// Current on-disk content hash for a page (the optimistic-concurrency token).
+pub fn page_content_hash(sync_root: &Path, doc_id: &str) -> Result<String, String> {
+    let docs_dir = sync_root.join("docs");
+    let Some((_rel, path, _fm, _body)) = find_page_file(&docs_dir, doc_id) else {
+        return Err(format!("page {doc_id} not found"));
+    };
+    Ok(file_content_hash(&path))
+}
+
 /// Read a page for the editor: its frontmatter (as a JSON map), its body
 /// markdown, and its path relative to docs/.
 pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
@@ -2528,6 +2547,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
     let Some((rel, path, fm, body)) = find_page_file(&docs_dir, doc_id) else {
         return Err(format!("page {doc_id} not found"));
     };
+    let content_hash = file_content_hash(&path);
     let mut props = fm.clone();
     props.remove("id");
     let local_meta = crate::db::read_page_meta(sync_root);
@@ -2549,6 +2569,7 @@ pub fn read_page(sync_root: &Path, doc_id: &str) -> Result<Value, String> {
         "private_local": private,
         "section": section,
         "view": view,
+        "content_hash": content_hash,
     }))
 }
 
@@ -2609,7 +2630,8 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
     // Body follows the closing `---\n` verbatim (no extra blank line), matching
     // the parser's body offset so a read→save round-trip is byte-stable.
     let content = format!("{}{}", crate::frontmatter::emit(doc_id, &props, DEFAULT_FM_ORDER), body);
-    fs::write(&path, content).map_err(|e| e.to_string())?;
+    fs::write(&path, &content).map_err(|e| e.to_string())?;
+    let content_hash = hash_bytes(content.as_bytes());
     crate::db::set_page_meta(sync_root, doc_id, &now, &user)?;
 
     let blocks: Vec<Value> = crate::blocks::markdown_to_blocks(body).iter().map(crate::blocks::block_to_json).collect();
@@ -2632,6 +2654,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
         "private_local": private,
         "section": section,
         "view": view,
+        "content_hash": content_hash,
     }))
 }
 

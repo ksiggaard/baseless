@@ -31,6 +31,7 @@ import { editContextMenuTemplate } from "./edit-context-menu.js";
 import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js";
 import { runGitJobAsync } from "./git-worker-client.js";
 import { watchWorkspaceChanges } from "./workspace-watch.js";
+import { updateWindowPresence, removeWindowPresence, otherWindowPages } from "./window-presence.js";
 import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPrefs, writeAiPrefs } from "./ai-prefs.js";
 import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
 import { callProvider, claudeCliAvailable } from "./ai-providers.js";
@@ -131,6 +132,15 @@ let currentRoot = null;
 let workspaceWatcher = null;
 let gitWorkerActive = 0;
 let workspaceWatchSuppressUntil = 0;
+let windowPagePresence = new Map(); // BrowserWindow id -> open page ids
+
+function broadcastWindowPresence() {
+  if (!app?.isReady?.()) return;
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed?.()) continue;
+    w.webContents.send("window:other-pages", { pages: otherWindowPages(windowPagePresence, w.id) });
+  }
+}
 let currentMigrations = null;
 
 function dataDir() {
@@ -446,7 +456,10 @@ function startWorkspaceWatch(root) {
   workspaceWatcher = watchWorkspaceChanges(root, (rel) => {
     if (gitWorkerActive > 0 || Date.now() < workspaceWatchSuppressUntil) return;
     for (const w of BrowserWindow.getAllWindows()) {
-      if (!w.isDestroyed?.()) w.webContents.send("git:local-change", { path: rel });
+      if (!w.isDestroyed?.()) {
+        w.webContents.send("git:local-change", { path: rel });
+        w.webContents.send("workspace:file-changed", { path: rel });
+      }
     }
   }, { debounceMs: 1200 });
 }
@@ -689,6 +702,10 @@ function createWindow(openTarget, fromWindow) {
     event.preventDefault();
     zoomBy(action);
   });
+  thisWin.on("closed", () => {
+    windowPagePresence = removeWindowPresence(windowPagePresence, thisWin.id);
+    broadcastWindowPresence();
+  });
   const hash = openTarget ? `#open=${encodeURIComponent(openTarget.kind)}:${encodeURIComponent(openTarget.id)}` : "";
   win.loadFile(join(__dirname, "renderer", "index.html"), hash ? { hash } : undefined);
   // Never navigate the app window to a dropped file/URL.
@@ -762,6 +779,13 @@ app.whenReady().then(async () => {
     const from = BrowserWindow.fromWebContents(e.sender) || win;
     const w = createWindow({ kind, id }, from);
     return { opened: true, id: w.id };
+  });
+  ipcMain.handle("window:set-pages", (e, pages) => {
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (!w) return { ok: false, pages: [] };
+    windowPagePresence = updateWindowPresence(windowPagePresence, w.id, pages);
+    broadcastWindowPresence();
+    return { ok: true, pages: otherWindowPages(windowPagePresence, w.id) };
   });
   ipcMain.handle("window:minimize", (e) => {
     windowForEvent(e)?.minimize();

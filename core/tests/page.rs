@@ -72,3 +72,46 @@ fn sidebar_excludes_conflict_losers_and_deleted_databases() {
     let pages: Vec<&str> = els.iter().filter(|e| e["kind"] == "page").map(|e| e["title"].as_str().unwrap()).collect();
     assert_eq!(pages, vec!["Winner"]);
 }
+
+#[test]
+fn page_save_checks_base_hash_and_returns_conflict_with_current_page() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let created = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"page","title":"Concurrent"}}));
+    let id = created["result"]["id"].as_str().unwrap().to_string();
+    call(&mut conn, &root, json!({"id":2,"cmd":"ingest"}));
+
+    let p0 = call(&mut conn, &root, json!({"id":3,"cmd":"page","args":{"id": id}}));
+    let hash0 = p0["result"]["content_hash"].as_str().expect("page returns content_hash").to_string();
+    assert!(!hash0.is_empty());
+
+    // First save from base hash0 succeeds and returns the new hash.
+    let s1 = call(&mut conn, &root, json!({"id":4,"cmd":"save_page","args":{"id": id, "title":"Concurrent", "body":"window A text", "base_hash": hash0}}));
+    assert_eq!(s1["ok"], true, "{s1}");
+    assert_ne!(s1["result"].get("conflict"), Some(&json!(true)), "{s1}");
+    let hash1 = s1["result"]["content_hash"].as_str().expect("save returns content_hash").to_string();
+    assert_ne!(hash1, hash0);
+
+    // A stale save (still based on hash0) is rejected with current page data.
+    let stale = call(&mut conn, &root, json!({"id":5,"cmd":"save_page","args":{"id": id, "title":"Concurrent", "body":"window B stale text", "base_hash": hash0}}));
+    assert_eq!(stale["ok"], true, "{stale}");
+    let res = &stale["result"];
+    assert_eq!(res["conflict"], true, "{stale}");
+    assert_eq!(res["current"]["body"], "window A text", "{stale}");
+    assert_eq!(res["current"]["content_hash"], hash1.as_str(), "{stale}");
+    // Disk still has window A's content.
+    let after = call(&mut conn, &root, json!({"id":6,"cmd":"page","args":{"id": id}}));
+    assert_eq!(after["result"]["body"], "window A text", "{after}");
+    assert_eq!(after["result"]["content_hash"], hash1.as_str(), "{after}");
+
+    // Retrying with the current hash (explicit overwrite) succeeds.
+    let over = call(&mut conn, &root, json!({"id":7,"cmd":"save_page","args":{"id": id, "title":"Concurrent", "body":"window B overwrite", "base_hash": hash1}}));
+    assert_eq!(over["ok"], true, "{over}");
+    assert!(over["result"].get("conflict").is_none(), "{over}");
+    assert_eq!(over["result"]["body"], "window B overwrite");
+
+    // Legacy callers without base_hash still save.
+    let legacy = call(&mut conn, &root, json!({"id":8,"cmd":"save_page","args":{"id": id, "title":"Concurrent", "body":"legacy save"}}));
+    assert_eq!(legacy["ok"], true, "{legacy}");
+    assert_eq!(legacy["result"]["body"], "legacy save");
+}

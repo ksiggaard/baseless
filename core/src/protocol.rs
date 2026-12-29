@@ -885,6 +885,21 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let doc_id = args.get("id").and_then(|v| v.as_str()).ok_or("save_page requires args.id")?;
             let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
             let body = args.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            // Optimistic concurrency: when the caller supplies the hash it read,
+            // reject stale saves with the current page instead of clobbering it.
+            if let Some(base_hash) = args.get("base_hash").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                let current = crate::create::read_page(sync_root, doc_id)?;
+                let current_hash = current.get("content_hash").and_then(|v| v.as_str()).unwrap_or("");
+                if base_hash != current_hash {
+                    return Ok(json!({
+                        "conflict": true,
+                        "error": "page changed since it was loaded",
+                        "expected_hash": base_hash,
+                        "current_hash": current_hash,
+                        "current": current,
+                    }));
+                }
+            }
             let saved = crate::create::save_page(sync_root, doc_id, title, body, args.get("properties"), args.get("blocks"))?;
             // ADR-0010: renaming a row page updates the row's title column.
             if let Some(props) = saved.get("properties").and_then(|v| v.as_object()) {

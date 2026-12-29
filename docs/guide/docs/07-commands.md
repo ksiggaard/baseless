@@ -167,7 +167,7 @@ rejected with `locked`.
 | --- | --- |
 | `sidebar` | root/element list (pages + databases) with metadata; database elements include `views: [{id, name, icon}]` in tab order |
 | `page` | read a page: title, properties, body, blocks, locked, `view` options; a database page also returns `row` and `row_properties` (relation columns: `type: "relation"`, `value` = member ids, `titles` = resolved titles with raw-id fallback; rollup columns: `type: "rollup"` with the computed value in `value`); a template page also returns `template` (`{id, table_id, name, title, default, properties}`) and `template_properties` (the database columns with preset values) |
-| `save_page` | write title/body/blocks/properties back to the `.md` file |
+| `save_page` | write title/body/blocks/properties back to the `.md` file; optional `base_hash` (from `page` `content_hash`) rejects stale saves with `{conflict:true,current}` instead of overwriting, and successful saves return the new `content_hash` |
 | `create` | create a `page` or `database` (optional `parent_id`) |
 | `rename_element` | rename a page or database |
 | `delete_element` | delete an element (and its descendants); optional `mode`: `cascade` (default) or `orphan`. Deleting an extension (`kind: "database"`) discards only its extra columns/values/views and table metadata, never source rows or siblings; deleting a source database also discards its live extensions so no orphaned extension state remains |
