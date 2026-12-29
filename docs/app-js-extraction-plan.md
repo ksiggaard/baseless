@@ -58,5 +58,15 @@ Adjacent targets outside `app.js`:
   and joined `tsconfig.jscheck.json`; removed ~36 lines and the
   `CREDITS_SECTIONS` import from `app.js`. Pattern: feature directory,
   explicit context, view test with stub element builder.
-- Next candidate: **Fuzzy finder** (`app.js` ~L39420, ~163 lines) or
-  **Workspace Home** if we want to exercise shared context/state sooner.
+- **2026-12-29 — second slice:** extracted Workspace Home overview
+  (`renderHomeView` + `homeItemIcon`/`homeFormatBytes`/`openHomeTarget`) to
+  `electron/renderer/features/home-view.js` with injected `{ el, renderIconEl,
+  state, workspaceReadonly, createElement, openFuzzyFinder, loadHome,
+  openWorkspaceView, toggleHomePinEntry, openElement }`; added `home-view.d.ts`,
+  `test/home-view.test.ts`, strict `checkJs` coverage, updated workspace-home
+  wiring test; removed ~170 lines from `app.js` (40,259 → 40,099). The data
+  loader (`loadHome`/home config/activity) stays in app for now.
+- Next candidate: **Fuzzy finder** (`app.js` ~L39380, ~500 lines including
+  preview/pane coupling) or **Preview pane** after introducing a shared
+  feature context helper; small pure-view slices like code/math blocks can go
+  earlier.
