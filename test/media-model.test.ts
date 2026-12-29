@@ -49,7 +49,7 @@ test("media library and picker wiring is present in renderer", () => {
   ]) {
     assert.ok(app.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /el\("button", \{ class: "item", title: "Media — images, videos, audio and files", onclick: \(\) => openMediaLibrary\(\) \}/);
+  assert.match(app, /title: "Media — images, videos, audio and files", active: state\.selection\.kind === "media", run: \(\) => openMediaLibrary\(\)/);
   assert.match(app, /kind === "media"/);
   assert.match(app, /sel\.kind === "media"/);
   assert.match(app, /openMediaLibraryPicker\(\{ kind: "image"/);

@@ -76,9 +76,11 @@ test("Overall calendar is wired near Library with multi-database loading, month 
   assert.match(viewFn, /src\.dateFields/, "renders nested date-property checkboxes per database");
   assert.match(viewFn, /indeterminate/, "database checkbox shows partial date selection");
   const sidebarFn = /function renderSidebarContent\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const pinnedFn = /function renderSidebarPinnedTools\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(sidebarFn, "found sidebar content");
-  assert.match(sidebarFn, /openOverallCalendar\(/);
-  assert.match(sidebarFn, /calendar_month/);
+  assert.ok(pinnedFn, "found pinned sidebar tools");
+  assert.match(pinnedFn, /openOverallCalendar\(/);
+  assert.match(pinnedFn, /calendar_month/);
   assert.match(app, /"Calendar"/);
   assert.match(css, /\.overall-calendar-sources\s*\{/);
   assert.match(css, /\.overall-calendar-source-drawer\s*\{[^}]*position:\s*absolute/);

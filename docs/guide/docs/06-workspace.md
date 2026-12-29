@@ -103,6 +103,12 @@ deleting a section moves its items back to **Pages**. This bundled guide uses
 the sections **Welcome**, **Documentation** and **Demos** to keep its start
 page, guide pages and demo databases clearly separated.
 
+- **Home** (when enabled), **Library**, **Media** and **Calendar** are pinned
+  as icon-only buttons in a small dock at the top of the sidebar, separate
+  from your pages and databases. Hover an icon to see its name.
+- Right-click a page or database in the sidebar for its context menu; every
+  action (rename, duplicate, pin to Home, copy link, favourite, open in a new
+  window or tab, delete) includes an icon.
 - Drag pages in the tree to nest or reorder them.
 - Drag a block handle from an open page onto a page in the sidebar to move
   that block to the end of the sidebar page's document.

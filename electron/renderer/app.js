@@ -3775,7 +3775,7 @@ function renderSidebarMenu() {
   const element = state.elements.find((e) => e.kind === kind && e.id === id);
   const renameRef = { current: null };
   const menu = el("div", { class: "sidebar-menu", style: `left:${x}px; top:${y}px` });
-  const item = (label, action, extra, disabled = false) =>
+  const item = (label, action, icon, extra = "", disabled = false) =>
     el("button", {
       class: `sidebar-menu-item${extra ? " " + extra : ""}${disabled ? " disabled" : ""}`,
       onmousedown: (e) => {
@@ -3790,26 +3790,34 @@ function renderSidebarMenu() {
         }
         sidebarAction(action, kind, id, element);
       },
-    }, label);
+    },
+      el("span", { class: "mi sidebar-menu-icon", "aria-hidden": "true" }, icon),
+      el("span", { class: "sidebar-menu-label" }, label),
+    );
+  const inheritedPrivate = isElementPrivate(element) && !element?.private_local;
+  const localPrivate = element?.private_local === true;
+  const pinnedToHome = isPinnedToHome(homeConfig(), { kind, id });
+  const favorite = !!element?.favorite;
   menu.append(
-    item("Delete", "delete", "danger"),
-    item("Rename", "rename"),
+    item("Delete", "delete", "trash", "danger"),
+    item("Rename", "rename", "pencil"),
     el("div", { class: "menu-sep" }),
     item(
-      isElementPrivate(element) && !element?.private_local
+      inheritedPrivate
         ? "Private (inherited from parent)"
-        : element?.private_local ? "Allow AI & MCP access" : "Keep private from AI & MCP",
+        : localPrivate ? "Allow AI & MCP access" : "Keep private from AI & MCP",
       "private",
-      null,
-      isElementPrivate(element) && !element?.private_local,
+      localPrivate ? "eye" : "eye-off",
+      "",
+      inheritedPrivate,
     ),
-    item("Copy link", "copy-link"),
-    item(isPinnedToHome(homeConfig(), { kind, id }) ? "Unpin from Home" : "Pin to Home", "pin-home"),
-    item("Duplicate", "duplicate"),
-    item(element?.favorite ? "Remove from favorites" : "Add to favorite", "favorite"),
+    item("Copy link", "copy-link", "link"),
+    item(pinnedToHome ? "Unpin from Home" : "Pin to Home", "pin-home", "pin"),
+    item("Duplicate", "duplicate", "copy"),
+    item(favorite ? "Remove from favorites" : "Add to favorite", "favorite", favorite ? "star-off" : "star"),
     el("div", { class: "menu-sep" }),
-    item("Open in new window", "new-window"),
-    item("Open in new tab", "new-tab"),
+    item("Open in new window", "new-window", "window"),
+    item("Open in new tab", "new-tab", "tab"),
   );
   document.body.append(menu);
   requestAnimationFrame(() => {
@@ -12235,41 +12243,34 @@ function renderSidebarSearchButton() {
   }, el("span", { class: "mi" }, "search"));
 }
 
+/** Pinned workspace tools: Home (when enabled), Library, Media and Calendar
+ *  as a compact icon-only dock at the top of the expanded sidebar. */
+function renderSidebarPinnedTools() {
+  const tools = [];
+  if (homeConfig().enabled) {
+    tools.push({ id: "home", icon: "home", title: "Home — workspace overview", active: state.selection.kind === "home", run: () => openHome() });
+  }
+  tools.push(
+    { id: "library", icon: "library_books", title: "Library — all pages and databases", active: state.selection.kind === "library", run: () => openLibrary() },
+    { id: "media", icon: "image", title: "Media — images, videos, audio and files", active: state.selection.kind === "media", run: () => openMediaLibrary() },
+    { id: "calendar", icon: "calendar_month", title: "Calendar — dates across all databases", active: state.selection.kind === "calendar", run: () => openOverallCalendar() },
+  );
+  return el("div", { class: "sidebar-pinned-tools", role: "group", "aria-label": "Workspace tools" },
+    ...tools.map((t) => el("button", {
+      class: `sidebar-pinned-btn${t.active ? " active" : ""}`,
+      type: "button", title: t.title, "aria-label": t.title, "data-tool": t.id,
+      onclick: () => { void t.run(); },
+    }, el("span", { class: "mi", "aria-hidden": "true" }, t.icon))),
+  );
+}
+
 function renderSidebarContent() {
   const searchBtn = renderSidebarSearchButton();
   const reloadBtn = renderWorkspaceReloadButton();
   const brandRow = state.uiPrefs.customTopBarActive ? null : el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn);
-  const homeRow = homeConfig().enabled
-    ? el("div", { class: `sidebar-row sidebar-home-row${state.selection.kind === "home" ? " active" : ""}` },
-        el("button", { class: "item", title: "Home — workspace overview", onclick: () => void openHome() },
-          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "home")),
-          el("span", { class: "item-label" }, "Home"),
-        ),
-      )
-    : null;
   return [
     brandRow,
-    homeRow,
-    el("div", { class: "sidebar-library-row" },
-      el("div", { class: `sidebar-row${state.selection.kind === "library" ? " active" : ""}` },
-        el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
-          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "library_books")),
-          el("span", { class: "item-label" }, "Library"),
-        ),
-      ),
-      el("div", { class: `sidebar-row${state.selection.kind === "media" ? " active" : ""}` },
-        el("button", { class: "item", title: "Media — images, videos, audio and files", onclick: () => openMediaLibrary() },
-          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "image")),
-          el("span", { class: "item-label" }, "Media"),
-        ),
-      ),
-      el("div", { class: `sidebar-row${state.selection.kind === "calendar" ? " active" : ""}` },
-        el("button", { class: "item", title: "Calendar — dates across all databases", onclick: () => openOverallCalendar() },
-          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "calendar_month")),
-          el("span", { class: "item-label" }, "Calendar"),
-        ),
-      ),
-    ),
+    renderSidebarPinnedTools(),
     renderSidebarItems(),
     el("button", { class: "sidebar-customize-btn", title: "Customize sidebar", onmousedown: (e) => { e.preventDefault(); openCustomizeSidebarDialog(); } },
       el("span", { class: "page-menu-icon", html: PAGE_ICONS.layout }), el("span", {}, "Customize sidebar")),
