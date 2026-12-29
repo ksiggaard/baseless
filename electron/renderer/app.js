@@ -236,6 +236,7 @@ function adoptUiPrefs(prefs) {
     defaultAuthor: p.defaultAuthor || prev.defaultAuthor || "",
     imageQuality: normalizeImageQuality(p.imageQuality ?? prev.imageQuality),
     mcpEnabled: p.mcpEnabled === true,
+    mcpWritesEnabled: p.mcpWritesEnabled === true,
     canHideAppMenu: p.canHideAppMenu !== false,
   };
   return state.uiPrefs;
@@ -249,6 +250,7 @@ function adoptMeta(info) {
     readonly: !!info.readonly,
     version: info.version || null,
     allowMcp: info.allowMcp !== false,
+    allowMcpWrites: info.allowMcpWrites === true,
     appVersion: info.appVersion || "",
     lastClient: info.lastClient || null,
     schemaVersion: info.schemaVersion || 0,
@@ -297,7 +299,7 @@ function readStoredJson(key, fallback) {
 
 const state = {
   root: "",
-  meta: { name: "", readonly: false, version: null, allowMcp: true, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "", media: { exclude_from_git: false } }, // workspace.json meta (via workspaceInfo)
+  meta: { name: "", readonly: false, version: null, allowMcp: true, allowMcpWrites: false, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "", media: { exclude_from_git: false } }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   library: { elements: [], filter: "all", query: "", tab: "pages" }, // flat Library view: all pages + databases, Pages / AI tabs
   media: { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, selectedPath: "", view: (() => { try { return normalizeMediaViewMode(localStorage.getItem("baseless.mediaView")); } catch { return "cards"; } })() }, // central media library view
@@ -344,7 +346,7 @@ const state = {
   gitStatus: null, // latest Git hosting status for the current workspace
   gitBusy: "", // active slow Git operation id (sync/pull/push/merge/…) or empty
   gitBusyLabel: "",
-  uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   windowMaximized: false, // custom top bar maximize/restore button state
   theme: resolveRandomTheme(normalizeThemeSettings(readStoredJson("baseless.theme", null))), // install-wide theme settings
   omarchy: { available: false, name: "" }, // detected Omarchy desktop palette (only shown when present)
@@ -32499,7 +32501,17 @@ function renderWorkspaceView() {
       showToast(e.target.checked ? "MCP allowed for this workspace" : "MCP disallowed for this workspace");
     },
   });
+  const mcpWritesBox = docs ? null : el("input", {
+    type: "checkbox", checked: meta.allowMcpWrites === true,
+    onchange: async (e) => {
+      const res = await api.request("workspace_set_mcp_writes", { allow_mcp_writes: e.target.checked });
+      if (!res.ok) { showToast(`MCP write setting failed: ${res.error}`); e.target.checked = !e.target.checked; return; }
+      await refreshWorkspaceMeta(); render();
+      showToast(e.target.checked ? "MCP writes allowed for this workspace" : "MCP writes disallowed for this workspace");
+    },
+  });
   const mcpGlobal = state.uiPrefs?.mcpEnabled === true;
+  const mcpWritesGlobal = state.uiPrefs?.mcpWritesEnabled === true;
   const currentCard = el("section", { class: "welcome-card" },
     el("h2", { class: "welcome-h2" }, docs ? "Documentation" : "This workspace"),
     docs ? el("p", { class: "welcome-p" }, "This is the bundled documentation. It is read-only and follows the app version; it cannot be renamed or edited.") : null,
@@ -32509,6 +32521,10 @@ function renderWorkspaceView() {
     mcpBox ? el("div", { class: "form-hint" }, mcpGlobal
       ? "MCP is enabled globally in Settings → Application. Uncheck this to disallow MCP for this workspace (stored in workspace.json and synced with Git)."
       : "MCP access is off globally in Settings → Application. Workspace access becomes effective only when global MCP access is also enabled.") : null,
+    mcpWritesBox ? el("label", { class: "settings-check" }, mcpWritesBox, el("span", {}, "Allow MCP write tools to this workspace")) : null,
+    mcpWritesBox ? el("div", { class: "form-hint" }, mcpWritesGlobal && mcpGlobal
+      ? "MCP write tools are enabled globally in Settings → Application. Check this to allow MCP clients to create and edit content here (stored in workspace.json and synced with Git). Read-only workspaces and Private items still reject writes."
+      : "MCP write tools are off globally in Settings → Application. Workspace write access becomes effective only when both global MCP access and MCP write tools are enabled.") : null,
     el("div", { class: "form-hint" }, "Pages and databases marked Private (page/database menu → Keep private from AI & MCP) are hidden from the built-in assistant and MCP. Lock only blocks edits — use Private to keep content away from AI. Private content is still stored in the workspace and syncs with Git."),
     el("p", { class: "welcome-p" }, "Your pages and databases are saved in this folder, so copying the folder copies everything."),
     el("div", { class: "welcome-path" }, state.root || "—"),
@@ -33333,6 +33349,22 @@ function renderApplicationSettingsCard() {
     showToast(wanted ? "MCP access enabled" : "MCP access disabled");
     render();
   });
+  const mcpWritesBox = el("input", { type: "checkbox", checked: prefs.mcpWritesEnabled === true, disabled: prefs.mcpEnabled === true ? null : "disabled" });
+  mcpWritesBox.addEventListener("change", async () => {
+    const wanted = !!mcpWritesBox.checked;
+    mcpWritesBox.disabled = true;
+    let r = null;
+    try { r = await api.setUiPrefs?.({ mcpWritesEnabled: wanted }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      mcpWritesBox.checked = !wanted;
+      mcpWritesBox.disabled = false;
+      showToast(`MCP write setting failed: ${(r && r.error) || "unavailable"}`);
+      return;
+    }
+    adoptUiPrefs(r.prefs || {});
+    showToast(wanted ? "MCP write tools enabled" : "MCP write tools disabled");
+    render();
+  });
   const configPre = el("pre", { class: "settings-mcp-json" }, "Loading configuration…");
   const copyBtn = el("button", { class: "small-btn", type: "button", disabled: true, onclick: async () => {
     const text = configPre.dataset.config || "";
@@ -33357,9 +33389,11 @@ function renderApplicationSettingsCard() {
   });
   const mcpCard = el("section", { class: "welcome-card settings-mcp-card" },
     el("h2", { class: "welcome-h2" }, "MCP access"),
-    el("p", { class: "welcome-p" }, "Let MCP-capable AI clients read this app as a local MCP server over stdio (no network port). Read-only tools cover workspace overview, search, pages, databases and read-only SQL."),
+    el("p", { class: "welcome-p" }, "Let MCP-capable AI clients use this app as a local MCP server over stdio (no network port). Read tools cover workspace overview, Library, search, pages, databases, views, media, SQL and health. Write tools are separately opt-in."),
     el("label", { class: "settings-check" }, mcpBox, el("span", {}, "Enable MCP access for this installation (off by default)")),
     el("div", { class: "form-hint" }, "Each workspace can also disallow MCP in the Workspace section. MCP access is available only when this switch is on and the workspace allows it."),
+    el("label", { class: "settings-check" }, mcpWritesBox, el("span", {}, "Allow MCP write tools for this installation")),
+    el("div", { class: "form-hint" }, "Off by default. MCP clients can create and update pages, databases, rows, columns, views and sidebar sections only when this is on, the workspace also allows MCP writes in the Workspace section, and the workspace is not read-only. Destructive tools require confirm:true; Private items stay protected."),
     el("div", { class: "settings-mcp-config" },
       el("div", { class: "settings-mcp-config-head" },
         el("span", { class: "form-label" }, "Configuration for this device"),

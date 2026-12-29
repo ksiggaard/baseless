@@ -4,6 +4,7 @@ export interface UiPrefs {
   author: string;
   imageQuality: number;
   mcpEnabled: boolean;
+  mcpWritesEnabled: boolean;
 }
 
 export declare const DEFAULT_UI_PREFS: Readonly<UiPrefs>;

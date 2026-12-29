@@ -409,6 +409,7 @@ function readWorkspaceMeta(root) {
       schema_version: Number.isInteger(v.schema_version) ? v.schema_version : 0,
       last_client: typeof v.last_client === "string" ? v.last_client : null,
       allow_mcp: v.allow_mcp !== false,
+      allow_mcp_writes: v.allow_mcp_writes === true,
       icon: typeof v.icon === "string" && v.icon ? v.icon : null,
       icon_color: typeof v.icon_color === "string" && v.icon_color ? v.icon_color : null,
       icon_image: typeof v.icon_image === "string" && v.icon_image ? v.icon_image : null,
@@ -418,13 +419,13 @@ function readWorkspaceMeta(root) {
       media: { exclude_from_git: !!(v.media && typeof v.media === "object" && v.media.exclude_from_git === true) },
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false } };
+    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, allow_mcp_writes: false, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false } };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, allowMcpWrites: meta.allow_mcp_writes === true, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, appVersion, guideRoot: guideDestDir() };
 }
 
 /** Ask the core for this workspace's migration status (cached for workspaceInfo). */

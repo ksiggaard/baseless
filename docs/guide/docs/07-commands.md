@@ -142,6 +142,7 @@ rejected with `locked`.
 | `set_author` | set the author name shown as creator of new pages and last editor on this computer (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_set_mcp` | allow or disallow MCP access for this workspace (`allow_mcp` bool, stored in `workspace.json`; default allowed, app-wide MCP switch is separate and off by default) |
+| `workspace_set_mcp_writes` | allow or disallow MCP write tools for this workspace (`allow_mcp_writes` bool, stored in `workspace.json`; default false; app-wide MCP write switch and workspace `allow_mcp` must also be on) |
 | `workspace_set_content` | partial update of `workspace.json` `content`: `allow_emojis`, `allow_images`, `allow_cover_images`, `allow_icon_images`, `allow_icon_colors` (booleans, default true) and `allowed_file_formats` (array of `images`\|`audio`\|`video`\|`documents`\|`other`; default all, `[]` disables uploads); enforced on `set_icon`, `set_cover` and `store_asset`; allowed in read-only workspaces |
 | `workspace_set_media` | set workspace media settings in `workspace.json` `media`: `exclude_from_git` boolean (managed in the Media view; main process updates `.gitignore` and untracks media) |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
