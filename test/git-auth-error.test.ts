@@ -39,8 +39,9 @@ test("HTTPS terminal-prompt failure is explained and unrelated errors are unchan
 
 test("the Git setup dialog and bundled guide mention private-repository authentication", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
-  for (const text of [app, guide]) {
+  for (const text of [app + gitView, guide]) {
     assert.match(text, /gh auth setup-git/);
     assert.match(text, /private repositor/i);
   }

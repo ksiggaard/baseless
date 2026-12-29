@@ -6,6 +6,7 @@ import {
 } from "../electron/renderer/overall-calendar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const calendarView = readFileSync(new URL("../electron/renderer/features/overall-calendar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
@@ -77,8 +78,8 @@ test("Overall calendar is wired near Library with multi-database loading, month 
   assert.match(viewFn, /filterOverallCalendarEvents\(allEvents, new Set\(\), fieldHidden\)|filterOverallCalendarEvents\(allEvents,/, "uses hidden date fields when building events");
   assert.match(viewFn, /src\.dateFields/, "renders nested date-property checkboxes per database");
   assert.match(viewFn, /indeterminate/, "database checkbox shows partial date selection");
-  const sidebarFn = /function renderSidebarContent\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
-  const pinnedFn = /function renderSidebarPinnedTools\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const sidebarFn = /function renderSidebarContent\(\)[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
+  const pinnedFn = /function renderSidebarPinnedTools\(\)[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.ok(sidebarFn, "found sidebar content");
   assert.ok(pinnedFn, "found pinned sidebar tools");
   assert.match(pinnedFn, /openOverallCalendar\(/);

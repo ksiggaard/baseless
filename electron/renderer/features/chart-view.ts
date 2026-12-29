@@ -493,5 +493,7 @@ export function createChartFeature(ctx: ChartContext) {
   return {
     fetchChartTable, renderChartPreview, scheduleChartRender, openChartConfigDialog,
     paintChartHost, installChartInteractivity, hideChartTooltip,
+    clearChartTableCache: () => chartTableCache.clear(),
+    getCachedChartTable: (tableId: string) => chartTableCache.get(tableId),
   };
 }

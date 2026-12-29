@@ -4,12 +4,14 @@ import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const renderer = app + sidebarView;
 
 test("the sidebar reload button shows an active/expanded state while its dropdown is open", () => {
   assert.match(css, /\.workspace-reload-btn\.active\b|\.workspace-reload-btn\[aria-expanded="true"\]/, "CSS has an active/expanded style for the reload button");
-  assert.match(app, /aria-expanded/, "the button exposes aria-expanded");
-  assert.match(app, /classList\.add\("active"\)/, "opening the menu adds the active class");
-  assert.match(app, /classList\.remove\("active"\)/, "closing the menu removes the active class");
+  assert.match(renderer, /aria-expanded/, "the button exposes aria-expanded");
+  assert.match(renderer, /classList\.add\("active"\)/, "opening the menu adds the active class");
+  assert.match(renderer, /classList\.remove\("active"\)/, "closing the menu removes the active class");
 });
 
 test("git dirty badge keeps high contrast across themes", () => {

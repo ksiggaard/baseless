@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const jobs = readFileSync(new URL("../electron/git-jobs.js", import.meta.url), "utf8");
@@ -22,8 +23,8 @@ test("Git online checks run on a configurable timer and refresh the sidebar indi
 });
 
 test("Git settings expose an online check interval of 1–60 minutes or manual", () => {
-  assert.match(app, /Online check/);
-  assert.match(app, /Manual only/);
+  assert.match(gitView, /Online check/);
+  assert.match(gitView, /Manual only/);
   assert.match(app, /autoCheckMinutes/);
   assert.match(guide, /Online check/);
   assert.match(guide, /1[–-]60|60 minutes|1 minute/);

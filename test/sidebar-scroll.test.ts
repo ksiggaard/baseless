@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { sidebarRowScrollDelta } from "../electron/renderer/sidebar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0022-sidebar-modes-and-compact-icon-rail.md", import.meta.url), "utf8");
@@ -23,7 +24,7 @@ test("expanded sidebar list scrolls independently when the tree is taller than t
 });
 
 test("expanded sidebar content uses the scrollable list to push the footer down (no competing spacer)", () => {
-  const content = /function renderSidebarContent\(\)\s*\{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const content = /function renderSidebarContent\(\)\s*\{[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.ok(content, "found renderSidebarContent");
   assert.doesNotMatch(content, /class: "spacer"/, "spacer no longer competes with the scrollable list");
   assert.match(content, /renderSidebarItems\(\)/);

@@ -178,3 +178,18 @@ Adjacent targets outside `app.js`:
   `app.js`: 34,303 → 32,963 lines (running total 7,332 extracted).
 - Next candidates: sidebar/navigation, Git workspace UI, slides accordion/player
   and page chrome — continue in TypeScript.
+- **2026-12-30 — fourteenth slice (TypeScript):** extracted the Git workspace UI
+  into `features/git-view.ts` (setup/auth dialog, branch/conflict resolvers,
+  merge editor, progress dock/busy state, sync triggers and hosting card) and
+  the S3 storage settings card into `features/storage-card.ts`. Also exposed the
+  chart table cache API (`clearChartTableCache`/`getCachedChartTable`) so app
+  reload/summary code and workspace cache resets stay functional.
+- **2026-12-30 — fifteenth slice (TypeScript):** extracted workspace switching
+  lifecycle into `features/workspace-switch.ts` (migrations, cache reset,
+  `applyWorkspaceInfo`, switch dialog, prompt helper) and the sidebar/workspace
+  menus into `features/sidebar-view.ts` (compact/expanded sidebar, reload menu,
+  workspace menu/foot, customize dialog, pinned tools and sidebar actions).
+  Wiring tests now read the feature sources. `app.js`: 32,963 → 31,318 lines
+  (running total 8,977 extracted).
+- Next candidates: slides editor accordion/player, revision view, topbar/tabs and
+  page menu — continue in TypeScript.

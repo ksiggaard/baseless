@@ -71,14 +71,16 @@ test("guide text replaces the neutral Ctrl/Cmd token with the current OS modifie
 
 test("the renderer detects the OS and uses contextual shortcut labels everywhere", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+  const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(preload, /platform:\s*process\.platform/);
   assert.match(app, /api\.platform/);
   assert.match(app, /shortcutModifier\(APP_PLATFORM\)/);
   assert.match(app, /formatShortcutSpaced\("Shift \+ B", APP_PLATFORM\)/);
-  assert.match(app, /gitShortcutLabel\("sync", APP_PLATFORM\)/);
-  assert.match(app, /reloadMenuItems\(state\.gitStatus, APP_PLATFORM\)/);
+  assert.match(gitView, /gitShortcutLabel\("sync", platform\)/);
+  assert.match(sidebarView, /reloadMenuItems\(state\.gitStatus, platform\)/);
   assert.match(app, /adaptShortcutText\(/);
   // No rendered UI string should mention the other OS's modifier.
   assert.doesNotMatch(app, /["'`]Ctrl\s*\/\s*Cmd/);

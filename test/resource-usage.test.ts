@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const workspaceSwitch = readFileSync(new URL("../electron/renderer/features/workspace-switch.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 
 test("asset protocol streams files with range and immutable caching support", () => {
@@ -21,11 +22,11 @@ test("workspace reload and workspace switch release workspace-scoped caches", ()
   assert.match(reloadFn, /state\.drawingLinks = \{\}/);
   assert.match(reloadFn, /state\.inlineTables = \{\}/);
   assert.match(reloadFn, /buttonColumnDefsCache\.clear\(\)/);
-  const resetFn = /function resetWorkspaceCaches\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const resetFn = /function resetWorkspaceCaches\(\) \{[\s\S]*?\n  \}/.exec(workspaceSwitch)?.[0] ?? "";
   assert.ok(resetFn, "found resetWorkspaceCaches");
-  for (const token of ["state.inlineTables = {}", "state.tableView = {}", "state.drawingRefs = {}", "chartTableCache.clear()", "buttonColumnDefsCache.clear()"]) {
+  for (const token of ["state.inlineTables = {}", "state.tableView = {}", "state.drawingRefs = {}", "clearChartTableCache();", "clearButtonColumnDefsCache();"]) {
     assert.ok(resetFn.includes(token), `workspace cache reset includes ${token}`);
   }
-  const applyFn = /async function applyWorkspaceInfo\(info\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const applyFn = /async function applyWorkspaceInfo\(info: any\) \{[\s\S]*?\n  \}/.exec(workspaceSwitch)?.[0] ?? "";
   assert.match(applyFn, /resetWorkspaceCaches\(\)/);
 });

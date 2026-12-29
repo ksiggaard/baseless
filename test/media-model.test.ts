@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { mediaDisplayName, mediaContextLabel, filterMediaItems, summarizeMedia, normalizeMediaViewMode } from "../electron/renderer/media-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
-const renderer = app + mediaBlocks;
+const renderer = app + mediaBlocks + sidebarView;
 const mediaView = readFileSync(new URL("../electron/renderer/features/media-view.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -52,7 +53,7 @@ test("media library and picker wiring is present in renderer", () => {
   ]) {
     assert.ok((app + mediaView).includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /title: "Media — images, videos, audio and files", active: state\.selection\.kind === "media", run: \(\) => openMediaLibrary\(\)/);
+  assert.match(sidebarView, /title: "Media — images, videos, audio and files", active: state\.selection\.kind === "media", run: \(\) => openMediaLibrary\(\)/);
   assert.match(app, /kind === "media"/);
   assert.match(app, /sel\.kind === "media"/);
   assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "image"/);

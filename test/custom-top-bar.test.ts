@@ -8,6 +8,7 @@ import {
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
@@ -112,15 +113,15 @@ test("custom top bar takes over tabs, search, refresh, navigation and the AI tog
   assert.match(app, /function renderTopStrip\(\) \{\s*if \(state\.uiPrefs\.customTopBarActive === true\) return null;/);
   assert.match(app, /function renderTabBar\(/);
   assert.match(app, /function renderStripNav\(/);
-  assert.match(app, /function renderSidebarSearchButton\(/);
+  assert.match(sidebarView, /function renderSidebarSearchButton\(/);
   assert.match(app, /\.\.\.\(customTopBarActive \? \[renderCustomTopBar\(\)\] : \[\]\)/);
   // Sidebar no longer duplicates the logo/search/reload row when custom top bar owns them.
-  const sidebar = /function renderSidebarContent\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const sidebar = /function renderSidebarContent\(\)[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.ok(sidebar, "found renderSidebarContent");
   assert.match(sidebar, /customTopBarActive \? null : el\("div", \{ class: "brand" \}/);
   assert.match(sidebar, /renderSidebarSearchButton\(\)/);
   assert.match(sidebar, /renderWorkspaceReloadButton\(\)/);
-  const compact = /function renderCompactSidebar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const compact = /function renderCompactSidebar\(\)[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.match(compact, /customTopBarActive \? null : iconBtn\(brandSvg\(\)/);
   assert.match(compact, /customTopBarActive \? null : iconBtn\(el\("span", \{ class: "mi" \}, "search"\)/);
   // Tab drag/measure selectors work wherever the tab bar is rendered.
