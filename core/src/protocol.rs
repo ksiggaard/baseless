@@ -1219,7 +1219,7 @@ fn view_row_counts(conn: &Connection, table_id: &str, views: &[Value], exclude_p
         .map(|row| {
             let mut o = serde_json::Map::new();
             for (k, label) in &defs {
-                let v = row.get(k).or_else(|| row.get(label)).cloned().unwrap_or(Value::Null);
+                let v = row.get(label).or_else(|| row.get(k)).cloned().unwrap_or(Value::Null);
                 o.insert(k.clone(), v);
             }
             Value::Object(o)
@@ -1712,10 +1712,21 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             .iter()
             .map(|c| (c.key.clone(), c.storage_key.clone(), c.field_type.clone(), c.config_json.clone()))
             .collect();
+        // Row metadata must never share keys with user columns in the working
+        // row map: a column keyed `id` (e.g. an ID property) or `page` would
+        // otherwise overwrite the real row id/page before final projection,
+        // breaking row addressing (board drag, set_cell, move_row). The
+        // `__ext__/` prefix is reserved and cannot be a column key.
+        const META_ID: &str = "__ext__/row_meta/id";
+        const META_PAGE: &str = "__ext__/row_meta/page";
+        const META_PAGE_ICON: &str = "__ext__/row_meta/page_icon";
+        const META_PAGE_ICON_IMAGE: &str = "__ext__/row_meta/page_icon_image";
+        const META_PAGE_ICON_COLOR: &str = "__ext__/row_meta/page_icon_color";
+        const META_PAGE_COVER: &str = "__ext__/row_meta/page_cover";
         let mut out_rows: Vec<Value> = Vec::new();
         for row_id in &row_ids {
             let mut obj = Map::new();
-            obj.insert("id".into(), Value::String(row_id.clone()));
+            obj.insert(META_ID.into(), Value::String(row_id.clone()));
             let row_scalars = scalars.get(row_id);
             // ADR-0010: every row references a page (row field `page`, hidden from columns).
             let page_id = row_scalars
@@ -1724,14 +1735,14 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(pid) = page_id {
-                obj.insert("page".into(), Value::String(pid.clone()));
+                obj.insert(META_PAGE.into(), Value::String(pid.clone()));
                 let pv = doc_props.get(&pid).cloned().unwrap_or(Value::Null);
-                obj.insert("page_icon".into(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                obj.insert("page_icon_image".into(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                obj.insert("page_icon_color".into(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                obj.insert("page_cover".into(), pv.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(META_PAGE_ICON.into(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(META_PAGE_ICON_IMAGE.into(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(META_PAGE_ICON_COLOR.into(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(META_PAGE_COVER.into(), pv.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
             } else {
-                obj.insert("page".into(), Value::Null);
+                obj.insert(META_PAGE.into(), Value::Null);
             }
             for (key, storage, field_type, config_json) in &col_meta {
                 if let Some(vopt) = row_scalars.and_then(|m| m.get(storage)) {
@@ -1813,16 +1824,18 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             .into_iter()
             .map(|row| {
                 let mut o = Map::new();
-                if !explicit_select || keep_row_meta {
-                    o.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
-                    o.insert("page".into(), row.get("page").cloned().unwrap_or(Value::Null));
-                    o.insert("page_icon".into(), row.get("page_icon").cloned().unwrap_or(Value::Null));
-                    o.insert("page_icon_image".into(), row.get("page_icon_image").cloned().unwrap_or(Value::Null));
-                    o.insert("page_icon_color".into(), row.get("page_icon_color").cloned().unwrap_or(Value::Null));
-                    o.insert("page_cover".into(), row.get("page_cover").cloned().unwrap_or(Value::Null));
-                }
                 for (i, key) in select.iter().enumerate() {
                     o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));
+                }
+                if !explicit_select || keep_row_meta {
+                    // Insert metadata last so a column label matching a
+                    // metadata key can never shadow the real row id/page.
+                    o.insert("id".into(), row.get(META_ID).cloned().unwrap_or(Value::Null));
+                    o.insert("page".into(), row.get(META_PAGE).cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon".into(), row.get(META_PAGE_ICON).cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon_image".into(), row.get(META_PAGE_ICON_IMAGE).cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon_color".into(), row.get(META_PAGE_ICON_COLOR).cloned().unwrap_or(Value::Null));
+                    o.insert("page_cover".into(), row.get(META_PAGE_COVER).cloned().unwrap_or(Value::Null));
                 }
                 Value::Object(o)
             })

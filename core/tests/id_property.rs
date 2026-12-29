@@ -123,3 +123,33 @@ fn id_config_validation_rejects_non_string_affixes() {
     }
     ok(&mut conn, &root, "add_column", json!({"tableId": tid, "key": "code", "field_type": "scalar", "config": {"prop_type": "id", "id": {"prefix": "PRE-", "suffix": "-APP"}}}));
 }
+
+#[test]
+fn id_column_keyed_id_does_not_shadow_row_metadata() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = setup(&mut conn, &root);
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": tid, "key": "id", "label": "ID", "field_type": "scalar",
+        "config": {"prop_type": "id", "id": {"prefix": "", "suffix": ""}}
+    }));
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": tid, "key": "page", "label": "Page", "field_type": "scalar",
+        "config": {"prop_type": "text"}
+    }));
+    let added = ok(&mut conn, &root, "add_row", json!({
+        "tableId": tid, "fields": {"name": "One", "page": "custom-page-value"}
+    }));
+    let row_id = added["id"].as_str().unwrap().to_string();
+    let page_id = added["page"].as_str().unwrap().to_string();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid, "raw": true}));
+    let row = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == row_id)
+        .unwrap_or_else(|| panic!("row metadata id must stay the ROW id {row_id}; got rows: {t}"))
+        .clone();
+    let expected_generated = row_id.strip_prefix("ROW-").unwrap().to_ascii_uppercase();
+    assert_eq!(row["ID"], expected_generated, "ID property column keeps its generated value: {row}");
+    assert_eq!(row["page"], page_id, "page metadata must not be shadowed by a 'page' column: {row}");
+    // The row metadata id must still address mutations (board drag/set_cell).
+    ok(&mut conn, &root, "set_cell", json!({"rowId": row_id, "key": "name", "tableId": tid, "value": "Updated"}));
+    ok(&mut conn, &root, "move_row", json!({"rowId": row_id, "index": 0, "tableId": tid}));
+}
