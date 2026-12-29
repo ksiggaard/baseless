@@ -87,3 +87,14 @@ Adjacent targets outside `app.js`:
   wiring tests. `app.js`: 39,727 → 39,425 lines (running total 870 extracted).
 - Next candidates: **Fuzzy finder + preview** (~500 lines), **Workspace/Settings
   views** (~1,000 lines), then larger layout/editor slices — all in TypeScript.
+- **2026-12-30 — sixth slice (TypeScript):** extracted Fuzzy finder, keyboard
+  navigation, search caching, preview pane rendering and create-page fallback
+  into `electron/renderer/features/fuzzy-view.ts` via `createFuzzyFeature(ctx)`
+  (returns `openFuzzyFinder`, `closeFuzzyFinder`, `isFuzzyOpen`); app binds it
+  after `el`/state and no longer references the old local `fuzzy` state. Updated
+  fuzzy wiring tests to read the TS source. `app.js`: 39,425 → 38,862 lines
+  (running total 1,433 extracted). The slice is one cohesive feature (~650
+  lines incl. typed interfaces; reviewable, could split preview helpers later if
+  it grows).
+- Next candidates: **Workspace/Settings views** (~1,000 lines), then larger
+  layout/editor slices — in TypeScript.
