@@ -157,3 +157,14 @@ test("fuzzy finder wires accessibility, caching, snippet highlighting and create
   assert.match(guide, /favorite/i);
   assert.match(guide, /highlight/i);
 });
+
+test("fuzzy finder uses Ctrl/Cmd+Enter, not Shift+Enter, for new-tab open", () => {
+  const openFn = /function openFuzzyFinder\(opts = \{\}\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(openFn, "found openFuzzyFinder");
+  assert.match(openFn, /formatShortcut\("Enter", APP_PLATFORM\)/);
+  assert.doesNotMatch(openFn, /Shift\+Enter/, "footer has no duplicate Shift+Enter shortcut");
+  const calls = app.split("\n").filter((line) => line.includes("fuzzyOpen(hit"));
+  assert.ok(calls.length >= 3, "found fuzzyOpen calls");
+  assert.ok(calls.some((line) => /ctrlKey/.test(line) && /metaKey/.test(line)), "Ctrl/Cmd+Enter opens a new tab");
+  for (const line of calls) assert.doesNotMatch(line, /shiftKey/, "Shift+Enter does not open a new tab");
+});
