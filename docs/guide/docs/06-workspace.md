@@ -239,10 +239,10 @@ When nothing is open, the welcome page shows a few theme preview cards
   optimized, cache size and suggestions.
 - **Optimize database** tidies the local search cache so searching stays
   fast. It only touches the temporary cache, never your pages or database
-  files.
+  files. You can also run it from the **Super tool menu**.
 - **Rebuild search index** re-reads every page and database into the search
   cache if search ever seems out of date. It also happens automatically when
-  you reload the workspace.
+  you reload the workspace, and is available from the **Super tool menu**.
 - **Stats** show counts of pages, databases, database pages, columns, assets and log
   files.
 

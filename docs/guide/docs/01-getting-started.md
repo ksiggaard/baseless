@@ -139,8 +139,9 @@ contents, switch between Document and Slides page types, set a database page
 limit or view-tab layout, or show/hide the properties panel), import or
 export database data as `.xlsx` / `.ods`, cycle the sidebar, jump directly to
 a Settings tab (Regional, Themes, Application, AI, Maintenance or About),
-change the color theme, zoom in/out/reset, reload the workspace, open the
-workspace folder, back up or restore a workspace from a backup folder, check
+change the color theme, zoom in/out/reset, reload the workspace, optimize the
+local database or rebuild the search index, open the workspace folder, back up
+or restore a workspace from a backup folder, check
 for updates, clear recent actions or reset action usage stats, run Git
 sync/pull/push or branch actions (new/switch/merge/close), resolve Git
 conflicts, enable or clone Git hosting, **Pull article from URL…**, switch

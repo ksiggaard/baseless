@@ -74,7 +74,7 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
     "element-history", "page-open-file", "page-toggle-full-width", "page-type-document", "page-type-slides",
     "element-properties-panel", "element-toggle-toc", "element-max-width",
     "db-import-data", "db-export-xlsx", "db-export-ods",
-    "workspace-reveal", "workspace-backup", "check-updates",
+    "workspace-reveal", "workspace-backup", "optimize-database", "rebuild-search-index", "check-updates",
     "git-enable", "git-clone", "git-resolve-conflicts",
     "library-tab-pages", "library-tab-ai", "library-refresh", "library-search",
     "media-add", "media-refresh", "media-toggle-view", "media-show-orphans",
@@ -96,6 +96,10 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
   assert.match(app, /workspace-restore-backup/);
   assert.match(app, /api\.restoreWorkspaceBackup\?\./);
   assert.match(app, /async function checkForUpdatesNow\(/);
+  assert.match(handlersBlock, /"optimize-database":[\s\S]*?api\.request\("optimize_database"/);
+  assert.match(handlersBlock, /"rebuild-search-index":[\s\S]*?api\.request\("rebuild_search_index"/);
+  assert.match(handlersBlock, /"optimize-database":[\s\S]*?saved_bytes/);
+  assert.match(handlersBlock, /"rebuild-search-index":[\s\S]*?indexed/);
 
   assert.match(css, /\.super-item\.disabled/);
   assert.match(css, /\.super-item-icon/);

@@ -448,6 +448,27 @@ test("super menu offers palette maintenance and calendar go-to actions", () => {
   assert.ok(cal.some((x: any) => x.id === "calendar-goto-month"));
 });
 
+test("super menu offers database optimize and search index rebuild actions in workspace tools", () => {
+  const items = superMenuItems({ selection: { kind: "welcome" }, platform: "linux", readonly: true });
+  const optimize = items.find((x: any) => x.id === "optimize-database");
+  const rebuild = items.find((x: any) => x.id === "rebuild-search-index");
+  assert.ok(optimize, "welcome menu includes optimize-database");
+  assert.ok(rebuild, "welcome menu includes rebuild-search-index");
+  assert.equal(optimize!.group, "Workspace");
+  assert.equal(rebuild!.group, "Workspace");
+  assert.match(optimize!.label, /Optimize database/i);
+  assert.match(rebuild!.label, /Rebuild search index/i);
+  assert.equal(optimize!.disabled, false, "local cache maintenance is allowed in read-only workspaces");
+  assert.equal(rebuild!.disabled, false, "local cache maintenance is allowed in read-only workspaces");
+  assert.match(optimize!.hint, /compact|planner|statistics|local/i);
+  assert.match(rebuild!.hint, /search|index|reread|re-read/i);
+  assert.deepEqual(filterSuperMenuItems(items, "optimize").map((x: any) => x.id), ["optimize-database"]);
+  assert.deepEqual(filterSuperMenuItems(items, "rebuild index").map((x: any) => x.id), ["rebuild-search-index"]);
+  const page = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home" } }, platform: "linux" });
+  assert.ok(page.some((x: any) => x.id === "optimize-database"));
+  assert.ok(page.some((x: any) => x.id === "rebuild-search-index"));
+});
+
 test("super menu exposes per-item Media actions for the selected media file", () => {
   const base = { selection: { kind: "media" }, platform: "linux" };
   const selected = { path: "assets/ab/pic.png", name: "pic.png", orphan: true, remote: true, local: true };

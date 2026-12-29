@@ -244,6 +244,8 @@ export function superMenuItems({
   items.push(item("zoom-reset", "Reset zoom", "Appearance", ["zoom", "100%", "default"], "", formatShortcut("0", platform), { icon: "zoom-reset" }));
   items.push(item("toggle-sidebar", "Cycle sidebar", "View", ["sidebar", "rail", "hide", "show", "expand", "compact"], "Switch sidebar between expanded, compact and hidden", formatShortcut("Shift+B", platform), { icon: "layout-sidebar-right" }));
   items.push(item("reload", "Reload workspace", "Workspace", ["refresh", "sync", "reload"], "Re-read files in this folder", "", { icon: "refresh" }));
+  items.push(item("optimize-database", "Optimize database", "Workspace", ["optimize", "database", "vacuum", "compact", "tidy", "sqlite", "cache", "performance", "maintenance"], "Compact the local search cache and refresh query planner statistics", "", { icon: "bolt" }));
+  items.push(item("rebuild-search-index", "Rebuild search index", "Workspace", ["rebuild", "search", "index", "reindex", "repair", "cache", "maintenance"], "Re-read every page and database into the search index", "", { icon: "manage_search" }));
   items.push(item("switch-workspace", "Switch workspace…", "Workspace", ["workspace", "open", "recent", "folder"], "Choose or create another workspace", "", { icon: "folder-open" }));
   items.push(item("workspace-reveal", "Open workspace folder", "Workspace", ["workspace", "folder", "open", "reveal", "finder", "explorer"], "Show this workspace folder in the file browser", "", { icon: "folder-open" }));
   items.push(item("workspace-backup", "Back up workspace…", "Workspace", ["backup", "export", "copy", "save", "workspace"], "Save a full copy of this workspace folder next to it", "", { icon: "archive" }));

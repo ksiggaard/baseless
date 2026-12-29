@@ -34777,6 +34777,25 @@ const SUPER_ACTION_HANDLERS = {
     if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
     await setViewCover(sel.kind, sel.id, null);
   },
+  "optimize-database": async () => {
+    const r = await api.request("optimize_database", {});
+    if (!r || !r.ok) { showToast(`Optimize failed: ${(r && r.error) || "unknown error"}`); return; }
+    const res = r.result || {};
+    const fmt = (n) => {
+      n = Number(n) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    };
+    const saved = Number(res.saved_bytes) || 0;
+    showToast(saved > 0 ? `Database optimized — saved ${fmt(saved)} in ${res.elapsed_ms ?? 0} ms` : `Database optimized in ${res.elapsed_ms ?? 0} ms`);
+  },
+  "rebuild-search-index": async () => {
+    const r = await api.request("rebuild_search_index", {});
+    if (!r || !r.ok) { showToast(`Rebuild failed: ${(r && r.error) || "unknown error"}`); return; }
+    const res = r.result || {};
+    showToast(`Search index rebuilt — ${res.indexed ?? 0} entries in ${res.elapsed_ms ?? 0} ms`);
+  },
   "workspace-clean-assets": async () => {
     const r = await api.request("clean_orphaned_assets", {});
     if (!r || !r.ok) { showToast(`Clean failed: ${(r && r.error) || "unknown error"}`); return; }
