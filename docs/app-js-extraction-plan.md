@@ -189,7 +189,19 @@ Adjacent targets outside `app.js`:
   `applyWorkspaceInfo`, switch dialog, prompt helper) and the sidebar/workspace
   menus into `features/sidebar-view.ts` (compact/expanded sidebar, reload menu,
   workspace menu/foot, customize dialog, pinned tools and sidebar actions).
-  Wiring tests now read the feature sources. `app.js`: 32,963 → 31,318 lines
-  (running total 8,977 extracted).
+  Wiring tests now read the feature sources. `app.js`: 32,963 → 31,323 lines
+  (running total 8,972 extracted).
 - Next candidates: slides editor accordion/player, revision view, topbar/tabs and
   page menu — continue in TypeScript.
+- **2026-12-30 — sixteenth slice (TypeScript):** extracted the page/database
+  context menu into `features/page-menu.ts` and the slides editor accordion
+  (slide sections, drag reorder, block-row list/columns and editor block
+  dispatch) into `features/slides-accordion.ts`. Updated page-menu and slide
+  wiring tests to read the feature sources. `app.js`: 31,323 → 30,462 lines
+  (running total 9,833 extracted).
+- **2026-12-30 — seventeenth slice (TypeScript):** extracted revision history
+  view/diff/restore into `features/revision-view.ts` and top chrome
+  (custom top bar, strip/history nav, tab bar, top strip, responsive refresh
+  and main dispatch) into `features/topbar-view.ts`. Updated revision/topbar/
+  tabler/special-tabs tests. `app.js`: 30,462 → **29,853 lines** (running total
+  **10,442 extracted**; below the 30K milestone).

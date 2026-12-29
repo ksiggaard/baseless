@@ -12,6 +12,8 @@ import {
 } from "../electron/renderer/slides-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
+const renderer = app + slidesAccordion;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0094-slides-page-type.md", import.meta.url), "utf8");
@@ -92,7 +94,7 @@ test("slides page type is wired with new-page item, page-type switch, split edit
     "slides-player-thumb", "slides-play-btn", "slide-canvas", "slide-image-grid", "slide-cards-grid",
     "slide-card", "slide-canvas-inner", "page_type",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   assert.match(app, /key: "s", label: "Slides"/);
   assert.match(app, /properties:\s*\{\s*page_type:/);
@@ -156,7 +158,7 @@ test("slides presentation overview is fullscreen with zoom out/in transitions", 
     "slide-zoom-ghost", "animateGhost", "makeGhost", "prefers-reduced-motion",
     "overviewAnimating", "selectSlideFromOverview(i)",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   const overviewRule = /\.slides-player-overview\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.ok(overviewRule, "found slides-player-overview rule");
@@ -348,7 +350,7 @@ test("slide settings block drives layout, background image, alignment and page t
     "slide-has-background", "slide-background-image", "slide-background-dim",
     "slide-align-center", "slide_transition", "slide-split-grid", "slide-columns",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(canvasFn, "found renderSlideCanvas");
@@ -382,7 +384,7 @@ test("slide presenters animate transitions, reveal steps and can hide controls w
     "controlsHidden", "setControlsHidden", "controls-hidden", "visibility_off",
     "Step ${stepIndex + 1}", "animateSteps",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   assert.match(app, /key === "h"|toLowerCase\(\) === "h"/);
   assert.match(app, /clientY >= window\.innerHeight - 90/);
@@ -401,7 +403,7 @@ test("inline database views render read-only inside slides", () => {
     "forceReadonlyRender", "parseInlineConfig(block.text)", "ensureInlineScope(key, pageId, config)",
     "loadInlineTable(key).then(() => refreshSlideInlineViews())", "renderEditableTable(key, scope.data)",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   const inlineFn = /function renderSlideInlineDatabase\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(inlineFn, "found renderSlideInlineDatabase");
@@ -450,8 +452,8 @@ test("slides model reorders whole slides and keeps separators canonical", () => 
 });
 
 test("Slides editor renders a collapsible accordion with labeled slide dividers", () => {
-  assert.match(app, /import \{[^}]*reorderSlides[^}]*\} from "\.\/slides-model\.js"/);
-  assert.match(app, /import \{[^}]*moveSlide[^}]*\} from "\.\/slides-model\.js"|moveSlide\(/);
+  assert.match(slidesAccordion, /import \{[^}]*reorderSlides[^}]*\} from "\.\.\/slides-model\.js"/);
+  assert.match(slidesAccordion, /import \{[^}]*moveSlide[^}]*\} from "\.\.\/slides-model\.js"|moveSlide\(/);
   for (const token of [
     "renderSlidesAccordion", "renderBlockRowsForList", "slidesCollapsedByPage",
     "slidesCollapsedSet", "toggleSlideCollapsed", "activateSlideHeader", "ensureMissingBlockUids",
@@ -463,16 +465,16 @@ test("Slides editor renders a collapsible accordion with labeled slide dividers"
     "slide-move-up", "slide-move-down", "slide-drop-before", "slide-drop-after", "slide-dragging",
     "slideDrag", "draggable: \"true\"", "aria-expanded", "Slide ${i + 1}",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const accordion = /function renderSlidesAccordion\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const accordion = /function renderSlidesAccordion\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.ok(accordion, "found renderSlidesAccordion");
   assert.match(accordion, /splitSlides\(blocks\)/);
   assert.match(accordion, /onSlideSectionDragOver/);
   assert.match(accordion, /onSlideSectionDrop/);
   assert.match(accordion, /toggleSlideCollapsed/);
   assert.match(accordion, /moveSlideAt/);
-  const renderFn = /function renderBlocksForEditor\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const renderFn = /function renderBlocksForEditor\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.match(renderFn, /renderSlidesAccordion\(blocks\)/);
   assert.match(renderFn, /renderBlockRowsForList\(blocks, blocks\)/);
   assert.match(app, /class: `block-editor\$\{isSlidesPageData\(d\) \? " slides-accordion" : ""\}`/);
@@ -521,7 +523,7 @@ test("slide background gradients add dark/light overlays for readable text", () 
     "backgroundGradient", "backgroundGradientStrength", "slide-background-gradient",
     "slide-bg-light", "Gradient overlay", "Gradient strength",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(canvasFn, /slide-background-gradient/);
@@ -548,7 +550,7 @@ test("revealing slide steps reserves layout space and updates the current canvas
     "data-slide-step", "slide-step-future", "slide-step-enter",
     "updateStepsInPlace", "markBlockStep", "stepOf",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   const listFn = /function renderSlideListGroup\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(listFn, /markBlockStep/);
@@ -590,7 +592,7 @@ test("slides support extra layouts and a visual layout picker with live hover pr
     "SLIDE_LAYOUT_INFO", "slides-layout-picker", "slides-layout-option", "slideLayoutMini",
     "previewLayoutCanvas", "setLayoutPreview", "data-layout", "onmouseenter",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   const picker = /function openSlideSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(picker, /SLIDE_LAYOUT_INFO/);
@@ -618,7 +620,7 @@ test("ADR-0102 records extra slide layouts and the visual live layout picker", (
 });
 
 test("raw slide settings JSON stays out of the editor and is edited visually", () => {
-  const accordion = /function renderSlidesAccordion\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const accordion = /function renderSlidesAccordion\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.ok(accordion, "found renderSlidesAccordion");
   assert.match(accordion, /!isSlideSettingsBlock\(b\)/);
   assert.match(app, /function isSlidesStructuralBlock\(/);
@@ -627,9 +629,9 @@ test("raw slide settings JSON stays out of the editor and is edited visually", (
     "slide-section-settings", "slideSettingsTitle", "has-settings",
     "openSlideSettingsPopover(i, e.currentTarget)", "Slide settings",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const toggle = /function slideSettingsTitle\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const toggle = /function slideSettingsTitle\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.ok(toggle, "found slideSettingsTitle");
   assert.match(toggle, /layout/);
   assert.match(toggle, /background/);

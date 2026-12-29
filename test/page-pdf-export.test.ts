@@ -5,6 +5,7 @@ import { pdfFileName } from "../electron/pdf-export.js";
 import { superMenuItems } from "../electron/renderer/super-menu.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -29,7 +30,7 @@ test("page PDF export is wired through the page menu, super menu, preload and pr
   assert.match(preload, /exportPagePdf:\s*\(payload\)\s*=>\s*ipcRenderer\.invoke\("page:export-pdf"/);
   assert.match(app, /api\.exportPagePdf\?\.\(/);
   assert.match(app, /function exportPagePdf\(/);
-  assert.match(app, /Export as PDF/);
+  assert.match(pageMenu, /Export as PDF/);
   const items = superMenuItems({ selection: { kind: "page", id: "DOC-1", data: { title: "My page" } } });
   assert.ok(items.some((it: any) => it.id === "page-export-pdf" && /PDF/i.test(it.label)));
   const dbItems = superMenuItems({ selection: { kind: "database", id: "TBL-1", data: { name: "DB" } } });

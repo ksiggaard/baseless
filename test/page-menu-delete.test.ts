@@ -3,15 +3,16 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const pagesGuide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const dbGuide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
 test("in-page page menu includes delete page and delete database with confirmation", () => {
-  const start = app.indexOf("function renderPageMenu() {");
-  const end = app.indexOf("function closePageMenu() {", start);
+  const start = pageMenu.indexOf("function renderPageMenu() {");
+  const end = pageMenu.indexOf("function closePageMenu() {", start);
   assert.ok(start > 0 && end > start, "found renderPageMenu");
-  const menu = app.slice(start, end);
+  const menu = pageMenu.slice(start, end);
   assert.match(menu, /item\("Delete page"/, "page menu includes Delete page");
   assert.match(menu, /item\("Delete database"/, "database page menu includes Delete database");
   assert.match(menu, /PAGE_ICONS\.trash/);

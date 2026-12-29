@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const storageCard = readFileSync(new URL("../electron/renderer/features/storage-card.ts", import.meta.url), "utf8");
+const imageBlock = readFileSync(new URL("../electron/renderer/features/image-block-view.ts", import.meta.url), "utf8");
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
@@ -54,7 +55,7 @@ test("Workspace view renders the S3 storage card with selection, modes, overview
   assert.match(storageCard, /function drawStorageCard\(host: any\)/);
   assert.match(storageCard, /Local first \+ S3 backup|info\.modes/);
   assert.match(storageCard, /storage-download|storage-remove-local|storage-delete-remote/);
-  assert.match(app + storageCard, /crossorigin/);
+  assert.match(app + storageCard + imageBlock, /crossorigin/);
   assert.match(storageCard, /regionPlaceholder \|\| "eu-central-1"/, "custom region example uses a European region");
   assert.doesNotMatch(storageCard, /regionPlaceholder \|\| "us-east-1"/);
   assert.match(css, /\.storage-hosting-card\s*\{/);

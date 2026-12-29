@@ -16,6 +16,7 @@ const app = readFileSync(join(root, "electron/renderer/app.js"), "utf8");
 const diagramBlocks = readFileSync(join(root, "electron/renderer/features/diagram-blocks.ts"), "utf8");
 const codeBlocks = readFileSync(join(root, "electron/renderer/features/code-blocks.ts"), "utf8");
 const featureBlocks = diagramBlocks + codeBlocks;
+const revisionView = readFileSync(join(root, "electron/renderer/features/revision-view.ts"), "utf8");
 const css = readFileSync(join(root, "electron/renderer/styles.css"), "utf8");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const credits = readFileSync(join(root, "electron/renderer/credits-data.js"), "utf8");
@@ -114,7 +115,7 @@ test("code blocks render a sanitized Mermaid preview, live update and friendly e
   assert.match(applyTheme, /\.mermaid-preview/);
   assert.match(applyTheme, /scheduleMermaidRender/);
   // Revision history previews support Mermaid code blocks too.
-  const rev = /function renderRevisionDocument\(sel, rev\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const rev = /function renderRevisionDocument\(sel: any, rev: any\)[\s\S]*?\n  \}/.exec(revisionView)?.[0] ?? "";
   assert.match(rev, /isMermaidLang\(b\.lang\)/);
   for (const sel of [".mermaid-preview", ".mermaid-diagram", ".mermaid-error", ".mermaid-loading"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);

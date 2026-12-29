@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const app = read("../electron/renderer/app.js");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
+const revisionView = readFileSync(new URL("../electron/renderer/features/revision-view.ts", import.meta.url), "utf8");
+const renderer = app + pageMenu + revisionView;
 const superMenu = read("../electron/renderer/super-menu.js");
 const aiTools = read("../electron/ai-tools.js");
 const aiPrompt = read("../electron/ai-prompt.js");
@@ -30,7 +33,7 @@ test("database item UI copy consistently says page instead of row", () => {
     "This page was deleted in this revision.",
     "click for page actions",
   ]) {
-    assert.ok(app.includes(token), `UI copy should contain ${JSON.stringify(token)}`);
+    assert.ok(renderer.includes(token), `UI copy should contain ${JSON.stringify(token)}`);
   }
   for (const token of [
     '"Row limit"',
@@ -45,7 +48,7 @@ test("database item UI copy consistently says page instead of row", () => {
     "open row page",
     "row actions",
   ]) {
-    assert.ok(!app.includes(token), `old row UI copy still present: ${token}`);
+    assert.ok(!renderer.includes(token), `old row UI copy still present: ${token}`);
   }
   const pageMenu = /function openRowMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(pageMenu, "found openRowMenu");

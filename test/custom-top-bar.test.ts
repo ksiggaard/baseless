@@ -9,6 +9,7 @@ const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
 const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
@@ -71,11 +72,11 @@ test("preload exposes safe window control and relaunch calls", () => {
 });
 
 test("renderer shows a themed custom top bar with window controls and no workspace name when active", () => {
-  assert.match(app, /function renderCustomTopBar\(/);
-  assert.match(app, /state\.uiPrefs\.customTopBarActive === true/);
+  assert.match(topbarView, /function renderCustomTopBar\(/);
+  assert.match(topbarView, /state\.uiPrefs\.customTopBarActive === true/);
   assert.match(app, /classList\.toggle\("has-custom-topbar", customTopBarActive\)/);
   assert.match(app, /customTopBarActive \? \[renderCustomTopBar\(\)\]/);
-  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
   for (const token of ["custom-topbar-brand", "custom-topbar-controls", "custom-topbar-close", "minimizeWindow", "toggleMaximizeWindow", "closeWindow", "box-multiple", "square", "is-mac"]) {
     assert.ok(bar.includes(token), `custom top bar uses ${token}`);
@@ -84,35 +85,35 @@ test("renderer shows a themed custom top bar with window controls and no workspa
   assert.doesNotMatch(bar, /crop_square/, "maximize uses a square glyph, not the crop icon");
   assert.match(app, /onWindowMaximized\?\./);
   assert.match(app, /windowIsMaximized\?\./);
-  assert.match(app, /updateCustomTopBarMaxButton/);
+  assert.match(topbarView, /updateCustomTopBarMaxButton/);
 });
 
 test("custom top bar orders brand, sidebar toggle, refresh and search", () => {
-  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
-  const actions = /const actions = el\("div", \{ class: "custom-topbar-actions" \},([\s\S]*?)\n  \);/.exec(bar)?.[0] ?? "";
+  const actions = /const actions = el\("div", \{ class: "custom-topbar-actions" \},([\s\S]*?)\n    \);/.exec(bar)?.[0] ?? "";
   assert.ok(actions, "found custom top bar actions");
   assert.ok(actions.indexOf("renderWorkspaceReloadButton()") >= 0, "refresh button in actions");
   assert.ok(actions.indexOf("renderSidebarSearchButton()") >= 0, "search button in actions");
   assert.ok(actions.indexOf("renderWorkspaceReloadButton()") < actions.indexOf("renderSidebarSearchButton()"), "refresh before search");
-  const headerCall = /return el\("header",[\s\S]*?\n  \}, ([^\n]*)\);/.exec(bar)?.[1] ?? "";
+  const headerCall = /return el\("header",[\s\S]*?\n    \}, ([^\n]*)\);/.exec(bar)?.[1] ?? "";
   assert.equal(headerCall, "brand, renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), controls");
-  const stripNav = /function renderStripNav\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const stripNav = /function renderStripNav\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(stripNav.includes("sidebar-toggle"), "sidebar toggle stays in strip nav");
   assert.ok(!stripNav.includes("nav-back") && !stripNav.includes("nav-forward"), "history buttons are separate");
-  const historyNav = /function renderHistoryNav\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const historyNav = /function renderHistoryNav\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(historyNav.includes("nav-back") && historyNav.includes("nav-forward"), "history nav renders back/forward");
 });
 
 test("custom top bar takes over tabs, search, refresh, navigation and the AI toggle", () => {
-  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const bar = /function renderCustomTopBar\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
   for (const token of ["renderTabBar()", "renderStripNav()", "renderSidebarSearchButton()", "renderWorkspaceReloadButton()", "renderAiToggleButton()"]) {
     assert.ok(bar.includes(token), `custom top bar includes ${token}`);
   }
-  assert.match(app, /function renderTopStrip\(\) \{\s*if \(state\.uiPrefs\.customTopBarActive === true\) return null;/);
-  assert.match(app, /function renderTabBar\(/);
-  assert.match(app, /function renderStripNav\(/);
+  assert.match(topbarView, /function renderTopStrip\(\) \{\s*if \(state\.uiPrefs\.customTopBarActive === true\) return null;/);
+  assert.match(topbarView, /function renderTabBar\(/);
+  assert.match(topbarView, /function renderStripNav\(/);
   assert.match(sidebarView, /function renderSidebarSearchButton\(/);
   assert.match(app, /\.\.\.\(customTopBarActive \? \[renderCustomTopBar\(\)\] : \[\]\)/);
   // Sidebar no longer duplicates the logo/search/reload row when custom top bar owns them.
@@ -125,7 +126,7 @@ test("custom top bar takes over tabs, search, refresh, navigation and the AI tog
   assert.match(compact, /customTopBarActive \? null : iconBtn\(brandSvg\(\)/);
   assert.match(compact, /customTopBarActive \? null : iconBtn\(el\("span", \{ class: "mi" \}, "search"\)/);
   // Tab drag/measure selectors work wherever the tab bar is rendered.
-  assert.match(app, /document\.querySelectorAll\("\.tabbar \.tab"\)/);
+  assert.match(topbarView, /document\.querySelectorAll\("\.tabbar \.tab"\)/);
 });
 
 test("Settings has an optional custom top bar card with restart guidance", () => {

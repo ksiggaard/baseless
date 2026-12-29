@@ -3,15 +3,16 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0063-delete-row-page-deletes-row.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
 
 test("Delete page on a database row page deletes the row and returns to the previous view", () => {
-  const menuStart = app.indexOf("function renderPageMenu() {");
-  const menuEnd = app.indexOf("function closePageMenu() {", menuStart);
+  const menuStart = pageMenu.indexOf("function renderPageMenu() {");
+  const menuEnd = pageMenu.indexOf("function closePageMenu() {", menuStart);
   assert.ok(menuStart > 0 && menuEnd > menuStart, "found renderPageMenu");
-  const menu = app.slice(menuStart, menuEnd);
+  const menu = pageMenu.slice(menuStart, menuEnd);
   assert.match(menu, /confirmAndDeleteElement\(/, "non-row pages keep the regular delete flow");
   assert.match(menu, /sel\.data\?\.row|sel\.data\.row/, "row pages are detected in the page menu");
   assert.match(menu, /confirmAndDeleteRowPage\(/, "row pages use the row-page delete flow");
