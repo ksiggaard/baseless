@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import katex from "../electron/renderer/math.bundle.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0111-math-and-graphing-calculator-blocks.md", import.meta.url), "utf8");
@@ -25,7 +26,7 @@ test("renderer wires math and graphing calculator blocks, slash commands, slides
     "Graphing calculator", "sampleGraph", "graphNiceTicks",
     "math-source-toggle", "graph-source-toggle", "source-hidden", "Show formula", "Hide formula",
   ]) {
-    assert.ok(app.includes(token), `renderer includes ${token}`);
+    assert.ok((app + diagramBlocks).includes(token), `renderer includes ${token}`);
   }
   assert.match(app, /type: "__math"/);
   assert.match(app, /type: "__graph"/);
@@ -39,7 +40,7 @@ test("renderer wires math and graphing calculator blocks, slash commands, slides
   assert.match(css, /\.graph-axis-line/);
   assert.match(css, /\.math-source/);
   assert.match(css, /\.math-block\.source-hidden \.math-source/);
-  assert.match(app, /block\.preview_only = block\.preview_only !== true/);
+  assert.match(diagramBlocks, /block\.preview_only = block\.preview_only !== true/);
   assert.match(guide, /hide\/show formula toggle/i);
   assert.match(guide, /```math preview/);
   assert.match(guide, /## Math blocks/);

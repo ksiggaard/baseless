@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const codeBlocks = readFileSync(new URL("../electron/renderer/features/code-blocks.ts", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0105-smooth-page-writing-hot-path.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
 
@@ -29,8 +30,8 @@ test("slides preview and code highlighting are coalesced off the keystroke path"
   assert.match(app, /function scheduleSlidesPreviewUpdate\(/);
   assert.match(app, /let slidesPreviewTimer/);
   assert.match(app, /setTimeout\(\(\) => \{[\s\S]*?updateSlidesPreview\(\);[\s\S]*?\}, 60\)/);
-  assert.match(app, /function scheduleCodeHighlight\(/);
-  assert.match(app, /function scheduleCodeAutoSize\(/);
+  assert.match(codeBlocks, /function scheduleCodeHighlight\(/);
+  assert.match(codeBlocks, /function scheduleCodeAutoSize\(/);
   const codeInput = /codeInput\.addEventListener\("input", \(\) => \{[\s\S]*?\n  \}\);/.exec(app)?.[0] ?? "";
   assert.ok(codeInput, "found code textarea input handler");
   assert.match(codeInput, /scheduleCodeHighlight\(/);

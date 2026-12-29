@@ -205,6 +205,7 @@ test("code, drawings and graph schemes follow the main theme by default and can 
   assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord", drawingTheme: "dracula", graphTheme: "solarized-light" }, "graph").general, "solarized-light");
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const themePanel = readFileSync(new URL("../electron/renderer/features/settings-theme-panel.ts", import.meta.url), "utf8");
+  const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   for (const token of ["Random theme", "Random light theme", "Random dark theme", "Same as main theme", "Drawings color scheme", "Graphs layout color scheme", "optgroup"]) {
     assert.ok((app + themePanel).includes(token), `themes UI includes ${token}`);
@@ -212,7 +213,7 @@ test("code, drawings and graph schemes follow the main theme by default and can 
   assert.match(themePanel, /\["Dark",\s*dark\],\s*\["Light",\s*light\]/);
   assert.match(themePanel, /resolveRandomTheme\(/);
   assert.match(app, /themeForSlot\(state\.theme, "drawing"\)/);
-  assert.match(app, /themeForSlot\(state\.theme, "graph"\)/);
+  assert.match(diagramBlocks, /themeForSlot\(state\.theme, "graph"\)/);
   assert.match(guide, /Random\s+light\s+theme/i);
   assert.match(guide, /Same as main theme/i);
   assert.match(guide, /drawings/i);
@@ -253,6 +254,7 @@ test("theme-based highlight palette derives readable palette from each theme", (
   assert.equal(highlightPaletteFor({ ...DEFAULT_THEME_SETTINGS, general: "nord", highlightPalette: "theme" }).find((c: any) => c.id === "blue")?.hex, blue);
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const themePanel = readFileSync(new URL("../electron/renderer/features/settings-theme-panel.ts", import.meta.url), "utf8");
+  const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(themePanel, /\["theme",\s*"Theme-based"\]/);
   assert.match(guide, /Theme-based/i);

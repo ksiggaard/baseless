@@ -8,6 +8,7 @@ import {
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
@@ -128,10 +129,10 @@ test("custom top bar takes over tabs, search, refresh, navigation and the AI tog
 
 test("Settings has an optional custom top bar card with restart guidance", () => {
   for (const phrase of ["Window top bar", "Use custom top bar", "Restart Baseless", "Takes effect after restarting Baseless", "customTopBar"]) {
-    assert.ok(app.includes(phrase), `Settings custom top bar UI includes ${phrase}`);
+    assert.ok(settingsApp.includes(phrase), `Settings custom top bar UI includes ${phrase}`);
   }
-  assert.match(app, /api\.setUiPrefs\?\.\(\{ customTopBar: wanted \}\)/);
-  assert.match(app, /customTopBarRestartRequired/);
+  assert.match(settingsApp, /api\.setUiPrefs\?\.\(\{ customTopBar: wanted \}\)/);
+  assert.match(settingsApp, /customTopBarRestartRequired/);
   assert.match(app, /customTopBarActive/);
   assert.match(css, /\.settings-restart-row\s*\{/);
 });

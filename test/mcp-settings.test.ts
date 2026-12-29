@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
+const renderer = app + settingsApp;
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -11,12 +13,12 @@ const guideWorkspace = readFileSync(new URL("../docs/guide/docs/06-workspace.md"
 const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
 
 test("MCP has an app-wide off-by-default switch in Settings and a workspace toggle in Workspace", () => {
-  assert.match(app, /Enable MCP access for this installation \(off by default\)/);
+  assert.match(renderer, /Enable MCP access for this installation \(off by default\)/);
   assert.match(workspaceView, /Allow MCP access to this workspace/);
   assert.match(workspaceView, /workspace_set_mcp/);
-  assert.match(app, /mcpEnabled: p\.mcpEnabled === true/);
+  assert.match(renderer, /mcpEnabled: p\.mcpEnabled === true/);
   assert.match(workspaceView, /allowMcp/);
-  const appCard = /function renderApplicationSettingsCard\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const appCard = /function renderApplicationSettingsCard\([\s\S]*?\n\}/.exec(settingsApp)?.[0] ?? "";
   assert.match(appCard, /MCP access/);
   const wsView = /function renderWorkspaceView\(\)[^{]*\{[\s\S]*?\n  \}/.exec(workspaceView)?.[0] ?? "";
   assert.match(wsView, /Allow MCP access to this workspace/);
@@ -26,10 +28,10 @@ test("MCP panel generates a copyable device-specific config from the resolved bi
   assert.match(main, /ipcMain\.handle\("mcp:config"/);
   assert.match(main, /resolveCoreBin\(appDir, app\.isPackaged\)/);
   assert.match(preload, /mcpConfig: \(\) => ipcRenderer\.invoke\("mcp:config"\)/);
-  assert.match(app, /Configuration for this device/);
-  assert.match(app, /api\.mcpConfig/);
-  assert.match(app, /Copy configuration/);
-  assert.match(app, /navigator\.clipboard\.writeText/);
+  assert.match(renderer, /Configuration for this device/);
+  assert.match(renderer, /api\.mcpConfig/);
+  assert.match(renderer, /Copy configuration/);
+  assert.match(renderer, /navigator\.clipboard\.writeText/);
   assert.match(guideAi, /generated[^.]*this device|this device[^.]*generated/i);
   assert.match(guideAi, /Copy configuration/);
 });
@@ -47,8 +49,8 @@ test("bundled guide documents MCP gates, tools, recent workspace switching and w
 });
 
 test("MCP write tools have separate off-by-default global and workspace gates plus destructive confirmations", () => {
-  assert.match(app, /mcpWritesEnabled: p\.mcpWritesEnabled === true/);
-  assert.match(app, /Allow MCP write tools for this installation/);
+  assert.match(renderer, /mcpWritesEnabled: p\.mcpWritesEnabled === true/);
+  assert.match(renderer, /Allow MCP write tools for this installation/);
   assert.match(workspaceView, /Allow MCP write tools to this workspace/);
   assert.match(workspaceView, /workspace_set_mcp_writes/);
   assert.match(workspaceView, /allowMcpWrites/);

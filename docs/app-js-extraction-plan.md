@@ -149,3 +149,15 @@ Adjacent targets outside `app.js`:
   `app.js`: 37,392 → 36,443 lines (running total 3,852 extracted).
 - Next candidates: Mermaid/code/math/graph block helpers, sidebar/topbar, or
   page editor slices — continue in TypeScript.
+- **2026-12-30 — eleventh slice (TypeScript):** extracted code/diagram block
+  helpers:
+  - `features/code-blocks.ts` — language list, highlight.js rendering/line
+    numbers, coalesced highlight and autosize helpers;
+  - `features/diagram-blocks.ts` — lazy Mermaid previews/export/fullscreen,
+    KaTeX math blocks and SVG graphing-calculator blocks.
+  Also removed a stale duplicate `renderApplicationSettingsCard` left in app.js
+  from the settings move (dead code; feature copy is authoritative) and updated
+  the wiring tests that inspected the old embedded copy. `app.js`: 36,443 →
+  35,560 lines (running total 4,735 extracted).
+- Next candidates: audio/video/image blocks and image annotator, then sidebar /
+  topbar and page-editor slices — in TypeScript.
