@@ -445,10 +445,11 @@ arrow keys (or Space/PageDown, Home/End), on-screen buttons, clicking the
 stage and right-click navigate steps and slides. Slides animate with a
 direction-aware `slide` push by default, or `push`, `fade`, `zoom`, `cover`,
 `flip`, `blur`, `rise`, `wipe` or `none` per slide (overriding the page default).
-Transitions use spring-like easing with ghost snapshots, and slide content
-choreographs in with a short stagger; revealed steps also enter with a subtle
-blur/rise stagger, and overview cards cascade in. Reduced-motion settings skip
-animations. Press
+Transitions use spring-like easing with snapshots cloned from the live slide,
+so media-heavy slides transition smoothly without re-rendering, and slide
+content choreographs in with a short stagger; revealed steps also enter with a
+subtle rise/scale stagger, and overview cards cascade in. Reduced-motion
+settings skip animations. Press
 `Esc` or use the Exit button to leave. Press `H` (or the visibility button in
 the control bar) to hide/show the bottom presenter controls and overview
 button; moving the mouse to the bottom edge reveals them again. The

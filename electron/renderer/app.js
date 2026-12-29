@@ -30868,6 +30868,26 @@ function closeSlidesPlayer(opts = {}) {
   }
 }
 
+/** Cheap transition snapshot: deep-clone the already-rendered slide canvas
+ *  instead of re-rendering images, drawings and inline databases. Strip live
+ *  animation classes and freeze cloned media so the ghost is a still frame. */
+function cloneSlideTransitionGhost(source) {
+  const ghost = source.cloneNode(true);
+  ghost.classList.remove("slide-content-enter", "slide-transition-active");
+  for (const node of ghost.querySelectorAll(".slide-step-enter, .slide-content-enter")) {
+    node.classList.remove("slide-step-enter", "slide-content-enter");
+    node.style.removeProperty("--slide-step-i");
+  }
+  for (const media of ghost.querySelectorAll("video, audio")) {
+    try { media.pause?.(); } catch { /* ignore */ }
+    media.removeAttribute("autoplay");
+    media.removeAttribute("controls");
+    media.setAttribute("muted", "");
+    media.setAttribute("tabindex", "-1");
+  }
+  return ghost;
+}
+
 /** Route a navigation command received from the presenter (second screen) window. */
 function handleSlidesPresenterCommand(cmd) {
   const player = activeSlidesPlayer;
@@ -30939,26 +30959,25 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
    *  reveal animation, and reduced motion skips all of it. */
   const playSlideEntrance = (canvas, direction = 1) => {
     if (reduceMotion || !canvas || typeof canvas.animate !== "function") return;
+    const inner = canvas.querySelector(".slide-canvas-inner");
+    if (!inner) return;
     canvas.classList.add("slide-content-enter");
-    const candidates = [...canvas.querySelectorAll(".slide-heading, .slide-paragraph, .slide-list-row, .slide-card, .slide-quote, .slide-code, .slide-table, .slide-link-card, .slide-image-grid, .slide-split-col, .slide-column, .slide-sidebar-col, .slide-sidebar-main, .slide-comparison-col")];
-    const set = new Set(candidates);
-    const items = candidates.filter((node) => {
-      if (node.closest(".slide-step-future")) return false;
-      let parent = node.parentElement;
-      while (parent && parent !== canvas) {
-        if (set.has(parent)) return false;
-        parent = parent.parentElement;
-      }
-      return true;
-    }).slice(0, 16);
+    // Animate only the few direct content groups: nested list rows/cards stay
+    // on their parent's compositor layer instead of creating a dozen layers.
+    const items = [...inner.children]
+      .filter((node) => !node.classList.contains("slide-step-future") && !node.classList.contains("slide-step-enter"))
+      .slice(0, 8);
     const dx = direction >= 0 ? 24 : -24;
     items.forEach((node, i) => {
       if (!node.isConnected) return;
       try {
-        node.animate([
+        const anim = node.animate([
           { opacity: 0, transform: `translate3d(${dx}px, 18px, 0) scale(.985)` },
           { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-        ], { duration: 540, delay: 80 + i * 45, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "both" });
+        ], { duration: 480, delay: 60 + i * 42, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "both" });
+        if (anim.finished && typeof anim.finished.then === "function") {
+          anim.finished.then(() => { try { anim.cancel(); } catch { /* ignore */ } }).catch(() => {});
+        }
       } catch { /* ignore */ }
     });
   };
@@ -31041,6 +31060,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     } catch { return Promise.resolve(); }
   };
 
+  let presenterStateRaf = 0;
   const sendPresenterState = () => {
     if (!slidesPresenterActive) return;
     refreshSlideshowTheme();
@@ -31070,6 +31090,13 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     };
     try { Promise.resolve(api.updateSlidesPresenter?.(payload)).catch(() => {}); } catch { /* ignore */ }
   };
+  const schedulePresenterState = () => {
+    if (!slidesPresenterActive || presenterStateRaf) return;
+    presenterStateRaf = requestAnimationFrame(() => {
+      presenterStateRaf = 0;
+      sendPresenterState();
+    });
+  };
   const updateCounter = () => {
     const steps = stepsFor(index);
     const totalSteps = steps.length;
@@ -31077,7 +31104,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     counter.textContent = totalSteps > 1
       ? `Slide ${index + 1} / ${slides.length} · Step ${stepIndex + 1} / ${totalSteps}`
       : `${index + 1} / ${slides.length}`;
-    sendPresenterState();
+    schedulePresenterState();
   };
 
   const draw = (opts = {}) => {
@@ -31200,7 +31227,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       draw({ enter: !reduceMotion && transition !== "none", direction });
       return;
     }
-    const ghost = renderSlideCanvas(currentSlide().blocks, { pageId, noAutoplay: true, stepLimit: stepIndex, ...slideThemeOpts });
+    const ghost = cloneSlideTransitionGhost(oldCanvas);
     ghost.classList.add("slide-zoom-ghost", "slide-transition-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.style.position = "fixed";
@@ -31220,6 +31247,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       ghost.remove();
       return;
     }
+    newCanvas.classList.add("slide-transition-active");
     transitionAnimating = true;
     let finished = false;
     const anims = [];
@@ -31229,6 +31257,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       for (const a of anims) { try { a.cancel(); } catch { /* ignore */ } }
       ghost.remove();
       if (newCanvas.isConnected) {
+        newCanvas.classList.remove("slide-transition-active");
         newCanvas.style.opacity = "";
         newCanvas.style.transform = "";
         newCanvas.style.filter = "";
@@ -31249,23 +31278,23 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     };
     try {
       if (transition === "fade") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.035)", filter: "blur(4px)" }], { duration: 420, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: "scale(.982)", filter: "blur(4px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 480, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.025)" }], { duration: 380, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "scale(1)" }], { duration: 440, easing: ease });
       } else if (transition === "zoom") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.18)", filter: "blur(12px)" }], { duration: 520, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: "scale(.78)", filter: "blur(10px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 580, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.14)" }], { duration: 460, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "scale(1)" }], { duration: 520, easing: ease });
       } else if (transition === "push") {
         add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w}px, 0, 0) scale(.98)`, opacity: .86 }], { duration: 480, easing: ease });
         add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.98)`, opacity: .92 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 480, easing: ease });
       } else if (transition === "cover") {
-        add(ghost, [{ transform: "scale(1) translateX(0)", opacity: 1, filter: "brightness(1) blur(0px)" }, { transform: `scale(.9) translateX(${-dir * 6}%)`, opacity: .55, filter: "brightness(.6) blur(3px)" }], { duration: 540, easing: ease });
-        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(1.02)`, opacity: 1 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 580, easing: ease });
+        add(ghost, [{ transform: "scale(1) translateX(0)", opacity: 1 }, { transform: `scale(.9) translateX(${-dir * 6}%)`, opacity: .4 }], { duration: 520, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(1.02)`, opacity: 1 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 560, easing: ease });
       } else if (transition === "flip") {
         add(ghost, [{ transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }, { transform: `perspective(1800px) rotateY(${-dir * 88}deg) translateZ(-80px)`, opacity: .15 }], { duration: 540, easing: ease });
         add(newCanvas, [{ transform: `perspective(1800px) rotateY(${dir * 88}deg) translateZ(-80px)`, opacity: .1 }, { transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }], { duration: 580, easing: ease });
       } else if (transition === "blur") {
-        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.06)", filter: "blur(18px)" }], { duration: 480, easing: ease });
-        add(newCanvas, [{ opacity: 0, transform: "scale(.95)", filter: "blur(18px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 580, easing: ease });
+        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.06)", filter: "blur(12px)" }], { duration: 460, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.95)", filter: "blur(12px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 560, easing: ease });
       } else if (transition === "rise") {
         add(ghost, [{ opacity: 1, transform: "translate3d(0,0,0) scale(1)" }, { opacity: 0, transform: `translate3d(0, ${-dir * 10}%, 0) scale(.97)` }], { duration: 480, easing: ease });
         add(newCanvas, [{ opacity: 0, transform: `translate3d(0, ${dir * 12}%, 0) scale(.97)` }, { opacity: 1, transform: "translate3d(0,0,0) scale(1)" }], { duration: 580, easing: ease });
@@ -31464,6 +31493,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   activeSlidesPlayer = playerBridge;
   slidesPlayerCleanup = () => {
     playerClosed = true;
+    if (presenterStateRaf) { cancelAnimationFrame(presenterStateRaf); presenterStateRaf = 0; }
     finishActiveTransition();
     if (slidesPlayerRefresh === refreshPlayerSlides) slidesPlayerRefresh = null;
     if (activeSlidesPlayer === playerBridge) activeSlidesPlayer = null;

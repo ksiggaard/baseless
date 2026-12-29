@@ -155,3 +155,4 @@ status line.
 | [0122](0122-slides-second-screen-presenter-view.md) | Slides second screen + presenter view: per-slide speaker notes in ```slide settings, synchronized presenter window with notes, navigation controls and small current/next slide previews | accepted |
 | [0123](0123-slides-theme-animations-presenter-layout-notes.md) | Slides per-deck locked color theme with active-theme fallback, refined transitions/content choreography, presenter layout presets and rich Markdown speaker notes editable from the presenter window | accepted |
 | [0124](0124-duskberth-built-in-theme.md) | Duskberth built-in general and code color scheme matching the Omarchy dark slate/amber/coastal-blue palette | accepted |
+| [0125](0125-slide-transition-performance-and-picker-layer.md) | Smooth slide transitions via cloned live-slide ghosts, compositor-friendly motion and cleanup; media picker layered above slide settings | accepted |
