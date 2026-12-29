@@ -6,6 +6,7 @@ import {
 } from "../electron/renderer/overall-calendar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const calendarView = readFileSync(new URL("../electron/renderer/features/overall-calendar-view.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0066-overall-calendar.md", import.meta.url), "utf8");
@@ -54,24 +55,25 @@ test("overall calendar discovers date-bearing databases and combines date/dateti
 
 test("Overall calendar is wired near Library with multi-database loading, month grid and filters", () => {
   assert.match(app, /overallCalendarSources/);
-  assert.match(app, /buildOverallCalendarEvents/);
-  assert.match(app, /filterOverallCalendarEvents/);
+  assert.match(calendarView, /buildOverallCalendarEvents/);
+  assert.match(calendarView, /filterOverallCalendarEvents/);
   assert.match(app, /async function openOverallCalendar|openOverallCalendar\(/);
-  assert.match(app, /function renderOverallCalendarView|renderOverallCalendarView\(/);
+  assert.match(app, /from "\.\/features\/overall-calendar-view\.js"/);
+  assert.match(calendarView, /export function renderOverallCalendarView\(ctx\)/);
   assert.match(app, /kind === "calendar"/);
   assert.match(app, /state\.selection\.kind === "calendar"/);
   assert.match(app, /openElement\("calendar",\s*"calendar"|kind: "calendar", id: "calendar"/);
-  assert.match(app, /overall-calendar-sources|overall-calendar-source/);
+  assert.match(calendarView, /overall-calendar-sources|overall-calendar-source/);
   assert.match(app, /raw: true/);
-  assert.match(app, /calendarMonth\["overall"\]|calendarMonth\['overall'\]|const calKey = "overall"/);
+  assert.match(calendarView, /calendarMonth\["overall"\]|calendarMonth\['overall'\]|const calKey = "overall"/);
   for (const token of [
     "fieldHidden", "overall-calendar-source-drawer", "overall-calendar-sources-btn",
     "overall-calendar-source-group", "overall-calendar-field-row", "overall-calendar-field-label",
     "Choose events", "Select all", "Clear all", "Date properties",
   ]) {
-    assert.ok(app.includes(token), `overall calendar source picker includes ${token}`);
+    assert.ok(calendarView.includes(token), `overall calendar source picker includes ${token}`);
   }
-  const viewFn = /function renderOverallCalendarView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const viewFn = /export function renderOverallCalendarView\(ctx\)[\s\S]*?\n\}/.exec(calendarView)?.[0] ?? "";
   assert.match(viewFn, /filterOverallCalendarEvents\(allEvents, new Set\(\), fieldHidden\)|filterOverallCalendarEvents\(allEvents,/, "uses hidden date fields when building events");
   assert.match(viewFn, /src\.dateFields/, "renders nested date-property checkboxes per database");
   assert.match(viewFn, /indeterminate/, "database checkbox shows partial date selection");

@@ -9,6 +9,8 @@ import { CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits
 import { rowValue } from "./row-value.js";
 import { renderCreditsView } from "./features/credits-view.js";
 import { renderHomeView } from "./features/home-view.js";
+import { renderLibraryView } from "./features/library-view.js";
+import { renderOverallCalendarView } from "./features/overall-calendar-view.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { revisionDocumentModel } from "./revision-doc.js";
@@ -29,7 +31,6 @@ import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlo
 import { planBlockMoveToPage, planBlockCopyToPage } from "./block-move-model.js";
 import { pickScrollAnchor, scrollTopForAnchor } from "./main-scroll.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement, sidebarRowScrollDelta } from "./sidebar-model.js";
-import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
 import { MEDIA_KIND_FILTERS, MEDIA_VIEW_MODES, normalizeMediaViewMode, mediaContextLabel, mediaKindLabel, mediaDisplayName, filterMediaItems, summarizeMedia } from "./media-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
 import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport, mermaidBackgroundColor } from "./mermaid-block.js";
@@ -72,7 +73,7 @@ import { isCaptionableBlock, normalizeCaption, captionMarkdownForBlock as captio
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
 import { parseVideoLine, formatVideoLine, chooseVideoRecordingFormat, videoRecordingFilename, base64PayloadFromDataUrl, VIDEO_RECORDING_BITS_PER_SECOND, VIDEO_RECORDING_AUDIO_BITS_PER_SECOND } from "./video-block.js";
 import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
-import { overallCalendarSources, buildOverallCalendarEvents, filterOverallCalendarEvents } from "./overall-calendar-model.js";
+import { overallCalendarSources } from "./overall-calendar-model.js";
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
 import { renderChartSvg } from "./chart-svg.js";
 import { SUMMARY_AGGREGATIONS, isSummaryLang, defaultSummaryConfig, parseSummaryConfig, serializeSummaryConfig, buildSummaryData } from "./summary-block-model.js";
@@ -32703,7 +32704,10 @@ function renderMainContent(opts = {}) {
   }
 
   if (sel.kind === "library") {
-    return renderLibraryView();
+    return renderLibraryView({
+      el, state, render, workspaceReadonly, api, showToast, confirmDialog,
+      renderIconEl, defaultTypeIcon, openElement,
+    });
   }
 
   if (sel.kind === "media") {
@@ -32711,7 +32715,7 @@ function renderMainContent(opts = {}) {
   }
 
   if (sel.kind === "calendar") {
-    return renderOverallCalendarView();
+    return renderOverallCalendarView({ el, state, render, openElement, openCalendarGotoDialog });
   }
 
   if (sel.kind === "workspace") {
@@ -37434,385 +37438,9 @@ function renderAiSettingsCard() {
   ];
 }
 
-function renderLibraryAiWorkspace() {
-  const ws = state.ai.workspace || {};
-  const ro = workspaceReadonly() || !!ws.readonly;
-  const skills = Array.isArray(ws.skills) ? ws.skills : [];
-  const saveKind = async (kind, content, label) => {
-    let r = null;
-    try { r = await api.aiWorkspaceSave?.(kind, { content }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-    if (!r || !r.ok) { showToast(`Could not save ${label}: ${(r && r.error) || "unknown error"}`); return; }
-    if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
-    showToast(`${label} saved`);
-    render();
-  };
-  const makeArea = (placeholder, value, rows = 5, disabled = false) => {
-    const ta = el("textarea", { class: "form-input ai-workspace-text", rows: String(rows), placeholder, disabled: disabled ? "" : null });
-    ta.value = value || "";
-    return ta;
-  };
-  const block = (title, tag, tagClass, placeholder, value, kind, label, rows = 5, disabled = false) => {
-    const ta = makeArea(placeholder, value, rows, disabled);
-    return el("div", { class: "ai-workspace-block" },
-      el("div", { class: "ai-workspace-block-head" },
-        el("strong", {}, title),
-        el("span", { class: `ai-sync-tag ${tagClass}` }, tag),
-      ),
-      ta,
-      el("div", { class: "ai-workspace-block-actions" },
-        disabled ? el("span", { class: "form-hint" }, "Workspace is read-only") : el("button", { class: "small-btn primary", type: "button", onclick: () => saveKind(kind, ta.value, label) }, `Save ${label}`),
-      ),
-    );
-  };
-
-  const skillCards = skills.map((skill) => {
-    const isDraft = !skill.slug;
-    const nameInput = el("input", { class: "form-input ai-skill-name", type: "text", placeholder: "Skill name", value: skill.name || "", disabled: ro ? "" : null });
-    const contentInput = makeArea("When to use this skill and how to do it…", skill.content || "", 4, ro);
-    const saveSkill = async () => {
-      let r = null;
-      try {
-        r = await api.aiWorkspaceSave?.("skill", { name: nameInput.value, content: contentInput.value, previousSlug: isDraft ? "" : skill.slug });
-      } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-      if (!r || !r.ok) { showToast(`Could not save skill: ${(r && r.error) || "unknown error"}`); return; }
-      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
-      showToast("Skill saved");
-      render();
-    };
-    const removeSkill = async () => {
-      if (isDraft) {
-        state.ai.workspace.skills = skills.filter((s) => s !== skill);
-        render();
-        return;
-      }
-      const ok = await confirmDialog({
-        title: `Delete skill “${skill.name || skill.slug}”?`,
-        message: "This removes the skill file from the workspace ai/skills folder. Sync with Git to share the removal.",
-        confirmLabel: "Delete skill",
-      });
-      if (!ok) return;
-      let r = null;
-      try { r = await api.aiWorkspaceDeleteSkill?.(skill.slug); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-      if (!r || !r.ok) { showToast(`Could not delete skill: ${(r && r.error) || "unknown error"}`); return; }
-      if (r.workspace) state.ai.workspace = { ...state.ai.workspace, ...r.workspace };
-      showToast("Skill deleted");
-      render();
-    };
-    return el("div", { class: `ai-skill-card${isDraft ? " draft" : ""}` },
-      el("div", { class: "ai-skill-head" },
-        nameInput,
-        ro ? null : el("button", { class: "small-btn", type: "button", onclick: removeSkill }, isDraft ? "Remove" : "Delete"),
-      ),
-      contentInput,
-      ro ? null : el("div", { class: "ai-skill-actions" },
-        el("button", { class: "small-btn primary", type: "button", onclick: saveSkill }, "Save skill"),
-      ),
-    );
-  });
-
-  return el("section", { class: "ai-workspace-card library-ai-card" },
-    el("div", { class: "ai-workspace-head" },
-      el("div", {},
-        el("h2", { class: "library-ai-heading" }, "AI workspace"),
-        el("p", { class: "form-hint" }, "Workspace instructions, memory and skills live in the workspace's ai/ folder and sync with Git. Chats are saved on this computer and never synced to Git; messages are sent to your selected AI provider while you chat."),
-      ),
-      el("span", { class: `ai-status-pill${state.ai.prefs.enabled ? " on" : ""}` }, state.ai.prefs.enabled ? "AI enabled" : "AI off in Settings"),
-    ),
-    el("div", { class: "ai-workspace-grid" },
-      block("Workspace instructions", "Syncs with Git", "sync", "Tell the assistant how to work in this workspace…", ws.instructions || "", "instructions", "instructions", 5, ro),
-      block("Workspace memory", "Syncs with Git", "sync", "Facts and context the assistant should remember in this workspace…", ws.memory || "", "memory", "memory", 5, ro),
-      block("Personal memory", "Only on this computer", "local", "Preferences and context about you; never synced to Git…", ws.clientMemory || "", "clientMemory", "personal memory", 4, false),
-    ),
-    el("div", { class: "ai-workspace-skills" },
-      el("div", { class: "ai-workspace-block-head" },
-        el("strong", {}, "Skills"),
-        el("span", { class: "ai-sync-tag sync" }, "Syncs with Git"),
-        ro ? null : el("button", { class: "small-btn", type: "button", onclick: () => {
-          state.ai.workspace.skills = [...(Array.isArray(state.ai.workspace.skills) ? state.ai.workspace.skills : []), { slug: "", name: "", content: "", isNew: true }];
-          render();
-        } }, "+ New skill"),
-      ),
-      skillCards.length ? el("div", { class: "ai-skills-list" }, ...skillCards) : el("div", { class: "form-hint" }, "No skills yet. Add reusable instructions for specific workflows."),
-    ),
-  );
-}
-
-/** Top-level calendar combining date/datetime/range fields across all databases. */
-function renderOverallCalendarView() {
-  const oc = state.overallCalendar || { loading: false, sources: [], fieldHidden: new Map(), sourcesOpen: false };
-  const header = [
-    el("h1", { class: "library-heading" }, "Calendar"),
-    el("p", { class: "form-hint overall-calendar-sub" }, "Dates and timespans from every database in this workspace."),
-  ];
-  if (oc.loading) {
-    return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
-      el("div", { class: "placeholder" }, "Loading calendar…")));
-  }
-  const sources = Array.isArray(oc.sources) ? oc.sources : [];
-  if (!sources.length) {
-    return el("main", { class: "main" }, el("div", { class: "page-container library-page" }, ...header,
-      el("div", { class: "placeholder" }, "No databases with date properties yet. Add a Date column to a database and its dates will appear here.")));
-  }
-  const fieldHidden = oc.fieldHidden instanceof Map ? oc.fieldHidden : new Map();
-  const allEvents = buildOverallCalendarEvents(sources);
-  const events = filterOverallCalendarEvents(allEvents, new Set(), fieldHidden);
-  let totalFields = 0;
-  let visibleFields = 0;
-  let activeSources = 0;
-  for (const src of sources) {
-    const fields = Array.isArray(src.dateFields) ? src.dateFields : [];
-    const hiddenForSource = fieldHidden.get(src.id) instanceof Set ? fieldHidden.get(src.id) : new Set();
-    const shown = fields.filter((d) => !hiddenForSource.has(d.key)).length;
-    totalFields += fields.length;
-    visibleFields += shown;
-    if (shown > 0) activeSources += 1;
-  }
-  const setFieldHidden = (sourceId, fieldKey, hidden) => {
-    const next = new Map(oc.fieldHidden instanceof Map ? oc.fieldHidden : []);
-    const set = new Set(next.get(sourceId) instanceof Set ? next.get(sourceId) : []);
-    if (hidden) set.add(fieldKey); else set.delete(fieldKey);
-    if (set.size) next.set(sourceId, set); else next.delete(sourceId);
-    oc.fieldHidden = next;
-    oc.sourcesOpen = true;
-    render();
-  };
-  const setSourceHidden = (src, hidden) => {
-    const next = new Map(oc.fieldHidden instanceof Map ? oc.fieldHidden : []);
-    if (hidden) next.set(src.id, new Set((src.dateFields || []).map((d) => d.key)));
-    else next.delete(src.id);
-    oc.fieldHidden = next;
-    oc.sourcesOpen = true;
-    render();
-  };
-  const sourceGroups = sources.map((src) => {
-    const fields = Array.isArray(src.dateFields) ? src.dateFields : [];
-    const hiddenForSource = fieldHidden.get(src.id) instanceof Set ? fieldHidden.get(src.id) : new Set();
-    const shown = fields.filter((d) => !hiddenForSource.has(d.key)).length;
-    const dbCheck = el("input", {
-      type: "checkbox", "aria-label": `Show all dates in ${src.name}`,
-      onchange: (e) => setSourceHidden(src, !e.target.checked),
-    });
-    dbCheck.checked = shown === fields.length && fields.length > 0;
-    dbCheck.indeterminate = shown > 0 && shown < fields.length;
-    return el("div", { class: "overall-calendar-source-group", "data-source-id": src.id },
-      el("label", { class: "overall-calendar-source-row" },
-        dbCheck,
-        el("span", { class: "overall-calendar-source-name" }, src.name),
-        el("span", { class: "overall-calendar-source-count" }, `${shown}/${fields.length}`),
-      ),
-      el("div", { class: "overall-calendar-source-fields" },
-        ...fields.map((def) => {
-          const key = def.key;
-          const label = def.label || key;
-          const cb = el("input", {
-            type: "checkbox", "aria-label": `Show ${label} in ${src.name}`,
-            onchange: (e) => setFieldHidden(src.id, key, !e.target.checked),
-          });
-          cb.checked = !hiddenForSource.has(key);
-          const dcfg = dateConfigForColumn(def);
-          const dateFmt = dcfg.format;
-          const fmtLabel = `${dateFmt === "range" ? "range" : dateFmt === "datetime" ? "datetime" : "date"}${dcfg.recurrence ? ` · ${recurrenceSummary(dcfg.recurrence)}` : ""}`;
-          return el("label", { class: "overall-calendar-field-row", "data-date-key": key },
-            cb,
-            el("span", { class: "overall-calendar-field-label" }, label),
-            el("span", { class: "overall-calendar-field-type" }, fmtLabel),
-          );
-        }),
-      ),
-    );
-  });
-  const sourcePicker = el("div", { class: "overall-calendar-sources", role: "group", "aria-label": "Calendar events to display" },
-    el("button", {
-      class: "small-btn overall-calendar-sources-btn", type: "button", "aria-expanded": oc.sourcesOpen ? "true" : "false",
-      "aria-haspopup": "dialog",
-      onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); oc.sourcesOpen = !oc.sourcesOpen; render(); },
-    },
-      el("span", { class: "mi", "aria-hidden": "true" }, "filter"),
-      "Choose events",
-      el("span", { class: "overall-calendar-sources-summary" }, `${activeSources}/${sources.length} databases · ${visibleFields}/${totalFields} date properties`),
-      el("span", { class: "mi overall-calendar-sources-chevron", "aria-hidden": "true" }, oc.sourcesOpen ? "chevron_up" : "chevron_down"),
-    ),
-    oc.sourcesOpen ? el("div", { class: "overall-calendar-source-drawer", role: "dialog", "aria-label": "Choose calendar events" },
-      el("div", { class: "overall-calendar-source-head" },
-        el("div", {},
-          el("div", { class: "overall-calendar-source-title" }, "Databases & Date properties"),
-          el("div", { class: "form-hint" }, "Choose databases and the date properties inside each one."),
-        ),
-        el("div", { class: "overall-calendar-source-actions" },
-          el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); oc.fieldHidden = new Map(); oc.sourcesOpen = true; render(); } }, "Select all"),
-          el("button", { class: "small-btn", type: "button", onmousedown: (e) => {
-            e.preventDefault(); e.stopPropagation();
-            const next = new Map();
-            for (const src of sources) next.set(src.id, new Set((src.dateFields || []).map((d) => d.key)));
-            oc.fieldHidden = next; oc.sourcesOpen = true; render();
-          } }, "Clear all"),
-        ),
-      ),
-      ...sourceGroups,
-    ) : null,
-  );
-  const sourceChips = sourcePicker;
-  const today = todayIso();
-  const [todayY, todayM] = (today || "2000-01-01").split("-").map(Number);
-  const calKey = "overall";
-  const savedMonth = state.calendarMonth[calKey];
-  const viewYM = savedMonth && Number.isFinite(savedMonth.year) && Number.isFinite(savedMonth.month)
-    ? savedMonth
-    : { year: todayY, month: todayM };
-  const goYM = (ym) => {
-    if (!ym) return;
-    state.calendarMonth[calKey] = ym;
-    render();
-  };
-  const goMonth = (delta) => goYM(shiftCalendarMonth(viewYM.year, viewYM.month, delta));
-  const goToday = () => goYM({ year: todayY, month: todayM });
-  const weekStart = normalizeRegional(state.meta.regional).week_start;
-  const weeks = monthGrid(viewYM.year, viewYM.month, weekStart);
-  const prevEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, -1);
-  const nextEventYM = adjacentEventMonth(events, viewYM.year, viewYM.month, 1);
-  const navBtn = (icon, title, fn, disabled = false, extraClass = "") => el("button", {
-    class: `db-calendar-nav-btn mi${extraClass ? ` ${extraClass}` : ""}`, type: "button", title, "aria-label": title,
-    disabled: disabled ? "disabled" : null,
-    onmousedown: (e) => { e.preventDefault(); if (!disabled) fn(); },
-  }, icon);
-  const head = el("div", { class: "db-calendar-head" },
-    el("div", { class: "db-calendar-month" },
-      el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
-      el("span", { class: "db-calendar-month-label" }, calendarMonthLabel(viewYM.year, viewYM.month)),
-    ),
-    el("div", { class: "db-calendar-nav" },
-      navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
-      navBtn("chevron_left", "Previous month", () => goMonth(-1)),
-      el("button", {
-        class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
-        onmousedown: (e) => { e.preventDefault(); openCalendarGotoDialog(viewYM, (next) => goYM(next)); },
-      }, "Go to…"),
-      el("button", { class: "small-btn db-calendar-today-btn", type: "button", onmousedown: (e) => { e.preventDefault(); goToday(); } }, "Today"),
-      navBtn("chevron_right", "Next month", () => goMonth(1)),
-      navBtn("last_page", "Next month with events", () => goYM(nextEventYM), !nextEventYM, "db-calendar-jump-btn db-calendar-jump-next"),
-    ),
-  );
-  const weekdayRow = el("div", { class: "db-calendar-weekdays", role: "row" },
-    ...calendarWeekdayLabels(weekStart).map((label) => el("div", { class: "db-calendar-weekday", role: "columnheader" }, label)));
-  const eventChip = (ev, iso) => {
-    const before = ev.isRange && iso > ev.start;
-    const after = ev.isRange && iso < ev.end;
-    const cls = `db-calendar-event overall-calendar-event db-calendar-tone-${(ev.sourceIndex + ev.fieldIndex) % 6}${ev.recurring ? " db-calendar-event-recurring" : ""}${before ? " continues-before" : ""}${after ? " continues-after" : ""}`;
-    const recurrenceNote = ev.recurring ? ` · repeats ${recurrenceSummary(ev.recurrence)}` : "";
-    const title = `${ev.title} · ${ev.sourceTableName} · ${ev.fieldLabel}${ev.time ? ` ${ev.time}` : ""}${ev.isRange ? ` (${ev.start} → ${ev.end})` : ""}${recurrenceNote}`;
-    return el("button", {
-      class: cls, type: "button", title,
-      onmousedown: (e) => e.stopPropagation(),
-      onclick: (e) => { e.stopPropagation(); if (ev.page) void openElement("page", ev.page); },
-    },
-      el("span", { class: "db-calendar-event-head" },
-        ev.time ? el("span", { class: "db-calendar-event-time" }, ev.time) : null,
-        ev.recurring ? el("span", { class: "db-calendar-event-recur mi", title: `Repeats ${recurrenceSummary(ev.recurrence)}`, "aria-hidden": "true" }, "repeat") : null,
-        el("span", { class: "db-calendar-event-title" }, ev.title),
-      ),
-      el("span", { class: "db-calendar-event-field overall-calendar-event-source" }, `${ev.sourceTableName} · ${ev.fieldLabel}`),
-    );
-  };
-  const grid = el("div", { class: "db-calendar-grid", role: "grid" },
-    weekdayRow,
-    ...weeks.map((days, wi) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
-      ...days.map((day) => {
-        const dayEvents = eventsForDay(events, day.iso);
-        return el("div", {
-          class: `db-calendar-day${day.inMonth ? "" : " other-month"}${day.iso === today ? " today" : ""}`,
-          role: "gridcell", "data-calendar-day": day.iso,
-        },
-          el("div", { class: "db-calendar-day-head" },
-            el("span", { class: "db-calendar-day-num" }, String(day.day)),
-            el("span", { class: "db-calendar-day-tools" },
-              dayEvents.length ? el("span", { class: "db-calendar-day-count" }, String(dayEvents.length)) : null,
-            ),
-          ),
-          el("div", { class: "db-calendar-events" }, ...dayEvents.map((ev) => eventChip(ev, day.iso))),
-        );
-      }),
-    )),
-  );
-  return el("main", { class: "main" },
-    el("div", { class: "page-container library-page overall-calendar-page", style: "max-width:none" },
-      ...header,
-      sourceChips,
-      el("div", { class: "tablewrap db-calendar-wrap overall-calendar-wrap" },
-        el("div", { class: "db-calendar overall-calendar", "data-overall-calendar": "1" }, head, grid),
-      ),
-    ),
-  );
-}
 
 
 
-/** Flat Library: every page and database with Source (parent) and orphan filters. */
-function renderLibraryView() {
-  const lib = state.library;
-  if (!state.ai.prefs.enabled && state.library.tab === "ai") state.library.tab = "pages";
-  const tabs = libraryTabs(state.ai.prefs.enabled);
-  if (!tabs.some((t) => t.id === lib.tab)) lib.tab = "pages";
-  const tabBar = tabs.length ? el("div", { class: "library-tabs", role: "tablist", "aria-label": "Library sections" },
-    ...tabs.map((t) => el("button", {
-      class: `library-tab${lib.tab === t.id ? " active" : ""}`, type: "button", role: "tab",
-      "aria-selected": lib.tab === t.id ? "true" : "false",
-      onclick: () => { lib.tab = t.id; render(); },
-    }, t.label)),
-  ) : null;
-  const chips = el("div", { class: "library-filters" },
-    ...libraryFilters().map((f) => el("button", {
-      class: `library-chip${lib.filter === f.id ? " active" : ""}`,
-      onclick: () => { lib.filter = f.id; render(); },
-    }, f.label)),
-  );
-  const queryInput = el("input", {
-    class: "form-input library-search", type: "search", placeholder: "Search the Library", value: lib.query || "",
-    oninput: (e) => { lib.query = e.target.value; renderLibraryList(); },
-  });
-  const rowFor = (e) => {
-    const source = e.parent_id && e.parent_title
-      ? el("button", { class: "library-source", onclick: (ev) => { ev.stopPropagation(); openElement(e.parent_kind || "page", e.parent_id); } },
-          e.parent_title)
-      : el("span", { class: "library-source-empty" }, "—");
-    return el("tr", { class: "library-row", onclick: () => openElement(e.kind, e.id) },
-      el("td", { class: "library-name-cell" },
-        renderIconEl(e.icon, e.icon_image, { className: "library-icon", color: e.icon_color }) || defaultTypeIcon(e.kind, "library-icon"),
-        el("span", { class: "library-row-title" }, e.title || "Untitled"),
-        isElementPrivate(e) ? el("span", { class: "library-tag library-tag-private", title: "Private — hidden from AI and MCP" }, "Private") : null,
-        e.unreferenced ? el("span", { class: "library-tag library-tag-unreferenced", title: "Not referenced from any page, database or sidebar root" }, "Unreferenced") : null,
-        e.parentless ? el("span", { class: "library-tag", title: "No parent — a root Library element" }, "Parentless") : null,
-      ),
-      el("td", {}, source),
-      el("td", { class: "library-date" }, formatLibraryDate(e.created_at)),
-      el("td", { class: "library-date" }, formatLibraryDate(e.updated_at)),
-    );
-  };
-  const listHost = el("div", { class: "library-list" });
-  const renderLibraryList = () => {
-    const rows = sortLibraryElements(filterLibraryElements(state.library.elements, { filter: state.library.filter, query: state.library.query }));
-    if (rows.length === 0) {
-      listHost.replaceChildren(el("div", { class: "placeholder library-empty" }, state.library.elements.length === 0 ? "The Library is empty — every page and database in the workspace will appear here." : "No elements match this filter."));
-      return;
-    }
-    listHost.replaceChildren(el("table", { class: "library-table" },
-      el("thead", {}, el("tr", {},
-        el("th", {}, "Name"), el("th", {}, "Source"), el("th", {}, "Created"), el("th", {}, "Last edited"))),
-      el("tbody", {}, ...rows.map(rowFor)),
-    ));
-  };
-  renderLibraryList();
-  const showAi = state.ai.prefs.enabled && lib.tab === "ai";
-  const body = showAi
-    ? renderLibraryAiWorkspace()
-    : [el("div", { class: "library-toolbar" }, chips, queryInput), listHost];
-  return el("main", { class: "main" },
-    el("div", { class: "page-container library-page", style: "max-width:none" },
-      el("h1", { class: "library-heading" }, "Library"),
-      tabBar,
-      ...(Array.isArray(body) ? body : [body]),
-    ),
-  );
-}
 
 function formatMediaBytes(n) {
   let v = Number(n) || 0;

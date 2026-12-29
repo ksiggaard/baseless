@@ -66,7 +66,18 @@ Adjacent targets outside `app.js`:
   `test/home-view.test.ts`, strict `checkJs` coverage, updated workspace-home
   wiring test; removed ~170 lines from `app.js` (40,259 → 40,099). The data
   loader (`loadHome`/home config/activity) stays in app for now.
-- Next candidate: **Fuzzy finder** (`app.js` ~L39380, ~500 lines including
-  preview/pane coupling) or **Preview pane** after introducing a shared
-  feature context helper; small pure-view slices like code/math blocks can go
-  earlier.
+- **2026-12-29 — third slice:** extracted Library + AI workspace tab to
+  `electron/renderer/features/library-view.js` (pure library-model imports;
+  injected `{ el, state, render, workspaceReadonly, api, showToast,
+  confirmDialog, renderIconEl, defaultTypeIcon, openElement }`); added d.ts and
+  strict checkJs coverage; updated library/ai/privacy wiring tests. Removed
+  ~163 lines from `app.js`.
+- **2026-12-29 — fourth slice:** extracted Overall Calendar to
+  `electron/renderer/features/overall-calendar-view.js` (pure calendar/
+  overall-calendar/number-format/properties imports; injected `{ el, state,
+  render, openElement, openCalendarGotoDialog }`); added d.ts; updated
+  overall-calendar wiring tests. Removed ~210 lines from `app.js`. Running
+  total: app.js 40,295 → 39,727 lines (~568 extracted).
+- Next candidates: **Media view + picker** (~400 lines), **Fuzzy finder +
+  preview** (~500 lines), **Workspace/Settings views** (~1,000 lines), then
+  larger layout/editor slices.

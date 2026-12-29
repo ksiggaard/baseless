@@ -14,6 +14,7 @@
     "electron/renderer/relation-model.js",
     "electron/renderer/features/credits-view.js",
     "electron/renderer/features/home-view.js",
+    "electron/renderer/features/library-view.js",
     "electron/renderer/row-value.d.ts",
     "electron/protocol-types.d.ts"
   ]

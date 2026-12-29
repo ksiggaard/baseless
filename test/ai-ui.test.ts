@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -45,14 +46,14 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     "aiWebDatabaseWriteAllowed", "aiWebDrawingAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs",
     "buildAiDrawing", "baseless-drawing",
   ]) {
-    assert.ok(app.includes(token), `app.js should include ${token}`);
+    assert.ok((app + libraryView).includes(token), `renderer should include ${token}`);
   }
   assert.match(app, /import \{[^}]*toolRequiresConfirmation[^}]*\} from "\.\.\/ai-tools\.js"/);
   assert.match(app, /import \{[^}]*buildAiContext[^}]*\} from "\.\/ai-context\.js"/);
   assert.match(app, /el\("div", \{ class: "content-body" \},/);
   assert.match(app, /el\("div", \{ class: "content-main" \},/);
   assert.match(app, /active === "ai" \? \[renderAiSettingsCard\(\)\]/);
-  assert.match(app, /renderLibraryAiWorkspace\(\)/);
+  assert.match(libraryView, /renderLibraryAiWorkspace\(ctx\)/);
   assert.match(app, /toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation/);
   assert.match(app, /state\.ai\.pendingConfirm/);
   assert.match(app, /api\.aiChatsSave/);
@@ -73,7 +74,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
-    assert.ok(app.includes(phrase), `UI should mention ${phrase}`);
+    assert.ok((app + libraryView).includes(phrase), `UI should mention ${phrase}`);
   }
   assert.match(app, /function renderAiToggleButton\(/, "top bar has an assistant toggle button");
   const toggle = /function renderAiToggleButton\(\)[\s\S]{0,900}\n\}/.exec(app)?.[0] ?? "";
@@ -191,12 +192,10 @@ test("bundled guide explains optional AI, local chats, synced workspace files, c
 });
 
 test("AI workspace is a Library tab and the Library hides all AI UI while AI is off", () => {
-  const tabs = /function renderLibraryView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
-  assert.ok(tabs, "found renderLibraryView");
-  assert.match(tabs, /libraryTabs\(state\.ai\.prefs\.enabled\)/);
-  assert.match(tabs, /state\.ai\.prefs\.enabled && lib\.tab === "ai"/);
-  assert.match(app, /state\.ai\.prefs\.enabled && lib\.tab === "ai"/);
-  assert.match(app, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
+  assert.match(libraryView, /export function renderLibraryView\(ctx\)/);
+  assert.match(libraryView, /libraryTabs\(state\.ai\.prefs\.enabled\)/);
+  assert.match(libraryView, /state\.ai\.prefs\.enabled && lib\.tab === "ai"/);
+  assert.match(libraryView, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
   assert.match(app, /state\.ai\.open = false;[\s\S]{0,120}state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
 });
 
