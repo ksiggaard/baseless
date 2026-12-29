@@ -136,3 +136,16 @@ Adjacent targets outside `app.js`:
   (running total 2,903 extracted).
 - Next candidates: Chart block + Dashboard view, then page editor/layout slices
   — continue in TypeScript.
+- **2026-12-30 — tenth slice (TypeScript):** extracted chart rendering and the
+  dashboard database view:
+  - `features/chart-view.ts` — chart-block host rendering, tooltip/series/zoom
+    interactivity, cached table loading, chart preview scheduler and the chart
+    settings dialog (`createChartFeature(ctx)`);
+  - `features/dashboard-view.ts` — dashboard config persistence, widget cards,
+    large chart modal, edit toolbar, widget settings dialog and dashboard
+    renderer (`createDashboardFeature(ctx)`, consuming chart host helpers).
+  Updated chart-support and dashboard wiring tests to inspect the TS sources;
+  app binds both features and reuses the chart host helpers for dashboards.
+  `app.js`: 37,392 → 36,443 lines (running total 3,852 extracted).
+- Next candidates: Mermaid/code/math/graph block helpers, sidebar/topbar, or
+  page editor slices — continue in TypeScript.
