@@ -153,4 +153,18 @@ fn id_column_keyed_id_does_not_shadow_row_metadata() {
     let grouped = ok(&mut conn, &root, "table", json!({"tableId": tid, "raw": true, "group_by": {"field": "id"}}));
     let labels: Vec<&str> = grouped["groups"].as_array().unwrap().iter().filter_map(|g| g["label"].as_str()).collect();
     assert_eq!(labels, vec![expected_generated.as_str()], "grouped by ID column value: {grouped}");
+    // A view that hides the ID column but filters/sorts on it must still carry
+    // the hidden ID value so the renderer's client-side filter/sort matches the
+    // core (the row metadata id is not the ID cell value).
+    let vid = ok(&mut conn, &root, "upsert_view", json!({
+        "tableId": tid, "name": "Only name",
+        "visible_columns": ["title"],
+        "filter": {"combinator": "and", "children": [{"field": "id", "op": "=", "value": expected_generated}]},
+        "sort": [{"field": "id", "direction": "asc"}]
+    }))["id"].as_str().unwrap().to_string();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid, "viewId": vid}));
+    let rows = t["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "filter on hidden ID column keeps the row: {t}");
+    assert_eq!(rows[0]["id"], row_id.as_str(), "row metadata id preserved: {t}");
+    assert_eq!(rows[0]["ID"], expected_generated, "hidden filtered/sorted ID column value is projected: {t}");
 }

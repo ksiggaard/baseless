@@ -275,6 +275,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             }
                         }
                     }
+                    if let Some(key) = v.pointer("/board/by").and_then(|x| x.as_str()) {
+                        add_key(key);
+                    }
                     if let Some(props) = v.pointer("/board/properties").and_then(|x| x.as_array()) {
                         for key in props {
                             if let Some(key) = key.as_str() { add_key(key); }
@@ -309,6 +312,38 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                         let mut keys = Vec::new();
                         collect_row_formatting_field_keys(rf, &mut keys);
                         for key in keys { add_key(&key); }
+                    }
+                    // The renderer re-applies the view/temp filter, sort and
+                    // group locally on label-keyed rows; carry those columns
+                    // even if hidden from the visible column set.
+                    if let Some(filter) = v.get("filter").filter(|f| f.is_object()) {
+                        let mut keys = Vec::new();
+                        collect_filter_field_keys(filter, &mut keys);
+                        for key in keys { add_key(&key); }
+                    }
+                    if let Some(sort) = v.get("sort").and_then(|s| s.as_array()) {
+                        for s in sort {
+                            if let Some(key) = s.get("field").and_then(|f| f.as_str()) { add_key(key); }
+                        }
+                    }
+                    if let Some(field) = v.pointer("/group_by/field").and_then(|f| f.as_str()) {
+                        add_key(field);
+                    }
+                    // Calendar with no explicit dates and timeline with no
+                    // explicit start both default to the table's date fields;
+                    // carry all of them so hidden date columns still render.
+                    let layout = v.get("layout").and_then(|l| l.as_str()).unwrap_or("");
+                    let calendar_all_dates = layout == "calendar"
+                        && !v.pointer("/calendar/dates").and_then(|d| d.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+                    let timeline_default_start = layout == "timeline"
+                        && v.pointer("/timeline/start").and_then(|s| s.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
+                    if calendar_all_dates || timeline_default_start {
+                        let mut keys = Vec::new();
+                        collect_date_column_keys(conn, table_id, &mut keys);
+                        for key in keys { add_key(&key); }
+                    }
+                    if let Some(tkey) = crate::create::title_column_key(conn, table_id) {
+                        add_key(&tkey);
                     }
                     ast["select"] = Value::Array(projection);
                 }
@@ -1291,6 +1326,20 @@ fn collect_timeline_field_keys(timeline: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// Collect column keys whose property type is a calendar date/time field.
+fn collect_date_column_keys(conn: &Connection, table_id: &str, out: &mut Vec<String>) {
+    let Ok(defs) = table_column_defs(conn, table_id) else { return; };
+    let Some(arr) = defs.as_array() else { return; };
+    for c in arr {
+        let pt = c.pointer("/config/prop_type").and_then(|v| v.as_str()).unwrap_or("");
+        if matches!(pt, "date" | "created_time" | "last_edited_time") {
+            if let Some(key) = c.get("key").and_then(|v| v.as_str()) {
+                if !key.is_empty() { out.push(key.to_string()); }
+            }
+        }
+    }
+}
+
 /// Collect column keys referenced by row_formatting rule filters.
 fn collect_row_formatting_field_keys(rf: &Value, out: &mut Vec<String>) {
     let Some(rules) = rf.get("rules").and_then(|v| v.as_array()) else { return; };
@@ -1405,10 +1454,20 @@ fn render_view(conn: &Connection, view_id: &str) -> Result<Value, String> {
         return Err(format!("view {view_id} has no query"));
     };
 
-    // visible_columns optionally projects/renames; if absent, show all columns.
+    // visible_columns stores column keys; rows are label-keyed, so map each
+    // key to its column label before projecting.
     let visible: Option<Vec<String>> = visible_json.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok());
+    let table_id = query.pointer("/ast/source/table_id").and_then(|v| v.as_str()).unwrap_or("");
+    let defs: Vec<(String, String)> = if table_id.is_empty() {
+        Vec::new()
+    } else {
+        table_column_defs(conn, table_id)?
+            .as_array()
+            .map(|a| a.iter().map(|c| (c["key"].as_str().unwrap_or("").to_string(), c["label"].as_str().unwrap_or("").to_string())).collect())
+            .unwrap_or_default()
+    };
     let result = match visible {
-        Some(vc) if !vc.is_empty() => project_columns(&result, &vc),
+        Some(vc) if !vc.is_empty() => project_columns(&result, &vc, &defs),
         _ => result,
     };
 
@@ -1419,19 +1478,33 @@ fn render_view(conn: &Connection, view_id: &str) -> Result<Value, String> {
     }))
 }
 
-fn project_columns(result: &Value, visible: &[String]) -> Value {
+fn project_columns(result: &Value, visible: &[String], defs: &[(String, String)]) -> Value {
     let rows = result.get("rows").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let selected: Vec<(String, String)> = visible
+        .iter()
+        .map(|key| {
+            let label = defs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, l)| l.clone())
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| key.clone());
+            (key.clone(), label)
+        })
+        .collect();
+    let columns: Vec<String> = selected.iter().map(|(_, label)| label.clone()).collect();
     let projected: Vec<Value> = rows
         .iter()
         .map(|row| {
             let mut obj = Map::new();
-            for key in visible {
-                obj.insert(key.clone(), row.get(key).cloned().unwrap_or(Value::Null));
+            for (key, label) in &selected {
+                let v = row.get(label).or_else(|| row.get(key)).cloned().unwrap_or(Value::Null);
+                obj.insert(label.clone(), v);
             }
             Value::Object(obj)
         })
         .collect();
-    json!({"columns": visible, "rows": projected})
+    json!({"columns": columns, "rows": projected})
 }
 
 /// Minimal AST executor for a single-table source: filter → sort → select.

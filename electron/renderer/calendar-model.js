@@ -364,7 +364,8 @@ export function monthGrid(year, month, weekStart = 1) {
 
 export function calendarEventsFromRow(row, def, fieldIndex = 0, titleLabel = "title") {
   if (!row || !def) return null;
-  const value = row[def.label || def.key] ?? row[def.key];
+  const label = def.label || def.key;
+  const value = Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row[def.key];
   const parsed = parseCalendarDateValue(value);
   if (!parsed) return null;
   const title = row[titleLabel] ?? row[titleLabel === "title" ? "name" : "title"] ?? "";
