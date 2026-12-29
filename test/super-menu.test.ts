@@ -7,6 +7,10 @@ import {
   filterSuperMenuItems,
   moveSuperSelection,
   isSuperMenuShortcut,
+  rememberSuperAction,
+  superMenuNavIndex,
+  highlightSuperLabel,
+  superMenuFallbackItem,
 } from "../electron/renderer/super-menu.js";
 
 test("super menu offers context-aware actions for database and page views", () => {
@@ -106,4 +110,130 @@ test("Ctrl/Cmd+Shift+P opens the super tool menu and is wired in the app and gui
   assert.match(preload, /zoom: \(action\)/);
   assert.match(main, /zoom:action/);
   assert.match(app, /api\.zoom\?\.\("in"\)/);
+});
+
+test("super menu search is fuzzy, ranked, searches shortcuts and reports match positions", () => {
+  const items = [
+    { id: "settings", label: "Open Settings", group: "Workspace", keywords: ["preferences"], hint: "", shortcut: "" },
+    { id: "reload", label: "Reload workspace", group: "Workspace", keywords: ["refresh"], hint: "", shortcut: "" },
+    { id: "push", label: "Push to Git", group: "Git", keywords: ["git", "push"], hint: "", shortcut: "Ctrl+Shift+U" },
+    { id: "pull", label: "Pull from Git", group: "Git", keywords: ["git", "pull"], hint: "", shortcut: "Ctrl+Shift+L" },
+    { id: "new-page", label: "New page", group: "Create", keywords: ["create"], hint: "", shortcut: "" },
+    { id: "homepage", label: "Homepage", group: "Go", keywords: [], hint: "", shortcut: "" },
+  ];
+  assert.deepEqual(filterSuperMenuItems(items, "setings").map((x: any) => x.id), ["settings"], "typo still finds Open Settings");
+  assert.deepEqual(filterSuperMenuItems(items, "psh").map((x: any) => x.id), ["push"], "subsequence matches Push to Git");
+  assert.deepEqual(filterSuperMenuItems(items, "ctrl+shift+u").map((x: any) => x.id), ["push"], "shortcut text is searchable");
+  assert.deepEqual(filterSuperMenuItems(items, "pref").map((x: any) => x.id), ["settings"], "keywords still match");
+  assert.deepEqual(filterSuperMenuItems(items, "page").map((x: any) => x.id), ["new-page", "homepage"], "word-start matches rank above buried substrings");
+  assert.equal(filterSuperMenuItems(items, "zzzz").length, 0);
+
+  const fuzzy = filterSuperMenuItems(items, "setings")[0] as any;
+  assert.ok(Array.isArray(fuzzy.matchPositions) && fuzzy.matchPositions.length > 0, "filtered item carries label match positions");
+  assert.deepEqual(highlightSuperLabel("Open Settings", [5, 6, 7, 8, 9, 10, 11, 12]), [
+    { text: "Open ", match: false },
+    { text: "Settings", match: true },
+  ]);
+  assert.deepEqual(highlightSuperLabel("Reload", []), [{ text: "Reload", match: false }]);
+});
+
+test("super menu recents float to the top when browsing and break ties when searching", () => {
+  const items = [
+    { id: "push", label: "Push to Git", group: "Git", keywords: ["git"], hint: "", shortcut: "" },
+    { id: "pull", label: "Pull from Git", group: "Git", keywords: ["git"], hint: "", shortcut: "" },
+    { id: "settings", label: "Open Settings", group: "Workspace", keywords: ["prefs"], hint: "", shortcut: "" },
+  ];
+  const browsing = filterSuperMenuItems(items, "", { recentIds: ["pull", "settings"] });
+  assert.deepEqual(browsing.map((x: any) => x.id).slice(0, 2), ["pull", "settings"]);
+  assert.equal(browsing[0]!.group, "Recent", "recent items form a Recent section");
+  assert.equal(browsing[1]!.group, "Recent");
+  assert.equal(browsing[2]!.id, "push");
+
+  const searched = filterSuperMenuItems(items, "git", { recentIds: ["pull"] });
+  assert.deepEqual(searched.map((x: any) => x.id), ["pull", "push"], "recent item wins a score tie");
+  assert.equal(searched[0]!.group, "Git", "search keeps real group labels");
+
+  assert.deepEqual(rememberSuperAction(["a", "b"], "b"), ["b", "a"]);
+  assert.deepEqual(rememberSuperAction(["a", "b"], "c", 2), ["c", "a"]);
+  assert.deepEqual(rememberSuperAction(["a"], ""), ["a"]);
+  assert.deepEqual(rememberSuperAction([], ""), []);
+});
+
+test("super menu keyboard navigation handles Home/End/PageUp/PageDown and Ctrl+N/P", () => {
+  assert.equal(superMenuNavIndex("ArrowDown", 2, 5), 3);
+  assert.equal(superMenuNavIndex("ArrowUp", 0, 5), 4);
+  assert.equal(superMenuNavIndex("Home", 3, 5), 0);
+  assert.equal(superMenuNavIndex("End", 1, 5), 4);
+  assert.equal(superMenuNavIndex("PageDown", 0, 12), 5);
+  assert.equal(superMenuNavIndex("PageUp", 7, 12), 2);
+  assert.equal(superMenuNavIndex("n", 1, 5, { ctrlKey: true }), 2);
+  assert.equal(superMenuNavIndex("p", 1, 5, { ctrlKey: true }), 0);
+  assert.equal(superMenuNavIndex("x", 1, 5), null);
+  assert.equal(superMenuNavIndex("Home", 0, 0), -1);
+});
+
+test("superMenuFallbackItem offers a page search when nothing matches", () => {
+  assert.equal(superMenuFallbackItem(""), null);
+  assert.equal(superMenuFallbackItem("   "), null);
+  const fb = superMenuFallbackItem("  quarterly report  ") as any;
+  assert.equal(fb.id, "fallback-search");
+  assert.equal(fb.group, "Search");
+  assert.match(fb.label, /quarterly report/);
+  assert.match(fb.hint, /pages and databases/i);
+});
+
+test("super menu exposes expanded everyday navigation, view, workspace and settings actions", () => {
+  const welcome = superMenuItems({ selection: { kind: "welcome" }, gitStatus: { repo: true, branch: "main" }, aiEnabled: true, aiConfigured: true, platform: "linux" });
+  const ids = welcome.map((x: any) => x.id);
+  for (const id of [
+    "new-page", "new-database", "search-pages", "library", "media", "calendar", "toggle-sidebar",
+    "settings-regional", "settings-themes", "settings-application", "settings-ai", "settings-maintenance", "settings-about",
+  ]) {
+    assert.ok(ids.includes(id), `welcome menu should include ${id}`);
+  }
+  const page = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home", favorite: false } }, gitStatus: { repo: true, branch: "main" }, platform: "linux" });
+  const pageIds = page.map((x: any) => x.id);
+  for (const id of ["undo-page", "redo-page", "element-rename", "element-duplicate", "element-favorite", "element-copy-link", "element-lock", "element-private", "element-delete", "page-export-pdf"]) {
+    assert.ok(pageIds.includes(id), `page menu should include ${id}`);
+  }
+  assert.match(page.find((x: any) => x.id === "element-favorite")!.label, /favorite/i);
+  const fav = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home", favorite: true } }, platform: "linux" });
+  assert.match(fav.find((x: any) => x.id === "element-favorite")!.label, /remove|unfavorite/i);
+  assert.ok(page.every((x: any) => typeof x.icon === "string"), "actions carry an icon name");
+});
+
+test("super menu disables unavailable actions with a reason for read-only and locked items", () => {
+  const ro = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home" } }, platform: "linux", readonly: true });
+  for (const id of ["element-rename", "element-duplicate", "element-delete", "page-add-to-db", "undo-page", "new-page"]) {
+    const it = ro.find((x: any) => x.id === id);
+    assert.ok(it, `readonly menu still shows ${id}`);
+    assert.equal(it.disabled, true, `${id} disabled in read-only workspace`);
+    assert.match(it.reason || "", /read-only/i);
+  }
+  const copy = ro.find((x: any) => x.id === "element-copy-link")!;
+  assert.equal(copy.disabled, false, "copy link still works read-only");
+  const exportPdf = ro.find((x: any) => x.id === "page-export-pdf")!;
+  assert.equal(exportPdf.disabled, false, "PDF export still works read-only");
+
+  const locked = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home" } }, platform: "linux", locked: true });
+  for (const id of ["element-delete", "page-add-to-db", "undo-page"]) {
+    const it = locked.find((x: any) => x.id === id)!;
+    assert.equal(it.disabled, true, `${id} disabled on a locked page`);
+    assert.match(it.reason || "", /locked/i);
+  }
+  const dbLocked = superMenuItems({ selection: { kind: "database", id: "T1", data: { name: "Tasks" } }, platform: "linux", locked: true });
+  const addRow = dbLocked.find((x: any) => x.id === "db-add-row")!;
+  assert.equal(addRow.disabled, true);
+  assert.match(addRow.reason || "", /locked/i);
+});
+
+test("super menu offers selection actions when text is selected", () => {
+  const page = { kind: "page", id: "P1", data: { title: "Home" } };
+  const withText = superMenuItems({ selection: page, platform: "linux", selectedText: "quarterly budget", aiEnabled: true, aiConfigured: true });
+  const search = withText.find((x: any) => x.id === "search-selection");
+  assert.ok(search);
+  assert.match(search.label, /quarterly budget/);
+  assert.ok(withText.some((x: any) => x.id === "ai-selection"));
+  const noText = superMenuItems({ selection: page, platform: "linux", selectedText: "" });
+  assert.ok(!noText.some((x: any) => x.id === "search-selection"));
 });

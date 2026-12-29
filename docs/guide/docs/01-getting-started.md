@@ -118,19 +118,38 @@ selecting the text again.
 ## Super tool menu
 
 Press `Ctrl/Cmd + Shift + P` anywhere to open the **Super tool menu**: a
-searchable list of actions based on what you are looking at. From it you can
-change the color theme, open AI actions, zoom in, out or reset zoom, reload
-the workspace, run Git sync/pull/push or branch actions (new/switch/merge/
-close), **Pull article from URL…**, switch workspace, open Settings or
-Documentation, add a page to the open database, or add the current page to a
-database. Type to filter the list, use the arrow keys to choose an action and
-press `Enter` to run it; `Escape` closes the menu.
+searchable command palette of actions based on what you are looking at. Type
+to filter — search is fuzzy, so it tolerates typos and unfinished words,
+matches action names, keywords and shortcuts (for example `ctrl+shift+u`),
+highlights the matched letters and ranks the best matches first. Actions you
+recently used appear in a **Recent** section while browsing.
 
-**Picking a color theme from the list:** choose **Change color theme…**, then
-use the arrow keys (or hover) to move through themes — the whole app previews
-each theme live as you select it. Press `Enter` (or click) to commit and save
-that theme; press `Escape` to cancel the preview and restore your previous
-theme.
+From it you can create a page or database, search pages and databases, open
+the Library, Media or Calendar, act on the current page or database (rename,
+duplicate, favorite, copy link, lock, keep private from AI/MCP, delete, undo
+or redo page edits, export as PDF, open in a new tab, or add a page to a
+database), cycle the sidebar, jump directly to a Settings tab (Regional,
+Themes, Application, AI, Maintenance or About), change the color theme, zoom
+in/out/reset, reload the workspace, run Git sync/pull/push or branch actions
+(new/switch/merge/close), **Pull article from URL…**, switch workspace, or
+open Documentation. With text selected, selection actions appear for searching
+pages with that text or asking the AI assistant about it.
+
+Actions that cannot run right now — for example editing in a read-only
+workspace or changing a locked page or database — stay visible but are
+disabled with the reason shown. If nothing matches what you typed, choose
+**Search pages for “…”** to hand the query to the fuzzy finder.
+
+Navigate with the arrow keys, `Home` / `End`, `PageUp` / `PageDown`, or
+`Ctrl/Cmd + N` / `Ctrl/Cmd + P`; press `Enter` to run the selected action and
+`Escape` to close the menu (focus returns to where you were).
+
+**Picking a color theme from the list:** choose **Change color theme…** (or
+press the right arrow on it) to open the theme list; the breadcrumb and
+`Backspace` on an empty search return to the main list. Use the arrow keys
+(or hover) to move through themes — the whole app previews each theme live as
+you select it. Press `Enter` (or click) to commit and save that theme; press
+`Escape` to cancel the preview and restore your previous theme.
 
 ## What to learn next
 

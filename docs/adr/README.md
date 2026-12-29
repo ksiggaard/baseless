@@ -142,3 +142,4 @@ status line.
 | [0109](0109-resource-usage-hardening.md) | Pause hidden Git dock animations, release TOC/workspace caches, and stream asset responses with byte ranges and immutable caching | accepted |
 | [0110](0110-central-media-library.md) | Central assets folder media library with reusable picker, reference tracking, orphan overview/cleanup, S3 visibility and optional Git exclusion | accepted |
 | [0111](0111-math-and-graphing-calculator-blocks.md) | First-class LaTeX math blocks (bundled KaTeX MathML) and graphing-calculator y=f(x) SVG blocks with calculator window, zoom and legend | accepted |
+| [0112](0112-super-tool-menu.md) | Expanded Super tool menu with fuzzy ranking/highlights, recent actions, context availability (read-only/locked/selection), focus/accessibility polish and theme breadcrumb | accepted |

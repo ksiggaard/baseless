@@ -79,7 +79,7 @@ import { parseButtonAssistResponse, parseFormulaAssistResponse } from "../ai-ass
 import { AI_MODES, normalizeAiMode, nextAiMode, aiModeInfo, aiModeAllowsTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
-import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut } from "./super-menu.js";
+import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut, rememberSuperAction, superMenuNavIndex, highlightSuperLabel, superMenuFallbackItem } from "./super-menu.js";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import { inlineFormatAction } from "./inline-format-shortcuts.js";
 import { renderAiMarkdown } from "./ai-markdown.js";
@@ -33447,6 +33447,24 @@ async function refreshWorkspaceMeta() {
 
 let superMenu = null;
 let themePreviewTransitionTimer = null;
+const SUPER_RECENT_KEY = "baseless.superRecent";
+const SUPER_RECENT_MAX = 6;
+
+function readSuperRecents() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SUPER_RECENT_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((id) => typeof id === "string" && id).slice(0, SUPER_RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function markSuperActionUsed(id) {
+  if (!id || String(id).startsWith("theme:") || id === "fallback-search") return;
+  try {
+    localStorage.setItem(SUPER_RECENT_KEY, JSON.stringify(rememberSuperAction(readSuperRecents(), id, SUPER_RECENT_MAX)));
+  } catch { /* ignore */ }
+}
 
 function endThemePreviewTransition() {
   if (!document.documentElement.classList.contains("theme-previewing")) return;
@@ -33460,21 +33478,31 @@ function endThemePreviewTransition() {
 function closeSuperMenu(opts = {}) {
   if (!superMenu) return;
   const keepPreview = opts && opts.keepPreview === true;
+  const previousFocus = superMenu.previousFocus;
   if (!keepPreview && superMenu.mode === "theme") restoreSuperThemePreview();
   endThemePreviewTransition();
   superMenu.overlay?.remove();
   superMenu = null;
+  if (opts.restoreFocus !== false && previousFocus && previousFocus.isConnected) {
+    try { previousFocus.focus({ preventScroll: true }); } catch { try { previousFocus.focus(); } catch { /* ignore */ } }
+  }
 }
 
 function currentSuperMenuItems() {
   if (superMenu?.mode === "theme") return themeMenuItems(themeSchemeList(state.omarchy.available), superMenu.previewBaseTheme?.general || state.theme.general);
-  return superMenuItems({
+  if (superMenu?.all) return superMenu.all;
+  const items = superMenuItems({
     selection: state.selection,
     gitStatus: state.gitStatus,
     aiEnabled: state.ai.prefs.enabled,
     aiConfigured: aiConfigured(),
     platform: APP_PLATFORM,
+    readonly: workspaceReadonly(),
+    locked: !!(state.selection && state.selection.data && isElementLocked(state.selection.data)),
+    selectedText: selectedTextOutsideAi().trim(),
   });
+  if (superMenu) superMenu.all = items;
+  return items;
 }
 
 /** Live-preview a color theme while navigating the theme picker. Previewing
@@ -33507,59 +33535,107 @@ function restoreSuperThemePreview() {
   applyTheme();
 }
 
+function superHighlightedLabel(label, positions) {
+  return highlightSuperLabel(label, positions).map((seg) => seg.match
+    ? el("mark", { class: "fuzzy-mark" }, seg.text)
+    : seg.text);
+}
+
+function updateSuperActive() {
+  if (!superMenu) return;
+  const rows = superMenu.listEl.querySelectorAll(".super-item");
+  rows.forEach((row, idx) => {
+    const active = idx === superMenu.index;
+    row.classList.toggle("active", active);
+    row.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  const activeRow = rows[superMenu.index];
+  if (activeRow) {
+    superMenu.input.setAttribute("aria-activedescendant", activeRow.id || "");
+    activeRow.scrollIntoView?.({ block: "nearest" });
+  } else {
+    superMenu.input.removeAttribute("aria-activedescendant");
+  }
+}
+
 function renderSuperMenu() {
   if (!superMenu) return;
   const { input, listEl, panel } = superMenu;
   input.placeholder = superMenu.mode === "theme" ? "Search color themes…" : "Search tools and actions…";
   panel.classList.toggle("theme-mode", superMenu.mode === "theme");
   const all = currentSuperMenuItems();
-  const filtered = filterSuperMenuItems(all, input.value);
+  const query = input.value.trim();
+  const filtered = filterSuperMenuItems(all, input.value, { recentIds: superMenu.recents });
+  if (!filtered.length) {
+    const fb = superMenuFallbackItem(input.value);
+    if (fb) filtered.push(fb);
+  }
   superMenu.filtered = filtered;
   if (!filtered.length) superMenu.index = -1;
   else if (superMenu.index < 0 || superMenu.index >= filtered.length) superMenu.index = 0;
   listEl.replaceChildren();
   if (!filtered.length) {
-    listEl.append(el("div", { class: "super-empty" }, "No matching actions"));
+    listEl.append(el("div", { class: "super-empty" }, query ? "No matching actions" : "No actions available"));
+    updateSuperActive();
     return;
   }
+  const grouped = !query;
   let lastGroup = "";
   filtered.forEach((it, idx) => {
-    if (it.group !== lastGroup) {
+    if (grouped && it.group !== lastGroup) {
       listEl.append(el("div", { class: "super-group" }, it.group));
       lastGroup = it.group;
     }
     const active = idx === superMenu.index;
+    const hint = it.disabled && it.reason
+      ? (it.hint ? `${it.hint} · ${it.reason}` : it.reason)
+      : it.hint;
     const row = el("button", {
-      class: `super-item${active ? " active" : ""}${it.active ? " current" : ""}`,
+      id: `super-option-${idx}`,
+      class: `super-item${active ? " active" : ""}${it.active ? " current" : ""}${it.disabled ? " disabled" : ""}`,
       type: "button", role: "option", "aria-selected": active ? "true" : "false",
+      "aria-disabled": it.disabled ? "true" : "false",
+      title: it.disabled && it.reason ? it.reason : "",
       onmousedown: (e) => { e.preventDefault(); superMenu.index = idx; runSuperItem(it); },
-      onmouseenter: () => { if (superMenu && superMenu.index !== idx) { superMenu.index = idx; renderSuperMenu(); previewSelectedSuperTheme(); } },
+      onmouseenter: () => { if (superMenu && superMenu.index !== idx) { superMenu.index = idx; updateSuperActive(); previewSelectedSuperTheme(); } },
     },
+      el("span", { class: "super-item-icon mi", "aria-hidden": "true" }, it.icon || "dots"),
       el("span", { class: "super-item-text" },
-        el("span", { class: "super-item-label" }, it.label),
-        it.hint ? el("span", { class: "super-item-hint" }, it.hint) : null,
+        el("span", { class: "super-item-label" }, ...superHighlightedLabel(it.label, it.matchPositions)),
+        hint ? el("span", { class: "super-item-hint" }, hint) : null,
       ),
       it.shortcut ? el("span", { class: "super-item-shortcut" }, it.shortcut) : null,
     );
     listEl.append(row);
   });
-  listEl.querySelector(".super-item.active")?.scrollIntoView?.({ block: "nearest" });
+  updateSuperActive();
 }
 
 function openSuperMenu(mode = "main") {
-  closeSuperMenu();
+  const previousFocus = superMenu?.previousFocus || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  closeSuperMenu({ restoreFocus: false });
   if (fuzzy) closeFuzzyFinder();
   const overlay = el("div", { class: "super-overlay" });
   const panel = el("div", { class: "super-panel", role: "dialog", "aria-label": "Super tool menu" });
-  const input = el("input", { class: "super-input", type: "text", placeholder: "Search tools and actions…", spellcheck: "false", autocomplete: "off" });
-  const listEl = el("div", { class: "super-list", role: "listbox", "aria-label": "Actions" });
+  const listId = "super-list";
+  const input = el("input", {
+    class: "super-input", type: "text", placeholder: "Search tools and actions…", spellcheck: "false", autocomplete: "off",
+    role: "combobox", "aria-expanded": "true", "aria-controls": listId, "aria-autocomplete": "list", "aria-label": "Search tools and actions",
+  });
+  const listEl = el("div", { class: "super-list", id: listId, role: "listbox", "aria-label": "Actions" });
   const themeMode = mode === "theme";
+  const crumb = themeMode ? el("div", { class: "super-crumb" },
+    el("button", { class: "super-crumb-back", type: "button", onclick: () => { restoreSuperThemePreview(); openSuperMenu("main"); } },
+      el("span", { class: "mi", "aria-hidden": "true" }, "chevron-left"), "Super tool"),
+    el("span", { class: "super-crumb-sep", "aria-hidden": "true" }, "/"),
+    el("span", { class: "super-crumb-current" }, "Color theme"),
+  ) : null;
   const foot = el("div", { class: "super-foot" },
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), themeMode ? " preview" : " navigate"),
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), themeMode ? " apply theme" : " run"),
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Esc"), themeMode ? " cancel preview" : " close"),
   );
-  panel.append(input, listEl, foot);
+  panel.append(...(crumb ? [crumb] : []), input, listEl, foot);
   overlay.append(panel);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeSuperMenu(); });
   input.addEventListener("input", () => { if (superMenu) { superMenu.index = 0; renderSuperMenu(); previewSelectedSuperTheme(); } });
@@ -33571,14 +33647,26 @@ function openSuperMenu(mode = "main") {
       else closeSuperMenu();
       return;
     }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "Backspace" && !input.value && superMenu.mode === "theme") {
+      e.preventDefault(); e.stopPropagation();
+      restoreSuperThemePreview(); openSuperMenu("main");
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End" || e.key === "PageDown" || e.key === "PageUp" || ((e.ctrlKey || e.metaKey) && /^[np]$/i.test(e.key))) {
       e.preventDefault(); e.stopPropagation();
       if (superMenu.filtered.length) {
-        superMenu.index = moveSuperSelection(superMenu.index, e.key === "ArrowDown" ? 1 : -1, superMenu.filtered.length);
-        renderSuperMenu();
+        superMenu.index = superMenuNavIndex(e.key, superMenu.index, superMenu.filtered.length, { ctrlKey: e.ctrlKey, metaKey: e.metaKey });
+        updateSuperActive();
         previewSelectedSuperTheme();
       }
       return;
+    }
+    if (e.key === "ArrowRight") {
+      const item = superMenu.filtered[superMenu.index];
+      if (item && item.id === "theme-change") {
+        e.preventDefault(); e.stopPropagation(); openSuperMenu("theme");
+        return;
+      }
     }
     if (e.key === "Enter") {
       e.preventDefault(); e.stopPropagation();
@@ -33591,6 +33679,7 @@ function openSuperMenu(mode = "main") {
   document.body.append(overlay);
   superMenu = {
     overlay, panel, input, listEl, mode, filtered: [], index: 0,
+    previousFocus, recents: readSuperRecents(), all: null,
     previewBaseTheme: themeMode ? JSON.parse(JSON.stringify(state.theme)) : null,
     previewThemeId: themeMode ? state.theme.general : null,
   };
@@ -33604,7 +33693,10 @@ function openSuperMenu(mode = "main") {
 
 function runSuperItem(it) {
   if (!superMenu) return;
+  if (!it) return;
+  if (it.disabled) { showToast(it.reason || "This action is unavailable"); return; }
   const keepPreview = !!(it && String(it.id).startsWith("theme:"));
+  if (!keepPreview) markSuperActionUsed(it.id);
   closeSuperMenu({ keepPreview });
   Promise.resolve(executeSuperAction(it)).catch((e) => showToast(String((e && e.message) || e)));
 }
@@ -33743,6 +33835,90 @@ async function executeSuperAction(it) {
       if (sel.kind === "page" && sel.id) await exportPagePdf(sel.id, sel.data?.title || "page");
       return;
     }
+    case "undo-page": {
+      const sel = state.selection;
+      if (sel.kind === "page" && sel.id) await undoPage(sel.id);
+      return;
+    }
+    case "redo-page": {
+      const sel = state.selection;
+      if (sel.kind === "page" && sel.id) await redoPage(sel.id);
+      return;
+    }
+    case "element-rename": {
+      const sel = state.selection;
+      if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+      const current = sel.kind === "database" ? (sel.data.name || "") : (sel.data.title || "");
+      const value = await promptText(sel.kind === "database" ? "Rename database" : "Rename page", "Title", current);
+      const next = value == null ? "" : value.trim();
+      if (!next || next === current) return;
+      const res = await api.request("rename_element", { kind: sel.kind, id: sel.id, title: next });
+      if (!res || !res.ok) { showToast((res && res.error) || "Rename failed"); return; }
+      await refresh();
+      const tab = state.tabs.find((t) => t.kind === sel.kind && t.id === sel.id);
+      if (tab) tab.title = next;
+      const cur = state.selection;
+      if (cur.kind === sel.kind && cur.id === sel.id && cur.data) {
+        if (sel.kind === "page") cur.data.title = next; else cur.data.name = next;
+      }
+      render();
+      return;
+    }
+    case "element-duplicate": {
+      const sel = state.selection;
+      if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
+        await sidebarAction("duplicate", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
+      }
+      return;
+    }
+    case "element-favorite": {
+      const sel = state.selection;
+      if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
+        await sidebarAction("favorite", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
+      }
+      return;
+    }
+    case "element-copy-link": {
+      const sel = state.selection;
+      if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
+        await sidebarAction("copy-link", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
+      }
+      return;
+    }
+    case "element-lock": {
+      const sel = state.selection;
+      if ((sel.kind === "page" || sel.kind === "database") && sel.id && sel.data) {
+        await toggleLocked(sel.kind, sel.id, !isElementLocked(sel.data));
+      }
+      return;
+    }
+    case "element-private": {
+      const sel = state.selection;
+      if ((sel.kind === "page" || sel.kind === "database") && sel.id && sel.data) {
+        const localPrivate = (sel.data.private_local ?? sel.data.private ?? (sel.data.properties && sel.data.properties.private)) === true;
+        await togglePrivate(sel.kind, sel.id, !localPrivate);
+      }
+      return;
+    }
+    case "element-delete": {
+      const sel = state.selection;
+      if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
+      if (sel.kind === "page" && sel.data?.row?.row_id) {
+        await confirmAndDeleteRowPage(sel.data.row, sel.id, sel.data.title || "");
+      } else {
+        await confirmAndDeleteElement(sel.kind, sel.id, sel.data || null);
+      }
+      return;
+    }
+    case "new-page": await createElement("page"); return;
+    case "new-database": await createElement("database"); return;
+    case "search-pages": openFuzzyFinder(); return;
+    case "fallback-search": openFuzzyFinder({ query: it.query || "" }); return;
+    case "search-selection": openFuzzyFinder({ query: it.query || selectedTextOutsideAi().trim() }); return;
+    case "library": await openLibrary(); return;
+    case "media": await openMediaLibrary(); return;
+    case "calendar": await openOverallCalendar(); return;
+    case "toggle-sidebar": toggleSidebar(); return;
     case "ai-open": openAiChat(); return;
     case "ai-new-chat": startNewAiChat(); return;
     case "ai-summarize": {
@@ -33759,6 +33935,19 @@ async function executeSuperAction(it) {
       await sendAiMessage(`Summarise the current ${what} in a few clear bullet points using the current context.`);
       return;
     }
+    case "ai-selection": {
+      if (!aiConfigured()) {
+        openSettings({ tab: "ai" });
+        showToast("Configure AI in Settings → AI first");
+        return;
+      }
+      const text = String(it.query || selectedTextOutsideAi().trim()).trim();
+      if (!text) return;
+      const quoted = text.split(/\r?\n/).map((line) => `> ${line}`).join("\n");
+      state.ai.open = true;
+      await sendAiMessage(`Help me with this selected text:\n\n${quoted}`);
+      return;
+    }
     case "ai-enable":
       openSettings({ tab: "ai" });
       return;
@@ -33770,6 +33959,12 @@ async function executeSuperAction(it) {
     case "reload": await reload(); return;
     case "switch-workspace": openSwitchWorkspaceDialog(); return;
     case "settings": openSettings(); return;
+    case "settings-regional": openSettings({ tab: "regional" }); return;
+    case "settings-themes": openSettings({ tab: "themes" }); return;
+    case "settings-application": openSettings({ tab: "application" }); return;
+    case "settings-ai": openSettings({ tab: "ai" }); return;
+    case "settings-maintenance": openSettings({ tab: "maintenance" }); return;
+    case "settings-about": openSettings({ tab: "about" }); return;
     case "documentation": await immediateOpenDocs(); return;
     case "git-sync": await triggerGitSync("sync"); return;
     case "git-pull": await triggerGitSync("pull"); return;
