@@ -239,10 +239,10 @@ export function superMenuItems({
   items.push(item("settings-maintenance", "Settings: Maintenance", "Settings", ["settings", "maintenance", "backup", "update", "repair"], "Open maintenance and workspace tools", "", { icon: "tool" }));
   items.push(item("settings-about", "Settings: About", "Settings", ["settings", "about", "version", "update", "credits"], "Open About and update information", "", { icon: "info-circle" }));
   items.push(item("theme-change", "Change color theme…", "Appearance", ["theme", "color", "colour", "scheme", "dark", "light"], "Pick a color scheme", "", { icon: "palette" }));
+  items.push(item("zoom-in", "Zoom in", "Appearance", ["zoom", "bigger", "magnify", "larger"], "", formatShortcut("=", platform), { icon: "zoom-in" }));
+  items.push(item("zoom-out", "Zoom out", "Appearance", ["zoom", "smaller", "shrink"], "", formatShortcut("-", platform), { icon: "zoom-out" }));
+  items.push(item("zoom-reset", "Reset zoom", "Appearance", ["zoom", "100%", "default"], "", formatShortcut("0", platform), { icon: "zoom-reset" }));
   items.push(item("toggle-sidebar", "Cycle sidebar", "View", ["sidebar", "rail", "hide", "show", "expand", "compact"], "Switch sidebar between expanded, compact and hidden", formatShortcut("Shift+B", platform), { icon: "layout-sidebar-right" }));
-  items.push(item("zoom-in", "Zoom in", "View", ["zoom", "bigger", "magnify", "larger"], "", formatShortcut("=", platform), { icon: "zoom-in" }));
-  items.push(item("zoom-out", "Zoom out", "View", ["zoom", "smaller", "shrink"], "", formatShortcut("-", platform), { icon: "zoom-out" }));
-  items.push(item("zoom-reset", "Reset zoom", "View", ["zoom", "100%", "default"], "", formatShortcut("0", platform), { icon: "zoom-reset" }));
   items.push(item("reload", "Reload workspace", "Workspace", ["refresh", "sync", "reload"], "Re-read files in this folder", "", { icon: "refresh" }));
   items.push(item("switch-workspace", "Switch workspace…", "Workspace", ["workspace", "open", "recent", "folder"], "Choose or create another workspace", "", { icon: "folder-open" }));
   items.push(item("workspace-reveal", "Open workspace folder", "Workspace", ["workspace", "folder", "open", "reveal", "finder", "explorer"], "Show this workspace folder in the file browser", "", { icon: "folder-open" }));

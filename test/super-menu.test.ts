@@ -56,6 +56,13 @@ test("super menu offers context-aware actions for database and page views", () =
   assert.ok(!localGit.includes("git-sync") && !localGit.includes("git-pull") && !localGit.includes("git-push"), "local-only Git has no remote sync actions");
 });
 
+test("super menu groups zoom actions under Appearance with the theme picker", () => {
+  const items = superMenuItems({ selection: { kind: "welcome" }, platform: "linux" });
+  for (const id of ["theme-change", "zoom-in", "zoom-out", "zoom-reset"]) {
+    assert.equal(items.find((x: any) => x.id === id)!.group, "Appearance", `${id} is in Appearance`);
+  }
+});
+
 test("super menu reflects AI on/off state and settings shortcut", () => {
   const off = superMenuItems({ selection: { kind: "welcome" }, gitStatus: null, aiEnabled: false, aiConfigured: false, platform: "linux" });
   const offIds = off.map((x: any) => x.id);
