@@ -194,6 +194,11 @@ Write normally, then use these blocks:
   controls and respect the workspace's allowed file formats. If you navigate
   away while recording, the controls move to a thin bottom bar so you can
   return, stop or discard.
+- **Captions** — images, videos, drawings, Mermaid diagrams and charts can have
+  a small caption underneath. Hover or focus the block and click
+  **Add a caption…** below it; type the caption and press `Enter` to finish
+  (`Esc` also finishes editing). Captions always show once written; clear the
+  caption text to remove it. Captions move and save with their block.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
   right in the page.
@@ -528,6 +533,7 @@ frame controls what is shown in the page. The inline preview is read-only;
 click **Edit drawing** or double-click it to open the source drawing in drawing
 mode.
 
+Drawings can also have a small caption underneath (see **Captions** above).
 Drawings are stored inside the markdown page as a fenced `baseless-drawing`
 block containing our own compact, compressed JSON scene — no external app or
 service is involved. The canvas background and default ink follow the active

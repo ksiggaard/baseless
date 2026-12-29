@@ -62,6 +62,7 @@ import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInline
 import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
+import { isCaptionableBlock, normalizeCaption, captionMarkdownForBlock as captionMarkdown } from "./caption-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
 import { parseVideoLine, formatVideoLine, chooseVideoRecordingFormat, videoRecordingFilename, base64PayloadFromDataUrl, VIDEO_RECORDING_BITS_PER_SECOND, VIDEO_RECORDING_AUDIO_BITS_PER_SECOND } from "./video-block.js";
 import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
@@ -14852,27 +14853,31 @@ let appClipboard = null; // { blocks: [{type,text,checked,depth}], text: "markdo
 /** Markdown-ish text for a block (for the system clipboard). */
 function blockMarkdownForClipboard(b) {
   const t = b.text || "";
-  switch (b.type) {
-    case "h1": return `# ${t}`;
-    case "h2": return `## ${t}`;
-    case "h3": return `### ${t}`;
-    case "h4": return `#### ${t}`;
-    case "bullet": return `${"  ".repeat(b.depth || 0)}- ${t}`;
-    case "numbered": return `${"  ".repeat(b.depth || 0)}1. ${t}`;
-    case "todo": return `${"  ".repeat(b.depth || 0)}- [${b.checked ? "x" : " "}] ${t}`;
-    case "quote": return `> ${t}`;
-    case "spoiler": return "```spoiler\n" + t + "\n```";
-    case "code": {
-      const info = [b.lang || "", b.line_numbers ? "linenos" : "", b.preview_only ? "preview" : ""].filter(Boolean).join(" ");
-      return "```" + info + "\n" + t + "\n```";
+  const md = (() => {
+    switch (b.type) {
+      case "h1": return `# ${t}`;
+      case "h2": return `## ${t}`;
+      case "h3": return `### ${t}`;
+      case "h4": return `#### ${t}`;
+      case "bullet": return `${"  ".repeat(b.depth || 0)}- ${t}`;
+      case "numbered": return `${"  ".repeat(b.depth || 0)}1. ${t}`;
+      case "todo": return `${"  ".repeat(b.depth || 0)}- [${b.checked ? "x" : " "}] ${t}`;
+      case "quote": return `> ${t}`;
+      case "spoiler": return "```spoiler\n" + t + "\n```";
+      case "code": {
+        const info = [b.lang || "", b.line_numbers ? "linenos" : "", b.preview_only ? "preview" : ""].filter(Boolean).join(" ");
+        return "```" + info + "\n" + t + "\n```";
+      }
+      case "divider": return "---";
+      case "step": return "+++";
+      case "raw": return t;
+      case "table": return "```table\n" + t + "\n```";
+      case "paragraph": return t === "" ? EMPTY_PARAGRAPH_MARKER : t;
+      default: return t;
     }
-    case "divider": return "---";
-    case "step": return "+++";
-    case "raw": return t;
-    case "table": return "```table\n" + t + "\n```";
-    case "paragraph": return t === "" ? EMPTY_PARAGRAPH_MARKER : t;
-    default: return t;
-  }
+  })();
+  const caption = captionMarkdown(b);
+  return caption ? `${md}\n${caption}` : md;
 }
 
 /** Plain text of a multi-block TEXT selection (across the editable blocks). */
@@ -14905,6 +14910,7 @@ function snapshotBlocks(blocks) {
       if (b.line_numbers) c.line_numbers = true;
       if (b.preview_only) c.preview_only = true;
     }
+    if (b.caption) c.caption = b.caption;
     return c;
   });
 }
@@ -14964,6 +14970,7 @@ function pasteCopiedBlocks(afterUid) {
       if (b.line_numbers) nb.line_numbers = true;
       if (b.preview_only) nb.preview_only = true;
     }
+    if (b.caption) nb.caption = b.caption;
     nb.__uid = data.__uid.next++;
     return nb;
   });
@@ -26173,6 +26180,62 @@ async function openSummaryConfigDialog(sourceText, onSave) {
   document.body.append(overlay);
 }
 
+function renderBlockCaption(block, uid) {
+  if (!isCaptionableBlock(block)) return null;
+  const readonly = currentReadonly();
+  const caption = normalizeCaption(block.caption);
+  if (readonly && !caption) return null;
+  const wrap = el("div", { class: `block-caption${caption ? " has-caption" : ""}`, "data-caption-for": String(uid) });
+  const text = el("div", {
+    class: "block-caption-text",
+    contenteditable: readonly ? "false" : "true",
+    spellcheck: "true",
+    role: "textbox",
+    "aria-label": "Caption",
+    "data-placeholder": "Add a caption…",
+    onmousedown: (e) => { e.stopPropagation(); },
+    onkeydown: (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); }
+      if (e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); }
+    },
+    onpaste: (e) => {
+      e.preventDefault();
+      const plain = normalizeCaption((e.clipboardData || window.clipboardData)?.getData("text/plain") || "");
+      if (plain) document.execCommand("insertText", false, plain);
+    },
+    oninput: (e) => {
+      const raw = String(e.currentTarget.textContent || "").replace(/[\r\n]/g, " ");
+      const text = raw.trim() ? raw : "";
+      if (text) block.caption = text;
+      else delete block.caption;
+      wrap.classList.toggle("has-caption", !!text);
+      blocksCommit();
+    },
+    onblur: (e) => {
+      if (e.target.__stale || !e.target.isConnected) return;
+      const clean = normalizeCaption(e.target.textContent || block.caption || "");
+      if (clean) {
+        block.caption = clean;
+        if (e.target.textContent !== clean) e.target.textContent = clean;
+      } else {
+        delete block.caption;
+        e.target.textContent = "";
+      }
+      wrap.classList.toggle("has-caption", !!clean);
+      blocksCommit();
+    },
+  }, caption);
+  wrap.append(text);
+  return wrap;
+}
+
+function renderCaptionStack(block, uid, content) {
+  if (!isCaptionableBlock(block)) return content;
+  const typeClass = block.type === "image" ? " block-caption-stack-image" : "";
+  return el("div", { class: `block-caption-stack${typeClass}` }, content, renderBlockCaption(block, uid));
+}
+
 function renderBlockRow(block, index, blocks) {
   const uid = block.__uid;
   const type = block.type;
@@ -26290,13 +26353,13 @@ function renderBlockRow(block, index, blocks) {
   }
   if (type === "image") {
     // Image blocks have no text editable, so the marker/placeholder is skipped.
-    return el("div", selectableAttrs(), controls(), renderImageBlock(block, uid, blocks));
+    return el("div", selectableAttrs(), controls(), renderCaptionStack(block, uid, renderImageBlock(block, uid, blocks)));
   }
   if (type === "audio") {
     return el("div", selectableAttrs(), controls(), renderAudioBlock(block, uid, blocks));
   }
   if (type === "video") {
-    return el("div", selectableAttrs(), controls(), renderVideoBlock(block, uid, blocks));
+    return el("div", selectableAttrs(), controls(), renderCaptionStack(block, uid, renderVideoBlock(block, uid, blocks)));
   }
   if (type === "math") {
     return el("div", selectableAttrs(), controls(), renderMathBlock(block, uid, blocks));
@@ -26314,7 +26377,7 @@ function renderBlockRow(block, index, blocks) {
     return el("div", selectableAttrs(), controls(), renderInlineDatabaseBlock(block, uid, blocks));
   }
   if (type === "drawing") {
-    return el("div", selectableAttrs(), controls(), renderDrawingBlock(block, uid, blocks));
+    return el("div", selectableAttrs(), controls(), renderCaptionStack(block, uid, renderDrawingBlock(block, uid, blocks)));
   }
   if (type === "pagelink") {
     // Page link block: a non-editable reference card (click opens the page).
@@ -26336,7 +26399,9 @@ function renderBlockRow(block, index, blocks) {
   if (type === "code") {
     if (isSummaryLang(block.lang)) return el("div", selectableAttrs(), controls(), renderSummaryBlock(block, uid));
     if (isButtonBlockLang(block.lang)) return el("div", selectableAttrs(), controls(), renderButtonBlock(block, uid, blocks));
-    return el("div", rowAttrs(), controls(), marker(), renderCodeBlock(block, uid, blocks));
+    const codeEl = renderCodeBlock(block, uid, blocks);
+    const captionable = isChartLang(block.lang) || isMermaidLang(block.lang);
+    return el("div", rowAttrs(), controls(), marker(), captionable ? renderCaptionStack(block, uid, codeEl) : codeEl);
   }
 
   const isCode = type === "raw";

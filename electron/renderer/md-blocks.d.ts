@@ -6,6 +6,7 @@ export interface ParsedBlock {
   lang?: string;
   line_numbers?: boolean;
   preview_only?: boolean;
+  caption?: string;
 }
 
 export declare const EMPTY_PARAGRAPH_MARKER = "<!-- Space -->";

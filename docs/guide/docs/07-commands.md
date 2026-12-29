@@ -35,6 +35,11 @@ local/                temporary search cache (safe to delete; rebuilt automatica
 - **Empty paragraphs** used for vertical spacing are stored as a standalone
   `<!-- Space -->` line in the page markdown, so they survive reopening while
   remaining an invisible HTML comment to ordinary markdown readers.
+- **Block captions** under image, video, drawing, chart and Mermaid blocks are
+  stored immediately after the block as an HTML comment line
+  `<!-- baseless-caption: … -->`. Captions are single-line text; `&` and `-->`
+  are escaped as `&amp;` and `--&gt;` inside the comment so it stays valid
+  Markdown while remaining invisible to ordinary markdown readers.
 - **Mermaid diagrams** are ordinary fenced `mermaid` code blocks (`lang:
   "mermaid"`) rendered locally in the app; they need no separate storage
   format.

@@ -121,6 +121,9 @@ pub struct Block {
     /// Code block: hide the source and show only a rendered preview
     /// (fence info token `preview`, used by Mermaid blocks).
     pub preview_only: bool,
+    /// Small caption rendered under captionable media/diagram blocks
+    /// (image, video, drawing, chart and mermaid code blocks).
+    pub caption: String,
     /// Column layout: total number of equal-width columns in the row (0 =
     /// not in a column row; 2..=4 when in one), this block's column index,
     /// and an id shared by the blocks of the same column row.
@@ -131,7 +134,7 @@ pub struct Block {
 
 impl Block {
     pub fn new(ty: BlockType, text: &str) -> Block {
-        Block { ty, text: text.to_string(), checked: false, depth: 0, lang: None, line_numbers: false, preview_only: false, columns: 0, column: 0, column_group: None }
+        Block { ty, text: text.to_string(), checked: false, depth: 0, lang: None, line_numbers: false, preview_only: false, caption: String::new(), columns: 0, column: 0, column_group: None }
     }
 }
 
@@ -161,6 +164,9 @@ pub fn block_to_json(b: &Block) -> serde_json::Value {
     } else if matches!(b.ty, BlockType::Math | BlockType::Graph) && b.preview_only {
         obj.insert("preview_only".into(), serde_json::Value::Bool(true));
     }
+    if block_supports_caption(b) && !b.caption.is_empty() {
+        obj.insert("caption".into(), serde_json::Value::String(b.caption.clone()));
+    }
     if b.columns >= 2 {
         obj.insert("columns".into(), serde_json::Value::Number(b.columns.into()));
         obj.insert("column".into(), serde_json::Value::Number(b.column.into()));
@@ -179,10 +185,11 @@ pub fn block_from_json(v: &serde_json::Value) -> Option<Block> {
     let lang = v.get("lang").and_then(|l| l.as_str()).map(|x| x.to_string());
     let line_numbers = v.get("line_numbers").and_then(|c| c.as_bool()).unwrap_or(false);
     let preview_only = v.get("preview_only").and_then(|c| c.as_bool()).unwrap_or(false);
+    let caption = normalize_caption_text(v.get("caption").and_then(|c| c.as_str()).unwrap_or(""));
     let columns = v.get("columns").and_then(|c| c.as_u64()).unwrap_or(0).min(4) as u8;
     let column = v.get("column").and_then(|c| c.as_u64()).unwrap_or(0).min(3) as u8;
     let column_group = v.get("column_group").and_then(|g| g.as_str()).map(|x| x.to_string());
-    Some(Block { ty, text, checked, depth, lang, line_numbers, preview_only, columns, column, column_group })
+    Some(Block { ty, text, checked, depth, lang, line_numbers, preview_only, caption, columns, column, column_group })
 }
 
 /// Placeholder line used in page markdown for an empty paragraph block.
@@ -195,6 +202,49 @@ fn is_empty_paragraph_marker(line: &str) -> bool {
     let t = line.trim();
     // Earlier dev builds wrote `<!-- empty -->`; accept case variants too.
     t.eq_ignore_ascii_case(EMPTY_PARAGRAPH_MARKER) || t.eq_ignore_ascii_case("<!-- empty -->")
+}
+
+/// Metadata comment line appended directly after a captionable block in page
+/// markdown so captions move/round-trip with their block while remaining
+/// invisible in ordinary Markdown renderers.
+pub const CAPTION_MARKER_PREFIX: &str = "<!-- baseless-caption: ";
+pub const CAPTION_MARKER_SUFFIX: &str = " -->";
+
+fn normalize_caption_text(text: &str) -> String {
+    let one_line: String = text
+        .chars()
+        .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
+        .collect();
+    one_line.trim().to_string()
+}
+
+fn encode_caption_marker(text: &str) -> String {
+    let clean = normalize_caption_text(text);
+    if clean.is_empty() {
+        return String::new();
+    }
+    let escaped = clean.replace('&', "&amp;").replace("-->", "--&gt;");
+    format!("{CAPTION_MARKER_PREFIX}{escaped}{CAPTION_MARKER_SUFFIX}")
+}
+
+fn parse_caption_marker(line: &str) -> Option<String> {
+    let t = line.trim();
+    let inner = t.strip_prefix(CAPTION_MARKER_PREFIX)?.strip_suffix(CAPTION_MARKER_SUFFIX)?;
+    let decoded = inner.replace("&gt;", ">").replace("&amp;", "&");
+    let clean = normalize_caption_text(&decoded);
+    if clean.is_empty() { None } else { Some(clean) }
+}
+
+/// Whether a block can carry a caption under its visual content.
+pub fn block_supports_caption(b: &Block) -> bool {
+    match b.ty {
+        BlockType::Image | BlockType::Video | BlockType::Drawing => true,
+        BlockType::Code => matches!(
+            b.lang.as_deref().map(|l| l.trim().to_ascii_lowercase()).as_deref(),
+            Some("chart") | Some("mermaid")
+        ),
+        _ => false,
+    }
 }
 
 /// Parse markdown body into blocks. Line-based, respecting fenced code blocks
@@ -218,6 +268,18 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
     while i < lines.len() {
         let line = lines[i];
         let t = line.trim_start();
+        // Caption metadata attaches to the immediately preceding captionable block.
+        if para.is_empty() {
+            if let Some(caption) = parse_caption_marker(t) {
+                if let Some(last) = blocks.last_mut() {
+                    if block_supports_caption(last) {
+                        last.caption = caption;
+                        i += 1;
+                        continue;
+                    }
+                }
+            }
+        }
         // Indent level of a list item: two spaces per level (tabs count as 4).
         let indent_spaces: usize = line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum();
         let list_depth: u8 = (indent_spaces / 2).min(8) as u8;
@@ -519,7 +581,7 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
         }
         if let Some(rest) = t.strip_prefix("- [x] ").or_else(|| t.strip_prefix("* [x] ")) {
             flush(&mut para, &mut blocks);
-            blocks.push(Block { ty: BlockType::Todo, text: rest.to_string(), checked: true, depth: list_depth, lang: None, line_numbers: false, preview_only: false, columns: 0, column: 0, column_group: None });
+            blocks.push(Block { ty: BlockType::Todo, text: rest.to_string(), checked: true, depth: list_depth, lang: None, line_numbers: false, preview_only: false, caption: String::new(), columns: 0, column: 0, column_group: None });
             i += 1;
             continue;
         }
@@ -653,7 +715,7 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
 }
 
 fn render_single(b: &Block) -> String {
-    match b.ty {
+    let mut rendered = match b.ty {
         BlockType::Paragraph if b.text.is_empty() => EMPTY_PARAGRAPH_MARKER.to_string(),
         BlockType::Paragraph => b.text.clone(),
         BlockType::Heading1 => format!("# {}", b.text),
@@ -685,7 +747,12 @@ fn render_single(b: &Block) -> String {
         BlockType::Spoiler => format!("```spoiler\n{}\n```", b.text),
         BlockType::Raw => b.text.clone(),
         BlockType::Bullet | BlockType::Numbered | BlockType::Todo => unreachable!(),
+    };
+    if block_supports_caption(b) && !b.caption.trim().is_empty() {
+        rendered.push('\n');
+        rendered.push_str(&encode_caption_marker(&b.caption));
     }
+    rendered
 }
 
 /// Instant markdown input rule: if the block text starts with markdown block

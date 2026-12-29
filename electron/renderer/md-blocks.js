@@ -1,6 +1,7 @@
 // Markdown → block list, for pasting markdown into a page. Mirrors the block
 // subset parsed by core/src/blocks.rs (headings, lists, todo, quote, code
 // fences, divider, standalone image / page-link lines, paragraphs).
+import { isCaptionableBlock, parseCaptionMarker } from "./caption-block.js";
 
 /** Marker shared with core/src/blocks.rs for an empty spacing paragraph. */
 export const EMPTY_PARAGRAPH_MARKER = "<!-- Space -->";
@@ -42,6 +43,16 @@ export function parseMarkdownBlocks(md) {
   while (i < lines.length) {
     const line = lines[i];
     const t = line.trimStart();
+
+    // Caption metadata line attaches to the immediately preceding captionable block.
+    if (para.length === 0) {
+      const caption = parseCaptionMarker(t);
+      if (caption !== null && blocks.length && isCaptionableBlock(blocks[blocks.length - 1])) {
+        blocks[blocks.length - 1].caption = caption;
+        i++;
+        continue;
+      }
+    }
 
     // Fenced code block (``` or ~~~), optional language.
     if (t.startsWith("```") || t.startsWith("~~~")) {
