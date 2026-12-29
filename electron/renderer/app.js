@@ -5,8 +5,9 @@ import { computeSidebarDrop } from "./sidebar-drag.js";
 import { breadcrumbChain } from "./view-chrome.js";
 import { workspaceMenuItems, displayWorkspaceName, isElementLocked, isElementPrivate, isReadonlyMeta, favoritesSectionVisible, settingsTabs, migrationWarning, updateIndicator, reloadMenuItems, gitShortcutAction, gitShortcutLabel, gitSyncIndicator, isSettingsShortcut, isAiChatShortcut, isNewAiChatShortcut, isAiModeCycleShortcut, shortcutModifier, formatShortcut, formatShortcutSpaced, adaptShortcutText } from "./workspace-ui.js";
 import { viewSelectionMode, tableLoadParams } from "./view-session.js";
-import { CREDITS_SECTIONS, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
+import { CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "./credits-data.js";
 import { rowValue } from "./row-value.js";
+import { renderCreditsView } from "./features/credits-view.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { revisionDocumentModel } from "./revision-doc.js";
@@ -32726,7 +32727,12 @@ function renderMainContent(opts = {}) {
   }
 
   if (sel.kind === "credits") {
-    return renderCreditsView();
+    return renderCreditsView({
+      el,
+      brandSvg,
+      openExternal: (url) => { if (typeof api.openExternal === "function") api.openExternal(url); },
+      onBack: () => { state.selection = creditsBackSelection(); render(); },
+    });
   }
 
   return renderWelcomeView();
@@ -34853,48 +34859,6 @@ function renderUpdateBlock() {
     el("button", { class: "small-btn", disabled: u.status === "checking" ? "" : null, onclick: check }, "Check for updates"),
   ));
   return el("div", { class: "update-block" }, ...parts);
-}
-
-/** Credits view (reached quietly from Settings → About → Credits).
- *  Lists the third-party libraries and external services Baseless borrows,
- *  with licence, version and a link that opens in the system browser. */
-function renderCreditsView() {
-  const item = (c) => el("li", { class: "credits-item" },
-    el("div", { class: "credits-item-head" },
-      el("span", { class: "credits-item-name" }, c.name),
-      c.version ? el("span", { class: "credits-item-version" }, c.version) : null,
-      el("span", { class: "credits-item-license" }, c.license),
-      el("button", {
-        class: "credits-item-link",
-        title: c.url,
-        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (typeof api.openExternal === "function") api.openExternal(c.url); },
-      }, "↗"),
-    ),
-    c.copyright ? el("div", { class: "credits-item-copy" }, c.copyright) : null,
-    c.note ? el("div", { class: "credits-item-note" }, c.note) : null,
-  );
-  return el("main", { class: "main" },
-    el("div", { class: "page-container narrow" },
-      el("div", { class: "welcome" },
-        el("div", { class: "welcome-head" },
-          el("div", { class: "welcome-logo" }, brandSvg()),
-          el("div", {},
-            el("h1", { class: "welcome-title" }, CREDITS_ENTRY.label),
-            el("p", { class: "welcome-sub" }, "Baseless is built on the work of others. Thank you to everyone who makes these projects available."),
-          ),
-        ),
-        ...CREDITS_SECTIONS.map((sec) =>
-          el("section", { class: "welcome-card" },
-            el("h2", { class: "welcome-h2" }, sec.title),
-            el("ul", { class: "credits-list" }, ...sec.items.map(item)),
-          ),
-        ),
-        el("div", { class: "welcome-actions" },
-          el("button", { class: "welcome-btn", onclick: () => { state.selection = creditsBackSelection(); render(); } }, "← Back to Settings"),
-        ),
-      ),
-    ),
-  );
 }
 
 /** Refresh only workspace meta from main (after rename / read-only toggle). */

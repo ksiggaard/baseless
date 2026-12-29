@@ -1,0 +1,62 @@
+# `electron/renderer/app.js` extraction map
+
+Goal: gradually reduce the ~40k-line renderer shell into focused modules while
+continuing normal work — not a big-bang rewrite. Follow
+`docs/code-standards.md` and ADR-0129. Extract what you are touching; keep
+`app.js` as bootstrap/state/event wiring; move feature rendering/rules into
+modules with explicit context (`{ el, state, api, callbacks }`) rather than
+reaching into hidden globals.
+
+## Current shape
+
+`app.js` is ~40k lines / ~1,000 top-level functions. Large feature markers
+(with approximate line spans before extraction) are:
+
+| Area / candidate slice | Approx. lines | Notes / dependencies | Risk | Suggested order |
+|---|---:|---|---|---|
+| Credits view (`renderCreditsView`) | ~35 | `el`, `brandSvg`, `api.openExternal`, `state`, `render`, `credits-data` | very low | **done first** |
+| Fuzzy finder | ~163 | DOM overlay, `state`, search IPC, fuzzy model (already pure), preview pane | low–medium | 2 |
+| Workspace Home view/data loader | ~250–400 | home model (pure), `state`, local activity, workspace IPC, `openElement` | low–medium | 3 |
+| Code/math/Mermaid blocks | ~500 | lazy bundles, highlight helpers; some models exist | medium | 4 |
+| Chart / Dashboard / Timeline layouts | ~500 each | pure models already in `chart-model`/`dashboard-model`/`timeline-model`; needs DOM context | medium | 5 |
+| Slides accordion / player / settings | ~2,400 | slides models exist; player/presenter coupling, state/tabs | medium–high | after shared context helper |
+| Preview pane / fuzzy preview | ~713 | pages/databases/drawings/charts previews | medium | 6 |
+| Git workspace UI | ~2,160 | git IPC, conflicts modal, state tabs | medium–high | after main IPC extraction |
+| Workspace / Settings views | ~1,000 | many sections/callbacks; extract after credits pattern | medium | 4–6 |
+| Sidebar / navigation | ~2,000 | global state, drag/drop, recents, sections | high | later |
+| Database table/board/list/calendar + row interactions | ~5,600 | row/column model, bulk actions, marquee, view state | highest | last |
+| Page/block editor, typed properties, popovers, table block | ~6,000+ | contenteditable, undo, block drag, inline DB, property UI | highest | last |
+
+Adjacent targets outside `app.js`:
+
+- `electron/main.js` (~1.8k): extract IPC handler groups by domain
+  (git/storage/updates/workspace/AI/spreadsheet) into feature modules with a
+  small context; keep lifecycle/window wiring in `main.js`.
+- Core giants (`core/src/create.rs`, `db.rs`, `protocol.rs`): split by domain
+  (templates, views, columns, rows, extensions, relations, duplicate/delete)
+  behind existing public APIs; core has strong tests and is safer to move
+  before UI-editor internals.
+
+## Extraction rules
+
+1. Move existing behaviour first in its own commit/module; change behaviour
+   separately.
+2. New module gets only the dependencies it uses: e.g.
+   `renderCreditsView({ el, brandSvg, openExternal, onBack })`.
+3. Add a node test for the moved module (stub `el`/callbacks or pure view
+   tree) and update source-grepping tests that read `app.js`.
+4. Keep public registrations/wiring in `app.js`; delete the old function body
+   rather than leaving dead copies.
+5. Run `npm run typecheck`, `npm run test:ts`, full Rust suite when core is
+   touched, and manually smoke-test the feature in the app for UI slices.
+
+## Progress log
+
+- **2026-12-29 — first slice:** extracted the Credits view to
+  `electron/renderer/features/credits-view.js` with injected `{ el, brandSvg,
+  openExternal, onBack }`; added `credits-view.d.ts`, `test/credits-view.test.ts`
+  and joined `tsconfig.jscheck.json`; removed ~36 lines and the
+  `CREDITS_SECTIONS` import from `app.js`. Pattern: feature directory,
+  explicit context, view test with stub element builder.
+- Next candidate: **Fuzzy finder** (`app.js` ~L39420, ~163 lines) or
+  **Workspace Home** if we want to exercise shared context/state sooner.
