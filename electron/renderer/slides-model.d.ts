@@ -14,6 +14,7 @@ export type SlideSettings = {
   backgroundDim?: number;
   backgroundGradient?: "dark" | "light";
   backgroundGradientStrength?: number;
+  notes?: string;
 };
 export declare const SLIDES_PAGE_TYPE: "slides";
 export declare const SLIDE_SETTINGS_LANG: "slide";
@@ -28,6 +29,8 @@ export declare function parseSlideSettings(block: any): SlideSettings | null;
 export declare function serializeSlideSettings(settings: SlideSettings): string;
 export declare function mergeSlideSettings(base: SlideSettings | null, patch: Record<string, any>): SlideSettings;
 export declare function slideSettingsFor(blocks: SlideBlock[]): SlideSettings;
+export declare function slideNotesFor(blocks: SlideBlock[]): string;
+export declare function slideOutlineTitle(blocks: SlideBlock[]): string;
 export declare function slideLayoutSettingsFor(blocks: SlideBlock[]): string;
 export declare function normalizeSlideTransition(value: any): SlideTransition | null;
 export declare function resolveSlideTransition(blocks: SlideBlock[], pageDefault?: string): SlideTransition;

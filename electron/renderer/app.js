@@ -43,7 +43,8 @@ import { tableTemplates, defaultTemplate, newRowArgs, templateSummary, templateP
 import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumber, numberParts, formatDateRegional, DECIMAL_SEPARATORS, THOUSANDS_SEPARATORS, REGIONAL_DATE_FORMATS, NUMBER_STYLES, NUMBER_RULE_OPS, NUMBER_RULE_COLORS, numberFraction, numberRuleColor } from "./number-format.js";
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } from "./table-summary-model.js";
-import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, newSlideAppendPlan, splitSlideSteps, slideSettingsFor, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS, reorderSlides, moveSlide } from "./slides-model.js";
+import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, newSlideAppendPlan, splitSlideSteps, slideSettingsFor, slideNotesFor, slideOutlineTitle, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS, reorderSlides, moveSlide } from "./slides-model.js";
+import { presenterCommandFromKey } from "./presenter-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { TABLE_RENDER_CHUNK, TABLE_AUTOFIT_ROW_CAP, cellEditNeedsReload, tableChunkEnd } from "./database-perf-model.js";
 import { sampleGraph, graphNiceTicks } from "./graph-model.js";
@@ -18679,7 +18680,7 @@ function renderSlidesAccordion(blocks) {
     const collapsed = collapsedSet.has(i);
     const summary = slideSummaryText(slide.blocks);
     const slideSettings = slideSettingsFor(slide.blocks);
-    const hasSettings = Object.keys(slideSettings).length > 0;
+    const hasSettings = Object.keys(slideSettings).some((k) => k !== "notes");
     const head = el("div", {
       class: "slide-section-head",
       "data-slide-index": String(i),
@@ -18746,8 +18747,28 @@ function renderSlidesAccordion(blocks) {
       ),
     );
     const bodyRows = renderBlockRowsForList(blocks, slide.blocks.filter((b) => !isSlideSettingsBlock(b)));
+    const speakerNotes = slideNotesFor(slide.blocks);
+    const notesInput = el("textarea", {
+      class: "slide-speaker-notes-input", rows: "2", spellcheck: "true",
+      placeholder: "Add speaker notes (shown on the second screen)…",
+      "aria-label": `Speaker notes for slide ${i + 1}`,
+      readonly: ro ? true : null,
+      onmousedown: (e) => e.stopPropagation(),
+      oninput: (e) => { if (!ro) setSlideSpeakerNotes(i, e.target.value); },
+      onblur: () => { if (!ro) blocksCommit(); },
+    });
+    notesInput.value = speakerNotes;
+    const notesBox = el("div", { class: "slide-speaker-notes" },
+      el("div", { class: "slide-speaker-notes-head" },
+        el("span", { class: "mi slide-speaker-notes-icon", "aria-hidden": "true" }, "notes"),
+        el("span", { class: "slide-speaker-notes-label" }, "Speaker notes"),
+        el("span", { class: "slide-speaker-notes-hint" }, "Shown in Presenter view"),
+      ),
+      notesInput,
+    );
     const body = el("div", { class: "slide-section-body" },
       ...(bodyRows.length ? bodyRows : [el("div", { class: "slide-section-empty" }, "Empty slide")]),
+      notesBox,
     );
     out.push(el("section", {
       class: `slide-section${collapsed ? " collapsed" : ""}`,
@@ -29942,6 +29963,8 @@ function renderViewChrome(sel, opts) {
 // ---- Slides pages: slide splitting, preview, presentation player ----------
 let slidesPlayerCleanup = null;
 let slidesPlayerRefresh = null;
+let slidesPresenterActive = false;
+let activeSlidesPlayer = null; // bridge used by presenter-window commands
 
 /** Re-render slides after an embedded drawing reference finishes loading. */
 function refreshSlideDrawingViews() {
@@ -30459,6 +30482,36 @@ function patchSlideSettings(slideIndex, patch) {
   return true;
 }
 
+/** Update speaker notes for one slide in place (without rerendering the
+ *  editor on each keystroke). Stored in the slide's ```slide settings block. */
+function setSlideSpeakerNotes(slideIndex, notes, opts = {}) {
+  const sel = state.selection;
+  if (!sel || sel.kind !== "page" || !sel.data || !isSlidesPageData(sel.data) || currentReadonly()) return false;
+  const blocks = editorBlocks();
+  const range = slideBlockRange(blocks, slideIndex) || { start: 0, end: blocks.length };
+  const content = blocks.slice(range.start, range.end);
+  const settings = slideSettingsFor(content);
+  const next = mergeSlideSettings(settings, { notes: notes == null || !String(notes).trim() ? null : notes });
+  const existingIdx = blocks.findIndex((b, i) => i >= range.start && i < range.end && isSlideSettingsBlock(b));
+  const serialized = serializeSlideSettings(next);
+  if (!serialized) {
+    if (existingIdx >= 0) blocks.splice(existingIdx, 1);
+  } else if (existingIdx >= 0) {
+    blocks[existingIdx].text = serialized;
+  } else {
+    const b = newBlock("code", serialized);
+    b.lang = "slide";
+    b.__uid = blockEditorData().__uid.next++;
+    blocks.splice(range.start, 0, b);
+  }
+  blocksCommit();
+  if (opts.rerender === true) {
+    closeSlideSettingsPopover();
+    rerenderMain();
+  }
+  return true;
+}
+
 /** Pick an image, store it as a workspace asset and use it as the slide
  *  background. */
 function pickSlideBackgroundImage(slideIndex) {
@@ -30688,10 +30741,16 @@ function renderSlidesPreviewPanel(host, blocks, currentIndex, pageData) {
     class: "small-btn slides-play-btn", type: "button", title: "Present slides (fullscreen)", "aria-label": "Present slides",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openSlidesPlayer(pageData, blocks, idx); },
   }, el("span", { class: "mi", "aria-hidden": "true" }, "presentation"), "Present");
+  const secondBtn = el("button", {
+    class: "small-btn slides-second-screen-btn", type: "button",
+    title: "Open second screen (presenter view with speaker notes and controls)",
+    "aria-label": "Open second screen",
+    onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); void openSlidesSecondScreen(pageData, blocks, idx); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "dual_screen"), "Second screen");
   const canvas = renderSlideCanvas(slide.blocks, { pageId });
   canvas.classList.add("slides-preview-canvas");
   host.replaceChildren(
-    el("div", { class: "slides-preview-head" }, counter, el("div", { class: "slides-preview-actions" }, settingsBtn, presentBtn)),
+    el("div", { class: "slides-preview-head" }, counter, el("div", { class: "slides-preview-actions" }, settingsBtn, secondBtn, presentBtn)),
     canvas,
     el("div", { class: "slides-preview-hint" }, "Type --- on its own line to start a new slide, and +++ for a step within a slide."),
   );
@@ -30718,7 +30777,8 @@ function updateSlidesPreview() {
   renderSlidesPreviewPanel(host, editorBlocks(), activeSlideIndexForPage(), sel.data);
 }
 
-function closeSlidesPlayer() {
+function closeSlidesPlayer(opts = {}) {
+  const closePresenter = opts.closePresenter !== false && slidesPresenterActive;
   if (slidesPlayerCleanup) { slidesPlayerCleanup(); slidesPlayerCleanup = null; }
   document.querySelector(".slides-player-overlay")?.remove();
   try {
@@ -30727,13 +30787,44 @@ function closeSlidesPlayer() {
       if (p && typeof p.catch === "function") p.catch(() => {});
     }
   } catch { /* ignore */ }
+  if (closePresenter) {
+    slidesPresenterActive = false;
+    try { Promise.resolve(api.closeSlidesPresenter?.()).catch(() => {}); } catch { /* ignore */ }
+  }
+}
+
+/** Route a navigation command received from the presenter (second screen) window. */
+function handleSlidesPresenterCommand(cmd) {
+  const player = activeSlidesPlayer;
+  if (!player || !cmd || typeof cmd !== "object") return;
+  const type = String(cmd.type || "");
+  if (type === "next") player.next();
+  else if (type === "prev") player.prev();
+  else if (type === "first") player.first();
+  else if (type === "last") player.last();
+  else if (type === "goto") player.goto(cmd.index);
+  else if (type === "close") player.close();
+}
+
+/** Open the presenter view on the second screen (or a floating window when
+ *  there is only one display), then start the slide presentation synchronized
+ *  with it. */
+async function openSlidesSecondScreen(pageData, blocks, startIndex = 0) {
+  if (!api.openSlidesPresenter) { showToast("Second screen is unavailable"); return; }
+  const pageId = pageData?.id || (state.selection.kind === "page" ? state.selection.id : "");
+  let res = null;
+  try { res = await api.openSlidesPresenter({ pageId, title: pageData?.title || "Slides" }); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  if (!res || !res.ok) { showToast(`Could not open second screen: ${(res && res.error) || "unavailable"}`); return; }
+  slidesPresenterActive = true;
+  openSlidesPlayer(pageData, blocks, startIndex, { fullscreen: !!res.secondScreen, presenter: true });
+  showToast(res.secondScreen ? "Presenter view opened on the second screen" : "Presenter view opened");
 }
 
 /** Fullscreen slides player: arrows/space/click advance steps then slides,
  *  right-click back, transition animations, hideable controls (H), full-screen
  *  zooming overview and Esc to exit. */
-function openSlidesPlayer(pageData, blocks, startIndex = 0) {
-  closeSlidesPlayer();
+function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
+  closeSlidesPlayer({ closePresenter: opts.presenter ? false : true });
   const slides = splitSlides(blocks);
   if (!slides.length) return;
   const pageId = pageData?.id || (state.selection.kind === "page" ? state.selection.id : "");
@@ -30824,6 +30915,31 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0) {
     } catch { return Promise.resolve(); }
   };
 
+  const sendPresenterState = () => {
+    if (!slidesPresenterActive) return;
+    const slide = currentSlide();
+    const steps = stepsFor(index);
+    const canvas = renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true });
+    const nextIdx = index + 1 < slides.length ? index + 1 : null;
+    const nextBlocks = nextIdx != null ? (slides[nextIdx]?.blocks || []) : null;
+    const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, stepLimit: 0, noAutoplay: true }) : null;
+    const payload = {
+      pageId,
+      pageTitle,
+      index,
+      stepIndex,
+      slideCount: slides.length,
+      stepCount: steps.length,
+      notes: slideNotesFor(slide.blocks),
+      slideHtml: canvas.outerHTML,
+      nextHtml: nextCanvas ? nextCanvas.outerHTML : "",
+      nextIndex: nextIdx,
+      nextNotes: nextBlocks ? slideNotesFor(nextBlocks) : "",
+      outline: slides.map((s, i) => ({ index: i, title: slideOutlineTitle(s.blocks) || `Slide ${i + 1}` })),
+      themeVars: themeCssVars(state.theme, state.fontOptions),
+    };
+    try { Promise.resolve(api.updateSlidesPresenter?.(payload)).catch(() => {}); } catch { /* ignore */ }
+  };
   const updateCounter = () => {
     const steps = stepsFor(index);
     const totalSteps = steps.length;
@@ -30831,6 +30947,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0) {
     counter.textContent = totalSteps > 1
       ? `Slide ${index + 1} / ${slides.length} · Step ${stepIndex + 1} / ${totalSteps}`
       : `${index + 1} / ${slides.length}`;
+    sendPresenterState();
   };
 
   const draw = (opts = {}) => {
@@ -31170,19 +31287,37 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0) {
   };
   document.addEventListener("keydown", onKey, true);
   document.body.append(overlay);
+  const playerBridge = {
+    next: () => { if (overviewOpen) { void closeOverviewWithZoom(); return; } next(); },
+    prev: () => { if (overviewOpen) { void closeOverviewWithZoom(); return; } prev(); },
+    first: () => { if (overviewOpen) { finishOverviewState(false); } goToSlide(0, 0, -1); },
+    last: () => { if (overviewOpen) { finishOverviewState(false); } goToSlide(slides.length - 1, stepsFor(slides.length - 1).length - 1, 1); },
+    goto: (slideIndex) => {
+      const idx = Math.max(0, Math.min(slides.length - 1, Math.trunc(Number(slideIndex)) || 0));
+      if (overviewOpen) { finishOverviewState(false); }
+      if (idx === index) { stepIndex = 0; draw(); }
+      else goToSlide(idx, 0, idx >= index ? 1 : -1);
+    },
+    close: () => closeSlidesPlayer(),
+    notify: sendPresenterState,
+  };
+  activeSlidesPlayer = playerBridge;
   slidesPlayerCleanup = () => {
     playerClosed = true;
     finishActiveTransition();
     if (slidesPlayerRefresh === refreshPlayerSlides) slidesPlayerRefresh = null;
+    if (activeSlidesPlayer === playerBridge) activeSlidesPlayer = null;
     document.removeEventListener("keydown", onKey, true);
   };
   draw();
   drawOverview();
   overlay.focus?.();
-  try {
-    const p = overlay.requestFullscreen?.();
-    if (p && typeof p.catch === "function") p.catch(() => {});
-  } catch { /* fullscreen API is best-effort */ }
+  if (opts.fullscreen !== false) {
+    try {
+      const p = overlay.requestFullscreen?.();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch { /* fullscreen API is best-effort */ }
+  }
 }
 
 function renderPageEditor(d, sel) {
@@ -39651,6 +39786,11 @@ function openFuzzyFinder(opts = {}) {
   api.onOtherWindowPages?.((pages) => {
     state.otherWindowPages = new Set(Array.isArray(pages) ? pages : []);
     updatePagePresenceBanners();
+  });
+  api.onSlidesPresenterCommand?.((cmd) => handleSlidesPresenterCommand(cmd));
+  api.onSlidesPresenterClosed?.(() => {
+    slidesPresenterActive = false;
+    if (slidesPlayerCleanup) closeSlidesPlayer({ closePresenter: false });
   });
   state.embedOrigin = (await api.embedOrigin?.()) || "";
   const uiPrefs = await api.uiPrefs?.();

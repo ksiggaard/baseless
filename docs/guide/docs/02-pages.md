@@ -365,9 +365,15 @@ markdown file still works:
   "backgroundGradientStrength": 65,
   "layout": "cover",
   "align": "center",
-  "transition": "zoom"
+  "transition": "zoom",
+  "notes": "Welcome the audience and pause after the title."
 }
 ```
+
+Speaker notes for each slide are stored in the same ` ```slide ` settings block
+as `"notes": "…"`. Every slide in the editor accordion has a **Speaker notes**
+box underneath its blocks; type notes there and they appear in the Presenter
+view on the second screen. Notes are never shown on the slide itself.
 
 Click the settings gear in the preview header or the tune button on a slide
 accordion header to change the same fields without writing JSON. **Layout** is
@@ -396,6 +402,16 @@ grid, multiple independent body blocks become cards, and lists, quotes, code,
 tables, links, drawings, video, audio and **inline database views** are
 rendered in the slide. Manual side-by-side layouts can also use the regular
 `::: columns` blocks.
+
+**Second screen / Presenter view.** Click **Second screen** beside **Present**
+to open the presenter window on another display (or as a floating window on a
+single display) and start the slides presentation in sync. The presenter view
+shows the current slide's **speaker notes** in large type, a smaller preview
+of the current and next slide, slide/step counters, a clock and elapsed timer,
+and controls to go to the start, previous, next, end, jump to a slide, or exit.
+Arrow keys, Space/PageUp/PageDown, Home/End and `Esc` work in the presenter
+window too. Closing the presenter window or leaving the presentation closes
+the linked window.
 
 **Presentation.** Click **Present** to open the fullscreen presentation;
 arrow keys (or Space/PageDown, Home/End), on-screen buttons, clicking the

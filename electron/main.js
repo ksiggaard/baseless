@@ -32,6 +32,7 @@ import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js"
 import { runGitJobAsync } from "./git-worker-client.js";
 import { watchWorkspaceChanges } from "./workspace-watch.js";
 import { updateWindowPresence, removeWindowPresence, otherWindowPages } from "./window-presence.js";
+import { choosePresenterPlacement } from "./presenter-window.js";
 import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPrefs, writeAiPrefs } from "./ai-prefs.js";
 import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
 import { callProvider, claudeCliAvailable } from "./ai-providers.js";
@@ -133,6 +134,9 @@ let workspaceWatcher = null;
 let gitWorkerActive = 0;
 let workspaceWatchSuppressUntil = 0;
 let windowPagePresence = new Map(); // BrowserWindow id -> open page ids
+let slidesPresenterWindow = null; // second-screen presenter window
+let slidesPresenterOwner = null; // webContents of the main slide window
+let slidesPresenterState = null; // last state pushed from the main slide window
 
 function broadcastWindowPresence() {
   if (!app?.isReady?.()) return;
@@ -787,6 +791,101 @@ app.whenReady().then(async () => {
     windowPagePresence = updateWindowPresence(windowPagePresence, w.id, pages);
     broadcastWindowPresence();
     return { ok: true, pages: otherWindowPages(windowPagePresence, w.id) };
+  });
+  ipcMain.handle("slides:presenter-open", (e, info = {}) => {
+    const owner = e.sender;
+    const ownerWin = BrowserWindow.fromWebContents(owner) || win;
+    if (slidesPresenterWindow && !slidesPresenterWindow.isDestroyed()) {
+      slidesPresenterOwner = owner;
+      if (slidesPresenterState) slidesPresenterWindow.webContents.send("slides:presenter-state", slidesPresenterState);
+      slidesPresenterWindow.show();
+      slidesPresenterWindow.focus();
+      return { ok: true, reused: true, secondScreen: !!slidesPresenterWindow.__secondScreen };
+    }
+    const ownerDisplay = ownerWin && !ownerWin.isDestroyed() ? screen.getDisplayMatching(ownerWin.getBounds()) : screen.getPrimaryDisplay();
+    const displays = screen.getAllDisplays();
+    const placement = choosePresenterPlacement({
+      displays: displays.map((d) => ({ id: d.id, label: d.label, workArea: d.workArea, bounds: d.bounds })),
+      currentDisplayId: ownerDisplay.id,
+    });
+    const title = typeof info.title === "string" && info.title.trim() ? info.title.trim() : "Slides";
+    const pw = new BrowserWindow({
+      ...placement.bounds,
+      minWidth: 640,
+      minHeight: 420,
+      backgroundColor: "#0b0f17",
+      title: `Presenter — ${title}`,
+      alwaysOnTop: placement.alwaysOnTop,
+      show: false,
+      webPreferences: {
+        preload: join(__dirname, "presenter-preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    pw.__secondScreen = placement.secondScreen;
+    pw.once("ready-to-show", () => { if (!pw.isDestroyed()) pw.show(); });
+    pw.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/.test(url)) shell.openExternal(url);
+      return { action: "deny" };
+    });
+    pw.webContents.on("will-navigate", (ev, url) => {
+      if (!url.startsWith("file://" + join(__dirname, "renderer"))) ev.preventDefault();
+    });
+    pw.on("closed", () => {
+      if (slidesPresenterWindow === pw) {
+        slidesPresenterWindow = null;
+        slidesPresenterOwner = null;
+        slidesPresenterState = null;
+      }
+      if (!pw.__closedByOwner && !owner.isDestroyed()) owner.send("slides:presenter-closed");
+    });
+    owner.once("destroyed", () => { if (!pw.isDestroyed()) pw.close(); });
+    slidesPresenterWindow = pw;
+    slidesPresenterOwner = owner;
+    slidesPresenterState = null;
+    pw.loadFile(join(__dirname, "renderer", "presenter.html"));
+    const label = displays.find((d) => String(d.id) === String(placement.displayId))?.label || "";
+    return { ok: true, secondScreen: placement.secondScreen, displayId: placement.displayId, label };
+  });
+  ipcMain.handle("slides:presenter-update", (e, state) => {
+    if (!slidesPresenterOwner || e.sender !== slidesPresenterOwner) return { ok: false };
+    slidesPresenterState = state && typeof state === "object" ? state : null;
+    if (slidesPresenterWindow && !slidesPresenterWindow.isDestroyed() && slidesPresenterState) {
+      slidesPresenterWindow.webContents.send("slides:presenter-state", slidesPresenterState);
+    }
+    return { ok: true };
+  });
+  ipcMain.handle("slides:presenter-command", (e, cmd) => {
+    if (!slidesPresenterWindow || e.sender !== slidesPresenterWindow.webContents) return { ok: false };
+    const owner = slidesPresenterOwner;
+    if (!owner || owner.isDestroyed()) return { ok: false };
+    owner.send("slides:presenter-command", cmd && typeof cmd === "object" ? cmd : {});
+    return { ok: true };
+  });
+  ipcMain.handle("slides:presenter-ready", (e) => {
+    if (!slidesPresenterWindow || e.sender !== slidesPresenterWindow.webContents) return { ok: false };
+    if (slidesPresenterState) slidesPresenterWindow.webContents.send("slides:presenter-state", slidesPresenterState);
+    return { ok: true };
+  });
+  ipcMain.handle("slides:presenter-close", (e) => {
+    const pw = slidesPresenterWindow;
+    if (!pw || pw.isDestroyed()) return { ok: true };
+    if (slidesPresenterOwner && e.sender !== slidesPresenterOwner) return { ok: false };
+    if (slidesPresenterWindow === pw) {
+      slidesPresenterWindow = null;
+      slidesPresenterOwner = null;
+      slidesPresenterState = null;
+    }
+    // Suppress the owner notification for an owner-initiated close.
+    pw.__closedByOwner = true;
+    pw.close();
+    return { ok: true };
+  });
+  ipcMain.handle("slides:presenter-close-window", (e) => {
+    if (!slidesPresenterWindow || e.sender !== slidesPresenterWindow.webContents) return { ok: false };
+    slidesPresenterWindow.close();
+    return { ok: true };
   });
   ipcMain.handle("window:minimize", (e) => {
     windowForEvent(e)?.minimize();

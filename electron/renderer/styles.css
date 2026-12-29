@@ -4661,3 +4661,16 @@ button.home-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var
 .workspace-home-pin-name { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-home-card .welcome-p { margin-bottom: 8px; }
 @media (max-width: 720px) { .home-hero { padding: 18px; } .home-card-grid { grid-template-columns: 1fr; } }
+
+/* ---- Slide speaker notes + second-screen button ---- */
+.slide-speaker-notes { display: flex; flex-direction: column; gap: 4px; margin: 6px 2px 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.slide-speaker-notes-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+.slide-speaker-notes-icon { font-size: 15px; color: var(--accent); }
+.slide-speaker-notes-label { font-weight: 650; color: var(--text); }
+.slide-speaker-notes-hint { opacity: .75; }
+.slide-speaker-notes-input { width: 100%; min-height: 52px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.45; padding: 7px 9px; outline: none; }
+.slide-speaker-notes-input:focus { border-color: var(--accent); }
+.slide-speaker-notes-input::placeholder { color: var(--muted); opacity: .75; }
+.slide-speaker-notes-input[readonly] { opacity: .8; }
+.slides-second-screen-btn { display: inline-flex; align-items: center; gap: 5px; }
+.slides-second-screen-btn .mi { font-size: 15px; }

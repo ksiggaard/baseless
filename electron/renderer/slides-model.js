@@ -69,6 +69,10 @@ export function normalizeSlideSettings(raw) {
     const strength = Number(raw.backgroundGradientStrength);
     if (Number.isFinite(strength)) out.backgroundGradientStrength = Math.max(0, Math.min(100, Math.round(strength)));
   }
+  if (typeof raw.notes === "string") {
+    const notes = raw.notes.replace(/\r\n?/g, "\n").trim();
+    if (notes) out.notes = notes;
+  }
   return out;
 }
 
@@ -109,6 +113,34 @@ export function slideSettingsFor(blocks) {
     return parseSlideSettings(b) || {};
   }
   return {};
+}
+
+/** Speaker notes stored in the slide settings block ("" when absent). */
+export function slideNotesFor(blocks) {
+  return slideSettingsFor(blocks).notes || "";
+}
+
+/** Short outline/title text for a slide, used by presenter controls.
+ *  Prefers a heading, then the first meaningful text/media block. */
+export function slideOutlineTitle(blocks) {
+  const list = (Array.isArray(blocks) ? blocks : []).filter((b) => b && b.type !== "divider" && b.type !== "step" && !isSlideSettingsBlock(b));
+  const textOf = (b) => (typeof b.text === "string" ? b.text.replace(/\s+/g, " ").trim() : "");
+  for (const b of list) {
+    if (/^h[1-4]$/.test(b.type) && textOf(b)) return textOf(b).slice(0, 120);
+  }
+  for (const b of list) {
+    if (b.type === "image") return "Image";
+    if (b.type === "inlinedb") return "Inline database";
+    if (b.type === "video") return "Video";
+    if (b.type === "audio") return "Audio";
+    if (b.type === "drawing") return "Drawing";
+    if (b.type === "math") return "Math";
+    if (b.type === "graph") return "Graph";
+    if (b.type === "table") return "Table";
+    if (b.type === "pagelink" || b.type === "link") return "Link";
+    if (textOf(b)) return textOf(b).slice(0, 120);
+  }
+  return "";
 }
 
 /** Explicit layout from the slide settings, or "auto" when unset. */

@@ -152,3 +152,4 @@ status line.
 | [0119](0119-block-captions.md) | Block captions under image, video, drawing, chart and Mermaid blocks, stored as adjacent `<!-- baseless-caption: … -->` metadata markers | accepted |
 | [0120](0120-id-property.md) | ID property type: per-database unique generated IDs from row id with configurable prefix/suffix affixes, backfill on add/convert and immutable cells | accepted |
 | [0121](0121-workspace-home.md) | Dynamic Workspace Home space: configurable `home` in workspace.json, recent opened/edited items, upcoming database dates, workspace insights and right-click page/row pins | accepted |
+| [0122](0122-slides-second-screen-presenter-view.md) | Slides second screen + presenter view: per-slide speaker notes in ```slide settings, synchronized presenter window with notes, navigation controls and small current/next slide previews | accepted |
