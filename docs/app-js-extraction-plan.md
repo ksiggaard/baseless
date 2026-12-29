@@ -98,3 +98,14 @@ Adjacent targets outside `app.js`:
   it grows).
 - Next candidates: **Workspace/Settings views** (~1,000 lines), then larger
   layout/editor slices — in TypeScript.
+- **2026-12-30 — seventh slice (TypeScript):** extracted Workspace view
+  (`renderWorkspaceView` + `immediateOpenDocs`) to
+  `features/workspace-view.ts` via `createWorkspaceFeature(ctx)`, with typed
+  state/meta/API/callback interfaces and pure `content-settings`/`workspace-ui`
+  imports; app binds the feature and keeps only its call sites. Updated
+  workspace-tabs, mcp-settings, content-settings, privacy-ui and storage-ui
+  wiring tests to read the TS source. `app.js`: 38,862 → 38,567 lines (running
+  total 1,728 extracted).
+- Next candidate: **Settings view** (including regional/theme/application
+  cards and update banner helpers) — split into typed `features/settings-*.ts`
+  slices as needed to stay reviewable.

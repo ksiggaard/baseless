@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 
 test("Workspace view is split into switch, current and remote-hosting tabs", () => {
   assert.match(app, /workspaceTab:\s*"workspaces"/);
-  const view = /function renderWorkspaceView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const view = /function renderWorkspaceView\(\)[^{]*\{[\s\S]*?\n  \}/.exec(workspaceView)?.[0] ?? "";
   assert.ok(view, "found renderWorkspaceView");
   assert.match(view, /role: "tablist"/);
   assert.match(view, /class: "settings-tabs workspace-tabs"/);
@@ -24,7 +25,7 @@ test("Workspace view is split into switch, current and remote-hosting tabs", () 
 });
 
 test("remote hosting tab explains sharing and control in plain language", () => {
-  const view = /function renderWorkspaceView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const view = /function renderWorkspaceView\(\)[^{]*\{[\s\S]*?\n  \}/.exec(workspaceView)?.[0] ?? "";
   assert.match(view, /Remote hosting/);
   assert.match(view, /share (?:a|this) workspace/i);
   assert.match(view, /more control|control over/i);
@@ -34,7 +35,7 @@ test("remote hosting tab explains sharing and control in plain language", () => 
 });
 
 test("workspace tabs keep switching, current settings and hosting in separate panels", () => {
-  const view = /function renderWorkspaceView\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const view = /function renderWorkspaceView\(\)[^{]*\{[\s\S]*?\n  \}/.exec(workspaceView)?.[0] ?? "";
   const workspacePanel = /activeTab === "workspaces"[\s\S]*?activeTab === "current"/.exec(view)?.[0] ?? "";
   assert.ok(workspacePanel, "found workspaces tab branch");
   assert.match(workspacePanel, /otherCard/);

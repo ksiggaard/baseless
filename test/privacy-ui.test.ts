@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
+const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
@@ -39,9 +40,9 @@ test("built-in AI client requests all use exclude_private and block private cont
 });
 
 test("workspace UI explains Private vs Lock and Git caveat", () => {
-  assert.match(app, /Lock only blocks edits/);
-  assert.match(app, /marked Private/);
-  assert.match(app, /syncs with Git/);
+  assert.match(workspaceView, /Lock only blocks edits/);
+  assert.match(workspaceView, /marked Private/);
+  assert.match(workspaceView, /syncs with Git/);
 });
 
 test("bundled guide and ADR document private items and hard AI/MCP blocks", () => {

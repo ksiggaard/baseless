@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
@@ -11,13 +12,13 @@ const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", impor
 
 test("MCP has an app-wide off-by-default switch in Settings and a workspace toggle in Workspace", () => {
   assert.match(app, /Enable MCP access for this installation \(off by default\)/);
-  assert.match(app, /Allow MCP access to this workspace/);
-  assert.match(app, /workspace_set_mcp/);
+  assert.match(workspaceView, /Allow MCP access to this workspace/);
+  assert.match(workspaceView, /workspace_set_mcp/);
   assert.match(app, /mcpEnabled: p\.mcpEnabled === true/);
-  assert.match(app, /allowMcp/);
+  assert.match(workspaceView, /allowMcp/);
   const appCard = /function renderApplicationSettingsCard\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(appCard, /MCP access/);
-  const wsView = /function renderWorkspaceView\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const wsView = /function renderWorkspaceView\(\)[^{]*\{[\s\S]*?\n  \}/.exec(workspaceView)?.[0] ?? "";
   assert.match(wsView, /Allow MCP access to this workspace/);
 });
 
@@ -48,9 +49,9 @@ test("bundled guide documents MCP gates, tools, recent workspace switching and w
 test("MCP write tools have separate off-by-default global and workspace gates plus destructive confirmations", () => {
   assert.match(app, /mcpWritesEnabled: p\.mcpWritesEnabled === true/);
   assert.match(app, /Allow MCP write tools for this installation/);
-  assert.match(app, /Allow MCP write tools to this workspace/);
-  assert.match(app, /workspace_set_mcp_writes/);
-  assert.match(app, /allowMcpWrites/);
+  assert.match(workspaceView, /Allow MCP write tools to this workspace/);
+  assert.match(workspaceView, /workspace_set_mcp_writes/);
+  assert.match(workspaceView, /allowMcpWrites/);
   assert.match(main, /allow_mcp_writes/);
   assert.match(main, /allowMcpWrites/);
   const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");

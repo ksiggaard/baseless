@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -46,9 +47,9 @@ test("Workspace view renders the S3 storage card with selection, modes, overview
     "api.storageSelect", "api.storageSync", "api.storageDownload", "api.storageRemoveLocal",
     "api.storageDeleteRemote", "baseless-asset://workspace/",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok((app + workspaceView).includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /if \(!docs\) drawStorageCard\(storageHost\)/);
+  assert.match(workspaceView, /if \(!docs\) drawStorageCard\(storageHost\)/);
   assert.match(app, /function drawStorageCard\(host\)/);
   assert.match(app, /Local first \+ S3 backup|info\.modes/);
   assert.match(app, /storage-download|storage-remove-local|storage-delete-remote/);
