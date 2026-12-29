@@ -132,22 +132,33 @@ From it you can create a page or database, search pages and databases, open
 the Library, Media or Calendar, act on the current page or database (rename,
 duplicate, favorite, copy link, lock, keep private from AI/MCP, delete, undo
 or redo page edits, revision history, export as PDF, open in a new tab, open
-the file in its default app, add a page to a database, set width, toggle full
-width or table of contents, switch between Document and Slides page types, or
-show/hide the properties panel), import or export database data as `.xlsx` /
-`.ods`, cycle the sidebar, jump directly to a Settings tab (Regional, Themes,
-Application, AI, Maintenance or About), change the color theme, zoom
-in/out/reset, reload the workspace, open the workspace folder or back it up,
-check for updates, run Git sync/pull/push or branch actions
-(new/switch/merge/close), resolve Git conflicts, enable or clone Git hosting,
-**Pull article from URL…**, switch workspace, or open Documentation.
+the file in its default app, add a page to a database, pull a database page
+out, change the icon or cover, clean unused assets, manage templates and
+extensions, set width, toggle full width, change density/font/table of
+contents, switch between Document and Slides page types, set a database page
+limit or view-tab layout, or show/hide the properties panel), import or
+export database data as `.xlsx` / `.ods`, cycle the sidebar, jump directly to
+a Settings tab (Regional, Themes, Application, AI, Maintenance or About),
+change the color theme, zoom in/out/reset, reload the workspace, open the
+workspace folder, back up or restore a workspace from a backup folder, check
+for updates, clear recent actions or reset action usage stats, run Git
+sync/pull/push or branch actions (new/switch/merge/close), resolve Git
+conflicts, enable or clone Git hosting, **Pull article from URL…**, switch
+workspace, or open Documentation. **Restore workspace from backup…** asks for
+a backup folder and an empty destination folder, then opens the restored
+workspace.
 
 When you are in the Library, Media or Calendar view, the palette also offers
 actions for that view (switch Library tabs and focus search, add/refresh
-media, switch layout, filter or delete orphans, exclude media from Git, jump
-to today or change calendar month and sources). With text selected, selection
-actions appear for searching pages with that text, creating a new page from
-the selected text, or asking the AI assistant about it.
+media, switch layout, filter or delete orphans, exclude media from Git, and
+act on a selected media file: copy its path, download from S3, remove the
+local/S3 copy or delete an orphan; jump to today, a specific month or change
+calendar sources). Click a media card or row to select it for those actions.
+With text selected, selection actions appear for searching pages with that
+text, creating a new page from the selected text, or asking the AI assistant
+about it. The palette traps keyboard focus while open, marks the rest of the
+app inert, announces result counts to screen readers and validates max-width
+input live.
 
 Actions that cannot run right now — for example editing in a read-only
 workspace or changing a locked page or database — stay visible but are

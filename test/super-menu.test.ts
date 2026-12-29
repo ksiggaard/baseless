@@ -319,7 +319,7 @@ test("super menu exposes remaining page/database view, history, export and works
 
   const workspace = superMenuItems({ selection: { kind: "welcome" }, gitStatus: { repo: false }, platform: "linux" });
   const wsIds = workspace.map((x: any) => x.id);
-  for (const id of ["workspace-reveal", "workspace-backup", "check-updates", "git-enable", "git-clone"]) {
+  for (const id of ["workspace-reveal", "workspace-backup", "workspace-restore-backup", "check-updates", "git-enable", "git-clone"]) {
     assert.ok(wsIds.includes(id), `workspace menu should include ${id}`);
   }
   const ro = superMenuItems({ selection: { kind: "database", id: "T1", data: { name: "Tasks" } }, platform: "linux", readonly: true });
@@ -373,4 +373,91 @@ test("selection actions include creating a page from selected text", () => {
   assert.ok(create);
   assert.match(create.label, /page/i);
   assert.equal((create as any).query, "quarterly budget");
+});
+
+test("super menu covers remaining page/database menu actions", () => {
+  const page = superMenuItems({
+    selection: {
+      kind: "page", id: "P1",
+      data: {
+        title: "Home", path: "P1.md", row: { row_id: "R1" },
+        properties: { cover: "assets/ab/pic.png", full_width: true, toc: false, max_width: 1200, page_type: "slides", density: "compact", font: "serif" },
+      },
+    },
+    platform: "linux",
+  });
+  const ids = page.map((x: any) => x.id);
+  for (const id of [
+    "element-icon", "element-cover", "element-remove-cover", "workspace-clean-assets", "page-pull-out-of-db",
+    "element-density-compact", "element-density-normal", "element-density-comfy",
+    "element-font-sans", "element-font-serif", "element-font-mono",
+  ]) {
+    assert.ok(ids.includes(id), `page menu should include ${id}`);
+  }
+  assert.match(page.find((x: any) => x.id === "element-cover")!.label, /Change cover/);
+  assert.equal(page.find((x: any) => x.id === "element-density-compact")!.active, true);
+  assert.equal(page.find((x: any) => x.id === "element-font-serif")!.active, true);
+  const noCover = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home" } }, platform: "linux" });
+  assert.match(noCover.find((x: any) => x.id === "element-cover")!.label, /Add cover/);
+  assert.ok(!noCover.some((x: any) => x.id === "element-remove-cover"));
+  const coversOff = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home", properties: { cover: "assets/a.png" } } }, platform: "linux", allowCoverImages: false });
+  assert.ok(!coversOff.some((x: any) => x.id === "element-cover"));
+  const ro = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home", row: { row_id: "R1" } } }, platform: "linux", readonly: true });
+  assert.equal(ro.find((x: any) => x.id === "page-pull-out-of-db")!.disabled, true);
+  assert.equal(ro.find((x: any) => x.id === "element-density-compact")!.disabled, true);
+
+  const database = superMenuItems({
+    selection: { kind: "database", id: "T1", data: { name: "Tasks", view: { toc: true, density: "normal", font: "sans", row_limit: 50 }, hide_all_rows: false, show_view_counts: true, view_tabs_position: "top" } },
+    platform: "linux",
+  });
+  const dbIds = database.map((x: any) => x.id);
+  for (const id of [
+    "db-templates", "db-create-extension", "db-row-limit-50", "db-row-limit-200", "db-row-limit-unlimited", "db-row-limit-custom",
+    "db-view-tabs-left", "db-view-tabs-top", "db-toggle-page-counts", "db-toggle-all-pages-tab",
+  ]) {
+    assert.ok(dbIds.includes(id), `database menu should include ${id}`);
+  }
+  assert.equal(database.find((x: any) => x.id === "db-row-limit-50")!.active, true);
+  assert.equal(database.find((x: any) => x.id === "db-view-tabs-top")!.active, true);
+  assert.match(database.find((x: any) => x.id === "db-toggle-page-counts")!.label, /Hide page counts/);
+  assert.match(database.find((x: any) => x.id === "db-toggle-all-pages-tab")!.label, /Hide “All pages” tab/);
+  const ext = superMenuItems({ selection: { kind: "database", id: "T2", data: { name: "Ext", source_table_id: "T1", view: { row_limit: 75 }, hide_all_rows: true, show_view_counts: false, view_tabs_position: "left" } }, platform: "linux" });
+  assert.ok(ext.some((x: any) => x.id === "db-merge-extension"));
+  assert.ok(!ext.some((x: any) => x.id === "db-create-extension"));
+  assert.match(ext.find((x: any) => x.id === "db-row-limit-custom")!.label, /Custom \(75\)/);
+  assert.match(ext.find((x: any) => x.id === "db-toggle-page-counts")!.label, /Show page counts/);
+  assert.match(ext.find((x: any) => x.id === "db-toggle-all-pages-tab")!.label, /Show “All pages” tab/);
+  assert.equal(ext.find((x: any) => x.id === "db-view-tabs-left")!.active, true);
+});
+
+test("super menu offers palette maintenance and calendar go-to actions", () => {
+  const stats = superMenuItems({ selection: { kind: "welcome" }, platform: "linux", hasRecentActions: true, hasFrequencyStats: true });
+  assert.ok(stats.some((x: any) => x.id === "palette-clear-recents"));
+  assert.ok(stats.some((x: any) => x.id === "palette-reset-frequency"));
+  const none = superMenuItems({ selection: { kind: "welcome" }, platform: "linux" });
+  assert.ok(!none.some((x: any) => x.id === "palette-clear-recents"));
+  assert.ok(!none.some((x: any) => x.id === "palette-reset-frequency"));
+  const cal = superMenuItems({ selection: { kind: "calendar" }, platform: "linux" });
+  assert.ok(cal.some((x: any) => x.id === "calendar-goto-month"));
+});
+
+test("super menu exposes per-item Media actions for the selected media file", () => {
+  const base = { selection: { kind: "media" }, platform: "linux" };
+  const selected = { path: "assets/ab/pic.png", name: "pic.png", orphan: true, remote: true, local: true };
+  const withSel = superMenuItems({ ...base, mediaSelected: selected });
+  const ids = withSel.map((x: any) => x.id);
+  for (const id of ["media-selected-copy-path", "media-selected-remove-local", "media-selected-remove-s3", "media-selected-delete"]) {
+    assert.ok(ids.includes(id), `selected media menu should include ${id}`);
+  }
+  assert.ok(!ids.includes("media-selected-download"));
+  const remoteOnly = superMenuItems({ ...base, mediaSelected: { ...selected, orphan: false, local: false } });
+  assert.ok(remoteOnly.some((x: any) => x.id === "media-selected-download"));
+  assert.ok(!remoteOnly.some((x: any) => x.id === "media-selected-remove-local"));
+  assert.ok(!remoteOnly.some((x: any) => x.id === "media-selected-delete"));
+  const localOnly = superMenuItems({ ...base, mediaSelected: { ...selected, orphan: false, remote: false } });
+  assert.deepEqual(localOnly.filter((x: any) => String(x.id).startsWith("media-selected-")).map((x: any) => x.id), ["media-selected-copy-path"]);
+  const ro = superMenuItems({ ...base, readonly: true, mediaSelected: selected });
+  assert.equal(ro.find((x: any) => x.id === "media-selected-delete")!.disabled, true);
+  assert.equal(ro.find((x: any) => x.id === "media-selected-copy-path")!.disabled, false);
+  assert.ok(!superMenuItems(base).some((x: any) => String(x.id).startsWith("media-selected-")));
 });

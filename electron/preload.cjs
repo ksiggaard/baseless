@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("baseless", {
   migrateWorkspace: () => ipcRenderer.invoke("workspace:migrate"),
   dryRunMigrations: () => ipcRenderer.invoke("workspace:dry-run"),
   backupWorkspace: () => ipcRenderer.invoke("workspace:backup"),
+  restoreWorkspaceBackup: () => ipcRenderer.invoke("workspace:restore-backup"),
   gitStatus: () => ipcRenderer.invoke("git:status"),
   gitAutoCheck: () => ipcRenderer.invoke("git:auto-check"),
   gitAutoSync: () => ipcRenderer.invoke("git:auto-sync"),

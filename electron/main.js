@@ -26,7 +26,7 @@ import { nextZoomFactor, readZoomFactor, writeZoomFactor, zoomAction } from "./z
 import { appImageTarget, installAppImageUpdate, relaunchPlan } from "./appimage-update.js";
 import { macAppBundlePath, macRelaunchPlan, installMacUpdate } from "./macos-update.js";
 import { installWindowsUpdate } from "./windows-update.js";
-import { backupWorkspace } from "./workspace-backup.js";
+import { backupWorkspace, restoreWorkspaceBackup } from "./workspace-backup.js";
 import { editContextMenuTemplate } from "./edit-context-menu.js";
 import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js";
 import { runGitJobAsync } from "./git-worker-client.js";
@@ -1094,6 +1094,24 @@ app.whenReady().then(async () => {
   ipcMain.handle("workspace:backup", () => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };
     return backupWorkspace(currentRoot);
+  });
+  ipcMain.handle("workspace:restore-backup", async () => {
+    const pick = await dialog.showOpenDialog(win, {
+      title: "Choose a workspace backup folder",
+      properties: ["openDirectory"],
+      defaultPath: currentRoot ? dirname(currentRoot) : undefined,
+    });
+    if (pick.canceled || !pick.filePaths[0]) return null;
+    const dest = await dialog.showOpenDialog(win, {
+      title: "Choose an empty folder for the restored workspace",
+      properties: ["openDirectory", "createDirectory"],
+      defaultPath: dirname(pick.filePaths[0]),
+    });
+    if (dest.canceled || !dest.filePaths[0]) return null;
+    const restored = restoreWorkspaceBackup(pick.filePaths[0], dest.filePaths[0]);
+    if (!restored.ok) return restored;
+    await openRoot(restored.path);
+    return workspaceInfo();
   });
   const gitGuard = (fn) => {
     if (!currentRoot) return { ok: false, error: "no workspace open" };

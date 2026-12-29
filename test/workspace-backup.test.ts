@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backupWorkspace } from "../electron/workspace-backup.js";
+import { backupWorkspace, restoreWorkspaceBackup } from "../electron/workspace-backup.js";
 
 test("backupWorkspace copies user data next to the workspace and skips the disposable index", () => {
   const dir = mkdtempSync(join(tmpdir(), "baseless-backup-"));
@@ -56,4 +56,58 @@ test("backupWorkspace reports missing workspaces and cleans up on copy failure",
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test("restoreWorkspaceBackup copies a backup into an empty destination and preserves workspace data", () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-restore-"));
+  try {
+    const backup = join(dir, "acme-backup-20261229-120000");
+    mkdirSync(join(backup, "docs"), { recursive: true });
+    mkdirSync(join(backup, "log"), { recursive: true });
+    mkdirSync(join(backup, "local"), { recursive: true });
+    writeFileSync(join(backup, "workspace.json"), JSON.stringify({ name: "Acme" }));
+    writeFileSync(join(backup, "docs", "DOC-1.md"), "# Restored\n");
+    writeFileSync(join(backup, "local", "index.sqlite"), "disposable");
+
+    const dest = join(dir, "acme-restored");
+    const r = restoreWorkspaceBackup(backup, dest);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.path, dest);
+    assert.equal(readFileSync(join(dest, "workspace.json"), "utf8"), JSON.stringify({ name: "Acme" }));
+    assert.equal(readFileSync(join(dest, "docs", "DOC-1.md"), "utf8"), "# Restored\n");
+    assert.equal(existsSync(join(dest, "local")), false, "disposable local index is not restored");
+
+    const nonEmpty = join(dir, "existing");
+    mkdirSync(nonEmpty, { recursive: true });
+    writeFileSync(join(nonEmpty, "keep.txt"), "keep");
+    const refused = restoreWorkspaceBackup(backup, nonEmpty);
+    assert.equal(refused.ok, false);
+    assert.match(String(refused.error), /empty/i);
+    assert.equal(readFileSync(join(nonEmpty, "keep.txt"), "utf8"), "keep");
+
+    const same = restoreWorkspaceBackup(backup, backup);
+    assert.equal(same.ok, false);
+    const missing = restoreWorkspaceBackup(join(dir, "missing"), join(dir, "dest2"));
+    assert.equal(missing.ok, false);
+    assert.match(String(missing.error), /not found/i);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace backup restore is wired through main, preload, renderer, guide and ADR", () => {
+  const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+  const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
+  const adr = readFileSync(new URL("../docs/adr/0114-super-menu-polish-and-workspace-restore.md", import.meta.url), "utf8");
+  assert.match(main, /import \{ backupWorkspace, restoreWorkspaceBackup \} from "\.\/workspace-backup\.js"/);
+  assert.match(main, /ipcMain\.handle\("workspace:restore-backup"/);
+  assert.match(main, /restoreWorkspaceBackup\(/);
+  assert.match(preload, /restoreWorkspaceBackup:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("workspace:restore-backup"/);
+  assert.match(app, /"workspace-restore-backup":\s*async/);
+  assert.match(app, /api\.restoreWorkspaceBackup\?\./);
+  assert.match(guide, /Restore workspace from backup/i);
+  assert.match(adr, /restoreWorkspaceBackup/);
 });

@@ -300,7 +300,7 @@ const state = {
   meta: { name: "", readonly: false, version: null, allowMcp: true, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "", media: { exclude_from_git: false } }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   library: { elements: [], filter: "all", query: "", tab: "pages" }, // flat Library view: all pages + databases, Pages / AI tabs
-  media: { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, view: (() => { try { return normalizeMediaViewMode(localStorage.getItem("baseless.mediaView")); } catch { return "cards"; } })() }, // central media library view
+  media: { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, selectedPath: "", view: (() => { try { return normalizeMediaViewMode(localStorage.getItem("baseless.mediaView")); } catch { return "cards"; } })() }, // central media library view
   selection: { kind: "welcome" },
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
   activeTab: -1,
@@ -633,6 +633,7 @@ async function loadMediaLibrary({ silent = false } = {}) {
     state.media.summary = r.result.summary || summarizeMedia(state.media.items);
     state.media.gitIgnored = r.result.git_ignored === true;
     state.media.error = "";
+    if (state.media.selectedPath && !state.media.items.some((it) => it.path === state.media.selectedPath)) state.media.selectedPath = "";
   } else {
     state.media.error = (r && r.error) || "Could not load media library";
   }
@@ -11891,7 +11892,7 @@ function resetWorkspaceCaches() {
   state.overallCalendar = { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false };
   state.library.elements = [];
   const mediaView = normalizeMediaViewMode(state.media?.view);
-  state.media = { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, view: mediaView };
+  state.media = { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, selectedPath: "", view: mediaView };
   state.selectedBlocks = new Set();
   state.revealedSpoilers = new Set();
   chartTableCache.clear();
@@ -33503,13 +33504,27 @@ function closeSuperMenu(opts = {}) {
   if (!superMenu) return;
   const keepPreview = opts && opts.keepPreview === true;
   const previousFocus = superMenu.previousFocus;
+  const appRoot = superMenu.appRoot;
   if (!keepPreview && superMenu.mode === "theme") restoreSuperThemePreview();
   endThemePreviewTransition();
   superMenu.overlay?.remove();
+  if (appRoot && !superMenu.appRootHadInert) appRoot.removeAttribute("inert");
   superMenu = null;
   if (opts.restoreFocus !== false && previousFocus && previousFocus.isConnected) {
     try { previousFocus.focus({ preventScroll: true }); } catch { try { previousFocus.focus(); } catch { /* ignore */ } }
   }
+}
+
+function currentSelectedMediaItem() {
+  const path = state.media && state.media.selectedPath;
+  if (!path) return null;
+  return (state.media.items || []).find((it) => it.path === path) || null;
+}
+
+function selectedMediaForSuperMenu() {
+  const item = currentSelectedMediaItem();
+  if (!item) return null;
+  return { path: item.path, name: mediaDisplayName(item), orphan: !!item.orphan, remote: !!item.remote, local: !!item.local };
 }
 
 function currentSuperMenuItems() {
@@ -33530,6 +33545,10 @@ function currentSuperMenuItems() {
     mediaView: (state.media && state.media.view) || "cards",
     mediaOrphans: (state.media && state.media.summary && Number(state.media.summary.orphan_count)) || 0,
     mediaGitIgnored: !!((state.media && state.media.gitIgnored) || (state.meta && state.meta.media && state.meta.media.exclude_from_git)),
+    mediaSelected: selectedMediaForSuperMenu(),
+    allowCoverImages: contentSettings().allow_cover_images,
+    hasRecentActions: readSuperRecents().length > 0,
+    hasFrequencyStats: Object.keys(readSuperFrequencies()).length > 0,
   });
   if (superMenu) superMenu.all = items;
   return items;
@@ -33604,6 +33623,11 @@ function renderSuperMenu() {
   superMenu.filtered = filtered;
   if (!filtered.length) superMenu.index = -1;
   else if (superMenu.index < 0 || superMenu.index >= filtered.length) superMenu.index = 0;
+  if (superMenu.statusEl) {
+    superMenu.statusEl.textContent = filtered.length
+      ? `${filtered.length} action${filtered.length === 1 ? "" : "s"}`
+      : "No matching actions";
+  }
   listEl.replaceChildren();
   if (!filtered.length) {
     listEl.append(el("div", { class: "super-empty" }, query ? "No matching actions" : "No actions available"));
@@ -33624,7 +33648,7 @@ function renderSuperMenu() {
     const row = el("button", {
       id: `super-option-${idx}`,
       class: `super-item${active ? " active" : ""}${it.active ? " current" : ""}${it.disabled ? " disabled" : ""}`,
-      type: "button", role: "option", "aria-selected": active ? "true" : "false",
+      type: "button", role: "option", tabindex: "-1", "aria-selected": active ? "true" : "false",
       "aria-disabled": it.disabled ? "true" : "false",
       title: it.disabled && it.reason ? it.reason : "",
       onmousedown: (e) => { e.preventDefault(); superMenu.index = idx; runSuperItem(it); },
@@ -33647,7 +33671,7 @@ function openSuperMenu(mode = "main") {
   closeSuperMenu({ restoreFocus: false });
   if (fuzzy) closeFuzzyFinder();
   const overlay = el("div", { class: "super-overlay" });
-  const panel = el("div", { class: "super-panel", role: "dialog", "aria-label": "Super tool menu" });
+  const panel = el("div", { class: "super-panel", role: "dialog", "aria-label": "Super tool menu", "aria-modal": "true" });
   const listId = "super-list";
   const input = el("input", {
     class: "super-input", type: "text", placeholder: "Search tools and actions…", spellcheck: "false", autocomplete: "off",
@@ -33668,10 +33692,12 @@ function openSuperMenu(mode = "main") {
     el("span", { class: "super-crumb-sep", "aria-hidden": "true" }, "/"),
     el("span", { class: "super-crumb-current" }, "Color theme"),
   ) : null;
+  const statusEl = el("span", { class: "super-status", role: "status", "aria-live": "polite" });
   const foot = el("div", { class: "super-foot" },
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), themeMode ? " preview" : " navigate"),
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), themeMode ? " apply theme" : " run"),
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Esc"), themeMode ? " cancel preview" : " close"),
+    statusEl,
   );
   panel.append(head, ...(crumb ? [crumb] : []), input, listEl, foot);
   overlay.append(panel);
@@ -33679,6 +33705,18 @@ function openSuperMenu(mode = "main") {
   input.addEventListener("input", () => { if (superMenu) { superMenu.index = 0; renderSuperMenu(); previewSelectedSuperTheme(); } });
   input.addEventListener("keydown", (e) => {
     if (!superMenu) return;
+    if (e.key === "Tab") {
+      const focusables = [...panel.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), input:not([disabled])')]
+        .filter((node) => !node.hasAttribute("disabled") && node.getClientRects().length);
+      if (!focusables.length) { e.preventDefault(); e.stopPropagation(); return; }
+      const idx = focusables.indexOf(document.activeElement);
+      const next = e.shiftKey
+        ? (idx <= 0 ? focusables.length - 1 : idx - 1)
+        : (idx < 0 || idx === focusables.length - 1 ? 0 : idx + 1);
+      e.preventDefault(); e.stopPropagation();
+      focusables[next].focus();
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (superMenu.mode === "theme") { restoreSuperThemePreview(); openSuperMenu("main"); }
@@ -33714,10 +33752,14 @@ function openSuperMenu(mode = "main") {
     }
     e.stopPropagation();
   });
+  const appRoot = document.getElementById("app");
+  const appRootHadInert = !!(appRoot && appRoot.hasAttribute("inert"));
+  if (appRoot && !appRootHadInert) appRoot.setAttribute("inert", "");
   document.body.append(overlay);
   superMenu = {
-    overlay, panel, input, listEl, mode, filtered: [], index: 0,
+    overlay, panel, input, listEl, statusEl, mode, filtered: [], index: 0,
     previousFocus, recents: readSuperRecents(), frequencies: readSuperFrequencies(), all: null,
+    appRoot, appRootHadInert,
     previewBaseTheme: themeMode ? JSON.parse(JSON.stringify(state.theme)) : null,
     previewThemeId: themeMode ? state.theme.general : null,
   };
@@ -33853,6 +33895,82 @@ function shiftOverallCalendarMonth(delta) {
   render();
 }
 
+function superPopupAnchor() {
+  const width = 320;
+  const height = 28;
+  const left = Math.max(12, Math.round((window.innerWidth - width) / 2));
+  const top = Math.max(12, Math.round(window.innerHeight / 2 - height));
+  const rect = { left, right: left + width, top, bottom: top + height, width, height };
+  return { getBoundingClientRect: () => rect };
+}
+
+async function openElementMaxWidthDialog() {
+  const sel = state.selection;
+  if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+  const fullWidthNow = sel.kind === "page" && !!(sel.data.properties && sel.data.properties.full_width);
+  const maxWidthNow = viewOptionsOf(sel.data, sel.kind).maxWidth ?? null;
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const input = el("input", { class: "form-input", type: "text", inputmode: "numeric", placeholder: sel.kind === "page" ? "e.g. 1200" : "e.g. 1400", value: maxWidthNow != null ? String(maxWidthNow) : "" });
+  const warning = el("div", { class: "form-warning", role: "alert" });
+  const hint = el("div", { class: "form-hint" }, `Width in pixels, minimum ${MAX_WIDTH_MIN}px. ${sel.kind === "page" ? "Leave empty for the default narrow width." : "Leave empty for full width."}`);
+  let valid = true;
+  const applyBtn = el("button", { class: "small-btn primary", onclick: () => { if (valid) apply(); } }, "Apply");
+  const validate = () => {
+    const res = validateMaxWidth(input.value);
+    valid = res.ok;
+    warning.textContent = res.ok ? "" : (res.error || "Invalid width");
+    input.classList.toggle("invalid", !res.ok);
+    if (res.ok) applyBtn.removeAttribute("disabled"); else applyBtn.setAttribute("disabled", "");
+    return res;
+  };
+  const apply = async () => {
+    const res = validateMaxWidth(input.value);
+    if (!res.ok) { validate(); return; }
+    const value = res.value;
+    close();
+    if (sel.kind === "page" && value != null && fullWidthNow) await toggleFullWidth(sel.id);
+    await applyViewOption(sel.kind, sel.id, { max_width: value });
+  };
+  overlay.append(el("div", { class: "confirm-dialog" },
+    el("h3", {}, "Max width"),
+    input, warning, hint,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", onclick: async () => { close(); if (maxWidthNow != null) await applyViewOption(sel.kind, sel.id, { max_width: null }); } }, "Default"),
+      el("button", { class: "small-btn", onclick: close }, "Cancel"),
+      applyBtn,
+    ),
+  ));
+  input.addEventListener("input", validate);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (valid) apply(); else validate(); } if (e.key === "Escape") { e.preventDefault(); close(); } });
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  validate();
+  input.focus(); input.select();
+}
+
+async function applyElementViewOption(patch) {
+  const sel = state.selection;
+  if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+  await applyViewOption(sel.kind, sel.id, patch);
+}
+
+async function applySuperRowLimit(value) {
+  const sel = state.selection;
+  if (sel.kind !== "database" || !sel.id) return;
+  await applyViewOption("database", sel.id, { row_limit: value });
+  delete state.tablePage[sel.inlineKey || sel.id];
+  await reloadTableData(sel.inlineKey || sel.id);
+}
+
+async function applyDatabaseViewListPatch(patch) {
+  const sel = state.selection;
+  if (sel.kind !== "database" || !sel.id) return;
+  const r = await setTableViewOptions("database", sel.id, patch);
+  if (!r || !r.ok) { showToast(`Database option failed: ${(r && r.error) || "unknown error"}`); return; }
+  await reloadTable(sel.id);
+}
+
 const SUPER_ACTION_HANDLERS = {
   "db-add-row": async () => {
     const sel = state.selection;
@@ -33874,6 +33992,18 @@ const SUPER_ACTION_HANDLERS = {
     const sel = state.selection;
     if (sel.kind === "database" && sel.id) await exportDatabaseSpreadsheet(sel.id, sel.data, "ods");
   },
+  "db-templates": async () => {
+    const sel = state.selection;
+    if (sel.kind === "database" && sel.id) await openTemplatesForTable(sel.id, sel.data);
+  },
+  "db-create-extension": async () => {
+    const sel = state.selection;
+    if (sel.kind === "database" && sel.id) openCreateExtensionDialog(sel.id, sel.data);
+  },
+  "db-merge-extension": async () => {
+    const sel = state.selection;
+    if (sel.kind === "database" && sel.id) await openMergeExtensionDialog(sel.id, sel.data);
+  },
   "page-add-to-db": async () => { await addCurrentPageToDatabase(); },
   "page-open-new-tab": async () => {
     const sel = state.selection;
@@ -33893,6 +34023,11 @@ const SUPER_ACTION_HANDLERS = {
     } catch (err) {
       showToast(`Couldn't open file: ${err?.message || err}`);
     }
+  },
+  "page-pull-out-of-db": async () => {
+    const sel = state.selection;
+    if (sel.kind !== "page" || !sel.id || !sel.data?.row) return;
+    openPullOutOfDatabaseDialog(sel.id, sel.data.row, sel.data.title || "");
   },
   "undo-page": async () => {
     const sel = state.selection;
@@ -33960,6 +34095,28 @@ const SUPER_ACTION_HANDLERS = {
       await confirmAndDeleteElement(sel.kind, sel.id, sel.data || null);
     }
   },
+  "element-icon": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
+    openIconPicker(sel.kind, sel.id, superPopupAnchor());
+  },
+  "element-cover": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+    const cover = sel.kind === "page" ? sel.data.properties?.cover : sel.data.cover;
+    openCoverPopover(superPopupAnchor(), sel.kind, sel.id, cover || null, "upload");
+  },
+  "element-remove-cover": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
+    await setViewCover(sel.kind, sel.id, null);
+  },
+  "workspace-clean-assets": async () => {
+    const r = await api.request("clean_orphaned_assets", {});
+    if (!r || !r.ok) { showToast(`Clean failed: ${(r && r.error) || "unknown error"}`); return; }
+    const n = (r.result?.removed || []).length;
+    showToast(n ? `Removed ${n} unused asset${n === 1 ? "" : "s"}` : "No unused assets");
+  },
   "element-history": async () => {
     const sel = state.selection;
     if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
@@ -33979,18 +34136,38 @@ const SUPER_ACTION_HANDLERS = {
     const opts = viewOptionsOf(sel.data, sel.kind);
     await applyViewOption(sel.kind, sel.id, { toc: !opts.toc });
   },
-  "element-max-width": async () => {
+  "element-max-width": async () => { await openElementMaxWidthDialog(); },
+  "element-density-compact": async () => { await applyElementViewOption({ density: "compact" }); },
+  "element-density-normal": async () => { await applyElementViewOption({ density: "normal" }); },
+  "element-density-comfy": async () => { await applyElementViewOption({ density: "comfy" }); },
+  "element-font-sans": async () => { await applyElementViewOption({ font: "sans" }); },
+  "element-font-serif": async () => { await applyElementViewOption({ font: "serif" }); },
+  "element-font-mono": async () => { await applyElementViewOption({ font: "mono" }); },
+  "db-row-limit-50": async () => { await applySuperRowLimit(50); },
+  "db-row-limit-200": async () => { await applySuperRowLimit(200); },
+  "db-row-limit-unlimited": async () => { await applySuperRowLimit(null); },
+  "db-row-limit-custom": async () => {
     const sel = state.selection;
-    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
-    const cur = viewOptionsOf(sel.data, sel.kind).maxWidth;
-    const answer = await promptText("Max width", `Width in pixels (minimum ${MAX_WIDTH_MIN}px, empty for default)`, cur ? String(cur) : "");
+    if (sel.kind !== "database" || !sel.id || !sel.data) return;
+    const cur = viewOptionsOf(sel.data, sel.kind).rowLimit;
+    const answer = await promptText("Page limit", "Number of pages loaded at a time", cur ? String(cur) : "");
     if (answer === null) return;
-    const res = validateMaxWidth(answer);
-    if (!res.ok) { showToast(res.error || "Invalid width"); return; }
-    if (sel.kind === "page" && res.value != null && sel.data.properties && sel.data.properties.full_width) {
-      await toggleFullWidth(sel.id);
-    }
-    await applyViewOption(sel.kind, sel.id, { max_width: res.value });
+    const text = answer.trim();
+    const n = Number(text);
+    if (!text || !Number.isInteger(n) || n <= 0) { showToast("Enter a positive whole number"); return; }
+    await applySuperRowLimit(n);
+  },
+  "db-view-tabs-left": async () => { await applyDatabaseViewListPatch({ view_tabs_position: "left" }); },
+  "db-view-tabs-top": async () => { await applyDatabaseViewListPatch({ view_tabs_position: "top" }); },
+  "db-toggle-page-counts": async () => {
+    const sel = state.selection;
+    if (sel.kind !== "database" || !sel.id || !sel.data) return;
+    await applyDatabaseViewListPatch({ show_view_counts: sel.data.show_view_counts === false });
+  },
+  "db-toggle-all-pages-tab": async () => {
+    const sel = state.selection;
+    if (sel.kind !== "database" || !sel.id || !sel.data) return;
+    await applyDatabaseViewListPatch({ hide_all_rows: !sel.data.hide_all_rows });
   },
   "page-toggle-full-width": async () => {
     const sel = state.selection;
@@ -34063,6 +34240,32 @@ const SUPER_ACTION_HANDLERS = {
     const excluded = !!(state.media.gitIgnored || state.meta.media?.exclude_from_git);
     await toggleMediaGitExcluded(!excluded);
   },
+  "media-selected-copy-path": async () => {
+    const item = currentSelectedMediaItem();
+    if (!item) return;
+    try { await navigator.clipboard.writeText(item.path); showToast(`Copied path: ${item.path}`); }
+    catch { showToast(item.path); }
+  },
+  "media-selected-download": async () => {
+    const item = currentSelectedMediaItem();
+    if (!item) return;
+    await mediaStorageAction("download", item, `Downloaded “${mediaDisplayName(item)}”`);
+  },
+  "media-selected-remove-local": async () => {
+    const item = currentSelectedMediaItem();
+    if (!item) return;
+    await mediaStorageAction("remove_local", item, `Removed local copy of “${mediaDisplayName(item)}”`);
+  },
+  "media-selected-remove-s3": async () => {
+    const item = currentSelectedMediaItem();
+    if (!item) return;
+    await mediaStorageAction("delete_remote", item, `Removed “${mediaDisplayName(item)}” from S3`);
+  },
+  "media-selected-delete": async () => {
+    const item = currentSelectedMediaItem();
+    if (!item) return;
+    await deleteMediaItem(item);
+  },
   "calendar": async () => { await openOverallCalendar(); },
   "calendar-today": async () => {
     const parts = String(todayIso() || "2000-01-01").split("-").map(Number);
@@ -34072,6 +34275,12 @@ const SUPER_ACTION_HANDLERS = {
   "calendar-prev-month": async () => { shiftOverallCalendarMonth(-1); },
   "calendar-next-month": async () => { shiftOverallCalendarMonth(1); },
   "calendar-sources": async () => { state.overallCalendar.sourcesOpen = true; render(); },
+  "calendar-goto-month": async () => {
+    const parts = String(todayIso() || "2000-01-01").split("-").map(Number);
+    const saved = state.calendarMonth && state.calendarMonth.overall;
+    const cur = saved && Number.isFinite(saved.year) && Number.isFinite(saved.month) ? saved : { year: parts[0], month: parts[1] };
+    openCalendarGotoDialog(cur, (next) => { state.calendarMonth.overall = next; render(); });
+  },
   "toggle-sidebar": async () => { toggleSidebar(); },
   "ai-open": async () => { openAiChat(); },
   "ai-new-chat": async () => { startNewAiChat(); },
@@ -34106,6 +34315,14 @@ const SUPER_ACTION_HANDLERS = {
     await checkForUpdatesNow();
     openSettings({ tab: "about" });
   },
+  "palette-clear-recents": async () => {
+    try { localStorage.removeItem(SUPER_RECENT_KEY); } catch { /* ignore */ }
+    showToast("Recent actions cleared");
+  },
+  "palette-reset-frequency": async () => {
+    try { localStorage.removeItem(SUPER_FREQUENCY_KEY); } catch { /* ignore */ }
+    showToast("Action usage stats reset");
+  },
   "theme-change": async () => { openSuperMenu("theme"); },
   "zoom-in": async () => { await api.zoom?.("in"); },
   "zoom-out": async () => { await api.zoom?.("out"); },
@@ -34121,6 +34338,14 @@ const SUPER_ACTION_HANDLERS = {
     try { r = await api.backupWorkspace?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (!r || !r.ok) { showToast(`Backup failed: ${(r && r.error) || "unknown error"}`); return; }
     showToast(`Workspace backed up to ${r.path}`);
+  },
+  "workspace-restore-backup": async () => {
+    if (!api.restoreWorkspaceBackup) { showToast("Restore from backup is unavailable"); return; }
+    let info = null;
+    try { info = await api.restoreWorkspaceBackup?.(); } catch (e) { info = { ok: false, error: String((e && e.message) || e) }; }
+    if (!info) return;
+    if (info.ok === false) { showToast(`Restore failed: ${info.error || "unknown error"}`); return; }
+    if (info.root) await applyWorkspaceInfo(info);
   },
   "settings": async () => { openSettings(); },
   "settings-regional": async () => { openSettings({ tab: "regional" }); },
@@ -36281,6 +36506,11 @@ function renderMediaView() {
   const summary = media.summary || summarizeMedia(media.items);
   const ro = currentReadonly();
   const cardView = media.view !== "list";
+  const selectMedia = (e, path) => {
+    if (e.target.closest?.("button, a, input, label")) return;
+    state.media.selectedPath = state.media.selectedPath === path ? "" : path;
+    render();
+  };
   const listHost = el("div", { class: `media-list ${cardView ? "media-list-cards" : "media-list-rows"}` });
   const renderMediaList = () => {
     const rows = filterMediaItems(media.items, { query: media.query, kind: media.kind, filter: media.filter });
@@ -36314,8 +36544,24 @@ function renderMediaView() {
       const meta = el("div", { class: "media-meta" }, `${formatMediaBytes(item.size)} · ${item.path}`);
       const refsLabel = el("div", { class: "media-refs-label" }, item.orphan ? "Not referenced anywhere in this workspace" : `Referenced ${item.reference_count || 0} time${item.reference_count === 1 ? "" : "s"}:`);
       const refs = item.orphan ? null : renderMediaReferences(item);
+      const selected = state.media.selectedPath === item.path;
+      const pickAttrs = {
+        class: "",
+        onclick: (e) => selectMedia(e, item.path),
+        onkeydown: (e) => {
+          if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.("button, a, input, label")) {
+            e.preventDefault();
+            selectMedia({ target: e.target }, item.path);
+          }
+        },
+        tabindex: "0",
+      };
       if (isCard) {
-        return el("article", { class: `media-card${item.orphan ? " is-orphan" : ""}` },
+        return el("article", {
+          ...pickAttrs,
+          class: `media-card${item.orphan ? " is-orphan" : ""}${selected ? " selected" : ""}`,
+          "aria-selected": selected ? "true" : "false",
+        },
           el("div", { class: "media-card-thumb" }, mediaThumbNode(item)),
           el("div", { class: "media-card-body" },
             el("div", { class: "media-card-main" }, nameRow, meta, refsLabel, refs),
@@ -36323,7 +36569,11 @@ function renderMediaView() {
           ),
         );
       }
-      return el("div", { class: `media-row${item.orphan ? " is-orphan" : ""}` },
+      return el("div", {
+        ...pickAttrs,
+        class: `media-row${item.orphan ? " is-orphan" : ""}${selected ? " selected" : ""}`,
+        "aria-selected": selected ? "true" : "false",
+      },
         el("div", { class: "media-row-thumb" }, mediaThumbNode(item)),
         el("div", { class: "media-row-main" }, nameRow, meta, refsLabel, refs),
         actions,

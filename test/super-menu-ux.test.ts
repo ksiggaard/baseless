@@ -28,6 +28,17 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
   assert.match(app, /super-head-badge/);
   assert.match(app, /displayWorkspaceName\(state\.meta, state\.root\)[\s\S]{0,400}super-head/);
   assert.match(app, /"Read-only"/);
+  assert.match(app, /"aria-modal":\s*"true"/);
+  assert.match(app, /setAttribute\("inert"/);
+  assert.match(app, /removeAttribute\("inert"/);
+  assert.match(app, /e\.key === "Tab"/);
+  assert.match(app, /class: "super-status"/);
+  assert.match(app, /"aria-live":\s*"polite"/);
+  assert.match(app, /tabindex:\s*"-1"/);
+  assert.match(app, /function openElementMaxWidthDialog\(/);
+  assert.match(app, /openElementMaxWidthDialog\(/);
+  assert.match(app, /state\.media\.selectedPath/);
+  assert.match(app, /media-card selected|selected.*media-card|media-selected/);
   assert.match(app, /superMenuNavIndex\(/);
   assert.match(app, /updateSuperActive\(/);
   assert.match(app, /superMenu\.recents/);
@@ -41,7 +52,7 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
   assert.match(menuFn, /readonly:\s*workspaceReadonly\(\)/);
   assert.match(menuFn, /locked:/);
   assert.match(menuFn, /selectedText:\s*selectedTextOutsideAi\(\)\.trim\(\)/);
-  for (const opt of ["revisionActive", "propsPanelOpen", "libraryTab", "mediaView", "mediaOrphans", "mediaGitIgnored"]) {
+  for (const opt of ["revisionActive", "propsPanelOpen", "libraryTab", "mediaView", "mediaOrphans", "mediaGitIgnored", "allowCoverImages", "hasRecentActions", "hasFrequencyStats", "mediaSelected"]) {
     assert.match(menuFn, new RegExp(`${opt}:`), `currentSuperMenuItems passes ${opt}`);
   }
 
@@ -68,10 +79,22 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
     "library-tab-pages", "library-tab-ai", "library-refresh", "library-search",
     "media-add", "media-refresh", "media-toggle-view", "media-show-orphans",
     "media-delete-orphans", "media-toggle-git",
-    "calendar-today", "calendar-prev-month", "calendar-next-month", "calendar-sources",
+    "calendar-today", "calendar-prev-month", "calendar-next-month", "calendar-sources", "calendar-goto-month",
+    "element-icon", "element-cover", "element-remove-cover", "workspace-clean-assets", "page-pull-out-of-db",
+    "db-templates", "db-create-extension", "db-merge-extension",
+    "element-density-compact", "element-density-normal", "element-density-comfy",
+    "element-font-sans", "element-font-serif", "element-font-mono",
+    "db-row-limit-50", "db-row-limit-200", "db-row-limit-unlimited", "db-row-limit-custom",
+    "db-view-tabs-left", "db-view-tabs-top", "db-toggle-page-counts", "db-toggle-all-pages-tab",
+    "palette-clear-recents", "palette-reset-frequency",
+    "media-selected-copy-path", "media-selected-download", "media-selected-remove-local",
+    "media-selected-remove-s3", "media-selected-delete",
   ]) {
     assert.ok(handlersBlock.includes(`"${id}":`), `SUPER_ACTION_HANDLERS handles ${id}`);
   }
+  assert.match(app, /openCalendarGotoDialog\(/);
+  assert.match(app, /workspace-restore-backup/);
+  assert.match(app, /api\.restoreWorkspaceBackup\?\./);
   assert.match(app, /async function checkForUpdatesNow\(/);
 
   assert.match(css, /\.super-item\.disabled/);
@@ -79,6 +102,8 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
   assert.match(css, /\.super-crumb/);
   assert.match(css, /\.super-head/);
   assert.match(css, /\.super-head-badge/);
+  assert.match(css, /\.super-status/);
+  assert.match(css, /\.media-card\.selected, \.media-row\.selected/);
 });
 
 test("guide, typings and ADR document the expanded super tool menu", () => {
@@ -102,6 +127,12 @@ test("guide, typings and ADR document the expanded super tool menu", () => {
   assert.match(dts, /propsPanelOpen\?:/);
   assert.match(dts, /mediaOrphans\?:/);
   assert.ok(existsSync(adrPath), "ADR 0112 exists");
+  const adr3Path = new URL("../docs/adr/0114-super-menu-polish-and-workspace-restore.md", import.meta.url);
+  assert.ok(existsSync(adr3Path), "ADR 0114 exists");
+  const adr3 = readFileSync(adr3Path, "utf8");
+  assert.match(adr3, /restore/i);
+  assert.match(adr3, /inert/i);
+  assert.match(adrIndex, /0114-super-menu-polish-and-workspace-restore\.md/);
   const adr2Path = new URL("../docs/adr/0113-super-menu-registry-and-context.md", import.meta.url);
   assert.ok(existsSync(adr2Path), "ADR 0113 exists");
   const adr2 = readFileSync(adr2Path, "utf8");

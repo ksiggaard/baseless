@@ -28,6 +28,10 @@ export declare function superMenuItems(input?: {
   mediaView?: string;
   mediaOrphans?: number;
   mediaGitIgnored?: boolean;
+  allowCoverImages?: boolean;
+  hasRecentActions?: boolean;
+  hasFrequencyStats?: boolean;
+  mediaSelected?: { path: string; name?: string; orphan?: boolean; remote?: boolean; local?: boolean } | null;
 }): SuperMenuItem[];
 export declare function themeMenuItems(schemes?: { id: string; name: string; dark?: boolean }[], currentId?: string): SuperMenuItem[];
 export declare function filterSuperMenuItems(items: SuperMenuItem[], query?: string, options?: { recentIds?: string[]; frequencies?: Record<string, number> }): SuperMenuItem[];
