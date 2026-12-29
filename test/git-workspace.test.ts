@@ -10,7 +10,7 @@ import {
   configureGitWorkspace, testGitConnection, pushWorkspace, pullWorkspace, syncWorkspace, mergeBranch,
   createBranch, checkoutBranch, closeBranch, listBranches, listConflicts, resolveConflict, abortMerge, commitPending,
   conflictPaths, listFileHistory, fileCommitDiff, fileAtCommit, previousFileAtCommit, restoreFileVersion, listDatabaseHistory, databaseCommitDiff, listRowHistory, rowAtCommit, rowCommitDiff,
-  autoSyncWorkspace, AUTO_SYNC_INTERVALS,
+  autoSyncWorkspace, AUTO_SYNC_INTERVALS, syncMediaGitIgnore,
   pushWorkspace as push,
 } from "../electron/git-workspace.js";
 
@@ -95,6 +95,50 @@ test("init creates main, ignores local/.baseless, commits, pushes and clones", {
     assert.equal(cloned.status.branch, "main");
     assert.equal(readFileSync(join(cloneDir, "docs", "DOC-1.md"), "utf8").includes("base"), true);
     assert.equal(gitStatus(cloneDir).dirty, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("media can be kept out of Git, untracking existing assets without deleting local files", { skip: !hasGit }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-git-media-"));
+  try {
+    const root = join(dir, "ws");
+    seedWorkspace(root);
+    mkdirSync(join(root, "assets", "ab"), { recursive: true });
+    mkdirSync(join(root, "attachments", "cd"), { recursive: true });
+    writeFileSync(join(root, "assets", "ab", "photo.webp"), "image-bytes");
+    writeFileSync(join(root, "attachments", "cd", "icon.png"), "icon-bytes");
+    initGitWorkspace(root, { remoteUrl: "" });
+    let tracked = git(root, ["ls-files"]).split(/\r?\n/);
+    assert.ok(tracked.includes("assets/ab/photo.webp"), `asset tracked initially: ${tracked}`);
+    assert.ok(tracked.includes("attachments/cd/icon.png"), `attachment tracked initially: ${tracked}`);
+    // Mark the workspace setting like workspace_set_media does, then apply Git rules.
+    const ws = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
+    ws.media = { exclude_from_git: true };
+    writeFileSync(join(root, "workspace.json"), JSON.stringify(ws, null, 2) + "\n");
+    syncMediaGitIgnore(root, true);
+    const ignore = readFileSync(join(root, ".gitignore"), "utf8");
+    assert.match(ignore, /# Baseless media library \(kept out of Git\)\nassets\/\nattachments\//);
+    tracked = git(root, ["ls-files"]).split(/\r?\n/);
+    assert.ok(!tracked.includes("assets/ab/photo.webp"), `asset untracked: ${tracked}`);
+    assert.ok(!tracked.includes("attachments/cd/icon.png"), `attachment untracked: ${tracked}`);
+    assert.equal(readFileSync(join(root, "assets", "ab", "photo.webp"), "utf8"), "image-bytes", "local asset preserved");
+    assert.equal(readFileSync(join(root, "attachments", "cd", "icon.png"), "utf8"), "icon-bytes", "local attachment preserved");
+    commitPending(root, "Ignore media");
+    tracked = git(root, ["ls-files"]).split(/\r?\n/);
+    assert.ok(!tracked.some((f) => f.startsWith("assets/") || f.startsWith("attachments/")));
+    // Turning the option off removes only the managed block.
+    const ws2 = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
+    ws2.media.exclude_from_git = false;
+    writeFileSync(join(root, "workspace.json"), JSON.stringify(ws2, null, 2) + "\n");
+    syncMediaGitIgnore(root, false);
+    const off = readFileSync(join(root, ".gitignore"), "utf8");
+    assert.doesNotMatch(off, /Baseless media library/);
+    assert.match(off, /local\//, "existing ignore rules preserved");
+    commitPending(root, "Include media again");
+    tracked = git(root, ["ls-files"]).split(/\r?\n/);
+    assert.ok(tracked.includes("assets/ab/photo.webp"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

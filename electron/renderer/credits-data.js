@@ -18,6 +18,14 @@ export const CREDITS_SECTIONS = [
         note: "Syntax highlighting in code blocks.",
       },
       {
+        name: "KaTeX",
+        version: "0.19.4",
+        license: "MIT",
+        url: "https://katex.org/",
+        copyright: "Copyright © 2013-2020 Khan Academy and other contributors",
+        note: "LaTeX math rendering for math blocks (bundled locally, MathML output).",
+      },
+      {
         name: "Tabler Icons",
         version: "3.62.0",
         license: "MIT",

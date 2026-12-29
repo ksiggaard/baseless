@@ -429,6 +429,73 @@ pub fn set_icon_fields(sync_root: &Path, props: &serde_json::Map<String, Value>)
 }
 
 // ---- Sidebar custom sections (workspace.json `sections`) -------------------
+/// Media library settings from `workspace.json` `media` (optional fields).
+pub fn media_config(sync_root: &Path) -> Value {
+    let v = read_doc(sync_root);
+    let m = v.get("media").and_then(|x| x.as_object());
+    let exclude = m.and_then(|o| o.get("exclude_from_git")).and_then(|x| x.as_bool()).unwrap_or(false);
+    serde_json::json!({ "exclude_from_git": exclude })
+}
+
+/// Persist whether workspace media is kept out of Git (preserves all other
+/// workspace.json fields including recorded media names).
+pub fn set_media_git_excluded(sync_root: &Path, exclude: bool) -> Result<Value, String> {
+    let mut v = read_doc(sync_root);
+    if !v.get("media").map(|x| x.is_object()).unwrap_or(false) {
+        v["media"] = serde_json::json!({});
+    }
+    if let Some(obj) = v.get_mut("media").and_then(|x| x.as_object_mut()) {
+        obj.insert("exclude_from_git".into(), Value::Bool(exclude));
+    }
+    write_doc(sync_root, &v)?;
+    Ok(media_config(sync_root))
+}
+
+/// Record the original uploaded filename for a content-addressed media path
+/// in `workspace.json` `media.names`, so the media library can show a readable
+/// name without changing the deduplicated path on disk.
+pub(crate) fn remember_media_name(sync_root: &Path, rel: &str, name: &str) {
+    let safe = Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or("").trim();
+    if safe.is_empty() || rel.trim().is_empty() {
+        return;
+    }
+    let mut v = read_doc(sync_root);
+    if !v.get("media").map(|x| x.is_object()).unwrap_or(false) {
+        v["media"] = serde_json::json!({});
+    }
+    if let Some(media) = v.get_mut("media").and_then(|x| x.as_object_mut()) {
+        if !media.get("names").map(|x| x.is_object()).unwrap_or(false) {
+            media.insert("names".into(), serde_json::json!({}));
+        }
+        if let Some(names) = media.get_mut("names").and_then(|x| x.as_object_mut()) {
+            names.insert(rel.to_string(), Value::String(safe.to_string()));
+        }
+    }
+    let _ = write_doc(sync_root, &v);
+}
+
+pub(crate) fn forget_media_name(sync_root: &Path, rel: &str) {
+    let mut v = read_doc(sync_root);
+    let Some(names) = v.get_mut("media").and_then(|x| x.as_object_mut()).and_then(|m| m.get_mut("names")).and_then(|x| x.as_object_mut()) else { return; };
+    if names.remove(rel).is_some() {
+        let _ = write_doc(sync_root, &v);
+    }
+}
+
+pub(crate) fn media_names(sync_root: &Path) -> std::collections::HashMap<String, String> {
+    let v = read_doc(sync_root);
+    v.get("media")
+        .and_then(|x| x.get("names"))
+        .and_then(|x| x.as_object())
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(|(k, val)| val.as_str().map(|s| (k.clone(), s.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn read_doc(sync_root: &Path) -> Value {
     let mut v: Value = fs::read_to_string(sync_root.join("workspace.json"))
         .ok()

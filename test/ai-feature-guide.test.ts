@@ -55,6 +55,12 @@ test("built-in feature guide uses progressive disclosure with compact index and 
   assert.match(byId["pages-blocks"], /::: columns/);
   assert.match(byId["pages-blocks"], /inline-database/i);
   assert.match(byId["pages-blocks"], /\[\[DOC-/);
+  assert.match(byId["pages-blocks"], /```math/);
+  assert.match(byId["pages-blocks"], /```graph/);
+  assert.match(byId["pages-blocks"], /KaTeX/);
+  assert.match(byId["pages-blocks"], /graphing calculator/i);
+  assert.match(byId["pages-blocks"], /preview/i);
+  assert.match(byId["pages-blocks"], /xmin|xmax|ymin|ymax/);
   assert.ok(byId["pages-blocks"].length > 1200);
 
   assert.match(byId["databases"], /create_database/);
@@ -131,6 +137,9 @@ test("system prompt exposes the advanced feature map and asks the AI to load det
   assert.match(prompt, /progressiv/i);
   assert.match(prompt, /before (?:building|creating|configuring|authoring)/i);
   for (const id of REQUIRED_TOPICS) assert.ok(prompt.includes(id), `prompt map includes ${id}`);
+  assert.match(prompt, /```math/);
+  assert.match(prompt, /```graph/);
+  assert.match(prompt, /preview/i);
   assert.ok(prompt.length < 25000, `base prompt stays bounded (${prompt.length} chars)`);
   assert.match(prompt, /buttons/i);
   assert.match(prompt, /recurring/i);
@@ -152,6 +161,13 @@ test("advanced AI tool schemas and property normalization support pages, views, 
   const createPage = aiTool("create_page") as any;
   assert.ok(createPage.inputSchema.properties.properties, "create_page accepts properties (e.g. page_type slides)");
   assert.match(createPage.description, /slides|page_type/i);
+  assert.match(createPage.description, /```math/);
+  assert.match(createPage.description, /```graph/);
+  const updatePage = aiTool("update_page") as any;
+  assert.match(updatePage.description, /```math/);
+  assert.match(updatePage.description, /```graph/);
+  const readGuide = aiTool("read_feature_guide") as any;
+  assert.match(readGuide.description, /math|graphing/i);
 
   const upsert = aiTool("upsert_view") as any;
   for (const key of ["layout", "list_items", "board", "calendar", "dashboard", "timeline", "hidden_columns", "hidden_groups", "hide_ungrouped", "group_order", "row_formatting", "summaries", "open_mode"]) {
@@ -207,7 +223,7 @@ test("renderer serves feature guides, docs and ADR explain progressive disclosur
   assert.ok(existsSync(new URL("../electron/ai-feature-guide.d.ts", import.meta.url)));
   assert.match(guide, /read_feature_guide/);
   assert.match(guide, /progressive disclosure/i);
-  for (const word of ["buttons", "formulas", "recurring", "drawings", "charts", "dashboards", "timelines", "calendars", "lists", "tables", "slides"]) {
+  for (const word of ["buttons", "formulas", "recurring", "drawings", "charts", "dashboards", "timelines", "calendars", "lists", "tables", "slides", "math", "graphing"]) {
     assert.match(guide, new RegExp(word, "i"), `AI guide mentions ${word}`);
   }
   assert.match(adr, /progressive disclosure/i);

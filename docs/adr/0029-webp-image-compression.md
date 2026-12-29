@@ -1,6 +1,6 @@
 # ADR-0029: Compress new images to WebP and cap them at 4K
 
-- **Status:** accepted
+- **Status:** accepted (image-icon storage folder superseded by ADR-0110)
 - **Date:** 2026-12-22
 - **Deciders:** Kasper (project owner)
 

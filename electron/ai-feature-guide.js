@@ -6,7 +6,7 @@ export const AI_FEATURE_GUIDE_TOPICS = [
   {
     "id": "pages-blocks",
     "title": "Pages, blocks, tables & inline databases",
-    "summary": "Page markdown, block syntax, columns, tables, page links, inline databases and special fences."
+    "summary": "Page markdown, block syntax, columns, tables, page links, inline databases, math (LaTeX), graphing calculator and special fences."
   },
   {
     "id": "databases",
@@ -66,6 +66,21 @@ export const AI_FEATURE_GUIDES = {
     "- Lists: `- item` (bulleted), `1. item` (numbered), `- [ ] task` / `- [x] done` (to-do). Indent nested items with two spaces or a tab.",
     "- Quote: `> quoted text`. Divider: a standalone `---` line (also the slide separator on Slides pages).",
     "- Code: a fenced block with an optional language tag (`rust`, `python`, `mermaid`, `chart`, `summary`, `button`, ...). Mermaid diagrams use language `mermaid` with Mermaid syntax such as `graph TD` or `sequenceDiagram`.",
+    "- Math block: a fenced `math` block containing LaTeX math (not JSON), rendered with bundled offline KaTeX as MathML. Supports fractions, roots, powers, subscripts, Greek letters, matrices, sums/integrals, delimiters and standard LaTeX. Use a separate top-level fence:",
+    "  ```math",
+    "  \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+    "  ```",
+    "  Add `preview` after the language (` ```math preview `) to hide the LaTeX source and show only the rendered result; the user can toggle it in the block toolbar.",
+    "- Graphing calculator block: a fenced `graph` block (not JSON) with one or more calculator functions, one per line, plus optional window lines. Example:",
+    "  ```graph",
+    "  y = sin(x)",
+    "  y = x^2 - 3",
+    "  xmin = -6",
+    "  xmax = 6",
+    "  ymin = -5",
+    "  ymax = 5",
+    "  ```",
+    "  Supports `y = f(x)` / `y2 =` / `f(x) =` or bare RHS expressions, optional `xmin`/`xmax`/`ymin`/`ymax`/`grid=off` (default window -10..10 both axes), `#`/`//` comments and `;` separators. Expressions support `+ - * / ^`, parentheses, implicit multiplication (`2x`, `2(x+1)`), `pi`/`e`, and functions sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/sqrt/cbrt/abs/ln/log/log10/log2/exp/floor/ceil/round/sign/trunc/min/max/pow/atan2/mod. Do not use non-y equations. Add `preview` (` ```graph preview `) to hide the formulas and show only the rendered graph.",
     "- Spoiler: a fenced `spoiler` block; its text is hidden until revealed.",
     "- Images: a standalone line `![alt](assets/path.webp)` using an existing workspace asset path. In Web mode, remote image lines `![alt](https://...)` are downloaded and replaced with local asset paths automatically.",
     "- Links: normal Markdown `[label](https://...)` links. Page links: a standalone `[[DOC-id]]` line becomes a rich page link block; inline baseless links use `baseless://page/DOC-id` or `baseless://database/TBL-id`.",
@@ -90,6 +105,7 @@ export const AI_FEATURE_GUIDES = {
     "- Button block: a fenced `button` block containing the button config JSON (read `buttons` first).",
     "- Chart block: a fenced `chart` block containing chart JSON (read `charts-summaries`).",
     "- Formula summary/sparkline block: a fenced `summary` block containing summary JSON (read `charts-summaries`).",
+    "- Math and graphing calculator blocks: fenced `math` / `graph` blocks contain plain text (LaTeX or function expressions), never JSON; write them directly in `create_page`/`update_page` markdown. Use ` ```math preview ` / ` ```graph preview ` when the user wants only the rendered output without the formula source.",
     "- Drawing block: prefer `create_drawing`; it appends a real editable `baseless-drawing` block.",
     "- Slides pages: set `page_type:\"slides\"` and separate slides with `---` (read `slides`).",
     "",
@@ -430,7 +446,7 @@ export function buildFeatureGuideIndex() {
     "- create_page/update_page write Markdown blocks and convert Markdown pipe tables into proper table blocks; never hand-write fenced table JSON.",
     "- Drawings use create_drawing; saved database layouts use upsert_view; property configs (formula, recurring date, button, relation, rollup) use add_column/update_column config.",
     "- Slides are normal pages with properties.page_type set to \"slides\" and standalone --- lines separating slides.",
-    "- Page-local advanced blocks (button, chart, summary) are fenced code blocks with JSON bodies; load the matching guide before writing them.",
+    "- Page-local advanced blocks (button, chart, summary) are fenced code blocks with JSON bodies; load the matching guide before writing them. Math (` ```math `) and graphing calculator (` ```graph `) blocks contain plain LaTeX/function text, not JSON; add ` preview` to either fence to hide formulas and show only rendered results.",
     "- Only report success when a tool result confirms it; destructive tools pause for confirmation. Respect read-only workspaces and locked items."
   ].join("\n");
 }

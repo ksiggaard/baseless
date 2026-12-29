@@ -1,7 +1,7 @@
 //! Icons: every page/database can have an emoji icon or an image icon.
 //! - pages: frontmatter properties `icon` / `icon_image` (relative path)
 //! - databases: `icon` / `icon_image` fields on the table entity (new segment)
-//! - image icon: content-addressed file under attachments/<prefix>/<sha256>_<name>
+//! - image icon: content-addressed file in the central assets/ media folder
 use baseless_core::db;
 use baseless_core::protocol::handle_request;
 use serde_json::json;
@@ -107,8 +107,8 @@ fn image_icon_is_content_addressed_and_set_on_page_and_database() {
     let r = call(&mut conn, &root, payload);
     assert_eq!(r["ok"], true, "{r}");
     let rel = r["result"]["icon_image"].as_str().unwrap().to_string();
-    assert!(rel.starts_with("attachments/"), "{rel}");
-    assert!(rel.ends_with("_logo.png"), "{rel}");
+    assert!(rel.starts_with("assets/"), "{rel}");
+    assert!(rel.ends_with(".png"), "{rel}");
     // File is content-addressed by sha256 and exists on disk with the same bytes.
     let sha = format!("{:x}", {
         use sha2::{Digest, Sha256};

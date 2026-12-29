@@ -153,6 +153,25 @@ fn page_search_ignores_frontmatter_and_never_leaks_ids_in_snippets() {
 }
 
 #[test]
+fn drawing_payloads_are_not_indexed_or_exposed_in_search_snippets() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let body = "Intro text\n\n```baseless-drawing\nTOPSECRETPAYLOADVALUE\n\n```\n\nOutro text";
+    let id = mk_page(&mut conn, &root, "Architecture sketch", body);
+    // The compressed drawing payload and fence label are not searchable.
+    assert!(search(&mut conn, &root, "TOPSECRETPAYLOADVALUE").is_empty());
+    let hits = search(&mut conn, &root, "baseless-drawing");
+    assert!(hits.iter().all(|h| h["id"] != id.as_str()), "drawing fence is not indexed: {hits:?}");
+    // A body match still returns a readable snippet without raw drawing data.
+    let hits = search(&mut conn, &root, "outro");
+    let hit = hits.iter().find(|h| h["id"] == id.as_str()).expect("body hit");
+    let snip = hit["snippet"].as_str().unwrap_or("");
+    assert!(snip.to_lowercase().contains("outro"), "snippet: {snip}");
+    assert!(!snip.contains("TOPSECRETPAYLOADVALUE"), "no raw drawing payload: {snip}");
+    assert!(!snip.contains("baseless-drawing"), "no drawing fence: {snip}");
+}
+
+#[test]
 fn row_pages_are_found_by_their_property_values_with_a_readable_snippet() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();

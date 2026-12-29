@@ -26,6 +26,29 @@ pub struct SearchDoc {
     pub parent_title: Option<String>,
 }
 
+/// Remove ` ```baseless-drawing ` fences (and their compressed payloads) from
+/// body text before indexing, so drawing blobs never match queries or appear
+/// in result snippets/previews.
+fn strip_drawing_payloads(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut in_drawing = false;
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !in_drawing && (trimmed == "```baseless-drawing" || trimmed.starts_with("```baseless-drawing ")) {
+            in_drawing = true;
+            continue;
+        }
+        if in_drawing {
+            if trimmed == "```" {
+                in_drawing = false;
+            }
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 /// Build the searchable text for every page and database from the workspace.
 pub fn collect_search_docs(conn: &Connection, sync_root: &Path) -> Vec<SearchDoc> {
     let mut docs: Vec<SearchDoc> = Vec::new();
@@ -70,6 +93,7 @@ pub fn collect_search_docs(conn: &Connection, sync_root: &Path) -> Vec<SearchDoc
                 }
             }
         }
+        let body = strip_drawing_payloads(&body);
         let search_text = if extra.is_empty() { body } else { format!("{body}\n{extra}") };
         let props: Value = props_json.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
         let icon = props.get("icon").and_then(|v| v.as_str()).map(|s| s.to_string());

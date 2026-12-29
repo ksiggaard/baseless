@@ -25,14 +25,14 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "ping" | "ingest" | "query" | "view" | "tables" | "views" | "table"
-            | "sidebar" | "library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info" | "workspace_migrations" | "database_health"
+            | "sidebar" | "library" | "media_library" | "page" | "search" | "export_snapshot" | "workspace_stats" | "workspace_info" | "workspace_migrations" | "database_health"
     )
 }
 
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_set_content" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_set_content" | "workspace_set_media" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -738,8 +738,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("set_icon requires args.id")?;
             let icon = args.get("icon");
             let image_b64 = args.get("image_base64").and_then(|v| v.as_str());
+            let image_path = args.get("image_path").and_then(|v| v.as_str());
             let filename = args.get("filename").and_then(|v| v.as_str());
-            crate::create::set_icon(sync_root, conn, kind, id, icon, image_b64, filename, args.get("icon_color"))
+            crate::create::set_icon(sync_root, conn, kind, id, icon, image_b64, filename, args.get("icon_color"), image_path)
         }
         "store_asset" => {
             let filename = args.get("filename").and_then(|v| v.as_str()).unwrap_or("file");
@@ -748,6 +749,12 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| format!("bad base64: {e}"))?;
             let path = crate::create::store_asset(sync_root, &bytes, filename)?;
             Ok(json!({"path": path}))
+        }
+        "media_library" => crate::media::media_library(conn, sync_root),
+        "delete_media" => {
+            let path = args.get("path").and_then(|v| v.as_str()).ok_or("delete_media requires args.path")?;
+            let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::media::delete_media(conn, sync_root, path, force)
         }
         "clean_orphaned_assets" => {
             let grace = args.get("grace_secs").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -1073,7 +1080,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
                 "last_client": m.last_client, "allow_mcp": m.allow_mcp, "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
                 "sections": crate::workspace::sections(sync_root), "regional": crate::workspace::regional(sync_root),
-                "content": crate::workspace::content(sync_root)}))
+                "content": crate::workspace::content(sync_root), "media": crate::workspace::media_config(sync_root)}))
         }
         "set_workspace_readonly" => {
             let readonly = args.get("readonly").and_then(|v| v.as_bool()).ok_or("set_workspace_readonly requires args.readonly")?;
@@ -1092,6 +1099,11 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "workspace_set_content" => {
             let content = crate::workspace::set_content(sync_root, args)?;
             Ok(json!({"content": content}))
+        }
+        "workspace_set_media" => {
+            let exclude = args.get("exclude_from_git").and_then(|v| v.as_bool()).ok_or("workspace_set_media requires args.exclude_from_git")?;
+            let media = crate::workspace::set_media_git_excluded(sync_root, exclude)?;
+            Ok(json!({"media": media}))
         }
         "set_author" => {
             let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");

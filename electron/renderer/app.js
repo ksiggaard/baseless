@@ -26,6 +26,7 @@ import { planBlockMoveToPage } from "./block-move-model.js";
 import { pickScrollAnchor, scrollTopForAnchor } from "./main-scroll.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement, sidebarRowScrollDelta } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
+import { MEDIA_KIND_FILTERS, MEDIA_VIEW_MODES, normalizeMediaViewMode, mediaContextLabel, mediaKindLabel, mediaDisplayName, filterMediaItems, summarizeMedia } from "./media-model.js";
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings, canStoreFile } from "./content-settings.js";
 import { MERMAID_TEMPLATE, isMermaidLang, mermaidThemeVariables, mermaidErrorText, mermaidSvgIntrinsicSize, mermaidFitView, mermaidZoomView, mermaidPanView, mermaidExportFileName, mermaidSvgForExport, mermaidBackgroundColor } from "./mermaid-block.js";
 import { spoilerRedactionLines } from "./spoiler-block.js";
@@ -44,6 +45,7 @@ import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } fro
 import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, newSlideAppendPlan, splitSlideSteps, slideSettingsFor, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS, reorderSlides, moveSlide } from "./slides-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { TABLE_RENDER_CHUNK, TABLE_AUTOFIT_ROW_CAP, cellEditNeedsReload, tableChunkEnd } from "./database-perf-model.js";
+import { sampleGraph, graphNiceTicks } from "./graph-model.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue, rollupNumberFormat } from "./rollup-model.js";
 import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, RECURRENCE_UNITS, normalizeRecurrence, recurrenceSummary, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
@@ -258,6 +260,7 @@ function adoptMeta(info) {
     sections: normalizeSections(info.sections),
     regional: normalizeRegional(info.regional),
     content: normalizeContentSettings(info.content),
+    media: { exclude_from_git: !!(info.media && info.media.exclude_from_git === true) },
   };
 }
 
@@ -294,9 +297,10 @@ function readStoredJson(key, fallback) {
 
 const state = {
   root: "",
-  meta: { name: "", readonly: false, version: null, allowMcp: true, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "" }, // workspace.json meta (via workspaceInfo)
+  meta: { name: "", readonly: false, version: null, allowMcp: true, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "", media: { exclude_from_git: false } }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   library: { elements: [], filter: "all", query: "", tab: "pages" }, // flat Library view: all pages + databases, Pages / AI tabs
+  media: { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, view: (() => { try { return normalizeMediaViewMode(localStorage.getItem("baseless.mediaView")); } catch { return "cards"; } })() }, // central media library view
   selection: { kind: "welcome" },
   tabs: [],       // [{kind, id, title}] — tabs open in the main area
   activeTab: -1,
@@ -573,6 +577,7 @@ async function loadElement(kind, id) {
   aiCapturedText = "";
   if (state.drawingFocus && (kind !== "page" || id !== state.drawingFocus.pageId)) state.drawingFocus = null;
   if (kind === "library") { await loadLibrary(); return; }
+  if (kind === "media") { await loadMediaLibrary(); return; }
   if (kind === "calendar") { await loadOverallCalendar(); return; }
   if (kind === "settings") { state.selection = { kind: "settings" }; return; }
   if (kind === "workspace") { state.selection = { kind: "workspace" }; return; }
@@ -610,6 +615,44 @@ async function openLibrary({ newTab = false } = {}) {
     state.tabs[state.activeTab] = { kind: "library", id: "library", title: "Library" };
   }
   await loadLibrary();
+}
+
+/** Re-fetch the central Media library (inventory + references + orphans). */
+async function loadMediaLibrary({ silent = false } = {}) {
+  state.drawingFocus = null;
+  if (!silent) {
+    state.media.loading = state.media.items.length === 0;
+    state.media.error = "";
+    state.selection = { kind: "media" };
+    render();
+  }
+  let r = null;
+  try { r = await api.request("media_library"); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (r && r.ok && r.result) {
+    state.media.items = Array.isArray(r.result.items) ? r.result.items : [];
+    state.media.summary = r.result.summary || summarizeMedia(state.media.items);
+    state.media.gitIgnored = r.result.git_ignored === true;
+    state.media.error = "";
+  } else {
+    state.media.error = (r && r.error) || "Could not load media library";
+  }
+  state.media.loading = false;
+  state.selection = { kind: "media" };
+  const activeTab = state.tabs[state.activeTab];
+  if (activeTab && activeTab.kind === "media") activeTab.title = "Media";
+  render();
+}
+
+/** Open the central Media library in the current tab (or a new tab). */
+async function openMediaLibrary({ newTab = false } = {}) {
+  if (newTab || state.activeTab < 0 || !state.tabs[state.activeTab]) {
+    state.tabs.push({ kind: "media", id: "media", title: "Media" });
+    state.activeTab = state.tabs.length - 1;
+  } else {
+    state.tabs[state.activeTab] = { kind: "media", id: "media", title: "Media" };
+  }
+  pushHistory("media", "media");
+  await loadMediaLibrary();
 }
 
 /** Re-fetch every database's rows/columns for the top-level Overall calendar. */
@@ -680,7 +723,9 @@ function openWorkspaceView() {
 
 function syncActiveTabTitle() {
   const t = state.tabs[state.activeTab];
-  if (!t || t.kind === "library" || t.kind === "calendar" || t.kind === "settings" || t.kind === "workspace") return;
+  if (!t) return;
+  if (t.kind === "media") { t.title = "Media"; return; }
+  if (t.kind === "library" || t.kind === "calendar" || t.kind === "settings" || t.kind === "workspace") return;
   if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
   const d = state.selection.data;
   if (!d) return;
@@ -906,7 +951,10 @@ async function refreshAiChats() {
 
 async function reload() {
   state.drawingRefs = {};
+  state.drawingLinks = {};
+  state.inlineTables = {};
   chartTableCache.clear();
+  buttonColumnDefsCache.clear();
   const r = await api.request("ingest");
   if (!r.ok) {
     state.queryError = r.error;
@@ -923,6 +971,7 @@ async function reload() {
 async function reopenSelection() {
   const sel = state.selection;
   if (sel.kind === "library") { const r = await api.request("library"); state.library.elements = r.ok ? (r.result.elements || []) : []; return; }
+  if (sel.kind === "media") { await loadMediaLibrary({ silent: true }); return; }
   if (sel.kind === "calendar") { await loadOverallCalendar(); return; }
   if (sel.kind === "page") await loadPage(sel.id);
   else if (sel.kind === "database" && sel.inlineKey) await loadInlineDatabaseSelection(sel.inlineKey);
@@ -1487,11 +1536,13 @@ const BLOCK_COMMANDS = [
   { type: "__summary", keywords: ["summary", "metric", "kpi", "sparkline", "formula summary", "stat"], label: "Formula summary / sparkline", hint: "Show a metric or sparkline from a numeric or formula column" },
   { type: "__button", keywords: ["button", "action", "flow", "automation", "run", "script"], label: "Button", hint: "Add a button that runs actions (dialog, set variable, branch, database…)" },
   { type: "__mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "graph", "sequence"], label: "Mermaid diagram", hint: "Render a flowchart, sequence or gantt chart from text" },
+  { type: "__math", keywords: ["math", "latex", "equation", "formula", "katex", "symbol", "algebra"], label: "Math", hint: "Render advanced LaTeX math (fractions, roots, matrices, sums…)" },
+  { type: "__graph", keywords: ["graph", "function", "plot", "calculator", "graphing calculator", "texas", "curve"], label: "Graphing calculator", hint: "Plot y = f(x) functions on axes like a graphing calculator" },
   { type: "divider", keywords: ["divider", "hr", "separator", "line"], label: "Divider", hint: "Visually divide blocks" },
   { type: "step", keywords: ["step", "step break", "+++", "reveal", "slides"], label: "Step break", hint: "Reveal the next part of a slide during a presentation (+++)" },
-  { type: "__image", keywords: ["image", "img", "picture", "photo", "picture", "asset"], label: "Image", hint: "Insert an image from a file" },
-  { type: "__audio", keywords: ["audio", "sound", "voice", "record", "recording", "microphone", "mic", "music"], label: "Audio", hint: "Insert an audio file or record from the microphone" },
-  { type: "__video", keywords: ["video", "movie", "clip", "record", "recording", "webcam", "camera", "film"], label: "Video", hint: "Upload a video file or record with the webcam" },
+  { type: "__image", keywords: ["image", "img", "picture", "photo", "asset", "media"], label: "Image", hint: "Choose an image from the Media library or upload a new one" },
+  { type: "__audio", keywords: ["audio", "sound", "voice", "record", "recording", "microphone", "mic", "music", "media"], label: "Audio", hint: "Choose audio, upload a file or record from the microphone" },
+  { type: "__video", keywords: ["video", "movie", "clip", "record", "recording", "webcam", "camera", "film", "media"], label: "Video", hint: "Choose video from Media, upload a file or record with the webcam" },
   { type: "table", keywords: ["table", "grid", "spreadsheet", "sheet"], label: "Table", hint: "Insert a table with rows, columns and merges" },
 ];
 
@@ -1504,7 +1555,7 @@ function newBlock(type = "paragraph", text = "", checked = false, depth = 0) {
 }
 
 const LIST_TYPES = new Set(["bullet", "numbered", "todo"]);
-const NON_EDITABLE_BLOCKS = new Set(["divider", "step", "image", "audio", "video", "link", "table", "inlinedb", "pagelink", "drawing"]);
+const NON_EDITABLE_BLOCKS = new Set(["divider", "step", "image", "audio", "video", "link", "table", "inlinedb", "pagelink", "drawing", "math", "graph"]);
 
 /** Table, inline database and drawing blocks can opt into near-full-width layout. */
 function blockIsFullWidth(block) {
@@ -1950,7 +2001,7 @@ function applyCommand(type) {
       rerenderMain();
     }
     closeSlash();
-    pickImageForBlock(uid);
+    openImageChooserForBlock(uid);
     return;
   }
   if (type === "__audio") {
@@ -2066,6 +2117,22 @@ function applyCommand(type) {
     });
     return;
   }
+  if (type === "__math" || type === "__graph") {
+    const uid = slash.blockUid;
+    const blocks = editorBlocks();
+    const b = blocks.find((x) => x.__uid === uid);
+    closeSlash();
+    if (!b) return;
+    b.type = type === "__math" ? "math" : "graph";
+    b.text = "";
+    delete b.lang;
+    delete b.line_numbers;
+    delete b.preview_only;
+    blocksCommit();
+    rerenderMain();
+    focusBlock(uid);
+    return;
+  }
   if (type === "__mermaid") {
     const uid = slash.blockUid;
     const blocks = editorBlocks();
@@ -2117,8 +2184,8 @@ function focusBlock(uid, where = "end", offset = null) {
   const applyFocus = () => {
     const row = document.querySelector(`[data-block-uid="${uid}"]`);
     if (!row || !row.isConnected) return;
-    // Code blocks are a textarea; everything else is a contenteditable div.
-    const codeInput = row.querySelector(".code-input");
+    // Code/math/graph blocks are textareas; everything else is contenteditable.
+    const codeInput = row.querySelector(".code-input, .math-source, .graph-source");
     if (codeInput && codeInput.isConnected) {
       setActiveBlock(uid);
       codeInput.focus();
@@ -3198,7 +3265,7 @@ function renderSidebarSection(key, label, count, body, opts = {}) {
 
 /** Default type icon (monochrome, mapped to Tabler): page vs database. */
 function defaultTypeIcon(kind, extraClass = "") {
-  const name = kind === "database" ? "table_chart" : kind === "library" ? "library_books" : "description";
+  const name = kind === "database" ? "table_chart" : kind === "library" ? "library_books" : kind === "media" ? "image" : "description";
   return el("span", { class: `el-icon mi sidebar-icon sidebar-default-icon ${extraClass}`.trim() }, name);
 }
 
@@ -11304,6 +11371,8 @@ function renderCompactSidebar() {
   }, el("span", { class: "mi" }, "edit_square"));
   const libraryBtn = iconBtn(el("span", { class: "mi" }, "library_books"), "Library — all pages and databases",
     () => openLibrary(), { active: state.selection.kind === "library" });
+  const mediaBtn = iconBtn(el("span", { class: "mi" }, "image"), "Media — images, videos, audio and files",
+    () => openMediaLibrary(), { active: state.selection.kind === "media" });
   const calendarBtn = iconBtn(el("span", { class: "mi" }, "calendar_month"), "Calendar — dates across all databases",
     () => openOverallCalendar(), { active: state.selection.kind === "calendar" });
 
@@ -11358,7 +11427,7 @@ function renderCompactSidebar() {
     el("div", { class: "compact-rail" },
       el("div", { class: "compact-top" },
         brandBtn,
-        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn, calendarBtn),
+        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn, mediaBtn, calendarBtn),
       ),
       recentBtns.length ? el("div", { class: "compact-sep", role: "separator", "aria-hidden": "true" }) : null,
       el("div", { class: "compact-recents" }, ...recentBtns, overlayBtn),
@@ -11486,6 +11555,12 @@ function renderSidebarContent() {
         el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
           el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "library_books")),
           el("span", { class: "item-label" }, "Library"),
+        ),
+      ),
+      el("div", { class: `sidebar-row${state.selection.kind === "media" ? " active" : ""}` },
+        el("button", { class: "item", title: "Media — images, videos, audio and files", onclick: () => openMediaLibrary() },
+          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "image")),
+          el("span", { class: "item-label" }, "Media"),
         ),
       ),
       el("div", { class: `sidebar-row${state.selection.kind === "calendar" ? " active" : ""}` },
@@ -11798,10 +11873,34 @@ function ensureWorkspaceMigrations(info) {
   });
 }
 
-/** Adopt a workspace switch: refresh meta, gate migrations, re-ingest, reset tabs/selection. */
-async function applyWorkspaceInfo(info) {
+/** Release workspace-scoped caches before switching to another workspace. */
+function resetWorkspaceCaches() {
   state.drawingFocus = null;
   state.drawingRefs = {};
+  state.drawingLinks = {};
+  state.inlineTables = {};
+  state.tableSort = {};
+  state.tablePage = {};
+  state.tableView = {};
+  state.calendarMonth = {};
+  state.dashboardEdit = {};
+  state.timelineZoom = {};
+  state.rowSelection = {};
+  state.pageLayoutTab = {};
+  state.pageSectionCollapsed = {};
+  state.overallCalendar = { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false };
+  state.library.elements = [];
+  const mediaView = normalizeMediaViewMode(state.media?.view);
+  state.media = { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, view: mediaView };
+  state.selectedBlocks = new Set();
+  state.revealedSpoilers = new Set();
+  chartTableCache.clear();
+  buttonColumnDefsCache.clear();
+}
+
+/** Adopt a workspace switch: refresh meta, gate migrations, re-ingest, reset tabs/selection. */
+async function applyWorkspaceInfo(info) {
+  resetWorkspaceCaches();
   adoptMeta(info);
   if (!(await ensureWorkspaceMigrations(info))) return;
   await api.request("ingest");
@@ -13305,11 +13404,13 @@ function renderIconPicker() {
 
   // Image tab: the file upload lives in its own tab (with a preview of the current image icon).
   const currentEl = state.elements.find((e) => e.kind === kind && e.id === id);
+  const mediaIconBtn = el("button", { class: "small-btn icon-media-btn", type: "button", onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); closeIconPicker(); openMediaLibraryPicker({ kind: "image", title: "Choose icon image", onPick: async (path) => { await applyIcon(kind, id, { image_path: path }); } }); } }, "Choose from Media library…");
   const imageTab = el("div", { class: "icon-image-tab" },
     currentEl?.icon_image
       ? el("div", { class: "icon-image-preview" }, el("img", { src: attachmentUrl(currentEl.icon_image), alt: "" }), el("span", { class: "rootline" }, "Current image icon"))
       : null,
     drop,
+    mediaIconBtn,
   );
   const imageHint = el("div", { class: "icon-image-hint" }, "Upload an image to use as the icon (stored as a content-addressed attachment).");
 
@@ -14743,7 +14844,7 @@ function renderBlockMenu() {
 
   if (blockMenu.submenu === "turn") {
     const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
-    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "divider", "step", "table"];
+    const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "math", "graph", "divider", "step", "table"];
     for (const t of turnTypes) {
       const c = BLOCK_COMMANDS.find((x) => x.type === t);
       if (!c) continue;
@@ -16862,6 +16963,287 @@ function scheduleCodeHighlight(codeBlockEl, text, lang) {
   }
 }
 
+/** Auto-size a simple block textarea (math/graph source) to its content. */
+function autosizeBlockSource(ta, minH = 54, maxH = 260) {
+  if (!ta || !ta.isConnected) return;
+  ta.style.height = "auto";
+  ta.style.height = `${Math.max(minH, Math.min(maxH, ta.scrollHeight))}px`;
+}
+
+// ---- Math blocks (bundled KaTeX, MathML output, lazy-loaded) ---------------
+let katexLibPromise = null;
+function loadKatexLib() {
+  if (!katexLibPromise) katexLibPromise = import("./math.bundle.js").then((mod) => mod.default || mod);
+  return katexLibPromise;
+}
+
+function scheduleMathRender(host, text, immediate = false) {
+  if (!host) return;
+  host.__mathText = text;
+  if (host.__mathTimer) clearTimeout(host.__mathTimer);
+  host.__mathTimer = setTimeout(() => {
+    host.__mathTimer = null;
+    void renderMathPreview(host, host.__mathText);
+  }, immediate ? 0 : 120);
+}
+
+async function renderMathPreview(host, text) {
+  if (!host || !host.isConnected) return;
+  const seq = (host.__mathSeq || 0) + 1;
+  host.__mathSeq = seq;
+  const src = String(text ?? "").trim();
+  host.classList.remove("has-error");
+  if (!src) {
+    host.replaceChildren(el("div", { class: "math-placeholder" }, "Type LaTeX math, for example \\frac{a}{b} = c"));
+    return;
+  }
+  try {
+    const katex = await loadKatexLib();
+    if (!host.isConnected || host.__mathSeq !== seq) return;
+    const html = katex.renderToString(src, { output: "mathml", displayMode: true, throwOnError: true, strict: "ignore" });
+    const rendered = el("div", { class: "math-render" });
+    rendered.innerHTML = html;
+    host.replaceChildren(rendered);
+    host.classList.remove("has-error");
+  } catch (err) {
+    if (!host.isConnected || host.__mathSeq !== seq) return;
+    host.classList.add("has-error");
+    const message = String((err && err.message) || err || "Invalid math").replace(/^KaTeX parse error:\s*/i, "");
+    host.replaceChildren(el("div", { class: "math-error", role: "status" }, `Math error: ${message}`));
+  }
+}
+
+function renderMathBlock(block, uid, blocks) {
+  const preview = el("div", { class: "math-preview", "aria-label": "Rendered math" });
+  const source = el("textarea", {
+    class: "math-source", spellcheck: "false", wrap: "off", "data-uid": String(uid),
+    placeholder: "LaTeX math, e.g. \\frac{a}{b} = \\sqrt{x}",
+    "aria-label": "LaTeX math source",
+  });
+  source.value = block.text || "";
+  const toggleBtn = el("button", {
+    class: "small-btn math-source-toggle", type: "button", title: "Hide formula", "aria-label": "Hide formula", "aria-pressed": "false",
+    onmousedown: (e) => {
+      e.preventDefault();
+      block.preview_only = block.preview_only !== true;
+      syncSourceVisibility();
+      blocksCommit();
+      if (!block.preview_only) requestAnimationFrame(() => { autosizeBlockSource(source); source.focus(); });
+    },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "code_off"));
+  const copyBtn = el("button", {
+    class: "small-btn math-copy", type: "button", title: "Copy LaTeX", "aria-label": "Copy LaTeX",
+    onmousedown: (e) => { e.preventDefault(); try { navigator.clipboard?.writeText(block.text || "").catch(() => {}); } catch { /* ignore */ } showToast("Copied math"); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "copy"));
+  const wrap = el("div", { class: "math-block" },
+    el("div", { class: "math-toolbar" }, el("span", { class: "math-label" }, "LaTeX math"), el("span", { class: "math-spacer" }), toggleBtn, copyBtn),
+    preview,
+    source,
+  );
+  function syncSourceVisibility() {
+    const hidden = block.preview_only === true;
+    wrap.classList.toggle("source-hidden", hidden);
+    source.hidden = hidden;
+    setTablerIcon(toggleBtn, hidden ? "code" : "code_off");
+    const label = hidden ? "Show formula" : "Hide formula";
+    toggleBtn.title = label;
+    toggleBtn.setAttribute("aria-label", label);
+    toggleBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
+  }
+  syncSourceVisibility();
+  source.addEventListener("input", () => {
+    block.text = source.value;
+    scheduleMathRender(preview, block.text);
+    autosizeBlockSource(source);
+    blocksCommit();
+  });
+  source.addEventListener("focus", () => setActiveBlock(uid));
+  scheduleMathRender(preview, block.text, true);
+  requestAnimationFrame(() => autosizeBlockSource(source));
+  return wrap;
+}
+
+// ---- Graphing calculator blocks (SVG function graphs) ----------------------
+let graphSvgSeq = 0;
+
+function formatGraphNumber(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "";
+  if (Math.abs(v) < 1e-10) return "0";
+  const abs = Math.abs(v);
+  if (abs >= 1e6 || abs < 1e-4) return v.toExponential(2).replace(/\.?0+e/, "e");
+  return String(Math.round(v * 1e6) / 1e6);
+}
+
+function graphSvgMarkup(sampled) {
+  const W = 640;
+  const H = 400;
+  const pad = { left: 48, right: 18, top: 16, bottom: 32 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const { xmin, xmax, ymin, ymax } = sampled.window;
+  const sx = (x) => pad.left + ((x - xmin) / (xmax - xmin)) * plotW;
+  const sy = (y) => pad.top + (1 - (y - ymin) / (ymax - ymin)) * plotH;
+  const clipId = `graph-clip-${++graphSvgSeq}`;
+  const out = [];
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="graph-svg" role="img" aria-label="Function graph">`);
+  out.push(`<defs><clipPath id="${clipId}"><rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}"/></clipPath></defs>`);
+  const xTicks = graphNiceTicks(xmin, xmax, 8);
+  const yTicks = graphNiceTicks(ymin, ymax, 8);
+  if (sampled.grid) {
+    out.push('<g class="graph-grid">');
+    for (const x of xTicks) {
+      const px = sx(x);
+      if (px >= pad.left - 0.5 && px <= pad.left + plotW + 0.5) out.push(`<line class="graph-grid-line" x1="${px.toFixed(1)}" y1="${pad.top}" x2="${px.toFixed(1)}" y2="${pad.top + plotH}"/>`);
+    }
+    for (const y of yTicks) {
+      const py = sy(y);
+      if (py >= pad.top - 0.5 && py <= pad.top + plotH + 0.5) out.push(`<line class="graph-grid-line" x1="${pad.left}" y1="${py.toFixed(1)}" x2="${pad.left + plotW}" y2="${py.toFixed(1)}"/>`);
+    }
+    out.push("</g>");
+  }
+  if (xmin <= 0 && xmax >= 0) {
+    const ax = sx(0);
+    out.push(`<line class="graph-axis-line" x1="${ax.toFixed(1)}" y1="${pad.top}" x2="${ax.toFixed(1)}" y2="${pad.top + plotH}"/>`);
+  }
+  if (ymin <= 0 && ymax >= 0) {
+    const ay = sy(0);
+    out.push(`<line class="graph-axis-line" x1="${pad.left}" y1="${ay.toFixed(1)}" x2="${pad.left + plotW}" y2="${ay.toFixed(1)}"/>`);
+  }
+  out.push('<g class="graph-labels">');
+  for (const x of xTicks) {
+    const px = sx(x);
+    if (px < pad.left - 0.5 || px > pad.left + plotW + 0.5) continue;
+    out.push(`<text class="graph-tick-label" x="${px.toFixed(1)}" y="${pad.top + plotH + 19}" text-anchor="middle">${escapeHtml(formatGraphNumber(x))}</text>`);
+  }
+  for (const y of yTicks) {
+    const py = sy(y);
+    if (py < pad.top - 0.5 || py > pad.top + plotH + 0.5) continue;
+    out.push(`<text class="graph-tick-label" x="${pad.left - 8}" y="${py.toFixed(1)}" text-anchor="end" dominant-baseline="middle">${escapeHtml(formatGraphNumber(y))}</text>`);
+  }
+  out.push("</g>");
+  const spanY = ymax - ymin;
+  out.push(`<g class="graph-curves" clip-path="url(#${clipId})">`);
+  for (const curve of sampled.curves) {
+    const parts = [];
+    for (const seg of curve.segments) {
+      for (let i = 0; i < seg.length; i++) {
+        const p = seg[i];
+        const clampedY = Math.max(ymin - spanY * 4, Math.min(ymax + spanY * 4, p.y));
+        parts.push(`${i === 0 ? "M" : "L"}${sx(p.x).toFixed(2)} ${sy(clampedY).toFixed(2)}`);
+      }
+    }
+    if (parts.length) out.push(`<path class="graph-curve" d="${parts.join(" ")}" fill="none" stroke="${curve.color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><title>${escapeHtml(curve.source)}</title></path>`);
+  }
+  out.push("</g>");
+  out.push(`<rect class="graph-plot-border" x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="none"/>`);
+  out.push("</svg>");
+  return out.join("");
+}
+
+function renderGraphPreview(host, block, zoomLabel = null) {
+  if (!host) return;
+  const source = String(block.text || "").trim();
+  if (!source) {
+    host.classList.remove("has-error");
+    host.replaceChildren(el("div", { class: "graph-placeholder" }, "Type a function such as y = sin(x) to draw it. Multiple lines plot multiple curves; use xmin/xmax/ymin/ymax to set the window."));
+    if (zoomLabel) zoomLabel.textContent = "";
+    return;
+  }
+  const sampled = sampleGraph(source, { samples: 720, zoom: Number(block.__graphZoom) || 1 });
+  const wrap = el("div", { class: "graph-render" });
+  wrap.innerHTML = graphSvgMarkup(sampled);
+  if (sampled.curves.length) {
+    wrap.append(el("div", { class: "graph-legend" }, ...sampled.curves.map((curve) =>
+      el("span", { class: "graph-legend-item" }, el("span", { class: "graph-legend-dot", style: `background:${curve.color}` }), curve.source),
+    )));
+  }
+  if (sampled.errors.length) {
+    wrap.append(el("div", { class: "graph-errors", role: "status" }, ...sampled.errors.map((msg) => el("div", { class: "graph-error" }, msg))));
+  }
+  host.classList.toggle("has-error", sampled.curves.length === 0 && sampled.errors.length > 0);
+  host.replaceChildren(wrap);
+  if (zoomLabel) {
+    const w = sampled.window;
+    zoomLabel.textContent = `x [${formatGraphNumber(w.xmin)}, ${formatGraphNumber(w.xmax)}] · y [${formatGraphNumber(w.ymin)}, ${formatGraphNumber(w.ymax)}]`;
+  }
+}
+
+function renderGraphBlock(block, uid, blocks) {
+  const preview = el("div", { class: "graph-preview", "aria-label": "Function graph preview" });
+  const zoomLabel = el("span", { class: "graph-window-label" });
+  const source = el("textarea", {
+    class: "graph-source", spellcheck: "false", wrap: "off", "data-uid": String(uid),
+    placeholder: "y = sin(x)\n# optional window:\nxmin = -10\nxmax = 10\nymin = -10\nymax = 10",
+    "aria-label": "Graphing calculator expressions",
+  });
+  source.value = block.text || "";
+  let timer = 0;
+  const rerender = () => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    renderGraphPreview(preview, block, zoomLabel);
+  };
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = 0; renderGraphPreview(preview, block, zoomLabel); }, 100);
+  };
+  const zoom = (factor) => {
+    const cur = Number(block.__graphZoom) || 1;
+    block.__graphZoom = Math.max(0.1, Math.min(100, cur * factor));
+    rerender();
+  };
+  const toggleBtn = el("button", {
+    class: "small-btn graph-source-toggle", type: "button", title: "Hide formula", "aria-label": "Hide formula", "aria-pressed": "false",
+    onmousedown: (e) => {
+      e.preventDefault();
+      block.preview_only = block.preview_only !== true;
+      syncSourceVisibility();
+      blocksCommit();
+      if (!block.preview_only) requestAnimationFrame(() => { autosizeBlockSource(source); source.focus(); });
+    },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "code_off"));
+  const copyBtn = el("button", {
+    class: "small-btn", type: "button", title: "Copy expressions", "aria-label": "Copy expressions",
+    onmousedown: (e) => { e.preventDefault(); try { navigator.clipboard?.writeText(block.text || "").catch(() => {}); } catch { /* ignore */ } showToast("Copied graph expressions"); },
+  }, el("span", { class: "mi", "aria-hidden": "true" }, "copy"));
+  const zoomOut = el("button", { class: "small-btn graph-zoom-btn", type: "button", title: "Zoom out", "aria-label": "Zoom out", onmousedown: (e) => { e.preventDefault(); zoom(0.8); } }, "−");
+  const zoomIn = el("button", { class: "small-btn graph-zoom-btn", type: "button", title: "Zoom in", "aria-label": "Zoom in", onmousedown: (e) => { e.preventDefault(); zoom(1.25); } }, "+");
+  const zoomReset = el("button", { class: "small-btn graph-zoom-btn", type: "button", title: "Reset zoom", "aria-label": "Reset zoom", onmousedown: (e) => { e.preventDefault(); block.__graphZoom = 1; rerender(); } }, "Reset");
+  const wrap = el("div", { class: "graph-block" },
+    el("div", { class: "graph-toolbar" },
+      el("span", { class: "graph-label" }, "Graphing calculator"),
+      el("span", { class: "graph-spacer" }),
+      zoomLabel,
+      el("span", { class: "graph-zoom-controls" }, zoomOut, zoomIn, zoomReset),
+      toggleBtn,
+      copyBtn,
+    ),
+    preview,
+    source,
+  );
+  function syncSourceVisibility() {
+    const hidden = block.preview_only === true;
+    wrap.classList.toggle("source-hidden", hidden);
+    source.hidden = hidden;
+    setTablerIcon(toggleBtn, hidden ? "code" : "code_off");
+    const label = hidden ? "Show formula" : "Hide formula";
+    toggleBtn.title = label;
+    toggleBtn.setAttribute("aria-label", label);
+    toggleBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
+  }
+  syncSourceVisibility();
+  source.addEventListener("input", () => {
+    block.text = source.value;
+    schedule();
+    autosizeBlockSource(source);
+    blocksCommit();
+  });
+  source.addEventListener("focus", () => setActiveBlock(uid));
+  rerender();
+  requestAnimationFrame(() => autosizeBlockSource(source));
+  return wrap;
+}
+
 /** Render the code block component: language picker (top-left), copy (top-right),
  *  optional line-number gutter, highlighted <pre> behind a transparent textarea,
  *  and Mermaid actions (hide code, save SVG, fullscreen viewer). */
@@ -17265,6 +17647,8 @@ function slideSummaryText(blocks) {
     if (b.type === "video") return "Video";
     if (b.type === "audio") return "Audio";
     if (b.type === "drawing") return "Drawing";
+    if (b.type === "math") return "Math";
+    if (b.type === "graph") return "Graph";
     if (b.type === "table") return "Table";
     if (b.type === "pagelink" || b.type === "link") return "Link";
   }
@@ -18281,13 +18665,16 @@ function openAudioChooser(uid) {
   }
   const choose = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); pickAudioFileForBlock(uid); } },
     el("span", { class: "mi", "aria-hidden": "true" }, "audio_file"), "Choose audio file");
+  const library = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); openAudioFromLibrary(uid); } },
+    el("span", { class: "mi", "aria-hidden": "true" }, "image"), "Media library");
   const record = el("button", { class: "small-btn primary", type: "button", onmousedown: (e) => { e.preventDefault(); close(); startAudioRecording({ insertUid: uid }); } },
     el("span", { class: "mi", "aria-hidden": "true" }, "mic"), "Record from microphone");
   overlay.append(el("div", { class: "confirm-dialog audio-choose-dialog", role: "dialog" },
     el("div", { class: "confirm-title" }, "Add audio"),
-    el("div", { class: "confirm-msg" }, "Choose an audio file from this computer, or record from the microphone. Recordings are compressed to WebM/Opus (128 kbps)."),
+    el("div", { class: "confirm-msg" }, "Choose an audio file from this computer, reuse one from the Media library, or record from the microphone. Recordings are compressed to WebM/Opus (128 kbps)."),
     el("div", { class: "confirm-actions" },
       el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+      library,
       choose,
       record,
     ),
@@ -18295,6 +18682,17 @@ function openAudioChooser(uid) {
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", onKey, true);
   document.body.append(overlay);
+}
+
+function openAudioFromLibrary(uid) {
+  if (!canAddAudio()) { showToast("Audio files are disabled in this workspace"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  openMediaLibraryPicker({ kind: "audio", title: "Choose audio", onPick: (path) => {
+    if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+    insertAudioBlockInCurrentPage(uid, path);
+    showToast("Audio added");
+  } });
 }
 
 async function pickAudioFileForBlock(uid) {
@@ -18646,6 +19044,8 @@ function openVideoChooser(uid) {
   const webcamAvailable = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function" && typeof MediaRecorder !== "undefined");
   const choose = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); pickVideoFileForBlock(uid); } },
     el("span", { class: "mi", "aria-hidden": "true" }, "video"), "Choose video file");
+  const library = el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); openVideoFromLibrary(uid); } },
+    el("span", { class: "mi", "aria-hidden": "true" }, "image"), "Media library");
   const record = el("button", {
     class: "small-btn primary", type: "button",
     disabled: webcamAvailable ? null : "",
@@ -18654,9 +19054,10 @@ function openVideoChooser(uid) {
   }, el("span", { class: "mi", "aria-hidden": "true" }, "camera"), "Record with webcam");
   overlay.append(el("div", { class: "confirm-dialog video-choose-dialog", role: "dialog" },
     el("div", { class: "confirm-title" }, "Add video"),
-    el("div", { class: "confirm-msg" }, "Choose a video file from this computer, or record with your webcam. Recordings are saved as local video in the workspace." + (webcamAvailable ? "" : " Webcam recording is not available on this device.")),
+    el("div", { class: "confirm-msg" }, "Choose a video file from this computer, reuse one from the Media library, or record with your webcam. Recordings are saved in the workspace assets folder." + (webcamAvailable ? "" : " Webcam recording is not available on this device.")),
     el("div", { class: "confirm-actions" },
       el("button", { class: "small-btn", type: "button", onmousedown: (e) => { e.preventDefault(); close(); } }, "Cancel"),
+      library,
       choose,
       record,
     ),
@@ -18664,6 +19065,17 @@ function openVideoChooser(uid) {
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", onKey, true);
   document.body.append(overlay);
+}
+
+function openVideoFromLibrary(uid) {
+  if (!canAddVideo()) { showToast("Video files are disabled in this workspace"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  openMediaLibraryPicker({ kind: "video", title: "Choose video", onPick: (path) => {
+    if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+    insertVideoBlockInCurrentPage(uid, path);
+    showToast("Video added");
+  } });
 }
 
 async function pickVideoFileForBlock(uid) {
@@ -20125,6 +20537,30 @@ async function compressImageForStorage(name, base64, mime = "") {
  * Captures the page identity before awaiting so a selection change while a
  * picker or asset store is in flight cannot land the image in another page.
  */
+/** Insert an image block reusing a file already in the central media library. */
+function insertImageBlockFromPath(afterUid, path, alt = "image") {
+  const blocks = editorBlocks();
+  if (!blocks) return false;
+  const nb = newBlock("image", formatImageLine({ alt: alt || "image", path }));
+  nb.__uid = blockEditorData().__uid.next++;
+  const idx = blocks.findIndex((b) => String(b.__uid) === String(afterUid));
+  if (idx >= 0) blocks.splice(idx + 1, 0, nb);
+  else blocks.push(nb);
+  blocksCommit();
+  rerenderMain();
+  return true;
+}
+
+function openImageChooserForBlock(afterUid) {
+  if (!canAddImages()) { showToast("Images are disabled in this workspace"); return; }
+  const pageId = state.selection.kind === "page" ? state.selection.id : null;
+  if (!pageId) return;
+  openMediaLibraryPicker({ kind: "image", title: "Choose image", onPick: (path, item) => {
+    if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+    insertImageBlockFromPath(afterUid, path, item?.name || "image");
+  } });
+}
+
 async function insertImageFromBase64({ name, base64, mime = "" }, placement = null) {
   if (!canAddImages()) { showToast("Images are disabled in this workspace"); return; }
   const pageId = state.selection.kind === "page" ? state.selection.id : null;
@@ -25227,6 +25663,12 @@ function renderBlockRow(block, index, blocks) {
   if (type === "video") {
     return el("div", selectableAttrs(), controls(), renderVideoBlock(block, uid, blocks));
   }
+  if (type === "math") {
+    return el("div", selectableAttrs(), controls(), renderMathBlock(block, uid, blocks));
+  }
+  if (type === "graph") {
+    return el("div", selectableAttrs(), controls(), renderGraphBlock(block, uid, blocks));
+  }
   if (type === "link") {
     return el("div", selectableAttrs(), controls(), renderLinkBlock(block));
   }
@@ -28234,6 +28676,12 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
     el("div", { class: "cover-dropzone-title" }, "Click to upload, drop an image here, or paste"),
     el("div", { class: "cover-dropzone-hint" }, `PNG, JPG, GIF, WebP, SVG · ${formatShortcut("V", APP_PLATFORM)} pastes from the clipboard`),
   );
+  const coverMediaBtn = el("button", { class: "small-btn cover-media-btn", type: "button", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); }, onclick: (e) => {
+    e.preventDefault(); e.stopPropagation();
+    close();
+    openMediaLibraryPicker({ kind: "image", title: "Choose cover image", onPick: async (path) => { await setViewCover(kind, id, path); } });
+  } }, "Choose from Media library…");
+  const coverUploadBody = el("div", { class: "cover-upload-body" }, dropZone, coverMediaBtn);
   const chooseFile = async () => {
     if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
     const pick = await api.pickImage();
@@ -28309,7 +28757,7 @@ function openCoverPopover(anchor, kind, id, current, initialTab = "upload") {
       class: `cover-tab${tab === t.key ? " active" : ""}`,
       onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); if (tab === t.key) return; tab = t.key; draw(); },
     }, t.label)));
-    if (tab === "upload") body.replaceChildren(dropZone);
+    if (tab === "upload") body.replaceChildren(coverUploadBody);
     else if (tab === "link") body.replaceChildren(urlInput, urlWarning, el("div", { class: "form-actions" }, urlApply));
     else body.replaceChildren(grid, el("div", { class: "gradient-picker-hint" }, "Click a gradient to set the cover"));
     validateUrl();
@@ -28689,6 +29137,16 @@ function renderSlideGroup(group, opts = {}) {
   }
   if (b.type === "table") return mark(renderSlideTableBlock(b), b);
   if (b.type === "inlinedb") return mark(renderSlideInlineDatabase(b, opts), b);
+  if (b.type === "math") {
+    const host = el("div", { class: "slide-math math-preview" });
+    scheduleMathRender(host, b.text || "", true);
+    return mark(host, b);
+  }
+  if (b.type === "graph") {
+    const host = el("div", { class: "slide-graph graph-preview" });
+    renderGraphPreview(host, { text: b.text || "", __graphZoom: 1 });
+    return mark(host, b);
+  }
   if (b.type === "drawing") {
     const wrap = el("div", { class: "slide-drawing" });
     try {
@@ -29022,19 +29480,13 @@ function patchSlideSettings(slideIndex, patch) {
 
 /** Pick an image, store it as a workspace asset and use it as the slide
  *  background. */
-async function pickSlideBackgroundImage(slideIndex) {
-  if (typeof api.pickImage !== "function") { showToast("Image picker is unavailable"); return; }
+function pickSlideBackgroundImage(slideIndex) {
   const pageId = state.selection.kind === "page" ? state.selection.id : null;
   if (!pageId) return;
-  const pick = await api.pickImage();
-  if (!pick) return;
-  if (pick.error) { showToast(`Couldn't open image: ${pick.error}`); return; }
-  if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
-  const processed = await compressImageForStorage(pick.name || "slide-background.png", pick.base64, pick.mime || "");
-  const r = await api.request("store_asset", { filename: processed.name || "slide-background.webp", data_base64: processed.base64 });
-  if (!r || !r.ok) { showToast(`Couldn't store image: ${(r && r.error) || "unknown error"}`); return; }
-  if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
-  patchSlideSettings(slideIndex, { background: r.result.path });
+  openMediaLibraryPicker({ kind: "image", title: "Choose slide background", onPick: (path) => {
+    if (state.selection.kind !== "page" || state.selection.id !== pageId) return;
+    patchSlideSettings(slideIndex, { background: path });
+  } });
 }
 
 /** Tiny wireframe schematic for a slide layout option in the picker. */
@@ -30056,6 +30508,7 @@ function renderPageToc(blocks) {
   // The TOC is appended into the new main after this function returns; attach
   // the listener on the next frame so the DOM is in place.
   requestAnimationFrame(() => {
+    if (!wrap.isConnected) return;
     const m = state.cardModal ? document.querySelector(".card-modal-body > main.main") : document.querySelector("main.main");
     if (m) {
       m.addEventListener("scroll", onScroll, { passive: true });
@@ -30281,7 +30734,7 @@ function renderTabBar() {
     { class: "tabbar" },
     ...state.tabs.map((t, i) => {
       const elInfo = state.elements.find((e) => e.kind === t.kind && e.id === t.id);
-      const fixedIcon = { library: "library_books", settings: "settings", workspace: "workspaces" }[t.kind];
+      const fixedIcon = { library: "library_books", media: "image", settings: "settings", workspace: "workspaces" }[t.kind];
       const iconEl = fixedIcon
         ? el("span", { class: "el-icon mi tab-icon sidebar-default-icon" }, fixedIcon)
         : elInfo ? renderIconEl(elInfo.icon, elInfo.icon_image, { className: "tab-icon", color: elInfo.icon_color }) : null;
@@ -30877,6 +31330,10 @@ function renderMainContent(opts = {}) {
 
   if (sel.kind === "library") {
     return renderLibraryView();
+  }
+
+  if (sel.kind === "media") {
+    return renderMediaView();
   }
 
   if (sel.kind === "calendar") {
@@ -35320,6 +35777,296 @@ function renderLibraryView() {
   );
 }
 
+function formatMediaBytes(n) {
+  let v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
+  return `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} ${units[i]}`;
+}
+
+function mediaThumbNode(item, cls = "") {
+  const extra = cls ? ` ${cls}` : "";
+  if (item && item.kind === "image") {
+    return el("img", { class: `media-thumb${extra}`, src: attachmentUrl(item.path), alt: "", loading: "lazy", draggable: "false" });
+  }
+  if (item && item.kind === "video" && item.local) {
+    return el("video", { class: `media-thumb media-thumb-video${extra}`, src: attachmentUrl(item.path), preload: "metadata", muted: "muted", playsinline: "inline", tabindex: "-1" });
+  }
+  const icon = item && item.kind === "video" ? "video" : item && item.kind === "audio" ? "music" : item && item.kind === "image" ? "image" : "attach_file";
+  return el("span", { class: `media-thumb media-thumb-icon${extra}`, "aria-hidden": "true" }, el("span", { class: "mi" }, icon));
+}
+
+function openMediaReference(ref) {
+  if (!ref) return;
+  if (ref.kind === "workspace") { openWorkspaceView(); return; }
+  if (ref.kind === "database" && ref.id) { openElement("database", ref.id); return; }
+  if (ref.kind === "page" && ref.id) { openElement("page", ref.id); }
+}
+
+function renderMediaReferences(item) {
+  const refs = Array.isArray(item.references) ? item.references : [];
+  if (!refs.length) return el("span", { class: "media-badge media-badge-orphan", title: "Not referenced anywhere in the workspace" }, "Orphan");
+  return el("div", { class: "media-refs" }, ...refs.map((r) => {
+    const title = r.title || r.id || "Workspace";
+    const label = `${title} · ${mediaContextLabel(r.context)}${Number(r.count) > 1 ? ` ×${r.count}` : ""}`;
+    return el("button", {
+      class: "media-ref-chip", type: "button",
+      title: r.kind === "workspace" ? "Open workspace settings" : `Open ${title}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); openMediaReference(r); },
+    }, label);
+  }));
+}
+
+async function pickMediaUpload(kind = "all") {
+  let pick = null;
+  try {
+    if (kind === "image") pick = await api.pickImage?.();
+    else if (kind === "video") pick = await api.pickVideo?.();
+    else if (kind === "audio") pick = await api.pickAudio?.();
+    else pick = await (api.pickFile ? api.pickFile("") : api.pickImage?.());
+  } catch (e) { showToast(`Couldn't open file: ${String((e && e.message) || e)}`); return null; }
+  if (!pick) return null;
+  if (pick.error) { showToast(`Couldn't open file: ${pick.error}`); return null; }
+  if (!pick.base64) return null;
+  let payload = { name: pick.name || "file", base64: pick.base64 };
+  if (kind === "image" || /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(payload.name)) {
+    try {
+      const processed = await compressImageForStorage(payload.name || "image.png", payload.base64, pick.mime || "");
+      if (processed && processed.base64) payload = { name: processed.name || payload.name, base64: processed.base64 };
+    } catch { /* store original bytes if compression is unavailable */ }
+  }
+  const r = await api.request("store_asset", { filename: payload.name, data_base64: payload.base64 });
+  if (!r || !r.ok) { showToast(`Couldn't store media: ${(r && r.error) || "unknown error"}`); return null; }
+  showToast(`Added “${payload.name}” to Media`);
+  return r.result.path;
+}
+
+async function deleteMediaItem(item, { confirmFirst = true, refresh = true } = {}) {
+  if (!item) return false;
+  if (!item.orphan) { showToast("This media file is still referenced — remove those references first"); return false; }
+  if (confirmFirst && !window.confirm(`Delete orphaned media “${mediaDisplayName(item)}”?`)) return false;
+  try {
+    let r = null;
+    if (item.local) {
+      r = await api.request("delete_media", { path: item.path });
+      if (!r || !r.ok) { showToast((r && r.error) || "Could not delete media"); return false; }
+    }
+    if (item.remote) {
+      r = await api.storageDeleteRemote?.(item.path);
+      if (r && r.ok === false) { showToast(r.error || "Could not delete remote media"); return false; }
+    }
+    if (refresh) { showToast(`Deleted “${mediaDisplayName(item)}”`); await loadMediaLibrary({ silent: true }); }
+    return true;
+  } catch (e) { showToast(`Could not delete media: ${String((e && e.message) || e)}`); return false; }
+}
+
+async function deleteOrphanMedia() {
+  const orphans = state.media.items.filter((i) => i.orphan);
+  if (!orphans.length) return;
+  if (!window.confirm(`Delete ${orphans.length} orphaned media file${orphans.length === 1 ? "" : "s"}?`)) return;
+  let done = 0;
+  let failed = 0;
+  for (const item of orphans) {
+    if (await deleteMediaItem(item, { confirmFirst: false, refresh: false })) done++;
+    else failed++;
+  }
+  showToast(failed ? `Deleted ${done} orphaned file${done === 1 ? "" : "s"}; ${failed} failed` : `Deleted ${done} orphaned media file${done === 1 ? "" : "s"}`);
+  await loadMediaLibrary({ silent: true });
+}
+
+async function toggleMediaGitExcluded(excluded) {
+  if (!api.mediaSetGitExcluded) { showToast("Git media settings are unavailable"); render(); return; }
+  const r = await api.mediaSetGitExcluded(!!excluded);
+  if (!r || !r.ok) { showToast((r && r.error) || "Could not update Git media setting"); render(); return; }
+  if (r.info) adoptMeta(r.info);
+  state.media.gitIgnored = !!excluded;
+  showToast(excluded ? "Media is now kept out of Git" : "Media is included in Git again");
+  await loadMediaLibrary({ silent: true });
+}
+
+function setMediaView(view) {
+  state.media.view = normalizeMediaViewMode(view);
+  try { localStorage.setItem("baseless.mediaView", state.media.view); } catch { /* ignore */ }
+  render();
+}
+
+async function mediaStorageAction(action, item, message) {
+  if (action === "delete_remote" && !window.confirm(`Remove “${mediaDisplayName(item)}” from S3?`)) return;
+  const fn = action === "download" ? api.storageDownload : action === "remove_local" ? api.storageRemoveLocal : api.storageDeleteRemote;
+  if (!fn) return;
+  const r = await fn(item.path);
+  if (!r || r.ok === false) { showToast((r && r.error) || "Storage action failed"); return; }
+  showToast(message);
+  await loadMediaLibrary({ silent: true });
+}
+
+function renderMediaView() {
+  const media = state.media;
+  const summary = media.summary || summarizeMedia(media.items);
+  const ro = currentReadonly();
+  const cardView = media.view !== "list";
+  const listHost = el("div", { class: `media-list ${cardView ? "media-list-cards" : "media-list-rows"}` });
+  const renderMediaList = () => {
+    const rows = filterMediaItems(media.items, { query: media.query, kind: media.kind, filter: media.filter });
+    if (media.loading) { listHost.replaceChildren(el("div", { class: "placeholder media-empty" }, "Loading media…")); return; }
+    if (media.error) { listHost.replaceChildren(el("div", { class: "placeholder media-empty" }, media.error)); return; }
+    if (!rows.length) {
+      listHost.replaceChildren(el("div", { class: "placeholder media-empty" }, media.items.length ? "No media matches this filter." : "The media library is empty. Add images, videos, audio or files to store them in the central assets folder."));
+      return;
+    }
+    const isCard = media.view !== "list";
+    listHost.replaceChildren(el("div", { class: isCard ? "media-cards" : "media-rows" }, ...rows.map((item) => {
+      const actions = el("div", { class: isCard ? "media-card-actions" : "media-actions" });
+      if (!ro && item.orphan) {
+        actions.append(el("button", { class: "small-btn danger-btn", type: "button", title: "Delete orphaned media", onclick: () => deleteMediaItem(item) }, "Delete"));
+      }
+      if (item.remote && !item.local) {
+        actions.append(el("button", { class: "small-btn", type: "button", title: "Download from S3", onclick: () => mediaStorageAction("download", item, `Downloaded “${mediaDisplayName(item)}”`) }, "Download"));
+      }
+      if (item.remote && item.local && !ro) {
+        actions.append(el("button", { class: "small-btn", type: "button", title: "Remove the local copy (S3 keeps it)", onclick: () => mediaStorageAction("remove_local", item, `Removed local copy of “${mediaDisplayName(item)}”`) }, "Remove local"));
+      }
+      if (item.remote && !ro) {
+        actions.append(el("button", { class: "small-btn", type: "button", title: "Remove from S3", onclick: () => mediaStorageAction("delete_remote", item, `Removed “${mediaDisplayName(item)}” from S3`) }, "Remove S3"));
+      }
+      const nameRow = el("div", { class: "media-name-row" },
+        el("span", { class: "media-name", title: item.path }, mediaDisplayName(item)),
+        el("span", { class: "media-badge" }, mediaKindLabel(item.kind)),
+        item.remote ? el("span", { class: "media-badge media-badge-s3", title: item.local ? "Stored locally and in S3" : "Stored only in S3 — downloads on demand" }, item.local ? "S3 copy" : "S3 only") : null,
+        item.orphan ? el("span", { class: "media-badge media-badge-orphan" }, "Orphan") : null,
+      );
+      const meta = el("div", { class: "media-meta" }, `${formatMediaBytes(item.size)} · ${item.path}`);
+      const refsLabel = el("div", { class: "media-refs-label" }, item.orphan ? "Not referenced anywhere in this workspace" : `Referenced ${item.reference_count || 0} time${item.reference_count === 1 ? "" : "s"}:`);
+      const refs = item.orphan ? null : renderMediaReferences(item);
+      if (isCard) {
+        return el("article", { class: `media-card${item.orphan ? " is-orphan" : ""}` },
+          el("div", { class: "media-card-thumb" }, mediaThumbNode(item)),
+          el("div", { class: "media-card-body" },
+            el("div", { class: "media-card-main" }, nameRow, meta, refsLabel, refs),
+            actions.childNodes.length ? actions : null,
+          ),
+        );
+      }
+      return el("div", { class: `media-row${item.orphan ? " is-orphan" : ""}` },
+        el("div", { class: "media-row-thumb" }, mediaThumbNode(item)),
+        el("div", { class: "media-row-main" }, nameRow, meta, refsLabel, refs),
+        actions,
+      );
+    })));
+  };
+  renderMediaList();
+  const queryInput = el("input", {
+    class: "form-input library-search media-search", type: "search", placeholder: "Search media and references", value: media.query || "",
+    oninput: (e) => { media.query = e.target.value; renderMediaList(); },
+  });
+  const kindChips = el("div", { class: "library-filters media-kind-filters" }, ...MEDIA_KIND_FILTERS.map((k) =>
+    el("button", { class: `library-chip${media.kind === k.id ? " active" : ""}`, type: "button", onclick: () => { media.kind = k.id; render(); } }, k.label),
+  ));
+  const filterChips = el("div", { class: "library-filters media-filter-chips" },
+    el("button", { class: `library-chip${media.filter === "all" ? " active" : ""}`, type: "button", onclick: () => { media.filter = "all"; render(); } }, "All media"),
+    el("button", { class: `library-chip${media.filter === "orphans" ? " active" : ""}`, type: "button", onclick: () => { media.filter = "orphans"; render(); } }, `Orphans (${summary.orphan_count || 0})`),
+  );
+  const gitChk = el("input", { type: "checkbox", checked: media.gitIgnored || state.meta.media?.exclude_from_git ? "checked" : null, disabled: ro ? "disabled" : null });
+  gitChk.checked = !!(media.gitIgnored || state.meta.media?.exclude_from_git);
+  gitChk.addEventListener("change", () => void toggleMediaGitExcluded(gitChk.checked));
+  return el("main", { class: "main" },
+    el("div", { class: "page-container library-page media-page", style: "max-width:none" },
+      el("div", { class: "media-head" },
+        el("div", {},
+          el("h1", { class: "library-heading" }, "Media"),
+          el("p", { class: "form-hint media-subtitle" }, `${summary.total_count || 0} file${summary.total_count === 1 ? "" : "s"} · ${formatMediaBytes(summary.total_bytes)} · ${summary.orphan_count || 0} orphan${summary.orphan_count === 1 ? "" : "s"} (${formatMediaBytes(summary.orphan_bytes)})`),
+        ),
+        el("div", { class: "media-head-actions" },
+          el("button", { class: "small-btn primary", type: "button", disabled: ro ? "disabled" : null, title: ro ? "Workspace is read-only" : "Add an image, video, audio or file to the media library", onclick: async () => { if (ro) return; const path = await pickMediaUpload("all"); if (path) await loadMediaLibrary({ silent: true }); } }, "＋ Add media…"),
+          el("button", { class: "small-btn", type: "button", title: "Rescan media and references", onclick: () => void loadMediaLibrary({ silent: true }) }, "Refresh"),
+          summary.orphan_count ? el("button", { class: "small-btn danger-btn", type: "button", disabled: ro ? "disabled" : null, title: "Delete all orphaned media files", onclick: () => void deleteOrphanMedia() }, `Delete orphans (${summary.orphan_count})`) : null,
+        ),
+      ),
+      el("div", { class: "media-git-row" },
+        el("label", { class: "settings-check media-git-check" }, gitChk, el("span", {}, "Keep media out of Git")),
+        el("span", { class: "form-hint" }, "New uploads go to assets/ and this adds assets/ + attachments/ to .gitignore, untracking already-tracked media while keeping local files. Existing Git history is not rewritten."),
+      ),
+      el("div", { class: "library-toolbar media-toolbar" }, kindChips, filterChips, queryInput,
+        el("div", { class: "media-view-toggle", role: "group", "aria-label": "Media layout" }, ...MEDIA_VIEW_MODES.map((v) =>
+          el("button", {
+            class: `small-btn media-view-btn${media.view === v.id ? " active" : ""}`, type: "button",
+            title: `${v.label} view`, "aria-pressed": media.view === v.id ? "true" : "false",
+            onclick: () => setMediaView(v.id),
+          }, el("span", { class: "mi", "aria-hidden": "true" }, v.id === "cards" ? "layout-grid" : "list"), v.label),
+        )),
+      ),
+      listHost,
+    ),
+  );
+}
+
+/** Modal media picker used by image/video/audio/cover/icon/background choosers. */
+let mediaPicker = null;
+function closeMediaLibraryPicker() {
+  if (!mediaPicker) return;
+  document.removeEventListener("keydown", mediaPicker.onKey, true);
+  mediaPicker.overlay.remove();
+  mediaPicker = null;
+}
+function openMediaLibraryPicker({ kind = "all", title = "Media library", onPick } = {}) {
+  closeMediaLibraryPicker();
+  const overlay = el("div", { class: "confirm-overlay media-picker-overlay" });
+  const list = el("div", { class: "media-picker-list" }, el("div", { class: "placeholder" }, "Loading media…"));
+  const search = el("input", { class: "form-input media-picker-search", type: "search", placeholder: "Search media…", autocomplete: "off" });
+  let items = [];
+  const pick = (item) => { closeMediaLibraryPicker(); onPick?.(item.path, item); };
+  const renderList = () => {
+    const rows = filterMediaItems(items, { query: search.value, kind, filter: "all" });
+    if (!rows.length) {
+      list.replaceChildren(el("div", { class: "placeholder media-picker-empty" }, search.value.trim() ? "No media matches this search." : `No ${kind === "all" ? "media" : mediaKindLabel(kind).toLowerCase() + " files"} in this workspace yet. Upload one to add it to the library.`));
+      return;
+    }
+    list.replaceChildren(el("div", { class: "media-picker-grid" }, ...rows.map((item) =>
+      el("button", { class: "media-pick-item", type: "button", title: item.path, onclick: () => pick(item) },
+        el("span", { class: "media-pick-thumb-wrap" }, mediaThumbNode(item, "media-pick-thumb")),
+        el("span", { class: "media-pick-main" },
+          el("span", { class: "media-pick-name" }, mediaDisplayName(item)),
+          el("span", { class: "media-pick-meta" }, `${mediaKindLabel(item.kind)} · ${formatMediaBytes(item.size)}${item.remote ? (item.local ? " · S3" : " · S3 only") : ""}`),
+        ),
+        item.orphan ? el("span", { class: "media-badge media-badge-orphan" }, "Orphan") : null,
+      ),
+    )));
+  };
+  const upload = el("button", { class: "small-btn primary", type: "button", onclick: async () => {
+    const path = await pickMediaUpload(kind);
+    if (!path) return;
+    let fresh = null;
+    try { fresh = await api.request("media_library"); } catch { fresh = null; }
+    if (!mediaPicker || mediaPicker.overlay !== overlay) return;
+    if (fresh && fresh.ok && fresh.result) items = fresh.result.items || [];
+    const item = items.find((i) => i.path === path) || { path, name: path.split("/").pop(), kind: kind === "all" ? "file" : kind, size: 0, references: [], orphan: true };
+    pick(item);
+  } }, "Upload new…");
+  const closeBtn = el("button", { class: "small-btn", type: "button", onclick: () => closeMediaLibraryPicker() }, "Close");
+  const dialog = el("div", { class: "confirm-dialog media-picker-dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
+    el("div", { class: "media-picker-head" }, el("div", { class: "confirm-title" }, title), closeBtn),
+    el("div", { class: "media-picker-toolbar" }, search, upload),
+    list,
+  );
+  overlay.append(dialog);
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMediaLibraryPicker(); } };
+  mediaPicker = { overlay, onKey };
+  document.addEventListener("keydown", onKey, true);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeMediaLibraryPicker(); });
+  search.addEventListener("input", renderList);
+  document.body.append(overlay);
+  (async () => {
+    let r = null;
+    try { r = await api.request("media_library"); } catch { r = null; }
+    if (!mediaPicker || mediaPicker.overlay !== overlay) return;
+    items = r && r.ok && r.result ? (r.result.items || []) : [];
+    renderList();
+    search.focus();
+  })();
+}
+
 /** Default view when nothing is selected: workspace picker, getting started, shortcuts. */
 function renderWelcomeView() {
   if (!state.welcomeThemes) state.welcomeThemes = pickWelcomeThemes();
@@ -35588,6 +36335,7 @@ function render() {
   closeDbRowMenu();
   closeViewPicker();
   resetDbRenderMoreObserver();
+  teardownPageToc();
   const prevSidebarSections = document.querySelector(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections");
   const prevSidebarScroll = prevSidebarSections ? prevSidebarSections.scrollTop : 0;
   const modal = state.cardModal;
@@ -36500,6 +37248,50 @@ function fuzzyOpen(hit, newTab) {
 }
 
 // ---- Preview pane ----
+function renderFuzzyDrawingBlock(b) {
+  const wrap = el("div", { class: "fuzzy-pv-drawing" });
+  try {
+    const parsed = parseDrawingBlock(b.text || "");
+    if (!parsed) {
+      wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, "Invalid drawing"));
+      return wrap;
+    }
+    let scene = parsed;
+    const embedRef = normalizeDrawingRef(parsed.ref);
+    if (embedRef) {
+      const cached = state.drawingRefs[drawingRefKey(embedRef)];
+      if (!cached || cached.loading) {
+        if (!cached) void loadDrawingRef(embedRef).then(() => { if (fuzzy) scheduleFuzzyPreview(); });
+        wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, "Loading drawing…"));
+        return wrap;
+      }
+      if (cached.error || !cached.scene) {
+        wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, cached.error || "Drawing not found"));
+        return wrap;
+      }
+      scene = { ...cached.scene };
+      const crop = parsed.crop || cached.scene.crop;
+      if (crop) scene.crop = crop;
+    }
+    if (!Array.isArray(scene.elements) || !scene.elements.length) {
+      wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, "Empty drawing"));
+      return wrap;
+    }
+    const view = scene.crop || DRAWING_DEFAULT_VIEW;
+    wrap.innerHTML = renderDrawingSvg(scene, {
+      view,
+      palette: drawingHighlightPalette(),
+      background: "transparent",
+      ink: "currentColor",
+      resolveLink: drawingLinkResolver(),
+    });
+  } catch {
+    wrap.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Drawing preview unavailable"));
+  }
+  if (!wrap.childNodes.length) wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, "Drawing"));
+  return wrap;
+}
+
 function renderPreviewBlocks(blocks) {
   const wrap = el("div", { class: "fuzzy-pv-blocks" });
   const out = [];
@@ -36508,9 +37300,17 @@ function renderPreviewBlocks(blocks) {
     if (type === "divider") { out.push(el("hr", { class: "fuzzy-pv-hr" })); continue; }
     if (type === "step") continue;
     if (type === "link") {
-    return el("div", rowAttrs(), controls(), renderLinkBlock(block));
-  }
-  if (type === "pagelink") {
+      const info = parseLinkLine(b.text || "");
+      if (info) {
+        const meta = info.meta || {};
+        out.push(el("div", { class: "fuzzy-pv-link" },
+          el("div", { class: "fuzzy-pv-link-title" }, meta.title || info.url),
+          el("div", { class: "fuzzy-pv-link-url" }, info.url),
+        ));
+      }
+      continue;
+    }
+    if (type === "pagelink") {
       const mm = /^\[\[([^\]]+)\]\]$/.exec((b.text || "").trim());
       const target = mm ? state.elements.find((e) => e.id === mm[1]) : null;
       const iconEl = target ? renderIconEl(target.icon, target.icon_image, { className: "pagelink-block-icon", color: target.icon_color }) : null;
@@ -36520,6 +37320,10 @@ function renderPreviewBlocks(blocks) {
     if (type === "image") {
       const info = parseImageLine(b.text || "");
       if (info) out.push(el("img", { class: "fuzzy-pv-img", src: attachmentUrl(info.path), alt: info.alt || "" }));
+      continue;
+    }
+    if (type === "drawing") {
+      out.push(renderFuzzyDrawingBlock(b));
       continue;
     }
     const html = (text) => { const d = el("div"); d.innerHTML = renderInlineHtml(text || ""); return d; };

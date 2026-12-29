@@ -19,5 +19,10 @@ test("Git work shows a sliding bottom progress dock inside the content area (not
   assert.ok(!/position:\s*fixed/.test(dock));
   assert.match(css, /\.git-progress-dock\.visible/);
   assert.match(css, /\.git-progress-fill\s*\{[^}]*animation:/);
+  // Hidden dock must not keep compositor animations running while idle.
+  assert.match(css, /\.git-progress-dock:not\(\.visible\)\s+\.git-spinner[^{]*\{[^}]*animation:\s*none/);
+  assert.match(css, /\.git-progress-dock:not\(\.visible\)\s+\.git-progress-fill[^{]*\{[^}]*animation:\s*none/);
+  assert.match(css, /\.git-progress-dock\.visible\s+\.git-spinner[^{]*\{[^}]*animation:/);
+  assert.match(css, /\.git-progress-dock\.visible\s+\.git-progress-fill[^{]*\{[^}]*animation:/);
   assert.match(guide, /bottom progress bar|progress bar/i);
 });

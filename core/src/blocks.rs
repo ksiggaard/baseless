@@ -36,6 +36,10 @@ pub enum BlockType {
     /// Drawing block: fenced ```baseless-drawing with a compact compressed
     /// drawing payload (decoded/rendered by the renderer).
     Drawing,
+    /// Math block: fenced ```math with LaTeX-style math rendered as MathML.
+    Math,
+    /// Graphing calculator block: fenced ```graph with y = f(x) expressions.
+    Graph,
     /// Spoiler block: fenced ```spoiler whose text is hidden until revealed.
     Spoiler,
     /// Verbatim chunk we don't understand (e.g. ```db-view ...```).
@@ -65,6 +69,8 @@ impl BlockType {
             BlockType::Table => "table",
             BlockType::InlineDatabase => "inlinedb",
             BlockType::Drawing => "drawing",
+            BlockType::Math => "math",
+            BlockType::Graph => "graph",
             BlockType::Spoiler => "spoiler",
             BlockType::Raw => "raw",
         }
@@ -91,6 +97,8 @@ impl BlockType {
             "table" => BlockType::Table,
             "inlinedb" | "inline_database" | "inline-database" => BlockType::InlineDatabase,
             "drawing" => BlockType::Drawing,
+            "math" | "latex" | "equation" => BlockType::Math,
+            "graph" | "plot" | "calculator" => BlockType::Graph,
             "spoiler" => BlockType::Spoiler,
             "raw" => BlockType::Raw,
             _ => return None,
@@ -150,6 +158,8 @@ pub fn block_to_json(b: &Block) -> serde_json::Value {
         if b.preview_only {
             obj.insert("preview_only".into(), serde_json::Value::Bool(true));
         }
+    } else if matches!(b.ty, BlockType::Math | BlockType::Graph) && b.preview_only {
+        obj.insert("preview_only".into(), serde_json::Value::Bool(true));
     }
     if b.columns >= 2 {
         obj.insert("columns".into(), serde_json::Value::Number(b.columns.into()));
@@ -314,6 +324,22 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
             }
             if info == "baseless-drawing" {
                 blocks.push(Block::new(BlockType::Drawing, &body.join("\n")));
+                i = if j < lines.len() { j + 1 } else { lines.len() };
+                continue;
+            }
+            let special_tokens: Vec<&str> = info.split_whitespace().collect();
+            let special_preview = special_tokens.iter().skip(1).all(|t| *t == "preview") && special_tokens.len() <= 2;
+            if special_preview && matches!(special_tokens.first(), Some(&"math") | Some(&"latex") | Some(&"equation")) {
+                let mut blk = Block::new(BlockType::Math, &body.join("\n"));
+                blk.preview_only = special_tokens.len() == 2;
+                blocks.push(blk);
+                i = if j < lines.len() { j + 1 } else { lines.len() };
+                continue;
+            }
+            if special_preview && matches!(special_tokens.first(), Some(&"graph") | Some(&"plot") | Some(&"calculator")) {
+                let mut blk = Block::new(BlockType::Graph, &body.join("\n"));
+                blk.preview_only = special_tokens.len() == 2;
+                blocks.push(blk);
                 i = if j < lines.len() { j + 1 } else { lines.len() };
                 continue;
             }
@@ -654,6 +680,8 @@ fn render_single(b: &Block) -> String {
         BlockType::Table => format!("```table\n{}\n```", b.text),
         BlockType::InlineDatabase => format!("```inline-database\n{}\n```", b.text),
         BlockType::Drawing => format!("```baseless-drawing\n{}\n```", b.text),
+        BlockType::Math => format!("```math{}\n{}\n```", if b.preview_only { " preview" } else { "" }, b.text),
+        BlockType::Graph => format!("```graph{}\n{}\n```", if b.preview_only { " preview" } else { "" }, b.text),
         BlockType::Spoiler => format!("```spoiler\n{}\n```", b.text),
         BlockType::Raw => b.text.clone(),
         BlockType::Bullet | BlockType::Numbered | BlockType::Todo => unreachable!(),

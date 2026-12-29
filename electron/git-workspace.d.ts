@@ -69,6 +69,7 @@ export declare function autoSyncWorkspace(root: string): { ok: boolean; skipped?
 export declare function listBranches(root: string): { current: string; local: string[]; remote: string[] };
 export declare function createBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
 export declare function checkoutBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
+export declare function syncMediaGitIgnore(root: string, exclude: boolean): { ok: true; excluded: boolean; status: GitStatus };
 export declare function mergeBranch(root: string, name: string): { ok: boolean; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus };
 export declare function closeBranch(root: string, name?: string): { ok: boolean; closed?: string; merged_into?: string; conflicted?: boolean; error?: string; conflicts?: GitConflict[]; status?: GitStatus; branches?: { current: string; local: string[]; remote: string[] } };
 export declare function conflictPaths(root: string): string[];

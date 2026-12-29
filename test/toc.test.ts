@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { extractHeadings, activeHeadingIndex } from "../electron/renderer/toc.js";
 
 test("extractHeadings maps h1-h4 blocks with uid, level, text and skips empty", () => {
@@ -33,6 +34,13 @@ test("activeHeadingIndex returns the last heading above the threshold", () => {
   assert.equal(activeHeadingIndex(tops, 450), 1);
   assert.equal(activeHeadingIndex(tops, 2000), 2);
   assert.equal(activeHeadingIndex([], 100), -1);
+});
+
+test("full app render tears down the previous page TOC listener", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const renderFn = /function render\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(renderFn, "found render()");
+  assert.match(renderFn, /teardownPageToc\(\)/, "render() releases the old TOC scroll listener/DOM");
 });
 
 test("Ctrl+A state machine: text first, blocks second, blocks immediately on empty", async () => {
