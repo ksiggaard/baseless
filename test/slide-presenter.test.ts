@@ -65,6 +65,8 @@ test("presenter model maps keyboard commands and normalizes payloads/counters", 
   assert.equal(state.index, 2);
   assert.equal(state.stepIndex, 1);
   assert.equal(presenterCounter(state), "Slide 3 of 4 · Step 2 of 3");
+  const withNext = normalizePresenterState({ pageTitle: "Deck", index: 0, slideCount: 2, outline: [{ index: 0, title: "Intro" }, { index: 1, title: "The next topic" }], nextIndex: 1, nextHtml: "<div>next</div>" });
+  assert.equal(withNext.nextTitle, "The next topic");
   const clamped = normalizePresenterState({ pageTitle: "D", index: 99, stepIndex: -4, slideCount: 2, stepCount: 1 });
   assert.equal(clamped.index, 1);
   assert.equal(clamped.stepIndex, 0);
@@ -114,6 +116,14 @@ test("slide speaker notes UI and second-screen presenter flow are wired", () => 
   assert.match(playerFn, /slidesPresenterActive/);
   assert.match(playerFn, /api\.updateSlidesPresenter/);
   assert.match(playerFn, /activeSlidesPlayer/);
+  assert.match(playerFn, /presenter-mode/);
+  assert.match(playerFn, /nextTitle/);
+  assert.match(app, /nextHtml: nextCanvas \? nextCanvas\.outerHTML/);
+  assert.match(css, /\.slides-player-overlay\.presenter-mode \.slides-player-controls[^{]*\{[^}]*display:\s*none/);
+  assert.match(css, /\.slides-player-overlay\.presenter-mode \.slides-player-overview-btn[^{]*\{[^}]*display:\s*none/);
+  assert.match(presenterJs, /nextTitle/);
+  const presenterMainRule = /\.presenter-main\s*\{([^}]*)\}/.exec(presenterCss)?.[1] ?? "";
+  assert.match(presenterMainRule, /grid-template-columns:\s*minmax\([^)]*\.(?:[0-9]*[0-9])fr\)\s+minmax\([^)]*1\.[0-9]+fr\)/, "presenter slide side gets more room than notes");
 
   for (const token of [
     "slides:presenter-open", "slides:presenter-update", "slides:presenter-command",

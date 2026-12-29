@@ -4674,3 +4674,10 @@ button.home-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var
 .slide-speaker-notes-input[readonly] { opacity: .8; }
 .slides-second-screen-btn { display: inline-flex; align-items: center; gap: 5px; }
 .slides-second-screen-btn .mi { font-size: 15px; }
+
+/* Second-screen presenter mode: the audience/presentation window stays clean
+   with no control toggles; the presenter window owns navigation. */
+.slides-player-overlay.presenter-mode .slides-player-controls,
+.slides-player-overlay.presenter-mode .slides-player-overview-btn { display: none !important; }
+.slides-player-overlay.presenter-mode .slides-player-stage { padding: 20px; }
+.slides-player-overlay.presenter-mode .slides-player-stage .slide-canvas { width: min(94vw, calc((100vh - 40px) * 16 / 9)); max-height: calc(100vh - 40px); }

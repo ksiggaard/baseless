@@ -33,6 +33,11 @@ export function normalizePresenterState(raw) {
       if (typeof k === "string" && k.startsWith("--") && typeof v === "string") themeVars[k] = v;
     }
   }
+  const nextIndex = Number.isFinite(Number(src.nextIndex)) ? Math.trunc(Number(src.nextIndex)) : null;
+  const nextOutline = nextIndex != null ? outline.find((o) => o.index === nextIndex) : null;
+  const nextTitle = typeof src.nextTitle === "string" && src.nextTitle.trim()
+    ? src.nextTitle.trim()
+    : (nextOutline ? nextOutline.title : (nextIndex != null ? `Slide ${nextIndex + 1}` : ""));
   return {
     pageId: typeof src.pageId === "string" ? src.pageId : "",
     pageTitle: typeof src.pageTitle === "string" && src.pageTitle.trim() ? src.pageTitle.trim() : "Slides",
@@ -41,7 +46,7 @@ export function normalizePresenterState(raw) {
     slideHtml: typeof src.slideHtml === "string" ? src.slideHtml : "",
     nextHtml: typeof src.nextHtml === "string" ? src.nextHtml : "",
     nextNotes: typeof src.nextNotes === "string" ? src.nextNotes : "",
-    nextIndex: Number.isFinite(Number(src.nextIndex)) ? Math.trunc(Number(src.nextIndex)) : null,
+    nextIndex, nextTitle,
     outline,
     themeVars,
   };

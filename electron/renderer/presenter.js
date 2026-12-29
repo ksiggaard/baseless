@@ -96,7 +96,9 @@ function renderState(raw) {
   currentHost.innerHTML = state.slideHtml || "";
   nextHost.innerHTML = state.nextHtml || "";
   currentCaption.textContent = `Current · ${state.index + 1} / ${state.slideCount}`;
-  nextCaption.textContent = state.nextHtml && state.nextIndex != null ? `Next · ${state.nextIndex + 1}` : "End of presentation";
+  nextCaption.textContent = state.nextHtml && state.nextIndex != null
+    ? `Next · ${state.nextIndex + 1}${state.nextTitle ? ` · ${state.nextTitle}` : ""}`
+    : "End of presentation";
   if (!state.nextHtml) nextHost.append(el("div", { class: "presenter-next-empty" }, "End of presentation"));
   stepInfo.textContent = state.stepCount > 1 ? `Step ${state.stepIndex + 1} / ${state.stepCount}` : "";
   drawOutline(state);

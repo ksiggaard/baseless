@@ -12,6 +12,7 @@ export interface PresenterState {
   nextHtml: string;
   nextNotes: string;
   nextIndex: number | null;
+  nextTitle: string;
   outline: Array<{ index: number; title: string }>;
   themeVars: Record<string, string>;
 }

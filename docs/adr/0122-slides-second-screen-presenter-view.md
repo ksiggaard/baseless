@@ -38,7 +38,10 @@ large slide.
   `slides:presenter-state` to the presenter window and routes presenter
   navigation commands back as `slides:presenter-command` to the owning slide
   window. `slides:presenter-close`/`closed` keep both windows in sync; closing
-  the presenter window exits the presentation. Presenter placement is a pure
+  the presenter window exits the presentation. While presenter mode is active
+  the presentation window gets a `presenter-mode` class that hides its control
+  toggles and overview button; the presenter window is the sole control
+  surface, with the current slide preview given the dominant area. Presenter placement is a pure
   helper (`electron/presenter-window.js`). Slide previews are serialized from
   the existing `renderSlideCanvas` DOM and inherit the active theme CSS
   variables, so all slide layouts/media/backgrounds render identically in the

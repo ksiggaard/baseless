@@ -409,9 +409,13 @@ single display) and start the slides presentation in sync. The presenter view
 shows the current slide's **speaker notes** in large type, a smaller preview
 of the current and next slide, slide/step counters, a clock and elapsed timer,
 and controls to go to the start, previous, next, end, jump to a slide, or exit.
-Arrow keys, Space/PageUp/PageDown, Home/End and `Esc` work in the presenter
-window too. Closing the presenter window or leaving the presentation closes
-the linked window.
+The current slide gets the largest preview area, with speaker notes beside it
+and the next slide preview showing its title underneath. While presenter mode
+is active the presentation screen hides its bottom controls and overview
+button, leaving the slide clean for the audience. Arrow keys,
+Space/PageUp/PageDown, Home/End and `Esc` work in the presenter window too.
+Closing the presenter window or leaving the presentation closes the linked
+window.
 
 **Presentation.** Click **Present** to open the fullscreen presentation;
 arrow keys (or Space/PageDown, Home/End), on-screen buttons, clicking the

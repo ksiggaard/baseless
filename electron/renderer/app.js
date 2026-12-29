@@ -30842,7 +30842,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   const TRANSITION_MS = 280;
   const pageTitle = pageData?.title || "Slides";
   const overlay = el("div", {
-    class: "slides-player-overlay", role: "dialog", "aria-modal": "true",
+    class: `slides-player-overlay${opts.presenter ? " presenter-mode" : ""}`, role: "dialog", "aria-modal": "true",
     "aria-label": `Slides: ${pageTitle}`, tabindex: "0",
   });
   const stage = el("div", { class: "slides-player-stage" });
@@ -30922,7 +30922,8 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     const canvas = renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true });
     const nextIdx = index + 1 < slides.length ? index + 1 : null;
     const nextBlocks = nextIdx != null ? (slides[nextIdx]?.blocks || []) : null;
-    const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, stepLimit: 0, noAutoplay: true }) : null;
+    const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, noAutoplay: true }) : null;
+    const nextTitle = nextIdx != null ? (slideOutlineTitle(nextBlocks) || `Slide ${nextIdx + 1}`) : "";
     const payload = {
       pageId,
       pageTitle,
@@ -30934,6 +30935,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       slideHtml: canvas.outerHTML,
       nextHtml: nextCanvas ? nextCanvas.outerHTML : "",
       nextIndex: nextIdx,
+      nextTitle,
       nextNotes: nextBlocks ? slideNotesFor(nextBlocks) : "",
       outline: slides.map((s, i) => ({ index: i, title: slideOutlineTitle(s.blocks) || `Slide ${i + 1}` })),
       themeVars: themeCssVars(state.theme, state.fontOptions),
