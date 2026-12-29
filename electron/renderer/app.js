@@ -95,7 +95,7 @@ import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, cal
 import { overallCalendarSources } from "./overall-calendar-model.js";
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
 import { renderChartSvg } from "./chart-svg.js";
-import { SUMMARY_AGGREGATIONS, isSummaryLang, defaultSummaryConfig, parseSummaryConfig, serializeSummaryConfig, buildSummaryData } from "./summary-block-model.js";
+import { SUMMARY_AGGREGATIONS, isSummaryLang, defaultSummaryConfig, normalizeSummaryConfig, parseSummaryConfig, serializeSummaryConfig, buildSummaryData } from "./summary-block-model.js";
 import { BUTTON_SIZES, BUTTON_COLORS, BUTTON_ACTION_TYPES, BUTTON_DIALOG_FIELD_TYPES, BUTTON_OPEN_TARGETS, BUTTON_OPEN_MODES, BUTTON_FILTER_OPS, BUTTON_BLOCK_TYPES, defaultButtonConfig, normalizeButtonConfig, parseButtonConfig, serializeButtonConfig, createButtonAction, updateButtonAction, removeButtonAction, insertButtonAction, moveButtonAction } from "./button-model.js";
 import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, createMetricWidget, updateDashboardWidget, removeDashboardWidget, moveDashboardWidget, duplicateDashboardWidget, resolveDashboardWidgets, suggestDashboardWidgets, resolveWidgetSpan, formatMetricValue } from "./dashboard-model.js";
 import { ROW_FORMAT_COLORS, normalizeRowFormattingConfig, createRowFormatRule, rowFormattingColorMap, rowFormattingBackground } from "./row-formatting-model.js";
@@ -25326,6 +25326,8 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     } catch { /* fullscreen API is best-effort */ }
   }
 }
+
+let editorFileDropLine = null;
 
 function renderPageEditor(d, sel) {
   const focus = state.drawingFocus;
