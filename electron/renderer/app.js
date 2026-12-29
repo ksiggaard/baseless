@@ -22,7 +22,7 @@ import { horizontalDragScrollVelocity } from "./drag-autoscroll.js";
 import { viewTabItems, shouldCollapseViewTabs } from "./view-tabs-model.js";
 import { appendPageRef, pageRefLine, isSingleBaselessLink, convertBaselessLinks } from "./page-refs.js";
 import { moveBlock, moveBlockSideways, moveBlockForSelection, navKind, deleteBlockAt, deleteBlocksAt, backspaceIntent, deleteIntent, arrowDownCreatesBlock, selectionEscapeFocusUid } from "./block-nav.js";
-import { planBlockMoveToPage } from "./block-move-model.js";
+import { planBlockMoveToPage, planBlockCopyToPage } from "./block-move-model.js";
 import { pickScrollAnchor, scrollTopForAnchor } from "./main-scroll.js";
 import { normalizeSections, partitionSidebar, moveSection, normalizeSidebarMode, nextSidebarMode, isSidebarToggleShortcut, pushRecentElement, compactRecentLimit, compactRecentShortcutIndex, firstWorkspaceElement, sidebarRowScrollDelta } from "./sidebar-model.js";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, libraryTabs, formatLibraryDate } from "./library-model.js";
@@ -14021,6 +14021,123 @@ async function moveBlocksToSidebarPage(sourcePageId, targetPageId, movedUids) {
   return true;
 }
 
+/** Copy block(s) from the open source page to the end of another page.
+ *  The source page and its editor state are left untouched. */
+async function copyBlocksToPage(sourcePageId, targetPageId, movedUids) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.data || sel.id !== sourcePageId) return false;
+  if (!targetPageId || targetPageId === sourcePageId) return false;
+  if (workspaceReadonly()) { showToast("Read-only — cannot copy blocks"); return false; }
+  const uids = movedUids instanceof Set ? movedUids : new Set(movedUids || []);
+  if (!uids.size) return false;
+  const targetRes = await api.request("page", { id: targetPageId });
+  if (!targetRes.ok || !targetRes.result) {
+    showToast(`Could not copy block: ${targetRes.error || "target page not found"}`);
+    return false;
+  }
+  const target = targetRes.result;
+  const targetTitle = typeof target.title === "string" ? target.title : "";
+  const targetBlocksBefore = Array.isArray(target.blocks) ? target.blocks : [];
+  const plan = planBlockCopyToPage(editorBlocks(), uids, targetBlocksBefore);
+  if (!plan) return false;
+  const saveTarget = await api.request("save_page", {
+    id: targetPageId, title: targetTitle, blocks: plan.targetBlocks,
+  });
+  if (!saveTarget.ok) {
+    showToast(`Could not copy block: ${saveTarget.error || "target save failed"}`);
+    return false;
+  }
+  for (const key of Object.keys(state.drawingRefs || {})) {
+    if (key.startsWith(`${targetPageId}:`)) delete state.drawingRefs[key];
+  }
+  await refresh();
+  const name = target.title || "Untitled";
+  showToast(`Copied ${plan.copiedCount} block${plan.copiedCount === 1 ? "" : "s"} to ${name}`);
+  return true;
+}
+
+/** Searchable page picker for moving/copying selected blocks to another page. */
+function chooseBlockTargetPage({ title = "Choose page", excludeId = "" } = {}) {
+  return new Promise((resolve) => {
+    document.querySelectorAll(".block-page-overlay").forEach((n) => n.remove());
+    const overlay = el("div", { class: "confirm-overlay block-page-overlay" });
+    const close = (value) => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey, true);
+      resolve(value);
+    };
+    const pages = (state.elements || []).filter((e) => e && e.kind === "page" && e.id !== excludeId);
+    let filtered = pages;
+    const input = el("input", { class: "form-input block-page-search", type: "search", placeholder: "Search pages…", autocomplete: "off", "aria-label": "Search pages" });
+    const listEl = el("div", { class: "block-page-list", role: "listbox", "aria-label": "Pages" });
+    const draw = () => {
+      const q = input.value.trim().toLowerCase();
+      filtered = pages.filter((p) => !q || `${p.title || ""} ${p.id}`.toLowerCase().includes(q));
+      if (!filtered.length) {
+        listEl.replaceChildren(el("div", { class: "block-page-empty" }, "No pages found"));
+        return;
+      }
+      listEl.replaceChildren(...filtered.map((p) => {
+        const iconEl = renderIconEl(p.icon, p.icon_image, { className: "block-page-icon", color: p.icon_color });
+        return el("button", {
+          class: "block-page-option", type: "button", role: "option",
+          onclick: (e) => { e.preventDefault(); close(p.id); },
+        },
+          iconEl || defaultTypeIcon("page", "block-page-icon"),
+          el("span", { class: "block-page-title" }, p.title || "Untitled"),
+          isElementPrivate(p) ? el("span", { class: "block-page-private" }, "Private") : null,
+        );
+      }));
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); }
+    };
+    input.addEventListener("input", draw);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const btns = [...listEl.querySelectorAll(".block-page-option")];
+        if (!btns.length) return;
+        e.preventDefault();
+        const idx = btns.indexOf(document.activeElement);
+        const next = e.key === "ArrowDown" ? (idx + 1) % btns.length : (idx <= 0 ? btns.length - 1 : idx - 1);
+        btns[next].focus();
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (filtered[0]) close(filtered[0].id);
+      }
+    });
+    overlay.append(el("div", { class: "confirm-dialog block-page-picker", role: "dialog", "aria-label": title },
+      el("h3", {}, title),
+      input,
+      listEl,
+      el("div", { class: "form-actions" },
+        el("button", { class: "small-btn", type: "button", onclick: () => close(null) }, "Cancel"),
+      ),
+    ));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+    draw();
+    requestAnimationFrame(() => input.focus());
+  });
+}
+
+async function moveOrCopyWithBlocksToPage(mode, group) {
+  const sel = state.selection;
+  if (sel.kind !== "page" || !sel.id || !sel.data) return;
+  const uids = new Set((group || []).map((b) => String(b.__uid)));
+  if (!uids.size) return;
+  const targetId = await chooseBlockTargetPage({
+    title: mode === "copy" ? "Copy blocks to page" : "Move blocks to page",
+    excludeId: sel.id,
+  });
+  if (!targetId) return;
+  if (mode === "copy") await copyBlocksToPage(sel.id, targetId, uids);
+  else await moveBlocksToSidebarPage(sel.id, targetId, uids);
+}
+
 function startBlockDrag(e, block, blocks) {
   const handle = e.currentTarget;
   const startX = e.clientX;
@@ -14768,6 +14885,21 @@ function renderBlockMenu() {
       showToast(`Cut ${group.length} block(s)`);
     }),
     appClipboard ? item("Paste", () => { pasteCopiedBlocks(); closeBlockMenu(); }) : "",
+  );
+
+  const moveBlocked = currentReadonly();
+  const copyBlocked = workspaceReadonly();
+  menu.append(
+    item("Move to page…", () => {
+      if (moveBlocked) return;
+      closeBlockMenu();
+      void moveOrCopyWithBlocksToPage("move", group);
+    }, moveBlocked ? "disabled" : ""),
+    item("Copy to page…", () => {
+      if (copyBlocked) return;
+      closeBlockMenu();
+      void moveOrCopyWithBlocksToPage("copy", group);
+    }, copyBlocked ? "disabled" : ""),
   );
 
   menu.append(

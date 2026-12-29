@@ -4548,3 +4548,12 @@ body.dragging-slide, body.dragging-slide * { user-select: none !important; }
   pre, code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }
   .block-row { break-inside: avoid; }
 }
+
+.block-page-picker { width: min(420px, calc(100vw - 40px)); }
+.block-page-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; }
+.block-page-option { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); border-radius: 6px; padding: 7px 9px; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.block-page-option:hover, .block-page-option:focus { background: var(--selected); outline: none; }
+.block-page-icon { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+.block-page-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-page-private { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.block-page-empty { color: var(--muted); font-size: 13px; padding: 14px 8px; text-align: center; }
