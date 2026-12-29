@@ -349,6 +349,101 @@ pub fn set_content(sync_root: &Path, patch: &Value) -> Result<Value, String> {
     Ok(next)
 }
 
+// ---- Workspace Home (workspace.json `home`) --------------------------------
+/// Normalized Workspace Home config: enable flag, section toggles and pinned
+/// page/database/row references. Missing fields default to enabled toggles
+/// and an empty pin list; Home itself defaults to off.
+pub fn home_config(sync_root: &Path) -> Value {
+    let v = read_doc(sync_root);
+    let h = v.get("home").and_then(|x| x.as_object());
+    let flag = |key: &str, default: bool| -> bool {
+        h.and_then(|o| o.get(key)).and_then(|x| x.as_bool()).unwrap_or(default)
+    };
+    let mut pinned: Vec<Value> = Vec::new();
+    let mut seen: Vec<(String, String, String)> = Vec::new();
+    if let Some(arr) = h.and_then(|o| o.get("pinned")).and_then(|x| x.as_array()) {
+        for item in arr {
+            let Some(o) = item.as_object() else { continue };
+            let kind = o.get("kind").and_then(|x| x.as_str()).unwrap_or("");
+            let id = o.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            if !matches!(kind, "page" | "database" | "row") || id.trim().is_empty() { continue; }
+            let table_id = if kind == "row" {
+                o.get("table_id").and_then(|x| x.as_str()).unwrap_or("").to_string()
+            } else { String::new() };
+            let key = (kind.to_string(), id.to_string(), table_id.clone());
+            if seen.contains(&key) { continue; }
+            seen.push(key);
+            let mut out = serde_json::Map::new();
+            out.insert("kind".into(), Value::String(kind.into()));
+            out.insert("id".into(), Value::String(id.into()));
+            if kind == "row" && !table_id.is_empty() {
+                out.insert("table_id".into(), Value::String(table_id));
+            }
+            pinned.push(Value::Object(out));
+        }
+    }
+    serde_json::json!({
+        "enabled": flag("enabled", false),
+        "show_recent": flag("show_recent", true),
+        "show_dates": flag("show_dates", true),
+        "show_insights": flag("show_insights", true),
+        "show_pinned": flag("show_pinned", true),
+        "pinned": pinned,
+    })
+}
+
+/// Update Workspace Home config in `workspace.json` (partial update; omitted
+/// fields keep their current value). Booleans must be booleans; `pinned` is a
+/// de-duplicated array of `{kind: page|database|row, id, table_id?}` entries.
+pub fn set_home(sync_root: &Path, patch: &Value) -> Result<Value, String> {
+    let cur = home_config(sync_root);
+    let mut next = cur.clone();
+    for key in ["enabled", "show_recent", "show_dates", "show_insights", "show_pinned"] {
+        if let Some(v) = patch.get(key) {
+            let b = v.as_bool().ok_or_else(|| format!("invalid {key}: expected true or false"))?;
+            next[key] = Value::Bool(b);
+        }
+    }
+    if let Some(v) = patch.get("pinned") {
+        let arr = v.as_array().ok_or("invalid pinned: expected an array")?;
+        let mut out: Vec<Value> = Vec::new();
+        let mut seen: Vec<(String, String, String)> = Vec::new();
+        for item in arr {
+            let Some(o) = item.as_object() else { return Err("invalid pinned entry: expected an object".into()); };
+            let kind = o.get("kind").and_then(|x| x.as_str()).unwrap_or("");
+            if !matches!(kind, "page" | "database" | "row") {
+                return Err(format!("invalid pinned kind '{kind}' (expected page|database|row)"));
+            }
+            let id = o.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            if id.trim().is_empty() { return Err("pinned entry requires a non-empty id".into()); }
+            let table_id = match o.get("table_id") {
+                None | Some(Value::Null) => String::new(),
+                Some(x) => match x.as_str() {
+                    Some(s) => s.to_string(),
+                    None => return Err("pinned table_id must be a string".into()),
+                },
+            };
+            let key = (kind.to_string(), id.to_string(), table_id.clone());
+            if seen.contains(&key) { continue; }
+            seen.push(key);
+            let mut entry = serde_json::Map::new();
+            entry.insert("kind".into(), Value::String(kind.into()));
+            entry.insert("id".into(), Value::String(id.into()));
+            if kind == "row" && !table_id.is_empty() {
+                entry.insert("table_id".into(), Value::String(table_id));
+            }
+            out.push(Value::Object(entry));
+        }
+        next["pinned"] = Value::Array(out);
+    }
+    let mut doc = read_doc(sync_root);
+    if let Some(o) = doc.as_object_mut() {
+        o.insert("home".into(), next.clone());
+    }
+    write_doc(sync_root, &doc)?;
+    Ok(home_config(sync_root))
+}
+
 /// Simple per-workspace statistics for the workspace settings view (read-only).
 pub fn stats(conn: &Connection, sync_root: &Path) -> Result<serde_json::Value, String> {
     use rusqlite::OptionalExtension;

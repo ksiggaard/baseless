@@ -141,7 +141,7 @@ rejected with `locked`.
 
 | Command | Description |
 | --- | --- |
-| `workspace_info` | workspace root, pretty name, readonly, version, last client, and normalized `content` policy (icon/image/cover switches + `allowed_file_formats`) |
+| `workspace_info` | workspace root, pretty name, readonly, version, last client, normalized `content` policy (icon/image/cover switches + `allowed_file_formats`) and `home` config/toggles/pins |
 | `workspace_set_name` | update the pretty name in `workspace.json` |
 | `workspace_set_regional` | update regional formatting in `workspace.json` `regional`: `decimal` (`.`\|`,`), `thousands` (`,`\|`.`\|`" "`\|`"'`\|`""` none; must differ from decimal), `date_format` (`iso`\|`euro`\|`us`\|`friendly`), `week_start` (0=Sunday\|1=Monday), `time24` (bool); partial updates keep the rest; `workspace_info` returns `regional` |
 | `set_author` | set the author name shown as creator of new pages and last editor on this computer (blank falls back to `BASELESS_AUTHOR` or the system username); per-install setting driven by Settings → Application |
@@ -150,6 +150,7 @@ rejected with `locked`.
 | `workspace_set_mcp_writes` | allow or disallow MCP write tools for this workspace (`allow_mcp_writes` bool, stored in `workspace.json`; default false; app-wide MCP write switch and workspace `allow_mcp` must also be on) |
 | `workspace_set_content` | partial update of `workspace.json` `content`: `allow_emojis`, `allow_images`, `allow_cover_images`, `allow_icon_images`, `allow_icon_colors` (booleans, default true) and `allowed_file_formats` (array of `images`\|`audio`\|`video`\|`documents`\|`other`; default all, `[]` disables uploads); enforced on `set_icon`, `set_cover` and `store_asset`; allowed in read-only workspaces |
 | `workspace_set_media` | set workspace media settings in `workspace.json` `media`: `exclude_from_git` boolean (managed in the Media view; main process updates `.gitignore` and untracks media) |
+| `workspace_set_home` | partial update of `workspace.json` `home` for the dynamic Home space: booleans `enabled` (default false), `show_recent`, `show_dates`, `show_insights`, `show_pinned` (default true) and `pinned` array of `{kind: "page"\|"database"\|"row", id, table_id?}` (deduplicated; row table_id optional string); returns `{home}`; allowed in read-only workspaces |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
 | `workspace_migrations` | read-only migration status: `schema_version` (workspace), `latest` (this build), `newer` (workspace needs a newer app), `pending` (each `{version, app_version, title, description, data_loss_risk}`) |

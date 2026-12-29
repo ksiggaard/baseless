@@ -151,3 +151,4 @@ status line.
 | [0118](0118-concurrent-window-editing-safety.md) | Concurrent window editing safety: page content hashes with `save_page` `base_hash` conflict checks, draft-preserving conflict dialog, cross-window file-change auto-reload, per-window presence warnings and block-level three-way merge | accepted |
 | [0119](0119-block-captions.md) | Block captions under image, video, drawing, chart and Mermaid blocks, stored as adjacent `<!-- baseless-caption: … -->` metadata markers | accepted |
 | [0120](0120-id-property.md) | ID property type: per-database unique generated IDs from row id with configurable prefix/suffix affixes, backfill on add/convert and immutable cells | accepted |
+| [0121](0121-workspace-home.md) | Dynamic Workspace Home space: configurable `home` in workspace.json, recent opened/edited items, upcoming database dates, workspace insights and right-click page/row pins | accepted |

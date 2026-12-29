@@ -427,15 +427,16 @@ function readWorkspaceMeta(root) {
       regional: v.regional && typeof v.regional === "object" ? v.regional : null,
       content: v.content && typeof v.content === "object" && !Array.isArray(v.content) ? v.content : null,
       media: { exclude_from_git: !!(v.media && typeof v.media === "object" && v.media.exclude_from_git === true) },
+      home: v.home && typeof v.home === "object" && !Array.isArray(v.home) ? v.home : null,
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, allow_mcp_writes: false, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false } };
+    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, allow_mcp_writes: false, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false }, home: null };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, allowMcpWrites: meta.allow_mcp_writes === true, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, allowMcpWrites: meta.allow_mcp_writes === true, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, home: meta.home || null, appVersion, guideRoot: guideDestDir() };
 }
 
 /** Ask the core for this workspace's migration status (cached for workspaceInfo). */

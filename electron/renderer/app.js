@@ -62,6 +62,7 @@ import { parseInlineConfig, serializeInlineConfig, newInlineConfig, upsertInline
 import { inferNewRowFields } from "./row-defaults.js";
 import { isSingleUrl, parseLinkLine, formatLinkLine, youtubeId } from "./link-block.js";
 import { parseImageLine, formatImageLine, cropGeometry } from "./image-block.js";
+import { normalizeHomeConfig, homePinKey, isPinnedToHome, toggleHomePin, buildHomeModel, homePageSubtype, HOME_DATE_PAST_DAYS, HOME_DATE_FUTURE_DAYS } from "./home-model.js";
 import { isCaptionableBlock, normalizeCaption, captionMarkdownForBlock as captionMarkdown } from "./caption-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
 import { parseVideoLine, formatVideoLine, chooseVideoRecordingFormat, videoRecordingFilename, base64PayloadFromDataUrl, VIDEO_RECORDING_BITS_PER_SECOND, VIDEO_RECORDING_AUDIO_BITS_PER_SECOND } from "./video-block.js";
@@ -246,6 +247,7 @@ function adoptUiPrefs(prefs) {
 
 /** Fill state.meta from a workspaceInfo response. */
 function adoptMeta(info) {
+  const rootChanged = state.root !== info.root;
   state.root = info.root;
   state.meta = {
     name: info.name || "",
@@ -265,7 +267,156 @@ function adoptMeta(info) {
     regional: normalizeRegional(info.regional),
     content: normalizeContentSettings(info.content),
     media: { exclude_from_git: !!(info.media && info.media.exclude_from_git === true) },
+    home: normalizeHomeConfig(info.home),
   };
+  if (rootChanged) {
+    state.homeActivity = loadHomeActivity(info.root);
+    state.home = { loading: false, error: "", library: [], tables: [], stats: null, subtypes: {}, loadedAt: 0 };
+  }
+}
+
+// ---- Workspace Home: config, local activity and data loading ---------------
+function homeConfig() {
+  return normalizeHomeConfig(state.meta && state.meta.home);
+}
+
+function homeActivityKey(root = state.root) {
+  return `baseless.homeActivity:${encodeURIComponent(root || "")}`;
+}
+
+function loadHomeActivity(root = state.root) {
+  try {
+    const raw = localStorage.getItem(homeActivityKey(root));
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr)
+      ? arr.filter((x) => x && (x.kind === "page" || x.kind === "database") && typeof x.id === "string" && x.id && Number.isFinite(Number(x.ts)))
+        .map((x) => ({ kind: x.kind, id: x.id, ts: Number(x.ts), action: x.action === "edited" ? "edited" : "opened" }))
+        .slice(0, 40)
+      : [];
+  } catch { return []; }
+}
+
+function recordHomeActivity(kind, id, action = "opened") {
+  if (kind !== "page" && kind !== "database") return;
+  if (!id) return;
+  const next = [{ kind, id, ts: Date.now(), action: action === "edited" ? "edited" : "opened" }, ...(state.homeActivity || []).filter((x) => !(x.kind === kind && x.id === id))].slice(0, 40);
+  state.homeActivity = next;
+  try { localStorage.setItem(homeActivityKey(), JSON.stringify(next)); } catch { /* storage unavailable */ }
+}
+
+async function updateHomeConfig(patch) {
+  const r = await api.request("workspace_set_home", patch || {});
+  if (!r || !r.ok) { showToast(`Home setting failed: ${(r && r.error) || "unknown error"}`); return null; }
+  state.meta.home = normalizeHomeConfig(r.result && r.result.home);
+  if (!homeConfig().enabled && state.selection.kind === "home") {
+    const first = firstWorkspaceElement(state.elements, state.meta.sections);
+    if (first) { await openElement(first.kind, first.id); return state.meta.home; }
+    state.selection = { kind: "welcome" };
+  }
+  if (state.selection.kind === "home") await loadHome({ silent: true });
+  render();
+  return state.meta.home;
+}
+
+async function toggleHomePinEntry(entry) {
+  const key = homePinKey(entry);
+  if (!key) return;
+  const cur = homeConfig();
+  const next = toggleHomePin(cur, entry);
+  const adding = isPinnedToHome(next, entry);
+  const patch = { pinned: next.pinned };
+  if (adding && !cur.enabled) patch.enabled = true;
+  const updated = await updateHomeConfig(patch);
+  if (!updated) return;
+  showToast(adding ? "Pinned to Home" : "Removed from Home");
+}
+
+function homeItemIcon(item, extraClass = "") {
+  return renderIconEl(item && item.icon, item && item.icon_image, { className: `home-item-icon ${extraClass}`.trim(), color: item && item.icon_color })
+    || el("span", { class: `home-item-icon mi ${extraClass}`.trim(), "aria-hidden": "true" }, item && item.kind === "database" ? "table_chart" : item && item.typeLabel === "Slides" ? "presentation" : item && item.typeLabel === "Drawing" ? "brush" : "description");
+}
+
+function homeFormatBytes(n) {
+  let v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function openHomeTarget(target) {
+  if (!target || !target.kind || !target.id) return;
+  if (target.kind === "database") { void openElement("database", target.id); return; }
+  void openElement("page", target.id);
+}
+
+async function loadHome({ silent = false } = {}) {
+  if (!silent) {
+    state.selection = { kind: "home", id: "home" };
+    state.home.loading = true;
+    state.home.error = "";
+    render();
+  }
+  const rootNow = state.root;
+  try {
+    const libPromise = api.request("library").catch(() => null);
+    const statsPromise = api.workspaceStats
+      ? Promise.resolve(api.workspaceStats()).catch(() => null)
+      : api.request("workspace_stats", {}).then((r) => (r && r.ok ? r.result : null)).catch(() => null);
+    const tablesPromise = Promise.all((state.elements || []).filter((e) => e.kind === "database").map(async (e) => {
+      try {
+        const r = await api.request("table", { tableId: e.id, raw: true });
+        if (!r || !r.ok || !r.result) return null;
+        const res = r.result;
+        return { id: e.id, name: res.name || e.title || e.id, defs: res.column_defs || [], rows: res.rows || [] };
+      } catch { return null; }
+    }));
+    const [libRes, stats, tableRows] = await Promise.all([libPromise, statsPromise, tablesPromise]);
+    if (rootNow !== state.root) return;
+    const library = libRes && libRes.ok ? (libRes.result.elements || []) : [];
+    const tables = tableRows.filter(Boolean);
+    const cfg = homeConfig();
+    const preview = buildHomeModel({ elements: library, stats: stats || null, tables, activity: state.homeActivity, pinned: cfg.pinned, subtypes: {}, today: todayIso(), datePastDays: HOME_DATE_PAST_DAYS, dateFutureDays: HOME_DATE_FUTURE_DAYS });
+    const pageIds = new Set([
+      ...preview.recent.filter((x) => x.kind === "page").map((x) => x.id),
+      ...preview.pinned.filter((x) => x.kind === "page").map((x) => x.id),
+    ]);
+    const subtypes = {};
+    await Promise.all([...pageIds].map(async (id) => {
+      try {
+        const pr = await api.request("page", { id });
+        if (pr && pr.ok && pr.result) {
+          const sub = homePageSubtype(pr.result);
+          if (sub !== "page") subtypes[id] = sub;
+        }
+      } catch { /* optional classifier */ }
+    }));
+    if (rootNow !== state.root) return;
+    state.home = { loading: false, error: "", library, tables, stats: stats || {}, subtypes, loadedAt: Date.now() };
+  } catch (err) {
+    if (rootNow !== state.root) return;
+    state.home = { ...state.home, loading: false, error: String((err && err.message) || err || "Could not load Home") };
+  }
+  if (state.selection.kind === "home") render();
+}
+
+async function openHome({ newTab = false } = {}) {
+  if (!homeConfig().enabled) {
+    showToast("Enable Home in Workspace settings first");
+    state.workspaceTab = "current";
+    openWorkspaceView();
+    return;
+  }
+  if (newTab || state.activeTab < 0 || !state.tabs[state.activeTab]) {
+    state.tabs.push({ kind: "home", id: "home", title: "Home" });
+    state.activeTab = state.tabs.length - 1;
+  } else {
+    state.tabs[state.activeTab] = { kind: "home", id: "home", title: "Home" };
+  }
+  pushHistory("home", "home");
+  state.selection = { kind: "home", id: "home" };
+  state.revision = null;
+  state.drawingFocus = null;
+  await loadHome();
 }
 
 /** While rendering a read-only slide snapshot (e.g. an inline database on a
@@ -301,7 +452,7 @@ function readStoredJson(key, fallback) {
 
 const state = {
   root: "",
-  meta: { name: "", readonly: false, version: null, allowMcp: true, allowMcpWrites: false, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "", media: { exclude_from_git: false } }, // workspace.json meta (via workspaceInfo)
+  meta: { name: "", readonly: false, version: null, allowMcp: true, allowMcpWrites: false, appVersion: "", lastClient: null, schemaVersion: 0, migrations: null, guideRoot: "", media: { exclude_from_git: false }, home: normalizeHomeConfig(null) }, // workspace.json meta (via workspaceInfo)
   elements: [], // root-level sidebar elements: {kind: "page"|"database", id, title, path}
   library: { elements: [], filter: "all", query: "", tab: "pages" }, // flat Library view: all pages + databases, Pages / AI tabs
   media: { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, selectedPath: "", view: (() => { try { return normalizeMediaViewMode(localStorage.getItem("baseless.mediaView")); } catch { return "cards"; } })() }, // central media library view
@@ -317,6 +468,8 @@ const state = {
   sidebarMode: normalizeSidebarMode(localStorage.getItem("baseless.sidebarMode")), // expanded | compact | hidden
   sidebarOverlayOpen: false, // compact rail overlay (transient; closed on outside click/choice)
   recentElements: [], // most-recently-opened pages/databases: [{kind,id,title}] (newest first)
+  homeActivity: [], // per-workspace locally stored opened page/database activity: [{kind,id,ts}]
+  home: { loading: false, error: "", library: [], tables: [], stats: null, subtypes: {}, loadedAt: 0 }, // dynamic Workspace Home data
   drawingLinks: {}, // cache of link targets resolved from the drawing link picker: id -> element
   drawingRefs: {}, // cache of linked drawing blocks: `${pageId}:${blockIndex}` -> { loading, error, scene, title }
   drawingFocus: null, // full app-framed drawing view: { pageId, blockUid, blockIndex }
@@ -589,6 +742,7 @@ async function loadElement(kind, id) {
   if (kind === "calendar") { await loadOverallCalendar(); return; }
   if (kind === "settings") { state.selection = { kind: "settings" }; return; }
   if (kind === "workspace") { state.selection = { kind: "workspace" }; return; }
+  if (kind === "home") { state.selection = { kind: "home", id: "home" }; await loadHome(); return; }
   if (kind === "page") await loadPage(id);
   else await loadTable(id);
   revealInSidebar(kind, id);
@@ -603,6 +757,7 @@ function noteRecentElement(kind, id) {
   const entry = state.elements.find((e) => e.kind === kind && e.id === id);
   const dataTitle = sel.kind === kind && sel.id === id && sel.data ? (sel.data.title || sel.data.name || "") : "";
   state.recentElements = pushRecentElement(state.recentElements, { kind, id, title: dataTitle || entry?.title || id });
+  recordHomeActivity(kind, id);
 }
 
 /** Re-fetch the flat Library list (all pages + databases). */
@@ -734,7 +889,7 @@ function syncActiveTabTitle() {
   const t = state.tabs[state.activeTab];
   if (!t) return;
   if (t.kind === "media") { t.title = "Media"; return; }
-  if (t.kind === "library" || t.kind === "calendar" || t.kind === "settings" || t.kind === "workspace") return;
+  if (t.kind === "library" || t.kind === "calendar" || t.kind === "home" || t.kind === "settings" || t.kind === "workspace") return;
   if (state.selection.kind !== t.kind || state.selection.id !== t.id) return;
   const d = state.selection.data;
   if (!d) return;
@@ -1561,6 +1716,7 @@ function handlePageConflict(id, local, remote, meta = {}) {
 
 function applySavedPageState(id, result, fallbackBlocks = null) {
   if (!result) return;
+  recordHomeActivity("page", id, "edited");
   if (result.content_hash) state.pageHashes.set(id, result.content_hash);
   const sel = state.selection;
   const savedBlocks = sel.kind === "page" && sel.id === id && sel.data
@@ -3559,6 +3715,10 @@ async function sidebarAction(action, kind, id, element) {
     render();
     return;
   }
+  if (action === "pin-home") {
+    await toggleHomePinEntry({ kind, id });
+    return;
+  }
   if (action === "favorite") {
     const fav = !(element && element.favorite);
     const r = await api.request("set_favorite", { kind, id, favorite: fav });
@@ -3643,6 +3803,7 @@ function renderSidebarMenu() {
       isElementPrivate(element) && !element?.private_local,
     ),
     item("Copy link", "copy-link"),
+    item(isPinnedToHome(homeConfig(), { kind, id }) ? "Unpin from Home" : "Pin to Home", "pin-home"),
     item("Duplicate", "duplicate"),
     item(element?.favorite ? "Remove from favorites" : "Add to favorite", "favorite"),
     el("div", { class: "menu-sep" }),
@@ -6081,11 +6242,13 @@ function openBoardCardMenu(ev, row, tableId, locked = false, move = null) {
     },
   }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
   const menu = el("div", { class: "page-menu prop-menu row-menu board-card-menu" });
+  const cardPin = { kind: "row", id: row.id, table_id: realTableId(tableId) };
   if (row.page) {
     menu.append(
       item("Open page", "open_in_new", () => openDatabaseRow(row.page, currentTableData(tableId))),
       item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })),
       item("Pull out of database…", "logout", () => openPullOutOfDatabaseDialog(row.page, { table_id: realTableId(tableId), row_id: row.id }, row.Name || row.title || "")),
+      item(isPinnedToHome(homeConfig(), cardPin) ? "Unpin from Home" : "Pin to Home", "home", () => void toggleHomePinEntry(cardPin)),
     );
   }
   const moveColumns = move && Array.isArray(move.columns) ? move.columns : null;
@@ -6207,10 +6370,12 @@ function openRowMenu(anchor, rowId, tableId, point = null) {
       fn();
     },
   }, el("span", { class: "prop-menu-icon mi" }, icon), el("span", { class: "prop-menu-label" }, label));
+  const pinEntry = { kind: "row", id: rowId, table_id: realTableId(tableId) };
   const menu = el("div", { class: "page-menu prop-menu row-menu" },
     row && row.page ? item("Open page", "open_in_new", () => openDatabaseRow(row.page, data)) : null,
     row && row.page ? item("Open in new tab", "tab", () => openElement("page", row.page, { newTab: true })) : null,
     row && row.page ? item("Pull out of database…", "logout", () => openPullOutOfDatabaseDialog(row.page, { table_id: realTableId(tableId), row_id: rowId }, row.Name || row.title || "")) : null,
+    item(isPinnedToHome(homeConfig(), pinEntry) ? "Unpin from Home" : "Pin to Home", "home", () => void toggleHomePinEntry(pinEntry)),
     item("Insert page above", "arrow_upward", () => addRowNear(tableId, rowId, true)),
     item("Insert page below", "arrow_downward", () => addRowNear(tableId, rowId, false)),
     el("div", { class: "menu-sep" }),
@@ -11891,6 +12056,9 @@ function renderCompactSidebar() {
     onmousedown: (e) => { e.preventDefault(); openNewPageMenu(e.currentTarget, {}); },
     onclick: (e) => { if (e.detail === 0) openNewPageMenu(e.currentTarget, {}); },
   }, el("span", { class: "mi" }, "edit_square"));
+  const homeBtn = homeConfig().enabled
+    ? iconBtn(el("span", { class: "mi" }, "home"), "Home — workspace overview", () => openHome(), { active: state.selection.kind === "home" })
+    : null;
   const libraryBtn = iconBtn(el("span", { class: "mi" }, "library_books"), "Library — all pages and databases",
     () => openLibrary(), { active: state.selection.kind === "library" });
   const mediaBtn = iconBtn(el("span", { class: "mi" }, "image"), "Media — images, videos, audio and files",
@@ -11949,7 +12117,7 @@ function renderCompactSidebar() {
     el("div", { class: "compact-rail" },
       el("div", { class: "compact-top" },
         brandBtn,
-        el("div", { class: "compact-group" }, searchBtn, newBtn, libraryBtn, mediaBtn, calendarBtn),
+        el("div", { class: "compact-group" }, searchBtn, newBtn, homeBtn, libraryBtn, mediaBtn, calendarBtn),
       ),
       recentBtns.length ? el("div", { class: "compact-sep", role: "separator", "aria-hidden": "true" }) : null,
       el("div", { class: "compact-recents" }, ...recentBtns, overlayBtn),
@@ -12070,8 +12238,17 @@ function renderSidebarContent() {
   const searchBtn = renderSidebarSearchButton();
   const reloadBtn = renderWorkspaceReloadButton();
   const brandRow = state.uiPrefs.customTopBarActive ? null : el("div", { class: "brand" }, brandSvg(), el("span", { class: "brand-name" }, "Baseless"), searchBtn, reloadBtn);
+  const homeRow = homeConfig().enabled
+    ? el("div", { class: `sidebar-row sidebar-home-row${state.selection.kind === "home" ? " active" : ""}` },
+        el("button", { class: "item", title: "Home — workspace overview", onclick: () => void openHome() },
+          el("span", { class: "sidebar-icon-wrap" }, el("span", { class: "el-icon mi sidebar-icon sidebar-default-icon" }, "home")),
+          el("span", { class: "item-label" }, "Home"),
+        ),
+      )
+    : null;
   return [
     brandRow,
+    homeRow,
     el("div", { class: "sidebar-library-row" },
       el("div", { class: `sidebar-row${state.selection.kind === "library" ? " active" : ""}` },
         el("button", { class: "item", title: "Library — all pages and databases", onclick: () => openLibrary() },
@@ -12421,6 +12598,7 @@ function resetWorkspaceCaches() {
   state.pageSectionCollapsed = {};
   state.overallCalendar = { loading: false, error: "", sources: [], fieldHidden: new Map(), sourcesOpen: false };
   state.library.elements = [];
+  state.home = { loading: false, error: "", library: [], tables: [], stats: null, subtypes: {}, loadedAt: 0 };
   const mediaView = normalizeMediaViewMode(state.media?.view);
   state.media = { items: [], summary: null, query: "", kind: "all", filter: "all", loading: false, error: "", gitIgnored: false, selectedPath: "", view: mediaView };
   state.selectedBlocks = new Set();
@@ -12449,12 +12627,19 @@ async function applyWorkspaceInfo(info) {
   state.historyIndex = -1;
   // Entering a non-empty workspace opens its first sidebar page/database;
   // only an empty workspace shows the welcome screen.
-  const first = firstWorkspaceElement(state.elements, state.meta.sections);
-  if (first) {
-    state.tabs.push({ kind: first.kind, id: first.id, title: "" });
+  if (homeConfig().enabled) {
+    state.tabs.push({ kind: "home", id: "home", title: "Home" });
     state.activeTab = 0;
-    pushHistory(first.kind, first.id);
-    await loadElement(first.kind, first.id);
+    pushHistory("home", "home");
+    await loadHome();
+  } else {
+    const first = firstWorkspaceElement(state.elements, state.meta.sections);
+    if (first) {
+      state.tabs.push({ kind: first.kind, id: first.id, title: "" });
+      state.activeTab = 0;
+      pushHistory(first.kind, first.id);
+      await loadElement(first.kind, first.id);
+    }
   }
   showToast(`Workspace: ${displayWorkspaceName(state.meta, state.root)}`);
   render();
@@ -32124,6 +32309,10 @@ function renderMainContent(opts = {}) {
     );
   }
 
+  if (sel.kind === "home") {
+    return renderHomeView();
+  }
+
   if (sel.kind === "library") {
     return renderLibraryView();
   }
@@ -33241,6 +33430,52 @@ function renderWorkspaceView() {
     ),
   );
 
+  // ---- Workspace Home settings ----------------------------------------------
+  const homeCfg = homeConfig();
+  const homeSettingRow = (key, label, hint) => {
+    const box = el("input", {
+      type: "checkbox", checked: homeCfg[key] === true, disabled: !homeCfg.enabled ? "" : null,
+      onchange: async (e) => { await updateHomeConfig({ [key]: !!e.target.checked }); },
+    });
+    return el("div", { class: "workspace-home-setting-row" },
+      el("label", { class: "settings-check" }, box, el("span", {}, label)),
+      hint ? el("div", { class: "form-hint" }, hint) : null,
+    );
+  };
+  const homeEnableBox = docs ? null : el("input", {
+    type: "checkbox", checked: homeCfg.enabled,
+    onchange: async (e) => {
+      await updateHomeConfig({ enabled: !!e.target.checked });
+      showToast(e.target.checked ? "Home enabled" : "Home disabled");
+    },
+  });
+  const homePinLabel = (entry) => {
+    if (entry.kind === "row") return `Database row ${entry.id}${entry.table_id ? ` · ${entry.table_id}` : ""}`;
+    const el = state.elements.find((x) => x.kind === entry.kind && x.id === entry.id);
+    return `${entry.kind === "database" ? "Database" : "Page"} · ${el?.title || entry.id}`;
+  };
+  const homeCard = docs ? null : el("section", { class: "welcome-card workspace-home-card" },
+    el("h2", { class: "welcome-h2" }, "Home"),
+    el("p", { class: "welcome-p" }, "Home is a dynamic, read-only landing space for this workspace: recent pages, databases, drawings and slides, upcoming database dates, workspace-size insights and pinned items."),
+    el("label", { class: "settings-check" }, homeEnableBox, el("span", {}, "Enable Home in the sidebar and open it when entering this workspace")),
+    el("div", { class: `workspace-home-sections${homeCfg.enabled ? "" : " is-disabled"}` },
+      homeSettingRow("show_recent", "Show recent items", "Most recently opened and edited pages, databases, drawings and slides."),
+      homeSettingRow("show_dates", "Show upcoming dates", "Database entries dated today, in the last week or in the next two weeks."),
+      homeSettingRow("show_insights", "Show workspace insights", "Counts for pages, databases, database pages, drawings, slides and stored media."),
+      homeSettingRow("show_pinned", "Show pinned items", "Pages and database rows you pin from their right-click menu."),
+    ),
+    el("div", { class: "workspace-home-pins" },
+      el("div", { class: "workspace-content-title" }, `Pinned items (${homeCfg.pinned.length})`),
+      homeCfg.pinned.length
+        ? el("div", { class: "workspace-home-pin-list" }, ...homeCfg.pinned.map((entry) => el("div", { class: "workspace-home-pin-row" },
+            el("span", { class: "workspace-home-pin-name" }, homePinLabel(entry)),
+            el("button", { class: "small-btn", type: "button", onclick: () => void toggleHomePinEntry(entry) }, "Unpin"),
+          )))
+        : el("div", { class: "form-hint" }, "No pinned items yet. Right-click a page or database row and choose Pin to Home."),
+    ),
+    el("div", { class: "form-hint" }, "Home is generated from your workspace; it is not an editable page. Settings are stored in workspace.json."),
+  );
+
   // ---- Other workspaces (previously opened) ---------------------------------
   const recentsHost = el("div", { class: "switch-list workspace-recents" }, el("div", { class: "switch-empty" }, "Loading…"));
   const drawRecents = async () => {
@@ -33333,6 +33568,7 @@ function renderWorkspaceView() {
   } else if (activeTab === "current") {
     panel = el("div", { class: "workspace-tab-panel", role: "tabpanel", "aria-label": "This workspace" },
       currentCard,
+      homeCard,
       docs ? null : contentCard,
     );
   } else if (activeTab === "remote") {
@@ -34376,6 +34612,7 @@ function currentSuperMenuItems() {
     allowCoverImages: contentSettings().allow_cover_images,
     hasRecentActions: readSuperRecents().length > 0,
     hasFrequencyStats: Object.keys(readSuperFrequencies()).length > 0,
+    homeEnabled: homeConfig().enabled,
   });
   if (superMenu) superMenu.all = items;
   return items;
@@ -35056,6 +35293,7 @@ const SUPER_ACTION_HANDLERS = {
     await openElement("page", r.result.id);
     showToast(`Created page “${draft.title}”`);
   },
+  "home": async () => { await openHome(); },
   "library": async () => { await openLibrary(); },
   "library-tab-pages": async () => {
     state.library.tab = "pages";
@@ -37150,6 +37388,164 @@ function renderOverallCalendarView() {
       el("div", { class: "tablewrap db-calendar-wrap overall-calendar-wrap" },
         el("div", { class: "db-calendar overall-calendar", "data-overall-calendar": "1" }, head, grid),
       ),
+    ),
+  );
+}
+
+/** Dynamic Workspace Home overview (not directly editable). */
+function renderHomeView() {
+  const cfg = homeConfig();
+  const wsName = displayWorkspaceName(state.meta, state.root);
+  const data = state.home || {};
+  const model = buildHomeModel({
+    elements: data.library || [],
+    stats: data.stats || null,
+    tables: data.tables || [],
+    activity: state.homeActivity || [],
+    pinned: cfg.pinned,
+    subtypes: data.subtypes || {},
+    today: todayIso(),
+    now: Date.now(),
+    datePastDays: HOME_DATE_PAST_DAYS,
+    dateFutureDays: HOME_DATE_FUTURE_DAYS,
+  });
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const todayText = formatDateRegional(todayIso(), state.meta.regional);
+  const openSettings = () => { state.workspaceTab = "current"; openWorkspaceView(); };
+
+  const hero = el("section", { class: "home-hero" },
+    el("div", { class: "home-hero-copy" },
+      el("div", { class: "home-hero-date" }, todayText || "Workspace overview"),
+      el("h1", { class: "home-title" }, `${greeting}`),
+      el("p", { class: "home-sub" }, `Welcome to ${wsName}. A live overview of what you're working on and what's coming up.`),
+    ),
+    el("div", { class: "home-hero-actions" },
+      el("button", { class: "small-btn primary", type: "button", disabled: workspaceReadonly() ? "" : null, onclick: () => { if (!workspaceReadonly()) void createElement("page"); } }, "＋ New page"),
+      el("button", { class: "small-btn", type: "button", disabled: workspaceReadonly() ? "" : null, onclick: () => { if (!workspaceReadonly()) void createElement("database"); } }, "＋ New database"),
+      el("button", { class: "small-btn", type: "button", onclick: () => openFuzzyFinder() }, "Search"),
+      el("button", { class: "small-btn", type: "button", title: "Refresh Home", onclick: () => void loadHome({ silent: true }) }, "Refresh"),
+      el("button", { class: "small-btn", type: "button", title: "Configure Home in Workspace settings", onclick: openSettings }, "Home settings"),
+    ),
+  );
+
+  const head = (title, hint, icon) => el("div", { class: "home-section-head" },
+    el("div", { class: "home-section-title-wrap" },
+      el("span", { class: "mi home-section-icon", "aria-hidden": "true" }, icon),
+      el("h2", { class: "home-section-title" }, title),
+      hint ? el("span", { class: "home-section-hint" }, hint) : null,
+    ),
+  );
+
+  const sections = [];
+  if (cfg.show_pinned) {
+    const pinned = model.pinned || [];
+    const pinnedCards = pinned.map((item) => el("div", { class: "home-card home-pin-card" },
+      el("button", {
+        class: "home-card-open", type: "button", title: item.kind === "row" ? `Open ${item.title} (${item.containerTitle || "database"})` : `Open ${item.title}`,
+        onclick: () => openHomeTarget(item.target),
+      },
+        homeItemIcon(item),
+        el("span", { class: "home-card-main" },
+          el("span", { class: "home-card-title" }, item.title || "Untitled"),
+          el("span", { class: "home-card-meta" }, item.kind === "row" ? `Database row · ${item.containerTitle || "Database"}` : item.typeLabel),
+        ),
+      ),
+      el("button", {
+        class: "home-card-action home-pin-unpin mi", type: "button", title: "Unpin from Home", "aria-label": `Unpin ${item.title} from Home`,
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (item.kind === "row") void toggleHomePinEntry({ kind: "row", id: item.id, table_id: item.table_id }); else void toggleHomePinEntry({ kind: item.kind, id: item.id }); },
+      }, "close"),
+    ));
+    sections.push(el("section", { class: "home-section home-pinned" },
+      head("Pinned", pinned.length ? `${pinned.length} item${pinned.length === 1 ? "" : "s"}` : null, "pin"),
+      pinned.length
+        ? el("div", { class: "home-card-grid" }, ...pinnedCards)
+        : el("div", { class: "home-empty" }, "Right-click a page or database row and choose Pin to Home to keep it here."),
+    ));
+  }
+
+  if (cfg.show_recent) {
+    const recent = model.recent || [];
+    sections.push(el("section", { class: "home-section home-recent" },
+      head("Recent", "Opened or edited", "history"),
+      recent.length
+        ? el("div", { class: "home-card-grid" }, ...recent.map((item) => el("button", {
+            class: "home-card home-recent-card", type: "button", title: `Open ${item.title}`,
+            onclick: () => void openElement(item.kind, item.id),
+          },
+            homeItemIcon(item),
+            el("span", { class: "home-card-main" },
+              el("span", { class: "home-card-title" }, item.title || "Untitled"),
+              el("span", { class: "home-card-meta" }, `${item.typeLabel} · ${item.reason === "edited" ? "Edited" : "Opened"} ${item.relative || ""}`.trim()),
+            ),
+          )))
+        : el("div", { class: "home-empty" }, "Open or edit a page or database and it will show up here."),
+    ));
+  }
+
+  if (cfg.show_dates) {
+    const upcoming = model.upcoming || [];
+    sections.push(el("section", { class: "home-section home-upcoming" },
+      head("Upcoming dates", "Today, recently and soon", "event"),
+      upcoming.length
+        ? el("div", { class: "home-upcoming-list" }, ...upcoming.map((item) => el("button", {
+            class: `home-upcoming-item${item.diff === 0 ? " is-today" : ""}${item.diff < 0 ? " is-past" : ""}`, type: "button",
+            title: item.page ? `Open ${item.title}` : `${item.title} · ${item.tableName}`,
+            onclick: () => {
+              if (item.page) void openElement("page", item.page);
+              else if (item.sourceTableId) void openElement("database", item.sourceTableId);
+            },
+          },
+            el("span", { class: "home-date-badge" },
+              el("span", { class: "home-date-label" }, item.dateLabel),
+              item.time ? el("span", { class: "home-date-time" }, item.time) : null,
+            ),
+            el("span", { class: "home-upcoming-main" },
+              el("span", { class: "home-upcoming-title" }, item.title || "Untitled"),
+              el("span", { class: "home-upcoming-meta" }, `${item.tableName} · ${item.fieldLabel || "Date"}${item.recurring ? " · Repeating" : ""}${item.isRange ? " · Range" : ""}`),
+            ),
+            item.recurring ? el("span", { class: "mi home-upcoming-recurring", title: "Repeating", "aria-hidden": "true" }, "repeat") : null,
+          )))
+        : el("div", { class: "home-empty" }, "No database dates today, recently or in the next two weeks."),
+    ));
+  }
+
+  if (cfg.show_insights) {
+    const ins = model.insights || {};
+    const tile = (label, value, sub = "", icon = "") => el("div", { class: "home-insight-card" },
+      icon ? el("span", { class: "mi home-insight-icon", "aria-hidden": "true" }, icon) : null,
+      el("span", { class: "home-insight-value" }, String(value)),
+      el("span", { class: "home-insight-label" }, label),
+      sub ? el("span", { class: "home-insight-sub" }, sub) : null,
+    );
+    sections.push(el("section", { class: "home-section home-insights" },
+      head("Workspace at a glance", "Size and content", "insights"),
+      el("div", { class: "home-insights-grid" },
+        tile("Pages", ins.pages ?? 0, "documents & notes", "description"),
+        tile("Databases", ins.databases ?? 0, `${ins.columns ?? 0} columns`, "table_chart"),
+        tile("Database pages", ins.rows ?? 0, "rows across databases", "list"),
+        tile("Drawings", ins.drawings ?? 0, "standalone drawings", "brush"),
+        tile("Slides", ins.slides ?? 0, "presentations", "presentation"),
+        tile("Stored media", homeFormatBytes(ins.mediaBytes ?? 0), `${ins.mediaFiles ?? 0} file${(ins.mediaFiles ?? 0) === 1 ? "" : "s"}`, "perm_media"),
+      ),
+    ));
+  }
+
+  const body = data.loading && !data.loadedAt
+    ? el("div", { class: "home-state" }, el("span", { class: "git-spinner", "aria-hidden": "true" }), "Loading Home…")
+    : data.error
+      ? el("div", { class: "home-state home-error", role: "alert" },
+          el("span", {}, data.error),
+          el("button", { class: "small-btn", type: "button", onclick: () => void loadHome() }, "Try again"),
+        )
+      : (sections.length
+          ? el("div", { class: "home-grid" }, ...sections)
+          : el("div", { class: "home-empty" }, "All Home sections are turned off. Turn them on in Workspace settings → This workspace."));
+
+  return el("main", { class: "main home-page" },
+    el("div", { class: "page-container home-container" },
+      hero,
+      body,
     ),
   );
 }
@@ -39282,6 +39678,7 @@ function openFuzzyFinder(opts = {}) {
     const id = decodeURIComponent(m[2]);
     if (state.elements.some((e) => e.kind === kind && e.id === id)) initial = { kind, id };
   }
+  if (!initial && homeConfig().enabled) initial = { kind: "home", id: "home" };
   if (!initial) {
     const first = firstWorkspaceElement(state.elements, state.meta.sections);
     if (first) initial = { kind: first.kind, id: first.id };

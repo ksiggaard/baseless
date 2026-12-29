@@ -61,6 +61,7 @@ export function superMenuItems({
   hasRecentActions = false,
   hasFrequencyStats = false,
   mediaSelected = null,
+  homeEnabled = false,
 } = {}) {
   const items = [];
   const sel = selection && typeof selection === "object" ? selection : { kind: "welcome" };
@@ -213,6 +214,7 @@ export function superMenuItems({
   items.push(item("new-database", "New database", "Create", ["new", "database", "table", "create", "add"], "Create a database in this workspace", "", { icon: "database-plus", ...blocked(readonlyReason) }));
 
   items.push(item("search-pages", "Search pages & databases…", "Go", ["search", "find", "fuzzy", "go to", "open", "jump"], "Find and open a page or database", formatShortcut("P", platform), { icon: "search" }));
+  if (homeEnabled) items.push(item("home", "Open Home", "Go", ["home", "overview", "recent", "upcoming", "workspace"], "Open the dynamic workspace Home overview", "", { icon: "home" }));
   items.push(item("library", "Open Library", "Go", ["library", "all pages", "pages", "databases", "browse"], "Browse every page and database in the workspace", "", { icon: "books" }));
   items.push(item("media", "Open Media", "Go", ["media", "images", "videos", "audio", "files", "assets"], "Browse images, videos, audio and files", "", { icon: "photo" }));
   items.push(item("calendar", "Open Calendar", "Go", ["calendar", "dates", "events", "schedule"], "See dates across all databases", "", { icon: "calendar" }));

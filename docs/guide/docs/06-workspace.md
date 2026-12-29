@@ -12,8 +12,9 @@ section: SEC-DOCS
 A workspace is one folder on your computer holding one collection of pages
 and databases. You can keep separate workspaces for work, home, a side
 project or different clients, and switch between them whenever you like.
-Opening a non-empty workspace takes you straight to its first page in the
-sidebar list; an empty workspace shows the welcome screen with setup tips.
+Opening a non-empty workspace takes you to Home when it is enabled, otherwise
+straight to its first page in the sidebar list; an empty workspace shows the
+welcome screen with setup tips.
 
 Baseless remembers the last workspace you had open and opens it again the
 next time you start the app, including after installing an update.
@@ -231,6 +232,27 @@ When nothing is open, the welcome page shows a few theme preview cards
 - Baseless follows your system's display scaling. On Linux Wayland desktops
   it uses the native Wayland backend so fractional scaling works; KDE
   Wayland with NVIDIA stays on X11 for reliability.
+
+### Workspace Home
+
+**Workspace settings** (Workspace view → This workspace) can enable a dynamic
+**Home** space for the workspace. Home is an overview, not an editable page:
+
+- **Recent** shows the pages, databases, drawings and slides you opened or
+  edited most recently.
+- **Upcoming dates** lists database entries with date properties today,
+  recently or in the near future (including recurring dates).
+- **Insights** summarise the size of the workspace: pages, databases, database
+  pages, columns, drawings, slides and stored media.
+- **Pinned** shows pages and database pages you pinned. Right-click a page or
+  database in the sidebar, or a database page in a table/list/board, and choose
+  **Pin to Home** (choose **Unpin from Home** to remove it).
+
+You can turn individual Home sections on or off and enable/disable Home in
+Workspace settings → This workspace. When Home is enabled it appears in the
+sidebar, opens first when you enter the workspace, and is available from the
+Super tool menu. Home content is generated live from your workspace; it is
+not directly editable.
 
 ### Maintenance
 

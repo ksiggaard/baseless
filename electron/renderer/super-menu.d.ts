@@ -32,6 +32,7 @@ export declare function superMenuItems(input?: {
   hasRecentActions?: boolean;
   hasFrequencyStats?: boolean;
   mediaSelected?: { path: string; name?: string; orphan?: boolean; remote?: boolean; local?: boolean } | null;
+  homeEnabled?: boolean;
 }): SuperMenuItem[];
 export declare function themeMenuItems(schemes?: { id: string; name: string; dark?: boolean }[], currentId?: string): SuperMenuItem[];
 export declare function filterSuperMenuItems(items: SuperMenuItem[], query?: string, options?: { recentIds?: string[]; frequencies?: Record<string, number> }): SuperMenuItem[];

@@ -32,7 +32,7 @@ fn is_read_only(cmd: &str) -> bool {
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_set_mcp_writes" | "workspace_set_content" | "workspace_set_media" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_set_mcp_writes" | "workspace_set_content" | "workspace_set_media" | "workspace_set_home" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -1095,7 +1095,8 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
                 "last_client": m.last_client, "allow_mcp": m.allow_mcp, "allow_mcp_writes": m.allow_mcp_writes, "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
                 "sections": crate::workspace::sections(sync_root), "regional": crate::workspace::regional(sync_root),
-                "content": crate::workspace::content(sync_root), "media": crate::workspace::media_config(sync_root)}))
+                "content": crate::workspace::content(sync_root), "media": crate::workspace::media_config(sync_root),
+                "home": crate::workspace::home_config(sync_root)}))
         }
         "set_workspace_readonly" => {
             let readonly = args.get("readonly").and_then(|v| v.as_bool()).ok_or("set_workspace_readonly requires args.readonly")?;
@@ -1124,6 +1125,10 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
             let exclude = args.get("exclude_from_git").and_then(|v| v.as_bool()).ok_or("workspace_set_media requires args.exclude_from_git")?;
             let media = crate::workspace::set_media_git_excluded(sync_root, exclude)?;
             Ok(json!({"media": media}))
+        }
+        "workspace_set_home" => {
+            let home = crate::workspace::set_home(sync_root, args)?;
+            Ok(json!({"home": home}))
         }
         "set_author" => {
             let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
