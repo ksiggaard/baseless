@@ -143,3 +143,4 @@ status line.
 | [0110](0110-central-media-library.md) | Central assets folder media library with reusable picker, reference tracking, orphan overview/cleanup, S3 visibility and optional Git exclusion | accepted |
 | [0111](0111-math-and-graphing-calculator-blocks.md) | First-class LaTeX math blocks (bundled KaTeX MathML) and graphing-calculator y=f(x) SVG blocks with calculator window, zoom and legend | accepted |
 | [0112](0112-super-tool-menu.md) | Expanded Super tool menu with fuzzy ranking/highlights, recent actions, context availability (read-only/locked/selection), focus/accessibility polish and theme breadcrumb | accepted |
+| [0113](0113-super-menu-registry-and-context.md) | Super tool menu handler registry, usage-frequency ranking, alias map, selection page creation, AI fallback and page/database/workspace/view context actions | accepted |

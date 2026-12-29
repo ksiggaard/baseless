@@ -2,6 +2,25 @@
 // filtering helpers. Pure so node:test covers them.
 import { formatShortcut } from "./workspace-ui.js";
 import { fuzzyScore } from "./fuzzy.js";
+import { normalizeViewOptions } from "./view-options.js";
+
+export const SUPER_MENU_ALIASES = {
+  prefs: ["settings"],
+  pref: ["settings"],
+  preferences: ["settings"],
+  color: ["colour"],
+  colour: ["color"],
+  colours: ["color"],
+  favorite: ["favourite"],
+  favourite: ["favorite"],
+  favourites: ["favorite"],
+  trash: ["delete"],
+  bin: ["delete"],
+  docs: ["documentation"],
+  documentation: ["docs"],
+  assistant: ["ai"],
+  ai: ["assistant"],
+};
 
 function item(id, label, group, keywords, hint, shortcut, extra = {}) {
   return {
@@ -14,6 +33,7 @@ function item(id, label, group, keywords, hint, shortcut, extra = {}) {
     icon: extra.icon || "",
     disabled: !!extra.disabled,
     reason: extra.reason || "",
+    ...(extra.active ? { active: true } : {}),
     ...(typeof extra.query === "string" ? { query: extra.query } : {}),
   };
 }
@@ -31,6 +51,12 @@ export function superMenuItems({
   readonly = false,
   locked = false,
   selectedText = "",
+  revisionActive = false,
+  propsPanelOpen = false,
+  libraryTab = "pages",
+  mediaView = "cards",
+  mediaOrphans = 0,
+  mediaGitIgnored = false,
 } = {}) {
   const items = [];
   const sel = selection && typeof selection === "object" ? selection : { kind: "welcome" };
@@ -45,10 +71,12 @@ export function superMenuItems({
   const favorite = !!(data.favorite ?? (data.properties && data.properties.favorite));
   const isLocked = !!(locked || data.locked || (data.properties && data.properties.locked));
   const trimmedText = String(selectedText || "").trim();
+  const orphans = Number.isFinite(Number(mediaOrphans)) ? Math.max(0, Math.floor(Number(mediaOrphans))) : 0;
 
   if (trimmedText) {
     const shown = trimmedText.length > 48 ? `${trimmedText.slice(0, 45).trimEnd()}…` : trimmedText;
     items.push(item("search-selection", `Search pages for “${shown}”`, "Selection", ["search", "find", "selection", "text"], "Search pages and databases using the selected text", "", { icon: "search", query: trimmedText }));
+    items.push(item("page-from-selection", `Create page from selected text`, "Selection", ["create", "new", "page", "selection", "text", "clip"], "Create a new page containing the selected text", "", { icon: "file-plus", query: trimmedText, ...blocked(readonlyReason) }));
     if (aiEnabled) {
       const aiDisabled = !aiConfigured;
       items.push(item("ai-selection", aiDisabled ? "Ask AI about selection (needs setup)" : "Ask AI about the selected text", "Selection", ["ai", "ask", "assistant", "selection", "explain", "summarize"], "Send the selected text to the assistant", "", { icon: "sparkles", query: trimmedText, ...(aiDisabled ? { disabled: true, reason: "AI needs setup" } : {}) }));
@@ -56,12 +84,22 @@ export function superMenuItems({
   }
 
   if (isElement) {
+    const viewRaw = kind === "page"
+      ? ((data.properties && typeof data.properties === "object" && data.properties) || data.view || {})
+      : (data.view || {});
+    const viewNow = normalizeViewOptions(viewRaw);
+    const fullWidth = kind === "page" && !!(data.properties?.full_width ?? data.full_width);
+    const pageTypeSlides = kind === "page" && data.properties?.page_type === "slides";
     if (kind === "database") {
       items.push(item("db-add-row", `Add page to “${title || "database"}”`, "Context", ["page", "new", "row", "database", "add"], "Create a new page in the open database", "", { icon: "table-plus", ...blocked(writeReason) }));
+      items.push(item("db-import-data", "Import data…", "Context", ["import", "spreadsheet", "csv", "excel", "xlsx", "ods", "data"], "Import rows from a spreadsheet file into this database", "", { icon: "table-import", ...blocked(writeReason) }));
+      items.push(item("db-export-xlsx", "Export database as Excel workbook (.xlsx)", "Context", ["export", "excel", "xlsx", "spreadsheet", "data"], "Save this database as an Excel workbook", "", { icon: "file-spreadsheet" }));
+      items.push(item("db-export-ods", "Export database as OpenDocument spreadsheet (.ods)", "Context", ["export", "ods", "spreadsheet", "openoffice", "data"], "Save this database as an OpenDocument spreadsheet", "", { icon: "file-spreadsheet" }));
     } else {
       items.push(item("page-add-to-db", `Add “${title || "page"}” to a database…`, "Context", ["page", "row", "database", "add", "convert"], "Add the open page to a database", "", { icon: "table-plus", ...blocked(writeReason) }));
       items.push(item("page-open-new-tab", `Open “${title || "page"}” in a new tab`, "Context", ["tab", "open", "window"], "Keep this page open in another tab", "", { icon: "tabs" }));
       items.push(item("page-export-pdf", `Export “${title || "page"}” as PDF…`, "Context", ["pdf", "export", "print", "save", "page"], "Save this page, its images and blocks as a PDF file", "", { icon: "file-type-pdf" }));
+      items.push(item("page-open-file", "Open file in default app", "Context", ["open", "file", "external", "default", "editor", "markdown"], "Open this page's Markdown file in your default app", "", { icon: "external-link", ...blocked(data.path ? "" : "No file path available") }));
       items.push(item("undo-page", "Undo page edit", "Edit", ["undo", "back", "history"], "Undo the last change on this page", formatShortcut("Z", platform), { icon: "arrow-back-up", ...blocked(writeReason) }));
       items.push(item("redo-page", "Redo page edit", "Edit", ["redo", "forward", "history"], "Redo the last undone change on this page", formatShortcut("Shift+Z", platform), { icon: "arrow-forward-up", ...blocked(writeReason) }));
     }
@@ -73,6 +111,42 @@ export function superMenuItems({
     items.push(item("element-lock", isLocked ? `Unlock ${noun}` : `Lock ${noun}`, "Context", ["lock", "unlock", "readonly", "protect"], isLocked ? `Allow editing this ${noun} again` : `Prevent accidental edits to this ${noun}`, "", { icon: isLocked ? "lock-open" : "lock", ...blocked(readonlyReason) }));
     items.push(item("element-private", localPrivate ? "Allow AI & MCP access" : "Keep private from AI & MCP", "Context", ["private", "ai", "mcp", "privacy", "hidden"], localPrivate ? "Include this item in assistant and MCP context" : "Hide this item from the assistant and MCP", "", { icon: "eye-off", ...blocked(readonlyReason) }));
     items.push(item("element-delete", `Delete “${title || noun}”…`, "Context", ["delete", "remove", "trash", "destroy"], `Delete this ${noun}`, "", { icon: "trash", ...blocked(writeReason) }));
+    if (gitStatus && gitStatus.repo) {
+      items.push(item("element-history", revisionActive ? "Exit revision history" : "Revision history", "Context", ["history", "revisions", "versions", "git", "restore"], revisionActive ? "Leave revision history for this item" : "Browse and restore saved Git revisions", "", { icon: "history" }));
+    }
+    items.push(item("element-properties-panel", propsPanelOpen ? "Hide properties panel" : "Show properties panel", "Context", ["properties", "panel", "inspector", "info", "details"], propsPanelOpen ? "Hide the right-side properties panel" : "Show locked properties in the right-side panel", "", { icon: "layout-sidebar-right" }));
+    items.push(item("element-toggle-toc", viewNow.toc ? "Hide table of contents" : "Show table of contents", "View", ["toc", "table of contents", "outline", "headings", "layout"], viewNow.toc ? "Hide the page table of contents" : "Show the page table of contents", "", { icon: "list-details", ...blocked(writeReason) }));
+    items.push(item("element-max-width", viewNow.maxWidth ? `Change max width (${viewNow.maxWidth}px)…` : "Set max width…", "View", ["width", "max width", "layout", "size", "narrow", "wide"], "Set a custom content width in pixels", "", { icon: "resize", ...blocked(writeReason) }));
+    if (kind === "page") {
+      items.push(item("page-toggle-full-width", fullWidth ? "Turn off full width" : "Enable full width", "View", ["full width", "width", "wide", "layout"], fullWidth ? "Return this page to the default or custom width" : "Let this page use the full window width", "", { icon: "arrows-maximize", ...blocked(writeReason) }));
+      items.push(item("page-type-document", "Page type: Document", "View", ["page type", "document", "normal", "layout"], "Use standard document layout", "", { icon: "file-text", active: !pageTypeSlides, ...blocked(writeReason) }));
+      items.push(item("page-type-slides", "Page type: Slides", "View", ["page type", "slides", "presentation", "deck"], "Split blocks on --- into presentation slides", "", { icon: "presentation", active: pageTypeSlides, ...blocked(writeReason) }));
+    }
+  }
+
+  if (kind === "library") {
+    items.push(item("library-tab-pages", "Library: Pages & databases", "Library", ["library", "pages", "databases", "tab"], "Show pages and databases in the Library", "", { icon: "books", active: libraryTab !== "ai" }));
+    if (aiEnabled) {
+      items.push(item("library-tab-ai", "Library: AI workspace", "Library", ["library", "ai", "workspace", "files", "instructions", "memory"], "Show assistant workspace files in the Library", "", { icon: "sparkles", active: libraryTab === "ai" }));
+    }
+    items.push(item("library-refresh", "Refresh Library", "Library", ["library", "refresh", "reload", "sync"], "Re-read all pages and databases into the Library", "", { icon: "refresh" }));
+    items.push(item("library-search", "Search the Library", "Library", ["library", "search", "find", "filter"], "Focus the Library search box", "", { icon: "search" }));
+  }
+
+  if (kind === "media") {
+    items.push(item("media-add", "Add media…", "Media", ["media", "add", "upload", "image", "video", "audio", "file"], "Add an image, video, audio or file to the media library", "", { icon: "photo", ...blocked(readonlyReason) }));
+    items.push(item("media-refresh", "Refresh media", "Media", ["media", "refresh", "reload", "scan"], "Rescan media files and references", "", { icon: "refresh" }));
+    items.push(item("media-toggle-view", mediaView === "list" ? "Switch media to card view" : "Switch media to list view", "Media", ["media", "view", "cards", "list", "layout"], "Change the media layout", "", { icon: "layout-grid" }));
+    items.push(item("media-show-orphans", "Show orphaned media", "Media", ["media", "orphans", "unused", "filter"], "Filter the media library to unreferenced files", "", { icon: "filter" }));
+    items.push(item("media-delete-orphans", orphans ? `Delete orphaned media (${orphans})…` : "Delete orphaned media", "Media", ["media", "orphans", "delete", "cleanup", "trash"], orphans ? "Delete all unreferenced media files" : "No orphaned media files to delete", "", { icon: "trash", ...blocked(readonlyReason || (!orphans ? "No orphaned media" : "")) }));
+    items.push(item("media-toggle-git", mediaGitIgnored ? "Include media in Git" : "Keep media out of Git", "Media", ["media", "git", "gitignore", "assets", "track"], mediaGitIgnored ? "Stop excluding media from Git" : "Exclude assets/ and attachments/ from Git", "", { icon: "brand-git", ...blocked(readonlyReason) }));
+  }
+
+  if (kind === "calendar") {
+    items.push(item("calendar-today", "Go to today", "Calendar", ["calendar", "today", "now", "month"], "Jump the calendar to the current month", "", { icon: "calendar-event" }));
+    items.push(item("calendar-prev-month", "Previous month", "Calendar", ["calendar", "previous", "month", "back"], "Show the previous month", "", { icon: "chevron-left" }));
+    items.push(item("calendar-next-month", "Next month", "Calendar", ["calendar", "next", "month", "forward"], "Show the next month", "", { icon: "chevron-right" }));
+    items.push(item("calendar-sources", "Choose calendar databases & date properties…", "Calendar", ["calendar", "sources", "databases", "fields", "dates", "filter"], "Open the calendar source picker", "", { icon: "filter" }));
   }
 
   items.push(item("new-page", "New page", "Create", ["new", "page", "create", "add"], "Create a blank page in this workspace", "", { icon: "file-plus", ...blocked(readonlyReason) }));
@@ -94,6 +168,7 @@ export function superMenuItems({
   }
 
   items.push(item("keyboard-shortcuts", "Keyboard shortcuts", "Help", ["shortcuts", "keys", "keyboard", "reference", "help"], "Searchable overview of every keyboard shortcut", "", { icon: "keyboard" }));
+  items.push(item("check-updates", "Check for updates…", "Help", ["update", "upgrade", "version", "release", "check"], "Check GitHub Releases for a newer version of Baseless", "", { icon: "rocket" }));
   items.push(item("settings", "Open Settings", "Settings", ["preferences", "settings", "config"], "Open Settings", "", { icon: "settings" }));
   items.push(item("settings-regional", "Settings: Regional", "Settings", ["settings", "regional", "language", "date", "time", "week"], "Open regional and formatting preferences", "", { icon: "language" }));
   items.push(item("settings-themes", "Settings: Themes", "Settings", ["settings", "theme", "themes", "appearance", "font", "color"], "Open theme and font settings", "", { icon: "palette" }));
@@ -108,10 +183,16 @@ export function superMenuItems({
   items.push(item("zoom-reset", "Reset zoom", "View", ["zoom", "100%", "default"], "", formatShortcut("0", platform), { icon: "zoom-reset" }));
   items.push(item("reload", "Reload workspace", "Workspace", ["refresh", "sync", "reload"], "Re-read files in this folder", "", { icon: "refresh" }));
   items.push(item("switch-workspace", "Switch workspace…", "Workspace", ["workspace", "open", "recent", "folder"], "Choose or create another workspace", "", { icon: "folder-open" }));
+  items.push(item("workspace-reveal", "Open workspace folder", "Workspace", ["workspace", "folder", "open", "reveal", "finder", "explorer"], "Show this workspace folder in the file browser", "", { icon: "folder-open" }));
+  items.push(item("workspace-backup", "Back up workspace…", "Workspace", ["backup", "export", "copy", "save", "workspace"], "Save a full copy of this workspace folder next to it", "", { icon: "archive" }));
   items.push(item("documentation", "Open Documentation", "Workspace", ["guide", "help", "docs", "manual"], "Open the bundled read-only guide", "", { icon: "book" }));
   items.push(item("pull-article", "Pull article from URL…", "Web", ["article", "url", "web", "clip", "import", "website"], "Fetch an article page (with images) and save it as a page", "", { icon: "world" }));
 
   if (gitStatus && gitStatus.repo) {
+    const conflicts = Array.isArray(gitStatus.conflicts) ? gitStatus.conflicts.length : (Number(gitStatus.conflicts) || 0);
+    if (conflicts > 0) {
+      items.push(item("git-resolve-conflicts", "Resolve Git conflicts…", "Git", ["git", "conflict", "conflicts", "merge", "resolve"], `${conflicts} conflicted file${conflicts === 1 ? "" : "s"} need attention`, "", { icon: "git-merge" }));
+    }
     const remote = !Object.prototype.hasOwnProperty.call(gitStatus, "remoteUrl") || !!gitStatus.remoteUrl;
     if (remote) {
       items.push(item("git-sync", "Sync with Git", "Git", ["git", "push", "pull", "sync"], "Commit, pull and push workspace changes", formatShortcut("Shift+S", platform), { icon: "refresh" }));
@@ -123,6 +204,9 @@ export function superMenuItems({
     items.push(item("git-merge-branch", "Merge branch into current…", "Git", ["git", "branch", "merge"], "Merge another branch into the current branch", "", { icon: "arrow-merge" }));
     items.push(item("git-close-branch", "Close branch…", "Git", ["git", "branch", "close", "merge", "main"], "Merge the current branch into main and delete it", "", { icon: "x" }));
     items.push(item("git-hosting", "Git hosting…", "Git", ["git", "remote", "branch", "hosting"], "Open the Git hosting card", "", { icon: "settings" }));
+  } else if (gitStatus && !gitStatus.repo) {
+    items.push(item("git-enable", "Enable Git hosting…", "Git", ["git", "enable", "init", "version", "history", "hosting"], "Create a Git repository with optional remote hosting", "", { icon: "brand-git" }));
+    items.push(item("git-clone", "Clone from Git…", "Git", ["git", "clone", "remote", "import", "hosting"], "Clone a remote Git repository as a workspace", "", { icon: "download" }));
   }
   return items;
 }
@@ -158,13 +242,31 @@ function fieldText(it, key) {
   return String(it[key] || "");
 }
 
+function expandToken(token) {
+  const list = [token];
+  const mapped = SUPER_MENU_ALIASES[token];
+  if (Array.isArray(mapped)) {
+    for (const alt of mapped) if (alt && !list.includes(alt)) list.push(alt);
+  }
+  return list;
+}
+
+function frequencyBoost(frequencies, id) {
+  if (!frequencies || typeof frequencies !== "object") return 0;
+  const n = Number(frequencies[id]);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(18, Math.log2(n + 1) * 6);
+}
+
 /** Fuzzy-filter and rank Super menu items. Results are copies that carry the
  *  matched character positions for the label (empty when only another field
  *  matched). Recent ids float to a "Recent" group while browsing and boost
- *  equal-scoring matches while searching. */
+ *  equal-scoring matches while searching; frequency counts order items within
+ *  a group and add a smaller ranking boost. */
 export function filterSuperMenuItems(items = [], query = "", options = {}) {
   const list = Array.isArray(items) ? items : [];
   const recentIds = Array.isArray(options && options.recentIds) ? options.recentIds.filter(Boolean) : [];
+  const frequencies = options && options.frequencies && typeof options.frequencies === "object" ? options.frequencies : null;
   const text = String(query || "").trim().toLowerCase();
   if (!text) {
     const out = [];
@@ -175,9 +277,19 @@ export function filterSuperMenuItems(items = [], query = "", options = {}) {
       used.add(hit);
       out.push({ ...hit, group: "Recent" });
     }
-    for (const it of list) {
-      if (!it || used.has(it)) continue;
-      out.push({ ...it });
+    const rest = list.filter((it) => it && !used.has(it));
+    if (!frequencies) return [...out, ...rest.map((it) => ({ ...it }))];
+    // Keep group order contiguous while ordering items inside each group by frequency.
+    const groupOrder = [];
+    const byGroup = new Map();
+    rest.forEach((it, order) => {
+      const g = it.group || "";
+      if (!byGroup.has(g)) { byGroup.set(g, []); groupOrder.push(g); }
+      byGroup.get(g).push({ it, order, boost: frequencyBoost(frequencies, it.id) });
+    });
+    for (const g of groupOrder) {
+      const rows = byGroup.get(g).sort((a, b) => (b.boost - a.boost) || (a.order - b.order));
+      for (const row of rows) out.push({ ...row.it });
     }
     return out;
   }
@@ -192,19 +304,22 @@ export function filterSuperMenuItems(items = [], query = "", options = {}) {
     for (const token of tokens) {
       let best = 0;
       let matched = false;
-      for (const field of SEARCH_FIELDS) {
-        const m = fuzzyScore(token, fieldText(it, field.key));
-        if (!m) continue;
-        matched = true;
-        const weighted = m.score * field.weight;
-        if (weighted > best) best = weighted;
-        if (field.positions) for (const p of m.positions) labelPositions.add(p);
+      for (const form of expandToken(token)) {
+        for (const field of SEARCH_FIELDS) {
+          const m = fuzzyScore(form, fieldText(it, field.key));
+          if (!m) continue;
+          matched = true;
+          const weighted = m.score * field.weight;
+          if (weighted > best) best = weighted;
+          if (field.positions) for (const p of m.positions) labelPositions.add(p);
+        }
       }
       if (!matched) { allMatched = false; break; }
       total += best;
     }
     if (!allMatched) return;
     if (recentSet.has(it.id)) total += 25;
+    total += frequencyBoost(frequencies, it.id);
     scored.push({ it, order, total, positions: [...labelPositions].sort((a, b) => a - b) });
   });
   scored.sort((a, b) => (b.total - a.total) || (a.order - b.order));
@@ -241,6 +356,22 @@ export function rememberSuperAction(recents = [], id = "", limit = 6) {
   return [key, ...clean.filter((x) => x !== key)].slice(0, max);
 }
 
+/** Bump an action's usage count and keep the most-used entries within limit. */
+export function recordSuperFrequency(counts = {}, id = "", limit = 40) {
+  const src = counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+  const key = typeof id === "string" ? id.trim() : "";
+  const next = {};
+  for (const [k, v] of Object.entries(src)) {
+    const n = Number(v);
+    if (k && Number.isFinite(n) && n > 0) next[k] = Math.min(999, Math.floor(n));
+  }
+  if (!key) return next;
+  next[key] = Math.min(999, (next[key] || 0) + 1);
+  const max = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 40;
+  const entries = Object.entries(next).sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0])).slice(0, max);
+  return Object.fromEntries(entries);
+}
+
 export function superMenuNavIndex(key, index, length, mods = {}) {
   if (!Number.isFinite(length) || length <= 0) return -1;
   const cur = Number.isFinite(index) && index >= 0 ? Math.min(index, length - 1) : 0;
@@ -263,6 +394,35 @@ export function superMenuFallbackItem(query = "") {
   if (!q) return null;
   const shown = q.length > 48 ? `${q.slice(0, 45).trimEnd()}…` : q;
   return item("fallback-search", `Search pages for “${shown}”`, "Search", ["search", "pages", "find"], "Open the fuzzy finder for pages and databases with this query", "", { icon: "search", query: q });
+}
+
+/** Fallback actions shown when nothing matches: search pages, plus Ask AI. */
+export function superMenuFallbackItems(query = "", { aiEnabled = false, aiConfigured = false } = {}) {
+  const search = superMenuFallbackItem(query);
+  if (!search) return [];
+  const out = [search];
+  if (aiEnabled) {
+    const q = String(query || "").trim();
+    const shown = q.length > 48 ? `${q.slice(0, 45).trimEnd()}…` : q;
+    const aiDisabled = !aiConfigured;
+    out.push(item("fallback-ai", aiDisabled ? `Ask AI about “${shown}” (needs setup)` : `Ask AI about “${shown}”`, "Search", ["ai", "assistant", "ask", "search"], aiDisabled ? "Configure AI in Settings → AI first" : "Ask the assistant about this query", "", { icon: "sparkles", query: q, ...(aiDisabled ? { disabled: true, reason: "AI needs setup" } : {}) }));
+  }
+  return out;
+}
+
+/** Draft for creating a page from selected text (derives a readable title). */
+export function selectionPageDraft(text = "") {
+  const markdown = String(text || "").trim();
+  if (!markdown) return null;
+  const firstLine = markdown.split(/\r?\n/).find((line) => line.trim()) || "";
+  const cleaned = firstLine
+    .trim()
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^[>*\-+]\s+/, "")
+    .replace(/[*_`~]/g, "")
+    .trim();
+  const title = (cleaned || "Untitled").slice(0, 80);
+  return { title, markdown };
 }
 
 export function moveSuperSelection(index, delta, length) {

@@ -118,27 +118,42 @@ selecting the text again.
 ## Super tool menu
 
 Press `Ctrl/Cmd + Shift + P` anywhere to open the **Super tool menu**: a
-searchable command palette of actions based on what you are looking at. Type
-to filter — search is fuzzy, so it tolerates typos and unfinished words,
-matches action names, keywords and shortcuts (for example `ctrl+shift+u`),
-highlights the matched letters and ranks the best matches first. Actions you
-recently used appear in a **Recent** section while browsing.
+searchable command palette of actions based on what you are looking at. A
+small header shows the current workspace and a **Read-only** badge when the
+workspace is read-only. Type to filter — search is fuzzy, so it tolerates
+typos and unfinished words, understands common aliases (`prefs`, `colour`,
+`trash`), matches action names, keywords and shortcuts (for example
+`ctrl+shift+u`), highlights the matched letters and ranks the best matches
+first. Actions you recently used appear in a **Recent** section while
+browsing, and frequently used actions rise within their group and get a
+small search boost.
 
 From it you can create a page or database, search pages and databases, open
 the Library, Media or Calendar, act on the current page or database (rename,
 duplicate, favorite, copy link, lock, keep private from AI/MCP, delete, undo
-or redo page edits, export as PDF, open in a new tab, or add a page to a
-database), cycle the sidebar, jump directly to a Settings tab (Regional,
-Themes, Application, AI, Maintenance or About), change the color theme, zoom
-in/out/reset, reload the workspace, run Git sync/pull/push or branch actions
-(new/switch/merge/close), **Pull article from URL…**, switch workspace, or
-open Documentation. With text selected, selection actions appear for searching
-pages with that text or asking the AI assistant about it.
+or redo page edits, revision history, export as PDF, open in a new tab, open
+the file in its default app, add a page to a database, set width, toggle full
+width or table of contents, switch between Document and Slides page types, or
+show/hide the properties panel), import or export database data as `.xlsx` /
+`.ods`, cycle the sidebar, jump directly to a Settings tab (Regional, Themes,
+Application, AI, Maintenance or About), change the color theme, zoom
+in/out/reset, reload the workspace, open the workspace folder or back it up,
+check for updates, run Git sync/pull/push or branch actions
+(new/switch/merge/close), resolve Git conflicts, enable or clone Git hosting,
+**Pull article from URL…**, switch workspace, or open Documentation.
+
+When you are in the Library, Media or Calendar view, the palette also offers
+actions for that view (switch Library tabs and focus search, add/refresh
+media, switch layout, filter or delete orphans, exclude media from Git, jump
+to today or change calendar month and sources). With text selected, selection
+actions appear for searching pages with that text, creating a new page from
+the selected text, or asking the AI assistant about it.
 
 Actions that cannot run right now — for example editing in a read-only
 workspace or changing a locked page or database — stay visible but are
 disabled with the reason shown. If nothing matches what you typed, choose
-**Search pages for “…”** to hand the query to the fuzzy finder.
+**Search pages for “…”** to hand the query to the fuzzy finder, or **Ask AI
+about “…”** when the assistant is enabled.
 
 Navigate with the arrow keys, `Home` / `End`, `PageUp` / `PageDown`, or
 `Ctrl/Cmd + N` / `Ctrl/Cmd + P`; press `Enter` to run the selected action and

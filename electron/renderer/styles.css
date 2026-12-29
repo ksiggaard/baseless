@@ -3154,7 +3154,11 @@ table.db-grid .cell-title-text { flex: 1; min-width: 0; overflow: hidden; text-o
 .super-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .super-item-label { font-size: 13px; font-weight: 550; color: var(--text); }
 .super-item-hint { font-size: 11px; color: var(--muted); }
-.super-crumb { flex: none; display: flex; align-items: center; gap: 7px; padding: 9px 12px 0; font-size: 11px; color: var(--muted); }
+.super-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 9px 14px 0; font-size: 11px; color: var(--muted); }
+.super-head-icon { font-size: 15px; }
+.super-head-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 550; }
+.super-head-badge { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--bg); }
+.super-crumb { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 14px 0; font-size: 11px; color: var(--muted); }
 .super-crumb-back { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
 .super-crumb-back:hover { background: var(--selected); color: var(--text); }
 .super-crumb-back .mi { font-size: 14px; }

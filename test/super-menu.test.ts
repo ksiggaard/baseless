@@ -11,6 +11,9 @@ import {
   superMenuNavIndex,
   highlightSuperLabel,
   superMenuFallbackItem,
+  superMenuFallbackItems,
+  recordSuperFrequency,
+  selectionPageDraft,
 } from "../electron/renderer/super-menu.js";
 
 test("super menu offers context-aware actions for database and page views", () => {
@@ -236,4 +239,138 @@ test("super menu offers selection actions when text is selected", () => {
   assert.ok(withText.some((x: any) => x.id === "ai-selection"));
   const noText = superMenuItems({ selection: page, platform: "linux", selectedText: "" });
   assert.ok(!noText.some((x: any) => x.id === "search-selection"));
+});
+
+
+test("super menu expands systematic search aliases", () => {
+  const items = [
+    { id: "settings", label: "Open Settings", group: "Workspace", keywords: ["settings"], hint: "", shortcut: "" },
+    { id: "theme", label: "Change theme", group: "Appearance", keywords: ["color"], hint: "", shortcut: "" },
+    { id: "delete", label: "Delete page", group: "Context", keywords: ["delete"], hint: "", shortcut: "" },
+  ];
+  assert.deepEqual(filterSuperMenuItems(items, "prefs").map((x: any) => x.id), ["settings"]);
+  assert.deepEqual(filterSuperMenuItems(items, "colour").map((x: any) => x.id), ["theme"]);
+  assert.deepEqual(filterSuperMenuItems(items, "trash").map((x: any) => x.id), ["delete"]);
+});
+
+test("super menu frequency boosts search ranking and orders items within a group while browsing", () => {
+  const items = [
+    { id: "a", label: "Open alpha", group: "Go", keywords: [], hint: "", shortcut: "" },
+    { id: "b", label: "Open beta", group: "Go", keywords: [], hint: "", shortcut: "" },
+    { id: "c", label: "Open gamma", group: "Go", keywords: [], hint: "", shortcut: "" },
+  ];
+  assert.deepEqual(filterSuperMenuItems(items, "", { frequencies: { c: 5, a: 1 } }).map((x: any) => x.id), ["c", "a", "b"]);
+  assert.deepEqual(filterSuperMenuItems(items, "open", { frequencies: { c: 5 } }).map((x: any) => x.id), ["c", "a", "b"]);
+  assert.deepEqual(recordSuperFrequency({ a: 1 }, "a"), { a: 2 });
+  assert.deepEqual(recordSuperFrequency({ a: 3 }, "b", 1), { a: 3 });
+  assert.deepEqual(recordSuperFrequency({ a: 3 }, "a", 1), { a: 4 });
+  assert.deepEqual(recordSuperFrequency(null, ""), {});
+});
+
+test("superMenuFallbackItems adds an AI fallback when AI is enabled", () => {
+  const both = superMenuFallbackItems("quarterly report", { aiEnabled: true, aiConfigured: true });
+  assert.deepEqual(both.map((x: any) => x.id), ["fallback-search", "fallback-ai"]);
+  assert.match(both[1]!.label, /quarterly report/);
+  const noAi = superMenuFallbackItems("x", { aiEnabled: false });
+  assert.deepEqual(noAi.map((x: any) => x.id), ["fallback-search"]);
+  const unconfigured = superMenuFallbackItems("x", { aiEnabled: true, aiConfigured: false });
+  assert.equal(unconfigured[1]!.disabled, true);
+  assert.match(unconfigured[1]!.reason || "", /setup/i);
+  assert.deepEqual(superMenuFallbackItems(""), []);
+});
+
+test("selectionPageDraft derives a page title and markdown body from selected text", () => {
+  assert.deepEqual(selectionPageDraft("  # Quarterly budget\n\nNumbers here  "), {
+    title: "Quarterly budget",
+    markdown: "# Quarterly budget\n\nNumbers here",
+  });
+  assert.equal(selectionPageDraft("   "), null);
+});
+
+test("super menu exposes remaining page/database view, history, export and workspace actions", () => {
+  const page = superMenuItems({
+    selection: { kind: "page", id: "P1", data: { title: "Home", path: "P1.md", properties: { full_width: true, toc: false, max_width: 1200, page_type: "slides" } } },
+    gitStatus: { repo: true, branch: "main", conflicts: ["docs/P1.md"] },
+    platform: "linux",
+    propsPanelOpen: true,
+  });
+  const ids = page.map((x: any) => x.id);
+  for (const id of [
+    "element-history", "page-open-file", "page-toggle-full-width", "page-type-document", "page-type-slides",
+    "element-properties-panel", "element-toggle-toc", "element-max-width", "git-resolve-conflicts",
+  ]) {
+    assert.ok(ids.includes(id), `page menu should include ${id}`);
+  }
+  assert.match(page.find((x: any) => x.id === "element-history")!.label, /Revision history/);
+  const revisionActive = superMenuItems({ selection: { kind: "page", id: "P1", data: { title: "Home" } }, gitStatus: { repo: true }, platform: "linux", revisionActive: true });
+  assert.match(revisionActive.find((x: any) => x.id === "element-history")!.label, /Exit revision history/);
+  assert.match(page.find((x: any) => x.id === "element-properties-panel")!.label, /Hide properties panel/);
+  assert.match(page.find((x: any) => x.id === "element-toggle-toc")!.label, /Show table of contents/);
+  assert.match(page.find((x: any) => x.id === "element-max-width")!.label, /1200/);
+  assert.match(page.find((x: any) => x.id === "page-toggle-full-width")!.label, /turn off/i);
+  assert.equal(page.find((x: any) => x.id === "page-type-slides")!.active, true);
+
+  const database = superMenuItems({ selection: { kind: "database", id: "T1", data: { name: "Tasks", view: { toc: true } } }, platform: "linux" });
+  const dbIds = database.map((x: any) => x.id);
+  for (const id of ["db-import-data", "db-export-xlsx", "db-export-ods", "element-toggle-toc", "element-max-width", "element-properties-panel"]) {
+    assert.ok(dbIds.includes(id), `database menu should include ${id}`);
+  }
+  assert.match(database.find((x: any) => x.id === "element-toggle-toc")!.label, /Hide table of contents/);
+
+  const workspace = superMenuItems({ selection: { kind: "welcome" }, gitStatus: { repo: false }, platform: "linux" });
+  const wsIds = workspace.map((x: any) => x.id);
+  for (const id of ["workspace-reveal", "workspace-backup", "check-updates", "git-enable", "git-clone"]) {
+    assert.ok(wsIds.includes(id), `workspace menu should include ${id}`);
+  }
+  const ro = superMenuItems({ selection: { kind: "database", id: "T1", data: { name: "Tasks" } }, platform: "linux", readonly: true });
+  for (const id of ["db-import-data", "page-toggle-full-width"]) {
+    const it = ro.find((x: any) => x.id === id);
+    if (it) assert.equal(it.disabled, true, `${id} disabled when read-only`);
+  }
+  assert.equal(ro.find((x: any) => x.id === "db-export-xlsx")!.disabled, false);
+  assert.equal(ro.find((x: any) => x.id === "workspace-backup")!.disabled, false);
+});
+
+test("super menu offers context actions for Library, Media and Calendar views", () => {
+  const library = superMenuItems({ selection: { kind: "library" }, aiEnabled: true, aiConfigured: true, platform: "linux" });
+  const libIds = library.map((x: any) => x.id);
+  for (const id of ["library-tab-pages", "library-tab-ai", "library-refresh", "library-search"]) {
+    assert.ok(libIds.includes(id), `library menu should include ${id}`);
+  }
+  const libAiTab = superMenuItems({ selection: { kind: "library" }, aiEnabled: true, platform: "linux", libraryTab: "ai" });
+  assert.equal(libAiTab.find((x: any) => x.id === "library-tab-ai")!.active, true);
+
+  const media = superMenuItems({ selection: { kind: "media" }, platform: "linux", mediaOrphans: 2, mediaView: "cards", mediaGitIgnored: false });
+  const mediaIds = media.map((x: any) => x.id);
+  for (const id of ["media-add", "media-refresh", "media-toggle-view", "media-show-orphans", "media-delete-orphans", "media-toggle-git"]) {
+    assert.ok(mediaIds.includes(id), `media menu should include ${id}`);
+  }
+  assert.match(media.find((x: any) => x.id === "media-toggle-view")!.label, /list/i);
+  assert.match(media.find((x: any) => x.id === "media-toggle-git")!.label, /out of git/i);
+  assert.equal(media.find((x: any) => x.id === "media-delete-orphans")!.disabled, false);
+
+  const noOrphans = superMenuItems({ selection: { kind: "media" }, platform: "linux", mediaOrphans: 0 });
+  const deleteOrphans = noOrphans.find((x: any) => x.id === "media-delete-orphans")!;
+  assert.equal(deleteOrphans.disabled, true);
+  assert.match(deleteOrphans.reason || "", /orphan/i);
+
+  const roMedia = superMenuItems({ selection: { kind: "media" }, platform: "linux", readonly: true, mediaOrphans: 1 });
+  assert.equal(roMedia.find((x: any) => x.id === "media-add")!.disabled, true);
+  assert.match(roMedia.find((x: any) => x.id === "media-add")!.reason || "", /read-only/i);
+  assert.equal(roMedia.find((x: any) => x.id === "media-refresh")!.disabled, false);
+
+  const calendar = superMenuItems({ selection: { kind: "calendar" }, platform: "linux" });
+  const calIds = calendar.map((x: any) => x.id);
+  for (const id of ["calendar-today", "calendar-prev-month", "calendar-next-month", "calendar-sources"]) {
+    assert.ok(calIds.includes(id), `calendar menu should include ${id}`);
+  }
+});
+
+test("selection actions include creating a page from selected text", () => {
+  const page = { kind: "page", id: "P1", data: { title: "Home" } };
+  const items = superMenuItems({ selection: page, platform: "linux", selectedText: "quarterly budget" });
+  const create = items.find((x: any) => x.id === "page-from-selection");
+  assert.ok(create);
+  assert.match(create.label, /page/i);
+  assert.equal((create as any).query, "quarterly budget");
 });

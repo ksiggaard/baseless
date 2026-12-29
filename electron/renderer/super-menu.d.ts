@@ -12,6 +12,7 @@ export interface SuperMenuItem {
   query?: string;
   matchPositions?: number[];
 }
+export declare const SUPER_MENU_ALIASES: Record<string, string[]>;
 export declare function superMenuItems(input?: {
   selection?: any;
   gitStatus?: any;
@@ -21,12 +22,21 @@ export declare function superMenuItems(input?: {
   readonly?: boolean;
   locked?: boolean;
   selectedText?: string;
+  revisionActive?: boolean;
+  propsPanelOpen?: boolean;
+  libraryTab?: string;
+  mediaView?: string;
+  mediaOrphans?: number;
+  mediaGitIgnored?: boolean;
 }): SuperMenuItem[];
 export declare function themeMenuItems(schemes?: { id: string; name: string; dark?: boolean }[], currentId?: string): SuperMenuItem[];
-export declare function filterSuperMenuItems(items: SuperMenuItem[], query?: string, options?: { recentIds?: string[] }): SuperMenuItem[];
+export declare function filterSuperMenuItems(items: SuperMenuItem[], query?: string, options?: { recentIds?: string[]; frequencies?: Record<string, number> }): SuperMenuItem[];
 export declare function highlightSuperLabel(label: string, positions?: number[]): { text: string; match: boolean }[];
 export declare function rememberSuperAction(recents?: string[], id?: string, limit?: number): string[];
+export declare function recordSuperFrequency(counts?: Record<string, number> | null, id?: string, limit?: number): Record<string, number>;
 export declare function superMenuNavIndex(key: string, index: number, length: number, mods?: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean }): number | null;
 export declare function superMenuFallbackItem(query?: string): SuperMenuItem | null;
+export declare function superMenuFallbackItems(query?: string, options?: { aiEnabled?: boolean; aiConfigured?: boolean }): SuperMenuItem[];
+export declare function selectionPageDraft(text?: string): { title: string; markdown: string } | null;
 export declare function moveSuperSelection(index: number, delta: number, length: number): number;
 export declare function isSuperMenuShortcut(e: { key?: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean } | null | undefined): boolean;

@@ -79,7 +79,7 @@ import { parseButtonAssistResponse, parseFormulaAssistResponse } from "../ai-ass
 import { AI_MODES, normalizeAiMode, nextAiMode, aiModeInfo, aiModeAllowsTool } from "../ai-modes.js";
 import { AI_SHEET_DEFAULT_FRACTION, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction, AI_PANEL_DEFAULT_WIDTH, clampAiPanelWidth } from "./ai-sheet.js";
 import { buildAiContext, aiContextLabel, clipText as clipAiText } from "./ai-context.js";
-import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut, rememberSuperAction, superMenuNavIndex, highlightSuperLabel, superMenuFallbackItem } from "./super-menu.js";
+import { superMenuItems, themeMenuItems, filterSuperMenuItems, moveSuperSelection, isSuperMenuShortcut, rememberSuperAction, recordSuperFrequency, superMenuNavIndex, highlightSuperLabel, superMenuFallbackItems, selectionPageDraft } from "./super-menu.js";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import { inlineFormatAction } from "./inline-format-shortcuts.js";
 import { renderAiMarkdown } from "./ai-markdown.js";
@@ -33268,6 +33268,28 @@ function applyUpdateProgress(progress) {
   }
 }
 
+/** Run an update check and reflect the result in state. */
+async function checkForUpdatesNow({ quiet = false } = {}) {
+  if (state.update.status === "checking" || !api.checkForUpdates) return null;
+  state.update = { status: "checking", info: null, error: "", path: "", sha256: "", progress: null };
+  render();
+  let r = null;
+  try { r = await api.checkForUpdates(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (!r || !r.ok) {
+    state.update = { status: "error", info: null, error: (r && r.error) || "offline", path: "", sha256: "", progress: null };
+    render();
+    if (!quiet) showToast(`Couldn’t check for updates: ${(r && r.error) || "offline"}`);
+    return r;
+  }
+  state.update = {
+    status: r.newer ? "available" : "current",
+    info: r, error: "", path: "", sha256: "", progress: null,
+  };
+  render();
+  if (!quiet) showToast(r.newer ? `Update available: ${r.latest}` : `Baseless ${r.current || ""} is up to date`.replace("  ", " "));
+  return r;
+}
+
 /** Download the available update, verify it and reflect the result in state. */
 async function downloadUpdateNow() {
   if (state.update.status === "downloading") return;
@@ -33332,23 +33354,7 @@ function renderSettingsUpdateBanner() {
 function renderUpdateBlock() {
   const u = state.update;
   const info = u.info;
-  const check = async () => {
-    if (state.update.status === "checking" || !api.checkForUpdates) return;
-    state.update = { status: "checking", info: null, error: "", path: "", sha256: "", progress: null };
-    render();
-    let r = null;
-    try { r = await api.checkForUpdates(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-    if (!r || !r.ok) {
-      state.update = { status: "error", info: null, error: (r && r.error) || "offline", path: "", sha256: "", progress: null };
-      render();
-      return;
-    }
-    state.update = {
-      status: r.newer ? "available" : "current",
-      info: r, error: "", path: "", sha256: "", progress: null,
-    };
-    render();
-  };
+  const check = async () => { await checkForUpdatesNow({ quiet: true }); };
   const row = (text, ...children) => el("div", { class: "update-row" }, text ? el("span", { class: "update-text" }, text) : null, ...children);
   const parts = [];
   if (u.status === "checking") parts.push(row("Checking for updates…"));
@@ -33448,7 +33454,9 @@ async function refreshWorkspaceMeta() {
 let superMenu = null;
 let themePreviewTransitionTimer = null;
 const SUPER_RECENT_KEY = "baseless.superRecent";
+const SUPER_FREQUENCY_KEY = "baseless.superFrequency";
 const SUPER_RECENT_MAX = 6;
+const SUPER_FREQUENCY_MAX = 40;
 
 function readSuperRecents() {
   try {
@@ -33459,10 +33467,26 @@ function readSuperRecents() {
   }
 }
 
+function readSuperFrequencies() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SUPER_FREQUENCY_KEY) || "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const n = Number(v);
+      if (k && Number.isFinite(n) && n > 0) out[k] = n;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function markSuperActionUsed(id) {
-  if (!id || String(id).startsWith("theme:") || id === "fallback-search") return;
+  if (!id || String(id).startsWith("theme:") || id === "fallback-search" || id === "fallback-ai") return;
   try {
     localStorage.setItem(SUPER_RECENT_KEY, JSON.stringify(rememberSuperAction(readSuperRecents(), id, SUPER_RECENT_MAX)));
+    localStorage.setItem(SUPER_FREQUENCY_KEY, JSON.stringify(recordSuperFrequency(readSuperFrequencies(), id, SUPER_FREQUENCY_MAX)));
   } catch { /* ignore */ }
 }
 
@@ -33500,6 +33524,12 @@ function currentSuperMenuItems() {
     readonly: workspaceReadonly(),
     locked: !!(state.selection && state.selection.data && isElementLocked(state.selection.data)),
     selectedText: selectedTextOutsideAi().trim(),
+    revisionActive: !!(state.revision && state.selection && state.revision.kind === state.selection.kind && state.revision.id === state.selection.id),
+    propsPanelOpen: !!state.propsPanelOpen,
+    libraryTab: (state.library && state.library.tab) || "pages",
+    mediaView: (state.media && state.media.view) || "cards",
+    mediaOrphans: (state.media && state.media.summary && Number(state.media.summary.orphan_count)) || 0,
+    mediaGitIgnored: !!((state.media && state.media.gitIgnored) || (state.meta && state.meta.media && state.meta.media.exclude_from_git)),
   });
   if (superMenu) superMenu.all = items;
   return items;
@@ -33565,10 +33595,11 @@ function renderSuperMenu() {
   panel.classList.toggle("theme-mode", superMenu.mode === "theme");
   const all = currentSuperMenuItems();
   const query = input.value.trim();
-  const filtered = filterSuperMenuItems(all, input.value, { recentIds: superMenu.recents });
-  if (!filtered.length) {
-    const fb = superMenuFallbackItem(input.value);
-    if (fb) filtered.push(fb);
+  const filtered = filterSuperMenuItems(all, input.value, { recentIds: superMenu.recents, frequencies: superMenu.frequencies });
+  if (!filtered.length && superMenu.mode !== "theme") {
+    for (const fb of superMenuFallbackItems(input.value, { aiEnabled: state.ai.prefs.enabled, aiConfigured: aiConfigured() })) {
+      filtered.push(fb);
+    }
   }
   superMenu.filtered = filtered;
   if (!filtered.length) superMenu.index = -1;
@@ -33624,6 +33655,13 @@ function openSuperMenu(mode = "main") {
   });
   const listEl = el("div", { class: "super-list", id: listId, role: "listbox", "aria-label": "Actions" });
   const themeMode = mode === "theme";
+  const workspaceLabel = displayWorkspaceName(state.meta, state.root) || "No workspace";
+  const readonlyNow = workspaceReadonly();
+  const head = el("div", { class: "super-head" },
+    el("span", { class: "super-head-icon mi", "aria-hidden": "true" }, "folder"),
+    el("span", { class: "super-head-name", title: state.root || "" }, workspaceLabel),
+    readonlyNow ? el("span", { class: "super-head-badge", title: "Workspace is read-only" }, "Read-only") : null,
+  );
   const crumb = themeMode ? el("div", { class: "super-crumb" },
     el("button", { class: "super-crumb-back", type: "button", onclick: () => { restoreSuperThemePreview(); openSuperMenu("main"); } },
       el("span", { class: "mi", "aria-hidden": "true" }, "chevron-left"), "Super tool"),
@@ -33635,7 +33673,7 @@ function openSuperMenu(mode = "main") {
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), themeMode ? " apply theme" : " run"),
     el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Esc"), themeMode ? " cancel preview" : " close"),
   );
-  panel.append(...(crumb ? [crumb] : []), input, listEl, foot);
+  panel.append(head, ...(crumb ? [crumb] : []), input, listEl, foot);
   overlay.append(panel);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeSuperMenu(); });
   input.addEventListener("input", () => { if (superMenu) { superMenu.index = 0; renderSuperMenu(); previewSelectedSuperTheme(); } });
@@ -33679,7 +33717,7 @@ function openSuperMenu(mode = "main") {
   document.body.append(overlay);
   superMenu = {
     overlay, panel, input, listEl, mode, filtered: [], index: 0,
-    previousFocus, recents: readSuperRecents(), all: null,
+    previousFocus, recents: readSuperRecents(), frequencies: readSuperFrequencies(), all: null,
     previewBaseTheme: themeMode ? JSON.parse(JSON.stringify(state.theme)) : null,
     previewThemeId: themeMode ? state.theme.general : null,
   };
@@ -33805,6 +33843,307 @@ function openKeyboardShortcuts() {
   requestAnimationFrame(() => input.focus());
 }
 
+function shiftOverallCalendarMonth(delta) {
+  const parts = String(todayIso() || "2000-01-01").split("-").map(Number);
+  const saved = state.calendarMonth && state.calendarMonth.overall;
+  const cur = saved && Number.isFinite(saved.year) && Number.isFinite(saved.month)
+    ? saved
+    : { year: parts[0], month: parts[1] };
+  state.calendarMonth.overall = shiftCalendarMonth(cur.year, cur.month, delta);
+  render();
+}
+
+const SUPER_ACTION_HANDLERS = {
+  "db-add-row": async () => {
+    const sel = state.selection;
+    if (sel.kind !== "database" || !sel.id) return;
+    const key = sel.inlineKey || sel.id;
+    const data = currentTableData(key) || sel.data;
+    const row = await dbRequest("add_row", { tableId: key, fields: rowDefaultsFields(key, data, {}) });
+    if (row) await reloadTable(key);
+  },
+  "db-import-data": async () => {
+    const sel = state.selection;
+    if (sel.kind === "database" && sel.id) await openSpreadsheetImport(sel.id, sel.data);
+  },
+  "db-export-xlsx": async () => {
+    const sel = state.selection;
+    if (sel.kind === "database" && sel.id) await exportDatabaseSpreadsheet(sel.id, sel.data, "xlsx");
+  },
+  "db-export-ods": async () => {
+    const sel = state.selection;
+    if (sel.kind === "database" && sel.id) await exportDatabaseSpreadsheet(sel.id, sel.data, "ods");
+  },
+  "page-add-to-db": async () => { await addCurrentPageToDatabase(); },
+  "page-open-new-tab": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await openElement("page", sel.id, { newTab: true });
+  },
+  "page-export-pdf": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await exportPagePdf(sel.id, sel.data?.title || "page");
+  },
+  "page-open-file": async () => {
+    const sel = state.selection;
+    if (sel.kind !== "page" || !sel.data?.path) return;
+    const rel = ["docs", sel.data.path].join("/");
+    try {
+      const r = await api.openPath(rel);
+      if (r && !r.ok) showToast(`Couldn't open file: ${r.error || "unknown error"}`);
+    } catch (err) {
+      showToast(`Couldn't open file: ${err?.message || err}`);
+    }
+  },
+  "undo-page": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await undoPage(sel.id);
+  },
+  "redo-page": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await redoPage(sel.id);
+  },
+  "element-rename": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+    const current = sel.kind === "database" ? (sel.data.name || "") : (sel.data.title || "");
+    const value = await promptText(sel.kind === "database" ? "Rename database" : "Rename page", "Title", current);
+    const next = value == null ? "" : value.trim();
+    if (!next || next === current) return;
+    const res = await api.request("rename_element", { kind: sel.kind, id: sel.id, title: next });
+    if (!res || !res.ok) { showToast((res && res.error) || "Rename failed"); return; }
+    await refresh();
+    const tab = state.tabs.find((t) => t.kind === sel.kind && t.id === sel.id);
+    if (tab) tab.title = next;
+    const cur = state.selection;
+    if (cur.kind === sel.kind && cur.id === sel.id && cur.data) {
+      if (sel.kind === "page") cur.data.title = next; else cur.data.name = next;
+    }
+    render();
+  },
+  "element-duplicate": async () => {
+    const sel = state.selection;
+    if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
+      await sidebarAction("duplicate", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
+    }
+  },
+  "element-favorite": async () => {
+    const sel = state.selection;
+    if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
+      await sidebarAction("favorite", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
+    }
+  },
+  "element-copy-link": async () => {
+    const sel = state.selection;
+    if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
+      await sidebarAction("copy-link", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
+    }
+  },
+  "element-lock": async () => {
+    const sel = state.selection;
+    if ((sel.kind === "page" || sel.kind === "database") && sel.id && sel.data) {
+      await toggleLocked(sel.kind, sel.id, !isElementLocked(sel.data));
+    }
+  },
+  "element-private": async () => {
+    const sel = state.selection;
+    if ((sel.kind === "page" || sel.kind === "database") && sel.id && sel.data) {
+      const localPrivate = (sel.data.private_local ?? sel.data.private ?? (sel.data.properties && sel.data.properties.private)) === true;
+      await togglePrivate(sel.kind, sel.id, !localPrivate);
+    }
+  },
+  "element-delete": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
+    if (sel.kind === "page" && sel.data?.row?.row_id) {
+      await confirmAndDeleteRowPage(sel.data.row, sel.id, sel.data.title || "");
+    } else {
+      await confirmAndDeleteElement(sel.kind, sel.id, sel.data || null);
+    }
+  },
+  "element-history": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
+    const active = !!(state.revision && state.revision.kind === sel.kind && state.revision.id === sel.id);
+    if (active) exitRevisionMode();
+    else await openRevisionMode(sel.kind, sel.id);
+  },
+  "element-properties-panel": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.data) return;
+    state.propsPanelOpen = !state.propsPanelOpen;
+    togglePropsPanel();
+  },
+  "element-toggle-toc": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+    const opts = viewOptionsOf(sel.data, sel.kind);
+    await applyViewOption(sel.kind, sel.id, { toc: !opts.toc });
+  },
+  "element-max-width": async () => {
+    const sel = state.selection;
+    if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
+    const cur = viewOptionsOf(sel.data, sel.kind).maxWidth;
+    const answer = await promptText("Max width", `Width in pixels (minimum ${MAX_WIDTH_MIN}px, empty for default)`, cur ? String(cur) : "");
+    if (answer === null) return;
+    const res = validateMaxWidth(answer);
+    if (!res.ok) { showToast(res.error || "Invalid width"); return; }
+    if (sel.kind === "page" && res.value != null && sel.data.properties && sel.data.properties.full_width) {
+      await toggleFullWidth(sel.id);
+    }
+    await applyViewOption(sel.kind, sel.id, { max_width: res.value });
+  },
+  "page-toggle-full-width": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await toggleFullWidth(sel.id);
+  },
+  "page-type-document": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await setPageType(sel.id, "document");
+  },
+  "page-type-slides": async () => {
+    const sel = state.selection;
+    if (sel.kind === "page" && sel.id) await setPageType(sel.id, SLIDES_PAGE_TYPE);
+  },
+  "new-page": async () => { await createElement("page"); },
+  "new-database": async () => { await createElement("database"); },
+  "search-pages": async () => { openFuzzyFinder(); },
+  "fallback-search": async (it) => { openFuzzyFinder({ query: it.query || "" }); },
+  "fallback-ai": async (it) => {
+    if (!aiConfigured()) {
+      openSettings({ tab: "ai" });
+      showToast("Configure AI in Settings → AI first");
+      return;
+    }
+    const text = String(it.query || "").trim();
+    if (!text) return;
+    state.ai.open = true;
+    await sendAiMessage(`Help me with: ${text}`);
+  },
+  "search-selection": async (it) => { openFuzzyFinder({ query: it.query || selectedTextOutsideAi().trim() }); },
+  "page-from-selection": async (it) => {
+    const text = String(it.query || selectedTextOutsideAi() || "").trim();
+    const draft = selectionPageDraft(text);
+    if (!draft) return;
+    const r = await api.request("create", { kind: "page", title: draft.title });
+    if (!r || !r.ok) { showToast((r && r.error) || "Could not create page"); return; }
+    const blocks = parseMarkdownBlocks(draft.markdown);
+    const save = await api.request("save_page", { id: r.result.id, title: draft.title, blocks });
+    if (!save || !save.ok) { showToast((save && save.error) || "Could not save page"); return; }
+    await reload();
+    await openElement("page", r.result.id);
+    showToast(`Created page “${draft.title}”`);
+  },
+  "library": async () => { await openLibrary(); },
+  "library-tab-pages": async () => {
+    state.library.tab = "pages";
+    if (state.selection.kind === "library") render(); else await openLibrary();
+  },
+  "library-tab-ai": async () => {
+    if (!state.ai.prefs.enabled) { openSettings({ tab: "ai" }); showToast("Enable AI in Settings → AI first"); return; }
+    state.library.tab = "ai";
+    if (state.selection.kind === "library") render(); else await openLibrary();
+  },
+  "library-refresh": async () => { await loadLibrary(); },
+  "library-search": async () => {
+    if (state.library.tab === "ai") state.library.tab = "pages";
+    if (state.selection.kind !== "library") await openLibrary(); else render();
+    requestAnimationFrame(() => document.querySelector(".library-search")?.focus());
+  },
+  "media": async () => { await openMediaLibrary(); },
+  "media-add": async () => {
+    if (workspaceReadonly()) return;
+    const path = await pickMediaUpload("all");
+    if (path) await loadMediaLibrary({ silent: state.selection.kind === "media" });
+  },
+  "media-refresh": async () => { await loadMediaLibrary({ silent: state.selection.kind === "media" }); },
+  "media-toggle-view": async () => { setMediaView(state.media.view === "list" ? "cards" : "list"); },
+  "media-show-orphans": async () => { state.media.filter = "orphans"; render(); },
+  "media-delete-orphans": async () => { await deleteOrphanMedia(); },
+  "media-toggle-git": async () => {
+    const excluded = !!(state.media.gitIgnored || state.meta.media?.exclude_from_git);
+    await toggleMediaGitExcluded(!excluded);
+  },
+  "calendar": async () => { await openOverallCalendar(); },
+  "calendar-today": async () => {
+    const parts = String(todayIso() || "2000-01-01").split("-").map(Number);
+    state.calendarMonth.overall = { year: parts[0], month: parts[1] };
+    render();
+  },
+  "calendar-prev-month": async () => { shiftOverallCalendarMonth(-1); },
+  "calendar-next-month": async () => { shiftOverallCalendarMonth(1); },
+  "calendar-sources": async () => { state.overallCalendar.sourcesOpen = true; render(); },
+  "toggle-sidebar": async () => { toggleSidebar(); },
+  "ai-open": async () => { openAiChat(); },
+  "ai-new-chat": async () => { startNewAiChat(); },
+  "ai-summarize": async () => {
+    if (!aiConfigured()) {
+      openSettings({ tab: "ai" });
+      showToast("Configure AI in Settings → AI first");
+      return;
+    }
+    const sel = state.selection;
+    const what = sel.kind === "database"
+      ? `database “${(sel.data && sel.data.name) || sel.id}”`
+      : `page “${(sel.data && sel.data.title) || sel.id}”`;
+    state.ai.open = true;
+    await sendAiMessage(`Summarise the current ${what} in a few clear bullet points using the current context.`);
+  },
+  "ai-selection": async (it) => {
+    if (!aiConfigured()) {
+      openSettings({ tab: "ai" });
+      showToast("Configure AI in Settings → AI first");
+      return;
+    }
+    const text = String(it.query || selectedTextOutsideAi().trim()).trim();
+    if (!text) return;
+    const quoted = text.split(/\r?\n/).map((line) => `> ${line}`).join("\n");
+    state.ai.open = true;
+    await sendAiMessage(`Help me with this selected text:\n\n${quoted}`);
+  },
+  "ai-enable": async () => { openSettings({ tab: "ai" }); },
+  "keyboard-shortcuts": async () => { openKeyboardShortcuts(); },
+  "check-updates": async () => {
+    await checkForUpdatesNow();
+    openSettings({ tab: "about" });
+  },
+  "theme-change": async () => { openSuperMenu("theme"); },
+  "zoom-in": async () => { await api.zoom?.("in"); },
+  "zoom-out": async () => { await api.zoom?.("out"); },
+  "zoom-reset": async () => { await api.zoom?.("reset"); },
+  "reload": async () => { await reload(); },
+  "switch-workspace": async () => { openSwitchWorkspaceDialog(); },
+  "workspace-reveal": async () => {
+    const res = await api.revealWorkspace?.(state.root);
+    if (res && res.ok === false) showToast(`Could not open workspace folder: ${res.error || "unavailable"}`);
+  },
+  "workspace-backup": async () => {
+    let r = null;
+    try { r = await api.backupWorkspace?.(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { showToast(`Backup failed: ${(r && r.error) || "unknown error"}`); return; }
+    showToast(`Workspace backed up to ${r.path}`);
+  },
+  "settings": async () => { openSettings(); },
+  "settings-regional": async () => { openSettings({ tab: "regional" }); },
+  "settings-themes": async () => { openSettings({ tab: "themes" }); },
+  "settings-application": async () => { openSettings({ tab: "application" }); },
+  "settings-ai": async () => { openSettings({ tab: "ai" }); },
+  "settings-maintenance": async () => { openSettings({ tab: "maintenance" }); },
+  "settings-about": async () => { openSettings({ tab: "about" }); },
+  "documentation": async () => { await immediateOpenDocs(); },
+  "git-sync": async () => { await triggerGitSync("sync"); },
+  "git-pull": async () => { await triggerGitSync("pull"); },
+  "git-push": async () => { await triggerGitSync("push"); },
+  "git-switch-branch": async () => { await gitSwitchBranchPrompt(); },
+  "git-new-branch": async () => { await gitNewBranchPrompt(); },
+  "git-merge-branch": async () => { await gitMergeBranchPrompt(); },
+  "git-close-branch": async () => { await gitCloseBranchPrompt(); },
+  "git-enable": async () => { openGitSetupDialog({ mode: "enable" }); },
+  "git-clone": async () => { openGitSetupDialog({ mode: "clone" }); },
+  "git-resolve-conflicts": async () => { await openGitConflictResolver(); },
+  "git-hosting": async () => { openWorkspaceView(); },
+  "pull-article": async () => { openPullArticleDialog(); },
+};
+
 async function executeSuperAction(it) {
   const id = it && it.id ? it.id : "";
   if (id.startsWith("theme:")) {
@@ -33814,169 +34153,9 @@ async function executeSuperAction(it) {
     showToast(`Theme: ${generalScheme(themeId).name}`);
     return;
   }
-  switch (id) {
-    case "db-add-row": {
-      const sel = state.selection;
-      if (sel.kind !== "database" || !sel.id) return;
-      const key = sel.inlineKey || sel.id;
-      const data = currentTableData(key) || sel.data;
-      const row = await dbRequest("add_row", { tableId: key, fields: rowDefaultsFields(key, data, {}) });
-      if (row) await reloadTable(key);
-      return;
-    }
-    case "page-add-to-db": await addCurrentPageToDatabase(); return;
-    case "page-open-new-tab": {
-      const sel = state.selection;
-      if (sel.kind === "page" && sel.id) await openElement("page", sel.id, { newTab: true });
-      return;
-    }
-    case "page-export-pdf": {
-      const sel = state.selection;
-      if (sel.kind === "page" && sel.id) await exportPagePdf(sel.id, sel.data?.title || "page");
-      return;
-    }
-    case "undo-page": {
-      const sel = state.selection;
-      if (sel.kind === "page" && sel.id) await undoPage(sel.id);
-      return;
-    }
-    case "redo-page": {
-      const sel = state.selection;
-      if (sel.kind === "page" && sel.id) await redoPage(sel.id);
-      return;
-    }
-    case "element-rename": {
-      const sel = state.selection;
-      if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id || !sel.data) return;
-      const current = sel.kind === "database" ? (sel.data.name || "") : (sel.data.title || "");
-      const value = await promptText(sel.kind === "database" ? "Rename database" : "Rename page", "Title", current);
-      const next = value == null ? "" : value.trim();
-      if (!next || next === current) return;
-      const res = await api.request("rename_element", { kind: sel.kind, id: sel.id, title: next });
-      if (!res || !res.ok) { showToast((res && res.error) || "Rename failed"); return; }
-      await refresh();
-      const tab = state.tabs.find((t) => t.kind === sel.kind && t.id === sel.id);
-      if (tab) tab.title = next;
-      const cur = state.selection;
-      if (cur.kind === sel.kind && cur.id === sel.id && cur.data) {
-        if (sel.kind === "page") cur.data.title = next; else cur.data.name = next;
-      }
-      render();
-      return;
-    }
-    case "element-duplicate": {
-      const sel = state.selection;
-      if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
-        await sidebarAction("duplicate", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
-      }
-      return;
-    }
-    case "element-favorite": {
-      const sel = state.selection;
-      if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
-        await sidebarAction("favorite", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
-      }
-      return;
-    }
-    case "element-copy-link": {
-      const sel = state.selection;
-      if ((sel.kind === "page" || sel.kind === "database") && sel.id) {
-        await sidebarAction("copy-link", sel.kind, sel.id, state.elements.find((e) => e.kind === sel.kind && e.id === sel.id));
-      }
-      return;
-    }
-    case "element-lock": {
-      const sel = state.selection;
-      if ((sel.kind === "page" || sel.kind === "database") && sel.id && sel.data) {
-        await toggleLocked(sel.kind, sel.id, !isElementLocked(sel.data));
-      }
-      return;
-    }
-    case "element-private": {
-      const sel = state.selection;
-      if ((sel.kind === "page" || sel.kind === "database") && sel.id && sel.data) {
-        const localPrivate = (sel.data.private_local ?? sel.data.private ?? (sel.data.properties && sel.data.properties.private)) === true;
-        await togglePrivate(sel.kind, sel.id, !localPrivate);
-      }
-      return;
-    }
-    case "element-delete": {
-      const sel = state.selection;
-      if ((sel.kind !== "page" && sel.kind !== "database") || !sel.id) return;
-      if (sel.kind === "page" && sel.data?.row?.row_id) {
-        await confirmAndDeleteRowPage(sel.data.row, sel.id, sel.data.title || "");
-      } else {
-        await confirmAndDeleteElement(sel.kind, sel.id, sel.data || null);
-      }
-      return;
-    }
-    case "new-page": await createElement("page"); return;
-    case "new-database": await createElement("database"); return;
-    case "search-pages": openFuzzyFinder(); return;
-    case "fallback-search": openFuzzyFinder({ query: it.query || "" }); return;
-    case "search-selection": openFuzzyFinder({ query: it.query || selectedTextOutsideAi().trim() }); return;
-    case "library": await openLibrary(); return;
-    case "media": await openMediaLibrary(); return;
-    case "calendar": await openOverallCalendar(); return;
-    case "toggle-sidebar": toggleSidebar(); return;
-    case "ai-open": openAiChat(); return;
-    case "ai-new-chat": startNewAiChat(); return;
-    case "ai-summarize": {
-      if (!aiConfigured()) {
-        openSettings({ tab: "ai" });
-        showToast("Configure AI in Settings → AI first");
-        return;
-      }
-      const sel = state.selection;
-      const what = sel.kind === "database"
-        ? `database “${(sel.data && sel.data.name) || sel.id}”`
-        : `page “${(sel.data && sel.data.title) || sel.id}”`;
-      state.ai.open = true;
-      await sendAiMessage(`Summarise the current ${what} in a few clear bullet points using the current context.`);
-      return;
-    }
-    case "ai-selection": {
-      if (!aiConfigured()) {
-        openSettings({ tab: "ai" });
-        showToast("Configure AI in Settings → AI first");
-        return;
-      }
-      const text = String(it.query || selectedTextOutsideAi().trim()).trim();
-      if (!text) return;
-      const quoted = text.split(/\r?\n/).map((line) => `> ${line}`).join("\n");
-      state.ai.open = true;
-      await sendAiMessage(`Help me with this selected text:\n\n${quoted}`);
-      return;
-    }
-    case "ai-enable":
-      openSettings({ tab: "ai" });
-      return;
-    case "keyboard-shortcuts": openKeyboardShortcuts(); return;
-    case "theme-change": openSuperMenu("theme"); return;
-    case "zoom-in": await api.zoom?.("in"); return;
-    case "zoom-out": await api.zoom?.("out"); return;
-    case "zoom-reset": await api.zoom?.("reset"); return;
-    case "reload": await reload(); return;
-    case "switch-workspace": openSwitchWorkspaceDialog(); return;
-    case "settings": openSettings(); return;
-    case "settings-regional": openSettings({ tab: "regional" }); return;
-    case "settings-themes": openSettings({ tab: "themes" }); return;
-    case "settings-application": openSettings({ tab: "application" }); return;
-    case "settings-ai": openSettings({ tab: "ai" }); return;
-    case "settings-maintenance": openSettings({ tab: "maintenance" }); return;
-    case "settings-about": openSettings({ tab: "about" }); return;
-    case "documentation": await immediateOpenDocs(); return;
-    case "git-sync": await triggerGitSync("sync"); return;
-    case "git-pull": await triggerGitSync("pull"); return;
-    case "git-push": await triggerGitSync("push"); return;
-    case "git-switch-branch": await gitSwitchBranchPrompt(); return;
-    case "git-new-branch": await gitNewBranchPrompt(); return;
-    case "git-merge-branch": await gitMergeBranchPrompt(); return;
-    case "git-close-branch": await gitCloseBranchPrompt(); return;
-    case "git-hosting": openWorkspaceView(); return;
-    case "pull-article": openPullArticleDialog(); return;
-    default: return;
-  }
+  const handler = Object.prototype.hasOwnProperty.call(SUPER_ACTION_HANDLERS, id) ? SUPER_ACTION_HANDLERS[id] : null;
+  if (!handler) return;
+  return handler(it);
 }
 
 // ---------------------------------------------------------------------------
