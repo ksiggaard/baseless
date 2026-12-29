@@ -2753,11 +2753,12 @@ pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u6
 
 /// Append a segment of ops and immediately ingest it into the index.
 pub fn write_and_ingest(sync_root: &Path, conn: &mut Connection, ops: Vec<Value>) -> Result<crate::db::IngestStats, String> {
+    let dirty_ops = ops.clone();
     write_segment_ops(sync_root, ops)?;
     let stats = crate::db::ingest_log(conn, sync_root).map_err(|e| e.to_string())?;
-    // Defer search reindexing: mark the cache dirty and let the next search
-    // rebuild lazily instead of rescanning the workspace on every mutation.
-    crate::db::mark_search_dirty(conn);
+    // Defer search reindexing: queue only the search documents affected by
+    // these ops and let the next search refresh just those docs.
+    crate::db::mark_search_docs_for_ops(conn, &dirty_ops);
     Ok(stats)
 }
 

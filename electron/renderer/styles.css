@@ -859,7 +859,10 @@ h1.view-title { border-bottom: 0; }
 .fuzzy-item-title { font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fuzzy-item-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fuzzy-mark { background: transparent; color: var(--accent); font-weight: 700; }
-.fuzzy-empty { color: var(--muted); font-size: 13px; padding: 18px 12px; }
+.fuzzy-empty { color: var(--muted); font-size: 13px; padding: 18px 12px 8px; }
+.fuzzy-create-btn { margin: 4px 12px 12px; align-self: flex-start; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 7px; padding: 7px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+.fuzzy-create-btn:hover { border-color: var(--accent); background: var(--selected); }
+.fuzzy-status { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fuzzy-foot { display: flex; gap: 14px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .fuzzy-kbd { font: 10px var(--font-mono); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; color: var(--text); margin-right: 3px; }
 .fuzzy-preview { width: 46%; flex-shrink: 0; border-left: 1px solid var(--line); overflow: auto; padding: 14px 16px; background: var(--bg-deep); }

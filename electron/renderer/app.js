@@ -10,7 +10,7 @@ import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { revisionDocumentModel } from "./revision-doc.js";
 import { threeWayMerge, resolveMergeChunks, conflictChunks, hasConflictMarkers, canUseMergeEditor } from "./merge-model.js";
-import { rankResults } from "./fuzzy.js";
+import { rankResults, highlightMatchSegments, orderEmptyHits } from "./fuzzy.js";
 import { extractHeadings, activeHeadingIndex } from "./toc.js";
 import { nextCtrlAStep, nextMarqueeSelection } from "./selection.js";
 import { bulkEditableColumns, bulkParseValue } from "./bulk-edit-model.js";
@@ -37782,16 +37782,22 @@ function rerenderMain() {
 // ---- Fuzzy finder (Ctrl/Cmd+P): search + preview ---------------------------
 let fuzzy = null; // { overlay, input, listEl, previewEl, results, selected, seq, previewSeq, ... }
 
-function closeFuzzyFinder() {
+function closeFuzzyFinder(opts = {}) {
   if (!fuzzy) return;
+  const previousFocus = fuzzy.previousFocus;
+  const appRoot = fuzzy.appRoot;
   clearTimeout(fuzzy.searchTimer);
   clearTimeout(fuzzy.previewTimer);
   fuzzy.overlay.remove();
+  if (appRoot && !fuzzy.appRootHadInert) appRoot.removeAttribute("inert");
   fuzzy = null;
+  if (opts.restoreFocus !== false && previousFocus && previousFocus.isConnected) {
+    try { previousFocus.focus({ preventScroll: true }); } catch { try { previousFocus.focus(); } catch { /* ignore */ } }
+  }
 }
 
 function fuzzyElementHit(e) {
-  return { kind: e.kind, id: e.id, title: e.title || "", icon: e.icon || null, icon_image: e.icon_image || null, icon_color: e.icon_color || null, path: e.path || null, snippet: "", score: 0 };
+  return { kind: e.kind, id: e.id, title: e.title || "", icon: e.icon || null, icon_image: e.icon_image || null, icon_color: e.icon_color || null, path: e.path || null, snippet: "", score: 0, favorite: !!e.favorite };
 }
 
 /** Title with matched character positions wrapped in <mark>. */
@@ -37815,27 +37821,88 @@ function fuzzyHighlightedTitle(title, positions) {
   return out;
 }
 
-function fuzzySubtitle(hit) {
+function fuzzySubtitleNodes(hit) {
   // Row pages: show the database they belong to, then the matched property/content.
   const head = hit.parent_title ? `${hit.parent_title} › ` : "";
-  if (hit.snippet) return `${head}${hit.snippet}`;
-  if (hit.parent_title) return `${hit.parent_title} › Page`;
+  if (hit.snippet) {
+    const query = fuzzy ? fuzzy.query : "";
+    return [head, ...highlightMatchSegments(hit.snippet, query).map((seg) =>
+      seg.match ? el("mark", { class: "fuzzy-mark" }, seg.text) : seg.text)];
+  }
+  if (hit.parent_title) return [`${hit.parent_title} › Page`];
   const chain = breadcrumbChain(state.elements, hit.kind, hit.id);
-  if (chain.length > 1) return chain.slice(0, -1).map((c) => c.title || "Untitled").join(" › ");
-  return hit.kind === "database" ? "Database" : "Page";
+  if (chain.length > 1) return [chain.slice(0, -1).map((c) => c.title || "Untitled").join(" › ")];
+  return [hit.kind === "database" ? "Database" : "Page"];
+}
+
+function updateFuzzyActive() {
+  if (!fuzzy) return;
+  const rows = fuzzy.listEl.querySelectorAll(".fuzzy-item");
+  rows.forEach((row, idx) => {
+    const active = idx === fuzzy.selected;
+    row.classList.toggle("active", active);
+    row.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  const activeRow = rows[fuzzy.selected];
+  if (activeRow) {
+    fuzzy.input.setAttribute("aria-activedescendant", activeRow.id || "");
+    activeRow.scrollIntoView?.({ block: "nearest" });
+  } else {
+    fuzzy.input.removeAttribute("aria-activedescendant");
+  }
+}
+
+function updateFuzzyStatus() {
+  if (!fuzzy || !fuzzy.statusEl) return;
+  const n = fuzzy.results.length;
+  if (n) fuzzy.statusEl.textContent = `${n} result${n === 1 ? "" : "s"}`;
+  else if (fuzzy.query.trim()) fuzzy.statusEl.textContent = "No results";
+  else fuzzy.statusEl.textContent = "No pages yet";
+}
+
+async function fuzzyCreatePageFromQuery() {
+  if (!fuzzy) return;
+  const title = String(fuzzy.query || "").trim().slice(0, 120);
+  if (!title) return;
+  closeFuzzyFinder();
+  const r = await api.request("create", { kind: "page", title });
+  if (!r || !r.ok) { showToast((r && r.error) || "Could not create page"); return; }
+  await reload();
+  await openElement("page", r.result.id);
+  showToast(`Created page “${title}”`);
 }
 
 function renderFuzzyList() {
   if (!fuzzy) return;
   const { listEl, results, selected } = fuzzy;
   if (!results.length) {
-    listEl.replaceChildren(el("div", { class: "fuzzy-empty" }, fuzzy.query ? "No results" : "No pages yet"));
+    const query = fuzzy.query.trim();
+    if (query) {
+      const shown = query.length > 60 ? `${query.slice(0, 57)}…` : query;
+      listEl.replaceChildren(
+        el("div", { class: "fuzzy-empty" }, "No results"),
+        el("button", {
+          class: "fuzzy-create-btn",
+          type: "button",
+          onmousedown: (e) => { e.preventDefault(); void fuzzyCreatePageFromQuery(); },
+          onclick: (e) => { if (e.detail === 0) void fuzzyCreatePageFromQuery(); },
+        }, `＋ Create page “${shown}”`),
+      );
+    } else {
+      listEl.replaceChildren(el("div", { class: "fuzzy-empty" }, "No pages yet"));
+    }
+    updateFuzzyStatus();
+    updateFuzzyActive();
     return;
   }
   const rows = results.map((hit, i) => {
     const iconEl = renderIconEl(hit.icon, hit.icon_image, { className: "fuzzy-icon", color: hit.icon_color });
     const row = el("div", {
+      id: `fuzzy-option-${i}`,
       class: `fuzzy-item${i === selected ? " active" : ""}`,
+      role: "option",
+      tabindex: "-1",
+      "aria-selected": i === selected ? "true" : "false",
       "data-index": String(i),
       onmousedown: (e) => {
         if (e.button === 1) { e.preventDefault(); fuzzyOpen(hit, true); return; }
@@ -37847,21 +37914,21 @@ function renderFuzzyList() {
       el("span", { class: "fuzzy-item-icon" }, iconEl || defaultTypeIcon(hit.kind, "fuzzy-icon-default")),
       el("span", { class: "fuzzy-item-main" },
         el("span", { class: "fuzzy-item-title" }, ...fuzzyHighlightedTitle(hit.title || hit.id, hit.matchPositions)),
-        el("span", { class: "fuzzy-item-sub" }, fuzzySubtitle(hit)),
+        el("span", { class: "fuzzy-item-sub" }, ...fuzzySubtitleNodes(hit)),
       ),
     );
     return row;
   });
   listEl.replaceChildren(...rows);
-  const active = listEl.querySelector(".fuzzy-item.active");
-  active?.scrollIntoView({ block: "nearest" });
+  updateFuzzyStatus();
+  updateFuzzyActive();
 }
 
 function fuzzySelect(index) {
   if (!fuzzy || !fuzzy.results.length) return;
   const n = fuzzy.results.length;
   fuzzy.selected = ((index % n) + n) % n;
-  renderFuzzyList();
+  updateFuzzyActive();
   scheduleFuzzyPreview();
 }
 
@@ -37973,18 +38040,20 @@ function renderFuzzyPreviewLoading(hit) {
   fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Loading preview…"));
 }
 
-async function loadFuzzyPreview() {
+function fuzzyPreviewKey(hit) {
+  return `${hit.kind}:${hit.id}`;
+}
+
+function cacheFuzzyPreview(key, value) {
   if (!fuzzy) return;
-  const hit = fuzzy.results[fuzzy.selected];
-  if (!hit) { fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Nothing to preview")); return; }
-  const seq = ++fuzzy.previewSeq;
-  renderFuzzyPreviewLoading(hit);
-  const req = hit.kind === "page" ? api.request("page", { id: hit.id }) : api.request("table", { tableId: hit.id });
-  const r = await req;
-  if (!fuzzy || seq !== fuzzy.previewSeq) return; // stale or closed
-  if (!fuzzy.results[fuzzy.selected] || fuzzy.results[fuzzy.selected].id !== hit.id) return;
-  if (!r.ok) { fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Couldn't load preview")); return; }
-  const d = r.result;
+  const cache = fuzzy.previewCache;
+  if (!(cache instanceof Map)) return;
+  cache.set(key, value);
+  while (cache.size > 24) cache.delete(cache.keys().next().value);
+}
+
+function renderFuzzyPreviewData(hit, d) {
+  if (!fuzzy) return;
   if (hit.kind === "page") {
     const iconEl = renderIconEl(d.properties?.icon ?? hit.icon, d.properties?.icon_image ?? hit.icon_image, { className: "fuzzy-pv-icon", color: d.properties?.icon_color ?? hit.icon_color });
     const blocks = d.blocks || [];
@@ -38049,20 +38118,132 @@ async function loadFuzzyPreview() {
   }
 }
 
+async function prefetchFuzzyPreview(hit) {
+  if (!fuzzy || !hit) return;
+  const key = fuzzyPreviewKey(hit);
+  if (fuzzy.previewCache.has(key) || fuzzy.previewPrefetch.has(key)) return;
+  fuzzy.previewPrefetch.add(key);
+  try {
+    const r = hit.kind === "page" ? await api.request("page", { id: hit.id }) : await api.request("table", { tableId: hit.id });
+    if (fuzzy) cacheFuzzyPreview(key, r && r.ok ? { ok: true, data: r.result } : { ok: false });
+  } catch { /* ignore prefetch errors */ }
+  finally { if (fuzzy) fuzzy.previewPrefetch.delete(key); }
+}
+
+function prefetchAdjacentFuzzyPreviews() {
+  if (!fuzzy) return;
+  const n = fuzzy.results.length;
+  if (!n) return;
+  const curIdx = fuzzy.selected;
+  const next = fuzzy.results[(curIdx + 1) % n];
+  const prev = fuzzy.results[(curIdx - 1 + n) % n];
+  if (next && next !== fuzzy.results[curIdx]) void prefetchFuzzyPreview(next);
+  if (prev && prev !== next && prev !== fuzzy.results[curIdx]) void prefetchFuzzyPreview(prev);
+}
+
+async function loadFuzzyPreview() {
+  if (!fuzzy) return;
+  const hit = fuzzy.results[fuzzy.selected];
+  if (!hit) { fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Nothing to preview")); return; }
+  const seq = ++fuzzy.previewSeq;
+  const key = fuzzyPreviewKey(hit);
+  const cached = fuzzy.previewCache.get(key);
+  if (cached) {
+    if (cached.ok) renderFuzzyPreviewData(hit, cached.data);
+    else fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Couldn't load preview"));
+    prefetchAdjacentFuzzyPreviews();
+    return;
+  }
+  renderFuzzyPreviewLoading(hit);
+  const req = hit.kind === "page" ? api.request("page", { id: hit.id }) : api.request("table", { tableId: hit.id });
+  const r = await req;
+  if (!fuzzy || seq !== fuzzy.previewSeq) return; // stale or closed
+  if (!fuzzy.results[fuzzy.selected] || fuzzy.results[fuzzy.selected].id !== hit.id) return;
+  if (!r.ok) {
+    cacheFuzzyPreview(key, { ok: false });
+    fuzzy.previewEl.replaceChildren(el("div", { class: "fuzzy-pv-placeholder" }, "Couldn't load preview"));
+    return;
+  }
+  cacheFuzzyPreview(key, { ok: true, data: r.result });
+  renderFuzzyPreviewData(hit, r.result);
+  prefetchAdjacentFuzzyPreviews();
+}
 function scheduleFuzzyPreview() {
   if (!fuzzy) return;
   clearTimeout(fuzzy.previewTimer);
   fuzzy.previewTimer = setTimeout(loadFuzzyPreview, 120);
 }
 
-async function runFuzzySearch(query) {
+function fuzzySearchOptions() {
+  const recentIds = (state.recentElements || []).map((r) => r.id);
+  const favoriteIds = [...(state.elements || []), ...((state.library && state.library.elements) || [])]
+    .filter((e) => e && (e.favorite || (e.properties && e.properties.favorite)))
+    .map((e) => e.id);
+  return { recentIds, favoriteIds };
+}
+
+function fuzzyEmptyHits() {
+  const source = state.library && Array.isArray(state.library.elements) && state.library.elements.length
+    ? state.library.elements
+    : (state.elements || []);
+  const seen = new Set();
+  const hits = [];
+  for (const e of source) {
+    if (!e || !e.kind || !e.id) continue;
+    const key = `${e.kind}:${e.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push(fuzzyElementHit(e));
+  }
+  const { recentIds, favoriteIds } = fuzzySearchOptions();
+  return orderEmptyHits(hits, { recentIds, favoriteIds });
+}
+
+function fuzzyLocalTitleHits() {
+  const seen = new Set();
+  const hits = [];
+  for (const e of [...(state.elements || []), ...((state.library && state.library.elements) || [])]) {
+    if (!e || !e.kind || !e.id) continue;
+    const key = `${e.kind}:${e.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push(fuzzyElementHit(e));
+  }
+  return hits;
+}
+
+async function runFuzzySearch(query, { localOnly = false } = {}) {
   if (!fuzzy) return;
   fuzzy.query = query;
   const seq = ++fuzzy.seq;
   const trimmed = query.trim();
-  let hits;
+  const options = fuzzySearchOptions();
   if (!trimmed) {
-    hits = state.elements.map(fuzzyElementHit);
+    const hits = fuzzyEmptyHits();
+    fuzzy.results = hits;
+    fuzzy.selected = hits.length ? 0 : -1;
+    renderFuzzyList();
+    scheduleFuzzyPreview();
+    return;
+  }
+  // Instant local title results while the backend opens content search.
+  const prevHit = fuzzy.results[fuzzy.selected];
+  const localHits = fuzzyLocalTitleHits();
+  fuzzy.results = rankResults(trimmed, localHits, options).slice(0, 30);
+  if (prevHit) {
+    const idx = fuzzy.results.findIndex((h) => h.kind === prevHit.kind && h.id === prevHit.id);
+    fuzzy.selected = idx >= 0 ? idx : (fuzzy.results.length ? 0 : -1);
+  } else {
+    fuzzy.selected = fuzzy.results.length ? 0 : -1;
+  }
+  renderFuzzyList();
+  scheduleFuzzyPreview();
+  if (localOnly) return;
+
+  const cacheKey = trimmed.toLowerCase();
+  let hits = null;
+  if (fuzzy.searchCache.has(cacheKey)) {
+    hits = fuzzy.searchCache.get(cacheKey);
   } else {
     let r;
     try {
@@ -38073,26 +38254,38 @@ async function runFuzzySearch(query) {
     }
     if (!fuzzy || seq !== fuzzy.seq) return;
     hits = r.ok ? (r.result?.results || []) : [];
+    fuzzy.searchCache.set(cacheKey, hits);
+    while (fuzzy.searchCache.size > 50) fuzzy.searchCache.delete(fuzzy.searchCache.keys().next().value);
   }
-  if (!fuzzy || seq !== fuzzy.seq) return;
-  fuzzy.results = rankResults(trimmed, hits);
-  fuzzy.selected = fuzzy.results.length ? 0 : -1;
+  if (!fuzzy || seq !== fuzzy.seq || hits == null) return;
+  const keepHit = fuzzy.results[fuzzy.selected] || prevHit;
+  fuzzy.results = rankResults(trimmed, hits, { recentIds: options.recentIds, favoriteIds: options.favoriteIds });
+  if (keepHit) {
+    const idx = fuzzy.results.findIndex((h) => h.kind === keepHit.kind && h.id === keepHit.id);
+    fuzzy.selected = idx >= 0 ? idx : (fuzzy.results.length ? 0 : -1);
+  } else {
+    fuzzy.selected = fuzzy.results.length ? 0 : -1;
+  }
   renderFuzzyList();
   scheduleFuzzyPreview();
 }
 
 function openFuzzyFinder(opts = {}) {
-  closeFuzzyFinder();
+  const previousFocus = fuzzy?.previousFocus || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  closeFuzzyFinder({ restoreFocus: false });
   const overlay = el("div", { class: "fuzzy-overlay" });
   const input = el("input", {
     class: "fuzzy-input", type: "text", spellcheck: "false", autocomplete: "off",
     placeholder: "Search pages and databases…",
     value: opts.query || "",
+    role: "combobox", "aria-expanded": "true", "aria-controls": "fuzzy-list", "aria-autocomplete": "list",
+    "aria-activedescendant": "", "aria-label": "Search pages and databases",
   });
-  const listEl = el("div", { class: "fuzzy-list" });
-  const previewEl = el("div", { class: "fuzzy-preview" },
+  const listEl = el("div", { class: "fuzzy-list", id: "fuzzy-list", role: "listbox", "aria-label": "Search results" });
+  const previewEl = el("div", { class: "fuzzy-preview", "aria-label": "Preview" },
     el("div", { class: "fuzzy-pv-placeholder" }, "Nothing to preview"));
-  const panel = el("div", { class: "fuzzy-panel" },
+  const statusEl = el("span", { class: "fuzzy-status", role: "status", "aria-live": "polite" });
+  const panel = el("div", { class: "fuzzy-panel", role: "dialog", "aria-modal": "true", "aria-label": "Search pages and databases" },
     el("div", { class: "fuzzy-input-row" }, input, el("span", { class: "fuzzy-esc-hint" }, "Esc")),
     el("div", { class: "fuzzy-body" }, listEl, previewEl),
     el("div", { class: "fuzzy-foot" },
@@ -38100,27 +38293,52 @@ function openFuzzyFinder(opts = {}) {
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), opts.openInNewTab ? " open in new tab" : " open"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, formatShortcut("Enter", APP_PLATFORM)), " open in new tab"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Shift+Enter"), " new tab"),
+      statusEl,
     ),
   );
   overlay.append(panel);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeFuzzyFinder(); });
+  const appRoot = document.getElementById("app");
+  const appRootHadInert = !!(appRoot && appRoot.hasAttribute("inert"));
+  if (appRoot && !appRootHadInert) appRoot.setAttribute("inert", "");
   document.body.append(overlay);
-  fuzzy = { overlay, input, listEl, previewEl, results: [], selected: -1, seq: 0, previewSeq: 0, query: opts.query || "", searchTimer: null, previewTimer: null, openInNewTab: !!opts.openInNewTab };
+  fuzzy = {
+    overlay, panel, input, listEl, previewEl, statusEl, results: [], selected: -1, seq: 0, previewSeq: 0,
+    query: opts.query || "", searchTimer: null, previewTimer: null, openInNewTab: !!opts.openInNewTab,
+    previewCache: new Map(), previewPrefetch: new Set(), searchCache: new Map(),
+    previousFocus, appRoot, appRootHadInert,
+  };
 
   input.addEventListener("input", () => {
     if (!fuzzy) return;
     clearTimeout(fuzzy.searchTimer);
     const q = input.value;
+    void runFuzzySearch(q, { localOnly: true });
     fuzzy.searchTimer = setTimeout(() => runFuzzySearch(q), 100);
   });
   input.addEventListener("keydown", (e) => {
     if (!fuzzy) return;
+    if (e.key === "Tab") {
+      const focusables = [...panel.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), input:not([disabled])')]
+        .filter((node) => !node.hasAttribute("disabled") && node.getClientRects().length);
+      if (!focusables.length) { e.preventDefault(); e.stopPropagation(); return; }
+      const idx = focusables.indexOf(document.activeElement);
+      const next = e.shiftKey
+        ? (idx <= 0 ? focusables.length - 1 : idx - 1)
+        : (idx < 0 || idx === focusables.length - 1 ? 0 : idx + 1);
+      e.preventDefault(); e.stopPropagation();
+      focusables[next].focus();
+      return;
+    }
     if (e.key === "ArrowDown") { e.preventDefault(); fuzzySelect(fuzzy.selected + 1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); fuzzySelect(fuzzy.selected - 1); return; }
+    if (e.key === "Home" && fuzzy.results.length) { e.preventDefault(); fuzzySelect(0); return; }
+    if (e.key === "End" && fuzzy.results.length) { e.preventDefault(); fuzzySelect(fuzzy.results.length - 1); return; }
     if (e.key === "Enter") {
       e.preventDefault();
       const hit = fuzzy.results[fuzzy.selected];
       if (hit) fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey || e.shiftKey);
+      else if (fuzzy.query.trim()) void fuzzyCreatePageFromQuery();
       return;
     }
     if (e.key === "Escape") { e.preventDefault(); closeFuzzyFinder(); return; }

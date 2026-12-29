@@ -205,3 +205,66 @@ fn row_pages_are_found_by_their_property_values_with_a_readable_snippet() {
     let hits = search(&mut conn, &root, "wrap it");
     assert!(hits.iter().any(|h| h["kind"] == "page" && h["id"] == pid.as_str()), "{hits:?}");
 }
+
+#[test]
+fn search_uses_fts_index_and_tracks_only_dirty_docs_incrementally() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let a = mk_page(&mut conn, &root, "Alpha", "old kumquat text");
+    let b = mk_page(&mut conn, &root, "Beta", "stable apricot text");
+    // First search builds the index (including the FTS companion table).
+    assert_eq!(search(&mut conn, &root, "kumquat").len(), 1);
+    let fts_exists: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'search_fts'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(fts_exists, 1, "FTS5 companion table exists");
+    let fts_hits: i64 = conn
+        .query_row("SELECT COUNT(*) FROM search_fts WHERE search_fts MATCH '\"kumquat\"'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(fts_hits, 1, "FTS index indexes page body text");
+    // Saving one page marks only that page dirty, not every page.
+    call(&mut conn, &root, json!({"id": 20, "cmd": "save_page", "args": {"id": a, "title": "Alpha", "body": "new starfruit text"}}));
+    let dirty: Vec<(String, String)> = conn
+        .prepare("SELECT kind, entity_id FROM search_dirty_docs ORDER BY kind, entity_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .filter_map(|r| r.ok())
+        .collect();
+    assert!(dirty.iter().any(|(k, id)| k == "page" && id == &a), "saved page queued dirty: {dirty:?}");
+    assert!(!dirty.iter().any(|(_, id)| id == &b), "untouched page not queued: {dirty:?}");
+    // Search refreshes the dirty doc and clears the queue.
+    assert!(search(&mut conn, &root, "starfruit").iter().any(|h| h["id"] == a.as_str()));
+    assert!(!search(&mut conn, &root, "kumquat").iter().any(|h| h["id"] == a.as_str()));
+    assert!(search(&mut conn, &root, "apricot").iter().any(|h| h["id"] == b.as_str()));
+    let left: i64 = conn.query_row("SELECT COUNT(*) FROM search_dirty_docs", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "dirty queue cleared after search refresh");
+}
+
+#[test]
+fn database_and_row_page_changes_queue_only_their_docs_for_reindex() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = call(&mut conn, &root, json!({"id":1,"cmd":"create","args":{"kind":"database","title":"Gifts"}}))["result"]["id"].as_str().unwrap().to_string();
+    call(&mut conn, &root, json!({"id":2,"cmd":"ingest"}));
+    let r = call(&mut conn, &root, json!({"id":3,"cmd":"add_row","args":{"tableId": tid,"fields":{"title":"Bjørk"}}}));
+    let rid = r["result"]["id"].as_str().unwrap().to_string();
+    let pid = r["result"]["page"].as_str().unwrap().to_string();
+    // Index everything first.
+    let _ = search(&mut conn, &root, "gifts");
+    let before_dirty: i64 = conn.query_row("SELECT COUNT(*) FROM search_dirty_docs", [], |r| r.get(0)).unwrap();
+    assert_eq!(before_dirty, 0);
+    call(&mut conn, &root, json!({"id":4,"cmd":"set_cell","args":{"tableId": tid, "rowId": rid, "key": "title", "value": "Papaya"}}));
+    let dirty: Vec<(String, String)> = conn
+        .prepare("SELECT kind, entity_id FROM search_dirty_docs ORDER BY kind, entity_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .filter_map(|r| r.ok())
+        .collect();
+    assert!(dirty.iter().any(|(k, id)| k == "database" && id == &tid), "database doc dirty: {dirty:?}");
+    assert!(dirty.iter().any(|(k, id)| k == "page" && id == &pid), "row page dirty: {dirty:?}");
+    assert!(search(&mut conn, &root, "papaya").iter().any(|h| h["id"] == pid.as_str() || h["id"] == tid.as_str()));
+    let after: i64 = conn.query_row("SELECT COUNT(*) FROM search_dirty_docs", [], |r| r.get(0)).unwrap();
+    assert_eq!(after, 0);
+}
