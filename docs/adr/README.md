@@ -159,3 +159,4 @@ status line.
 | [0126](0126-slide-settings-popover-placement.md) | Slide settings popover placed outside the slide preview pane with resize repositioning and live slider previews | accepted |
 | [0127](0127-row-model-namespace-and-shared-lookup.md) | Row-model namespace contract (reserved keys/labels, hidden-field projection) and shared label-keyed `rowValue` renderer lookup | accepted |
 | [0128](0128-incremental-js-type-safety.md) | Incremental JS type safety: ambient preload/protocol declarations plus a strict `checkJs` allowlist for pure model modules | accepted |
+| [0129](0129-code-size-and-module-boundaries.md) | Code-size guidelines (~200–300 line modules, ~40–50 line functions as review prompts, not hard caps), pragmatic SOLID lens, layer boundaries and incremental legacy extraction | accepted |
