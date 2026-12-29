@@ -170,3 +170,11 @@ Adjacent targets outside `app.js`:
   `app.js`: 35,560 → 34,303 lines (running total 5,992 extracted).
 - Next candidates: image block + annotator, then sidebar/topbar and page-editor
   slices — in TypeScript.
+- **2026-12-30 — thirteenth slice (TypeScript):** extracted image block rendering
+  and asset/insertion helpers into `features/image-block-view.ts` and the
+  Markup-style image annotation/crop editor into `features/image-annotator.ts`
+  via factories. Wiring is initialized in dependency order with lazy callbacks
+  between image blocks, annotator, media library and audio/video recorders.
+  `app.js`: 34,303 → 32,963 lines (running total 7,332 extracted).
+- Next candidates: sidebar/navigation, Git workspace UI, slides accordion/player
+  and page chrome — continue in TypeScript.
