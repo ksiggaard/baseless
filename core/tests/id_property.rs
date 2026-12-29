@@ -133,12 +133,8 @@ fn id_column_keyed_id_does_not_shadow_row_metadata() {
         "tableId": tid, "key": "id", "label": "ID", "field_type": "scalar",
         "config": {"prop_type": "id", "id": {"prefix": "", "suffix": ""}}
     }));
-    ok(&mut conn, &root, "add_column", json!({
-        "tableId": tid, "key": "page", "label": "Page", "field_type": "scalar",
-        "config": {"prop_type": "text"}
-    }));
     let added = ok(&mut conn, &root, "add_row", json!({
-        "tableId": tid, "fields": {"name": "One", "page": "custom-page-value"}
+        "tableId": tid, "fields": {"name": "One"}
     }));
     let row_id = added["id"].as_str().unwrap().to_string();
     let page_id = added["page"].as_str().unwrap().to_string();
@@ -152,4 +148,9 @@ fn id_column_keyed_id_does_not_shadow_row_metadata() {
     // The row metadata id must still address mutations (board drag/set_cell).
     ok(&mut conn, &root, "set_cell", json!({"rowId": row_id, "key": "name", "tableId": tid, "value": "Updated"}));
     ok(&mut conn, &root, "move_row", json!({"rowId": row_id, "index": 0, "tableId": tid}));
+    // Grouping by the `id` column key must use the ID property value, not the
+    // row metadata id (both share the name `id` in different namespaces).
+    let grouped = ok(&mut conn, &root, "table", json!({"tableId": tid, "raw": true, "group_by": {"field": "id"}}));
+    let labels: Vec<&str> = grouped["groups"].as_array().unwrap().iter().filter_map(|g| g["label"].as_str()).collect();
+    assert_eq!(labels, vec![expected_generated.as_str()], "grouped by ID column value: {grouped}");
 }

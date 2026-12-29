@@ -400,14 +400,19 @@ export function propTypeForColumn(def) {
   return "text";
 }
 
-/** A column key derived from a property name (unique against existing keys). */
+/** Column keys that name hidden row fields and cannot be used as user keys. */
+export const RESERVED_COLUMN_KEYS = new Set(["page", "position", "table_id"]);
+
+/** A column key derived from a property name (unique against existing keys
+ *  and reserved row-field keys). */
 export function columnKeyFor(name, existingKeys = []) {
   let base = String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   if (!base) base = "prop";
   const taken = new Set((existingKeys || []).map((k) => String(k).toLowerCase()));
-  if (!taken.has(base)) return base;
+  const isTaken = (k) => taken.has(k) || RESERVED_COLUMN_KEYS.has(k);
+  if (!isTaken(base)) return base;
   let i = 2;
-  while (taken.has(`${base}_${i}`)) i++;
+  while (isTaken(`${base}_${i}`)) i++;
   return `${base}_${i}`;
 }
 

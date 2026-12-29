@@ -135,6 +135,29 @@ fn private_database_and_private_row_page_are_blocked_for_ai() {
 }
 
 #[test]
+fn ai_scrubbing_a_computed_column_keyed_id_keeps_row_metadata() {
+    let root = root("scrub-id-column");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let db = ok(&mut conn, &root, "create", json!({"kind":"database","title":"Calc"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "ingest", json!({}));
+    let hidden = ok(&mut conn, &root, "create", json!({"kind":"page","title":"Hidden"}))["id"].as_str().unwrap().to_string();
+    ok(&mut conn, &root, "set_private", json!({"kind":"page","id":hidden,"private":true}));
+    ok(&mut conn, &root, "add_column", json!({
+        "tableId": db, "key": "id", "label": "Calc", "field_type": "formula",
+        "config": {"prop_type": "formula", "formula": {"expr": "1 + 1"}}
+    }));
+    let row = ok(&mut conn, &root, "add_row", json!({"tableId": db, "fields": {"title": "One"}}));
+    let row_id = row["id"].as_str().unwrap().to_string();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": db, "raw": true}));
+    let got = t["rows"].as_array().unwrap().iter().find(|r| r["id"] == row_id).expect("row found");
+    assert_eq!(got["Calc"], 2, "{got}");
+    let ai = ai_call(&mut conn, &root, "table", json!({"tableId": db, "raw": true}));
+    let ai_row = ai["result"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == row_id)
+        .unwrap_or_else(|| panic!("AI row must keep its real row id: {ai}"));
+    assert_eq!(ai_row["Calc"], Value::Null, "computed column is scrubbed: {ai_row}");
+}
+
+#[test]
 fn private_database_inherits_to_child_database_and_parent_database_makes_rows_private() {
     let root = root("inherit");
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();

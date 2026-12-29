@@ -397,8 +397,9 @@ pub fn group_rows(rows: &[Value], group_by: &Value, _defs: &[(String, String)]) 
     let Some(obj) = group_by.as_object() else { return Vec::new() };
     let Some(field) = obj.get("field").and_then(|v| v.as_str()) else { return Vec::new() };
     // Rows may be keyed by column key (core rows) or by column label (table's
-    // projected rows): when a row has no key-named property but a def maps
-    // the key to a label, read the label instead.
+    // projected rows): projected rows carry metadata under keys such as `id`,
+    // so prefer the column's label when the row has it and fall back to the
+    // key for key-named rows.
     let field_key = field;
     let field_label: Option<&str> = _defs
         .iter()
@@ -415,9 +416,9 @@ pub fn group_rows(rows: &[Value], group_by: &Value, _defs: &[(String, String)]) 
     // (sort_key, label, is_unknown) per row
     let mut entries: Vec<(Value, String, bool, &Value)> = Vec::new();
     for row in rows {
-        let raw = match row.get(field_key) {
+        let raw = match field_label.and_then(|l| row.get(l)) {
             Some(v) => v.clone(),
-            None => field_label.and_then(|l| row.get(l)).cloned().unwrap_or(Value::Null),
+            None => row.get(field_key).cloned().unwrap_or(Value::Null),
         };
         // Set/relation columns project to an array of values (titles for
         // relations): the row goes into each distinct member's group.
