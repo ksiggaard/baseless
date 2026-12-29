@@ -125,3 +125,14 @@ Adjacent targets outside `app.js`:
   37,916 lines (running total 2,379 extracted).
 - Next candidates: larger layout/editor slices (sidebar/render shell, page
   editor, database views) — continue in TypeScript.
+- **2026-12-30 — ninth slice (TypeScript):** extracted the Timeline database
+  layout (`renderTimeline`, `openTimelineOptionsDialog`, `saveTimelineConfig`,
+  value/tooltip helpers and drag-reorder options UI) to
+  `features/timeline-view.ts` via `createTimelineFeature(ctx)`. The module owns
+  its timeline-model/filter/properties/rollup/calendar imports and injects app
+  helpers (`el`, `state`, table state/API callbacks, display nodes and drag/divider
+  helpers); tooltip listeners are registered inside the factory. Updated the
+  timeline wiring test to inspect the TS source. `app.js`: 37,916 → 37,392 lines
+  (running total 2,903 extracted).
+- Next candidates: Chart block + Dashboard view, then page editor/layout slices
+  — continue in TypeScript.
