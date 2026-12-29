@@ -35,7 +35,7 @@ test("Keyboard shortcuts is in the super tool menu and opens a searchable overla
   assert.ok(items.some((it: any) => it.id === "keyboard-shortcuts"));
   assert.match(app, /openKeyboardShortcuts\(/);
   assert.match(app, /class: "shortcuts-overlay"/);
-  assert.match(app, /case "keyboard-shortcuts": openKeyboardShortcuts\(\); return;/);
+  assert.match(app, /"keyboard-shortcuts": async \(\) => \{ openKeyboardShortcuts\(\); \}/);
   assert.match(css, /\.shortcuts-overlay/);
   assert.match(guide, /Keyboard shortcuts/);
 });

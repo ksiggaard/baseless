@@ -523,3 +523,8 @@ writes `"allow_mcp": false` to `workspace.json` (synced with Git), disallowing
 MCP clients from reading this workspace even when MCP is enabled globally in
 Settings → Application. The global switch is off by default; MCP access needs
 both switches on.
+
+The Workspace view also has **Allow MCP write tools to this workspace**, stored
+as `allow_mcp_writes` in `workspace.json` (default false). Write tools are
+available only when the global MCP access and MCP write switches are also on,
+the workspace allows MCP writes, and the workspace is not read-only.

@@ -90,7 +90,7 @@ CREATE INDEX IF NOT EXISTS idx_rflist_order ON row_field_list (row_id, overlay, 
 CREATE TABLE IF NOT EXISTS doc_ref (
   id TEXT NOT NULL, path TEXT NOT NULL, title TEXT, summary TEXT, tags_json TEXT,
   frontmatter_json TEXT, mtime TEXT NOT NULL, is_conflict INTEGER NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 0, updated_at TEXT, properties_json TEXT,
+  active INTEGER NOT NULL DEFAULT 0, updated_at TEXT, properties_json TEXT, content_hash TEXT,
   PRIMARY KEY (id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_docref_active ON doc_ref (id, active);
@@ -117,6 +117,23 @@ CREATE TABLE IF NOT EXISTS search_docs (
   parent_id TEXT, parent_title TEXT,
   PRIMARY KEY (kind, entity_id)
 );
+CREATE TABLE IF NOT EXISTS search_dirty_docs (
+  kind TEXT NOT NULL, entity_id TEXT NOT NULL,
+  PRIMARY KEY (kind, entity_id)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+  title, body, content='search_docs', content_rowid='rowid', tokenize='trigram'
+);
+CREATE TRIGGER IF NOT EXISTS search_docs_ai AFTER INSERT ON search_docs BEGIN
+  INSERT INTO search_fts(rowid, title, body) VALUES (new.rowid, new.title, new.body);
+END;
+CREATE TRIGGER IF NOT EXISTS search_docs_ad AFTER DELETE ON search_docs BEGIN
+  INSERT INTO search_fts(search_fts, rowid, title, body) VALUES ('delete', old.rowid, old.title, old.body);
+END;
+CREATE TRIGGER IF NOT EXISTS search_docs_au AFTER UPDATE ON search_docs BEGIN
+  INSERT INTO search_fts(search_fts, rowid, title, body) VALUES ('delete', old.rowid, old.title, old.body);
+  INSERT INTO search_fts(rowid, title, body) VALUES (new.rowid, new.title, new.body);
+END;
 CREATE INDEX IF NOT EXISTS idx_rows_table ON rows (table_id, deleted);
 CREATE INDEX IF NOT EXISTS idx_columns_table ON columns (table_id, deleted);
 CREATE INDEX IF NOT EXISTS idx_docref_title ON doc_ref (title);
@@ -172,6 +189,20 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_props {
         conn.execute_batch("ALTER TABLE doc_ref ADD COLUMN properties_json TEXT")?;
+    }
+    let has_hash: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('doc_ref') WHERE name = 'content_hash'")?
+        .exists([])?;
+    if !has_hash {
+        conn.execute_batch("ALTER TABLE doc_ref ADD COLUMN content_hash TEXT")?;
+    }
+    // One-time population of the FTS5 companion index for existing caches.
+    let fts_ready: bool = conn
+        .query_row("SELECT value FROM local_meta WHERE key = 'search_fts_v1'", [], |r| r.get::<_, String>(0))
+        .map(|v| v == "1")
+        .unwrap_or(false);
+    if !fts_ready {
+        let _ = conn.execute_batch("INSERT INTO search_fts(search_fts) VALUES('rebuild'); INSERT OR REPLACE INTO local_meta (key, value) VALUES ('search_fts_v1', '1');");
     }
     // Migration: older indexes predate entity icons.
     for col in ["icon", "icon_image", "icon_color", "cover"] {
@@ -1642,6 +1673,60 @@ pub fn search_is_dirty(conn: &Connection) -> bool {
         .unwrap_or(false)
 }
 
+/// Queue one search document (kind = "page" or "database") for incremental
+/// reindexing before the next search.
+pub fn mark_search_doc_dirty(conn: &Connection, kind: &str, entity_id: &str) {
+    let _ = conn.execute(
+        "INSERT OR IGNORE INTO search_dirty_docs (kind, entity_id) VALUES (?1, ?2)",
+        params![kind, entity_id],
+    );
+}
+
+/// Mark the search documents affected by a batch of log ops: page docs for
+/// page entities, database docs for table/column/row entities, and row-page
+/// docs nested under an affected database (their parent title/property text
+/// may change too).
+pub fn mark_search_docs_for_ops(conn: &Connection, ops: &[serde_json::Value]) {
+    let mut pages: HashSet<String> = HashSet::new();
+    let mut tables: HashSet<String> = HashSet::new();
+    for op in ops {
+        let et = op.get("entity_type").and_then(|v| v.as_str()).unwrap_or("");
+        let id = op.get("entity_id").and_then(|v| v.as_str()).unwrap_or("");
+        if id.is_empty() { continue; }
+        match et {
+            "page" => { pages.insert(id.to_string()); }
+            "table" => { tables.insert(id.to_string()); }
+            "column" => {
+                let tid = op.pointer("/fields/table_id").and_then(|v| v.as_str()).map(str::to_string)
+                    .or_else(|| conn.query_row("SELECT table_id FROM columns WHERE id = ?1", params![id], |r| r.get::<_, String>(0)).ok());
+                if let Some(t) = tid { tables.insert(t); }
+            }
+            "row" => {
+                let tid = op.pointer("/fields/table_id").and_then(|v| v.as_str()).map(str::to_string)
+                    .or_else(|| conn.query_row("SELECT table_id FROM rows WHERE id = ?1", params![id], |r| r.get::<_, String>(0)).ok());
+                if let Some(t) = tid { tables.insert(t); }
+            }
+            _ => {}
+        }
+    }
+    for t in tables {
+        mark_search_doc_dirty(conn, "database", &t);
+        let row_pages: Vec<String> = conn
+            .prepare("SELECT entity_id FROM search_docs WHERE kind = 'page' AND parent_id = ?1")
+            .and_then(|mut st| {
+                let rows = st.query_map(params![t], |r| r.get::<_, String>(0))?;
+                Ok(rows.filter_map(|r| r.ok()).collect())
+            })
+            .unwrap_or_default();
+        for p in row_pages {
+            mark_search_doc_dirty(conn, "page", &p);
+        }
+    }
+    for p in pages {
+        mark_search_doc_dirty(conn, "page", &p);
+    }
+}
+
 pub fn has_formula_columns(conn: &Connection) -> rusqlite::Result<bool> {
     let n: i64 = conn.query_row(
         "SELECT COUNT(*) FROM columns WHERE overlay = '' AND deleted = 0 AND (field_type = 'formula' OR config_json LIKE '%\"formula\"%')",
@@ -1969,6 +2054,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         updated_at: Option<String>,
         valid: bool,
         body_links: Vec<String>,
+        content_hash: String,
     }
     let mut docs: Vec<Doc> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1976,6 +2062,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
     for (rel, path) in &files {
         let Ok(bytes) = fs::read(path) else { continue };
         let text = String::from_utf8_lossy(&bytes).to_string();
+        let content_hash = sha256_hex(&bytes);
         let (valid, mut fm, body) = crate::frontmatter::parse(&text);
         let id = fm.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if id.is_empty() {
@@ -2010,7 +2097,7 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         let mut properties = fm.clone();
         properties.remove("id");
         seen.push(rel.clone());
-        docs.push(Doc { id, rel: rel.clone(), title, summary, tags, fm: serde_json::Value::Object(fm), properties: serde_json::Value::Object(properties), mtime, updated_at, valid, body_links });
+        docs.push(Doc { id, rel: rel.clone(), title, summary, tags, fm: serde_json::Value::Object(fm), properties: serde_json::Value::Object(properties), mtime, updated_at, valid, body_links, content_hash });
     }
 
     // Group by id.
@@ -2020,15 +2107,21 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
     }
 
     let tx = conn.transaction()?;
-    // Delete doc_ref rows whose file disappeared.
+    let mut dirty_pages: HashSet<String> = HashSet::new();
+    // Existing rows map (id, path) -> (content_hash, active) for change detection.
+    let mut existing_meta: HashMap<(String, String), (Option<String>, i64)> = HashMap::new();
     let existing: Vec<(String, String)> = {
-        let mut stmt = tx.prepare("SELECT id, path FROM doc_ref")?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        rows.filter_map(|r| r.ok()).collect()
+        let mut stmt = tx.prepare("SELECT id, path, content_hash, active FROM doc_ref")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, i64>(3)?)))?;
+        rows.filter_map(|r| r.ok()).map(|(id, path, hash, active)| {
+            existing_meta.insert((id.clone(), path.clone()), (hash, active));
+            (id, path)
+        }).collect()
     };
     for (id, path) in existing {
         if !seen.contains(&path) {
             tx.execute("DELETE FROM doc_ref WHERE id = ?1 AND path = ?2", params![id, path])?;
+            dirty_pages.insert(id);
         }
     }
     tx.execute("DELETE FROM page_links", [])?;
@@ -2050,14 +2143,21 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
             .unwrap_or(0);
         for (i, d) in group.iter_mut().enumerate() {
             let active = if i == winner_idx { 1 } else { 0 };
+            let prev = existing_meta.get(&(d.id.clone(), d.rel.clone()));
+            let changed = match prev {
+                None => true,
+                Some((hash, old_active)) => hash.as_deref() != Some(d.content_hash.as_str()) || *old_active != active,
+            };
+            if changed { dirty_pages.insert(d.id.clone()); }
 
             tx.execute(
-                "INSERT INTO doc_ref (id, path, title, summary, tags_json, frontmatter_json, mtime, is_conflict, active, updated_at, properties_json)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                "INSERT INTO doc_ref (id, path, title, summary, tags_json, frontmatter_json, mtime, is_conflict, active, updated_at, properties_json, content_hash)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
                  ON CONFLICT(id, path) DO UPDATE SET title = excluded.title, summary = excluded.summary, tags_json = excluded.tags_json,
                    frontmatter_json = excluded.frontmatter_json, mtime = excluded.mtime, is_conflict = excluded.is_conflict,
-                   active = excluded.active, updated_at = excluded.updated_at, properties_json = excluded.properties_json",
-                params![d.id, d.rel, d.title, d.summary, d.tags.to_string(), d.fm.to_string(), d.mtime, is_conflict, active, d.updated_at, d.properties.to_string()],
+                   active = excluded.active, updated_at = excluded.updated_at, properties_json = excluded.properties_json,
+                   content_hash = excluded.content_hash",
+                params![d.id, d.rel, d.title, d.summary, d.tags.to_string(), d.fm.to_string(), d.mtime, is_conflict, active, d.updated_at, d.properties.to_string(), d.content_hash],
             )?;
         }
         // Derived body links: only the winner copy's links count.
@@ -2087,8 +2187,10 @@ pub fn scan_docs(conn: &mut Connection, sync_root: &Path) -> rusqlite::Result<Do
         }
     }
     tx.commit()?;
-    // Mark the search cache (search_docs) dirty; searches rebuild it lazily so
-    // editing one row/page never scans and reindexes the whole workspace.
-    mark_search_dirty(conn);
+    // Queue only the pages whose file content/active state actually changed;
+    // searches refresh just those documents instead of rebuilding everything.
+    for id in dirty_pages {
+        mark_search_doc_dirty(conn, "page", &id);
+    }
     Ok(DocScanStats { indexed: seen.len(), conflicts })
 }

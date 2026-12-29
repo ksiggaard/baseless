@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { fuzzyScore, rankResults } from "../electron/renderer/fuzzy.js";
+import { fuzzyScore, rankResults, highlightMatchSegments, orderEmptyHits } from "../electron/renderer/fuzzy.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -71,4 +71,89 @@ test("fuzzy preview renders drawing blocks as SVG instead of raw payload text", 
   assert.match(css, /\.fuzzy-pv-drawing\s*\{[^}]*border:\s*1px solid var\(--line\)/);
   assert.match(css, /\.fuzzy-pv-drawing svg\s*\{[^}]*width:\s*100%/);
   assert.match(guide, /Drawing blocks\s+render as visual diagrams in the preview/i);
+});
+
+
+test("fuzzyScore prefers exact and prefix matches and rewards tight subsequence runs", () => {
+  const exact = fuzzyScore("rocket", "Rocket")!;
+  const prefix = fuzzyScore("rock", "Rocket")!;
+  const mid = fuzzyScore("ock", "Rocket")!;
+  assert.ok(exact.score > prefix.score, `${exact.score} > ${prefix.score}`);
+  assert.ok(prefix.score > mid.score, `${prefix.score} > ${mid.score}`);
+  const tight = fuzzyScore("rkt", "Rocket")!;
+  const loose = fuzzyScore("rkt", "R...o...c...k...e...t")!;
+  assert.ok(tight.score > loose.score, `${tight.score} > ${loose.score}`);
+});
+
+test("rankResults matches multi-token titles out of order and boosts recents and favorites", () => {
+  const hits = [
+    { kind: "page", id: "1", title: "Misc", score: 200, snippet: "rocket plans" },
+    { kind: "page", id: "2", title: "Plans for rocket", score: 5 },
+  ];
+  const ranked = rankResults("rocket plans", hits);
+  assert.equal(ranked[0]!.id, "2", "multi-token title match wins");
+  assert.ok(ranked[0]!.matchPositions!.length > 0);
+  const ties = [
+    { kind: "page", id: "a", title: "Same", score: 10 },
+    { kind: "page", id: "b", title: "Same", score: 10 },
+  ];
+  assert.deepEqual(rankResults("same", ties, { recentIds: ["b"] }).map((x: any) => x.id), ["b", "a"]);
+  assert.deepEqual(rankResults("same", ties, { favoriteIds: ["b"] }).map((x: any) => x.id), ["b", "a"]);
+});
+
+test("highlightMatchSegments highlights all query tokens in a body snippet", () => {
+  assert.deepEqual(highlightMatchSegments("Buy fresh bananas today", "banana"), [
+    { text: "Buy fresh ", match: false },
+    { text: "banana", match: true },
+    { text: "s today", match: false },
+  ]);
+  assert.deepEqual(highlightMatchSegments("Quick brown fox", "brown quick"), [
+    { text: "Quick", match: true },
+    { text: " ", match: false },
+    { text: "brown", match: true },
+    { text: " fox", match: false },
+  ]);
+  assert.deepEqual(highlightMatchSegments("No match", "zzz"), [{ text: "No match", match: false }]);
+  assert.deepEqual(highlightMatchSegments("Text", ""), [{ text: "Text", match: false }]);
+});
+
+test("orderEmptyHits puts recents first, then favorites, then the rest without duplicates", () => {
+  const hits = [
+    { kind: "page", id: "a", title: "A" },
+    { kind: "database", id: "b", title: "B" },
+    { kind: "page", id: "c", title: "C", favorite: true },
+    { kind: "page", id: "d", title: "D", favorite: true },
+  ];
+  const ordered = orderEmptyHits(hits, { recentIds: ["b"], favoriteIds: ["c", "d"] });
+  assert.deepEqual(ordered.map((h: any) => h.id), ["b", "c", "d", "a"]);
+  // Existing favorite flag on a hit also counts as favorite.
+  const flagged = orderEmptyHits(hits, { favoriteIds: ["b"] });
+  assert.deepEqual(flagged.map((h: any) => h.id), ["b", "c", "d", "a"]);
+});
+
+test("fuzzy finder wires accessibility, caching, snippet highlighting and create-page fallback", () => {
+  const openFn = /function openFuzzyFinder\(opts = \{\}\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const closeFn = /function closeFuzzyFinder\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(openFn, "found openFuzzyFinder");
+  assert.ok(closeFn, "found closeFuzzyFinder");
+  assert.match(openFn, /role:\s*"dialog"/);
+  assert.match(openFn, /"aria-modal":\s*"true"/);
+  assert.match(openFn, /role:\s*"combobox"/);
+  assert.match(openFn, /"aria-activedescendant"/);
+  assert.match(openFn, /"aria-live":\s*"polite"/);
+  assert.match(openFn, /e\.key === "Tab"/);
+  assert.match(openFn, /setAttribute\("inert"/);
+  assert.match(closeFn, /removeAttribute\("inert"/);
+  assert.match(openFn, /previousFocus/);
+  assert.match(closeFn, /previousFocus/);
+  assert.match(app, /previewCache/);
+  assert.match(app, /searchCache/);
+  assert.match(app, /highlightMatchSegments\(/);
+  assert.match(app, /orderEmptyHits\(/);
+  assert.match(app, /function fuzzyCreatePageFromQuery\(/);
+  assert.match(app, /fuzzy-create-btn/);
+  assert.match(app, /rankResults\([\s\S]{0,120}\{\s*recentIds/);
+  assert.match(guide, /recent/i);
+  assert.match(guide, /favorite/i);
+  assert.match(guide, /highlight/i);
 });

@@ -128,12 +128,14 @@ Write normally, then use these blocks:
   **Databases → Inline databases**.
 - **Columns** — drag blocks side by side into equal-width columns (up to
   four) for cards, comparisons or side-by-side notes.
-- **Move a block to another page** — drag the block's handle (the dotted grip
-  on its left) onto a page row in the sidebar. The block is removed from the
-  current page and appended to the end of the target page's document; if the
-  source page had only that block, an empty paragraph remains. Dragging with
-  several blocks selected moves them together in order. Read-only workspaces
-  and locked pages cannot be changed.
+- **Move or copy a block to another page** — drag the block's handle (the
+  dotted grip on its left) onto a page row in the sidebar, or open the block
+  handle menu and choose **Move to page…** or **Copy to page…** and pick a
+  page in the searchable list. The block is appended to the end of the target
+  page's document. Moving removes it from the current page; copying leaves the
+  source page untouched. If the source page had only that block, moving leaves
+  an empty paragraph. Several selected blocks move or copy together in source
+  order. Read-only workspaces and locked pages cannot be changed.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a
   cell to edit. Use `Tab` / `Shift + Tab` and the arrow keys to move between
   cells. Drag across cells to select a range; right-click for insert/delete

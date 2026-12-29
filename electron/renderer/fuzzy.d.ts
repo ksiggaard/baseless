@@ -14,8 +14,14 @@ export interface FuzzyHit {
   snippet?: string;
   score?: number;
   titleScore?: number | null;
+  rankBoost?: number;
   matchPositions?: number[];
+  favorite?: boolean;
+  parent_id?: string | null;
+  parent_title?: string | null;
 }
 
 export declare function fuzzyScore(query: string, text: string): FuzzyMatch | null;
-export declare function rankResults(query: string, hits: FuzzyHit[]): FuzzyHit[];
+export declare function rankResults(query: string, hits: FuzzyHit[], options?: { recentIds?: string[]; favoriteIds?: string[] }): FuzzyHit[];
+export declare function highlightMatchSegments(text: string, query: string): { text: string; match: boolean }[];
+export declare function orderEmptyHits(hits: FuzzyHit[], options?: { recentIds?: string[]; favoriteIds?: string[] }): FuzzyHit[];

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { planBlockMoveToPage } from "../electron/renderer/block-move-model.js";
+import { planBlockMoveToPage, planBlockCopyToPage } from "../electron/renderer/block-move-model.js";
 
 const block = (type: string, text: string, extra: Record<string, any> = {}) => ({ type, text, ...extra });
 
@@ -93,4 +93,51 @@ test("cross-page block drag is wired in the renderer, CSS, guide and ADR", () =>
   assert.match(adr, /drag/i);
   assert.match(adr, /end/i);
   assert.match(adrIndex, /0071-drag-block-to-sidebar-page\.md/);
+});
+
+test("copying blocks to another page appends plain copies without changing the source", () => {
+  const source = [
+    block("paragraph", "one", { __uid: 1 }),
+    block("todo", "task", { checked: true, __uid: 2 }),
+    block("code", "let x = 1;", { lang: "js", line_numbers: true, __uid: 3 }),
+  ];
+  const target = [block("paragraph", "existing")];
+  const plan = planBlockCopyToPage(source, [3, 2], target)!;
+  assert.equal(plan.copiedCount, 2);
+  assert.deepEqual(plan.targetBlocks, [
+    { type: "paragraph", text: "existing" },
+    { type: "todo", text: "task", checked: true },
+    { type: "code", text: "let x = 1;", lang: "js", line_numbers: true },
+  ]);
+  assert.equal("__uid" in plan.targetBlocks[1]!, false, "runtime ids are never saved into the target");
+  assert.equal(source.length, 3, "source input is not mutated");
+  assert.equal((source[1] as any).__uid, 2);
+  assert.equal(target.length, 1, "target input is not mutated");
+  // Column placement is stripped on copied blocks too.
+  const col = [block("paragraph", "left", { columns: 2, column: 0, column_group: "g1", __uid: 1 })];
+  const p2 = planBlockCopyToPage(col, ["1"], [])!;
+  assert.deepEqual(p2.targetBlocks, [{ type: "paragraph", text: "left" }]);
+  assert.equal(planBlockCopyToPage(source, ["missing"], target), null);
+  assert.equal(planBlockCopyToPage(source, [], target), null);
+});
+
+test("block context menu offers Move to page and Copy to page actions", () => {
+  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
+  const adr = readFileSync(new URL("../docs/adr/0116-block-context-move-copy-to-page.md", import.meta.url), "utf8");
+  const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
+  assert.match(app, /planBlockCopyToPage/);
+  assert.match(app, /chooseBlockTargetPage/);
+  assert.match(app, /copyBlocksToPage\(/);
+  assert.match(app, /Move to page…/);
+  assert.match(app, /Copy to page…/);
+  assert.match(app, /block-page-picker/);
+  assert.match(css, /\.block-page-picker/);
+  assert.match(guide, /Move to page/i);
+  assert.match(guide, /Copy to page/i);
+  assert.match(guide, /appended/i);
+  assert.match(adr, /copy/i);
+  assert.match(adr, /appended/i);
+  assert.match(adrIndex, /0116-block-context-move-copy-to-page\.md/);
 });

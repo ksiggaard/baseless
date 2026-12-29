@@ -77,3 +77,20 @@ export function planBlockMoveToPage(sourceBlocks, movedUids, targetBlocks) {
   const targetBlocksOut = [...target, ...transferred];
   return { sourceBlocks: sourceBlocksOut, targetBlocks: targetBlocksOut, movedCount: transferred.length };
 }
+
+
+/** Plan copying the blocks whose runtime `__uid` is in `copiedUids` to the
+ *  end of `targetBlocks` without changing `sourceBlocks`. Returns null when
+ *  none of the ids exist or `copiedUids` is empty. */
+export function planBlockCopyToPage(sourceBlocks, copiedUids, targetBlocks) {
+  const source = Array.isArray(sourceBlocks) ? sourceBlocks : [];
+  const uids = copiedUids instanceof Set
+    ? new Set([...copiedUids].map(String))
+    : new Set((Array.isArray(copiedUids) ? copiedUids : []).map(String));
+  if (!uids.size) return null;
+  const copied = source.filter((block) => block && block.__uid != null && uids.has(String(block.__uid)));
+  if (!copied.length) return null;
+  const transferred = copied.map(transferableBlock);
+  const target = Array.isArray(targetBlocks) ? targetBlocks.map(clone) : [];
+  return { targetBlocks: [...target, ...transferred], copiedCount: transferred.length };
+}

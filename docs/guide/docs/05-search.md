@@ -18,15 +18,28 @@ Press `Ctrl/Cmd + P` anywhere to open the fuzzy finder. It searches:
 - database names, column names and values in database pages;
 - database page titles and properties.
 
-Every word you type must match, but the words can appear in any order. Title
-matches appear higher than matches hidden in body text. Results show a
-readable snippet, avoiding internal IDs. The preview pane on the right shows
-the page's blocks, a database preview or a page's properties. Drawing blocks
+Every word you type must match, but the words can appear in any order. Searches
+are powered by a local full-text index that updates incrementally after edits.
+Title matches appear higher than matches hidden in body text; exact and prefix
+titles rank first, recent and favorite pages get a boost, and multiple words
+match the title even when they are out of order. While typing, title results
+appear immediately and matching body snippets highlight the words you searched
+for. Results show a readable snippet, avoiding internal IDs.
+
+When the search box is empty, your recent and favorite pages appear first.
+If nothing matches, press `Enter` (or click **Create page “…”**) to create a
+new page named after your query. The preview pane on the right shows the
+page's blocks, a database preview or a page's properties; previews are cached
+while the finder is open so moving through results is instant. Drawing blocks
 render as visual diagrams in the preview (including referenced drawings), and
 raw drawing payloads are kept out of search snippets.
 
-- `↑` / `↓` — move through results
-- `Enter` — open the highlighted result
+The finder keeps keyboard focus inside the dialog, makes the rest of the app
+inert while open, announces result counts to screen readers and restores focus
+when closed.
+
+- `↑` / `↓` / `Home` / `End` — move through results
+- `Enter` — open the highlighted result (or create a page when there are no matches)
 - `Ctrl/Cmd + Enter` — open it in a new tab
 - `Escape` — close the finder
 

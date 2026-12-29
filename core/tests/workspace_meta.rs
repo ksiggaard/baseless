@@ -279,3 +279,21 @@ fn workspace_mcp_policy_defaults_allowed_and_can_be_disallowed() {
     assert_eq!(r["result"]["allow_mcp"], true);
     assert!(workspace::mcp_allowed(&root));
 }
+
+#[test]
+fn workspace_mcp_write_policy_defaults_disabled_and_can_be_enabled() {
+    let root = tmp_root("mcpwritews");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    assert!(!workspace::meta(&root).allow_mcp_writes, "MCP writes default off");
+    let r = handle_request(&mut conn, &root, &json!({"id":1,"cmd":"workspace_set_mcp_writes","args":{"allow_mcp_writes":true}}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["allow_mcp_writes"], true);
+    assert!(workspace::mcp_writes_allowed(&root));
+    let info = handle_request(&mut conn, &root, &json!({"id":2,"cmd":"workspace_info","args":{}}));
+    assert_eq!(info["result"]["allow_mcp_writes"], true, "{info}");
+    let v: Value = serde_json::from_str(&fs::read_to_string(root.join("workspace.json")).unwrap()).unwrap();
+    assert_eq!(v["allow_mcp_writes"], true);
+    let r = handle_request(&mut conn, &root, &json!({"id":3,"cmd":"workspace_set_mcp_writes","args":{"allow_mcp_writes":false}}));
+    assert_eq!(r["result"]["allow_mcp_writes"], false);
+    assert!(!workspace::mcp_writes_allowed(&root));
+}

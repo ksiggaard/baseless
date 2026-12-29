@@ -118,19 +118,64 @@ selecting the text again.
 ## Super tool menu
 
 Press `Ctrl/Cmd + Shift + P` anywhere to open the **Super tool menu**: a
-searchable list of actions based on what you are looking at. From it you can
-change the color theme, open AI actions, zoom in, out or reset zoom, reload
-the workspace, run Git sync/pull/push or branch actions (new/switch/merge/
-close), **Pull article from URL…**, switch workspace, open Settings or
-Documentation, add a page to the open database, or add the current page to a
-database. Type to filter the list, use the arrow keys to choose an action and
-press `Enter` to run it; `Escape` closes the menu.
+searchable command palette of actions based on what you are looking at. A
+small header shows the current workspace and a **Read-only** badge when the
+workspace is read-only. Type to filter — search is fuzzy, so it tolerates
+typos and unfinished words, understands common aliases (`prefs`, `colour`,
+`trash`), matches action names, keywords and shortcuts (for example
+`ctrl+shift+u`), highlights the matched letters and ranks the best matches
+first. Actions you recently used appear in a **Recent** section while
+browsing, and frequently used actions rise within their group and get a
+small search boost.
 
-**Picking a color theme from the list:** choose **Change color theme…**, then
-use the arrow keys (or hover) to move through themes — the whole app previews
-each theme live as you select it. Press `Enter` (or click) to commit and save
-that theme; press `Escape` to cancel the preview and restore your previous
-theme.
+From it you can create a page or database, search pages and databases, open
+the Library, Media or Calendar, act on the current page or database (rename,
+duplicate, favorite, copy link, lock, keep private from AI/MCP, delete, undo
+or redo page edits, revision history, export as PDF, open in a new tab, open
+the file in its default app, add a page to a database, pull a database page
+out, change the icon or cover, clean unused assets, manage templates and
+extensions, set width, toggle full width, change density/font/table of
+contents, switch between Document and Slides page types, set a database page
+limit or view-tab layout, or show/hide the properties panel), import or
+export database data as `.xlsx` / `.ods`, cycle the sidebar, jump directly to
+a Settings tab (Regional, Themes, Application, AI, Maintenance or About),
+change the color theme, zoom in/out/reset, reload the workspace, open the
+workspace folder, back up or restore a workspace from a backup folder, check
+for updates, clear recent actions or reset action usage stats, run Git
+sync/pull/push or branch actions (new/switch/merge/close), resolve Git
+conflicts, enable or clone Git hosting, **Pull article from URL…**, switch
+workspace, or open Documentation. **Restore workspace from backup…** asks for
+a backup folder and an empty destination folder, then opens the restored
+workspace.
+
+When you are in the Library, Media or Calendar view, the palette also offers
+actions for that view (switch Library tabs and focus search, add/refresh
+media, switch layout, filter or delete orphans, exclude media from Git, and
+act on a selected media file: copy its path, download from S3, remove the
+local/S3 copy or delete an orphan; jump to today, a specific month or change
+calendar sources). Click a media card or row to select it for those actions.
+With text selected, selection actions appear for searching pages with that
+text, creating a new page from the selected text, or asking the AI assistant
+about it. The palette traps keyboard focus while open, marks the rest of the
+app inert, announces result counts to screen readers and validates max-width
+input live.
+
+Actions that cannot run right now — for example editing in a read-only
+workspace or changing a locked page or database — stay visible but are
+disabled with the reason shown. If nothing matches what you typed, choose
+**Search pages for “…”** to hand the query to the fuzzy finder, or **Ask AI
+about “…”** when the assistant is enabled.
+
+Navigate with the arrow keys, `Home` / `End`, `PageUp` / `PageDown`, or
+`Ctrl/Cmd + N` / `Ctrl/Cmd + P`; press `Enter` to run the selected action and
+`Escape` to close the menu (focus returns to where you were).
+
+**Picking a color theme from the list:** choose **Change color theme…** (or
+press the right arrow on it) to open the theme list; the breadcrumb and
+`Backspace` on an empty search return to the main list. Use the arrow keys
+(or hover) to move through themes — the whole app previews each theme live as
+you select it. Press `Enter` (or click) to commit and save that theme; press
+`Escape` to cancel the preview and restore your previous theme.
 
 ## What to learn next
 

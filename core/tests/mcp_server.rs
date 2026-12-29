@@ -185,3 +185,137 @@ fn mcp_hides_private_items_and_blocks_direct_access_and_sql() {
     let (err, text) = tool(&mut s, "query_sql", json!({"sql":"SELECT id, title FROM doc_ref"}));
     assert!(err && text.contains("private items"), "{text}");
 }
+
+fn set_ws_flag(root: &std::path::Path, key: &str, value: bool) {
+    let path = root.join("workspace.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap_or_else(|_| "{}".into())).unwrap_or_else(|_| json!({}));
+    v[key] = json!(value);
+    fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+
+#[test]
+fn mcp_exposes_extended_read_tools_and_refreshes_without_full_rebuild() {
+    let base = tempfile::tempdir().unwrap().keep();
+    let a = workspace(&base, "a", "Alpha", None, "alpha body");
+    let prefs = base.join("prefs.json");
+    fs::write(&prefs, r#"{"mcpEnabled":true}"#).unwrap();
+    // Add a database and a saved view through the core protocol.
+    let mut conn = baseless_core::db::open(&a.join("local/index.sqlite")).unwrap();
+    let mk = |conn: &mut rusqlite::Connection, cmd: &str, args: Value| -> Value {
+        let r = baseless_core::protocol::handle_request(conn, &a, &json!({"id":1,"cmd":cmd,"args":args}));
+        assert_eq!(r["ok"], true, "{r}");
+        r["result"].clone()
+    };
+    let dbid = mk(&mut conn, "create", json!({"kind":"database","title":"Tasks"}))["id"].as_str().unwrap().to_string();
+    let _ = mk(&mut conn, "ingest", json!({}));
+    let vid = mk(&mut conn, "upsert_view", json!({"tableId":dbid,"name":"Open"}))["id"].as_str().unwrap().to_string();
+    drop(conn);
+
+    let mut s = McpServer::new(McpOptions { root: Some(a.clone()), recents: Some(base.join("none.json")), app_prefs: Some(prefs), index: None, active_file: None });
+    let list = call(&mut s, "tools/list", json!({}));
+    let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    for n in ["list_library", "media_library", "list_views", "read_view", "workspace_stats", "database_health", "workspace_migrations"] {
+        assert!(names.contains(&n), "missing read tool {n}: {names:?}");
+    }
+    let (err, text) = tool(&mut s, "list_library", json!({}));
+    assert!(!err && text.contains("Alpha Note"), "{text}");
+    let (err, text) = tool(&mut s, "media_library", json!({}));
+    assert!(!err && text.contains("items"), "{text}");
+    let (err, text) = tool(&mut s, "list_views", json!({"tableId": dbid}));
+    assert!(!err && text.contains("Open"), "{text}");
+    let (err, text) = tool(&mut s, "read_view", json!({"viewId": vid}));
+    assert!(!err && text.contains("Open"), "{text}");
+    let (err, text) = tool(&mut s, "workspace_stats", json!({}));
+    assert!(!err && text.contains("pages"), "{text}");
+    let (err, text) = tool(&mut s, "database_health", json!({}));
+    assert!(!err && text.contains("score"), "{text}");
+    let (err, text) = tool(&mut s, "workspace_migrations", json!({}));
+    assert!(!err, "{text}");
+
+    // External page edit is picked up by read/search without a full-search-rebuild ingest.
+    fs::write(a.join("docs/DOC-2.md"), "---\nid: DOC-2\ntitle: External\n---\nexternal mango body\n").unwrap();
+    let (err, text) = tool(&mut s, "search_workspace", json!({"query":"mango"}));
+    assert!(!err && text.contains("External"), "{text}");
+}
+
+#[test]
+fn mcp_write_tools_need_global_and_workspace_opt_in_confirmations_and_respect_privacy() {
+    let base = tempfile::tempdir().unwrap().keep();
+    let a = workspace(&base, "a", "Alpha", None, "alpha body");
+    let prefs = base.join("prefs.json");
+    fs::write(&prefs, r#"{"mcpEnabled":true}"#).unwrap();
+    let mut s = McpServer::new(McpOptions { root: Some(a.clone()), recents: Some(base.join("none.json")), app_prefs: Some(prefs.clone()), index: None, active_file: None });
+
+    // Global writes off by default: write tools are not listed and calls fail.
+    let names = |s: &mut McpServer| -> Vec<String> {
+        call(s, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect()
+    };
+    assert!(!names(&mut s).contains(&"create_page".to_string()));
+    let (err, text) = tool(&mut s, "create_page", json!({"title":"Nope"}));
+    assert!(err && text.contains("write tools are disabled"), "{text}");
+
+    // Enable global writes: write tools appear, but workspace opt-in is still required.
+    fs::write(&prefs, r#"{"mcpEnabled":true,"mcpWritesEnabled":true}"#).unwrap();
+    let names2 = names(&mut s);
+    for n in ["create_page", "update_page", "create_database", "add_row", "set_cell", "delete_row", "add_column", "update_column", "upsert_view", "set_view", "delete_view", "set_view_options", "rename_element", "move_element", "duplicate_element", "set_favorite", "set_locked", "delete_element", "add_section", "rename_section", "delete_section", "set_element_section", "clean_orphaned_assets"] {
+        assert!(names2.contains(&n.to_string()), "missing write tool {n}: {names2:?}");
+    }
+    let (err, text) = tool(&mut s, "create_page", json!({"title":"Blocked"}));
+    assert!(err && text.contains("allow_mcp_writes"), "{text}");
+
+    // Workspace opt-in enables writes.
+    set_ws_flag(&a, "allow_mcp_writes", true);
+    let (err, text) = tool(&mut s, "create_page", json!({"title":"Created by MCP","markdown":"# Hello\n\nmcp body"}));
+    assert!(!err, "{text}");
+    let created: Value = serde_json::from_str(&text).unwrap();
+    let pid = created["id"].as_str().unwrap().to_string();
+    let (err, text) = tool(&mut s, "read_page", json!({"id": pid}));
+    assert!(!err && text.contains("mcp body"), "{text}");
+    let (err, text) = tool(&mut s, "update_page", json!({"id": pid, "mode":"append", "markdown":"more text"}));
+    assert!(!err, "{text}");
+    let (err, text) = tool(&mut s, "read_page", json!({"id": pid}));
+    assert!(!err && text.contains("mcp body") && text.contains("more text"), "{text}");
+
+    // Create a database with columns and rows, then mutate cells/views.
+    let (err, text) = tool(&mut s, "create_database", json!({
+        "title":"MCP DB", "titleColumnLabel":"Name",
+        "columns":[{"key":"score","label":"Score","field_type":"scalar"}],
+        "rows":[{"title":"One","score":1},{"title":"Two","score":2}]
+    }));
+    assert!(!err, "{text}");
+    let dbres: Value = serde_json::from_str(&text).unwrap();
+    let tid = dbres["tableId"].as_str().unwrap().to_string();
+    assert_eq!(dbres["rows"].as_array().unwrap().len(), 2, "{dbres}");
+    let (err, text) = tool(&mut s, "add_row", json!({"tableId": tid, "fields":{"title":"Three","score":3}}));
+    assert!(!err, "{text}");
+    let row: Value = serde_json::from_str(&text).unwrap();
+    let rid = row["id"].as_str().unwrap().to_string();
+    let (err, text) = tool(&mut s, "set_cell", json!({"tableId": tid, "rowId": rid, "key":"score", "value":9}));
+    assert!(!err, "{text}");
+    let (err, text) = tool(&mut s, "upsert_view", json!({"tableId": tid, "name":"High"}));
+    assert!(!err && text.contains("High"), "{text}");
+    let vid = serde_json::from_str::<Value>(&text).unwrap()["id"].as_str().unwrap().to_string();
+    let (err, _) = tool(&mut s, "set_view", json!({"tableId": tid, "viewId": vid}));
+    assert!(!err);
+    let (err, _) = tool(&mut s, "delete_view", json!({"id": vid}));
+    assert!(err, "destructive tools need confirm:true");
+    let (err, _) = tool(&mut s, "delete_view", json!({"id": vid, "confirm": true}));
+    assert!(!err);
+
+    // Rename + delete confirmations.
+    let (err, _) = tool(&mut s, "rename_element", json!({"kind":"page","id":pid,"title":"Renamed"}));
+    assert!(!err);
+    let (err, _) = tool(&mut s, "delete_element", json!({"kind":"page","id":pid}));
+    assert!(err, "delete_element needs confirm:true");
+    let (err, _) = tool(&mut s, "delete_element", json!({"kind":"page","id":pid,"confirm":true}));
+    assert!(!err);
+
+    // Private page cannot be written by MCP.
+    fs::write(a.join("docs/DOC-PRIV.md"), "---\nid: DOC-PRIV\ntitle: Secret\nprivate: true\n---\nsecret body\n").unwrap();
+    let (err, text) = tool(&mut s, "update_page", json!({"id":"DOC-PRIV", "markdown":"hack"}));
+    assert!(err && !text.contains("secret body"), "{text}");
+    // Read-only workspace rejects writes even with both gates on.
+    set_ws_flag(&a, "readonly", true);
+    let (err, text) = tool(&mut s, "create_page", json!({"title":"ReadOnly"}));
+    assert!(err && text.contains("read-only"), "{text}");
+}

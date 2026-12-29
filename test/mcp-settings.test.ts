@@ -44,3 +44,25 @@ test("bundled guide documents MCP gates, tools, recent workspace switching and w
   assert.match(guideWorkspace, /MCP/);
   assert.match(commands, /workspace_set_mcp/);
 });
+
+test("MCP write tools have separate off-by-default global and workspace gates plus destructive confirmations", () => {
+  assert.match(app, /mcpWritesEnabled: p\.mcpWritesEnabled === true/);
+  assert.match(app, /Allow MCP write tools for this installation/);
+  assert.match(app, /Allow MCP write tools to this workspace/);
+  assert.match(app, /workspace_set_mcp_writes/);
+  assert.match(app, /allowMcpWrites/);
+  assert.match(main, /allow_mcp_writes/);
+  assert.match(main, /allowMcpWrites/);
+  const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
+  const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
+  const adr = readFileSync(new URL("../docs/adr/0117-mcp-read-expansion-and-write-tools.md", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
+  assert.match(guideAi, /list_library/);
+  assert.match(guideAi, /create_page/);
+  assert.match(guideAi, /allow_mcp_writes/);
+  assert.match(guideAi, /confirm/i);
+  assert.match(commands, /workspace_set_mcp_writes/);
+  assert.match(adr, /mcpWritesEnabled/);
+  assert.match(adr, /allow_mcp_writes/);
+  assert.match(index, /0117-mcp-read-expansion-and-write-tools\.md/);
+});
