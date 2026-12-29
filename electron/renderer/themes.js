@@ -30,6 +30,13 @@ export const GENERAL_SCHEMES = [
     lineSoft: "#1e2f3d", bgDeep: "#001224",
   },
   {
+    id: "duskberth", name: "Duskberth", dark: true,
+    bg: "#10161f", panel: "#151d28", line: "#353a40", text: "#e0ddd5", muted: "#8694a8",
+    accent: "#e59557", chip: "#1f2b3c", hover: "#131a25", selected: "#433e41",
+    topbar: "#131a24", panelAlt: "#0e131b", lineStrong: "#4e5256", input: "#141b26",
+    lineSoft: "#292e35", bgDeep: "#0d131a",
+  },
+  {
     id: "one-dark", name: "One Dark", dark: true,
     bg: "#282c34", panel: "#21252b", line: "#3a3f4b", text: "#abb2bf", muted: "#7f848e",
     accent: "#61afef", chip: "#2c313a", hover: "#2f343f", selected: "#3a4150",
@@ -274,6 +281,12 @@ export const CODE_SCHEMES = [
     bg: "#001327", gutter: "#000e1d", text: "#f6dcac", keyword: "#3f8f8a", string: "#028391",
     number: "#e97b3c", comment: "#57898a", func: "#faa968", type: "#e97b3c", tag: "#f85525",
     attr: "#e97b3c", params: "#f6dcac", operator: "#8cbfb8", meta: "#faa968", property: "#8cbfb8", deletion: "#f85525",
+  },
+  {
+    id: "duskberth", name: "Duskberth",
+    bg: "#0d121a", gutter: "#0a0e14", text: "#e0ddd5", keyword: "#cc799d", string: "#a6b186",
+    number: "#e59557", comment: "#8694a8", func: "#6e95d1", type: "#e3b664", tag: "#e06658",
+    attr: "#e59557", params: "#e0ddd5", operator: "#7eb9ca", meta: "#6e95d1", property: "#7eb9ca", deletion: "#e06658",
   },
   {
     id: "one-dark", name: "One Dark",
