@@ -158,13 +158,18 @@ test("fuzzy finder wires accessibility, caching, snippet highlighting and create
   assert.match(guide, /highlight/i);
 });
 
-test("fuzzy finder uses Ctrl/Cmd+Enter, not Shift+Enter, for new-tab open", () => {
+test("fuzzy finder opens Ctrl/Cmd+Enter in a new tab and Shift+Enter in a new window", () => {
   const openFn = /function openFuzzyFinder\(opts = \{\}\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(openFn, "found openFuzzyFinder");
   assert.match(openFn, /formatShortcut\("Enter", APP_PLATFORM\)/);
-  assert.doesNotMatch(openFn, /Shift\+Enter/, "footer has no duplicate Shift+Enter shortcut");
+  assert.match(openFn, /"Shift\+Enter"\),\s*" new window"/);
   const calls = app.split("\n").filter((line) => line.includes("fuzzyOpen(hit"));
   assert.ok(calls.length >= 3, "found fuzzyOpen calls");
-  assert.ok(calls.some((line) => /ctrlKey/.test(line) && /metaKey/.test(line)), "Ctrl/Cmd+Enter opens a new tab");
-  for (const line of calls) assert.doesNotMatch(line, /shiftKey/, "Shift+Enter does not open a new tab");
+  assert.ok(calls.some((line) => /ctrlKey/.test(line) && /metaKey/.test(line) && /shiftKey/.test(line)), "modifiers passed to fuzzyOpen");
+  const fn = /function fuzzyOpen\([^)]*\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.ok(fn, "found fuzzyOpen");
+  assert.match(fn, /api\.openWindow\?\./);
+  assert.match(fn, /openElement\([\s\S]{0,160}newTab/);
+  assert.match(guide, /Shift\s*\+\s*Enter/);
+  assert.match(guide, /new window/i);
 });

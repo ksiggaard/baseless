@@ -82,8 +82,8 @@ view tabs to switch to **List**, **Board**, **Calendar**, **Dashboard** and
 
 Press `Ctrl/Cmd + P` to open the fuzzy finder. Start typing a title, a word
 from a page, or a value from a database page. Use the arrow keys to pick a
-result and press `Enter` to open it, or `Ctrl/Cmd + Enter` to open it in a
-new tab.
+result and press `Enter` to open it, `Ctrl/Cmd + Enter` to open it in a new
+tab, or `Shift + Enter` to open it in a new window.
 
 The sidebar search icon on Linux/Windows and the keyboard shortcut both open
 the same finder.

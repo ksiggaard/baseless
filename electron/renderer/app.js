@@ -38074,7 +38074,7 @@ function renderFuzzyList() {
         if (e.button === 1) { e.preventDefault(); fuzzyOpen(hit, true); return; }
         if (e.button !== 0) return;
         e.preventDefault();
-        fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey);
+        fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey, e.shiftKey);
       },
     },
       el("span", { class: "fuzzy-item-icon" }, iconEl || defaultTypeIcon(hit.kind, "fuzzy-icon-default")),
@@ -38098,9 +38098,13 @@ function fuzzySelect(index) {
   scheduleFuzzyPreview();
 }
 
-function fuzzyOpen(hit, newTab) {
+function fuzzyOpen(hit, newTab, newWindow = false) {
   if (!hit) return;
   closeFuzzyFinder();
+  if (newWindow) {
+    api.openWindow?.(hit.kind, hit.id);
+    return;
+  }
   openElement(hit.kind, hit.id, { newTab: !!newTab });
 }
 
@@ -38458,6 +38462,7 @@ function openFuzzyFinder(opts = {}) {
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "↑↓"), " move"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Enter"), opts.openInNewTab ? " open in new tab" : " open"),
       el("span", {}, el("kbd", { class: "fuzzy-kbd" }, formatShortcut("Enter", APP_PLATFORM)), " open in new tab"),
+      el("span", {}, el("kbd", { class: "fuzzy-kbd" }, "Shift+Enter"), " new window"),
       statusEl,
     ),
   );
@@ -38502,7 +38507,7 @@ function openFuzzyFinder(opts = {}) {
     if (e.key === "Enter") {
       e.preventDefault();
       const hit = fuzzy.results[fuzzy.selected];
-      if (hit) fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey);
+      if (hit) fuzzyOpen(hit, fuzzy.openInNewTab || e.ctrlKey || e.metaKey, e.shiftKey);
       else if (fuzzy.query.trim()) void fuzzyCreatePageFromQuery();
       return;
     }

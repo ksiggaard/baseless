@@ -41,6 +41,7 @@ when closed.
 - `↑` / `↓` / `Home` / `End` — move through results
 - `Enter` — open the highlighted result (or create a page when there are no matches)
 - `Ctrl/Cmd + Enter` — open it in a new tab
+- `Shift + Enter` — open it in a new window
 - `Escape` — close the finder
 
 The search icon in the sidebar header opens the same finder.
