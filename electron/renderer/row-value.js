@@ -6,7 +6,15 @@
 // the label when the row owns that property (even when its value is null) and
 // only fall back to the key when the label property is absent.
 
-/** Read a row value for a column def (or a single string property name). */
+/** @typedef {import("../protocol-types.js").TableRow} TableRow */
+/** @typedef {import("../protocol-types.js").RowValueDef} RowValueDef */
+
+/**
+ * Read a row value for a column def (or a single string property name).
+ * @param {TableRow | Record<string, unknown> | null | undefined} row
+ * @param {RowValueDef | string | null | undefined} def
+ * @returns {unknown}
+ */
 export function rowValue(row, def) {
   if (!row || typeof row !== "object") return null;
   if (typeof def === "string") {

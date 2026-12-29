@@ -158,3 +158,4 @@ status line.
 | [0125](0125-slide-transition-performance-and-picker-layer.md) | Smooth slide transitions via cloned live-slide ghosts, compositor-friendly motion and cleanup; media picker layered above slide settings | accepted |
 | [0126](0126-slide-settings-popover-placement.md) | Slide settings popover placed outside the slide preview pane with resize repositioning and live slider previews | accepted |
 | [0127](0127-row-model-namespace-and-shared-lookup.md) | Row-model namespace contract (reserved keys/labels, hidden-field projection) and shared label-keyed `rowValue` renderer lookup | accepted |
+| [0128](0128-incremental-js-type-safety.md) | Incremental JS type safety: ambient preload/protocol declarations plus a strict `checkJs` allowlist for pure model modules | accepted |

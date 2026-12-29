@@ -2,15 +2,18 @@
 // the custom row order in the core is untouched; clearing the sort returns to it).
 import { rowValue } from "./row-value.js";
 
+/** @param {unknown} v @returns {unknown} */
 function normalize(v) {
   return Array.isArray(v) ? v.join(", ") : v;
 }
 
+/** @param {unknown} v @returns {boolean} */
 function isEmpty(v) {
   const n = normalize(v);
   return n == null || n === "" || (Array.isArray(v) && v.length === 0);
 }
 
+/** @param {unknown} a @param {unknown} b @returns {number} */
 function compare(a, b) {
   const av = normalize(a);
   const bv = normalize(b);
@@ -32,6 +35,10 @@ function compare(a, b) {
  * asc or desc. Empty values (null / "" / []) sort last in both directions;
  * equal values keep the original (custom) order (stable). `key == null`
  * returns a copy in the original order.
+ * @param {any[]} rows
+ * @param {string | null | undefined} key
+ * @param {string | null | undefined} dir
+ * @returns {any[]}
  */
 export function sortTableRows(rows, key, dir) {
   const list = Array.isArray(rows) ? rows.slice() : [];
@@ -53,7 +60,12 @@ export function sortTableRows(rows, key, dir) {
     .map((x) => x.row);
 }
 
-/** Click cycle for a column header: none → asc → desc → none (custom order). */
+/**
+ * Click cycle for a column header: none → asc → desc → none (custom order).
+ * @param {{ key: string; dir: string } | null | undefined} current
+ * @param {string} key
+ * @returns {{ key: string; dir: "asc" | "desc" } | null}
+ */
 export function nextSort(current, key) {
   if (!current || current.key !== key) return { key, dir: "asc" };
   if (current.dir === "asc") return { key, dir: "desc" };

@@ -46,8 +46,12 @@ process isn't hot-reloaded).
 
 ```bash
 npm test          # TS reducer oracle + Rust conformance/db/protocol tests
-npm run typecheck
+npm run typecheck # TS tests/src + strict checkJs allowlist in tsconfig.jscheck.json
 ```
+
+New pure renderer model modules should get JSDoc types and be added to the
+`tsconfig.jscheck.json` include list; `electron/baseless-api.d.ts` and
+`electron/protocol-types.d.ts` hold the preload/core response contracts.
 
 ## Releases
 
