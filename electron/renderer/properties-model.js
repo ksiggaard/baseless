@@ -345,11 +345,28 @@ export function columnIcon(def) {
  * `add_column`/`update_column`; `propTypeForColumn(def)` → the property type
  * id a column def exposes to the UI (config.prop_type or inferred).
  */
+/** Prefix/suffix affixes for an ID column config (`config.id` or `{prefix,suffix}`). */
+export function normalizeIdConfig(raw) {
+  const source = raw && typeof raw === "object"
+    ? (raw.id && typeof raw.id === "object" ? raw.id : raw)
+    : {};
+  const text = (v) => (typeof v === "string" ? v : "");
+  return { prefix: text(source.prefix), suffix: text(source.suffix) };
+}
+
+/** Human preview of the ID affixes: `PRE-{ID}-APP`. */
+export function idPreview(raw) {
+  const cfg = normalizeIdConfig(raw);
+  return `${cfg.prefix}{ID}${cfg.suffix}`;
+}
+
 export function columnSpecFor(propType) {
   // Select-like columns always carry a persisted option list (`config.options`),
   // even when empty, so options exist independently of the rows' values.
   const withOptions = (cfg) => (["select", "multi_select"].includes(propType) ? { ...cfg, options: [] } : cfg);
   switch (propType) {
+    case "id":
+      return { field_type: "scalar", config: { prop_type: "id", id: { prefix: "", suffix: "" } } };
     case "multi_select":
     case "files":
       return { field_type: "set", config: withOptions({ prop_type: propType }) };

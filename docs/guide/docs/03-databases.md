@@ -17,6 +17,17 @@ The bundled guide's **Demos** section includes read-only **Clients**,
 see everything on this page in action. Every demo page has a page of its own:
 hover a page and open its drag handle menu to choose **Open page**, hold
 `Ctrl/Cmd` and click the page name, or click a relation chip, to open it.
+## ID properties
+
+Add an **ID** property to give every page in a database a unique, generated
+identifier. Choose **Prefix** and/or **Suffix** in the ID property options —
+for example prefix `PRE-` and suffix `-APP` produces values like
+`PRE-{ID}-APP`. The ID is generated when the page (row) is created, is unique
+within the database, and follows the document: it cannot be edited manually
+and stays the same if you later change the prefix/suffix or rename the page.
+Adding an ID property to a database with existing rows fills in IDs for them;
+new rows use the current affixes.
+
 
 ## Database capabilities at a glance
 

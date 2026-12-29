@@ -4433,6 +4433,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     let allow_stale = opts.get("_allow_stale_relation").and_then(|v| v.as_bool()).unwrap_or(false);
     if let Some(c) = config {
         validate_prop_type(c)?;
+        validate_id_config(c)?;
         validate_date_config(c)?;
         validate_number_config(c)?;
         crate::formula::validate_formula_config(c)?;
@@ -4530,7 +4531,11 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     } else {
         None
     };
+    let new_id_cfg = fwd_config.as_ref().filter(|c| is_id_column_config(c)).cloned();
     write_and_ingest(sync_root, conn, ops)?;
+    if let Some(cfg) = new_id_cfg {
+        backfill_id_column(sync_root, conn, &table_id, &key, &cfg)?;
+    }
     let reverse_json = match reverse_out {
         Some((rid, rt, rk)) => json!({"id": rid, "table_id": rt, "key": rk}),
         None => Value::Null,
@@ -4593,6 +4598,7 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
                 }
             }
             validate_prop_type(&cfg)?;
+            validate_id_config(&cfg)?;
             validate_date_config(&cfg)?;
             validate_number_config(&cfg)?;
             crate::formula::validate_formula_config(&cfg)?;
@@ -4750,7 +4756,14 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
     // nothing about keys; rollup recompute happens on ingest.
     let this_op = local_op_node(sync_root, column_id, "column", "upsert", Value::Object(fields));
     ops.insert(0, this_op);
+    let old_is_id = is_id_column_config(&old_cfg_val);
+    let new_id_cfg = new_cfg_val.as_ref().filter(|c| is_id_column_config(c)).cloned();
     write_and_ingest(sync_root, conn, ops)?;
+    if let Some(cfg) = new_id_cfg {
+        if !old_is_id {
+            backfill_id_column(sync_root, conn, &table_id, &key, &cfg)?;
+        }
+    }
     Ok(json!({"id": column_id, "reverse": reverse_json}))
 }
 
@@ -5183,6 +5196,14 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     for (key, dv) in table_date_defaults(conn, table_id) {
         if !f.contains_key(&key) {
             f.insert(key, json!(dv));
+        }
+    }
+    // ID columns are generated on row/page creation; caller/template values are ignored.
+    for col in &effective {
+        let Some(cfg) = col.config_json.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()) else { continue };
+        if is_id_column_config(&cfg) {
+            let (prefix, suffix) = id_affixes_from_config(&cfg);
+            f.insert(col.key.clone(), json!(format_id_value(&prefix, &suffix, &id)));
         }
     }
     // Route known extension-column fields to their qualified storage keys;
@@ -5618,10 +5639,10 @@ pub fn template_properties(conn: &Connection, table_id: &str, preset: &Value) ->
 
 /// Property types a database column can declare via `config.prop_type`
 /// (the database-style "Add column" types).
-pub const COLUMN_PROPERTY_TYPES: [&str; 16] = [
+pub const COLUMN_PROPERTY_TYPES: [&str; 17] = [
     "text", "number", "select", "multi_select", "date", "files", "checkbox",
     "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula",
-    "button",
+    "button", "id",
 ];
 
 const BUTTON_SIZES: [&str; 3] = ["small", "medium", "large"];
@@ -5855,6 +5876,89 @@ fn validate_button_config(config: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// True when a column config declares the generated ID property type.
+fn is_id_column_config(config: &Value) -> bool {
+    config.get("prop_type").and_then(|v| v.as_str()) == Some("id")
+}
+
+/// (prefix, suffix) affixes from an ID column config (`config.id`).
+fn id_affixes_from_config(config: &Value) -> (String, String) {
+    let id = config.get("id");
+    let prefix = id.and_then(|v| v.get("prefix")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let suffix = id.and_then(|v| v.get("suffix")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    (prefix, suffix)
+}
+
+/// Generated, document-stable ID value: affixes around the row id token.
+fn format_id_value(prefix: &str, suffix: &str, row_id: &str) -> String {
+    let token = row_id.strip_prefix("ROW-").unwrap_or(row_id).to_ascii_uppercase();
+    format!("{prefix}{token}{suffix}")
+}
+
+fn validate_id_config(config: &Value) -> Result<(), String> {
+    if let Some(id) = config.get("id") {
+        if id.is_null() { return Ok(()); }
+        let Some(obj) = id.as_object() else {
+            return Err("id config must be an object with prefix/suffix".into());
+        };
+        for key in ["prefix", "suffix"] {
+            if let Some(v) = obj.get(key) {
+                if !v.is_string() {
+                    return Err(format!("id.{key} must be a string"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn column_config_for_key(conn: &Connection, table_id: &str, key: &str) -> Value {
+    conn.query_row(
+        "SELECT config_json FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = '' ORDER BY rowid LIMIT 1",
+        rusqlite::params![table_id, key],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+    .unwrap_or(Value::Null)
+}
+
+/// Fill generated IDs for every existing row of a table after an ID column is
+/// added or another column is converted to ID.
+fn backfill_id_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: &str, config: &Value) -> Result<(), String> {
+    let (prefix, suffix) = id_affixes_from_config(config);
+    let is_ext = crate::db::table_source_id(conn, table_id).is_some();
+    let storage_key = column_storage_key(table_id, is_ext, key);
+    let owner = row_owner_table(conn, table_id);
+    let row_ids: Vec<String> = conn
+        .prepare("SELECT id FROM rows WHERE table_id = ?1 AND deleted = 0 AND overlay = '' ORDER BY rowid")
+        .and_then(|mut st| {
+            let it = st.query_map(rusqlite::params![owner], |r| r.get::<_, String>(0))?;
+            Ok(it.filter_map(|r| r.ok()).collect())
+        })
+        .unwrap_or_default();
+    if row_ids.is_empty() {
+        return Ok(());
+    }
+    let node = crate::node::node_id(sync_root)?;
+    let mut ops: Vec<Value> = Vec::new();
+    for rid in row_ids {
+        let hlc = hlc_now();
+        let mut f = serde_json::Map::new();
+        f.insert(storage_key.clone(), json!(format_id_value(&prefix, &suffix, &rid)));
+        let mut fh = serde_json::Map::new();
+        fh.insert(storage_key.clone(), json!(hlc));
+        ops.push(json!({
+            "op_id": format!("op-{}", rand_hex(6)), "hlc": hlc, "node_id": node,
+            "entity_id": rid, "entity_type": "row", "op": "upsert",
+            "fields": Value::Object(f), "field_hlcs": Value::Object(fh),
+        }));
+    }
+    write_and_ingest(sync_root, conn, ops)?;
+    Ok(())
+}
+
 /// Validate a column's declared database-style property type (`config.prop_type`)
 /// if present: it must be one of COLUMN_PROPERTY_TYPES. The legacy "status"
 /// primitive was removed (ADR-0018); new/updated columns must use "select".
@@ -5995,6 +6099,9 @@ pub fn set_cell_in_table(sync_root: &Path, conn: &mut Connection, row_id: &str, 
     let source_context = crate::db::table_source_id(conn, &context_table);
     ensure_table_context_unlocked(conn, &context_table)?;
     let _ = ensure_title_column(sync_root, conn, &context_table);
+    if is_id_column_config(&column_config_for_key(conn, &context_table, key)) {
+        return Err(format!("id column '{key}' is generated automatically and cannot be changed"));
+    }
     let (storage_key, ftype): (String, String) = if let Some(source_id) = &source_context {
         let ext_id = &context_table;
         if let Some(ft) = field_type_of(conn, ext_id, key) {

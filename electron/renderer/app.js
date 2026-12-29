@@ -49,7 +49,7 @@ import { TABLE_RENDER_CHUNK, TABLE_AUTOFIT_ROW_CAP, cellEditNeedsReload, tableCh
 import { sampleGraph, graphNiceTicks } from "./graph-model.js";
 import { relationConfig, relationTargets, relationSetValue, relationDisplayValue, relationExtras } from "./relation-model.js";
 import { rollupConfig, rollupSources, rollupFieldOptions, formatRollupValue, rollupNumberFormat } from "./rollup-model.js";
-import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, RECURRENCE_UNITS, normalizeRecurrence, recurrenceSummary, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref } from "./properties-model.js";
+import { PROPERTY_TYPES, TYPE_DEFAULTS, normalizeTypes, normalizeMeta, propertyEntries, visibleEntries, coerceValue, parsePropertyValue, optionsFor, statusColor, longShapeOf, longShapeFromConfig, inferType, rowPropertyEntries, columnSpecFor, propTypeForColumn, columnKeyFor, OPTION_COLORS, optionColorMap, optionNames, nextOptionColor, unlistedOptionValues, columnIcon, columnWidth, clampColumnWidth, columnOverflow, COLUMN_OVERFLOWS, DATE_FORMATS, DATE_DYNAMICS, DATE_DISPLAYS, DEFAULT_DATE_PATTERN, RECURRENCE_UNITS, normalizeRecurrence, recurrenceSummary, normalizeDateConfig, dateConfigForColumn, formatDateDisplay, formatDateValue, dateValueForInput, dateInputFollowsPattern, dateInputPattern, parseDateWithPattern, hiddenRowEntries, hasTitleColumn, rowPropertyVisibility, databasePropertyEntries, editableDatabasePropsPatch, propertyLinkHref, normalizeIdConfig, idPreview } from "./properties-model.js";
 import { SPREADSHEET_IMPORT_TYPES, buildImportConfig, buildImportPlan, buildExportMatrix, cellString } from "./spreadsheet-import.js";
 import { createHistory } from "./page-history.js";
 import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorArchHandle, setConnectorArchFromPoint, resetConnectorArch, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "./drawing-model.js";
@@ -4604,6 +4604,17 @@ function openAddColumnDialog(tableId, tableData, rowPageId = null, opts = {}) {
   const pick = async (propType) => {
     const typed = nameInput.value.trim();
     const label = typed || TYPE_BY_ID_LABEL(propType);
+    if (propType === "id") {
+      close();
+      await openIdSetupDialog({
+        tableId, label, existingKeys,
+        onDone: async () => {
+          if (rowPageId) await reloadRowPage(rowPageId);
+          else await reloadTable(tableId);
+        },
+      });
+      return;
+    }
     if (propType === "relation") {
       close();
       await openRelationSetupDialog({
@@ -4881,6 +4892,11 @@ function openChangeColumnTypeDialog(def, tableId) {
   const close = () => overlay.remove();
   const current = propTypeForColumn(def);
   const pick = async (propType) => {
+    if (propType === "id") {
+      close();
+      await openIdSetupDialog({ tableId, columnDef: def, label: def.label || def.key, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
+      return;
+    }
     if (propType === "relation") {
       close();
       await openRelationSetupDialog({ tableId, columnDef: def, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
@@ -4980,6 +4996,10 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     );
 
   const setType = async (propType) => {
+    if (propType === "id") {
+      await openIdSetupDialog({ tableId, columnDef: def, label: def.label || def.key, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
+      return;
+    }
     if (propType === "rollup") {
       await openRollupSetupDialog({ tableId, columnDef: def, onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); } });
       return;
@@ -5079,6 +5099,7 @@ function openColumnMenu(anchor, def, tableId, colLabel) {
     } }),
     selectLike ? item("Edit options…", () => openEditOptionsDialog(def, tableId), { icon: "checklist" }) : null,
     pt === "date" ? item("Date options…", () => openDateOptionsDialog(def, tableId), { icon: "event" }) : null,
+    pt === "id" ? item("ID options…", () => openIdOptionsDialog(def, tableId), { icon: "label" }) : null,
     (pt === "number" || (pt === "rollup" && rollupConfig(def) && rollupConfig(def).aggregate !== "list")) ? item("Number format…", () => openNumberFormatDialog(def, tableId), { icon: "tag" }) : null,
     pt === "relation" ? item("Relation options…", () => openRelationOptionsDialog(def, tableId), { icon: "hub" }) : null,
     summaryOptionsForColumn(def).length ? item("Summary below table", () => {}, { icon: "calculate", sub: () => {
@@ -7013,6 +7034,14 @@ function renderEditableCell(row, def, tableId) {
       td.append(input);
     }
     return td;
+  }
+
+  if (ptype === "id") {
+    const idText = val == null || val === "" ? "" : String(val);
+    return cell({ class: "cell-id cell-readonly" }, el("span", {
+      class: `prop-readonly prop-id${idText ? "" : " prop-placeholder"}`,
+      title: "Generated ID — read-only; follows the page",
+    }, idText || "—"));
   }
 
   // Scalar text-like (text, url, email, phone, long_text): inline text input on
@@ -27361,6 +27390,68 @@ function openNumberFormatDialog(def, tableId) {
   decimalsSel.focus();
 }
 
+/** ID property setup/options dialog: prefix/suffix affixes around the
+ *  generated row ID (`PRE-{ID}-APP`). Used for new and existing columns. */
+function openIdSetupDialog({ tableId, columnDef = null, label = "", existingKeys = [], onDone = null } = {}) {
+  const cur = normalizeIdConfig(columnDef ? columnDef.config : null);
+  const overlay = el("div", { class: "confirm-overlay" });
+  const close = () => overlay.remove();
+  const prefixInput = el("input", { class: "form-input id-prefix-input", type: "text", value: cur.prefix, placeholder: "e.g. PRE-" });
+  const suffixInput = el("input", { class: "form-input id-suffix-input", type: "text", value: cur.suffix, placeholder: "e.g. -APP" });
+  const previewEl = el("div", { class: "form-hint id-preview" });
+  const errorEl = el("div", { class: "form-warning", role: "alert" });
+  const drawPreview = () => {
+    previewEl.textContent = `Preview: ${idPreview({ prefix: prefixInput.value, suffix: suffixInput.value })}`;
+  };
+  prefixInput.addEventListener("input", drawPreview);
+  suffixInput.addEventListener("input", drawPreview);
+  const submit = async () => {
+    errorEl.textContent = "";
+    const cfg = { ...(columnDef?.config || {}), prop_type: "id", id: { prefix: prefixInput.value, suffix: suffixInput.value } };
+    let r;
+    if (!columnDef) {
+      const key0 = columnKeyFor(label || "ID", existingKeys);
+      const payload = (k) => ({ tableId, key: k, label: label || "ID", field_type: "scalar", config: cfg });
+      r = await apiTableRequest("add_column", payload(key0));
+      if (!r.ok && /already exists/.test(String(r.error || ""))) {
+        r = await apiTableRequest("add_column", payload(columnKeyFor(label || "ID", [...existingKeys, key0, `${key0}_2`])));
+      }
+    } else {
+      r = await api.request("update_column", { columnId: columnDef.id, field_type: "scalar", config: cfg });
+    }
+    if (!r || !r.ok) { errorEl.textContent = (r && r.error) || "request failed"; return; }
+    close();
+    if (onDone) await onDone(r.result);
+  };
+  overlay.append(el("div", { class: "confirm-dialog id-options-dialog" },
+    el("h3", {}, columnDef ? `ID options — ${columnDef.label || columnDef.key}` : `ID — ${label || "ID"}`),
+    el("p", { class: "form-hint" }, "IDs are generated automatically when a page is created in this database and cannot be edited manually. Add a prefix and/or suffix around the generated ID."),
+    el("label", { class: "form-label" }, el("span", {}, "Prefix"), prefixInput),
+    el("label", { class: "form-label" }, el("span", {}, "Suffix"), suffixInput),
+    previewEl,
+    el("div", { class: "form-hint" }, "Example: prefix PRE- and suffix -APP produces PRE-{ID}-APP."),
+    errorEl,
+    el("div", { class: "form-actions" },
+      el("button", { class: "small-btn", type: "button", onclick: close }, "Cancel"),
+      el("button", { class: "small-btn primary-btn", type: "button", onclick: () => void submit() }, columnDef ? "Save" : "Create ID property"),
+    ),
+  ));
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+  document.body.append(overlay);
+  drawPreview();
+  prefixInput.focus();
+}
+
+function openIdOptionsDialog(def, tableId) {
+  return openIdSetupDialog({
+    tableId,
+    columnDef: def,
+    label: def.label || def.key,
+    onDone: async () => { await dbRequest("ingest", {}); await reloadTable(tableId); },
+  });
+}
+
 function openDateOptionsDialog(def, tableId) {
   const cur = dateConfigForColumn(def);
   const overlay = el("div", { class: "confirm-overlay" });
@@ -28061,8 +28152,8 @@ function propertyValueElement(entry, pageId, props, ro, ctx = {}) {
     );
   }
   // files/created_*/last_edited_*/button/id/text/anything else: inline text
-  if (type === "created_time" || type === "created_by" || type === "last_edited_time" || type === "last_edited_by") {
-    return el("span", { class: "prop-readonly" }, value ? String(value) : "—");
+  if (type === "created_time" || type === "created_by" || type === "last_edited_time" || type === "last_edited_by" || type === "id") {
+    return el("span", { class: `prop-readonly${type === "id" ? " prop-id" : ""}`, title: type === "id" ? "Generated ID — read-only" : null }, value ? String(value) : "—");
   }
   const shown = value == null ? "" : Array.isArray(value) ? value.join(", ") : String(value);
   const inp = el("input", { class: "prop-input", type: "text", placeholder: "Empty", value: shown, disabled: ro ? "" : null });
@@ -28365,6 +28456,10 @@ function openRowPropertyMenu(x, y, pageId, entry, tableId) {
     await reloadRowPage(pageId);
   };
   const setType = async (type) => {
+    if (type === "id") {
+      await openIdSetupDialog({ tableId, columnDef: { id: colId, key: entry.name, label: entry.label || entry.name, config: entry.config || {} }, label: entry.label || entry.name, onDone: async () => { await dbRequest("ingest", {}); await reloadRowPage(pageId); } });
+      return;
+    }
     if (type === "rollup") {
       await openRollupSetupDialog({ tableId, columnDef: { id: colId, key: entry.name, label: entry.label || entry.name, config: entry.config || {} }, onDone: async () => { await dbRequest("ingest", {}); await reloadRowPage(pageId); } });
       return;
@@ -28431,6 +28526,7 @@ function openRowPropertyMenu(x, y, pageId, entry, tableId) {
   const editItems = [];
   if (["select", "multi_select"].includes(entry.type)) editItems.push(item("Edit options…", () => { close(); openEditOptionsDialog(defForDialog, tableId); }, { icon: "checklist" }));
   if (entry.type === "date") editItems.push(item("Date options…", () => { close(); openDateOptionsDialog(defForDialog, tableId); }, { icon: "event" }));
+  if (entry.type === "id") editItems.push(item("ID options…", () => { close(); openIdSetupDialog({ tableId, columnDef: defForDialog, label: entry.label || entry.name, onDone: async () => { await dbRequest("ingest", {}); await reloadRowPage(pageId); } }); }, { icon: "label" }));
   if (entry.type === "number") editItems.push(item("Number format…", () => { close(); openNumberFormatDialog(defForDialog, tableId); }, { icon: "tag" }));
   if (entry.type === "relation") editItems.push(item("Relation options…", () => { close(); openRelationOptionsDialog(defForDialog, tableId); }, { icon: "hub" }));
   if (entry.type === "rollup") editItems.push(item("Configure rollup…", () => { close(); openRollupDialog(defForDialog, tableId); }, { icon: "functions" }));
