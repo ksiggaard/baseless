@@ -59,7 +59,7 @@ status line.
 | [0026](0026-git-workspace-hosting-and-sync.md) | Opt-in Git workspace hosting, HTTPS/SSH auth (incl. RSA key path), branches and conflict resolution | accepted |
 | [0027](0027-in-app-three-way-merge-editor.md) | In-app three-way merge editor for text conflicts and paused-merge safety | accepted |
 | [0028](0028-local-volatile-page-timestamps.md) | Keep volatile page updated_at/last_edited_by in local metadata; migrate old frontmatter | accepted |
-| [0029](0029-webp-image-compression.md) | Compress new images to WebP, cap at 4K (3840 px), quality slider in Settings | accepted |
+| [0029](0029-webp-image-compression.md) | Compress new images to WebP, cap at 4K (3840 px), quality slider in Settings | accepted (icon folder superseded by 0110) |
 | [0030](0030-git-revision-mode.md) | Git revision mode: page history/diff/restore; read-only database history/diff | accepted |
 | [0031](0031-optional-ai-assistant.md) | Optional AI assistant: local chats, synced workspace AI files, client memory, provider/Claude CLI and destructive-action confirmations | accepted |
 | [0032](0032-inline-databases.md) | Inline database blocks with page-local views, full-view open button and sidebar view links | accepted |
@@ -138,3 +138,7 @@ status line.
 | [0105](0105-smooth-page-writing-hot-path.md) | Smooth page-writing hot path: inline structural fast path, coalesced code highlighting/slide previews, cheaper autosave | accepted |
 | [0106](0106-database-table-editing-and-large-database-performance.md) | Incremental in-place database table cell editing, chunked/auto-loading large-table rendering and capped autofit measurement | accepted |
 | [0107](0107-sidebar-scroll-stability.md) | Keep sidebar scroll position stable across item clicks, refreshes and re-renders; only reveal completely off-screen rows minimally | accepted |
+| [0108](0108-fuzzy-search-drawing-previews.md) | Render drawings visually in fuzzy search previews and strip drawing payloads from the search index/snippets | accepted |
+| [0109](0109-resource-usage-hardening.md) | Pause hidden Git dock animations, release TOC/workspace caches, and stream asset responses with byte ranges and immutable caching | accepted |
+| [0110](0110-central-media-library.md) | Central assets folder media library with reusable picker, reference tracking, orphan overview/cleanup, S3 visibility and optional Git exclusion | accepted |
+| [0111](0111-math-and-graphing-calculator-blocks.md) | First-class LaTeX math blocks (bundled KaTeX MathML) and graphing-calculator y=f(x) SVG blocks with calculator window, zoom and legend | accepted |

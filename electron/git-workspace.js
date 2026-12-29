@@ -17,6 +17,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 export const DEFAULT_BRANCH = "main";
 const CONFIG_REL = ".baseless/git.json";
 const IGNORE_LINES = ["local/", ".baseless/", "*.sqlite*", ".DS_Store", "Thumbs.db"];
+const MEDIA_IGNORE_BEGIN = "# Baseless media library (kept out of Git)";
+const MEDIA_IGNORE_END = "# End Baseless media library";
 const ATTRIBUTE_LINES = [
   "* text=auto eol=lf",
   "*.png binary",
@@ -226,6 +228,50 @@ function setRemote(root, remoteUrl) {
   else runGit(root, ["remote", "add", "origin", url]);
 }
 
+function workspaceMediaExcluded(root) {
+  try {
+    const v = JSON.parse(readFileSync(join(root, "workspace.json"), "utf8"));
+    return !!(v && v.media && v.media.exclude_from_git === true);
+  } catch { return false; }
+}
+
+/** Write/remove the managed media ignore block in `.gitignore` without
+ *  disturbing any user-authored ignore rules. */
+function writeMediaIgnoreBlock(root, exclude) {
+  const p = join(root, ".gitignore");
+  const text = existsSync(p) ? readFileSync(p, "utf8") : "";
+  const lines = text.split(/\r?\n/);
+  const kept = [];
+  let inBlock = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (t === MEDIA_IGNORE_BEGIN) { inBlock = true; continue; }
+    if (inBlock) {
+      if (t === MEDIA_IGNORE_END) inBlock = false;
+      continue;
+    }
+    kept.push(line);
+  }
+  let out = kept.join("\n").replace(/\s*$/, "");
+  if (exclude) {
+    const block = [MEDIA_IGNORE_BEGIN, "assets/", "attachments/", MEDIA_IGNORE_END].join("\n");
+    out = out ? `${out}\n${block}` : block;
+  }
+  if (out) out += "\n";
+  if (out !== text) writeFileSync(p, out);
+}
+
+/** Apply the workspace media-out-of-Git choice to `.gitignore` and, when the
+ *  folder is a Git repo, untrack any already-tracked assets/attachments files
+ *  while keeping the local copies. Existing history is not rewritten. */
+export function syncMediaGitIgnore(root, exclude) {
+  writeMediaIgnoreBlock(root, exclude === true);
+  if (isGitRepo(root)) {
+    runGit(root, ["rm", "--cached", "-r", "--ignore-unmatch", "--quiet", "assets", "attachments"], { allowFail: true });
+  }
+  return { ok: true, excluded: exclude === true, status: gitStatus(root) };
+}
+
 function ensureMetaFiles(root) {
   const appendLines = (file, lines) => {
     const p = join(root, file);
@@ -238,6 +284,7 @@ function ensureMetaFiles(root) {
   };
   appendLines(".gitignore", IGNORE_LINES);
   appendLines(".gitattributes", ATTRIBUTE_LINES);
+  writeMediaIgnoreBlock(root, workspaceMediaExcluded(root));
 }
 
 function ensureIdentity(root) {

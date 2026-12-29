@@ -43,7 +43,7 @@ export const AI_TOOLS = [
   },
   {
     name: "read_feature_guide",
-    description: "Load the built-in Baseless feature playbook before building or configuring advanced features. Returns exact markdown/JSON schemas and tool recipes for the requested topics (buttons, formulas, recurring dates, charts/summaries, database views including dashboards/calendars/timelines/lists/tables, drawings, slides, pages/blocks and typed databases). Pass one or more topic ids in topics; load several together when needed. This is progressive disclosure: the compact map is in the system prompt, detailed schemas are returned here.",
+    description: "Load the built-in Baseless feature playbook before building or configuring advanced features. Returns exact markdown/JSON schemas and tool recipes for the requested topics (buttons, formulas, recurring dates, charts/summaries, database views including dashboards/calendars/timelines/lists/tables, drawings, slides, pages/blocks including LaTeX math and graphing-calculator blocks, and typed databases). Pass one or more topic ids in topics; load several together when needed. This is progressive disclosure: the compact map is in the system prompt, detailed schemas are returned here.",
     inputSchema: schema({
       topics: arr("Feature guide topic ids to load (for example [\"buttons\",\"formulas\"]). Topic ids: " + featureGuideTopicIds().join(", "), { type: "string", enum: featureGuideTopicIds() }),
     }, ["topics"]),
@@ -75,7 +75,7 @@ export const AI_TOOLS = [
   },
   {
     name: "create_page",
-    description: "Create a new page with markdown content, optional parent/section and optional page properties. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block. For a Slides page pass properties:{page_type:'slides'} and separate slides with standalone --- lines. For advanced blocks/buttons/charts/summaries call read_feature_guide first.",
+    description: "Create a new page with markdown content, optional parent/section and optional page properties. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block. Math blocks use fenced ```math LaTeX and graphing calculator blocks use fenced ```graph y=f(x) lines (add `preview` to hide formulas). For a Slides page pass properties:{page_type:'slides'} and separate slides with standalone --- lines. For advanced blocks/buttons/charts/summaries call read_feature_guide first.",
     inputSchema: schema({
       title: str("Page title"),
       markdown: str("Initial page body as markdown"),
@@ -86,7 +86,7 @@ export const AI_TOOLS = [
   },
   {
     name: "update_page",
-    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, checkboxes, quotes, dividers, code fences, `::: columns` layouts, `[label](url)` links, page links `[[DOC-id]]`, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property); set {page_type:'slides'} for Slides. Call read_feature_guide before writing advanced blocks (button/chart/summary/inline-database fences), formulas/date/button configs, or advanced views.",
+    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, checkboxes, quotes, dividers, code fences, ```math LaTeX blocks, ```graph y=f(x) graphing-calculator blocks (add `preview` to hide formulas), `::: columns` layouts, `[label](url)` links, page links `[[DOC-id]]`, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property); set {page_type:'slides'} for Slides. Call read_feature_guide before writing advanced blocks (button/chart/summary/inline-database fences), formulas/date/button configs, or advanced views.",
     inputSchema: schema({
       id: str("Page id"),
       title: str("Optional new title"),

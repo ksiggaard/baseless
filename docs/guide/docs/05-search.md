@@ -21,7 +21,9 @@ Press `Ctrl/Cmd + P` anywhere to open the fuzzy finder. It searches:
 Every word you type must match, but the words can appear in any order. Title
 matches appear higher than matches hidden in body text. Results show a
 readable snippet, avoiding internal IDs. The preview pane on the right shows
-the page's blocks, a database preview or a page's properties.
+the page's blocks, a database preview or a page's properties. Drawing blocks
+render as visual diagrams in the preview (including referenced drawings), and
+raw drawing payloads are kept out of search snippets.
 
 - `↑` / `↓` — move through results
 - `Enter` — open the highlighted result
@@ -113,6 +115,41 @@ On the **Pages** tab, use the filter chips to focus the list:
 Deleting an item with children lets you delete the children too, or keep
 them in the Library so they become parentless. Locked children are left
 untouched.
+
+## Media library
+
+Click **Media** in the sidebar (next to Library and Calendar) to open the
+centralised media library for every image, video, audio file and other file
+in the workspace. New uploads are stored in the single `assets/` folder
+(legacy files in `attachments/` remain supported and appear here too).
+
+- **Browse and filter** — search media or referencing pages, filter by
+  Images, Videos, Audio or Files, and open the **Orphans** view to see files
+  that are not referenced anywhere in the workspace. Audio-only `.webm`/MP4
+  files (and `.webm` files referenced by audio blocks) are classified as audio,
+  and searching by kind/type (for example “audio”) finds every audio file even
+  when it has no original filename or references. Switch between **Cards**
+  (the default card-in-a-list layout with larger previews) and **List** (the
+  compact row layout); the choice is remembered on this computer.
+- **References** — each file lists every place it is used (page content,
+  image/video/audio blocks, link previews, slide backgrounds, covers, page or
+  database icons and the workspace icon) with clickable links to those pages,
+  databases and workspace settings.
+- **Orphan cleanup** — delete individual orphaned files or **Delete orphans**
+  to clean them all at once. Referenced files are protected from deletion.
+- **Add media** — **＋ Add media…** uploads an image, video, audio file or
+  other file directly into the library.
+- **Reuse while editing** — image, video and audio blocks, slide backgrounds,
+  covers and image icons open the media picker, which lists existing library
+  files (with search and upload-new) so the same media can be reused in many
+  places without copying it.
+- **S3 storage** — files stored in S3 show a badge and can be downloaded,
+  have their local copy removed, or be removed from S3 directly from the
+  library; S3-only files are still listed even when no local copy exists.
+- **Keep media out of Git** — tick this option to store media locally but keep
+  it out of Git commits. It adds `assets/` and `attachments/` to `.gitignore`
+  and untracks already-tracked media while keeping the local files; existing
+  Git history is not rewritten.
 
 ## Overall calendar
 

@@ -2673,9 +2673,11 @@ pub fn store_attachment(sync_root: &Path, bytes: &[u8], filename: &str) -> Resul
     Ok(rel)
 }
 
-/// Store arbitrary file bytes as a content-addressed asset and return its path
-/// relative to the sync root (`assets/<prefix>/<sha256><ext>`). Same bytes
-/// always map to the same path (dedupe by content; extension from the name).
+/// Store arbitrary file bytes as a content-addressed asset in the central
+/// `assets/` media folder and return the path relative to the sync root
+/// (`assets/<prefix>/<sha256><ext>`). Same bytes always map to the same path
+/// (dedupe by content; extension from the name). The original filename is
+/// recorded in `workspace.json` `media.names` for the media library UI.
 pub fn store_asset(sync_root: &Path, bytes: &[u8], filename: &str) -> Result<String, String> {
     if !crate::workspace::file_format_allowed(sync_root, filename) {
         return Err(format!(
@@ -2698,57 +2700,33 @@ pub fn store_asset(sync_root: &Path, bytes: &[u8], filename: &str) -> Result<Str
     if !full.exists() {
         fs::write(&full, bytes).map_err(|e| e.to_string())?;
     }
+    crate::workspace::remember_media_name(sync_root, &rel, filename);
     Ok(rel)
 }
 
-/// Delete `assets/` files that are not referenced by any `docs/` markdown file
-/// and whose mtime is older than `grace_secs`. Returns removed relative paths.
+/// Delete `assets/` files that are not referenced anywhere in the current
+/// workspace (pages, database covers/icons, workspace icon) and whose mtime is
+/// older than `grace_secs`. Returns removed relative paths.
 pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u64) -> Result<Vec<String>, String> {
     use std::time::SystemTime;
     let assets_dir = sync_root.join("assets");
     if !assets_dir.exists() {
         return Ok(Vec::new());
     }
-    // Collect all markdown text under docs/ (recursively).
-    fn collect_md(dir: &Path, out: &mut String) {
-        let Ok(rd) = fs::read_dir(dir) else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                collect_md(&p, out);
-            } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
-                if let Ok(s) = fs::read_to_string(&p) {
-                    out.push_str(&s);
-                    out.push('\n');
-                }
-            }
-        }
-    }
-    let mut docs_text = String::new();
-    collect_md(&sync_root.join("docs"), &mut docs_text);
-    // Database covers live in `tables.cover` (not in docs/): include them too.
-    if let Ok(mut stmt) = conn.prepare("SELECT cover FROM tables WHERE cover IS NOT NULL AND cover <> ''") {
-        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
-            for c in rows.flatten() {
-                docs_text.push_str(&c);
-                docs_text.push('\n');
-            }
-        }
-    }
-
+    let referenced = crate::media::referenced_media_paths(conn, sync_root);
     let now = SystemTime::now();
     let mut removed = Vec::new();
-    fn walk(dir: &Path, root: &Path, docs_text: &str, now: SystemTime, grace_secs: u64, removed: &mut Vec<String>) {
+    fn walk(dir: &Path, root: &Path, sync_root: &Path, referenced: &std::collections::HashSet<String>, now: SystemTime, grace_secs: u64, removed: &mut Vec<String>) {
         let Ok(rd) = fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p = e.path();
             if p.is_dir() {
-                walk(&p, root, docs_text, now, grace_secs, removed);
+                walk(&p, root, sync_root, referenced, now, grace_secs, removed);
                 continue;
             }
             let Ok(rel) = p.strip_prefix(root) else { continue };
             let rel = rel.to_string_lossy().replace('\\', "/");
-            if docs_text.contains(&rel) {
+            if referenced.contains(&rel) {
                 continue;
             }
             // Grace period: skip files modified within the last `grace_secs`.
@@ -2764,11 +2742,12 @@ pub fn clean_orphaned_assets(sync_root: &Path, conn: &Connection, grace_secs: u6
                 }
             }
             if fs::remove_file(&p).is_ok() {
+                crate::workspace::forget_media_name(sync_root, &rel);
                 removed.push(rel);
             }
         }
     }
-    walk(&assets_dir, sync_root, &docs_text, now, grace_secs, &mut removed);
+    walk(&assets_dir, sync_root, sync_root, &referenced, now, grace_secs, &mut removed);
     Ok(removed)
 }
 
@@ -2861,8 +2840,9 @@ fn write_table_fields_segment(sync_root: &Path, entity_id: &str, fields: Value) 
 }
 
 /// Set (or clear, with null) an icon on a page or a database.
-/// `icon` = emoji string (null clears); `image_base64` = image bytes (stored as
-/// a content-addressed attachment). Returns the stored icon fields.
+/// `icon` = emoji string (null clears); `image_base64` = image bytes (stored in
+/// the central `assets/` media folder); `image_path` reuses an existing media
+/// library file. Returns the stored icon fields.
 pub fn set_icon(
     sync_root: &Path,
     conn: &mut Connection,
@@ -2872,11 +2852,27 @@ pub fn set_icon(
     image_base64: Option<&str>,
     filename: Option<&str>,
     icon_color: Option<&Value>,
+    image_path: Option<&str>,
 ) -> Result<Value, String> {
     use base64::Engine;
     let policy = crate::workspace::content(sync_root);
     let allow = |key: &str| policy.get(key).and_then(|v| v.as_bool()).unwrap_or(true);
-    if image_base64.is_some() {
+    let existing_image = if let Some(raw) = image_path {
+        if !allow("allow_icon_images") {
+            return Err("workspace content settings do not allow image icons".into());
+        }
+        let rel = crate::media::normalize_media_path(raw).ok_or_else(|| "invalid media path for icon".to_string())?;
+        if !crate::workspace::file_format_allowed(sync_root, &rel) {
+            return Err(format!(
+                "workspace content settings do not allow {} files",
+                crate::workspace::file_format_of(&rel)
+            ));
+        }
+        Some(rel)
+    } else {
+        None
+    };
+    if existing_image.is_none() && image_base64.is_some() {
         if !allow("allow_icon_images") {
             return Err("workspace content settings do not allow image icons".into());
         }
@@ -2887,27 +2883,34 @@ pub fn set_icon(
                 crate::workspace::file_format_of(name)
             ));
         }
-    } else if let Some(v) = icon {
-        if let Some(s) = v.as_str() {
-            if !s.starts_with("material:") && !allow("allow_emojis") {
-                return Err("workspace content settings do not allow emoji icons".into());
+    }
+    if existing_image.is_none() && image_base64.is_none() {
+        if let Some(v) = icon {
+            if let Some(s) = v.as_str() {
+                if !s.starts_with("material:") && !allow("allow_emojis") {
+                    return Err("workspace content settings do not allow emoji icons".into());
+                }
             }
-        }
-        if !allow("allow_icon_colors")
+            if !allow("allow_icon_colors")
+                && icon_color.and_then(|c| c.as_str()).map(|c| !c.is_empty()).unwrap_or(false)
+            {
+                return Err("workspace content settings do not allow colored icons".into());
+            }
+        } else if !allow("allow_icon_colors")
             && icon_color.and_then(|c| c.as_str()).map(|c| !c.is_empty()).unwrap_or(false)
         {
             return Err("workspace content settings do not allow colored icons".into());
         }
-    } else if !allow("allow_icon_colors")
-        && icon_color.and_then(|c| c.as_str()).map(|c| !c.is_empty()).unwrap_or(false)
-    {
-        return Err("workspace content settings do not allow colored icons".into());
     }
     let mut props: serde_json::Map<String, Value> = serde_json::Map::new();
 
-    if let Some(img_b64) = image_base64 {
+    if let Some(rel) = existing_image {
+        props.insert("icon_image".into(), Value::String(rel));
+        props.insert("icon".into(), Value::Null);
+        props.insert("icon_color".into(), Value::Null);
+    } else if let Some(img_b64) = image_base64 {
         let bytes = base64::engine::general_purpose::STANDARD.decode(img_b64).map_err(|e| format!("bad base64: {e}"))?;
-        let rel = store_attachment(sync_root, &bytes, filename.unwrap_or("icon.png"))?;
+        let rel = store_asset(sync_root, &bytes, filename.unwrap_or("icon.png"))?;
         props.insert("icon_image".into(), Value::String(rel));
         props.insert("icon".into(), Value::Null); // an image icon replaces the emoji
         props.insert("icon_color".into(), Value::Null); // images aren't tinted

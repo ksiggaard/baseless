@@ -154,13 +154,17 @@ Write normally, then use these blocks:
   - Use the table's block handle menu and choose **Full width** to let it span
     almost the full page width; this is remembered on the block.
 - **Images** — paste, drop or insert an image from the `/` menu or cover
-  controls. Images are copied into the workspace, so they stay with your
-  notes. New pictures are resized to 4K and saved as compact WebP files;
-  change **Image quality** in **Settings → Application → Images** if you
-  want smaller files or more detail. You can crop, resize or open the image
-  annotator to add pen strokes, arrows and text.
+  controls. Inserting or changing an image opens the Media library picker,
+  where you can reuse an existing workspace image or upload a new one from
+  your computer. Images are stored in the central `assets/` media folder, so
+  they stay with your notes and can be reused on other pages. New pictures
+  are resized to 4K and saved as compact WebP files; change **Image quality**
+  in **Settings → Application → Images** if you want smaller files or more
+  detail. You can crop, resize or open the image annotator to add pen
+  strokes, arrows and text.
 - **Audio** — type `/audio` (or choose **Audio** from the `/` menu) to import
-  an audio file or record from the microphone. Recordings are compressed to compact WebM/Opus
+  an audio file, reuse one from the Media library, or record from the
+  microphone. Recordings are compressed to compact WebM/Opus
   (128 kbps) files and stored in the workspace alongside your pages. Each
   audio block has a player with play/pause, an elapsed-time timer, its total
   length shown before you press play (read from the asset metadata, including
@@ -179,7 +183,8 @@ Write normally, then use these blocks:
   file formats in Settings → Content.
 - **Video** — type `/video` (or choose **Video** from the `/` menu) to insert
   a local video block. Choose **Choose video file** to upload a video from this
-  computer, or **Record with webcam** on a computer with a webcam and
+  computer, **Media library** to reuse an existing library video, or
+  **Record with webcam** on a computer with a webcam and
   microphone (recording is disabled when the device cannot capture video).
   Recordings use WebM, show a live preview with an elapsed timer while
   recording, and can be saved or discarded; stopping saves the video into the
@@ -193,6 +198,41 @@ Write normally, then use these blocks:
 - **Page links** — type `[[` and choose a page to create a card that opens
   that page. Pasting a `baseless://page/…` or `baseless://database/…` link
   also converts it into a page link.
+
+## Math blocks
+
+Type `/math` (or use **Turn into → Math**) to insert an advanced math block.
+Write LaTeX in the source field; the rendered equation appears above it live
+using the bundled offline KaTeX renderer (MathML), with a copy button for the
+LaTeX source and a hide/show formula toggle (to show only the rendered result).
+The hidden state is stored on the block as ` ```math preview ` and persists
+across reloads. Fractions, roots, powers, subscripts, Greek letters, matrices,
+sums/integrals, delimiters and other standard LaTeX math are supported. Invalid
+syntax shows a short inline math error while keeping your source editable. The
+block is stored as a ` ```math ` fence in the page markdown and also renders in
+Slides and column layouts.
+
+## Graphing calculator blocks
+
+Type `/graph` (or **Turn into → Graphing calculator**) to insert a TI-style
+function graph block. Write one or more functions, one per line:
+
+```
+y = sin(x)
+y = x^2 - 3
+```
+
+Calculator-style expressions support `+ - * / ^`, parentheses, implicit
+multiplication (`2x`, `2(x+1)`), `pi`/`e`, and functions such as `sin`, `cos`,
+`tan`, `sqrt`, `abs`, `ln`, `log` (base 10), `exp`, `min` and `max`. Use `#`
+or `//` for comments. Optionally set the graph window with `xmin = -10`,
+`xmax = 10`, `ymin = -10`, `ymax = 10`, and disable the grid with `grid = off`
+(default window is -10..10 on both axes). The preview draws labeled axes,
+grid lines and colored curves with a legend; use **−**, **+** and **Reset** to
+zoom the window, and the hide/show formula toggle to show only the rendered
+graph (` ```graph preview ` persists the hidden state). Invalid lines show
+readable errors without blocking valid curves. Graphs are stored as
+` ```graph ` fences and render in Slides too.
 
 ## Formatting text
 

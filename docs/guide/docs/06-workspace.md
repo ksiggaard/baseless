@@ -24,7 +24,8 @@ Inside the folder Baseless keeps:
   settings;
 - `docs/` — your pages, each saved as a readable file;
 - `log/` — your databases;
-- `assets/` and `attachments/` — images and uploaded files;
+- `assets/` — the central media library: images, videos, audio, uploaded
+  files and image icons (`attachments/` is kept for legacy files);
 - `ai/` — optional workspace AI instructions, memory and skills (see **AI assistant**);
 - `local/` — a temporary search cache that can always be rebuilt.
 
@@ -387,8 +388,9 @@ access permissions before syncing personal or sensitive notes.
 binaries are stored in every revision of Git history, so repository size grows
 quickly and clones become slow. Use the workspace **S3 file storage** card to
 keep selected large files in S3-compatible object storage (or another local
-backup) and check the **assets/** and **attachments/** folders before enabling
-hosting.
+backup), and use **Media → Keep media out of Git** to add `assets/` and
+`attachments/` to `.gitignore` and untrack them while keeping the local files
+(existing Git history is not rewritten).
 
 ## S3 file storage (optional)
 
@@ -414,7 +416,10 @@ the prefix keeps workspace files separate.
   live in `workspace.json` under `storage`, so they travel with the workspace
   through Git. Access keys stay only on this computer in
   `.baseless/storage-auth.json` (protected with the system secret store when
-  available) and are never synced or shown back in the UI.
+  available) and are never synced or shown back in the UI. All new media lives
+  in the central `assets/` media folder, so you can manage it from the
+  **Media** view as well; remote-only files still appear there with S3 badges
+  and download/remove actions.
 - **Choose files** — the card lists eligible workspace files (images, audio,
   attachments and other non-internal files; `docs/`, `log/`, `.git/`,
   `.baseless/` and `local/` are excluded). Tick the files that should go to

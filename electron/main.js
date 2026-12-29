@@ -1,13 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
 import { readFile as readFileAsync } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, sep } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = join(__dirname, "..");
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, watch, unlinkSync, createWriteStream } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, watch, unlinkSync, createWriteStream, createReadStream } from "node:fs";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { syncGuide } from "./guide-sync.js";
@@ -69,6 +70,7 @@ import { readSpreadsheetFile, writeSpreadsheetFile } from "./spreadsheet.js";
 import { pdfFileName } from "./pdf-export.js";
 import { parseOmarchyColors, omarchyThemeSchemes } from "./omarchy-theme.js";
 import { deleteRemoteFile, downloadStorageFile, ensureLocalFile, getStorageInfo, mimeTypeForPath, normalizeStoragePath, removeLocalCopy, saveStorageSettings, setStorageSelection, syncStorage, testStorageConnection } from "./workspace-storage.js";
+import { parseRangeHeader, assetCacheControl } from "./asset-response.js";
 
 // GUI launches (especially macOS Finder/Dock) lack the login shell PATH.
 // BASELESS_SYSTEM_PATH lets the user supply it for Baseless' child tools
@@ -413,15 +415,16 @@ function readWorkspaceMeta(root) {
       sections: Array.isArray(v.sections) ? v.sections.filter((x) => x && typeof x.id === "string" && x.id && typeof x.name === "string" && x.name).map((x) => ({ id: x.id, name: x.name })) : [],
       regional: v.regional && typeof v.regional === "object" ? v.regional : null,
       content: v.content && typeof v.content === "object" && !Array.isArray(v.content) ? v.content : null,
+      media: { exclude_from_git: !!(v.media && typeof v.media === "object" && v.media.exclude_from_git === true) },
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, icon: null, icon_color: null, icon_image: null, sections: [], content: null };
+    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false } };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, appVersion, guideRoot: guideDestDir() };
 }
 
 /** Ask the core for this workspace's migration status (cached for workspaceInfo). */
@@ -1114,6 +1117,18 @@ app.whenReady().then(async () => {
       return { ok: false, error: String((e && e.message) || e) };
     }
   };
+  ipcMain.handle("media:set-git-excluded", async (_e, excluded) => {
+    if (!currentRoot) return { ok: false, error: "no workspace open" };
+    if (readWorkspaceMeta(currentRoot).readonly) return { ok: false, error: "workspace is read-only: media Git settings cannot be changed" };
+    try {
+      const saved = await core.request("workspace_set_media", { exclude_from_git: !!excluded });
+      const gitRes = await runGitWorker("media-ignore", { exclude: !!excluded });
+      if (gitRes && gitRes.ok === false) return { ok: false, error: gitRes.error || "Could not update Git ignore rules" };
+      return { ok: true, media: saved.media, info: workspaceInfo(), git: gitRes };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle("git:status", () => gitGuard(() => ({ ok: true, status: gitStatus(currentRoot) })));
   ipcMain.handle("git:auto-check", gitWorkerHandler("auto-check"));
   ipcMain.handle("git:auto-sync", gitWorkerHandler("auto-sync"));
@@ -1283,7 +1298,10 @@ app.whenReady().then(async () => {
     const res = await dialog.showOpenDialog(win, {
       title: "Choose an audio file",
       properties: ["openFile"],
-      filters: [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"] }],
+      filters: [
+        { name: "Audio", extensions: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba", "wma", "mid", "midi", "aiff", "aif", "webm", "mp4", "mkv", "mov"] },
+        { name: "All files", extensions: ["*"] },
+      ],
     });
     if (res.canceled || !res.filePaths[0]) return null;
     const p = res.filePaths[0];
@@ -1300,6 +1318,21 @@ app.whenReady().then(async () => {
       properties: ["openFile"],
       filters: [{ name: "Video", extensions: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpeg", "mpg", "3gp", "ogv"] }],
     });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const p = res.filePaths[0];
+    try {
+      const buf = await readFile(p);
+      return { name: basename(p), base64: buf.toString("base64") };
+    } catch (e) {
+      return { error: String(e.message || e) };
+    }
+  });
+  ipcMain.handle("assets:pick-file", async (_e, kind = "") => {
+    const filters = kind === "image" ? [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"] }]
+      : kind === "video" ? [{ name: "Video", extensions: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpeg", "mpg", "3gp", "ogv"] }]
+      : kind === "audio" ? [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba", "wma", "mid", "midi", "aiff", "aif", "webm", "mp4", "mkv", "mov"] }, { name: "All files", extensions: ["*"] }]
+      : [{ name: "All files", extensions: ["*"] }];
+    const res = await dialog.showOpenDialog(win, { title: "Add media", properties: ["openFile"], filters });
     if (res.canceled || !res.filePaths[0]) return null;
     const p = res.filePaths[0];
     try {
@@ -1585,14 +1618,34 @@ app.whenReady().then(async () => {
         const ensured = await ensureLocalFile(currentRoot, rel, storageOpts());
         if (!ensured.ok) return new Response(ensured.error || "Not found", { status: 404 });
       }
-      const data = await readFile(abs);
-      return new Response(data, {
+      const info = await stat(abs).catch(() => null);
+      if (!info || !info.isFile()) return new Response("Not found", { status: 404 });
+      const size = info.size;
+      const headers = {
+        "content-type": mimeTypeForPath(abs),
+        "accept-ranges": "bytes",
+        "cache-control": assetCacheControl(rel),
+        "access-control-allow-origin": "*",
+      };
+      const range = parseRangeHeader(request.headers.get("range"), size);
+      if (range && range.invalid) {
+        return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
+      }
+      const head = request.method === "HEAD";
+      if (range) {
+        const length = range.end - range.start + 1;
+        return new Response(head ? null : Readable.toWeb(createReadStream(abs, { start: range.start, end: range.end })), {
+          status: 206,
+          headers: {
+            ...headers,
+            "content-length": String(length),
+            "content-range": `bytes ${range.start}-${range.end}/${size}`,
+          },
+        });
+      }
+      return new Response(head ? null : Readable.toWeb(createReadStream(abs)), {
         status: 200,
-        headers: {
-          "content-type": mimeTypeForPath(abs),
-          "cache-control": "no-cache",
-          "access-control-allow-origin": "*",
-        },
+        headers: { ...headers, "content-length": String(size) },
       });
     } catch (e) {
       return new Response(String((e && e.message) || e), { status: 500 });

@@ -1,6 +1,6 @@
 {
   "name": "baseless",
-  "version": "0.2.83",
+  "version": "0.2.84",
   "private": true,
   "description": "A local-first, file-driven relational + document database with an editor-friendly UI.",
   "author": "Kasper Siggaard",
@@ -18,7 +18,8 @@
     "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js",
     "dist": "electron-builder --publish never",
     "dist:linux": "electron-builder --linux AppImage --x64 --publish never",
-    "build:mermaid": "esbuild electron/renderer/mermaid-entry.js --bundle --format=esm --minify --outfile=electron/renderer/mermaid.bundle.js"
+    "build:mermaid": "esbuild electron/renderer/mermaid-entry.js --bundle --format=esm --minify --outfile=electron/renderer/mermaid.bundle.js",
+    "build:math": "esbuild electron/renderer/math-entry.js --bundle --format=esm --minify --outfile=electron/renderer/math.bundle.js"
   },
   "build": {
     "appId": "com.ksiggaard.baseless",
@@ -106,6 +107,7 @@
     "@tabler/icons-webfont": "^3.62.0",
     "emojilib": "^4.0.3",
     "highlight.js": "^11.13.0",
+    "katex": "^0.19.4",
     "mermaid": "13.0.0",
     "xlsx": "^0.18.5"
   }

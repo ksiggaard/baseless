@@ -96,6 +96,8 @@ contextBridge.exposeInMainWorld("baseless", {
   pickImage: () => ipcRenderer.invoke("assets:pick-image"),
   pickAudio: () => ipcRenderer.invoke("assets:pick-audio"),
   pickVideo: () => ipcRenderer.invoke("assets:pick-video"),
+  pickFile: (kind) => ipcRenderer.invoke("assets:pick-file", kind || ""),
+  mediaSetGitExcluded: (excluded) => ipcRenderer.invoke("media:set-git-excluded", !!excluded),
   onMenuNewPage: (cb) => ipcRenderer.on("menu:new-page", () => cb()),
   onMenuFuzzyFinder: (cb) => ipcRenderer.on("menu:fuzzy-finder", () => cb()),
   onMenuCloseTab: (cb) => ipcRenderer.on("menu:close-tab", () => cb()),

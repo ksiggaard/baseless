@@ -20,8 +20,8 @@ A workspace is an ordinary folder. These are the things inside it:
 workspace.json        name, icon, read-only flag, regional settings, content settings, schema version, optional S3 storage settings + file manifest (`storage`)
 docs/*.md             pages (markdown files with a small settings header; drawing blocks use a ```baseless-drawing fence)
 log/*.ndjson          databases: saved change files
-assets/               images and covers
-attachments/          uploaded files
+assets/               central media library (images, video, audio, files, icons)
+attachments/          legacy uploaded files (still read and listed in Media)
 ai/                   optional workspace AI instructions, memory and skills (can be synced)
 local/                temporary search cache (safe to delete; rebuilt automatically)
 .baseless/            private settings, storage credentials and AI chats for this computer (not shared)
@@ -143,6 +143,7 @@ rejected with `locked`.
 | `set_workspace_readonly` | toggle the workspace read-only flag |
 | `workspace_set_mcp` | allow or disallow MCP access for this workspace (`allow_mcp` bool, stored in `workspace.json`; default allowed, app-wide MCP switch is separate and off by default) |
 | `workspace_set_content` | partial update of `workspace.json` `content`: `allow_emojis`, `allow_images`, `allow_cover_images`, `allow_icon_images`, `allow_icon_colors` (booleans, default true) and `allowed_file_formats` (array of `images`\|`audio`\|`video`\|`documents`\|`other`; default all, `[]` disables uploads); enforced on `set_icon`, `set_cover` and `store_asset`; allowed in read-only workspaces |
+| `workspace_set_media` | set workspace media settings in `workspace.json` `media`: `exclude_from_git` boolean (managed in the Media view; main process updates `.gitignore` and untracks media) |
 | `workspace_check` | simple broken check: exists, parses, `last_client` not newer |
 | `workspace_touch_client` | record the current app version as `last_client` |
 | `workspace_migrations` | read-only migration status: `schema_version` (workspace), `latest` (this build), `newer` (workspace needs a newer app), `pending` (each `{version, app_version, title, description, data_loss_risk}`) |
@@ -173,14 +174,19 @@ rejected with `locked`.
 | `duplicate_element` | duplicate a page/database with descendants |
 | `move_element` | set parent and sibling order |
 | `detach_row_page` | pull a database row page out of its database into a normal page (`pageId`, optional `parentId` = destination page; omitted/null = root sidebar). Removes the backing row and its database property values (properties are lost) while keeping the page title and content; appends at the end of the destination siblings; rejects plain pages, missing destinations, locked pages/databases and read-only workspaces |
-| `set_icon` | emoji/icon, uploaded image icon, or color; `kind: "workspace"` sets the workspace icon in `workspace.json` |
+| `set_icon` | emoji/icon, uploaded image icon (`image_base64`, stored in `assets/`), reused media path (`image_path`), or color; `kind: "workspace"` sets the workspace icon in `workspace.json` |
 | `set_cover` | cover image path + vertical position |
 | `set_favorite` | toggle favorite |
 | `set_locked` | toggle the lock on a page or database |
 | `set_private` | mark a page/database Private (`kind`, `id`, `private` bool): hidden from AI and MCP, inherited by descendants; persisted in page frontmatter / table metadata; rejected for AI/MCP callers |
 | `set_view_options` | per-view density (`compact`/`normal`/`comfy`), font (`sans`/`serif`/`mono`), TOC on/off, `max_width` px (null clears); on databases also `row_limit` (positive integer, or null = unlimited; default null), `view_tabs_position` (`left`\|`top`, default `left`), `layout` (`"table"`|`"list"`|`"board"`|`"calendar"`|`"dashboard"`|`"timeline"`, the All pages tab layout), `list_items` (the All pages List layout config, same shape), `board` (the All pages Board layout config, same shape as `upsert_view`'s `board`; null clears), `calendar` (the All pages Calendar layout config; null clears), `dashboard` (the All pages Dashboard layout config `{v?, columns?: 2|3|4, widgets?: [...]}`; validated structurally and forward-compatibly; null clears, absent keeps), `timeline` (the All pages Timeline layout config `{v?, start?, end?, zoom?, color_by?, properties?, show_property_names?}`; null clears, absent keeps), `page_layout` (database-wide page-property organization `{v?, tabs?: [{id, name}], sections?: [{id, name, tab?, columns?: 1|2, collapsed?: bool, properties?: [{key, size?: normal|large|full, mode?: default|compact|card|stat|callout|meter|records, style?: {rules?: [{id?, op: >|>=|<|<=|=|!=|contains, value, color}]}}]}]}`; validated structurally and forward-compatibly; null clears, absent keeps), `open_mode` (`"page"`\|`"modal"`\|`"panel"`, the All pages page-opening mode; null clears, absent keeps; invalid → `invalid open_mode '<x>' (expected page|modal|panel)`), `hide_all_rows` (bool, default false; hides the All pages tab when other views exist) and `show_view_counts` (bool, default true; page counts next to view tabs); `view_tabs_visibility` is accepted for compatibility but the view list is always visible |
 | `store_asset` | store bytes as a content-addressed asset, rejected when the filename's file-format category is disabled by workspace content settings |
-| `clean_orphaned_assets` | remove unreferenced assets older than a grace period |
+| `clean_orphaned_assets` | remove unreferenced assets under `assets/` older than a grace period (uses current page/cover/icon references) |
+| `media_library` | list all media files under `assets/`/`attachments/` plus S3-only manifest entries, with size/type/local/remote, references by page/database/workspace context, orphan flags and summary totals |
+| `delete_media` | delete a local media file under `assets/` or `attachments/`; refuses referenced files unless `force: true` |
+| `media_library` | list all media files (including S3-only manifest entries) with size/type/local/remote state, references by page/database/workspace, orphan flags and summary totals |
+| `delete_media` | delete a local media file under `assets/` or `attachments/`; refuses referenced files unless `force: true` |
+| `workspace_set_media` | set workspace media settings such as `exclude_from_git` (returns the normalized media settings) |
 
 ## Databases & relations
 

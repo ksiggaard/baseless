@@ -77,3 +77,10 @@ test("inline add cover stays hidden until its own row is hovered or focused", ()
     assert.doesNotMatch(sel, /\.view-chrome:hover/, "view-wide hover must not reveal Add cover");
   }
 });
+
+test("cover banner sits directly under the view topbar without main top padding", () => {
+  const rule = /main\.main:has\(> \.view-cover-slot > \.view-cover\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.ok(rule, "found cover-aligned main rule");
+  assert.match(rule, /padding-top:\s*0/, "main top padding is removed when a cover is present");
+  assert.doesNotMatch(css, /\.view-cover-slot\s*\{[^}]*margin-top:\s*[1-9]/, "cover slot has no top gap");
+});
