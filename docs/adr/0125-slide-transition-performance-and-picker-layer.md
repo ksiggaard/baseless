@@ -18,10 +18,14 @@ slide settings popover because `.confirm-overlay` (z-index 210) sat below
 
 ## Decision
 
-- **Clone the live slide for transition ghosts:** `cloneSlideTransitionGhost`
-  deep-clones the current `.slide-canvas` instead of re-rendering blocks. It
-  strips `.slide-step-enter`/`.slide-content-enter` animation classes, removes
-  `--slide-step-i`, pauses cloned video/audio and removes autoplay/controls.
+- **Reuse the live slide as the outgoing layer:** `detachSlideTransitionCanvas`
+  moves the current `.slide-canvas` into a fixed transition layer instead of
+  cloning or re-rendering it. It strips live animation classes and controls
+  from any video/audio, then removes the layer once the transition completes.
+  The next slide is pre-rendered during idle time (`preloadNextSlide`,
+  `requestIdleCallback`) when it has no async media/database blocks, and reused
+  directly by `draw({ canvas })` on the next navigation; stale preloads are
+  cancelled on refresh/cleanup.
 - **Compositor-friendly motion:** `fade`, `zoom` and `cover` use only
   `transform`/`opacity` (no animated `filter`); `blur` keeps its blur effect
   with a smaller radius. The incoming canvas gets `.slide-transition-active`
@@ -31,13 +35,16 @@ slide settings popover because `.confirm-overlay` (z-index 210) sat below
   animate opacity/transform only with `backwards` fill; content choreography
   animates at most 8 direct `.slide-canvas-inner` children and cancels its
   Web Animations on finish. Presenter state pushes are coalesced into the next
-  animation frame instead of serializing snapshots synchronously on each draw.
+  animation frame and deferred while a transition/overview animation is
+  running; the current preview reuses the live stage canvas instead of
+  re-rendering it.
 - **Media picker layering:** `.media-picker-overlay` gets `z-index: 600`, above
   the slide settings popover (500), so choosing a slide background is never
   obscured by settings.
 - **Docs/tests:** guide updated; `test/slide-transition-perf.test.ts` pins
-  picker stacking, clone-based ghosts, compositor-only branches, cleanup and
-  capped choreography; this ADR is indexed.
+  picker stacking, live-canvas outgoing layers, idle pre-rendering, deferred
+  presenter snapshots, compositor-only branches, cleanup and capped
+  choreography; this ADR is indexed.
 
 ## Consequences
 
@@ -45,9 +52,9 @@ slide settings popover because `.confirm-overlay` (z-index 210) sat below
   repaints, so motion stays smooth while retaining direction-aware push,
   fade, zoom, cover, flip, blur, rise, wipe and staggered entrances; the media
   picker is usable from the settings popover.
-- Negative / costs: cloned ghosts share a static snapshot of the old slide
-  (animated GIF/video frame is frozen, matching prior `noAutoplay` behavior);
-  blur remains intentionally slightly costlier only when explicitly selected.
-- Invariants: reduced-motion still skips transitions/entrances; ghost clones
-  never play audio/video; settings popover still closes after applying a
-  background pick.
+- Negative / costs: idle pre-rendering keeps one detached slide canvas in
+  memory (skipped for async inline-database/drawing slides); blur remains
+  intentionally slightly costlier only when explicitly selected.
+- Invariants: reduced-motion still skips transitions/entrances; the outgoing
+  layer is the same DOM node and is removed after the transition; settings
+  popover still closes after applying a background pick.

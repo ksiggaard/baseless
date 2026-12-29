@@ -30884,23 +30884,23 @@ function closeSlidesPlayer(opts = {}) {
   }
 }
 
-/** Cheap transition snapshot: deep-clone the already-rendered slide canvas
- *  instead of re-rendering images, drawings and inline databases. Strip live
- *  animation classes and freeze cloned media so the ghost is a still frame. */
-function cloneSlideTransitionGhost(source) {
-  const ghost = source.cloneNode(true);
+/** Reuse the already-rendered slide canvas as the outgoing transition layer.
+ *  Moving the live DOM avoids cloning/re-rendering images, drawings and inline
+ *  databases; it is removed as soon as the transition finishes. */
+function detachSlideTransitionCanvas(source, rect) {
+  const ghost = source;
   ghost.classList.remove("slide-content-enter", "slide-transition-active");
-  for (const node of ghost.querySelectorAll(".slide-step-enter, .slide-content-enter")) {
-    node.classList.remove("slide-step-enter", "slide-content-enter");
-    node.style.removeProperty("--slide-step-i");
-  }
-  for (const media of ghost.querySelectorAll("video, audio")) {
-    try { media.pause?.(); } catch { /* ignore */ }
-    media.removeAttribute("autoplay");
-    media.removeAttribute("controls");
-    media.setAttribute("muted", "");
-    media.setAttribute("tabindex", "-1");
-  }
+  ghost.classList.add("slide-zoom-ghost", "slide-transition-ghost");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.style.position = "fixed";
+  ghost.style.left = `${rect.left}px`;
+  ghost.style.top = `${rect.top}px`;
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  ghost.style.transformOrigin = "center center";
+  ghost.style.pointerEvents = "none";
+  ghost.style.zIndex = "6";
+  for (const media of ghost.querySelectorAll("video, audio")) media.removeAttribute("controls");
   return ghost;
 }
 
@@ -31077,12 +31077,17 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   };
 
   let presenterStateRaf = 0;
+  let pendingPresenterState = false;
+  let preloadedSlide = null; // { index, stepIndex, canvas }
+  let preloadHandle = 0;
+  let preloadUsesIdle = false;
   const sendPresenterState = () => {
     if (!slidesPresenterActive) return;
     refreshSlideshowTheme();
     const slide = currentSlide();
     const steps = stepsFor(index);
-    const canvas = renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true, ...slideThemeOpts });
+    const stageCanvas = !transitionAnimating ? stage.querySelector(".slide-canvas") : null;
+    const canvas = stageCanvas || renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true, ...slideThemeOpts });
     const nextIdx = index + 1 < slides.length ? index + 1 : null;
     const nextBlocks = nextIdx != null ? (slides[nextIdx]?.blocks || []) : null;
     const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, noAutoplay: true, ...slideThemeOpts }) : null;
@@ -31107,11 +31112,48 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     try { Promise.resolve(api.updateSlidesPresenter?.(payload)).catch(() => {}); } catch { /* ignore */ }
   };
   const schedulePresenterState = () => {
-    if (!slidesPresenterActive || presenterStateRaf) return;
+    if (!slidesPresenterActive) return;
+    if (transitionAnimating || overviewAnimating) { pendingPresenterState = true; return; }
+    if (presenterStateRaf) return;
     presenterStateRaf = requestAnimationFrame(() => {
       presenterStateRaf = 0;
       sendPresenterState();
     });
+  };
+  const cancelPreload = () => {
+    if (!preloadHandle) return;
+    try {
+      if (preloadUsesIdle && typeof cancelIdleCallback === "function") cancelIdleCallback(preloadHandle);
+      else clearTimeout(preloadHandle);
+    } catch { /* ignore */ }
+    preloadHandle = 0;
+  };
+  const preloadNextSlide = () => {
+    if (!alive() || overviewOpen || transitionAnimating) return;
+    const nextIndex = index + 1;
+    if (nextIndex >= slides.length) return;
+    if (preloadedSlide && preloadedSlide.index !== nextIndex) preloadedSlide = null;
+    if ((preloadedSlide && preloadedSlide.index === nextIndex) || preloadHandle) return;
+    const nextBlocks = slides[nextIndex]?.blocks || [];
+    // Async media/database slides load asynchronously and refresh the player;
+    // keep preloading to synchronously-renderable slides so it stays invisible.
+    if (nextBlocks.some((b) => b && (b.type === "inlinedb" || b.type === "drawing"))) return;
+    const run = () => {
+      preloadHandle = 0;
+      if (!alive() || overviewOpen || transitionAnimating || index + 1 !== nextIndex) return;
+      if (preloadedSlide && preloadedSlide.index === nextIndex) return;
+      refreshSlideshowTheme();
+      const canvas = renderSlideCanvas(nextBlocks, { pageId, stepLimit: 0, noAutoplay: true, ...slideThemeOpts });
+      preloadedSlide = { index: nextIndex, stepIndex: 0, canvas };
+    };
+    preloadUsesIdle = typeof window.requestIdleCallback === "function";
+    preloadHandle = preloadUsesIdle ? window.requestIdleCallback(run, { timeout: 700 }) : setTimeout(run, 80);
+  };
+  const takePreloadedSlide = (targetIndex, targetStep) => {
+    if (!preloadedSlide || preloadedSlide.index !== targetIndex || preloadedSlide.stepIndex !== targetStep) return null;
+    const canvas = preloadedSlide.canvas;
+    preloadedSlide = null;
+    return canvas;
   };
   const updateCounter = () => {
     const steps = stepsFor(index);
@@ -31128,16 +31170,28 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     const slideBlocks = currentSlide().blocks;
     const steps = splitSlideSteps(slideBlocks);
     stepIndex = Math.max(0, Math.min(steps.length - 1, stepIndex));
-    const canvas = renderSlideCanvas(slideBlocks, {
-      pageId,
-      stepLimit: stepIndex,
-      animateSteps: !!opts.animateSteps,
-      ...slideThemeOpts,
-    });
+    let canvas = opts.canvas || null;
+    if (canvas && preloadedSlide && preloadedSlide.canvas === canvas) preloadedSlide = null;
+    if (canvas) {
+      for (const video of canvas.querySelectorAll("video")) {
+        video.setAttribute("autoplay", "");
+        video.muted = true;
+        try { video.play?.()?.catch?.(() => {}); } catch { /* ignore */ }
+      }
+    } else {
+      canvas = renderSlideCanvas(slideBlocks, {
+        pageId,
+        stepLimit: stepIndex,
+        animateSteps: !!opts.animateSteps,
+        ...slideThemeOpts,
+      });
+    }
     stage.replaceChildren(canvas);
     if (opts.enter && !reduceMotion) playSlideEntrance(canvas, opts.direction || 1);
     updateCounter();
     overviewGrid.querySelectorAll(".slides-player-thumb").forEach((b, i) => b.classList.toggle("active", i === index));
+    cancelPreload();
+    if (!transitionAnimating) preloadNextSlide();
   };
 
   /** Reveal/hide step nodes on the current canvas in place. Future steps
@@ -31196,6 +31250,8 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   const refreshPlayerSlides = () => {
     if (!alive()) return;
     if (overviewAnimating || transitionAnimating) { pendingPlayerRefresh = true; return; }
+    cancelPreload();
+    preloadedSlide = null;
     const currentCanvas = stage.querySelector(".slide-canvas");
     const wasHidden = !!(currentCanvas && currentCanvas.style.visibility === "hidden");
     draw();
@@ -31230,41 +31286,33 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     const targetBlocks = slides[targetIndex]?.blocks || [];
     const transition = resolveSlideTransition(targetBlocks, pageDefaultTransition);
     const oldCanvas = stage.querySelector(".slide-canvas");
-    if (reduceMotion || transition === "none" || !oldCanvas || typeof oldCanvas.animate !== "function") {
+    const targetStep = clampStep(targetIndex, nextStep);
+    const cachedCanvas = takePreloadedSlide(targetIndex, targetStep);
+    const drawTarget = (enter) => {
       index = targetIndex;
-      stepIndex = clampStep(index, nextStep);
-      draw({ enter: !reduceMotion && transition !== "none", direction });
+      stepIndex = targetStep;
+      draw({ enter, direction, canvas: cachedCanvas });
+    };
+    if (reduceMotion || transition === "none" || !oldCanvas || typeof oldCanvas.animate !== "function") {
+      drawTarget(!reduceMotion && transition !== "none");
       return;
     }
     const rect = oldCanvas.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) {
-      index = targetIndex;
-      stepIndex = clampStep(index, nextStep);
-      draw({ enter: !reduceMotion && transition !== "none", direction });
+      drawTarget(!reduceMotion && transition !== "none");
       return;
     }
-    const ghost = cloneSlideTransitionGhost(oldCanvas);
-    ghost.classList.add("slide-zoom-ghost", "slide-transition-ghost");
-    ghost.setAttribute("aria-hidden", "true");
-    ghost.style.position = "fixed";
-    ghost.style.left = `${rect.left}px`;
-    ghost.style.top = `${rect.top}px`;
-    ghost.style.width = `${rect.width}px`;
-    ghost.style.height = `${rect.height}px`;
-    ghost.style.transformOrigin = "center center";
-    ghost.style.pointerEvents = "none";
-    ghost.style.zIndex = "6";
+    const ghost = detachSlideTransitionCanvas(oldCanvas, rect);
     overlay.append(ghost);
-    index = targetIndex;
-    stepIndex = clampStep(index, nextStep);
-    draw({ enter: true, direction });
+    transitionAnimating = true;
+    drawTarget(true);
     const newCanvas = stage.querySelector(".slide-canvas");
     if (!newCanvas || typeof newCanvas.animate !== "function") {
       ghost.remove();
+      transitionAnimating = false;
       return;
     }
     newCanvas.classList.add("slide-transition-active");
-    transitionAnimating = true;
     let finished = false;
     const anims = [];
     const done = () => {
@@ -31282,7 +31330,11 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       }
       transitionAnimating = false;
       if (activeTransitionFinish === done) activeTransitionFinish = null;
-      if (alive()) flushPlayerRefresh();
+      if (alive()) {
+        if (pendingPresenterState) { pendingPresenterState = false; schedulePresenterState(); }
+        preloadNextSlide();
+        flushPlayerRefresh();
+      }
     };
     activeTransitionFinish = done;
     const ease = "cubic-bezier(.2, .85, .25, 1)";
@@ -31510,6 +31562,9 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   slidesPlayerCleanup = () => {
     playerClosed = true;
     if (presenterStateRaf) { cancelAnimationFrame(presenterStateRaf); presenterStateRaf = 0; }
+    cancelPreload();
+    preloadedSlide = null;
+    pendingPresenterState = false;
     finishActiveTransition();
     if (slidesPlayerRefresh === refreshPlayerSlides) slidesPlayerRefresh = null;
     if (activeSlidesPlayer === playerBridge) activeSlidesPlayer = null;

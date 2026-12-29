@@ -15,13 +15,15 @@ test("slide background media picker renders above the slide settings popover", (
   assert.ok(z > settingsZ && z >= 500, `media picker z-index (${z}) is above slide settings popover (${settingsZ})`);
 });
 
-test("slide transitions clone the current canvas instead of re-rendering and avoid expensive paint effects", () => {
-  assert.match(app, /function cloneSlideTransitionGhost\(/);
+test("slide transitions reuse the live canvas instead of cloning or re-rendering and avoid expensive paint effects", () => {
+  assert.match(app, /function detachSlideTransitionCanvas\(/);
+  assert.doesNotMatch(app, /cloneSlideTransitionGhost/);
   const goStart = app.indexOf("const goToSlide = (");
   const goEnd = app.indexOf("const openOverview = (", goStart);
   const go = goStart >= 0 && goEnd > goStart ? app.slice(goStart, goEnd) : "";
   assert.ok(go, "found goToSlide");
-  assert.match(go, /cloneSlideTransitionGhost\(oldCanvas\)/);
+  assert.match(go, /detachSlideTransitionCanvas\(oldCanvas, rect\)/);
+  assert.doesNotMatch(go, /cloneNode\(/, "transition outgoing canvas is the live DOM, not a deep clone");
   assert.doesNotMatch(go, /renderSlideCanvas\(currentSlide\(\)\.blocks/, "transition ghost reuses the live canvas DOM");
 
   for (const name of ["fade", "zoom", "cover"]) {
@@ -59,9 +61,22 @@ test("content choreography is capped to a few direct groups and cleans up its an
   assert.match(entrance, /\.cancel\(\)/);
 });
 
+test("the player pre-renders the next slide during idle and defers presenter snapshots until transitions finish", () => {
+  const playerStart = app.indexOf("function openSlidesPlayer(");
+  const player = playerStart >= 0 ? app.slice(playerStart) : "";
+  assert.ok(player, "found openSlidesPlayer");
+  assert.match(player, /preloadNextSlide/);
+  assert.match(player, /requestIdleCallback/);
+  assert.match(player, /preloadedSlide/);
+  assert.match(player, /transitionAnimating/);
+  assert.match(player, /pendingPresenterState/);
+  assert.match(player, /detachSlideTransitionCanvas/);
+});
+
 test("slide transition performance and picker layering are documented", () => {
   assert.match(guide, /cloned from the live slide|smoothly/i);
-  assert.match(adr, /cloneSlideTransitionGhost/);
+  assert.match(adr, /detachSlideTransitionCanvas/);
+  assert.match(adr, /requestIdleCallback/);
   assert.match(adr, /z-index:\s*600/);
   assert.match(index, /0125-slide-transition-performance-and-picker-layer\.md/);
 });
