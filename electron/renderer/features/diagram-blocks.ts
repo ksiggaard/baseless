@@ -630,7 +630,7 @@ export function createDiagramBlockFeature(ctx: DiagramBlockContext) {
   }
   return {
     scheduleMermaidRender, renderMermaidPreview, mermaidDiagramTitle, closeMermaidBgMenu,
-    exportMermaidSvg, openMermaidFullscreen, scheduleMathRender, renderMathPreview,
+    exportMermaidSvg, openMermaidFullscreen, openMermaidBgMenu, scheduleMathRender, renderMathPreview,
     renderMathBlock, renderGraphPreview, renderGraphBlock,
   };
 }

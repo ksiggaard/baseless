@@ -80,7 +80,7 @@ export function createSidebarViewFeature(ctx: SidebarViewContext) {
   importData: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7M5.2 7l2.8 2.8L10.8 7M3 13h10"/></svg>',
   exportData: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10.5v-7M5.2 6l2.8-2.8L10.8 6M3 13h10"/></svg>',
 };
-  let lastCompactRecentLimit = null;
+  let lastCompactRecentLimit: any = null;
 
   /** Recent pages/databases currently visible in the compact rail, newest first. */
   function compactRecentEntries() {
@@ -420,6 +420,14 @@ export function createSidebarViewFeature(ctx: SidebarViewContext) {
     workspaceMenuEl = null;
   }
 
+  function closeWorkspaceMenuIfOutside(target: any): void {
+    if (workspaceMenuEl && !workspaceMenuEl.contains(target) && !target.closest?.(".workspace-btn")) closeWorkspaceMenu();
+  }
+
+  function compactSidebarNeedsRender(): boolean {
+    return state.sidebarMode === "compact" && compactRecentLimit(window.innerHeight) !== lastCompactRecentLimit;
+  }
+
   function openUpdateSettings() {
     closeWorkspaceMenu();
     openSettings({ tab: "about" });
@@ -513,6 +521,7 @@ export function createSidebarViewFeature(ctx: SidebarViewContext) {
     renderCompactSidebar, renderWorkspaceReloadButton, renderSidebarSearchButton,
     renderSidebarPinnedTools, renderSidebarContent, renderSidebar, closeReloadMenu, openReloadMenu,
     closeWorkspaceMenu, toggleWorkspaceMenu, runWorkspaceMenu, openCustomizeSidebarDialog,
-    renderSidebarUpdateDot, renderSidebarFoot, gitLogoSvg, PAGE_ICONS,
+    renderSidebarUpdateDot, renderSidebarFoot, gitLogoSvg, PAGE_ICONS, compactRecentEntries,
+    closeWorkspaceMenuIfOutside, compactSidebarNeedsRender,
   };
 }

@@ -1319,5 +1319,8 @@ export function createAudioVideoBlockFeature(ctx: AudioVideoBlockContext) {
     renderAudioBlock, renderAudioBar, renderAudioRecordingBlock, startAudioRecording, stopAudioRecording,
     renderVideoBlock, renderVideoBar, renderVideoRecordingBlock, openVideoChooser, pickVideoFileForBlock,
     startVideoRecording, stopVideoRecording, audioPlayer, isRecordingPage: onRecordingPage,
+    openAudioChooser, syncAudioUi,
+    getAudioRecording: () => audioRecorder,
+    getVideoRecording: () => videoRecorder,
   };
 }

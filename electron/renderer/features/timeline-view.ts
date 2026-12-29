@@ -572,5 +572,5 @@ export function createTimelineFeature(ctx: TimelineContext) {
     window.addEventListener("scroll", hideTimelineTooltip, true);
     window.addEventListener("resize", hideTimelineTooltip);
   }
-  return { renderTimeline, openTimelineOptionsDialog, saveTimelineConfig, hideTimelineTooltip };
+  return { renderTimeline, openTimelineOptionsDialog, saveTimelineConfig, hideTimelineTooltip, timelineValueNode };
 }

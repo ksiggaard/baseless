@@ -324,5 +324,7 @@ export function createWorkspaceSwitchFeature(ctx: WorkspaceSwitchContext) {
   return {
     ensureWorkspaceMigrations, resetWorkspaceCaches, applyWorkspaceInfo, closeSwitchDialog,
     openSwitchWorkspaceDialog, promptText,
+    getWindowPresenceKey: () => windowPresenceKey,
+    setWindowPresenceKey: (key: string) => { windowPresenceKey = key; },
   };
 }

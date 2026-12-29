@@ -980,7 +980,7 @@ const el = (tag, attrs = {}, ...children) => {
 };
 
 const chartFeature = createChartFeature({ el, state, api });
-const { fetchChartTable, renderChartPreview, scheduleChartRender, openChartConfigDialog, clearChartTableCache, getCachedChartTable } = chartFeature;
+const { fetchChartTable, renderChartPreview, scheduleChartRender, openChartConfigDialog, hideChartTooltip, clearChartTableCache, getCachedChartTable } = chartFeature;
 
 const dashboardFeature = createDashboardFeature({
   el, state, showToast, rerenderMain, currentReadonly, tableViewState, dbRequest, reloadTable,
@@ -994,7 +994,7 @@ const timelineFeature = createTimelineFeature({
   setTableViewOptions, openDatabaseRow, propertyPill, numberDisplayNode, rollupNumericDisplayNode,
   formulaValueNode, buttonConfigFromDef, moveAcrossDivider, dividerRowEl,
 });
-const { renderTimeline, openTimelineOptionsDialog } = timelineFeature;
+const { renderTimeline, openTimelineOptionsDialog, timelineValueNode } = timelineFeature;
 
 const workspaceSwitchFeature = createWorkspaceSwitchFeature({
   el, state, api, render, renderIconEl, showToast, workspaceReadonly, adoptMeta,
@@ -1004,7 +1004,7 @@ const workspaceSwitchFeature = createWorkspaceSwitchFeature({
 });
 const {
   ensureWorkspaceMigrations, resetWorkspaceCaches, applyWorkspaceInfo, closeSwitchDialog,
-  openSwitchWorkspaceDialog, promptText,
+  openSwitchWorkspaceDialog, promptText, getWindowPresenceKey, setWindowPresenceKey,
 } = workspaceSwitchFeature;
 
 const sidebarViewFeature = createSidebarViewFeature({
@@ -1022,8 +1022,22 @@ const {
   renderCompactSidebar, renderWorkspaceReloadButton, renderSidebarSearchButton,
   renderSidebarPinnedTools, renderSidebarContent, renderSidebar, closeReloadMenu, openReloadMenu,
   closeWorkspaceMenu, toggleWorkspaceMenu, runWorkspaceMenu, openCustomizeSidebarDialog,
-  renderSidebarUpdateDot, renderSidebarFoot, gitLogoSvg, PAGE_ICONS,
+  renderSidebarUpdateDot, renderSidebarFoot, gitLogoSvg, PAGE_ICONS, compactRecentEntries,
+  closeWorkspaceMenuIfOutside, compactSidebarNeedsRender,
 } = sidebarViewFeature;
+
+const revisionViewFeature = createRevisionViewFeature({
+  el, state, api, render, renderIconEl, showToast, confirmDialog, currentReadonly,
+  defaultTypeIcon, reload, renderInlineHtml,
+  withGitBusy: (...args) => gitViewFeature.withGitBusy(...args),
+  scheduleMermaidRender: (...args) => diagramBlockFeature.scheduleMermaidRender(...args),
+  highlightCode: (...args) => codeBlockFeature.highlightCode(...args),
+  assetFileUrl: (...args) => imageBlockFeature.assetFileUrl(...args),
+});
+const {
+  exitRevisionMode, openRevisionMode, loadRevisionCommits, loadRevisionDiff, restoreRevision,
+  renderRevisionView, renderRevisionDocument, renderRevisionDiff, renderRevisionRowProperties,
+} = revisionViewFeature;
 
 const pageMenuFeature = createPageMenuFeature({
   el, state, api, platform: APP_PLATFORM, showToast, workspaceReadonly, applyViewOption,
@@ -1042,20 +1056,7 @@ const slidesAccordionFeature = createSlidesAccordionFeature({
   newColumnGroupId, newEmptyBlock, openSlideSettingsPopover, renderBlockRow, rerenderMain,
   setSlideSpeakerNotes, updateSlidesPreview,
 });
-const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp } = slidesAccordionFeature;
-
-const revisionViewFeature = createRevisionViewFeature({
-  el, state, api, render, renderIconEl, showToast, confirmDialog, currentReadonly,
-  defaultTypeIcon, reload, renderInlineHtml,
-  withGitBusy: (...args) => gitViewFeature.withGitBusy(...args),
-  scheduleMermaidRender: (...args) => diagramBlockFeature.scheduleMermaidRender(...args),
-  highlightCode: (...args) => codeBlockFeature.highlightCode(...args),
-  assetFileUrl: (...args) => imageBlockFeature.assetFileUrl(...args),
-});
-const {
-  exitRevisionMode, openRevisionMode, loadRevisionCommits, loadRevisionDiff, restoreRevision,
-  renderRevisionView, renderRevisionDocument, renderRevisionDiff, renderRevisionRowProperties,
-} = revisionViewFeature;
+const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, slidesCollapsedSet } = slidesAccordionFeature;
 
 const topbarViewFeature = createTopbarViewFeature({
   el, state, api, platform: APP_PLATFORM, brandSvg, chevronIcon, closeTab, defaultTypeIcon, goHistory,
@@ -1146,6 +1147,7 @@ const {
   renderAudioBlock, renderAudioBar, renderAudioRecordingBlock, startAudioRecording, stopAudioRecording,
   renderVideoBlock, renderVideoBar, renderVideoRecordingBlock, openVideoChooser, pickVideoFileForBlock,
   startVideoRecording, stopVideoRecording, audioPlayer, isRecordingPage: onRecordingPage,
+  openAudioChooser, syncAudioUi, getAudioRecording, getVideoRecording,
 } = audioVideoFeature;
 
 const diagramBlockFeature = createDiagramBlockFeature({
@@ -1153,7 +1155,7 @@ const diagramBlockFeature = createDiagramBlockFeature({
 });
 const {
   scheduleMermaidRender, renderMermaidPreview, mermaidDiagramTitle, closeMermaidBgMenu,
-  exportMermaidSvg, openMermaidFullscreen, scheduleMathRender, renderMathPreview,
+  exportMermaidSvg, openMermaidFullscreen, openMermaidBgMenu, scheduleMathRender, renderMathPreview,
   renderMathBlock, renderGraphPreview, renderGraphBlock,
 } = diagramBlockFeature;
 
@@ -2286,8 +2288,8 @@ function syncWindowPresence() {
   if (state.cardModal && state.cardModal.pageId) ids.add(state.cardModal.pageId);
   const pages = [...ids].sort();
   const key = pages.join("\n");
-  if (key === windowPresenceKey) return;
-  windowPresenceKey = key;
+  if (key === getWindowPresenceKey()) return;
+  setWindowPresenceKey(key);
   Promise.resolve(api.setWindowPages(pages)).then((res) => {
     if (!res || !res.ok || !Array.isArray(res.pages)) return;
     state.otherWindowPages = new Set(res.pages);
@@ -20331,11 +20333,13 @@ function renderBlockRow(block, index, blocks) {
     },
     onfocus: () => setActiveBlock(uid),
   });
+  const audioRecorder = getAudioRecording();
   if (audioRecorder && audioRecorder.insertUid != null && String(audioRecorder.insertUid) === String(uid) && onRecordingPage(audioRecorder)) {
     const attrs = rowAttrs();
     attrs.class = `${attrs.class} block-audio audio-recording-row`;
     return el("div", attrs, renderAudioRecordingBlock(audioRecorder));
   }
+  const videoRecorder = getVideoRecording();
   if (videoRecorder && videoRecorder.insertUid != null && String(videoRecorder.insertUid) === String(uid) && onRecordingPage(videoRecorder)) {
     const attrs = rowAttrs();
     attrs.class = `${attrs.class} block-video video-recording-row`;
@@ -28878,7 +28882,7 @@ function renderSidebarResizer(sidebarEl) {
 document.addEventListener("scroll", () => { if (slash) renderSlashMenu(); }, true);
 window.addEventListener("resize", () => {
   if (slash) renderSlashMenu();
-  if (state.sidebarMode === "compact" && compactRecentLimit(window.innerHeight) !== lastCompactRecentLimit) render();
+  if (compactSidebarNeedsRender()) render();
   refreshAiPlacement();
   queueViewTabsResponsive();
 });
@@ -28889,7 +28893,7 @@ document.addEventListener("mousedown", (e) => {
   if (iconPicker && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn") && !e.target.closest?.(".icon-picker-anchor")) closeIconPicker();
   if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
   if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
-  if (workspaceMenuEl && !workspaceMenuEl.contains(e.target) && !e.target.closest?.(".workspace-btn")) closeWorkspaceMenu();
+  closeWorkspaceMenuIfOutside(e.target);
   if (state.overallCalendar.sourcesOpen && !e.target.closest?.(".overall-calendar-source-drawer, .overall-calendar-sources-btn")) {
     state.overallCalendar.sourcesOpen = false;
     if (state.selection.kind === "calendar") render();

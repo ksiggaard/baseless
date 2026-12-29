@@ -467,5 +467,5 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
     }
     return null;
   }
-  return { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp };
+  return { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, slidesCollapsedSet };
 }
