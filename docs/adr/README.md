@@ -153,3 +153,4 @@ status line.
 | [0120](0120-id-property.md) | ID property type: per-database unique generated IDs from row id with configurable prefix/suffix affixes, backfill on add/convert and immutable cells | accepted |
 | [0121](0121-workspace-home.md) | Dynamic Workspace Home space: configurable `home` in workspace.json, recent opened/edited items, upcoming database dates, workspace insights and right-click page/row pins | accepted |
 | [0122](0122-slides-second-screen-presenter-view.md) | Slides second screen + presenter view: per-slide speaker notes in ```slide settings, synchronized presenter window with notes, navigation controls and small current/next slide previews | accepted |
+| [0123](0123-slides-theme-animations-presenter-layout-notes.md) | Slides per-deck locked color theme with active-theme fallback, refined transitions/content choreography, presenter layout presets and rich Markdown speaker notes editable from the presenter window | accepted |

@@ -846,6 +846,30 @@ function fontStack(kind, id, options = FONT_OPTIONS) {
   return (opts.find((f) => f.id === id) || opts[0] || FONT_OPTIONS[kind][0]).stack;
 }
 
+/** Resolve a slideshow's optional locked general color theme. An empty lock
+ *  follows the active app theme; a lock that is unknown or unavailable (for
+ *  example System on a non-Omarchy machine) safely falls back to the active
+ *  theme instead of changing the deck to an arbitrary palette. */
+export function resolveSlideshowTheme(lockId, rawTheme, fontOptions = FONT_OPTIONS) {
+  const active = normalizeThemeSettings(rawTheme, fontOptions);
+  const requested = typeof lockId === "string" ? lockId.trim() : "";
+  const available = (id) => id === SYSTEM_THEME_ID
+    ? !!systemThemeSchemes
+    : GENERAL_SCHEMES.some((s) => s.id === id);
+  const locked = !!requested && available(requested);
+  const general = locked ? requested : active.general;
+  const settings = normalizeThemeSettings({ ...active, general, generalRandom: "" }, fontOptions);
+  return {
+    requested,
+    locked,
+    fallback: !!requested && !locked,
+    id: general,
+    scheme: generalScheme(general),
+    settings,
+    vars: themeCssVars(settings, fontOptions),
+  };
+}
+
 /** CSS custom properties implementing a theme: general colors, code panel +
  *  syntax tokens, default highlight background and the three font families/sizes. */
 export function themeCssVars(raw, fontOptions = FONT_OPTIONS) {

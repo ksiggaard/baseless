@@ -373,7 +373,11 @@ markdown file still works:
 Speaker notes for each slide are stored in the same ` ```slide ` settings block
 as `"notes": "…"`. Every slide in the editor accordion has a **Speaker notes**
 box underneath its blocks; type notes there and they appear in the Presenter
-view on the second screen. Notes are never shown on the slide itself.
+view on the second screen. Notes are never shown on the slide itself. Speaker
+notes support Markdown styling and bullets — `**bold**`, `*italic*`, `` `code` ``
+and `- bullet` or `1. numbered` lines render with formatting in the presenter
+view, and the speaker notes box has compact **B**, **I**, **•** and **1.**
+formatting buttons.
 
 Click the settings gear in the preview header or the tune button on a slide
 accordion header to change the same fields without writing JSON. **Layout** is
@@ -394,7 +398,12 @@ overlay), **Quote** (`quote` — centered pull quote), **Statement** (`statement
 **Background image** (choose/change/remove an asset; fit `cover`/`contain`,
 position presets, and a 0–100% darkening scrim), **Gradient overlay** (`None`,
 `Darker gradient` or `Lighter gradient`, with a 0–100% strength), this slide's
-**Transition**, and the **All slides transition** page default. Gradients sit
+**Transition**, and the **All slides transition** page default. **Slideshow color
+theme** locks a color theme to the whole slideshow, independent of the active
+app theme; **Follow active theme** is the default. The locked theme is used in
+the editor preview, presentation, overview and presenter previews. If the
+chosen theme is unavailable (for example a removed theme or System without
+Omarchy), slides safely fall back to the active app theme. Gradients sit
 on top of the background image to keep text readable; the lighter gradient
 switches slide text to a dark ink. Auto layouts adapt to their content: single
 headings become title/section slides, consecutive images become an image
@@ -406,22 +415,40 @@ rendered in the slide. Manual side-by-side layouts can also use the regular
 **Second screen / Presenter view.** Click **Second screen** beside **Present**
 to open the presenter window on another display (or as a floating window on a
 single display) and start the slides presentation in sync. The presenter view
-shows the current slide's **speaker notes** in large type, a smaller preview
-of the current and next slide, slide/step counters, a clock and elapsed timer,
-and controls to go to the start, previous, next, end, jump to a slide, or exit.
-The current slide gets the largest preview area, with speaker notes beside it
-and the next slide preview showing its title underneath. While presenter mode
-is active the presentation screen hides its bottom controls and overview
-button, leaving the slide clean for the audience. Arrow keys,
-Space/PageUp/PageDown, Home/End and `Esc` work in the presenter window too.
-Closing the presenter window or leaving the presentation closes the linked
-window.
+shows the current slide's **speaker notes** with Markdown formatting and
+bullets in large type, a smaller preview of the current and next slide,
+slide/step counters, a clock and elapsed timer, and controls to go to the
+start, previous, next, end, jump to a slide, or exit. The current slide gets
+the largest preview area, with speaker notes beside it and the next slide
+preview showing its title underneath. While presenter mode is active the
+presentation screen hides its bottom controls and overview button, leaving the
+slide clean for the audience. Arrow keys, Space/PageUp/PageDown, Home/End and
+`Esc` work in the presenter window too. Closing the presenter window or leaving
+the presentation closes the linked window.
+
+The presenter top bar has a layout picker so you can choose how much space
+each panel takes: **Slides focus** (large current slide with compact notes),
+**Balanced** (equal space), **Notes focus** (large speaker notes with compact
+previews) and **Stacked** (slide previews across the top, notes below). The
+choice is remembered between presentations.
+
+Speaker notes are read-only in the presenter view by default. Click **Edit
+notes** to unlock the rich Markdown editor, use the **B**, **I**, **Code**,
+**• List**, **1. List** and **H** toolbar buttons (or `Ctrl/Cmd+B` /
+`Ctrl/Cmd+I`) to format styling and bullets, then click **Done** to lock the
+notes again. Edits are saved back into the slide's ` ```slide ` settings block
+and appear in the editor's speaker notes box as well. If the page is read-only
+or locked, the edit button is disabled.
 
 **Presentation.** Click **Present** to open the fullscreen presentation;
 arrow keys (or Space/PageDown, Home/End), on-screen buttons, clicking the
 stage and right-click navigate steps and slides. Slides animate with a
-direction-aware `slide` push by default, or `fade`, `zoom` or `none` per slide
-(overriding the page default); reduced-motion settings skip animations. Press
+direction-aware `slide` push by default, or `push`, `fade`, `zoom`, `cover`,
+`flip`, `blur`, `rise`, `wipe` or `none` per slide (overriding the page default).
+Transitions use spring-like easing with ghost snapshots, and slide content
+choreographs in with a short stagger; revealed steps also enter with a subtle
+blur/rise stagger, and overview cards cascade in. Reduced-motion settings skip
+animations. Press
 `Esc` or use the Exit button to leave. Press `H` (or the visibility button in
 the control bar) to hide/show the bottom presenter controls and overview
 button; moving the mouse to the bottom edge reveals them again. The

@@ -3,7 +3,7 @@ export type Slide = { index: number; blocks: SlideBlock[] };
 export type SlideBlockGroup = { kind: string; blocks?: SlideBlock[]; block?: SlideBlock; columns?: SlideBlockGroup[][]; columnsCount?: number };
 export type SlideLayout = "empty" | "title" | "section" | "image-grid" | "media" | "cards" | "content" | "split" | "media-left" | "sidebar-left" | "sidebar-right" | "columns-2" | "columns-3" | "columns-4" | "comparison" | "full-image" | "quote" | "statement" | "center" | "cover";
 export type SlideLayoutInfo = { id: string; label: string; hint: string };
-export type SlideTransition = "slide" | "fade" | "zoom" | "none";
+export type SlideTransition = "slide" | "push" | "fade" | "zoom" | "cover" | "flip" | "blur" | "rise" | "wipe" | "none";
 export type SlideSettings = {
   layout?: Exclude<SlideLayout, "empty"> | "auto";
   transition?: SlideTransition;

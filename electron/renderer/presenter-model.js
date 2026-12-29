@@ -1,7 +1,19 @@
 // Pure helpers for the presenter (second screen) window: keyboard command
 // mapping, state normalization and slide/step counter formatting.
 
-export const PRESENTER_COMMANDS = ["next", "prev", "first", "last", "goto", "close"];
+export const PRESENTER_COMMANDS = ["next", "prev", "first", "last", "goto", "close", "notes"];
+
+/** Named presenter-window layouts: how much space notes and previews take. */
+export const PRESENTER_LAYOUTS = [
+  { id: "slides", label: "Slides focus", hint: "Large current-slide preview with compact speaker notes beside it" },
+  { id: "balanced", label: "Balanced", hint: "Equal space for speaker notes and slide previews" },
+  { id: "notes", label: "Notes focus", hint: "Large speaker notes with compact slide previews" },
+  { id: "stack", label: "Stacked", hint: "Slide previews across the top and speaker notes below" },
+];
+
+export function normalizePresenterLayout(value) {
+  return PRESENTER_LAYOUTS.some((l) => l.id === value) ? value : "slides";
+}
 
 /** Keyboard key → presenter command (or null). */
 export function presenterCommandFromKey(key) {
@@ -38,11 +50,13 @@ export function normalizePresenterState(raw) {
   const nextTitle = typeof src.nextTitle === "string" && src.nextTitle.trim()
     ? src.nextTitle.trim()
     : (nextOutline ? nextOutline.title : (nextIndex != null ? `Slide ${nextIndex + 1}` : ""));
+  const notesEditable = src.notesEditable === true;
   return {
     pageId: typeof src.pageId === "string" ? src.pageId : "",
     pageTitle: typeof src.pageTitle === "string" && src.pageTitle.trim() ? src.pageTitle.trim() : "Slides",
     index, stepIndex, slideCount, stepCount,
     notes: typeof src.notes === "string" ? src.notes : "",
+    notesEditable,
     slideHtml: typeof src.slideHtml === "string" ? src.slideHtml : "",
     nextHtml: typeof src.nextHtml === "string" ? src.nextHtml : "",
     nextNotes: typeof src.nextNotes === "string" ? src.nextNotes : "",
@@ -62,4 +76,55 @@ export function presenterCounter(state) {
   if (stepCount <= 1) return base;
   const stepIndex = Math.max(0, Math.min(stepCount - 1, Math.trunc(Number(s.stepIndex)) || 0));
   return `${base} · Step ${stepIndex + 1} of ${stepCount}`;
+}
+
+
+/** Apply a lightweight Markdown formatting action to the speaker-notes
+ *  source text. Returns the new text plus the selection to restore. */
+export function applyNotesFormat(text, selectionStart, selectionEnd, action) {
+  const src = String(text ?? "");
+  const len = src.length;
+  const clamp = (n) => Math.max(0, Math.min(len, Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : 0));
+  let start = clamp(selectionStart);
+  let end = clamp(selectionEnd);
+  if (end < start) [start, end] = [end, start];
+  const act = String(action || "");
+  const wrap = (marker, placeholder) => {
+    const selected = src.slice(start, end);
+    const body = selected || placeholder;
+    const next = src.slice(0, start) + marker + body + marker + src.slice(end);
+    const innerStart = start + marker.length;
+    return { text: next, selectionStart: innerStart, selectionEnd: innerStart + body.length };
+  };
+  if (act === "bold") return wrap("**", "bold text");
+  if (act === "italic") return wrap("*", "italic text");
+  if (act === "code") return wrap("`", "code");
+
+  const lineStart = src.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+  let lineEnd = src.indexOf("\n", end);
+  if (lineEnd < 0) lineEnd = src.length;
+  const block = src.slice(lineStart, lineEnd);
+  const lines = block.split("\n");
+  const empty = lines.length === 1 && lines[0] === "";
+  if (act === "bullet" || act === "numbered" || act === "heading") {
+    if (act === "heading") {
+      const allHeading = lines.every((l) => /^##\s/.test(l));
+      const nextLines = lines.map((l) => allHeading ? l.replace(/^##\s/, "") : /^##\s/.test(l) ? l : `## ${l}`);
+      const nextBlock = nextLines.join("\n");
+      return { text: src.slice(0, lineStart) + nextBlock + src.slice(lineEnd), selectionStart: lineStart, selectionEnd: lineStart + nextBlock.length };
+    }
+    const prefixRe = act === "bullet" ? /^-\s/ : /^\d+\.\s/;
+    const allPrefixed = !empty && lines.every((l) => prefixRe.test(l));
+    const nextLines = empty
+      ? [act === "bullet" ? "- " : "1. "]
+      : lines.map((l, i) => {
+        if (allPrefixed) return l.replace(prefixRe, "");
+        const bare = l.replace(/^(?:-\s|\d+\.\s)/, "");
+        return act === "bullet" ? `- ${bare}` : `${i + 1}. ${bare}`;
+      });
+    const nextBlock = nextLines.join("\n");
+    const next = src.slice(0, lineStart) + nextBlock + src.slice(lineEnd);
+    return { text: next, selectionStart: lineStart, selectionEnd: lineStart + nextBlock.length };
+  }
+  return { text: src, selectionStart: start, selectionEnd: end };
 }

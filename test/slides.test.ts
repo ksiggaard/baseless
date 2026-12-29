@@ -292,7 +292,7 @@ test("slide settings block parses, normalizes, serializes and resolves transitio
   });
 
   assert.deepEqual(SLIDE_LAYOUTS, ["auto", "title", "section", "content", "media", "split", "media-left", "sidebar-left", "sidebar-right", "columns-2", "columns-3", "columns-4", "comparison", "cards", "image-grid", "full-image", "quote", "statement", "center", "cover"]);
-  assert.deepEqual(SLIDE_TRANSITIONS, ["slide", "fade", "zoom", "none"]);
+  assert.deepEqual(SLIDE_TRANSITIONS, ["slide", "push", "fade", "zoom", "cover", "flip", "blur", "rise", "wipe", "none"]);
   assert.equal(DEFAULT_SLIDE_TRANSITION, "slide");
   assert.equal(slideLayoutFor([B("h1", "Title")], { layout: "cover" }), "cover");
   assert.equal(slideLayoutFor([B("h1", "Title")], { layout: "auto" }), "title");

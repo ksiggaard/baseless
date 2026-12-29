@@ -43,3 +43,13 @@ export declare function themeCssVars(raw: unknown, fontOptions?: unknown): Recor
 export declare function normalizeSavedThemes(raw: unknown): SavedTheme[];
 export declare function saveThemePreset(list: unknown, name: unknown, settings: unknown): SavedTheme[];
 export declare function removeThemePreset(list: unknown, name: unknown): SavedTheme[];
+export interface ResolvedSlideshowTheme {
+  requested: string;
+  locked: boolean;
+  fallback: boolean;
+  id: string;
+  scheme: Record<string, any> & { id: string; name: string; dark: boolean };
+  settings: ThemeSettings;
+  vars: Record<string, string>;
+}
+export declare function resolveSlideshowTheme(lockId: unknown, rawTheme: unknown, fontOptions?: unknown): ResolvedSlideshowTheme;

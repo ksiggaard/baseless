@@ -27,7 +27,7 @@ export const SLIDE_LAYOUT_INFO = [
   { id: "cover", label: "Cover", hint: "Centered cover title — great over a background image" },
 ];
 export const SLIDE_LAYOUTS = SLIDE_LAYOUT_INFO.map((l) => l.id);
-export const SLIDE_TRANSITIONS = ["slide", "fade", "zoom", "none"];
+export const SLIDE_TRANSITIONS = ["slide", "push", "fade", "zoom", "cover", "flip", "blur", "rise", "wipe", "none"];
 export const DEFAULT_SLIDE_TRANSITION = "slide";
 
 export function isSlidesPageData(data) {

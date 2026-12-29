@@ -44,7 +44,7 @@ import { DEFAULT_REGIONAL, normalizeRegional, normalizeNumberFormat, formatNumbe
 import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, describeFilter, opsForColumn, applyFilter, effectiveFilter, normalizeGroupBy, describeGroupBy, groupRows, sortRows, DATE_BUCKETS, normalizeGroupDisplay, groupKeyString, applyGroupDisplay, reorderGroups, filterFields, isTitleColumnDef, visibleColumnKeys, hiddenColumnKeys, toggleVisibleColumn, columnLayout, layoutDisplayKeys, layoutHiddenKeys, moveColumnInLayout, setLayoutDivider, layoutToView, normalizeViewLayout, cleanFilterDraft } from "./filter-model.js";
 import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } from "./table-summary-model.js";
 import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, newSlideAppendPlan, splitSlideSteps, slideSettingsFor, slideNotesFor, slideOutlineTitle, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS, reorderSlides, moveSlide } from "./slides-model.js";
-import { presenterCommandFromKey } from "./presenter-model.js";
+import { presenterCommandFromKey, applyNotesFormat } from "./presenter-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { TABLE_RENDER_CHUNK, TABLE_AUTOFIT_ROW_CAP, cellEditNeedsReload, tableChunkEnd } from "./database-perf-model.js";
 import { sampleGraph, graphNiceTicks } from "./graph-model.js";
@@ -77,7 +77,7 @@ import { DASHBOARD_WIDGET_KINDS, normalizeDashboardConfig, createChartWidget, cr
 import { TIMELINE_ZOOMS, TIMELINE_DEFAULT_ZOOM, normalizeTimelineConfig, resolveTimelineBindings, buildTimelineItems, timelineRange, timelineAxis, timelineBarGeometry, timelineTodayX, buildTimelineLanes, formatTimelineSpan } from "./timeline-model.js";
 import { ROW_FORMAT_COLORS, normalizeRowFormattingConfig, createRowFormatRule, rowFormattingColorMap, rowFormattingBackground } from "./row-formatting-model.js";
 import { clampPoint, clamp01, strokePx, layerBounds, hitTestLayer, arrowHeadPoints, drawLayers, textFont, wrapText, linePoints, lineMidpoint, lineEndTangent, resizeLayerFromHandle, resizeRotatedLayer, rotatePoint } from "./annotate.js";
-import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot } from "./themes.js";
+import { DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, FONT_OPTIONS, CONTRAST_MIN, CONTRAST_MAX, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings, normalizeFontOptions, themeCssVars, normalizeSavedThemes, saveThemePreset, removeThemePreset, generalScheme, pickWelcomeThemes, highlightPaletteFor, resolveRandomTheme, themeForSlot, resolveSlideshowTheme } from "./themes.js";
 import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall } from "../ai-tools.js";
 import { parseButtonAssistResponse, parseFormulaAssistResponse } from "../ai-assist.js";
 import { AI_MODES, normalizeAiMode, nextAiMode, aiModeInfo, aiModeAllowsTool } from "../ai-modes.js";
@@ -658,11 +658,20 @@ function toggleSidebar() {
 }
 
 /** Push the active theme's CSS variables onto :root and persist the choice. */
+function refreshLockedSlideThemes() {
+  for (const node of document.querySelectorAll("[data-slide-theme-lock]")) {
+    const lock = node.getAttribute("data-slide-theme-lock") || "";
+    const resolved = resolveSlideshowTheme(lock, state.theme, state.fontOptions);
+    for (const [k, v] of Object.entries(resolved.vars)) node.style.setProperty(k, v);
+  }
+}
 function applyTheme() {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(themeCssVars(state.theme, state.fontOptions))) root.style.setProperty(k, v);
   root.style.colorScheme = generalScheme(state.theme.general).dark ? "dark" : "light";
   root.dataset.themeGeneral = state.theme.general;
+  refreshLockedSlideThemes();
+  try { activeSlidesPlayer?.notify?.(); } catch { /* ignore */ }
   // Mermaid SVGs bake in their palette; redraw visible previews after a theme change.
   requestAnimationFrame(() => {
     for (const host of document.querySelectorAll(".mermaid-preview")) {
@@ -12746,10 +12755,10 @@ function promptText(title, label, initial = "") {
 
 // Built-in ("locked") page properties: always present, read-only from the
 // editor; viewable in the hidden right-side properties panel.
-const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type"];
+const LOCKED_PROPERTIES = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type", "slide_transition", "slide_theme"];
 
 // System properties that are so internal they aren't shown in the panel at all.
-const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type"];
+const HIDDEN_SYSTEM_PROPERTIES = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type", "slide_transition", "slide_theme"];
 
 function lockedPropertyEntries(d) {
   const p = d.properties || {};
@@ -18759,11 +18768,30 @@ function renderSlidesAccordion(blocks) {
       onblur: () => { if (!ro) blocksCommit(); },
     });
     notesInput.value = speakerNotes;
+    const notesTool = (label, action, title) => el("button", {
+      class: "slide-speaker-notes-tool", type: "button", title,
+      "aria-label": title, disabled: ro ? "disabled" : null,
+      onmousedown: (e) => e.preventDefault(),
+      onclick: () => {
+        if (ro) return;
+        const res = applyNotesFormat(notesInput.value, notesInput.selectionStart, notesInput.selectionEnd, action);
+        notesInput.value = res.text;
+        try { notesInput.setSelectionRange(res.selectionStart, res.selectionEnd); } catch { /* ignore */ }
+        setSlideSpeakerNotes(i, res.text);
+        blocksCommit();
+      },
+    }, label);
     const notesBox = el("div", { class: "slide-speaker-notes" },
       el("div", { class: "slide-speaker-notes-head" },
         el("span", { class: "mi slide-speaker-notes-icon", "aria-hidden": "true" }, "notes"),
         el("span", { class: "slide-speaker-notes-label" }, "Speaker notes"),
-        el("span", { class: "slide-speaker-notes-hint" }, "Shown in Presenter view"),
+        el("span", { class: "slide-speaker-notes-hint" }, "Markdown · shown in Presenter view"),
+        ro ? null : el("span", { class: "slide-speaker-notes-tools" },
+          notesTool("B", "bold", "Bold"),
+          notesTool("I", "italic", "Italic"),
+          notesTool("•", "bullet", "Bullet list"),
+          notesTool("1.", "numbered", "Numbered list"),
+        ),
       ),
       notesInput,
     );
@@ -29965,6 +29993,7 @@ function renderViewChrome(sel, opts) {
 let slidesPlayerCleanup = null;
 let slidesPlayerRefresh = null;
 let slidesPresenterActive = false;
+let slidesNotesDirty = false; // speaker notes edited from presenter while a presentation is open
 let activeSlidesPlayer = null; // bridge used by presenter-window commands
 
 /** Re-render slides after an embedded drawing reference finishes loading. */
@@ -30223,6 +30252,16 @@ function renderSlideGroup(group, opts = {}) {
 }
 
 
+/** Inline theme variables for a slideshow page when it locks a color theme.
+ *  Unlocked decks inherit the live app :root variables so theme switches are
+ *  instant; a locked deck gets its resolved palette on every slide canvas. */
+function slideThemeOptsForPage(pageData) {
+  const lock = pageData?.properties?.slide_theme;
+  const resolved = resolveSlideshowTheme(lock, state.theme, state.fontOptions);
+  if (!resolved.locked) return {};
+  return { themeVars: resolved.vars, themeLock: resolved.id };
+}
+
 /** Render one slide's block list as a 16:9 slide canvas with settings,
  *  adaptive/explicit layout, background image/gradient and step visibility. */
 function renderSlideCanvas(blocks, opts = {}) {
@@ -30233,6 +30272,10 @@ function renderSlideCanvas(blocks, opts = {}) {
     class: `slide-canvas slide-layout-${layout}${opts.thumbnail ? " slide-canvas-thumb" : ""}${settings.background ? " slide-has-background" : ""}${gradient === "light" ? " slide-bg-light" : ""}${settings.align === "center" ? " slide-align-center" : settings.align === "left" ? " slide-align-left" : ""}`,
     "data-slide-layout": layout,
   });
+  if (opts.themeVars && typeof opts.themeVars === "object") {
+    for (const [k, v] of Object.entries(opts.themeVars)) if (k.startsWith("--") && typeof v === "string") canvas.style.setProperty(k, v);
+  }
+  if (opts.themeLock) canvas.setAttribute("data-slide-theme-lock", opts.themeLock);
   if (settings.background) {
     const bg = el("div", { class: "slide-background", "aria-hidden": "true" });
     if (String(settings.background).startsWith("assets/")) {
@@ -30604,7 +30647,7 @@ function openSlideSettingsPopover(slideIndex, anchor) {
     const oldCanvas = document.querySelector("[data-slides-preview] .slides-preview-canvas");
     if (!oldCanvas || !oldCanvas.isConnected) return;
     const override = mergeSlideSettings(settings, layoutId === "auto" ? { layout: null } : { layout: layoutId });
-    const nextCanvas = renderSlideCanvas(slideBlocks, { settings: override, pageId });
+    const nextCanvas = renderSlideCanvas(slideBlocks, { settings: override, pageId, ...slideThemeOptsForPage(sel.data) });
     nextCanvas.classList.add("slides-preview-canvas");
     oldCanvas.replaceWith(nextCanvas);
   };
@@ -30695,6 +30738,32 @@ function openSlideSettingsPopover(slideIndex, anchor) {
   });
   pop.append(field("All slides transition", pageSelect));
 
+  const lockedTheme = typeof sel.data.properties?.slide_theme === "string" ? sel.data.properties.slide_theme.trim() : "";
+  const lockedResolved = resolveSlideshowTheme(lockedTheme, state.theme, state.fontOptions);
+  const themeSelect = el("select", { class: "form-input" }, el("option", { value: "" }, "Follow active theme"));
+  if (state.omarchy.available) themeSelect.append(el("option", { value: SYSTEM_THEME_ID }, "System (Omarchy)"));
+  for (const [label, list] of [["Dark", GENERAL_SCHEMES.filter((sc) => sc.dark)], ["Light", GENERAL_SCHEMES.filter((sc) => !sc.dark)]]) {
+    if (!list.length) continue;
+    themeSelect.append(el("optgroup", { label }, ...list.map((sc) => el("option", { value: sc.id }, sc.name))));
+  }
+  if (lockedTheme && !lockedResolved.locked) {
+    themeSelect.append(el("option", { value: lockedTheme }, `${lockedTheme} — unavailable (using active theme)`));
+  }
+  themeSelect.value = lockedTheme;
+  themeSelect.addEventListener("change", (e) => {
+    const v = e.target.value;
+    closeSlideSettingsPopover();
+    void savePageProperties(pageId, { slide_theme: v || null });
+  });
+  const themeField = field("Slideshow color theme", themeSelect);
+  themeField.append(el("span", { class: "slides-settings-hint" },
+    lockedTheme && !lockedResolved.locked
+      ? `“${lockedTheme}” is not available, so slides fall back to the active app theme.`
+      : lockedResolved.locked
+        ? "Locked for this slideshow, even when the app theme changes."
+        : "Follows the active app color theme by default."));
+  pop.append(themeField);
+
   pop.style.position = "fixed";
   pop.style.left = "12px";
   pop.style.top = "12px";
@@ -30748,7 +30817,7 @@ function renderSlidesPreviewPanel(host, blocks, currentIndex, pageData) {
     "aria-label": "Open second screen",
     onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); void openSlidesSecondScreen(pageData, blocks, idx); },
   }, el("span", { class: "mi", "aria-hidden": "true" }, "dual_screen"), "Second screen");
-  const canvas = renderSlideCanvas(slide.blocks, { pageId });
+  const canvas = renderSlideCanvas(slide.blocks, { pageId, ...slideThemeOptsForPage(pageData) });
   canvas.classList.add("slides-preview-canvas");
   host.replaceChildren(
     el("div", { class: "slides-preview-head" }, counter, el("div", { class: "slides-preview-actions" }, settingsBtn, secondBtn, presentBtn)),
@@ -30792,6 +30861,11 @@ function closeSlidesPlayer(opts = {}) {
     slidesPresenterActive = false;
     try { Promise.resolve(api.closeSlidesPresenter?.()).catch(() => {}); } catch { /* ignore */ }
   }
+  if (slidesNotesDirty) {
+    slidesNotesDirty = false;
+    const sel = state.selection;
+    if (sel && sel.kind === "page" && sel.data && isSlidesPageData(sel.data)) rerenderMain();
+  }
 }
 
 /** Route a navigation command received from the presenter (second screen) window. */
@@ -30805,6 +30879,18 @@ function handleSlidesPresenterCommand(cmd) {
   else if (type === "last") player.last();
   else if (type === "goto") player.goto(cmd.index);
   else if (type === "close") player.close();
+  else if (type === "notes") {
+    const idx = Math.trunc(Number(cmd.index));
+    if (!Number.isFinite(idx)) return;
+    const sel = state.selection;
+    if (!sel || sel.kind !== "page" || !sel.data || !isSlidesPageData(sel.data) || currentReadonly()) return;
+    if (cmd.pageId && cmd.pageId !== sel.id) return;
+    const notes = typeof cmd.notes === "string" ? cmd.notes : "";
+    setSlideSpeakerNotes(idx, notes);
+    const input = document.querySelector(`.slide-section[data-slide-index="${idx}"] .slide-speaker-notes-input`);
+    if (input && document.activeElement !== input) input.value = notes;
+    slidesNotesDirty = true;
+  }
 }
 
 /** Open the presenter view on the second screen (or a floating window when
@@ -30830,6 +30916,12 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   if (!slides.length) return;
   const pageId = pageData?.id || (state.selection.kind === "page" ? state.selection.id : "");
   const pageDefaultTransition = pageData?.properties?.slide_transition || DEFAULT_SLIDE_TRANSITION;
+  let slideshowTheme = resolveSlideshowTheme(pageData?.properties?.slide_theme, state.theme, state.fontOptions);
+  let slideThemeOpts = slideshowTheme.locked ? { themeVars: slideshowTheme.vars, themeLock: slideshowTheme.id } : {};
+  const refreshSlideshowTheme = () => {
+    slideshowTheme = resolveSlideshowTheme(pageData?.properties?.slide_theme, state.theme, state.fontOptions);
+    slideThemeOpts = slideshowTheme.locked ? { themeVars: slideshowTheme.vars, themeLock: slideshowTheme.id } : {};
+  };
   let index = Math.max(0, Math.min(slides.length - 1, Math.trunc(Number(startIndex)) || 0));
   let stepIndex = 0;
   let overviewOpen = false;
@@ -30839,13 +30931,45 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   let playerClosed = false;
   let pendingPlayerRefresh = false;
   const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const ZOOM_MS = 300;
-  const TRANSITION_MS = 280;
+  const ZOOM_MS = 340;
+  const TRANSITION_MS = 520;
   const pageTitle = pageData?.title || "Slides";
+  /** Choreograph slide content in after a slide change: headline, body,
+   *  list rows and cards rise in with a short stagger. Steps keep their own
+   *  reveal animation, and reduced motion skips all of it. */
+  const playSlideEntrance = (canvas, direction = 1) => {
+    if (reduceMotion || !canvas || typeof canvas.animate !== "function") return;
+    canvas.classList.add("slide-content-enter");
+    const candidates = [...canvas.querySelectorAll(".slide-heading, .slide-paragraph, .slide-list-row, .slide-card, .slide-quote, .slide-code, .slide-table, .slide-link-card, .slide-image-grid, .slide-split-col, .slide-column, .slide-sidebar-col, .slide-sidebar-main, .slide-comparison-col")];
+    const set = new Set(candidates);
+    const items = candidates.filter((node) => {
+      if (node.closest(".slide-step-future")) return false;
+      let parent = node.parentElement;
+      while (parent && parent !== canvas) {
+        if (set.has(parent)) return false;
+        parent = parent.parentElement;
+      }
+      return true;
+    }).slice(0, 16);
+    const dx = direction >= 0 ? 24 : -24;
+    items.forEach((node, i) => {
+      if (!node.isConnected) return;
+      try {
+        node.animate([
+          { opacity: 0, transform: `translate3d(${dx}px, 18px, 0) scale(.985)` },
+          { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+        ], { duration: 540, delay: 80 + i * 45, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "both" });
+      } catch { /* ignore */ }
+    });
+  };
   const overlay = el("div", {
     class: `slides-player-overlay${opts.presenter ? " presenter-mode" : ""}`, role: "dialog", "aria-modal": "true",
     "aria-label": `Slides: ${pageTitle}`, tabindex: "0",
   });
+  if (slideshowTheme.locked) {
+    overlay.setAttribute("data-slide-theme-lock", slideshowTheme.id);
+    for (const [k, v] of Object.entries(slideshowTheme.vars)) if (k.startsWith("--")) overlay.style.setProperty(k, v);
+  }
   const stage = el("div", { class: "slides-player-stage" });
   const counter = el("span", { class: "slides-player-counter", "aria-live": "polite" });
   const overviewGrid = el("div", { class: "slides-player-overview-grid" });
@@ -30886,7 +31010,8 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     return r && r.width > 0 ? r : thumb.getBoundingClientRect();
   };
   const makeGhost = (blocksForGhost, destRect, ghostOpts = {}) => {
-    const ghost = renderSlideCanvas(blocksForGhost, { noAutoplay: true, pageId, ...ghostOpts });
+    refreshSlideshowTheme();
+    const ghost = renderSlideCanvas(blocksForGhost, { noAutoplay: true, pageId, ...ghostOpts, ...slideThemeOpts });
     ghost.classList.add("slide-zoom-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.style.position = "fixed";
@@ -30918,12 +31043,13 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
 
   const sendPresenterState = () => {
     if (!slidesPresenterActive) return;
+    refreshSlideshowTheme();
     const slide = currentSlide();
     const steps = stepsFor(index);
-    const canvas = renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true });
+    const canvas = renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true, ...slideThemeOpts });
     const nextIdx = index + 1 < slides.length ? index + 1 : null;
     const nextBlocks = nextIdx != null ? (slides[nextIdx]?.blocks || []) : null;
-    const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, noAutoplay: true }) : null;
+    const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, noAutoplay: true, ...slideThemeOpts }) : null;
     const nextTitle = nextIdx != null ? (slideOutlineTitle(nextBlocks) || `Slide ${nextIdx + 1}`) : "";
     const payload = {
       pageId,
@@ -30933,13 +31059,14 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       slideCount: slides.length,
       stepCount: steps.length,
       notes: slideNotesFor(slide.blocks),
+      notesEditable: !currentReadonly(),
       slideHtml: canvas.outerHTML,
       nextHtml: nextCanvas ? nextCanvas.outerHTML : "",
       nextIndex: nextIdx,
       nextTitle,
       nextNotes: nextBlocks ? slideNotesFor(nextBlocks) : "",
       outline: slides.map((s, i) => ({ index: i, title: slideOutlineTitle(s.blocks) || `Slide ${i + 1}` })),
-      themeVars: themeCssVars(state.theme, state.fontOptions),
+      themeVars: slideshowTheme.vars,
     };
     try { Promise.resolve(api.updateSlidesPresenter?.(payload)).catch(() => {}); } catch { /* ignore */ }
   };
@@ -30954,6 +31081,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
   };
 
   const draw = (opts = {}) => {
+    refreshSlideshowTheme();
     const slideBlocks = currentSlide().blocks;
     const steps = splitSlideSteps(slideBlocks);
     stepIndex = Math.max(0, Math.min(steps.length - 1, stepIndex));
@@ -30961,8 +31089,10 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       pageId,
       stepLimit: stepIndex,
       animateSteps: !!opts.animateSteps,
+      ...slideThemeOpts,
     });
     stage.replaceChildren(canvas);
+    if (opts.enter && !reduceMotion) playSlideEntrance(canvas, opts.direction || 1);
     updateCounter();
     overviewGrid.querySelectorAll(".slides-player-thumb").forEach((b, i) => b.classList.toggle("active", i === index));
   };
@@ -30988,11 +31118,17 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     }
     if (revealStep != null && direction > 0) {
       const fresh = nodes.filter((n) => (Number(n.getAttribute("data-slide-step")) || 0) === revealStep);
-      for (const node of fresh) {
+      fresh.forEach((node, freshIndex) => {
         node.classList.remove("slide-step-enter");
+        node.style.setProperty("--slide-step-i", String(freshIndex));
         void node.offsetWidth;
         node.classList.add("slide-step-enter");
         if (node.tagName === "VIDEO") { try { node.play?.()?.catch?.(() => {}); } catch { /* ignore */ } }
+      });
+    } else {
+      for (const node of nodes) {
+        node.classList.remove("slide-step-enter");
+        node.style.removeProperty("--slide-step-i");
       }
     }
     updateCounter();
@@ -31002,6 +31138,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     overviewGrid.replaceChildren(...slides.map((slide, i) => el("button", {
       class: `slides-player-thumb${i === index ? " active" : ""}`, type: "button",
       title: `Slide ${i + 1}`, "aria-label": `Go to slide ${i + 1}`,
+      style: `--thumb-i:${Math.min(i, 12)}`,
       onclick: (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -31009,7 +31146,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       },
     },
       el("span", { class: "slides-player-thumb-num" }, String(i + 1)),
-      renderSlideCanvas(slide.blocks, { thumbnail: true, pageId }),
+      renderSlideCanvas(slide.blocks, { thumbnail: true, pageId, ...slideThemeOpts }),
     )));
   };
 
@@ -31053,17 +31190,17 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     if (reduceMotion || transition === "none" || !oldCanvas || typeof oldCanvas.animate !== "function") {
       index = targetIndex;
       stepIndex = clampStep(index, nextStep);
-      draw();
+      draw({ enter: !reduceMotion && transition !== "none", direction });
       return;
     }
     const rect = oldCanvas.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) {
       index = targetIndex;
       stepIndex = clampStep(index, nextStep);
-      draw();
+      draw({ enter: !reduceMotion && transition !== "none", direction });
       return;
     }
-    const ghost = renderSlideCanvas(currentSlide().blocks, { pageId, noAutoplay: true, stepLimit: stepIndex });
+    const ghost = renderSlideCanvas(currentSlide().blocks, { pageId, noAutoplay: true, stepLimit: stepIndex, ...slideThemeOpts });
     ghost.classList.add("slide-zoom-ghost", "slide-transition-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.style.position = "fixed";
@@ -31077,7 +31214,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     overlay.append(ghost);
     index = targetIndex;
     stepIndex = clampStep(index, nextStep);
-    draw();
+    draw({ enter: true, direction });
     const newCanvas = stage.querySelector(".slide-canvas");
     if (!newCanvas || typeof newCanvas.animate !== "function") {
       ghost.remove();
@@ -31094,30 +31231,50 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
       if (newCanvas.isConnected) {
         newCanvas.style.opacity = "";
         newCanvas.style.transform = "";
+        newCanvas.style.filter = "";
+        newCanvas.style.clipPath = "";
+        newCanvas.style.boxShadow = "";
       }
       transitionAnimating = false;
       if (activeTransitionFinish === done) activeTransitionFinish = null;
       if (alive()) flushPlayerRefresh();
     };
     activeTransitionFinish = done;
-    const ease = "cubic-bezier(.2, .8, .2, 1)";
+    const ease = "cubic-bezier(.2, .85, .25, 1)";
+    const dir = direction >= 0 ? 1 : -1;
+    const w = rect.width;
+    const add = (target, frames, options) => {
+      if (!target || typeof target.animate !== "function") return;
+      anims.push(target.animate(frames, { fill: "forwards", ...options }));
+    };
     try {
       if (transition === "fade") {
-        anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease", fill: "forwards" }));
-        anims.push(newCanvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease", fill: "forwards" }));
+        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.035)", filter: "blur(4px)" }], { duration: 420, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.982)", filter: "blur(4px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 480, easing: ease });
       } else if (transition === "zoom") {
-        anims.push(ghost.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.08)", opacity: 0 }], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
-        anims.push(newCanvas.animate([{ transform: "scale(0.9)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
+        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.18)", filter: "blur(12px)" }], { duration: 520, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.78)", filter: "blur(10px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 580, easing: ease });
+      } else if (transition === "push") {
+        add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w}px, 0, 0) scale(.98)`, opacity: .86 }], { duration: 480, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.98)`, opacity: .92 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 480, easing: ease });
+      } else if (transition === "cover") {
+        add(ghost, [{ transform: "scale(1) translateX(0)", opacity: 1, filter: "brightness(1) blur(0px)" }, { transform: `scale(.9) translateX(${-dir * 6}%)`, opacity: .55, filter: "brightness(.6) blur(3px)" }], { duration: 540, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(1.02)`, opacity: 1 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 580, easing: ease });
+      } else if (transition === "flip") {
+        add(ghost, [{ transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }, { transform: `perspective(1800px) rotateY(${-dir * 88}deg) translateZ(-80px)`, opacity: .15 }], { duration: 540, easing: ease });
+        add(newCanvas, [{ transform: `perspective(1800px) rotateY(${dir * 88}deg) translateZ(-80px)`, opacity: .1 }, { transform: "perspective(1800px) rotateY(0deg) translateZ(0)", opacity: 1 }], { duration: 580, easing: ease });
+      } else if (transition === "blur") {
+        add(ghost, [{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }, { opacity: 0, transform: "scale(1.06)", filter: "blur(18px)" }], { duration: 480, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: "scale(.95)", filter: "blur(18px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0px)" }], { duration: 580, easing: ease });
+      } else if (transition === "rise") {
+        add(ghost, [{ opacity: 1, transform: "translate3d(0,0,0) scale(1)" }, { opacity: 0, transform: `translate3d(0, ${-dir * 10}%, 0) scale(.97)` }], { duration: 480, easing: ease });
+        add(newCanvas, [{ opacity: 0, transform: `translate3d(0, ${dir * 12}%, 0) scale(.97)` }, { opacity: 1, transform: "translate3d(0,0,0) scale(1)" }], { duration: 580, easing: ease });
+      } else if (transition === "wipe") {
+        add(ghost, [{ opacity: 1, transform: "scale(1)" }, { opacity: .65, transform: "scale(.975)" }], { duration: 540, easing: ease });
+        add(newCanvas, [{ clipPath: dir >= 0 ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)", opacity: 1, transform: "scale(1.015)" }, { clipPath: "inset(0 0 0 0)", opacity: 1, transform: "scale(1)" }], { duration: 580, easing: ease });
       } else {
-        const dir = direction >= 0 ? 1 : -1;
-        anims.push(ghost.animate([
-          { transform: "translateX(0)", opacity: 1 },
-          { transform: `translateX(${-dir * rect.width}px)`, opacity: 0 },
-        ], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
-        anims.push(newCanvas.animate([
-          { transform: `translateX(${dir * rect.width}px)`, opacity: 0 },
-          { transform: "translateX(0)", opacity: 1 },
-        ], { duration: TRANSITION_MS, easing: ease, fill: "forwards" }));
+        add(ghost, [{ transform: "translate3d(0,0,0) scale(1)", opacity: 1 }, { transform: `translate3d(${-dir * w * .62}px, 0, 0) scale(.94)`, opacity: .25 }], { duration: 500, easing: ease });
+        add(newCanvas, [{ transform: `translate3d(${dir * w}px, 0, 0) scale(.96)`, opacity: .35 }, { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }], { duration: 580, easing: ease });
       }
     } catch {
       done();
@@ -31312,7 +31469,7 @@ function openSlidesPlayer(pageData, blocks, startIndex = 0, opts = {}) {
     if (activeSlidesPlayer === playerBridge) activeSlidesPlayer = null;
     document.removeEventListener("keydown", onKey, true);
   };
-  draw();
+  draw({ enter: !reduceMotion, direction: 1 });
   drawOverview();
   overlay.focus?.();
   if (opts.fullscreen !== false) {

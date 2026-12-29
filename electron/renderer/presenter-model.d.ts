@@ -1,4 +1,7 @@
 export declare const PRESENTER_COMMANDS: string[];
+export interface PresenterLayout { id: string; label: string; hint: string }
+export declare const PRESENTER_LAYOUTS: PresenterLayout[];
+export declare function normalizePresenterLayout(value: unknown): string;
 export declare function presenterCommandFromKey(key: unknown): "next" | "prev" | "first" | "last" | "close" | null;
 export interface PresenterState {
   pageId: string;
@@ -8,6 +11,7 @@ export interface PresenterState {
   slideCount: number;
   stepCount: number;
   notes: string;
+  notesEditable: boolean;
   slideHtml: string;
   nextHtml: string;
   nextNotes: string;
@@ -18,3 +22,5 @@ export interface PresenterState {
 }
 export declare function normalizePresenterState(raw: unknown): PresenterState;
 export declare function presenterCounter(state: Partial<PresenterState>): string;
+
+export declare function applyNotesFormat(text: string, selectionStart: number, selectionEnd: number, action: string): { text: string; selectionStart: number; selectionEnd: number };
