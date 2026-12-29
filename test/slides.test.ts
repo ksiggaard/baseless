@@ -662,7 +662,7 @@ test("extra slide layouts (sidebar, 4 columns, comparison, statement, center) an
   assert.match(app, /function positionSlidesSettingsPopover\(/);
   assert.match(app, /positionSlidesSettingsPopover\(pop, anchor\)/);
   assert.match(app, /pop\.style\.maxHeight = `\$\{Math\.max\(60, window\.innerHeight - 24\)\}px`/);
-  assert.match(app, /window\.innerHeight - 12 - height/);
+  assert.match(app, /chooseSlideSettingsPlacement\(/);
   const popRule = /\.slides-settings-popover\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(popRule, /overflow-y:\s*auto/);
   assert.match(popRule, /overscroll-behavior:\s*contain/);

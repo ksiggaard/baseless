@@ -45,6 +45,7 @@ import { emptyGroup, emptyRule, normalizeFilter, filterIsEmpty, countRules, desc
 import { normalizeSummaries, summaryOptionsForColumn, computeColumnSummary } from "./table-summary-model.js";
 import { SLIDES_PAGE_TYPE, isSlidesPageData, defaultSlidesBlocks, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, newSlideAppendPlan, splitSlideSteps, slideSettingsFor, slideNotesFor, slideOutlineTitle, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS, reorderSlides, moveSlide } from "./slides-model.js";
 import { presenterCommandFromKey, applyNotesFormat } from "./presenter-model.js";
+import { chooseSlideSettingsPlacement } from "./slide-popover-model.js";
 import { parsePlace, formatPlace, parseCoords, formatCoords, clampLat, clampLng, worldPixel, latLngFromWorldPixel, tileView, tileUrl } from "./place.js";
 import { TABLE_RENDER_CHUNK, TABLE_AUTOFIT_ROW_CAP, cellEditNeedsReload, tableChunkEnd } from "./database-perf-model.js";
 import { sampleGraph, graphNiceTicks } from "./graph-model.js";
@@ -18740,13 +18741,13 @@ function renderSlidesAccordion(blocks) {
           title: "Move slide up", "aria-label": `Move slide ${i + 1} up`,
           disabled: i === 0 ? "disabled" : null,
           onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); activateSlideHeader(i); moveSlideAt(i, -1); },
-        }, "keyboard_arrow_up"),
+        }, "arrow_upward"),
         el("button", {
           class: "slide-tool-btn mi slide-move-down", type: "button",
           title: "Move slide down", "aria-label": `Move slide ${i + 1} down`,
           disabled: i === slides.length - 1 ? "disabled" : null,
           onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); activateSlideHeader(i); moveSlideAt(i, 1); },
-        }, "keyboard_arrow_down"),
+        }, "arrow_downward"),
         el("div", {
           class: "slide-drag-handle", draggable: "true", role: "button", tabindex: "0",
           title: "Drag to reorder slide", "aria-label": `Drag slide ${i + 1}`,
@@ -30598,25 +30599,29 @@ function slideLayoutMini(id) {
   }
 }
 
-/** Keep the settings popover fully inside the window: below the anchor when
- *  it fits, otherwise above it, otherwise clamped; the popover scrolls
- *  internally when its content is taller than the window. */
+/** Keep the settings popover inside the window and out of the slide preview
+ *  pane so changes can be previewed live: left of the preview on wide split
+ *  layouts, above/below it when stacked; scrolls internally when too tall. */
 function positionSlidesSettingsPopover(pop, anchor) {
   const rect = pop.getBoundingClientRect();
-  const width = rect.width || 360;
-  const height = rect.height || 1;
-  const ar = anchor?.getBoundingClientRect?.();
-  const left = Math.max(12, Math.min(window.innerWidth - width - 12, (ar ? ar.right : width + 12) - width));
-  let top = 12;
-  if (ar) {
-    const below = ar.bottom + 8;
-    const above = ar.top - 8 - height;
-    if (below + height <= window.innerHeight - 12) top = below;
-    else if (above >= 12) top = above;
-    else top = Math.max(12, Math.min(window.innerHeight - 12 - height, below));
-  }
-  pop.style.left = `${left}px`;
-  pop.style.top = `${Math.max(12, Math.min(window.innerHeight - 12 - height, top))}px`;
+  const previewEl = document.querySelector("[data-slides-preview]");
+  const previewRect = previewEl?.getBoundingClientRect?.();
+  const anchorRect = anchor?.getBoundingClientRect?.();
+  const placement = chooseSlideSettingsPlacement({
+    popover: { width: rect.width || 360, height: rect.height || 1 },
+    anchor: anchorRect && anchorRect.width > 0 ? {
+      left: anchorRect.left, top: anchorRect.top, width: anchorRect.width, height: anchorRect.height,
+    } : null,
+    preview: previewRect && previewRect.width > 0 && previewRect.height > 0 ? {
+      left: previewRect.left, top: previewRect.top, width: previewRect.width, height: previewRect.height,
+    } : null,
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    gap: 12, margin: 12,
+  });
+  pop.style.left = `${Math.round(placement.left)}px`;
+  pop.style.top = `${Math.round(placement.top)}px`;
+  pop.style.maxHeight = `${Math.max(60, Math.floor(placement.maxHeight))}px`;
+  pop.dataset.placement = placement.placement;
 }
 
 function openSlideSettingsPopover(slideIndex, anchor) {
@@ -30643,13 +30648,15 @@ function openSlideSettingsPopover(slideIndex, anchor) {
   const currentLayout = settings.layout || "auto";
   const layoutGrid = el("div", { class: "slides-layout-picker", role: "group", "aria-label": "Slide layout" });
   const layoutButtons = [];
-  const previewLayoutCanvas = (layoutId) => {
+  const previewSettingsCanvas = (override) => {
     const oldCanvas = document.querySelector("[data-slides-preview] .slides-preview-canvas");
     if (!oldCanvas || !oldCanvas.isConnected) return;
-    const override = mergeSlideSettings(settings, layoutId === "auto" ? { layout: null } : { layout: layoutId });
     const nextCanvas = renderSlideCanvas(slideBlocks, { settings: override, pageId, ...slideThemeOptsForPage(sel.data) });
     nextCanvas.classList.add("slides-preview-canvas");
     oldCanvas.replaceWith(nextCanvas);
+  };
+  const previewLayoutCanvas = (layoutId) => {
+    previewSettingsCanvas(mergeSlideSettings(settings, layoutId === "auto" ? { layout: null } : { layout: layoutId }));
   };
   const setLayoutPreview = (layoutId) => {
     for (const b of layoutButtons) {
@@ -30708,7 +30715,10 @@ function openSlideSettingsPopover(slideIndex, anchor) {
     const dimLabel = el("span", { class: "slides-settings-range-val" }, `${dimVal}%`);
     const dimInput = el("input", {
       class: "slides-settings-range", type: "range", min: "0", max: "100", step: "1",
-      oninput: (e) => { dimLabel.textContent = `${e.target.value}%`; },
+      oninput: (e) => {
+        dimLabel.textContent = `${e.target.value}%`;
+        previewSettingsCanvas(mergeSlideSettings(settings, { backgroundDim: Number(e.target.value) }));
+      },
       onchange: (e) => patchSlideSettings(slideIndex, { backgroundDim: Number(e.target.value) }),
     });
     dimInput.value = String(dimVal);
@@ -30721,7 +30731,10 @@ function openSlideSettingsPopover(slideIndex, anchor) {
       const gsLabel = el("span", { class: "slides-settings-range-val" }, `${gsVal}%`);
       const gsInput = el("input", {
         class: "slides-settings-range", type: "range", min: "0", max: "100", step: "1",
-        oninput: (e) => { gsLabel.textContent = `${e.target.value}%`; },
+        oninput: (e) => {
+          gsLabel.textContent = `${e.target.value}%`;
+          previewSettingsCanvas(mergeSlideSettings(settings, { backgroundGradientStrength: Number(e.target.value) }));
+        },
         onchange: (e) => patchSlideSettings(slideIndex, { backgroundGradientStrength: Number(e.target.value) }),
       });
       gsInput.value = String(gsVal);
@@ -30772,6 +30785,8 @@ function openSlideSettingsPopover(slideIndex, anchor) {
   pop.style.maxHeight = `${Math.max(60, window.innerHeight - 24)}px`;
   positionSlidesSettingsPopover(pop, anchor);
   pop.style.visibility = "";
+  const repositionOnResize = () => { if (pop.isConnected) positionSlidesSettingsPopover(pop, anchor); };
+  window.addEventListener("resize", repositionOnResize);
   const onDocDown = (e) => {
     if (pop.contains(e.target)) return;
     if (anchor && anchor.contains(e.target)) return;
@@ -30790,6 +30805,7 @@ function openSlideSettingsPopover(slideIndex, anchor) {
     cleanup: () => {
       document.removeEventListener("mousedown", onDocDown, true);
       document.removeEventListener("keydown", onDocKey, true);
+      window.removeEventListener("resize", repositionOnResize);
       setLayoutPreview(currentLayout);
     },
   };

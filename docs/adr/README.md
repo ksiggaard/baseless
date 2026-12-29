@@ -156,3 +156,4 @@ status line.
 | [0123](0123-slides-theme-animations-presenter-layout-notes.md) | Slides per-deck locked color theme with active-theme fallback, refined transitions/content choreography, presenter layout presets and rich Markdown speaker notes editable from the presenter window | accepted |
 | [0124](0124-duskberth-built-in-theme.md) | Duskberth built-in general and code color scheme matching the Omarchy dark slate/amber/coastal-blue palette | accepted |
 | [0125](0125-slide-transition-performance-and-picker-layer.md) | Smooth slide transitions via cloned live-slide ghosts, compositor-friendly motion and cleanup; media picker layered above slide settings | accepted |
+| [0126](0126-slide-settings-popover-placement.md) | Slide settings popover placed outside the slide preview pane with resize repositioning and live slider previews | accepted |

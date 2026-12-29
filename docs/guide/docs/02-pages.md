@@ -383,9 +383,12 @@ Click the settings gear in the preview header or the tune button on a slide
 accordion header to change the same fields without writing JSON. **Layout** is
 a visual picker with a small wireframe
 preview for every layout — hover or focus an option to preview it live on the
-slide beside the editor, then click to apply it. The popover always fits inside
-the program window and scrolls when its settings/layouts are taller than the
-window. Available layouts are **Auto** (chooses from content), **Title**,
+slide beside the editor, then click to apply it. The popover is placed outside
+the slide preview pane (to its left on wide split layouts, or below/above it
+when the layout is stacked) so it never covers the preview while you configure
+a slide; background darkening and gradient strength sliders also preview live
+while dragging. The popover always fits inside the program window and scrolls
+when its settings/layouts are taller than the window. Available layouts are **Auto** (chooses from content), **Title**,
 **Section**, **Content**, **Media** (large media under the heading), **Text +
 media** (`split`), **Media + text** (`media-left`), **Sidebar left**
 (`sidebar-left`), **Sidebar right** (`sidebar-right`), **2 columns**
