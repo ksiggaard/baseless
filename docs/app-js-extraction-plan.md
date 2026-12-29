@@ -109,3 +109,19 @@ Adjacent targets outside `app.js`:
 - Next candidate: **Settings view** (including regional/theme/application
   cards and update banner helpers) — split into typed `features/settings-*.ts`
   slices as needed to stay reviewable.
+- **2026-12-30 — eighth slice (TypeScript):** extracted the Settings view into
+  focused TS modules:
+  - `features/settings-view.ts` — view shell (tabs, maintenance/health, About,
+    panel composition) via `createSettingsFeature(ctx)`;
+  - `features/settings-regional-card.ts` — Regional formatting card;
+  - `features/settings-theme-panel.ts` — Themes/typography/presets panel;
+  - `features/settings-application-card.ts` — Window/menu/author/images/MCP
+    cards;
+  - `features/settings-updates.ts` — update check/download/apply, progress
+    helpers, banner and About update block;
+  - `features/settings-types.ts` — shared typed state/API/context.
+  App binds the assembled feature and passes `persistThemePresets`; wiring tests
+  now inspect the settings TS sources where markup moved. `app.js`: 38,567 →
+  37,916 lines (running total 2,379 extracted).
+- Next candidates: larger layout/editor slices (sidebar/render shell, page
+  editor, database views) — continue in TypeScript.

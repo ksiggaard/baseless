@@ -8,6 +8,7 @@ import {
 } from "../electron/renderer/themes.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const settingsThemePanel = readFileSync(new URL("../electron/renderer/features/settings-theme-panel.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -147,9 +148,9 @@ test("Omarchy support is detected and watched in main, exposed to the renderer, 
   assert.match(app, /api\.omarchyTheme\?\./);
   assert.match(app, /api\.onOmarchyThemeChanged\?\./);
   assert.match(app, /setSystemThemeSchemes\(/);
-  assert.match(app, /"System \(Omarchy\)"/);
-  assert.match(app, /system:\s*state\.omarchy\.available/);
-  assert.match(app, /state\.omarchy\.available/);
+  assert.match(settingsThemePanel, /"System \(Omarchy\)"/);
+  assert.match(settingsThemePanel, /system:\s*state\.omarchy\.available/);
+  assert.match(settingsThemePanel, /state\.omarchy\.available/);
   assert.match(guide, /System \(Omarchy\)/);
   assert.match(guide, /Omarchy/);
   assert.match(adrIndex, /0052/);

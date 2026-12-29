@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 test("README is a plain-language product page and developer docs live in DEVELOPMENT.md", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const settingsView = readFileSync(new URL("../electron/renderer/features/settings-view.ts", import.meta.url), "utf8");
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   const dev = readFileSync(new URL("../DEVELOPMENT.md", import.meta.url), "utf8");
   const welcome = readFileSync(new URL("../docs/guide/docs/00-welcome.md", import.meta.url), "utf8");
@@ -24,8 +25,8 @@ test("README is a plain-language product page and developer docs live in DEVELOP
 
   // App/guide surfaces stay plain too.
   assert.doesNotMatch(app, /stored as plain markdown files|structured change logs|disposable local search index|SQLite ANALYZE/);
-  assert.match(app, /private, local-first home for your notes and databases/);
-  assert.match(app, /saved in a folder you choose/);
+  assert.match(settingsView, /private, local-first home for your notes and databases/);
+  assert.match(settingsView, /saved in a folder you choose/);
   assert.doesNotMatch(welcome, /NDJSON|SQLite/);
   assert.doesNotMatch(guide, /YAML frontmatter|SQLite|\bNDJSON\b|segment_id|\bHLC\b/);
   assert.match(guide, /previews only the parts that conflict/);

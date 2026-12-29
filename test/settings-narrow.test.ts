@@ -4,6 +4,13 @@ import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const settingsSources = [
+  "../electron/renderer/features/settings-view.ts",
+  "../electron/renderer/features/settings-regional-card.ts",
+  "../electron/renderer/features/settings-theme-panel.ts",
+  "../electron/renderer/features/settings-application-card.ts",
+  "../electron/renderer/features/settings-updates.ts",
+].map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n");
 
 function rule(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -42,6 +49,6 @@ test("narrow container query stacks settings controls and makes inputs full widt
 
 test("settings markup keeps the responsive wrappers/classes", () => {
   for (const cls of ["settings-regional-row", "settings-select", "settings-select-wrap", "theme-contrast-control", "theme-font-controls", "settings-mcp-json", "git-field-row", "settings-panel"]) {
-    assert.ok(app.includes(cls), `app markup uses ${cls}`);
+    assert.ok(settingsSources.includes(cls), `settings markup uses ${cls}`);
   }
 });

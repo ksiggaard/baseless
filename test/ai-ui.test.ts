@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const settingsView = readFileSync(new URL("../electron/renderer/features/settings-view.ts", import.meta.url), "utf8");
 const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
@@ -52,7 +53,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /import \{[^}]*buildAiContext[^}]*\} from "\.\/ai-context\.js"/);
   assert.match(app, /el\("div", \{ class: "content-body" \},/);
   assert.match(app, /el\("div", \{ class: "content-main" \},/);
-  assert.match(app, /active === "ai" \? \[renderAiSettingsCard\(\)\]/);
+  assert.match(settingsView, /active === "ai" \? \[renderAiSettingsCard\(\)\]/);
   assert.match(libraryView, /renderLibraryAiWorkspace\(ctx\b/);
   assert.match(app, /toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation/);
   assert.match(app, /state\.ai\.pendingConfirm/);

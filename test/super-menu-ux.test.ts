@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync, existsSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const settingsUpdates = readFileSync(new URL("../electron/renderer/features/settings-updates.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const dts = readFileSync(new URL("../electron/renderer/super-menu.d.ts", import.meta.url), "utf8");
@@ -95,7 +96,7 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
   assert.match(app, /openCalendarGotoDialog\(/);
   assert.match(app, /workspace-restore-backup/);
   assert.match(app, /api\.restoreWorkspaceBackup\?\./);
-  assert.match(app, /async function checkForUpdatesNow\(/);
+  assert.match(settingsUpdates, /async function checkForUpdatesNow\(/);
   assert.match(handlersBlock, /"optimize-database":[\s\S]*?api\.request\("optimize_database"/);
   assert.match(handlersBlock, /"rebuild-search-index":[\s\S]*?api\.request\("rebuild_search_index"/);
   assert.match(handlersBlock, /"optimize-database":[\s\S]*?saved_bytes/);
