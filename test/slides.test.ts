@@ -12,8 +12,9 @@ import {
 } from "../electron/renderer/slides-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
-const renderer = app + slidesAccordion;
+const renderer = app + slidesAccordion + slidesPages;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0094-slides-page-type.md", import.meta.url), "utf8");
@@ -84,7 +85,7 @@ test("slides model groups consecutive images and lists and chooses adaptive layo
 });
 
 test("slides page type is wired with new-page item, page-type switch, split editor preview and fullscreen player", () => {
-  assert.match(app, /import \{[^}]*splitSlides[^}]*\} from "\.\/slides-model\.js"/);
+  assert.match(renderer, /import \{[^}]*splitSlides[^}]*\} from "\.\/slides-model\.js"/);
   for (const token of [
     "SLIDES_PAGE_TYPE", "isSlidesPageData", "defaultSlidesBlocks", "splitSlides", "slideIndexForBlock",
     "groupSlideBlocks", "slideLayoutFor", "setPageType", "Page type", "Slides",
@@ -96,8 +97,8 @@ test("slides page type is wired with new-page item, page-type switch, split edit
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /key: "s", label: "Slides"/);
-  assert.match(app, /properties:\s*\{\s*page_type:/);
+  assert.match(renderer, /key: "s", label: "Slides"/);
+  assert.match(renderer, /properties:\s*\{\s*page_type:/);
   const editor = /function renderPageEditor\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(editor, "found renderPageEditor");
   assert.match(editor, /isSlidesPageData\(d\)/);
@@ -139,14 +140,14 @@ test("slides model plans a new slide separator and fresh paragraph", () => {
 });
 
 test("slides editor adds a New slide button next to New block", () => {
-  assert.match(app, /import \{[^}]*newSlideAppendPlan[^}]*\} from "\.\/slides-model\.js"/);
-  assert.ok(app.includes('"+ New slide"'), "New slide label exists");
-  assert.match(app, /function appendNewSlideToEditor\(/);
-  assert.match(app, /newSlideAppendPlan\(data\.blocks\)/);
-  assert.match(app, /class: "block-add block-add-slide"/);
-  assert.match(app, /appendNewSlideToEditor\(\)/);
-  assert.match(app, /class: "block-add-row"/);
-  assert.match(app, /appendBlockRowToEditor\(nb, data\.blocks\)/, "existing New block in-place append remains");
+  assert.match(renderer, /import \{[^}]*newSlideAppendPlan[^}]*\} from "\.\/slides-model\.js"/);
+  assert.ok(renderer.includes('"+ New slide"'), "New slide label exists");
+  assert.match(renderer, /function appendNewSlideToEditor\(/);
+  assert.match(renderer, /newSlideAppendPlan\(data\.blocks\)/);
+  assert.match(renderer, /class: "block-add block-add-slide"/);
+  assert.match(renderer, /appendNewSlideToEditor\(\)/);
+  assert.match(renderer, /class: "block-add-row"/);
+  assert.match(renderer, /appendBlockRowToEditor\(nb, data\.blocks\)/, "existing New block in-place append remains");
   assert.match(css, /\.block-add-row\s*\{[^}]*display:\s*flex/);
   assert.match(css, /\.block-add-slide\s*\{/);
 });
@@ -190,9 +191,9 @@ test("small slide previews scale from their own container and videos autoplay", 
   assert.match(innerRule, /gap:\s*2\.2cqw/);
   assert.match(css, /\.slide-layout-title > \.slide-canvas-inner/);
   assert.match(css, /\.slide-layout-cards > \.slide-canvas-inner/);
-  assert.match(app, /const inner = el\("div", \{ class: "slide-canvas-inner" \}\)/);
-  assert.match(app, /inner\.append\(/);
-  const videoCase = /if \(b\.type === "video"\) \{[\s\S]*?el\("video", \{[\s\S]*?\}\);/.exec(app)?.[0] ?? "";
+  assert.match(renderer, /const inner = el\("div", \{ class: "slide-canvas-inner" \}\)/);
+  assert.match(renderer, /inner\.append\(/);
+  const videoCase = /if \(b\.type === "video"\) \{[\s\S]*?el\("video", \{[\s\S]*?\}\);/.exec(renderer)?.[0] ?? "";
   assert.ok(videoCase, "found slide video renderer");
   assert.match(videoCase, /autoplay/);
   assert.match(videoCase, /muted/);
@@ -203,15 +204,15 @@ test("small slide previews scale from their own container and videos autoplay", 
 });
 
 test("slide drawings resolve embedded drawing references and fill the slide area", () => {
-  const drawStart = app.indexOf('if (b.type === "drawing") {', app.indexOf("function renderSlideGroup("));
-  const drawEnd = app.indexOf('if (b.type === "link") {', drawStart);
-  const drawingCase = drawStart >= 0 && drawEnd > drawStart ? app.slice(drawStart, drawEnd) : "";
+  const drawStart = renderer.indexOf('if (b.type === "drawing") {', renderer.indexOf("function renderSlideGroup("));
+  const drawEnd = renderer.indexOf('if (b.type === "link") {', drawStart);
+  const drawingCase = drawStart >= 0 && drawEnd > drawStart ? renderer.slice(drawStart, drawEnd) : "";
   assert.ok(drawingCase, "found slide drawing renderer");
   for (const token of ["normalizeDrawingRef(", "drawingRefKey(", "state.drawingRefs", "loadDrawingRef(", "refreshSlideDrawingViews", "cached.scene", "DRAWING_DEFAULT_VIEW", "renderDrawingSvg("]) {
     assert.ok(drawingCase.includes(token), `slide drawing renderer handles ${token}`);
   }
-  assert.match(app, /function refreshSlideDrawingViews\(/);
-  assert.match(app, /slidesPlayerRefresh/);
+  assert.match(renderer, /function refreshSlideDrawingViews\(/);
+  assert.match(renderer, /slidesPlayerRefresh/);
   const svgRule = /\.slide-drawing svg\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.ok(svgRule, "found slide drawing svg rule");
   assert.match(svgRule, /width:\s*100%/);
@@ -331,12 +332,12 @@ test("step breaks are a real editor block, parsed and typed as +++", async () =>
   const { parseMarkdownBlocks } = await import("../electron/renderer/md-blocks.js");
   const parsed = parseMarkdownBlocks("One\n\n+++\n\nTwo\n");
   assert.deepEqual(parsed.map((b: any) => b.type), ["paragraph", "step", "paragraph"]);
-  assert.match(app, /text\.length >= 3 && \/\^\\\+\{3,\}\$\/\.test\(text\)\).*type: "step"/);
-  assert.match(app, /\{ type: "step", keywords: \[[^\]]*"step"/);
-  assert.match(app, /if \(type === "step"\)/);
-  assert.match(app, /block-step-break/);
-  assert.match(app, /case "step": return "\+\+\+"/);
-  assert.ok(app.includes('NON_EDITABLE_BLOCKS = new Set(["divider", "step"') || /NON_EDITABLE_BLOCKS = new Set\(\[[^\]]*"step"/.test(app));
+  assert.match(renderer, /text\.length >= 3 && \/\^\\\+\{3,\}\$\/\.test\(text\)\).*type: "step"/);
+  assert.match(renderer, /\{ type: "step", keywords: \[[^\]]*"step"/);
+  assert.match(renderer, /if \(type === "step"\)/);
+  assert.match(renderer, /block-step-break/);
+  assert.match(renderer, /case "step": return "\+\+\+"/);
+  assert.ok(renderer.includes('NON_EDITABLE_BLOCKS = new Set(["divider", "step"') || /NON_EDITABLE_BLOCKS = new Set\(\[[^\]]*"step"/.test(app));
   assert.match(css, /\.block-step-break\s*\{/);
   assert.match(guide, /\+\+\+/);
 });
@@ -352,7 +353,7 @@ test("slide settings block drives layout, background image, alignment and page t
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(canvasFn, "found renderSlideCanvas");
   assert.match(canvasFn, /slideSettingsFor\(blocks\)/);
   assert.match(canvasFn, /settings\.background/);
@@ -360,10 +361,10 @@ test("slide settings block drives layout, background image, alignment and page t
   assert.match(canvasFn, /slideLayoutFor\(blocks, settings\)/);
   assert.match(canvasFn, /opts\.stepLimit/);
   assert.match(canvasFn, /slide-step-enter/);
-  assert.match(app, /slideLayoutFor\(blocks, settings\)/);
-  assert.match(app, /function patchSlideSettings\(slideIndex, patch\)/);
-  assert.match(app, /function chooseSlideBackgroundImage\(|pickSlideBackgroundImage/);
-  assert.match(app, /savePageProperties\(pageId, \{ slide_transition:/);
+  assert.match(renderer, /slideLayoutFor\(blocks, settings\)/);
+  assert.match(slidesPages, /function patchSlideSettings\(slideIndex: any, patch: any\)/);
+  assert.match(renderer, /function chooseSlideBackgroundImage\(|pickSlideBackgroundImage/);
+  assert.match(renderer, /savePageProperties\(pageId, \{ slide_transition:/);
   for (const sel of [
     ".slide-background", ".slide-background-image", ".slide-background-dim",
     ".slide-has-background", ".slide-split-grid", ".slide-columns", ".slide-step-enter",
@@ -386,9 +387,9 @@ test("slide presenters animate transitions, reveal steps and can hide controls w
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /key === "h"|toLowerCase\(\) === "h"/);
-  assert.match(app, /clientY >= window\.innerHeight - 90/);
-  assert.match(app, /aria-label": "Hide controls/);
+  assert.match(renderer, /key === "h"|toLowerCase\(\) === "h"/);
+  assert.match(renderer, /clientY >= window\.innerHeight - 90/);
+  assert.match(renderer, /aria-label": "Hide controls/);
   for (const sel of [".slides-player-overlay.controls-hidden .slides-player-controls", ".slides-player-overlay.controls-hidden .slides-player-overview-btn"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }
@@ -405,12 +406,12 @@ test("inline database views render read-only inside slides", () => {
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const inlineFn = /function renderSlideInlineDatabase\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const inlineFn = /function renderSlideInlineDatabase\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(inlineFn, "found renderSlideInlineDatabase");
   assert.match(inlineFn, /inert/);
-  assert.match(inlineFn, /forceReadonlyRender\+\+/);
-  assert.match(inlineFn, /forceReadonlyRender--/);
-  assert.match(app, /if \(forceReadonlyRender > 0\) return true/);
+  assert.match(inlineFn, /bumpForceReadonly\(1\)/);
+  assert.match(inlineFn, /bumpForceReadonly\(-1\)/);
+  assert.match(renderer, /if \(forceReadonlyRender > 0\) return true/);
   assert.match(css, /\.slide-inline-db\s*\{/);
   assert.match(css, /\.slide-inline-db \.db-grid/);
   assert.match(guide, /inline database/i);
@@ -477,12 +478,12 @@ test("Slides editor renders a collapsible accordion with labeled slide dividers"
   const renderFn = /function renderBlocksForEditor\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.match(renderFn, /renderSlidesAccordion\(blocks\)/);
   assert.match(renderFn, /renderBlockRowsForList\(blocks, blocks\)/);
-  assert.match(app, /class: `block-editor\$\{isSlidesPageData\(d\) \? " slides-accordion" : ""\}`/);
-  assert.match(app, /slides-accordion/);
+  assert.match(renderer, /class: `block-editor\$\{isSlidesPageData\(d\) \? " slides-accordion" : ""\}`/);
+  assert.match(renderer, /slides-accordion/);
   // Hidden divider blocks must not break nav / drag / drop target math.
-  assert.match(app, /\.block-editor\.slides-accordion/);
-  assert.match(app, /remaining\.findIndex\(\(b\) => String\(b\.__uid\) === String\(row\.dataset\.blockUid\)\)/);
-  assert.match(app, /\.slide-section-head/);
+  assert.match(renderer, /\.block-editor\.slides-accordion/);
+  assert.match(renderer, /remaining\.findIndex\(\(b\) => String\(b\.__uid\) === String\(row\.dataset\.blockUid\)\)/);
+  assert.match(renderer, /\.slide-section-head/);
   for (const sel of [
     ".slide-section", ".slide-section-head", ".slide-section-rule", ".slide-section-line",
     ".slide-section-label", ".slide-section-summary", ".slide-section-tools",
@@ -525,7 +526,7 @@ test("slide background gradients add dark/light overlays for readable text", () 
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.match(canvasFn, /slide-background-gradient/);
   assert.match(canvasFn, /slide-bg-light/);
   assert.match(canvasFn, /backgroundGradientStrength/);
@@ -541,7 +542,7 @@ test("slide background gradients add dark/light overlays for readable text", () 
 });
 
 test("revealing slide steps reserves layout space and updates the current canvas in place", () => {
-  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(canvasFn, "found renderSlideCanvas");
   assert.match(canvasFn, /splitSlideSteps\(blocks\)/);
   assert.match(canvasFn, /markBlockStep|markStep/);
@@ -552,9 +553,9 @@ test("revealing slide steps reserves layout space and updates the current canvas
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const listFn = /function renderSlideListGroup\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const listFn = /function renderSlideListGroup\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.match(listFn, /markBlockStep/);
-  const nextFn = /const next = \(\) => \{[\s\S]*?\n  \};/.exec(app)?.[0] ?? "";
+  const nextFn = /const next = \(\) => \{[\s\S]*?\n  \};/.exec(renderer)?.[0] ?? "";
   assert.ok(nextFn, "found next handler");
   assert.match(nextFn, /updateStepsInPlace\(/);
   const futureRule = /\.slide-step-future\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
@@ -584,7 +585,7 @@ test("slides support extra layouts and a visual layout picker with live hover pr
   for (const layout of ["columns-2", "columns-3", "media-left", "full-image", "quote"] as const) {
     assert.equal(slideLayoutFor([B("h2", "T"), B("paragraph", "P")], { layout }), layout);
   }
-  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   for (const token of ["columns-2", "columns-3", "media-left", "full-image", "slide-columns-fill", "slide-full-image-caption", "slide-full-image-has-media"]) {
     assert.ok(canvasFn.includes(token), `renderSlideCanvas handles ${token}`);
   }
@@ -594,7 +595,7 @@ test("slides support extra layouts and a visual layout picker with live hover pr
   ]) {
     assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const picker = /function openSlideSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const picker = /function openSlideSettingsPopover\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.match(picker, /SLIDE_LAYOUT_INFO/);
   assert.match(picker, /slides-layout-picker/);
   assert.match(picker, /onmouseenter/);
@@ -623,8 +624,8 @@ test("raw slide settings JSON stays out of the editor and is edited visually", (
   const accordion = /function renderSlidesAccordion\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.ok(accordion, "found renderSlidesAccordion");
   assert.match(accordion, /!isSlideSettingsBlock\(b\)/);
-  assert.match(app, /function isSlidesStructuralBlock\(/);
-  assert.match(app, /isSlidesStructuralBlock\(blocks\[result\.index\]\)/);
+  assert.match(renderer, /function isSlidesStructuralBlock\(/);
+  assert.match(renderer, /isSlidesStructuralBlock\(blocks\[result\.index\]\)/);
   for (const token of [
     "slide-section-settings", "slideSettingsTitle", "has-settings",
     "openSlideSettingsPopover(i, e.currentTarget)", "Slide settings",
@@ -653,18 +654,18 @@ test("extra slide layouts (sidebar, 4 columns, comparison, statement, center) an
     assert.ok(info && info.label && info.hint, `layout ${id} has label/hint`);
     assert.equal(slideLayoutFor([B("h2", "T"), B("paragraph", "P")], { layout: id } as any), id);
   }
-  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const canvasFn = /function renderSlideCanvas\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   for (const token of ["columns-4", "sidebar-left", "sidebar-right", "comparison", "slide-sidebar-grid", "slide-sidebar-col", "slide-sidebar-main", "slide-comparison-grid", "slide-comparison-col"]) {
     assert.ok(canvasFn.includes(token), `renderSlideCanvas handles ${token}`);
   }
-  const mini = /function slideLayoutMini\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const mini = /function slideLayoutMini\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   for (const token of ["sidebar-left", "sidebar-right", "columns-4", "comparison", "statement", "center"]) {
     assert.ok(mini.includes(token), `slideLayoutMini handles ${token}`);
   }
-  assert.match(app, /function positionSlidesSettingsPopover\(/);
-  assert.match(app, /positionSlidesSettingsPopover\(pop, anchor\)/);
-  assert.match(app, /pop\.style\.maxHeight = `\$\{Math\.max\(60, window\.innerHeight - 24\)\}px`/);
-  assert.match(app, /chooseSlideSettingsPlacement\(/);
+  assert.match(renderer, /function positionSlidesSettingsPopover\(/);
+  assert.match(renderer, /positionSlidesSettingsPopover\(pop, anchor\)/);
+  assert.match(renderer, /pop\.style\.maxHeight = `\$\{Math\.max\(60, window\.innerHeight - 24\)\}px`/);
+  assert.match(renderer, /chooseSlideSettingsPlacement\(/);
   const popRule = /\.slides-settings-popover\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(popRule, /overflow-y:\s*auto/);
   assert.match(popRule, /overscroll-behavior:\s*contain/);

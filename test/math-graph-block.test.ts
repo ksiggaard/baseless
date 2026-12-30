@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import katex from "../electron/renderer/math.bundle.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages;
 const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -28,13 +30,13 @@ test("renderer wires math and graphing calculator blocks, slash commands, slides
   ]) {
     assert.ok((app + diagramBlocks).includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /type: "__math"/);
-  assert.match(app, /type: "__graph"/);
-  assert.match(app, /b\.type = type === "__math" \? "math" : "graph"/);
-  assert.match(app, /b\.type === "math"/);
-  assert.match(app, /b\.type === "graph"/);
-  assert.match(app, /scheduleMathRender\(host, b\.text \|\| "", true\)/);
-  assert.match(app, /renderGraphPreview\(host, \{ text: b\.text \|\| "", __graphZoom: 1 \}\)/);
+  assert.match(renderer, /type: "__math"/);
+  assert.match(renderer, /type: "__graph"/);
+  assert.match(renderer, /b\.type = type === "__math" \? "math" : "graph"/);
+  assert.match(renderer, /b\.type === "math"/);
+  assert.match(renderer, /b\.type === "graph"/);
+  assert.match(renderer, /scheduleMathRender\(host, b\.text \|\| "", true\)/);
+  assert.match(renderer, /renderGraphPreview\(host, \{ text: b\.text \|\| "", __graphZoom: 1 \}\)/);
   assert.match(css, /\.math-block/);
   assert.match(css, /\.graph-svg\s*\{[^}]*width:\s*100%/);
   assert.match(css, /\.graph-axis-line/);

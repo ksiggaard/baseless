@@ -13,7 +13,9 @@ import {
 import { renderSpeakerNotes } from "../electron/renderer/notes-markdown.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
+const renderer = app + slidesAccordion + slidesPages;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const presenterJs = readFileSync(new URL("../electron/renderer/presenter.js", import.meta.url), "utf8");
 const presenterCss = readFileSync(new URL("../electron/renderer/presenter.css", import.meta.url), "utf8");
@@ -102,15 +104,15 @@ test("app wires locked slide theme, richer transitions and presenter note editin
     "playSlideEntrance", "slide-content-enter", "transition === \"push\"", "transition === \"cover\"",
     "transition === \"flip\"", "transition === \"blur\"", "transition === \"rise\"", "transition === \"wipe\"",
   ]) {
-    assert.ok((app + slidesAccordion).includes(token), `renderer includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  const playerFn = /function openSlidesPlayer\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const playerFn = /function openSlidesPlayer\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(playerFn, "found openSlidesPlayer");
   assert.match(playerFn, /slideshowTheme/);
   assert.match(playerFn, /themeVars:\s*slideshowTheme\.vars/);
   assert.match(playerFn, /notesEditable/);
-  assert.match(app, /type === "notes"/);
-  assert.match(app, /setSlideSpeakerNotes\(/);
+  assert.match(renderer, /type === "notes"/);
+  assert.match(renderer, /setSlideSpeakerNotes\(/);
   assert.match(css, /\.slides-settings-hint\s*\{/);
   assert.match(css, /\.slide-content-enter\s*\{/);
 });

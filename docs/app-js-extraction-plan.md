@@ -224,3 +224,11 @@ Adjacent targets outside `app.js`:
   `app.js`: 29,857 → 28,388 lines (running total 11,907 extracted).
 - Next candidates: slides pages/player (~1,600 lines), table block (~1,000
   lines), property popovers/layout (~1,100 lines) — in TypeScript.
+- **2026-12-30 — nineteenth slice (TypeScript):** extracted slides pages
+  (slide splitting/grouping/canvas, preview panel, settings popover, presenter
+  bridge, transitions and fullscreen player) into `features/slides-pages.ts` via
+  `createSlidesPagesFeature(ctx)`. Wired theme/player notifications and
+  slides-accordion callbacks lazily; updated slide wiring tests. `app.js`:
+  28,388 → 26,815 lines (running total 13,480 extracted).
+- Next candidates: table block (~1,000 lines) and property popovers/layout
+  (~1,100 lines) to get below 25K.
