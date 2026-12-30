@@ -123,16 +123,18 @@ test("copying blocks to another page appends plain copies without changing the s
 
 test("block context menu offers Move to page and Copy to page actions", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+  const renderer = app + blockControls;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0116-block-context-move-copy-to-page.md", import.meta.url), "utf8");
   const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
-  assert.match(app, /planBlockCopyToPage/);
-  assert.match(app, /chooseBlockTargetPage/);
-  assert.match(app, /copyBlocksToPage\(/);
-  assert.match(app, /Move to page…/);
-  assert.match(app, /Copy to page…/);
-  assert.match(app, /block-page-picker/);
+  assert.match(renderer, /planBlockCopyToPage/);
+  assert.match(renderer, /chooseBlockTargetPage/);
+  assert.match(renderer, /copyBlocksToPage\(/);
+  assert.match(renderer, /Move to page…/);
+  assert.match(renderer, /Copy to page…/);
+  assert.match(renderer, /block-page-picker/);
   assert.match(css, /\.block-page-picker/);
   assert.match(guide, /Move to page/i);
   assert.match(guide, /Copy to page/i);

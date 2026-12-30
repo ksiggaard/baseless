@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
-const renderer = app + slidesPages + tableBlock;
+const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages + tableBlock + blockControls;
 const codeBlocks = readFileSync(new URL("../electron/renderer/features/code-blocks.ts", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0105-smooth-page-writing-hot-path.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
@@ -35,7 +36,7 @@ test("slides preview and code highlighting are coalesced off the keystroke path"
   assert.match(renderer, /setTimeout\(\(\) => \{[\s\S]*?updateSlidesPreview\(\);[\s\S]*?\}, 60\)/);
   assert.match(codeBlocks, /function scheduleCodeHighlight\(/);
   assert.match(codeBlocks, /function scheduleCodeAutoSize\(/);
-  const codeInput = /codeInput\.addEventListener\("input", \(\) => \{[\s\S]*?\n  \}\);/.exec(renderer)?.[0] ?? "";
+  const codeInput = /codeInput\.addEventListener\("input", \(\) => \{[\s\S]*?\n\s*\}\);/.exec(renderer)?.[0] ?? "";
   assert.ok(codeInput, "found code textarea input handler");
   assert.match(codeInput, /scheduleCodeHighlight\(/);
   assert.match(codeInput, /scheduleCodeAutoSize\(/);
@@ -57,7 +58,7 @@ test("body saves avoid redundant sidebar refreshes while typing", () => {
 });
 
 test("focus preview updates and duplicate slide preview timers are coalesced", () => {
-  const active = /function setActiveBlock\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const active = /function setActiveBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(active, "found setActiveBlock");
   assert.match(active, /scheduleSlidesPreviewUpdate\(\)/);
   assert.doesNotMatch(active, /updateSlidesPreview\(\);/);

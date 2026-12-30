@@ -10,6 +10,8 @@ import { renderChartSvg } from "../electron/renderer/chart-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const chartView = readFileSync(new URL("../electron/renderer/features/chart-view.ts", import.meta.url), "utf8");
+const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const renderer = app + chartView + blockControls;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0067-chart-blocks.md", import.meta.url), "utf8");
@@ -167,9 +169,9 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
     "chart-preview", "data-chart-preview", "Configure chart", "Chart settings",
     "__chartShowCode", "chart-code-visible", "Show JSON", "Hide JSON",
   ]) {
-    assert.ok((app + chartView).includes(token), `renderer includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /chartJsonBtn|chartJson|code-chart-json/, "chart toolbar has a show/hide JSON toggle");
+  assert.match(renderer, /chartJsonBtn|chartJson|code-chart-json/, "chart toolbar has a show/hide JSON toggle");
   assert.match(css, /\.code-block\.is-chart\s+\.chart-preview\s*\{[^}]*padding-top:/);
   assert.match(css, /\.chart-code-visible/);
   for (const label of ["Chart type", "Database", "Category", "Value", "Aggregation", "Group by", "Palette", "Legend", "Legend position", "Add filter"]) {
@@ -181,7 +183,7 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
     "chart-zoom-controls", "chart-zoom-meta", "chart-zoom-selection", "paintChartHost",
     "startChartZoomDrag", "__chartZoom", "Reset zoom", "Drag over the plot to zoom",
   ]) {
-    assert.ok((app + chartView).includes(token) || token === "data-chart-tip" || token === "data-chart-series", `chart interactivity includes ${token}`);
+    assert.ok(renderer.includes(token) || token === "data-chart-tip" || token === "data-chart-series", `chart interactivity includes ${token}`);
   }
   assert.ok(readFileSync(new URL("../electron/renderer/chart-svg.js", import.meta.url), "utf8").includes("chart-zoom-meta"));
   assert.ok(readFileSync(new URL("../electron/renderer/chart-svg.js", import.meta.url), "utf8").includes("data-chart-tip"));
@@ -196,7 +198,7 @@ test("chart block UI, /chart command, settings dialog, preview, guide and ADR ar
   assert.match(css, /\.chart-bar:hover/);
   assert.match(css, /\.chart-zoom-controls\s*\{/);
   assert.match(css, /\.chart-zoom-selection\s*\{/);
-  const syncChart = /function syncChartControls\(\)[\s\S]*?\n  \}/.exec(app)?.[0] ?? "";
+  const syncChart = /function syncChartControls\(\)[\s\S]*?\n    \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(syncChart, "found syncChartControls");
   assert.match(syncChart, /scheduleCodeAutoSize\(codeInput\)/, "showing chart JSON resizes the code editor to show the full config");
   assert.match(guide, /\/chart/);

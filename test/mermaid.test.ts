@@ -15,6 +15,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const app = readFileSync(join(root, "electron/renderer/app.js"), "utf8");
 const diagramBlocks = readFileSync(join(root, "electron/renderer/features/diagram-blocks.ts"), "utf8");
 const codeBlocks = readFileSync(join(root, "electron/renderer/features/code-blocks.ts"), "utf8");
+const blockControls = readFileSync(join(root, "electron/renderer/features/block-controls.ts"), "utf8");
 const featureBlocks = diagramBlocks + codeBlocks;
 const revisionView = readFileSync(join(root, "electron/renderer/features/revision-view.ts"), "utf8");
 const css = readFileSync(join(root, "electron/renderer/styles.css"), "utf8");
@@ -91,7 +92,7 @@ test("Mermaid is bundled locally and added to language picker and slash menu", (
 });
 
 test("code blocks render a sanitized Mermaid preview, live update and friendly errors", () => {
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   assert.match(render, /isMermaidLang\(lang\)/);
   assert.match(render, /mermaid-preview/);
@@ -166,7 +167,7 @@ test("Mermaid fullscreen view helpers fit, zoom around a point and pan with clam
 });
 
 test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus a zoom/pan viewer", () => {
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   assert.match(render, /preview_only/);
   assert.match(render, /code-hidden/);
@@ -209,7 +210,7 @@ test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus
 });
 
 test("code-block and Mermaid actions use icon buttons with accessible titles, not text labels", () => {
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   for (const glyph of ["content_copy", "code_off", "code", "download", "fullscreen"]) {
     assert.ok(render.includes(`"${glyph}"`), `code toolbar uses the ${glyph} icon glyph`);
@@ -231,7 +232,7 @@ test("Mermaid charts use a background dropdown with light, dark and default mode
   assert.equal(mermaidBackgroundColor("default", "#123456"), "#123456");
   assert.equal(mermaidBackgroundColor("", "#123456"), "#123456");
   assert.equal(mermaidBackgroundColor("purple", "#abcdef"), "#abcdef");
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   assert.ok(render.includes('"format_color_fill"'), "block toolbar uses the background icon");
   assert.doesNotMatch(render, /"light_mode"|"dark_mode"/, "block toolbar has no sun/moon icons");

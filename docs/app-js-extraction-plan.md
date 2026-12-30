@@ -291,5 +291,12 @@ Adjacent targets outside `app.js`:
   `createFormatBarFeature(ctx)`. Updated format-toolbar, shortcut and hot-path
   source tests. `app.js`: 19,414 → 19,059 lines (running total 21,236
   extracted).
-- Next candidates: block controls, AI panel/runtime and main rerender — in
-  TypeScript.
+- **2026-12-30 — thirtieth slice (TypeScript):** extracted block controls
+  (hover/edit menu, turn/indent, spoiler reveal, in-place row insertion, code
+  block rendering/navigation, column layouts and block-menu state) into
+  `features/block-controls.ts` via `createBlockControlsFeature(ctx)` with live
+  getters for commands/list types/clipboard and lazy cross-feature wiring.
+  Updated block, chart, drawing, full-width, Mermaid, slides, spoiler, icon,
+  keyboard and writing hot-path source tests. `app.js`: 19,059 → **18,251
+  lines** (running total **22,044 extracted**).
+- Next candidates: AI panel/runtime/settings and main rerender — in TypeScript.

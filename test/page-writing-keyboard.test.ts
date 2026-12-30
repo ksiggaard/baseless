@@ -5,6 +5,7 @@ import { moveBlockSideways, deleteBlocksAt } from "../electron/renderer/block-na
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -79,7 +80,7 @@ test("inline formatting rerender preserves the caret offset", () => {
 });
 
 test("code blocks use the same block navigation, only merge text blocks, and do not steal focus on failed selection", () => {
-  const code = /function onCodeKeydown\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const code = /function onCodeKeydown\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(code, "found onCodeKeydown");
   assert.match(code, /moveBlock\(blocks, idx, "up"\)/);
   assert.match(code, /moveBlock\(blocks, idx, "down"\)/);
