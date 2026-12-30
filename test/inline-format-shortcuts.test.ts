@@ -5,6 +5,8 @@ import { inlineFormatAction, INLINE_FORMAT_SHORTCUTS } from "../electron/rendere
 import { keyboardShortcutGroups } from "../electron/renderer/keyboard-shortcuts.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar.ts", import.meta.url), "utf8");
+const renderer = app + formatBar;
 const guideStart = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0090-inline-format-shortcuts.md", import.meta.url), "utf8");
@@ -59,7 +61,7 @@ test("formatting selection stays active after styles are applied", () => {
   assert.match(sync, /pointAtTextOffset\(editable, selectedOff\.end\)/);
   assert.match(app, /function selectionOffsetsInEditable\(editable\)/);
   // Bold/italic/underline/strike capture and restore the selection around execCommand.
-  const apply = app.slice(app.indexOf("function applyInlineFormat("), app.indexOf("\nfunction rerenderFormatBar("));
+  const apply = formatBar.slice(formatBar.indexOf("function applyInlineFormat("), formatBar.indexOf("\n  function rerenderFormatBar("));
   assert.match(apply, /selectionOffsetsInEditable\(editable\)/);
   assert.match(apply, /selectEditableOffsets\(editable, selOff\.start, selOff\.end\)/);
   // Clear formatting keeps the format bar anchored to the still-active selection.
@@ -72,16 +74,16 @@ test("formatting selection stays active after styles are applied", () => {
 });
 
 test("formatting toolbar buttons show their keyboard shortcuts in hover titles", () => {
-  const bar = app.slice(app.indexOf("function renderFormatBar(rect)"), app.indexOf("\nlet activePalette"));
+  const bar = formatBar.slice(formatBar.indexOf("function renderFormatBar(rect"), formatBar.indexOf("\n  let activePalette"));
   assert.ok(bar, "found renderFormatBar");
   for (const snippet of [
-    'Bold (${formatShortcut("B", APP_PLATFORM)})',
-    'Italic (${formatShortcut("I", APP_PLATFORM)})',
-    'Underline (${formatShortcut("U", APP_PLATFORM)})',
-    'Strikethrough (${formatShortcut("Shift+X", APP_PLATFORM)})',
-    'formatShortcut("Shift+H", APP_PLATFORM)',
-    'Text color (${formatShortcut("Shift+C", APP_PLATFORM)})',
-    'Clear formatting (${formatShortcut("Shift+E", APP_PLATFORM)})',
+    'Bold (${formatShortcut("B", platform)})',
+    'Italic (${formatShortcut("I", platform)})',
+    'Underline (${formatShortcut("U", platform)})',
+    'Strikethrough (${formatShortcut("Shift+X", platform)})',
+    'formatShortcut("Shift+H", platform)',
+    'Text color (${formatShortcut("Shift+C", platform)})',
+    'Clear formatting (${formatShortcut("Shift+E", platform)})',
   ]) {
     assert.ok(bar.includes(snippet), `format bar includes ${snippet}`);
   }
@@ -89,12 +91,12 @@ test("formatting toolbar buttons show their keyboard shortcuts in hover titles",
 
 test("page keyboard handler wires formatting shortcuts without hijacking clipboard or sidebar", () => {
   assert.match(app, /import \{[^}]*inlineFormatAction[^}]*\} from "\.\/inline-format-shortcuts\.js"/);
-  assert.match(app, /function handleInlineFormatShortcut\(e\)/);
-  assert.match(app, /const action = inlineFormatAction\(e\)/);
+  assert.match(renderer, /function handleInlineFormatShortcut\(e(?:: any)?\)/);
+  assert.match(renderer, /const action = inlineFormatAction\(e\)/);
   assert.match(app, /if \(handleInlineFormatShortcut\(e\)\) return;/);
-  assert.match(app, /if \(action === "color"\)/);
-  assert.match(app, /toggleHighlightPalette\(bar, "color"\)/);
-  assert.match(app, /applyInlineFormat\(kind, value\)/);
+  assert.match(renderer, /if \(action === "color"\)/);
+  assert.match(renderer, /toggleHighlightPalette\(bar, "color"\)/);
+  assert.match(renderer, /applyInlineFormat\(kind, value\)/);
   const clipboard = /function handleClipboardKeydown\(e\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(clipboard, "found handleClipboardKeydown");
   assert.match(clipboard, /if \(e\.shiftKey\) return;|shiftKey\) return;/);

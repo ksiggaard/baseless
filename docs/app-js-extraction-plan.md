@@ -285,5 +285,11 @@ Adjacent targets outside `app.js`:
   and sparkline blocks (preview rendering, table cache read, config dialog)
   into `features/summary-block-view.ts` via `createSummaryBlockFeature(ctx)`.
   `app.js`: 19,611 → 19,414 lines (running total 20,881 extracted).
-- Next candidates: block controls, format bar, AI panel/runtime and main
-  rerender — in TypeScript.
+- **2026-12-30 — twenty-ninth slice (TypeScript):** extracted the inline
+  formatting toolbar, highlight/color palettes, selection formatting,
+  link-input flow and formatting shortcuts into `features/format-bar.ts` via
+  `createFormatBarFeature(ctx)`. Updated format-toolbar, shortcut and hot-path
+  source tests. `app.js`: 19,414 → 19,059 lines (running total 21,236
+  extracted).
+- Next candidates: block controls, AI panel/runtime and main rerender — in
+  TypeScript.

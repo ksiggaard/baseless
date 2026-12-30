@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar.ts", import.meta.url), "utf8");
 
 test("selection formatting uses monochrome Material icons for link, highlight and text color", () => {
-  const bar = /function renderFormatBar\(rect\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const bar = /function renderFormatBar\(rect(?:: any)?\)[\s\S]*?\n  \}/.exec(formatBar)?.[0] ?? "";
   assert.ok(bar, "found renderFormatBar");
   for (const icon of ["link", "ink_highlighter", "format_color_text"]) {
     assert.ok(bar.includes(`"${icon}"`), `format bar uses monochrome icon ${icon}`);
@@ -17,7 +18,7 @@ test("selection formatting uses monochrome Material icons for link, highlight an
 });
 
 test("split default/dropdown buttons share a grouped outline", () => {
-  const bar = /function renderFormatBar\(rect\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const bar = /function renderFormatBar\(rect(?:: any)?\)[\s\S]*?\n  \}/.exec(formatBar)?.[0] ?? "";
   assert.ok(bar, "found renderFormatBar");
   assert.match(bar, /class: "fmt-split"[\s\S]*fmt-hl[\s\S]*fmt-hl-more|fmt-hl[\s\S]*fmt-hl-more[\s\S]*class: "fmt-split"/);
   const fmtSplit = /\.fmt-split\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
@@ -27,22 +28,22 @@ test("split default/dropdown buttons share a grouped outline", () => {
 });
 
 test("clear formatting unwraps every inline wrapper inside the selected range", () => {
-  assert.match(app, /range\.extractContents\(\)/);
-  assert.match(app, /unwrapInlineFormatting\(frag\)/);
-  assert.match(app, /range\.insertNode\(frag\)/);
-  assert.match(app, /function unwrapInlineFormatting\(root\)[\s\S]*?querySelectorAll\(INLINE_FORMAT_TAGS\)/);
-  assert.match(app, /function liftOutOfFormatting\(node, editable\)/);
-  assert.match(app, /for \(const node of inserted\) liftOutOfFormatting\(node, editable\)/);
+  assert.match(formatBar, /range\.extractContents\(\)/);
+  assert.match(formatBar, /unwrapInlineFormatting\(frag\)/);
+  assert.match(formatBar, /range\.insertNode\(frag\)/);
+  assert.match(formatBar, /function unwrapInlineFormatting\(root: any\)[\s\S]*?querySelectorAll\(INLINE_FORMAT_TAGS\)/);
+  assert.match(formatBar, /function liftOutOfFormatting\(node: any, editable: any\)/);
+  assert.match(formatBar, /for \(const node of inserted\) liftOutOfFormatting\(node, editable\)/);
   assert.doesNotMatch(app, /const text = document\.createTextNode\(f\.textContent \|\| ""\)/);
 });
 
 test("highlight and text color palettes offer a Default option to remove formatting", () => {
-  const palette = /function toggleHighlightPalette\(bar, mode = "highlight"\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const palette = /function toggleHighlightPalette\(bar: any, mode: any = "highlight"\)[\s\S]*?\n  \}/.exec(formatBar)?.[0] ?? "";
   assert.ok(palette, "found toggleHighlightPalette");
   assert.match(palette, /Default/);
   assert.match(palette, /applyInlineFormat\(mode,\s*""\)/);
   // Single-block default unwraps the existing mark/color span.
-  assert.match(app, /if \(!value\)[\s\S]{0,600}replaceWith/);
+  assert.match(formatBar, /if \(!value\)[\s\S]{0,600}replaceWith/);
   // Multi-block default removes the format instead of writing an empty color.
   assert.match(app, /if \(!value\) add = false/);
   assert.match(app, /if \(add && value\) t\.highlight = value/);
