@@ -36,7 +36,10 @@ test("Git sync-on-change is wired through the main-process watcher, preload and 
 });
 
 test("git config exposes syncOnChange (default off)", () => {
-  const ws = readFileSync(new URL("../electron/git-workspace.js", import.meta.url), "utf8");
+  const ws = [
+    readFileSync(new URL("../electron/git-workspace.js", import.meta.url), "utf8"),
+    readFileSync(new URL("../electron/git-core.js", import.meta.url), "utf8"),
+  ].join("\n");
   assert.match(ws, /syncOnChange/);
   assert.match(ws, /syncOnChange: o\.syncOnChange === true/);
 });
