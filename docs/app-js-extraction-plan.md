@@ -365,5 +365,12 @@ Adjacent targets outside `app.js`:
   live slash/link-picker getters and lazy wiring for earlier feature callbacks.
   Updated slash, drawing, math, inline database, keyboard and spoiler tests.
   `app.js`: 11,874 → **11,047 lines** (running total **29,248 extracted**).
+- **2026-12-30 — fortieth slice (TypeScript):** extracted the new-page menu,
+  element creation, page-type switching, SQL query, reference/relation pickers,
+  inline database config mutations, table requests/reload and add-column dialog
+  into `features/new-page-commands.ts` via `createNewPageCommandsFeature(ctx)`
+  with live menu/body-save/type-label getters and lazy wiring. Updated drawing
+  and slides source tests. `app.js`: 11,047 → **10,515 lines** (running total
+  **29,780 extracted**).
 - Next candidates: database column/formula/rollup dialogs, row menus/cells,
   table layouts/views and app bootstrap — in TypeScript.

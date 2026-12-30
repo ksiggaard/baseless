@@ -6,7 +6,8 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
 const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
 const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
-const renderer = app + drawingBlock + blockRowView + editorCommands;
+const newPageCommands = readFileSync(new URL("../electron/renderer/features/new-page-commands.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock + blockRowView + editorCommands + newPageCommands;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const guideCommands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
@@ -30,11 +31,11 @@ test("app imports the drawing model/SVG modules and wires the drawing block type
 });
 
 test("New page menu can create a standalone drawing document", () => {
-  const menu = /function openNewPageMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function openNewPageMenu\([^)]*\)[\s\S]*?\n  \}/.exec(newPageCommands)?.[0] ?? "";
   assert.ok(menu);
   assert.match(menu, /label: "Drawing"/);
   assert.match(menu, /choose\("drawing"\)/);
-  assert.match(renderer, /async function createElement\(kind, opts = \{\}\)/);
+  assert.match(renderer, /async function createElement\(kind(?:: any)?, opts(?:: any)? = \{\}\)/);
   assert.match(renderer, /kind === "drawing"/);
 });
 
