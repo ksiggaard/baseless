@@ -21,7 +21,7 @@ test("Architects Daughter is embedded locally with its SIL OFL license and attri
   const ofl = readFileSync(new URL("../electron/assets/fonts/ArchitectsDaughter-OFL.txt", import.meta.url), "utf8");
   assert.match(ofl, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(ofl, /Copyright \(c\) 2010, Kimberly Geswein/);
-  assert.match(css, /@font-face\s*\{[^}]*font-family:\s*["']Architects Daughter["'][^}]*url\(["']?\.\.\/assets\/fonts\/architects-daughter-latin\.woff2["']?\)\s*format\(["']woff2["']\)/);
+  assert.match(css, /@font-face\s*\{[^}]*font-family:\s*["']Architects Daughter["'][^}]*url\(["']?\.\.\/\.\.\/assets\/fonts\/architects-daughter-latin\.woff2["']?\)\s*format\(["']woff2["']\)/);
   const credit = creditItems().find((i) => /architects daughter/i.test(i.name));
   assert.ok(credit, "credits-data includes Architects Daughter");
   assert.match(credit!.license, /OFL/i);
