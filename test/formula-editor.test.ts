@@ -59,6 +59,8 @@ test("formula documentation sections cover the editor reference", () => {
 
 test("formula editor uses the highlighted code editor, hoverable typed properties, expanded props and docs column", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
+  const renderer = app + columnDialogs;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/04-relations-rollups.md", import.meta.url), "utf8");
   for (const token of [
@@ -66,10 +68,10 @@ test("formula editor uses the highlighted code editor, hoverable typed propertie
     "formula-hl", "formula-code", "formula-docs", "formula-doc-list",
     "refreshFormulaHighlight", "data-type", "typeLabel",
   ]) {
-    assert.ok(app.includes(token) || css.includes(token), `app/css includes ${token}`);
+    assert.ok(renderer.includes(token) || css.includes(token), `app/css includes ${token}`);
   }
-  assert.match(app, /rows: "12"/);
-  assert.match(app, /formula-prop-btn[\s\S]{0,600}typeLabel/);
+  assert.match(renderer, /rows: "12"/);
+  assert.match(renderer, /formula-prop-btn[\s\S]{0,600}typeLabel/);
   assert.match(css, /\.formula-dialog\s*\{[^}]*width:\s*min\(1180px/);
   assert.match(css, /\.formula-layout\s*\{[^}]*grid-template-columns:[^}]*minmax\(0,\s*1fr\)/);
   assert.match(css, /\.formula-layout\s*\{[^}]*align-items:\s*stretch/);

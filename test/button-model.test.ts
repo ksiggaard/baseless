@@ -66,6 +66,7 @@ test("button action tree helpers remove, insert, move and update nested actions"
 
 test("button property and block UI, flow runtime and docs are wired", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0081-button-property-block.md", import.meta.url), "utf8");
@@ -75,7 +76,7 @@ test("button property and block UI, flow runtime and docs are wired", () => {
     "Open page / database", "Create database entry", "Batch delete", "Batch update", "Append blocks",
     "Prepend blocks", "button-action-card", "button-action-list", "eval_formula", "vars",
   ]) {
-    assert.ok(app.includes(token) || css.includes(token) || guide.includes(token), `wired ${token}`);
+    assert.ok((app + columnDialogs).includes(token) || css.includes(token) || guide.includes(token), `wired ${token}`);
   }
   assert.match(css, /\.button-control\s*\{/);
   assert.match(css, /\.button-size-large\s*\{/);

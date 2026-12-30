@@ -134,7 +134,8 @@ test("button, formula and AI views are wired to the inline AI assistant and docs
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const buttonRuntime = readFileSync(new URL("../electron/renderer/features/button-runtime.ts", import.meta.url), "utf8");
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
-  const renderer = app + buttonRuntime + aiPanel;
+  const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
+  const renderer = app + buttonRuntime + aiPanel + columnDialogs;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -154,7 +155,7 @@ test("button, formula and AI views are wired to the inline AI assistant and docs
   }
   const buttonDialog = buttonRuntime.slice(buttonRuntime.indexOf("async function openButtonEditor"), buttonRuntime.indexOf("async function configureButtonColumn") > 0 ? buttonRuntime.length : buttonRuntime.length);
   assert.match(buttonDialog, /createAiAssistBox\(\{[\s\S]{0,500}kind:\s*"button"/);
-  const formulaDialog = app.slice(app.indexOf("async function openFormulaDialog"), app.indexOf("function openRollupDialog"));
+  const formulaDialog = columnDialogs.slice(columnDialogs.indexOf("async function openFormulaDialog("), columnDialogs.indexOf("function openRollupDialog("));
   assert.match(formulaDialog, /createAiAssistBox\(\{[\s\S]{0,500}kind:\s*"formula"/);
   assert.match(renderer, /state\.ai\.prefs\.enabled[\s\S]{0,200}ai-assist|aiInlineAssistEnabled\(\)/);
   assert.match(css, /\.ai-assist-box\s*\{/);

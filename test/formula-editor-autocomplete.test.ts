@@ -134,19 +134,21 @@ test("autocomplete handles functions, prop() string properties and explicit sugg
 
 test("formula editor has a line-number gutter, indentation keys and autocomplete popup wiring", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
+  const renderer = app + columnDialogs;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   for (const token of [
     "formula-editor-model.js", "autocompleteFormula", "indentFormula", "autoIndentEnter",
     "formula-gutter", "formula-autocomplete", "updateFormulaGutter", "updateFormulaAutocomplete",
     "applyFormulaCompletion", "formula-ac-item",
   ]) {
-    assert.ok(app.includes(token) || css.includes(token), `app/css includes ${token}`);
+    assert.ok(renderer.includes(token) || css.includes(token), `app/css includes ${token}`);
   }
-  assert.match(app, /exprInput\.addEventListener\("keydown"[\s\S]{0,2500}indentFormula\(/);
-  assert.match(app, /e\.key === "Tab"[\s\S]{0,400}indentFormula\(/);
-  assert.match(app, /e\.key === "Enter"[\s\S]{0,400}autoIndentEnter\(/);
-  assert.match(app, /ArrowDown[\s\S]{0,400}ArrowUp|ArrowUp[\s\S]{0,400}ArrowDown/);
-  assert.match(app, /e\.ctrlKey \|\| e\.metaKey[\s\S]{0,200}updateFormulaAutocomplete\(true\)/);
+  assert.match(renderer, /exprInput\.addEventListener\("keydown"[\s\S]{0,2500}indentFormula\(/);
+  assert.match(renderer, /e\.key === "Tab"[\s\S]{0,400}indentFormula\(/);
+  assert.match(renderer, /e\.key === "Enter"[\s\S]{0,400}autoIndentEnter\(/);
+  assert.match(renderer, /ArrowDown[\s\S]{0,400}ArrowUp|ArrowUp[\s\S]{0,400}ArrowDown/);
+  assert.match(renderer, /e\.ctrlKey \|\| e\.metaKey[\s\S]{0,200}updateFormulaAutocomplete\(true\)/);
   assert.match(css, /\.formula-gutter\s*\{[^}]*text-align:\s*right/);
   assert.match(css, /\.formula-gutter\s*\{[^}]*user-select:\s*none/);
   assert.match(css, /\.formula-autocomplete\s*\{[^}]*position:\s*fixed/);

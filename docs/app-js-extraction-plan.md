@@ -380,5 +380,13 @@ Adjacent targets outside `app.js`:
   a live marquee getter and lazy wiring. Updated database performance and row
   marquee source tests. `app.js`: 10,515 → **10,258 lines** (running total
   **30,037 extracted**).
-- Next candidates: database row menus/bulk edit, column/formula/rollup dialogs,
-  table layouts/views and app bootstrap — in TypeScript.
+- **2026-12-30 — forty-second slice (TypeScript):** extracted all database
+  column configuration dialogs (relation setup/options, type switching, column
+  menu, visibility/reorder menu, column icon picker, edit-options editor,
+  rollup setup/dialog and formula editor) into `features/column-dialogs.ts` via
+  `createColumnDialogsFeature(ctx)` with lazy wiring for earlier feature
+  callbacks. Updated AI assist, button, formula editor, ID, summaries, icon and
+  title-column source tests. `app.js`: 10,258 → **8,959 lines** (running total
+  **31,336 extracted**; below 9K).
+- Next candidates: database row menus/bulk edit + editable cell view, table
+  layouts/view tabs, properties panel and app bootstrap — in TypeScript.

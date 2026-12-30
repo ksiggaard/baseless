@@ -5,7 +5,8 @@ import { PROPERTY_TYPES, columnSpecFor, normalizeIdConfig, idPreview } from "../
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const propertyEditors = readFileSync(new URL("../electron/renderer/features/property-editors.ts", import.meta.url), "utf8");
-const renderer = app + propertyEditors;
+const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
+const renderer = app + propertyEditors + columnDialogs;
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0120-id-property.md", import.meta.url), "utf8");
 const index = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");

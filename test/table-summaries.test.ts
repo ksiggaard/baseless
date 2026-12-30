@@ -16,6 +16,7 @@ import {
 } from "../electron/renderer/inline-database.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0092-table-column-summaries.md", import.meta.url), "utf8");
@@ -131,7 +132,7 @@ test("renderer table footer, menus, CSS, guide and ADR wire column summaries", (
     "db-summary-row", "db-summary-cell", "db-summary-btn", "db-summary-label", "db-summary-value",
     "db-summary-add", "column-summary-menu", "Summary below table", "Column summary",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok((app + columnDialogs).includes(token), `app includes ${token}`);
   }
   const grid = app.slice(app.indexOf("function renderEditableTable("), app.indexOf("\n// ---- Block controls"));
   assert.match(grid, /normalizeSummaries\(data\.summaries\)/);
