@@ -8,6 +8,8 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
 
@@ -49,10 +51,10 @@ test("arrows and lines render as hand-drawn double strokes", () => {
 });
 
 test("line tool is wired with its own icon and shortcut, and docs/ADR mention hand-drawn connectors", () => {
-  assert.match(app, /import \{[^}]*addLine[^}]*\} from "\.\/drawing-model\.js"/);
-  assert.match(app, /\["line", "Line", "I", "horizontal_rule"\]/);
-  assert.match(app, /i: "line"/);
-  assert.match(app, /tool === "arrow" \|\| tool === "line"/);
+  assert.match(renderer, /import \{[^}]*addLine[^}]*\} from "\.\.\/drawing-model\.js"/);
+  assert.match(renderer, /\["line", "Line", "I", "horizontal_rule"\]/);
+  assert.match(renderer, /i: "line"/);
+  assert.match(renderer, /tool === "arrow" \|\| tool === "line"/);
   assert.match(guide, /Line.*\(`I`\)/);
   assert.match(guide, /hand-drawn|double stroke/i);
   assert.match(adr, /`line`/);

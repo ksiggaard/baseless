@@ -3,13 +3,15 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
 
 test("drawing focus mode takes over the entire app frame", () => {
-  assert.match(app, /const drawingFocusActive =/, "render computes active drawing focus");
-  assert.match(app, /app\.classList\.toggle\("drawing-focus-active", drawingFocusActive\)/, "app frame gets focus class");
+  assert.match(renderer, /const drawingFocusActive =/, "render computes active drawing focus");
+  assert.match(renderer, /app\.classList\.toggle\("drawing-focus-active", drawingFocusActive\)/, "app frame gets focus class");
   assert.match(css, /#app\.drawing-focus-active > \.sidebar[\s\S]{0,500}display:\s*none/, "sidebar hidden while focused");
   assert.match(css, /#app\.drawing-focus-active[\s\S]{0,500}\.topstrip[\s\S]{0,500}display:\s*none/, "tab strip hidden while focused");
   assert.match(css, /#app\.drawing-focus-active[\s\S]{0,500}\.view-frame[\s\S]{0,500}display:\s*none/, "view topbar hidden while focused");

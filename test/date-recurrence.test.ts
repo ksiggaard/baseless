@@ -10,6 +10,8 @@ import {
 } from "../electron/renderer/calendar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const propertyEditors = readFileSync(new URL("../electron/renderer/features/property-editors.ts", import.meta.url), "utf8");
+const renderer = app + propertyEditors;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0089-recurring-date-calendar.md", import.meta.url), "utf8");
@@ -162,9 +164,9 @@ test("renderer options dialog, calendar chips, guide and ADR wire recurring date
     "date-recurrence-every", "date-recurrence-unit", "Recurring", "Repeats in the calendar view",
     "dateCfg.recurrence", "db-calendar-event-recurring",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /dateCfg\.recurrence\s*=\s*\{\s*every/);
+  assert.match(renderer, /dateCfg\.recurrence\s*=\s*\{\s*every/);
   assert.ok(css.includes(".date-recurrence-host"));
   assert.ok(css.includes(".db-calendar-event-recurring"));
   assert.match(guide, /recurr/i);

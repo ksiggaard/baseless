@@ -244,3 +244,17 @@ Adjacent targets outside `app.js`:
   locked property metadata. Updated property/select-option wiring tests.
   `app.js`: 25,907 → **24,781 lines** (running total **15,514 extracted**;
   below the 25K milestone).
+- **2026-12-30 — twenty-second slice (TypeScript):** extracted the interactive
+  drawing block (scene rendering/tooling, selection, connectors/text editing,
+  embedded references, focus mode, source links) into
+  `features/drawing-block-view.ts` via `createDrawingBlockViewFeature(ctx)`.
+  Updated drawing/test wiring sources. `app.js`: 24,781 → 22,805 lines (running
+  total 17,490 extracted).
+- **2026-12-30 — twenty-third slice (TypeScript):** extracted typed property
+  editors (value renderers/node helpers, date/number/id dialogs, place and
+  relation pickers, linked-record chips) into
+  `features/property-editors.ts` via `createPropertyEditorsFeature(ctx)` with
+  lazy wiring for cross-feature callbacks. `app.js`: 22,805 → 21,734 lines
+  (running total 18,561 extracted).
+- Next candidates: super menu/keyboard shortcuts, view chrome/cover popovers,
+  block controls, link blocks and format bar — in TypeScript.

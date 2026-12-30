@@ -3,10 +3,12 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
-const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.indexOf("\nfunction renderBlockRow("));
+const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 test("drawing toolbar uses a diamond icon and shows keyboard shortcut letter badges on icons", () => {
   const defs = /const toolDefs = \[([\s\S]*?)\];/.exec(drawingFn)?.[1] ?? "";
@@ -80,8 +82,8 @@ test("Pen tool does not show a selection bounding box while drawing freehand str
 });
 
 test("two-finger trackpad scrolling pans the canvas while pinch/ctrl-wheel zooms", () => {
-  const start = drawingFn.indexOf("function onCanvasWheel(ev)");
-  const end = drawingFn.indexOf("function onCanvasDblClick(ev)", start);
+  const start = drawingFn.indexOf("function onCanvasWheel(ev: any)");
+  const end = drawingFn.indexOf("function onCanvasDblClick(ev: any)", start);
   const wheelBlock = start >= 0 && end > start ? drawingFn.slice(start, end) : "";
   assert.ok(wheelBlock, "found wheel handler");
   assert.match(wheelBlock, /ev\.ctrlKey/, "pinch-to-zoom gesture is detected");

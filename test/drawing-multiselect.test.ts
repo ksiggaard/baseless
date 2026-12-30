@@ -8,10 +8,12 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
-const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.indexOf("\nfunction renderBlockRow("));
+const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 test("elementsInRect finds shapes, text, arrows and lines intersecting a marquee rectangle", () => {
   const scene = emptyDrawing();
@@ -50,7 +52,7 @@ test("renderer marks all selected elements and draws a group selection box in ed
 test("app wires marquee selection, shift-click toggling and group move/delete", () => {
   assert.match(drawingFn, /selectedIds\s*=\s*new Set/);
   assert.match(drawingFn, /elementsInRect\(scene,/);
-  assert.match(app, /elementsInRect/, "model helper imported");
+  assert.match(renderer, /elementsInRect/, "model helper imported");
   assert.match(drawingFn, /shiftKey/, "shift-click toggling");
   assert.match(drawingFn, /function toggleSelection|toggleSelection\(/);
   assert.match(drawingFn, /class: "drawing-marquee"/);
