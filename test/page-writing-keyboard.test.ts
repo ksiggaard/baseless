@@ -6,6 +6,7 @@ import { moveBlockSideways, deleteBlocksAt } from "../electron/renderer/block-na
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -73,7 +74,7 @@ test("inline formatting rerender preserves the caret offset", () => {
   const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
   const input = row.slice(row.indexOf("oninput: (e) => {"), row.indexOf("onkeydown: (e) => onBlockKeydown"));
   assert.match(input, /syncEditableInlineRendering\(target, block\.text \|\| ""\)/);
-  const sync = /function syncEditableInlineRendering\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const sync = /function syncEditableInlineRendering\([^)]*\)[\s\S]*?\n  \}/.exec(inlineMarkdown)?.[0] ?? "";
   assert.match(sync, /const caretOff = caretOffsetInEditable\(editable\)/);
   assert.match(sync, /pointAtTextOffset\(editable, caretOff\)/);
   assert.match(sync, /if \(caretOff != null\) \{[\s\S]*?pointAtTextOffset\(editable, caretOff\)[\s\S]*?\} else \{/, "restore offset when available");

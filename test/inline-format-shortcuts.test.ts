@@ -6,6 +6,7 @@ import { keyboardShortcutGroups } from "../electron/renderer/keyboard-shortcuts.
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar.ts", import.meta.url), "utf8");
+const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
 const renderer = app + formatBar;
 const guideStart = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -54,7 +55,7 @@ test("formatting selection stays active after styles are applied", () => {
   // Inline input re-render restores a non-collapsed selection range, not just a caret.
   const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
   const input = row.slice(row.indexOf("oninput: (e) => {"), row.indexOf("onkeydown: (e) => onBlockKeydown"));
-  const sync = /function syncEditableInlineRendering\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const sync = /function syncEditableInlineRendering\([^)]*\)[\s\S]*?\n  \}/.exec(inlineMarkdown)?.[0] ?? "";
   assert.match(input, /syncEditableInlineRendering\(/);
   assert.match(sync, /selectionOffsetsInEditable\(editable\)/);
   assert.match(sync, /pointAtTextOffset\(editable, selectedOff\.start\)/);

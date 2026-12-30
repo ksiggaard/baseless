@@ -307,5 +307,11 @@ Adjacent targets outside `app.js`:
   existing feature callbacks; updated AI, article, library, privacy and hot-path
   source tests. `app.js`: 18,251 → **16,684 lines** (running total **23,611
   extracted**; below the 17K milestone).
-- Next candidates: main rerender, drag/marquee/clipboard helpers, inline
-  markdown/icon picker and format dialogs — in TypeScript.
+- **2026-12-30 — thirty-second slice (TypeScript):** extracted inline
+  markdown tokenization, safe HTML rendering and editable DOM syncing into
+  `features/inline-markdown.ts` via `createInlineMarkdownFeature(ctx)`, keeping
+  the shared highlight palette in app wiring. Updated inline format, writing
+  hot-path and slides source tests. `app.js`: 16,684 → 16,365 lines (running
+  total 23,930 extracted).
+- Next candidates: icon picker, block selection/drag/clipboard, main shell and
+  database dialogs/views — in TypeScript.
