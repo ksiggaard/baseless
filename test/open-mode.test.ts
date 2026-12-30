@@ -5,6 +5,8 @@ import { OPEN_MODES, normalizeOpenMode, resolveOpenMode, openModeLabel } from ".
 import { newInlineConfig, upsertInlineView, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "../electron/renderer/inline-database.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
+const renderer = app + welcomeCardModal;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
@@ -51,8 +53,8 @@ test("View popover configures open mode for every active view/database layout", 
 });
 
 test("all layouts open rows through the configured page/modal/side-panel behavior", () => {
-  assert.match(app, /function openDatabaseRow\(/);
-  assert.match(app, /resolveOpenMode\(tableData && tableData\.open_mode/);
+  assert.match(renderer, /function openDatabaseRow\(/);
+  assert.match(renderer, /resolveOpenMode\(tableData && tableData\.open_mode/);
   const list = /const buildList = \(listRows\) => \{[\s\S]*?\n  \};/.exec(app)?.[0] ?? "";
   assert.match(list, /openDatabaseRow\(/);
   const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
@@ -64,10 +66,10 @@ test("all layouts open rows through the configured page/modal/side-panel behavio
 });
 
 test("modal and right side panel presentations share the page overlay with slide-in panel styling", () => {
-  assert.match(app, /function openBoardCard\(/);
-  assert.match(app, /mode:\s*(?:mode|presentation)|presentation/);
-  assert.match(app, /card-modal-overlay/);
-  assert.match(app, /card-modal-overlay panel|card-modal-panel/);
+  assert.match(renderer, /function openBoardCard\(/);
+  assert.match(renderer, /mode:\s*(?:mode|presentation)|presentation/);
+  assert.match(renderer, /card-modal-overlay/);
+  assert.match(renderer, /card-modal-overlay panel|card-modal-panel/);
   assert.match(css, /\.card-modal-overlay\.panel/);
   assert.match(css, /\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*right:\s*0/);
   assert.match(css, /\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*width:\s*clamp\(/);

@@ -6,24 +6,26 @@ import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
+const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
+const renderer = app + welcomeCardModal;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("board cards open through the shared row overlay with outside-click and open-as-page wired", () => {
   assert.equal(boardCardUsesModal(1200), true);
   assert.equal(boardCardUsesModal(800), false);
-  assert.match(app, /function openDatabaseRow\(/);
-  assert.match(app, /function openBoardCard\(/);
-  assert.match(app, /function renderCardModal\(/);
-  assert.match(app, /function closeCardModal\(/);
+  assert.match(renderer, /function openDatabaseRow\(/);
+  assert.match(renderer, /function openBoardCard\(/);
+  assert.match(renderer, /function renderCardModal\(/);
+  assert.match(renderer, /function closeCardModal\(/);
   assert.match(app, /openDatabaseRow\(row\.page, data\)/);
-  assert.match(app, /class: "card-modal-overlay"/);
-  assert.match(app, /if \(e\.target === overlay\) closeCardModal\(\)/);
-  assert.match(app, /function openCardAsPage\(/);
-  assert.match(app, /card-modal-open-page/);
-  assert.match(app, /openCardAsPage\(\)/);
+  assert.match(renderer, /class: "card-modal-overlay"/);
+  assert.match(renderer, /if \(e\.target === overlay\) closeCardModal\(\)/);
+  assert.match(renderer, /function openCardAsPage\(/);
+  assert.match(renderer, /card-modal-open-page/);
+  assert.match(renderer, /openCardAsPage\(\)/);
   assert.doesNotMatch(app, /state\.cardModal\.fullscreen/);
   assert.match(css, /body:has\(\.card-modal-overlay\) \.cover-picker/);
-  const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const renderModal = /function renderCardModal\(\)[\s\S]*?\n  \}/.exec(welcomeCardModal)?.[0] ?? "";
   assert.ok(renderModal, "found renderCardModal");
   assert.doesNotMatch(renderModal, /card-modal-title/, "toolbar has no duplicate title; title lives in the page content");
   assert.doesNotMatch(app, /querySelector\("\.card-modal-title"\)/, "title updates do not target a toolbar title");
@@ -31,12 +33,12 @@ test("board cards open through the shared row overlay with outside-click and ope
 });
 
 test("modal page keeps favorite, page menu, cover and icon actions reachable above the modal", () => {
-  assert.match(app, /function renderCardModalToolbar\(/);
-  const toolbar = /function renderCardModalToolbar\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(renderer, /function renderCardModalToolbar\(/);
+  const toolbar = /function renderCardModalToolbar\([\s\S]*?\n  \}/.exec(welcomeCardModal)?.[0] ?? "";
   assert.ok(toolbar, "found renderCardModalToolbar");
   assert.match(toolbar, /favoriteStarButton\("page"/);
   assert.match(toolbar, /openElementMenu\(e, "page"/);
-  const renderModal = /function renderCardModal\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const renderModal = /function renderCardModal\(\)[\s\S]*?\n  \}/.exec(welcomeCardModal)?.[0] ?? "";
   assert.match(renderModal, /renderCardModalToolbar\(/);
   assert.match(toolbar, /openCardAsPage/);
   const rerender = /function rerenderMain\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
+const renderer = app + welcomeCardModal;
 
 test("page side panel stays at the right edge when the AI sidebar is closed", () => {
   const base = /\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
@@ -20,12 +22,12 @@ test("page side panel and AI sidebar start below the custom top bar", () => {
 });
 
 test("a side-panel page keeps its open-as-full-page and close controls available", () => {
-  const toolbar = /function renderCardModalToolbar\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const toolbar = /function renderCardModalToolbar\([\s\S]*?\n  \}/.exec(welcomeCardModal)?.[0] ?? "";
   assert.ok(toolbar, "found renderCardModalToolbar");
   assert.match(toolbar, /card-modal-open-page/);
   assert.match(toolbar, /Open as full page/);
   assert.match(toolbar, /card-modal-close/);
-  assert.match(app, /function openCardAsPage\(/);
+  assert.match(renderer, /function openCardAsPage\(/);
 });
 
 test("side-panel pages are flush with no rounded corners and a floating transparent toolbar over a top-aligned cover", () => {

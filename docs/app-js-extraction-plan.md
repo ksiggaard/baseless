@@ -327,5 +327,12 @@ Adjacent targets outside `app.js`:
   clipboard state and lazy wiring for existing feature callbacks. Updated
   selection, drag, clipboard, marquee, caption, format and keyboard tests.
   `app.js`: 15,976 → **14,754 lines** (running total **25,541 extracted**).
-- Next candidates: main shell/render/rerender, sidebar menus/drag, database
+- **2026-12-30 — thirty-fifth slice (TypeScript):** extracted the welcome/
+  onboarding view and the shared database row card/side-panel modal into
+  `features/welcome-card-modal.ts` via `createWelcomeCardModalFeature(ctx)`,
+  with lazy wiring for timeline/button/settings/page-editor callbacks and a
+  body-save getter/clear callback. Updated card modal, open mode, panel
+  docking and shortcut source tests. `app.js`: 14,754 → 14,503 lines (running
+  total 25,792 extracted).
+- Next candidates: main shell/rerender, sidebar menus/drag, database
   dialogs/views and app bootstrap — in TypeScript.
