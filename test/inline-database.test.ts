@@ -114,7 +114,7 @@ test("inline table data overlays page-local views onto the source database rows"
   const allRows = buildInlineTableData(raw, cfg);
   assert.equal(allRows.all_rows_count, 1);
 
-  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8") + readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
   for (const token of [
     "inline-database",
     "openInlineDatabaseChooser",

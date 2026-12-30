@@ -7,7 +7,8 @@ const libraryView = readFileSync(new URL("../electron/renderer/features/library-
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const viewCoverChrome = readFileSync(new URL("../electron/renderer/features/view-cover-chrome.ts", import.meta.url), "utf8");
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
-const renderer = app + viewCoverChrome;
+const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
+const renderer = app + viewCoverChrome + sidebarFeature;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
@@ -18,12 +19,12 @@ const adr = readFileSync(new URL("../docs/adr/0036-private-items.md", import.met
 test("UI exposes Private as a separate visible state from Lock and wires set_private", () => {
   assert.match(app, /import \{[^}]*isElementPrivate/);
   assert.match(app, /set_private/);
-  assert.match(app, /Keep private from AI & MCP/);
-  assert.match(app, /Allow AI & MCP access/);
-  assert.match(app, /Private \(inherited from parent\)/);
+  assert.match(renderer, /Keep private from AI & MCP/);
+  assert.match(renderer, /Allow AI & MCP access/);
+  assert.match(renderer, /Private \(inherited from parent\)/);
   assert.match(renderer, /renderPrivateBadge/);
   assert.match(renderer, /private-badge/);
-  assert.match(app, /private-mark/);
+  assert.match(renderer, /private-mark/);
   assert.match(libraryView, /library-tag-private/);
   assert.match(css, /\.private-badge/);
   assert.match(css, /\.private-mark/);

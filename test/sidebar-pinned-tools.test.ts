@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 
@@ -26,7 +27,7 @@ test("Home, Library, Media and Calendar are pinned as icon-only sidebar tools", 
 });
 
 test("sidebar content context menu items carry icons", () => {
-  const menu = /function renderSidebarMenu\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function renderSidebarMenu\(\)[\s\S]*?\n  \}/.exec(sidebarFeature)?.[0] ?? "";
   assert.ok(menu, "found renderSidebarMenu");
   assert.match(menu, /sidebar-menu-icon/);
   for (const icon of ["trash", "pencil", "eye-off", "link", "pin", "copy", "star", "window", "tab"]) {

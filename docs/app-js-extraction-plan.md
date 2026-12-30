@@ -342,5 +342,13 @@ Adjacent targets outside `app.js`:
   pending UI menus/slash state. Updated shell, AI, card, sidebar, calendar,
   drawing, Git, update, TOC and performance source tests. `app.js`: 14,503 →
   **13,979 lines** (running total **26,316 extracted**).
-- Next candidates: sidebar menus/drag, block row rendering/keyboard,
-  database dialogs/views and app bootstrap — in TypeScript.
+- **2026-12-30 — thirty-seventh slice (TypeScript):** extracted the sidebar
+  context menu, rename/toast dialogs, delete/extension/pull-out workflows,
+  sidebar drag/reorder and sidebar item rendering into
+  `features/sidebar-feature.ts` via `createSidebarFeature(ctx)` with live
+  menu/rename getters, body-save getter/clear callback and lazy wiring for
+  existing feature callbacks. Updated extension, inline database, page/row
+  delete, privacy, pull-out and sidebar menu tests. `app.js`: 13,979 →
+  **12,773 lines** (running total **27,522 extracted**).
+- Next candidates: block row rendering/keyboard/input, database dialogs/views,
+  inline database/slash pickers and app bootstrap — in TypeScript.

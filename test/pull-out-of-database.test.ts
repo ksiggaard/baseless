@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
-const renderer = app + superMenuView;
+const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
+const renderer = app + superMenuView + sidebarFeature;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const guideDb = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
@@ -13,10 +14,10 @@ const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url),
 
 test("row pages can be pulled out into the sidebar or under another page with a property-loss warning", () => {
   assert.match(renderer, /function openPullOutOfDatabaseDialog\(/);
-  assert.match(app, /api\.request\("detach_row_page", \{ pageId/);
+  assert.match(renderer, /api\.request\("detach_row_page", \{ pageId/);
   assert.match(renderer, /Sidebar \(top level\)/);
-  assert.match(app, /Inside a page/);
-  const dialog = /function openPullOutOfDatabaseDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(renderer, /Inside a page/);
+  const dialog = /function openPullOutOfDatabaseDialog\([^)]*\)[\s\S]*?\n  \}/.exec(sidebarFeature)?.[0] ?? "";
   assert.ok(dialog, "found openPullOutOfDatabaseDialog");
   assert.match(dialog, /properties .*will be lost|will be lost.*properties/i, "warns that properties are lost");
   assert.match(dialog, /content is kept/i, "reassures that page content is kept");

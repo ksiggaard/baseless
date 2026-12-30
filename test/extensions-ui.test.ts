@@ -4,10 +4,11 @@ import { test } from "node:test";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
-const renderer = app + pageEditor;
+const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
+const renderer = app + pageEditor + sidebarFeature;
 
 test("creating an extension ingests the new table before opening it", () => {
-  const body = /function openCreateExtensionDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const body = /function openCreateExtensionDialog\([^)]*\)[\s\S]*?\n  \}/.exec(sidebarFeature)?.[0] ?? "";
   assert.ok(body, "found openCreateExtensionDialog");
   const createAt = body.indexOf('api.request("create_extension"');
   const ingestAt = body.indexOf('api.request("ingest")');
