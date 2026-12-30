@@ -299,4 +299,13 @@ Adjacent targets outside `app.js`:
   Updated block, chart, drawing, full-width, Mermaid, slides, spoiler, icon,
   keyboard and writing hot-path source tests. `app.js`: 19,059 → **18,251
   lines** (running total **22,044 extracted**).
-- Next candidates: AI panel/runtime/settings and main rerender — in TypeScript.
+- **2026-12-30 — thirty-first slice (TypeScript):** extracted the built-in AI
+  assistant (chat panel, mode controls, selection context, tool execution and
+  confirmations, article pulling, image materialization, settings card, inline
+  assist boxes) into `features/ai-panel.ts` via `createAiPanelFeature(ctx)`.
+  Added live getters for captured text/panel element and lazy wiring for
+  existing feature callbacks; updated AI, article, library, privacy and hot-path
+  source tests. `app.js`: 18,251 → **16,684 lines** (running total **23,611
+  extracted**; below the 17K milestone).
+- Next candidates: main rerender, drag/marquee/clipboard helpers, inline
+  markdown/icon picker and format dialogs — in TypeScript.

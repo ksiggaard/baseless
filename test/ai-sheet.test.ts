@@ -7,6 +7,8 @@ import {
 } from "../electron/renderer/ai-sheet.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
+const renderer = app + aiPanel;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 
@@ -29,14 +31,14 @@ test("ai sheet geometry clamps between a usable minimum and 75% of the viewport"
 });
 
 test("bottom placement renders the assistant as a draggable bottom sheet with a floating trigger", () => {
-  assert.match(app, /import \{[^}]*clampAiSheetHeight[^}]*\} from "\.\/ai-sheet\.js"/);
-  assert.match(app, /import \{[^}]*resolveAiPanelPlacement[^}]*\} from "\.\/ai-sheet\.js"/);
-  assert.match(app, /class: "ai-sheet-handle"/);
-  assert.match(app, /function startAiSheetDrag\(/);
-  assert.match(app, /function aiPanelPlacement\(/);
-  assert.match(app, /app\.dataset\.aiPlacement = aiPanelPlacement\(\)/);
-  assert.match(app, /addEventListener\("pointerdown"/);
-  assert.match(app, /state\.ai\.sheetHeight/);
+  assert.match(aiPanel, /import \{[^}]*clampAiSheetHeight[^}]*\} from "\.\.\/ai-sheet\.js"/);
+  assert.match(aiPanel, /import \{[^}]*resolveAiPanelPlacement[^}]*\} from "\.\.\/ai-sheet\.js"/);
+  assert.match(renderer, /class: "ai-sheet-handle"/);
+  assert.match(renderer, /function startAiSheetDrag\(/);
+  assert.match(renderer, /function aiPanelPlacement\(/);
+  assert.match(renderer, /app\.dataset\.aiPlacement = aiPanelPlacement\(\)/);
+  assert.match(renderer, /addEventListener\("pointerdown"/);
+  assert.match(renderer, /state\.ai\.sheetHeight/);
   const bottomPanel = /#app\[data-ai-placement="bottom"\] \.ai-panel \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
   assert.ok(bottomPanel, "found bottom placement rules");
   assert.match(bottomPanel, /position:\s*fixed/);
@@ -62,12 +64,12 @@ test("bottom placement renders the assistant as a draggable bottom sheet with a 
 });
 
 test("assistant panel position is a persisted setting with adaptive, right and bottom choices", () => {
-  assert.match(app, /"Assistant panel"/);
-  assert.match(app, /value: "auto"\s*\},\s*"Adapt to window width"/);
-  assert.match(app, /value: "right"\s*\},\s*"Always on the right"/);
-  assert.match(app, /value: "bottom"\s*\},\s*"Always bottom sheet"/);
-  assert.match(app, /panelPosition:\s*panelSel\.value/);
-  assert.match(app, /prefs\.panelPosition/);
+  assert.match(renderer, /"Assistant panel"/);
+  assert.match(renderer, /value: "auto"\s*\},\s*"Adapt to window width"/);
+  assert.match(renderer, /value: "right"\s*\},\s*"Always on the right"/);
+  assert.match(renderer, /value: "bottom"\s*\},\s*"Always bottom sheet"/);
+  assert.match(renderer, /panelPosition:\s*panelSel\.value/);
+  assert.match(renderer, /prefs\.panelPosition/);
 });
 
 test("guide mentions the bottom-sheet assistant on narrow windows", () => {

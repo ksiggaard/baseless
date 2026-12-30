@@ -6,6 +6,8 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const settingsView = readFileSync(new URL("../electron/renderer/features/settings-view.ts", import.meta.url), "utf8");
 const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
 const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
+const renderer = app + libraryView + superMenuView + aiPanel;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -48,38 +50,38 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     "aiWebDatabaseWriteAllowed", "aiWebDrawingAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs",
     "buildAiDrawing", "baseless-drawing",
   ]) {
-    assert.ok((app + libraryView + superMenuView).includes(token), `renderer should include ${token}`);
+    assert.ok(renderer.includes(token), `renderer should include ${token}`);
   }
-  assert.match(app, /import \{[^}]*toolRequiresConfirmation[^}]*\} from "\.\.\/ai-tools\.js"/);
-  assert.match(app, /import \{[^}]*buildAiContext[^}]*\} from "\.\/ai-context\.js"/);
-  assert.match(app, /el\("div", \{ class: "content-body" \},/);
-  assert.match(app, /el\("div", \{ class: "content-main" \},/);
+  assert.match(aiPanel, /import \{[^}]*toolRequiresConfirmation[^}]*\} from "\.\.\/\.\.\/ai-tools\.js"/);
+  assert.match(aiPanel, /import \{[^}]*buildAiContext[^}]*\} from "\.\.\/ai-context\.js"/);
+  assert.match(renderer, /el\("div", \{ class: "content-body" \},/);
+  assert.match(renderer, /el\("div", \{ class: "content-main" \},/);
   assert.match(settingsView, /active === "ai" \? \[renderAiSettingsCard\(\)\]/);
   assert.match(libraryView, /renderLibraryAiWorkspace\(ctx\b/);
-  assert.match(app, /toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation/);
-  assert.match(app, /state\.ai\.pendingConfirm/);
-  assert.match(app, /api\.aiChatsSave/);
-  assert.match(app, /api\.aiChat\?\.\(/);
-  assert.match(app, /case "web_search":/);
-  assert.match(app, /case "web_fetch":/);
-  assert.match(app, /api\.aiWebSearch\?\.\(/);
-  assert.match(app, /api\.aiWebFetch\?\.\(/);
-  assert.match(app, /api\.aiWebImage\?\.\(/);
-  assert.match(app, /convertMarkdownTables\(/);
-  assert.match(app, /normalizeDatabasePlan\(/);
-  assert.match(app, /normalizeAddColumnArgs\(/);
-  assert.match(app, /rememberAiWebDatabase\(/);
-  assert.match(app, /aiWebPageWriteAllowed\(tc\.arguments, context\)/);
-  assert.match(app, /aiWebDatabaseWriteAllowed\(tc\.name, tc\.arguments\)/);
-  assert.match(app, /aiWebDrawingAllowed\(tc\.arguments, context\)/);
-  assert.match(app, /case "create_drawing":/);
-  assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
-  assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
+  assert.match(renderer, /toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation/);
+  assert.match(renderer, /state\.ai\.pendingConfirm/);
+  assert.match(renderer, /api\.aiChatsSave/);
+  assert.match(renderer, /api\.aiChat\?\.\(/);
+  assert.match(renderer, /case "web_search":/);
+  assert.match(renderer, /case "web_fetch":/);
+  assert.match(renderer, /api\.aiWebSearch\?\.\(/);
+  assert.match(renderer, /api\.aiWebFetch\?\.\(/);
+  assert.match(renderer, /api\.aiWebImage\?\.\(/);
+  assert.match(renderer, /convertMarkdownTables\(/);
+  assert.match(renderer, /normalizeDatabasePlan\(/);
+  assert.match(renderer, /normalizeAddColumnArgs\(/);
+  assert.match(renderer, /rememberAiWebDatabase\(/);
+  assert.match(renderer, /aiWebPageWriteAllowed\(tc\.arguments, context\)/);
+  assert.match(renderer, /aiWebDatabaseWriteAllowed\(tc\.name, tc\.arguments\)/);
+  assert.match(renderer, /aiWebDrawingAllowed\(tc\.arguments, context\)/);
+  assert.match(renderer, /case "create_drawing":/);
+  assert.match(renderer, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
+  assert.doesNotMatch(renderer, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
-    assert.ok((app + libraryView + superMenuView).includes(phrase), `UI should mention ${phrase}`);
+    assert.ok(renderer.includes(phrase), `UI should mention ${phrase}`);
   }
-  assert.match(app, /function renderAiToggleButton\(/, "top bar has an assistant toggle button");
-  const toggle = /function renderAiToggleButton\(\)[\s\S]{0,900}\n\}/.exec(app)?.[0] ?? "";
+  assert.match(renderer, /function renderAiToggleButton\(/, "top bar has an assistant toggle button");
+  const toggle = /function renderAiToggleButton\(\)[\s\S]{0,900}\n  \}/.exec(aiPanel)?.[0] ?? "";
   assert.ok(toggle, "found assistant toggle button");
   assert.doesNotMatch(toggle, /"AI"/, "top bar button does not show an AI label");
   assert.doesNotMatch(toggle, /AI assistant/, "top bar button avoids AI wording");
@@ -88,10 +90,10 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
 });
 
 test("AI create_database ingests the new database before adding its columns and rows", () => {
-  const start = app.indexOf('case "create_database": {');
-  const end = app.indexOf('case "update_workspace": {', start);
+  const start = aiPanel.indexOf('case "create_database": {');
+  const end = aiPanel.indexOf('case "update_workspace": {', start);
   assert.ok(start > 0 && end > start, "found create_database tool case");
-  const body = app.slice(start, end);
+  const body = aiPanel.slice(start, end);
   const ingestAt = body.indexOf('aiRequest("ingest"');
   assert.ok(ingestAt > 0, "create_database ingests the new database");
   assert.ok(ingestAt < body.indexOf('aiRequest("add_column"'), "ingest happens before add_column");
@@ -99,44 +101,44 @@ test("AI create_database ingests the new database before adding its columns and 
 });
 
 test("runAiAgent keeps confirmation gating inside the tool loop exactly once", () => {
-  const start = app.indexOf("async function runAiAgent(chat) {");
-  const end = app.indexOf("/** Every request made on behalf of the built-in assistant", start);
+  const start = aiPanel.indexOf("async function runAiAgent(");
+  const end = aiPanel.indexOf("/** Every request made on behalf of the built-in assistant", start);
   assert.ok(start > 0 && end > start, "found runAiAgent body");
-  const body = app.slice(start, end);
-  assert.equal((app.match(/let allowed = true;/g) || []).length, 1, "no orphaned confirmation block outside runAiAgent");
-  assert.equal((app.match(/requestAiConfirmation\(tc\)/g) || []).length, 1, "confirmation request appears once");
+  const body = aiPanel.slice(start, end);
+  assert.equal((aiPanel.match(/let allowed = true;/g) || []).length, 1, "no orphaned confirmation block outside runAiAgent");
+  assert.equal((aiPanel.match(/requestAiConfirmation\(tc\)/g) || []).length, 1, "confirmation request appears once");
   assert.match(body, /let allowed = true;[\s\S]{0,160}toolRequiresConfirmation\(tc\.name, tc\.arguments\)[\s\S]{0,120}requestAiConfirmation\(tc\)/);
 });
 
 test("AI panel fills the height below the tabs and pushes the page topbar left", () => {
   const content = /const contentBody = el\("div", \{ class: "content-body" \},[\s\S]{0,500}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/.exec(app)?.[0] ?? "";
   assert.ok(content, "found content layout");
-  assert.match(app, /const contentBody = el\("div", \{ class: "content-body" \},/);
-  assert.match(app, /renderTopStrip\(\),[\s\S]{0,160}contentBody,[\s\S]{0,160}renderGitProgressDock\(\)/, "content body starts below the tab strip");
+  assert.match(renderer, /const contentBody = el\("div", \{ class: "content-body" \},/);
+  assert.match(renderer, /renderTopStrip\(\),[\s\S]{0,160}contentBody,[\s\S]{0,160}renderGitProgressDock\(\)/, "content body starts below the tab strip");
   assert.match(content, /class: "content-main"[\s\S]{0,500}renderViewTopbarRow\(\),[\s\S]{0,300}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/, "view topbar is inside the left column, so favorite/menu shift left");
-  assert.match(app, /syncAiPanel\(contentBody, oldPanel, oldOpen\)/, "AI panel is a sibling of the left column");
+  assert.match(renderer, /syncAiPanel\(contentBody, oldPanel, oldOpen\)/, "AI panel is a sibling of the left column");
   const body = /\.content-body\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(body, /display:\s*flex/);
   assert.match(body, /flex:\s*1/);
   assert.match(body, /min-height:\s*0/);
   assert.match(body, /overflow:\s*clip/, "content body clips the sliding panel without becoming scrollable");
-  const composerFocus = /function focusAiComposer\(\)[\s\S]{0,200}\n\}/.exec(app)?.[0] ?? "";
+  const composerFocus = /function focusAiComposer\(\)[\s\S]{0,200}\n  \}/.exec(aiPanel)?.[0] ?? "";
   assert.ok(composerFocus, "found assistant composer focus helper");
   assert.match(composerFocus, /\.focus\(\{\s*preventScroll:\s*true\s*\}\)/, "focusing the composer must not scroll the layout sideways");
   const main = /\.content-main\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(main, /display:\s*flex/);
   assert.match(main, /flex-direction:\s*column/);
   assert.match(main, /min-width:\s*0/);
-  assert.match(app, /const host = document\.querySelector\("\.content-main"\)/, "main rerenders locate the left column");
-  assert.match(app, /host\?\.querySelector\(":scope > \.view-frame"\)/, "main rerenders refresh the topbar inside the left column");
+  assert.match(renderer, /const host = document\.querySelector\("\.content-main"\)/, "main rerenders locate the left column");
+  assert.match(renderer, /host\?\.querySelector\(":scope > \.view-frame"\)/, "main rerenders refresh the topbar inside the left column");
 });
 
 test("AI panel slides in from the right and back out", () => {
-  assert.match(app, /let aiPanelEl = null;/);
-  assert.match(app, /function syncAiPanel\(/);
-  assert.match(app, /AI_PANEL_TRANSITION_MS/);
-  assert.match(app, /classList\.add\("open"\)/);
-  assert.match(app, /classList\.add\("closing"\)/);
+  assert.match(aiPanel, /let aiPanelEl(?:: any)? = null;/);
+  assert.match(aiPanel, /function syncAiPanel\(/);
+  assert.match(renderer, /AI_PANEL_TRANSITION_MS/);
+  assert.match(renderer, /classList\.add\("open"\)/);
+  assert.match(renderer, /classList\.add\("closing"\)/);
   const panel = /\.ai-panel\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(panel, /--ai-panel-width:/);
   assert.match(panel, /margin-right:\s*calc\(-1 \* var\(--ai-panel-width\)\)/, "closed panel sits off the right edge");
@@ -157,31 +159,31 @@ test("AI panel lives beside the main content and follows the theme, with confirm
 });
 
 test("assistant has shortcuts to open chat and start a new chat", () => {
-  assert.match(app, /isAiChatShortcut/);
-  assert.match(app, /isNewAiChatShortcut/);
-  assert.match(app, /function openAiChat\(/);
-  assert.match(app, /function toggleAiChat\(/);
-  assert.match(app, /function startNewAiChat\(/);
-  assert.match(app, /if \(isAiChatShortcut\(e\)\)[\s\S]{0,160}toggleAiChat\(\)/);
-  assert.match(app, /if \(isNewAiChatShortcut\(e\)\)[\s\S]{0,160}startNewAiChat\(\)/);
-  assert.match(app, /title: `New chat \(\$\{formatShortcut\("Shift\+N", APP_PLATFORM\)\}\)`/);
-  assert.match(app, /formatShortcut\("Shift\+A", APP_PLATFORM\)/, "assistant toggle mentions its shortcut");
+  assert.match(renderer, /isAiChatShortcut/);
+  assert.match(renderer, /isNewAiChatShortcut/);
+  assert.match(renderer, /function openAiChat\(/);
+  assert.match(renderer, /function toggleAiChat\(/);
+  assert.match(renderer, /function startNewAiChat\(/);
+  assert.match(renderer, /if \(isAiChatShortcut\(e\)\)[\s\S]{0,160}toggleAiChat\(\)/);
+  assert.match(renderer, /if \(isNewAiChatShortcut\(e\)\)[\s\S]{0,160}startNewAiChat\(\)/);
+  assert.match(renderer, /title: `New chat \(\$\{formatShortcut\("Shift\+N", platform\)\}\)`/);
+  assert.match(renderer, /formatShortcut\("Shift\+A", platform\)/, "assistant toggle mentions its shortcut");
   const guideShortcuts = /Ctrl\/Cmd \+ Shift \+ A[\s\S]{0,1600}Ctrl\/Cmd \+ Shift \+ N/.test(guide);
   assert.ok(guideShortcuts, "guide documents both assistant shortcuts");
   assert.match(guide, /Shift\+Tab|Shift \+ Tab/i, "guide documents mode cycling");
-  assert.match(app, /isAiModeCycleShortcut\(e\)[\s\S]{0,160}cycleAiMode\(\)/, "renderer cycles modes on Shift+Tab");
+  assert.match(renderer, /isAiModeCycleShortcut\(e\)[\s\S]{0,160}cycleAiMode\(\)/, "renderer cycles modes on Shift+Tab");
   assert.match(preload, /aiWebSearch:\s*\(/, "preload exposes web search");
   assert.match(preload, /aiWebFetch:\s*\(/, "preload exposes web fetch");
   assert.match(preload, /aiWebImage:\s*\(/, "preload exposes web image fetch");
 });
 
 test("assistant context captures selected text, blocks and database pages", () => {
-  assert.match(app, /function captureAiSelection\(/);
-  assert.match(app, /userSelection: captureAiSelection\(\)/);
-  assert.match(app, /state\.selectedBlocks/);
-  assert.match(app, /state\.rowSelection/);
-  assert.match(app, /window\.getSelection/);
-  assert.match(app, /selectionchange/);
+  assert.match(renderer, /function captureAiSelection\(/);
+  assert.match(renderer, /userSelection: captureAiSelection\(\)/);
+  assert.match(renderer, /state\.selectedBlocks/);
+  assert.match(renderer, /state\.rowSelection/);
+  assert.match(renderer, /window\.getSelection/);
+  assert.match(renderer, /selectionchange/);
   assert.match(guide, /selected text/i);
   assert.match(guide, /selected blocks/i);
   assert.match(guide, /selected pages/i);
@@ -198,35 +200,35 @@ test("AI workspace is a Library tab and the Library hides all AI UI while AI is 
   assert.match(libraryView, /libraryTabs\(state\.ai\.prefs\.enabled\)/);
   assert.match(libraryView, /state\.ai\.prefs\.enabled && lib\.tab === "ai"/);
   assert.match(libraryView, /if \(!state\.ai\.prefs\.enabled && state\.library\.tab === "ai"\) state\.library\.tab = "pages"/);
-  assert.match(app, /state\.ai\.open = false;[\s\S]{0,120}state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
+  assert.match(renderer, /state\.ai\.open = false;[\s\S]{0,120}state\.library\.tab = "ai";[\s\S]{0,160}openLibrary\(\)/);
 });
 
 test("assistant chat history lives in a composer popover with per-chat and clear-all deletion", () => {
-  assert.doesNotMatch(app, /class: "ai-chat-bar"/, "old full-width chat select row is gone");
+  assert.doesNotMatch(renderer, /class: "ai-chat-bar"/, "old full-width chat select row is gone");
   assert.doesNotMatch(css, /\.ai-chat-bar\s*\{/, "old chat bar styles are gone");
-  assert.match(app, /chatsMenuOpen:\s*false/);
-  assert.match(app, /function renderAiChatHistoryControl\(/);
-  assert.match(app, /class: "ai-chats-select"/);
-  assert.match(app, /class: "ai-chats-trigger/);
-  assert.match(app, /class: "ai-chats-menu"/);
-  assert.match(app, /class: `ai-chats-option/);
-  assert.match(app, /class: "ai-chat-delete/);
-  assert.match(app, /class: "ai-chats-clear/);
-  assert.match(app, /async function deleteAiChat\(/);
-  assert.match(app, /async function clearAllAiChats\(/);
-  assert.match(app, /Delete all chats\?/);
-  assert.match(app, /state\.ai\.chats = \[\]/);
-  assert.match(app, /renderAiModeControl\(modeInfo\),\s*renderAiChatHistoryControl\(\)/, "chat button sits in the composer actions");
-  assert.match(app, /e\.target\.closest\?\.\("\.ai-chats-select"\)/, "outside click closes the chat list");
+  assert.match(renderer, /chatsMenuOpen:\s*false/);
+  assert.match(renderer, /function renderAiChatHistoryControl\(/);
+  assert.match(renderer, /class: "ai-chats-select"/);
+  assert.match(renderer, /class: "ai-chats-trigger/);
+  assert.match(renderer, /class: "ai-chats-menu"/);
+  assert.match(renderer, /class: `ai-chats-option/);
+  assert.match(renderer, /class: "ai-chat-delete/);
+  assert.match(renderer, /class: "ai-chats-clear/);
+  assert.match(renderer, /async function deleteAiChat\(/);
+  assert.match(renderer, /async function clearAllAiChats\(/);
+  assert.match(renderer, /Delete all chats\?/);
+  assert.match(renderer, /state\.ai\.chats = \[\]/);
+  assert.match(renderer, /renderAiModeControl\(modeInfo\),\s*renderAiChatHistoryControl\(\)/, "chat button sits in the composer actions");
+  assert.match(renderer, /e\.target\.closest\?\.\("\.ai-chats-select"\)/, "outside click closes the chat list");
   assert.match(css, /\.ai-chats-menu\s*\{[^}]*position:\s*absolute/);
   assert.match(css, /\.ai-chats-menu\s*\{[^}]*bottom:/);
   assert.match(css, /\.ai-chats-menu\s*\{[^}]*max-height:/);
 });
 
 test("assistant copy distinguishes local chat storage from sending messages to the provider", () => {
-  assert.doesNotMatch(app, /Chats stay on this computer/, "UI does not imply chats never leave the computer");
-  assert.doesNotMatch(app, /Chats are stored only on this computer/, "deletion dialogs do not imply chats are never sent");
-  assert.match(app, /Chats are saved on this computer and never synced to Git;\s*messages are sent to your selected AI provider/);
+  assert.doesNotMatch(renderer, /Chats stay on this computer/, "UI does not imply chats never leave the computer");
+  assert.doesNotMatch(renderer, /Chats are stored only on this computer/, "deletion dialogs do not imply chats are never sent");
+  assert.match(renderer, /Chats are saved on this computer and never synced to Git;\s*messages are sent to your selected AI provider/);
   assert.doesNotMatch(guide, /Chats are stored only on this computer/);
   assert.doesNotMatch(guide, /Chats stay on this computer/);
   assert.match(guide, /Chats are saved on this computer and never synced to Git;\s*messages are sent to your selected AI provider/);

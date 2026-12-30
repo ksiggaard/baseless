@@ -6,6 +6,7 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const viewCoverChrome = readFileSync(new URL("../electron/renderer/features/view-cover-chrome.ts", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const renderer = app + viewCoverChrome;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
@@ -31,14 +32,14 @@ test("UI exposes Private as a separate visible state from Lock and wires set_pri
 });
 
 test("built-in AI client requests all use exclude_private and block private context/tools", () => {
-  assert.match(app, /function aiRequest\(cmd, args = \{\}\)/);
-  assert.match(app, /exclude_private: true/);
-  assert.match(app, /every request made on behalf of the built-in assistant excludes private items/i);
-  const region = app.slice(app.indexOf("function aiCoreMutate("), app.indexOf("function renderAiSettingsCard()"));
+  assert.match(aiPanel, /function aiRequest\(/);
+  assert.match(aiPanel, /exclude_private: true/);
+  assert.match(aiPanel, /every request made on behalf of the built-in assistant excludes private items/i);
+  const region = aiPanel.slice(aiPanel.indexOf("function aiCoreMutate("), aiPanel.indexOf("function renderAiSettingsCard()"));
   assert.ok(region.length > 1000);
   assert.ok(!/api\.request\(/.test(region), "AI tool execution must not bypass aiRequest");
-  assert.match(app, /Private item — hidden from the assistant and not included in context/);
-  assert.match(app, /aiContextLabel\(aiContextSnapshot\(\)\)/);
+  assert.match(aiPanel, /Private item — hidden from the assistant and not included in context/);
+  assert.match(aiPanel, /aiContextLabel\(aiContextSnapshot\(\)\)/);
 });
 
 test("workspace UI explains Private vs Lock and Git caveat", () => {

@@ -133,6 +133,8 @@ test("parseFormulaAssistResponse returns clean expression text or JSON formula",
 test("button, formula and AI views are wired to the inline AI assistant and docs", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const buttonRuntime = readFileSync(new URL("../electron/renderer/features/button-runtime.ts", import.meta.url), "utf8");
+  const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
+  const renderer = app + buttonRuntime + aiPanel;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -148,13 +150,13 @@ test("button, formula and AI views are wired to the inline AI assistant and docs
     "createAiAssistBox", "aiInlineAssistEnabled", "ai-assist-box", "ai-assist-input",
     "ai-assist-run", "Configure with AI", "Write with AI",
   ]) {
-    assert.ok((app + buttonRuntime).includes(token) || css.includes(token), `wired ${token}`);
+    assert.ok(renderer.includes(token) || css.includes(token), `wired ${token}`);
   }
   const buttonDialog = buttonRuntime.slice(buttonRuntime.indexOf("async function openButtonEditor"), buttonRuntime.indexOf("async function configureButtonColumn") > 0 ? buttonRuntime.length : buttonRuntime.length);
   assert.match(buttonDialog, /createAiAssistBox\(\{[\s\S]{0,500}kind:\s*"button"/);
   const formulaDialog = app.slice(app.indexOf("async function openFormulaDialog"), app.indexOf("function openRollupDialog"));
   assert.match(formulaDialog, /createAiAssistBox\(\{[\s\S]{0,500}kind:\s*"formula"/);
-  assert.match(app, /state\.ai\.prefs\.enabled[\s\S]{0,200}ai-assist|aiInlineAssistEnabled\(\)/);
+  assert.match(renderer, /state\.ai\.prefs\.enabled[\s\S]{0,200}ai-assist|aiInlineAssistEnabled\(\)/);
   assert.match(css, /\.ai-assist-box\s*\{/);
   assert.match(guide, /Button editor/i);
   assert.match(guide, /formula editor/i);
