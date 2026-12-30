@@ -7,6 +7,7 @@ import {
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0106-database-table-editing-and-large-database-performance.md", import.meta.url), "utf8");
@@ -47,12 +48,12 @@ test("table cell edits patch in place and skip full reloads when safe", () => {
     "patchTableCellDom", "refreshTableSummaryCells", "commitTableCellValue",
     "observeDbRenderMore", "resetDbRenderMoreObserver",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok((app + databaseRowEdit).includes(token), `app includes ${token}`);
   }
   const cellFn = /function renderEditableCell\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(cellFn, /"data-col-key": def\.key/);
   assert.match(cellFn, /await commitTableCellValue\(tableId, row, def, value\)/);
-  const commitFn = /async function commitTableCellValue\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const commitFn = /async function commitTableCellValue\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowEdit)?.[0] ?? "";
   assert.ok(commitFn, "found commitTableCellValue");
   assert.match(commitFn, /setLocalTableRowValue\(/);
   assert.match(commitFn, /patchTableCellDom\(/);
@@ -61,7 +62,7 @@ test("table cell edits patch in place and skip full reloads when safe", () => {
   assert.match(commitFn, /restoreLocalTableRowValues\(localRefs\)/);
   assert.match(commitFn, /tableCellEditNeedsReload\(tableId, data, def\)/);
   assert.match(commitFn, /await reloadTable\(tableId\)/);
-  const needsFn = /function tableCellEditNeedsReload\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const needsFn = /function tableCellEditNeedsReload\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowEdit)?.[0] ?? "";
   assert.match(needsFn, /cellEditNeedsReload\(\{/);
   assert.match(needsFn, /filterFields: filterIsEmpty\(f\) \? \[\] : \[\.\.\.filterFields\(f\)\]/);
   assert.match(needsFn, /hasComputedColumn: defs\.some/);

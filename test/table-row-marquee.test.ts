@@ -5,14 +5,16 @@ import { nextMarqueeSelection } from "../electron/renderer/selection.js";
 
 test("dragging across database rows draws a selection rectangle and selects the intersected rows", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
+  const renderer = app + databaseRowEdit;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of ["startRowMarquee", "updateRowMarquee", "rowMarquee", "db-row-marquee", "row-marquee-active"]) {
-    assert.ok(app.includes(token) || css.includes(token), `missing ${token}`);
+    assert.ok(renderer.includes(token) || css.includes(token), `missing ${token}`);
   }
-  assert.match(app, /querySelectorAll\(`\.db-table-editor table\.db-grid\[data-table-id="\$\{CSS\.escape\(tableId\)\}"\] tbody tr\[data-row-id\]`\)/);
-  assert.match(app, /state\.rowSelection\[[^\]]+\] = new Set\(m\.ids\)|state\.rowSelection\[[^\]]+\] = new Set\(sel\)|state\.rowSelection\[tableIdNow\] = new Set\(m\.ids\)/);
-  assert.match(app, /e\.ctrlKey \|\| e\.metaKey/);
+  assert.match(renderer, /querySelectorAll\(`\.db-table-editor table\.db-grid\[data-table-id="\$\{CSS\.escape\(tableId\)\}"\] tbody tr\[data-row-id\]`\)/);
+  assert.match(renderer, /state\.rowSelection\[[^\]]+\] = new Set\(m\.ids\)|state\.rowSelection\[[^\]]+\] = new Set\(sel\)|state\.rowSelection\[tableIdNow\] = new Set\(m\.ids\)/);
+  assert.match(renderer, /e\.ctrlKey \|\| e\.metaKey/);
   assert.match(css, /\.db-row-marquee\s*\{/);
   assert.match(css, /body\.row-marquee-active/);
   assert.match(guide, /selection box|drag across rows/i);
@@ -22,11 +24,12 @@ test("dragging across database rows draws a selection rectangle and selects the 
 test("database row marquee works from list view and empty row areas too", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
-  const renderer = app + blockInteractions;
+  const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
+  const renderer = app + blockInteractions + databaseRowEdit;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   // Row hit-testing/painting covers both table rows and list rows.
-  assert.match(app, /querySelectorAll\(`\.db-table-editor \.db-list\[data-table-id="\$\{CSS\.escape\(tableId\)\}"\] \.db-list-item\[data-row-id\]`\)/);
+  assert.match(renderer, /querySelectorAll\(`\.db-table-editor \.db-list\[data-table-id="\$\{CSS\.escape\(tableId\)\}"\] \.db-list-item\[data-row-id\]`\)/);
   // List rows get a selected state class and the list container carries its table id.
   assert.match(app, /"data-table-id": tableId/);
   assert.ok(app.includes('db-list-item${selected ? " row-selected" : ""}'));
@@ -56,10 +59,12 @@ test("holding Shift while dragging inverts the existing row selection", () => {
   assert.deepEqual([...nextMarqueeSelection(base, ["a"], "invert")], []);
   assert.deepEqual([...nextMarqueeSelection(base, ["a", "b"], "invert")].sort(), ["b"]);
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
+  const renderer = app + databaseRowEdit;
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
-  assert.ok(app.includes("nextMarqueeSelection"));
-  assert.match(app, /e\.shiftKey/);
-  assert.match(app, /invert/);
+  assert.ok(renderer.includes("nextMarqueeSelection"));
+  assert.match(renderer, /e\.shiftKey/);
+  assert.match(renderer, /invert/);
   assert.match(guide, /Shift/i);
   assert.match(guide, /invert|toggle/i);
 });

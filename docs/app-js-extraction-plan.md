@@ -372,5 +372,13 @@ Adjacent targets outside `app.js`:
   with live menu/body-save/type-label getters and lazy wiring. Updated drawing
   and slides source tests. `app.js`: 11,047 → **10,515 lines** (running total
   **29,780 extracted**).
-- Next candidates: database column/formula/rollup dialogs, row menus/cells,
+- **2026-12-30 — forty-first slice (TypeScript):** extracted database row
+  marquee selection and optimistic cell editing helpers (row hit testing,
+  selection painting, add-row-near, local value patch/rollback, cell reload
+  checks, summary refresh, cell commit and large-table observer) into
+  `features/database-row-edit.ts` via `createDatabaseRowEditFeature(ctx)` with
+  a live marquee getter and lazy wiring. Updated database performance and row
+  marquee source tests. `app.js`: 10,515 → **10,258 lines** (running total
+  **30,037 extracted**).
+- Next candidates: database row menus/bulk edit, column/formula/rollup dialogs,
   table layouts/views and app bootstrap — in TypeScript.
