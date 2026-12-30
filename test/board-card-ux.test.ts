@@ -7,7 +7,8 @@ import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
-const renderer = app + welcomeCardModal;
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const renderer = app + welcomeCardModal + appShell;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("board cards open through the shared row overlay with outside-click and open-as-page wired", () => {
@@ -41,7 +42,7 @@ test("modal page keeps favorite, page menu, cover and icon actions reachable abo
   const renderModal = /function renderCardModal\(\)[\s\S]*?\n  \}/.exec(welcomeCardModal)?.[0] ?? "";
   assert.match(renderModal, /renderCardModalToolbar\(/);
   assert.match(toolbar, /openCardAsPage/);
-  const rerender = /function rerenderMain\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const rerender = /function rerenderMain\(\) \{[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.match(rerender, /renderCardModalToolbar/);
   assert.match(app, /Change icon…/);
   const menu = /function renderPageMenu\(\) \{[\s\S]*?\n  \}/.exec(pageMenu)?.[0] ?? "";

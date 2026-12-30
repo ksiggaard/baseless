@@ -5,6 +5,7 @@ import { isSyncableWorkspacePath } from "../electron/workspace-watch.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
@@ -25,7 +26,7 @@ test("Git sync-on-change is wired through the main-process watcher, preload and 
   assert.match(preload, /onGitLocalChange/);
   assert.match(preload, /git:local-change/);
   assert.match(app, /function scheduleGitSyncOnChange/);
-  assert.match(app, /onGitLocalChange/);
+  assert.match(app + appShell, /onGitLocalChange/);
   assert.match(gitView, /syncOnChange/);
   assert.match(gitView, /Sync on local change/);
   assert.match(app, /gitChangeSyncTimer/);

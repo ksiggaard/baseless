@@ -6,6 +6,7 @@ import {
 } from "../electron/renderer/database-perf-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0106-database-table-editing-and-large-database-performance.md", import.meta.url), "utf8");
@@ -78,7 +79,7 @@ test("large tables render rows in chunks with auto-load and capped autofit measu
   assert.match(gridFn, /Show more rows/);
   const fitFn = /function fitResizeColumnsInTable\(table\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(fitFn, /TABLE_AUTOFIT_ROW_CAP/);
-  assert.equal((app.match(/resetDbRenderMoreObserver\(\)/g) || []).length >= 2, true, "observer cleaned up on full render/rerender");
+  assert.equal(((app + appShell).match(/resetDbRenderMoreObserver\(\)/g) || []).length >= 2, true, "observer cleaned up on full render/rerender");
   for (const sel of [".db-more-rows-row", ".db-more-rows-btn"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }

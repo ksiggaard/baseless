@@ -8,7 +8,8 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar.ts", import.meta.url), "utf8");
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
-const renderer = app + formatBar;
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const renderer = app + formatBar + appShell;
 const guideStart = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0090-inline-format-shortcuts.md", import.meta.url), "utf8");
@@ -95,7 +96,7 @@ test("page keyboard handler wires formatting shortcuts without hijacking clipboa
   assert.match(app, /import \{[^}]*inlineFormatAction[^}]*\} from "\.\/inline-format-shortcuts\.js"/);
   assert.match(renderer, /function handleInlineFormatShortcut\(e(?:: any)?\)/);
   assert.match(renderer, /const action = inlineFormatAction\(e\)/);
-  assert.match(app, /if \(handleInlineFormatShortcut\(e\)\) return;/);
+  assert.match(renderer, /if \(handleInlineFormatShortcut\(e\)\) return;/);
   assert.match(renderer, /if \(action === "color"\)/);
   assert.match(renderer, /toggleHighlightPalette\(bar, "color"\)/);
   assert.match(renderer, /applyInlineFormat\(kind, value\)/);

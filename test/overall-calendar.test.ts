@@ -6,6 +6,7 @@ import {
 } from "../electron/renderer/overall-calendar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const calendarView = readFileSync(new URL("../electron/renderer/features/overall-calendar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -62,7 +63,7 @@ test("Overall calendar is wired near Library with multi-database loading, month 
   assert.match(app, /from "\.\/features\/overall-calendar-view\.js"/);
   assert.match(calendarView, /export function renderOverallCalendarView\(ctx\b/);
   assert.match(app, /kind === "calendar"/);
-  assert.match(app, /state\.selection\.kind === "calendar"/);
+  assert.match(app + appShell, /state\.selection\.kind === "calendar"/);
   assert.match(app, /openElement\("calendar",\s*"calendar"|kind: "calendar", id: "calendar"/);
   assert.match(calendarView, /overall-calendar-sources|overall-calendar-source/);
   assert.match(app, /raw: true/);

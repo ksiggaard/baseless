@@ -7,7 +7,8 @@ const settingsView = readFileSync(new URL("../electron/renderer/features/setting
 const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
 const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
-const renderer = app + libraryView + superMenuView + aiPanel;
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const renderer = app + libraryView + superMenuView + aiPanel + appShell;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -111,7 +112,7 @@ test("runAiAgent keeps confirmation gating inside the tool loop exactly once", (
 });
 
 test("AI panel fills the height below the tabs and pushes the page topbar left", () => {
-  const content = /const contentBody = el\("div", \{ class: "content-body" \},[\s\S]{0,500}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/.exec(app)?.[0] ?? "";
+  const content = /const contentBody = el\("div", \{ class: "content-body" \},[\s\S]{0,500}el\("div", \{ class: "main-row" \}, renderMain\(\)\)/.exec(appShell)?.[0] ?? "";
   assert.ok(content, "found content layout");
   assert.match(renderer, /const contentBody = el\("div", \{ class: "content-body" \},/);
   assert.match(renderer, /renderTopStrip\(\),[\s\S]{0,160}contentBody,[\s\S]{0,160}renderGitProgressDock\(\)/, "content body starts below the tab strip");

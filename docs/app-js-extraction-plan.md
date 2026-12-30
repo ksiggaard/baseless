@@ -334,5 +334,13 @@ Adjacent targets outside `app.js`:
   body-save getter/clear callback. Updated card modal, open mode, panel
   docking and shortcut source tests. `app.js`: 14,754 → 14,503 lines (running
   total 25,792 extracted).
-- Next candidates: main shell/rerender, sidebar menus/drag, database
-  dialogs/views and app bootstrap — in TypeScript.
+- **2026-12-30 — thirty-sixth slice (TypeScript):** extracted the full app
+  render, sidebar resizer and global dismissal/keyboard listeners, view cover
+  chrome helpers, scroll-anchored main rerender and initial boot wiring into
+  `features/app-shell.ts` via `createAppShellFeature(ctx)` with lazy wiring
+  for all feature `render`/`rerenderMain` callbacks and live getters for
+  pending UI menus/slash state. Updated shell, AI, card, sidebar, calendar,
+  drawing, Git, update, TOC and performance source tests. `app.js`: 14,503 →
+  **13,979 lines** (running total **26,316 extracted**).
+- Next candidates: sidebar menus/drag, block row rendering/keyboard,
+  database dialogs/views and app bootstrap — in TypeScript.

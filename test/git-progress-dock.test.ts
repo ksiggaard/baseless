@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 test("Git work shows a sliding bottom progress dock inside the content area (not over the sidebar)", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
-  const renderer = app + gitView;
+  const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+  const renderer = app + gitView + appShell;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(renderer, /renderGitProgressDock/);
@@ -14,7 +15,7 @@ test("Git work shows a sliding bottom progress dock inside the content area (not
   assert.match(renderer, /git-progress-fill/);
   assert.match(renderer, /git-progress-label/);
   // Rendered as part of the main content column (which excludes the sidebar).
-  assert.match(app, /\{ class: "content" \},[\s\S]{0,1600}renderGitProgressDock\(\)/);
+  assert.match(renderer, /\{ class: "content" \},[\s\S]{0,1600}renderGitProgressDock\(\)/);
   const dock = /\.git-progress-dock\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(dock, /position:\s*absolute/, "dock is positioned within .content, not fixed over the sidebar");
   assert.match(dock, /transition:/, "dock slides in/out with a transition");

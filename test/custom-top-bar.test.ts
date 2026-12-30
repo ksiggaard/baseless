@@ -9,6 +9,8 @@ const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const renderer = app + appShell;
 const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
 const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -74,8 +76,8 @@ test("preload exposes safe window control and relaunch calls", () => {
 test("renderer shows a themed custom top bar with window controls and no workspace name when active", () => {
   assert.match(topbarView, /function renderCustomTopBar\(/);
   assert.match(topbarView, /state\.uiPrefs\.customTopBarActive === true/);
-  assert.match(app, /classList\.toggle\("has-custom-topbar", customTopBarActive\)/);
-  assert.match(app, /customTopBarActive \? \[renderCustomTopBar\(\)\]/);
+  assert.match(renderer, /classList\.toggle\("has-custom-topbar", customTopBarActive\)/);
+  assert.match(renderer, /customTopBarActive \? \[renderCustomTopBar\(\)\]/);
   const bar = /function renderCustomTopBar\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
   for (const token of ["custom-topbar-brand", "custom-topbar-controls", "custom-topbar-close", "minimizeWindow", "toggleMaximizeWindow", "closeWindow", "box-multiple", "square", "is-mac"]) {
@@ -83,8 +85,8 @@ test("renderer shows a themed custom top bar with window controls and no workspa
   }
   assert.doesNotMatch(bar, /custom-topbar-workspace|displayWorkspaceName|workspaceName/);
   assert.doesNotMatch(bar, /crop_square/, "maximize uses a square glyph, not the crop icon");
-  assert.match(app, /onWindowMaximized\?\./);
-  assert.match(app, /windowIsMaximized\?\./);
+  assert.match(renderer, /onWindowMaximized\?\./);
+  assert.match(renderer, /windowIsMaximized\?\./);
   assert.match(topbarView, /updateCustomTopBarMaxButton/);
 });
 
@@ -115,7 +117,7 @@ test("custom top bar takes over tabs, search, refresh, navigation and the AI tog
   assert.match(topbarView, /function renderTabBar\(/);
   assert.match(topbarView, /function renderStripNav\(/);
   assert.match(sidebarView, /function renderSidebarSearchButton\(/);
-  assert.match(app, /\.\.\.\(customTopBarActive \? \[renderCustomTopBar\(\)\] : \[\]\)/);
+  assert.match(renderer, /\.\.\.\(customTopBarActive \? \[renderCustomTopBar\(\)\] : \[\]\)/);
   // Sidebar no longer duplicates the logo/search/reload row when custom top bar owns them.
   const sidebar = /function renderSidebarContent\(\)[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.ok(sidebar, "found renderSidebarContent");
@@ -135,7 +137,7 @@ test("Settings has an optional custom top bar card with restart guidance", () =>
   }
   assert.match(settingsApp, /api\.setUiPrefs\?\.\(\{ customTopBar: wanted \}\)/);
   assert.match(settingsApp, /customTopBarRestartRequired/);
-  assert.match(app, /customTopBarActive/);
+  assert.match(renderer, /customTopBarActive/);
   assert.match(css, /\.settings-restart-row\s*\{/);
 });
 

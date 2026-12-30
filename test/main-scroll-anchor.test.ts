@@ -28,15 +28,15 @@ test("scrollTopForAnchor keeps the anchor's offset when content above resizes", 
 });
 
 test("rerenderMain restores block-anchored scroll after async layout changes", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-  assert.match(app, /import \{ pickScrollAnchor, scrollTopForAnchor \} from "\.\/main-scroll\.js"/);
-  assert.match(app, /function captureMainScrollAnchor\(/);
-  assert.match(app, /function restoreMainScroll\(/);
-  const rerender = /function rerenderMain\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+  assert.match(appShell, /import \{ pickScrollAnchor, scrollTopForAnchor \} from "\.\.\/main-scroll\.js"/);
+  assert.match(appShell, /function captureMainScrollAnchor\(/);
+  assert.match(appShell, /function restoreMainScroll\(/);
+  const rerender = /function rerenderMain\(\)[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.ok(rerender, "found rerenderMain");
   assert.match(rerender, /captureMainScrollAnchor\(old\)/);
   assert.match(rerender, /restoreMainScroll\(fresh, scroll, anchor\)/);
-  const restore = /function restoreMainScroll\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const restore = /function restoreMainScroll\([^)]*\)[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.match(restore, /new ResizeObserver/);
   assert.match(restore, /requestAnimationFrame/);
   assert.match(restore, /wheel/);

@@ -38,7 +38,8 @@ test("activeHeadingIndex returns the last heading above the threshold", () => {
 
 test("full app render tears down the previous page TOC listener", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-  const renderFn = /function render\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+  const renderFn = /function render\(\) \{[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.ok(renderFn, "found render()");
   assert.match(renderFn, /teardownPageToc\(\)/, "render() releases the old TOC scroll listener/DOM");
 });

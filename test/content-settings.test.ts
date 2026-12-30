@@ -9,7 +9,8 @@ import {
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-picker.ts", import.meta.url), "utf8");
-const renderer = app + iconPicker;
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const renderer = app + iconPicker + appShell;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guideWorkspace = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -87,7 +88,7 @@ test("content settings are enforced in the renderer pickers, images, covers and 
   assert.match(app, /c\.type !== "__image" \|\| canAddImages\(\)/);
   // Cover controls are hidden/blocked when cover images are disabled.
   assert.match(renderer, /allow_cover_images[\s\S]{0,200}openCoverPopover/);
-  assert.match(app, /contentSettings\(\)\.allow_cover_images/);
+  assert.match(renderer, /contentSettings\(\)\.allow_cover_images/);
 });
 
 test("guide documents workspace content settings and Git file-format defaults", () => {

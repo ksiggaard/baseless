@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
-const renderer = app + sidebarView;
+const renderer = app + sidebarView + appShell;
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 
 test("Settings and Workspace open in their own reusable tabs", () => {
@@ -26,7 +27,7 @@ test("Settings and Workspace open in their own reusable tabs", () => {
   // Opening menu entries/shortcuts/welcome/AI links routes through the tab helpers.
   assert.match(renderer, /if \(id === "settings"\)\s*\{\s*openSettings\(\);\s*return;\s*\}/);
   assert.match(renderer, /if \(id === "workspace"\)\s*\{\s*openWorkspaceView\(\);\s*return;\s*\}/);
-  assert.match(app, /isSettingsShortcut\(e\)[\s\S]{0,120}openSettings\(\)/);
+  assert.match(renderer, /isSettingsShortcut\(e\)[\s\S]{0,120}openSettings\(\)/);
   assert.doesNotMatch(app, /state\.selection = \{ kind: "settings" \};\s*render\(\);/);
   assert.doesNotMatch(app, /state\.selection = \{ kind: "workspace" \};\s*render\(\);/);
 

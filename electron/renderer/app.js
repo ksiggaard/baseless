@@ -49,6 +49,7 @@ import { createInlineMarkdownFeature } from "./features/inline-markdown.js";
 import { createIconPickerFeature } from "./features/icon-picker.js";
 import { createBlockInteractionsFeature } from "./features/block-interactions.js";
 import { createWelcomeCardModalFeature } from "./features/welcome-card-modal.js";
+import { createAppShellFeature } from "./features/app-shell.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { revisionDocumentModel } from "./revision-doc.js";
@@ -1002,14 +1003,14 @@ const chartFeature = createChartFeature({ el, state, api });
 const { fetchChartTable, renderChartPreview, scheduleChartRender, openChartConfigDialog, hideChartTooltip, clearChartTableCache, getCachedChartTable } = chartFeature;
 
 const dashboardFeature = createDashboardFeature({
-  el, state, showToast, rerenderMain, currentReadonly, tableViewState, dbRequest, reloadTable,
+  el, state, showToast, rerenderMain: (...args) => appShellFeature.rerenderMain(...args), currentReadonly, tableViewState, dbRequest, reloadTable,
   setTableViewOptions, realTableId, paintChartHost: chartFeature.paintChartHost,
   installChartInteractivity: chartFeature.installChartInteractivity, hideChartTooltip: chartFeature.hideChartTooltip,
 });
 const { dashboardEditScope, saveDashboardConfig, renderDashboard, openDashboardWidgetDialog } = dashboardFeature;
 
 const timelineFeature = createTimelineFeature({
-  el, state, showToast, rerenderMain, currentReadonly, tableViewState, dbRequest, reloadTable,
+  el, state, showToast, rerenderMain: (...args) => appShellFeature.rerenderMain(...args), currentReadonly, tableViewState, dbRequest, reloadTable,
   setTableViewOptions, openDatabaseRow: (...args) => welcomeCardModalFeature.openDatabaseRow(...args), numberDisplayNode, rollupNumericDisplayNode,
   formulaValueNode, buttonConfigFromDef: (...args) => buttonRuntimeFeature.buttonConfigFromDef(...args),
   propertyPill: (...args) => propertyEditorsFeature.propertyPill(...args), moveAcrossDivider, dividerRowEl,
@@ -1017,7 +1018,7 @@ const timelineFeature = createTimelineFeature({
 const { renderTimeline, openTimelineOptionsDialog, timelineValueNode } = timelineFeature;
 
 const workspaceSwitchFeature = createWorkspaceSwitchFeature({
-  el, state, api, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, workspaceReadonly, adoptMeta,
+  el, state, api, render: (...args) => appShellFeature.render(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, workspaceReadonly, adoptMeta,
   closePageConflictDialogs, closePageMergeDialogs, homeConfig, loadElement, loadHome, pushHistory,
   refresh, refreshAiChats, refreshAiPrefs, refreshAiWorkspace, refreshGitStatus,
   clearChartTableCache, clearButtonColumnDefsCache: () => buttonRuntimeFeature.clearButtonColumnDefsCache(),
@@ -1032,7 +1033,7 @@ const sidebarViewFeature = createSidebarViewFeature({
   workspaceReadonly, homeConfig, setSidebarMode, toggleSidebar, closeSidebarOverlay,
   toggleSidebarOverlay, openElement, openHome, openLibrary, openMediaLibrary, openOverallCalendar,
   openSettings, openNewPageMenu, openSwitchWorkspaceDialog, openWorkspaceView, applyWorkspaceInfo,
-  promptText, refresh, refreshSidebarItems, refreshWorkspaceMeta: (...args) => pageEditorFeature.refreshWorkspaceMeta(...args), render, reload,
+  promptText, refresh, refreshSidebarItems, refreshWorkspaceMeta: (...args) => pageEditorFeature.refreshWorkspaceMeta(...args), render: (...args) => appShellFeature.render(...args), reload,
   renderSidebarItems, openFuzzyFinder: (...args) => fuzzyFeature.openFuzzyFinder(...args),
   confirmDialog, triggerGitSync: (...args) => gitViewFeature.triggerGitSync(...args),
   openGitConflictResolver: (...args) => gitViewFeature.openGitConflictResolver(...args),
@@ -1047,7 +1048,7 @@ const {
 } = sidebarViewFeature;
 
 const revisionViewFeature = createRevisionViewFeature({
-  el, state, api, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, confirmDialog, currentReadonly,
+  el, state, api, render: (...args) => appShellFeature.render(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, confirmDialog, currentReadonly,
   defaultTypeIcon, reload, renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args),
   withGitBusy: (...args) => gitViewFeature.withGitBusy(...args),
   scheduleMermaidRender: (...args) => diagramBlockFeature.scheduleMermaidRender(...args),
@@ -1078,7 +1079,7 @@ const slidesAccordionFeature = createSlidesAccordionFeature({
   newColumnGroupId: (...args) => blockControlsFeature.newColumnGroupId(...args),
   newEmptyBlock: (...args) => blockControlsFeature.newEmptyBlock(...args),
   openSlideSettingsPopover: (...args) => slidesPagesFeature.openSlideSettingsPopover(...args),
-  renderBlockRow, rerenderMain,
+  renderBlockRow, rerenderMain: (...args) => appShellFeature.rerenderMain(...args),
   setSlideSpeakerNotes: (...args) => slidesPagesFeature.setSlideSpeakerNotes(...args),
   updateSlidesPreview: (...args) => slidesPagesFeature.updateSlidesPreview(...args),
 });
@@ -1087,7 +1088,7 @@ const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, co
 const topbarViewFeature = createTopbarViewFeature({
   el, state, api, platform: APP_PLATFORM, brandSvg,
   chevronIcon: (...args) => pageEditorFeature.chevronIcon(...args), closeTab, defaultTypeIcon, goHistory,
-  hideTabTitlePop: (...args) => pageEditorFeature.hideTabTitlePop(...args), render, renderAiToggleButton: (...args) => aiPanelFeature.renderAiToggleButton(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args),
+  hideTabTitlePop: (...args) => pageEditorFeature.hideTabTitlePop(...args), render: (...args) => appShellFeature.render(...args), renderAiToggleButton: (...args) => aiPanelFeature.renderAiToggleButton(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args),
   renderMainContent: (...args) => pageEditorFeature.renderMainContent(...args), setTablerIcon,
   showTabTitlePop: (...args) => pageEditorFeature.showTabTitlePop(...args), switchTab, toggleSidebar,
   renderSidebarSearchButton, renderWorkspaceReloadButton,
@@ -1104,7 +1105,7 @@ const buttonRuntimeFeature = createButtonRuntimeFeature({
   createAiAssistBox: (...args) => aiPanelFeature.createAiAssistBox(...args),
   currentReadonly, dbRequest, editorBlocks, loadPage, loadTable, openBoardCard: (...args) => welcomeCardModalFeature.openBoardCard(...args), openElement,
   pagePropertyEntries: (...args) => propertyEditorsFeature.pagePropertyEntries(...args), realTableId, refresh, refreshSidebarItems, refreshTopChrome, reloadRowPage: (...args) => propertyPopoversFeature.reloadRowPage(...args),
-  reloadTable, renderCardModal: (...args) => welcomeCardModalFeature.renderCardModal(...args), rerenderMain, savePage, savePageRequest, showToast,
+  reloadTable, renderCardModal: (...args) => welcomeCardModalFeature.renderCardModal(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), savePage, savePageRequest, showToast,
   clearChartTableCache, getBodySaveTimer: () => bodySaveTimer,
   clearBodySaveTimer: () => { clearTimeout(bodySaveTimer); bodySaveTimer = null; },
 });
@@ -1118,7 +1119,7 @@ const {
 
 const gitViewFeature = createGitViewFeature({
   el, state, api, platform: APP_PLATFORM, applyWorkspaceInfo, confirmDialog, promptText,
-  refreshGitStatus, reload, render, showToast,
+  refreshGitStatus, reload, render: (...args) => appShellFeature.render(...args), showToast,
 });
 const {
   openGitSetupDialog, openGitConflictResolver, renderGitProgressDock, updateGitBusyDom,
@@ -1132,14 +1133,14 @@ const storageCardFeature = createStorageCardFeature({ el, api, confirmDialog, sh
 const { drawStorageCard } = storageCardFeature;
 
 const settingsFeature = createSettingsFeature({
-  el, state, api, showToast, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg, isBundledDocs, workspaceReadonly,
+  el, state, api, showToast, render: (...args) => appShellFeature.render(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg, isBundledDocs, workspaceReadonly,
   settingsTabs, adoptUiPrefs, updateTheme, persistThemePresets, renderAiSettingsCard: (...args) => aiPanelFeature.renderAiSettingsCard(...args), creditsSelection,
   formatShortcut, platform: APP_PLATFORM,
 });
 const { renderSettingsView, checkForUpdatesNow, applyUpdateProgress } = settingsFeature;
 
 const workspaceFeature = createWorkspaceFeature({
-  el, state, api, showToast, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg, isBundledDocs, workspaceReadonly,
+  el, state, api, showToast, render: (...args) => appShellFeature.render(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg, isBundledDocs, workspaceReadonly,
   openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args), adoptMeta, applyWorkspaceInfo, promptText,
   refreshWorkspaceMeta: (...args) => pageEditorFeature.refreshWorkspaceMeta(...args), homeConfig,
   updateHomeConfig, toggleHomePinEntry, contentSettings,
@@ -1164,7 +1165,7 @@ let imageAnnotatorFeature;
 const imageBlockFeature = createImageBlockFeature({
   el, state, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, canAddImages, editorBlocks,
   newBlock, openMediaLibraryPicker: (...args) => mediaFeature.openMediaLibraryPicker(...args),
-  render, rerenderMain, showToast, selectBlockForKeyboard,
+  render: (...args) => appShellFeature.render(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), showToast, selectBlockForKeyboard,
   openImageAnnotator: (...args) => imageAnnotatorFeature.openImageAnnotator(...args),
 });
 const {
@@ -1175,13 +1176,13 @@ const {
 
 imageAnnotatorFeature = createImageAnnotatorFeature({
   el, api, assetFileUrl: imageBlockFeature.assetFileUrl, blockEditorData, blocksCommit, canAddImages,
-  confirmDialog, createElement, editorBlocks, rerenderMain, showToast, platform: APP_PLATFORM,
+  confirmDialog, createElement, editorBlocks, rerenderMain: (...args) => appShellFeature.rerenderMain(...args), showToast, platform: APP_PLATFORM,
   compressImageForStorage: imageBlockFeature.compressImageForStorage,
 });
 const { openImageAnnotator, closeAnnotator, applyAnnotator, enterImageCrop } = imageAnnotatorFeature;
 
 mediaFeature = createMediaFeature({
-  el, state, api, showToast, render, currentReadonly, openWorkspaceView, openElement,
+  el, state, api, showToast, render: (...args) => appShellFeature.render(...args), currentReadonly, openWorkspaceView, openElement,
   loadMediaLibrary, adoptMeta, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), compressImageForStorage: imageBlockFeature.compressImageForStorage,
 });
 const {
@@ -1192,8 +1193,8 @@ const {
 
 const audioVideoFeature = createAudioVideoBlockFeature({
   el, state, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, canAddAudio, canAddVideo,
-  editorBlocks, fileToBase64NoPrefix, focusBlock, newBlock, openElement, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args),
-  rerenderMain, savePageRequest, setTablerIcon, showToast, openMediaLibraryPicker,
+  editorBlocks, fileToBase64NoPrefix, focusBlock, newBlock, openElement, render: (...args) => appShellFeature.render(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args),
+  rerenderMain: (...args) => appShellFeature.rerenderMain(...args), savePageRequest, setTablerIcon, showToast, openMediaLibraryPicker,
 });
 const {
   renderAudioBlock, renderAudioBar, renderAudioRecordingBlock, startAudioRecording, stopAudioRecording,
@@ -1228,7 +1229,7 @@ const slidesPagesFeature = createSlidesPagesFeature({
   highlightCode: (...args) => codeBlockFeature.highlightCode(...args),
   inlineKeyFor, loadDrawingRef: (...args) => drawingBlockViewFeature.loadDrawingRef(...args), loadInlineTable, newBlock, openMediaLibraryPicker, refresh,
   renderEditableTable, renderGraphPreview: (...args) => diagramBlockFeature.renderGraphPreview(...args),
-  renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args), rerenderMain, savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
+  renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
   scheduleMathRender: (...args) => diagramBlockFeature.scheduleMathRender(...args),
   showToast, tableViewState, bumpForceReadonly: (delta) => { forceReadonlyRender += delta; },
 });
@@ -1244,8 +1245,8 @@ const {
 } = slidesPagesFeature;
 const tableBlockViewFeature = createTableBlockViewFeature({
   el, state, applyBlockNav, blockEditorData, blocksCommit, caretClientRect, clearBlockSelection: (...args) => blockInteractionsFeature.clearBlockSelection(...args),
-  currentReadonly, domToMarkdown: (...args) => inlineMarkdownFeature.domToMarkdown(...args), editorBlocks, focusTitleEnd, newBlock, openElement, render,
-  rerenderMain, selectBlockForKeyboard, setActiveBlock: (...args) => blockControlsFeature.setActiveBlock(...args), setEditableInlineHtml: (...args) => inlineMarkdownFeature.setEditableInlineHtml(...args),
+  currentReadonly, domToMarkdown: (...args) => inlineMarkdownFeature.domToMarkdown(...args), editorBlocks, focusTitleEnd, newBlock, openElement, render: (...args) => appShellFeature.render(...args),
+  rerenderMain: (...args) => appShellFeature.rerenderMain(...args), selectBlockForKeyboard, setActiveBlock: (...args) => blockControlsFeature.setActiveBlock(...args), setEditableInlineHtml: (...args) => inlineMarkdownFeature.setEditableInlineHtml(...args),
   syncEditableInlineRendering: (...args) => inlineMarkdownFeature.syncEditableInlineRendering(...args),
 });
 const {
@@ -1253,7 +1254,7 @@ const {
   tableRerender, focusTableCell, tableMoveCell, renderTableBlock, paintTableSelection,
 } = tableBlockViewFeature;
 const propertyPopoversFeature = createPropertyPopoversFeature({
-  el, state, api, platform: APP_PLATFORM, showToast, render, rerenderMain, currentReadonly, dbRequest,
+  el, state, api, platform: APP_PLATFORM, showToast, render: (...args) => appShellFeature.render(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), currentReadonly, dbRequest,
   promptText, propertyValueElement: (...args) => propertyEditorsFeature.propertyValueElement(...args),
   linkedRecordsNode: (...args) => propertyEditorsFeature.linkedRecordsNode(...args),
   pagePropertyEntries: (...args) => propertyEditorsFeature.pagePropertyEntries(...args),
@@ -1267,7 +1268,7 @@ const propertyPopoversFeature = createPropertyPopoversFeature({
   openRelationOptionsDialog, openRollupDialog,
   openRollupSetupDialog, openMediaLibraryPicker, confirmDeleteProperty, duplicatePropertyDialog,
   duplicatePropertyFlow, buttonConfigFromDef, activeSlideIndexForPage, renderSlidesPreviewPanel,
-  renderBlocksForEditor, renderDrawingBlock: (...args) => drawingBlockViewFeature.renderDrawingBlock(...args), renderViewCoverSlot, renderPageStatusSlot,
+  renderBlocksForEditor, renderDrawingBlock: (...args) => drawingBlockViewFeature.renderDrawingBlock(...args), renderViewCoverSlot: (...args) => appShellFeature.renderViewCoverSlot(...args), renderPageStatusSlot,
   compressImageForStorage, fileToBase64NoPrefix, blockDropIndexAtY, editorHasFiles,
   insertImageFromFile, setTableViewOptions, contentSettings, viewOptionsOf,
   savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
@@ -1282,7 +1283,7 @@ const {
 } = propertyPopoversFeature;
 const drawingBlockViewFeature = createDrawingBlockViewFeature({
   el, state, api, platform: APP_PLATFORM, blockEditorData, blocksCommit, currentReadonly, editorBlocks,
-  newBlock, openElement, render, rerenderMain, savePage, showToast,
+  newBlock, openElement, render: (...args) => appShellFeature.render(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), savePage, showToast,
   clearPendingBodySaveTimeout: () => clearTimeout(bodySaveTimer),
 });
 const {
@@ -1291,7 +1292,7 @@ const {
   openDrawingSourceFocus, openDrawingFocus, closeDrawingFocus, renderDrawingBlock,
 } = drawingBlockViewFeature;
 const propertyEditorsFeature = createPropertyEditorsFeature({
-  el, state, api, currentReadonly, rerenderMain, showToast, dbRequest, apiTableRequest,
+  el, state, api, currentReadonly, rerenderMain: (...args) => appShellFeature.rerenderMain(...args), showToast, dbRequest, apiTableRequest,
   closePropPopover, showPropPopover, openSelectPopover, openLongTextPopover, openTextPopover,
   openPropertyMenu, refresh, reloadTable, savePageRequest, saveTemplateMeta, loadRelationTarget,
   openRefPicker, openRefTarget, numberDisplayNode, rollupNumericDisplayNode, formulaValueNode,
@@ -1304,7 +1305,7 @@ const {
   linkedRecordsNode, propertyValueElement,
 } = propertyEditorsFeature;
 const viewCoverChromeFeature = createViewCoverChromeFeature({
-  el, state, api, platform: APP_PLATFORM, showToast, render, rerenderMain, currentReadonly,
+  el, state, api, platform: APP_PLATFORM, showToast, render: (...args) => appShellFeature.render(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), currentReadonly,
   contentSettings, favoriteStarButton, compressImageForStorage, fileToBase64NoPrefix, openElement,
   openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args), openMediaLibraryPicker, refresh, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), renderPageMenu, renderProperties,
   closePageMenu,
@@ -1315,7 +1316,7 @@ const {
   renderPrivateBadge, renderViewTopbar, renderViewChrome,
 } = viewCoverChromeFeature;
 const superMenuFeature = createSuperMenuFeature({
-  el, state, api, platform: APP_PLATFORM, showToast, render, themeSchemeList, closeFuzzyFinder,
+  el, state, api, platform: APP_PLATFORM, showToast, render: (...args) => appShellFeature.render(...args), themeSchemeList, closeFuzzyFinder,
   isFuzzyOpen, openFuzzyFinder, applyTheme, applyViewOption, applyWorkspaceInfo, checkForUpdatesNow,
   confirmAndDeleteElement, confirmAndDeleteRowPage, contentSettings, createElement, currentTableData,
   dbRequest, deleteMediaItem, deleteOrphanMedia, exitRevisionMode, exportDatabaseSpreadsheet,
@@ -1338,7 +1339,7 @@ const {
   aiConfigured, aiInlineAssistEnabled, AI_PROVIDER_FALLBACK, isSuperMenuOpen, isShortcutsOverlayOpen,
 } = superMenuFeature;
 const pageEditorFeature = createPageEditorFeature({
-  el, state, api, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, render, rerenderMain, currentReadonly, workspaceReadonly,
+  el, state, api, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, render: (...args) => appShellFeature.render(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), currentReadonly, workspaceReadonly,
   activeSlideIndexForPage, adoptMeta,
   appendBlockRowToEditor: (...args) => blockControlsFeature.appendBlockRowToEditor(...args),
   appendNewSlideToEditor: (...args) => blockControlsFeature.appendNewSlideToEditor(...args), applyBlockNav,
@@ -1349,7 +1350,7 @@ const pageEditorFeature = createPageEditorFeature({
   openWorkspaceView, reload, renameDatabase, renderBlocksForEditor, renderDbViewTabs,
   renderDrawingBlock, renderEditableTable, renderMediaView, renderPageStatusSlot,
   renderPrivateBadge, renderRevisionView, renderSettingsView, renderSlidesPreviewPanel,
-  renderTable, renderViewChrome, renderViewCoverSlot, renderWelcomeView: (...args) => welcomeCardModalFeature.renderWelcomeView(...args), renderWorkspaceView,
+  renderTable, renderViewChrome, renderViewCoverSlot: (...args) => appShellFeature.renderViewCoverSlot(...args), renderWelcomeView: (...args) => welcomeCardModalFeature.renderWelcomeView(...args), renderWorkspaceView,
   runQuery, saveTemplateMeta, saveTitle, setActiveBlock: (...args) => blockControlsFeature.setActiveBlock(...args), toggleHomePinEntry, viewOptionsOf,
 });
 const {
@@ -1358,14 +1359,14 @@ const {
 } = pageEditorFeature;
 const linkBlockFeature = createLinkBlockFeature({
   el, state, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, canAddImages,
-  compressImageForStorage, editorBlocks, focusBlock, newBlock, rerenderMain, showToast,
+  compressImageForStorage, editorBlocks, focusBlock, newBlock, rerenderMain: (...args) => appShellFeature.rerenderMain(...args), showToast,
 });
 const {
   closeLinkChooser, fetchLinkMeta, insertImageFromUrlBlock, applyLinkBlock,
   openLinkChooser, openLinkStyleChooser, renderLinkBlock,
 } = linkBlockFeature;
 const summaryBlockFeature = createSummaryBlockFeature({
-  el, state, blocksCommit, fetchChartTable, getCachedChartTable, rerenderMain,
+  el, state, blocksCommit, fetchChartTable, getCachedChartTable, rerenderMain: (...args) => appShellFeature.rerenderMain(...args),
 });
 const {
   summarySparklineSvg, loadSummaryTable, renderSummaryPreview, renderSummaryBlock,
@@ -1389,9 +1390,9 @@ const blockControlsFeature = createBlockControlsFeature({
   deleteBlocksByUids: (...args) => blockInteractionsFeature.deleteBlocksByUids(...args),
   deleteSelectedBlocks: (...args) => blockInteractionsFeature.deleteSelectedBlocks(...args),
   editableTextLength, editorBlocks, exportMermaidSvg, focusBlock, getAppClipboard: () => blockInteractionsFeature.getAppClipboard(),
-  getBlockCommands: () => BLOCK_COMMANDS, getListTypes: () => LIST_TYPES, highlightCode, markMainStale,
+  getBlockCommands: () => BLOCK_COMMANDS, getListTypes: () => LIST_TYPES, highlightCode, markMainStale: (...args) => appShellFeature.markMainStale(...args),
   mermaidDiagramTitle, moveOrCopyWithBlocksToPage: (...args) => blockInteractionsFeature.moveOrCopyWithBlocksToPage(...args), newBlock, openChartConfigDialog, openImageAnnotator,
-  openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks: (...args) => blockInteractionsFeature.pasteCopiedBlocks(...args), renderBlockRow, rerenderMain,
+  openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks: (...args) => blockInteractionsFeature.pasteCopiedBlocks(...args), renderBlockRow, rerenderMain: (...args) => appShellFeature.rerenderMain(...args),
   scheduleChartRender, scheduleCodeAutoSize, scheduleCodeHighlight, scheduleMermaidRender,
   scheduleSlidesPreviewUpdate, selectBlockForKeyboard, setTablerIcon, showToast, slidesCollapsedSet,
   tableCommit, tableRerender, toggleBlockFullWidth, updateCodeHighlight, updateSlidesPreview,
@@ -1408,7 +1409,7 @@ const aiPanelFeature = createAiPanelFeature({
   AI_PROVIDER_FALLBACK, platform: APP_PLATFORM, aiConfigured, aiInlineAssistEnabled, api,
   buttonMappingSources, buttonTableName, canAddImages, compressImageForStorage, confirmDialog, el,
   getButtonColumnDefs, openElement, openLibrary, openSettings, openWorkspaceView, realTableId,
-  refreshAiWorkspace, refreshWorkspaceMeta, reload, render, savePageRequest, showToast, state,
+  refreshAiWorkspace, refreshWorkspaceMeta, reload, render: (...args) => appShellFeature.render(...args), savePageRequest, showToast, state,
   workspaceReadonly,
 });
 const {
@@ -1425,7 +1426,7 @@ const {
   aiRequest, aiCoreMutate, executeAiTool, renderAiSettingsCard, clearAiCapturedText, getAiPanelEl,
 } = aiPanelFeature;
 const inlineMarkdownFeature = createInlineMarkdownFeature({
-  attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), caretOffsetInEditable, pointAtTextOffset, render, selectionOffsetsInEditable, state,
+  attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), caretOffsetInEditable, pointAtTextOffset, render: (...args) => appShellFeature.render(...args), selectionOffsetsInEditable, state,
   getHighlightColors: () => HIGHLIGHT_COLORS,
 });
 const {
@@ -1436,7 +1437,7 @@ const {
 } = inlineMarkdownFeature;
 const iconPickerFeature = createIconPickerFeature({
   api, compressImageForStorage, contentSettings, el, getHighlightColors: () => HIGHLIGHT_COLORS,
-  openMediaLibraryPicker, refresh, render, showToast, state,
+  openMediaLibraryPicker, refresh, render: (...args) => appShellFeature.render(...args), showToast, state,
 });
 const {
   attachmentUrl, renderIconEl, closeIconPicker, applyIcon, fileToBase64, uploadIconFile,
@@ -1447,8 +1448,8 @@ const blockInteractionsFeature = createBlockInteractionsFeature({
   el, state, api, blockEditorData, blocksCommit, closeBlockMenu, columnRowOf, currentReadonly,
   defaultTypeIcon, domToMarkdown, editorBlocks, focusBlock, getBlockMenu,
   getBodySaveTimer: () => bodySaveTimer, getRowMarquee: () => rowMarquee, inlineTokens,
-  insertImageFromFile, newColumnGroupId, plainTextOfMarkdown, recordPageHistory, refresh, render,
-  renderBlockMenu, renderIconEl, rerenderFormatBar, rerenderMain, savePageRequest,
+  insertImageFromFile, newColumnGroupId, plainTextOfMarkdown, recordPageHistory, refresh, render: (...args) => appShellFeature.render(...args),
+  renderBlockMenu, renderIconEl, rerenderFormatBar, rerenderMain: (...args) => appShellFeature.rerenderMain(...args), savePageRequest,
   selectBlockForKeyboard, setBlockMenu, showToast, startRowMarquee, tokensToMarkdown,
   workspaceReadonly,
 });
@@ -1468,13 +1469,43 @@ const welcomeCardModalFeature = createWelcomeCardModalFeature({
   el, state, api, platform: APP_PLATFORM, brandSvg, chooseWorkspaceFolder, clearBodySaveTimer: () => { clearTimeout(bodySaveTimer); bodySaveTimer = null; },
   createElement, favoriteStarButton, getBodySaveTimer: () => bodySaveTimer, openElement, openElementMenu,
   openKeyboardShortcuts, openSettings, openWorkspaceView, queueViewTabsResponsive, reload,
-  reloadTable, rememberPageBase, render, renderMainContent, savePage, showToast, syncAudioUi,
+  reloadTable, rememberPageBase, render: (...args) => appShellFeature.render(...args), renderMainContent, savePage, showToast, syncAudioUi,
   syncWindowPresence, updateTheme,
 });
 const {
   renderWelcomeView, openDatabaseRow, openBoardCard, closeCardModal, openCardAsPage,
   renderCardModalToolbar, renderCardModal,
 } = welcomeCardModalFeature;
+const appShellFeature = createAppShellFeature({
+  el, state, api, adoptMeta, adoptOmarchyTheme, adoptUiPrefs, aiModeCycleFromKeyboard, aiPanelPlacement,
+  applyTheme, applyUpdateProgress, attachmentUrl, clearBlockSelection, closeBlockMenu, closeDbRowMenu,
+  closeFuzzyFinder, closeIconPicker, closeKeyboardShortcuts, closeLinkPagePicker, closeNewPageMenu,
+  closePageMenu, closeSidebarMenu, closeSidebarOverlay, closeSidebarRename, closeSlash, closeSuperMenu,
+  closeTab, closeTableCtxMenu, closeTableCtxMenuIfOutside, closeViewPicker, closeWorkspaceMenu,
+  closeWorkspaceMenuIfOutside, compactRecentEntries, compactSidebarNeedsRender, contentSettings,
+  coverGradient, coverKind, coverPosOf, currentReadonly, cycleAiMode, deleteSelectedBlocks,
+  ensureSidebarRowVisible, ensureWorkspaceMigrations, getAiPanelEl, getBlockMenu, getIconPicker,
+  getLinkPagePicker: () => linkPagePicker, getNewPageMenu: () => newPageMenu,
+  getSidebarMenu: () => sidebarMenu, getSidebarRename: () => sidebarRename, getSlash: () => slash,
+  handleInlineFormatShortcut, handleSlidesPresenterClosed, handleSlidesPresenterCommand,
+  handleWorkspaceFileChange, hideChartTooltip, hideFormatBar, homeConfig, isFuzzyOpen,
+  isShortcutsOverlayOpen, isSuperMenuOpen, loadElement, normalizeThemeForApp, openCoverPopover,
+  openElement, openFuzzyFinder, openNewPageMenu, openSettings, openSuperMenu, pushHistory,
+  queueViewTabsResponsive, redoPage, refresh, refreshAiChats, refreshAiPlacement, refreshAiPrefs,
+  refreshAiWorkspace, refreshDbScrollAffordances, refreshGitStatus, renderAudioBar, renderCardModal,
+  renderCardModalToolbar, renderCustomTopBar, renderGitProgressDock, renderMain, renderPropsPanel,
+  renderSidebar, renderSlashMenu, renderTopStrip, renderVideoBar, renderViewTopbar,
+  resetDbRenderMoreObserver, scheduleGitSyncOnChange, setViewCover, startCoverReposition,
+  startNewAiChat, syncAiPanel, syncAiPanelWidth, syncAudioUi, syncWindowPresence, teardownPageToc,
+  toggleAiChat, toggleSidebar, triggerGitSync, undoPage, updateCustomTopBarMaxButton,
+  updatePagePresenceBanners, workspaceReadonly,
+});
+const {
+  render, renderCoverBanner, renderViewTopbarRow, renderViewCoverSlot, renderSidebarResizer,
+  markMainStale, captureMainScrollAnchor, restoreMainScroll, rerenderMain,
+} = appShellFeature;
+
+
 
 
 
@@ -13743,561 +13774,6 @@ async function toggleFullWidth(id) {
 }
 
 // ---- Shared view chrome (top bar, cover, icon, properties) ----------------
-function render() {
-  hideChartTooltip();
-  closeDbRowMenu();
-  closeViewPicker();
-  resetDbRenderMoreObserver();
-  teardownPageToc();
-  const prevSidebarSections = document.querySelector(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections");
-  const prevSidebarScroll = prevSidebarSections ? prevSidebarSections.scrollTop : 0;
-  const modal = state.cardModal;
-  const modalSelection = modal ? state.selection : null;
-  if (modal) state.selection = modal.previous.selection;
-  const app = document.querySelector("#app");
-  app.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
-  app.dataset.aiPlacement = aiPanelPlacement();
-  syncAiPanelWidth();
-  const drawingFocusActive = !!(state.drawingFocus && state.selection.kind === "page" && state.selection.id === state.drawingFocus.pageId && !modal);
-  const customTopBarActive = state.uiPrefs.customTopBarActive === true;
-  app.classList.toggle("drawing-focus-active", drawingFocusActive);
-  app.classList.toggle("has-custom-topbar", customTopBarActive);
-  const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
-  if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
-  const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;
-  const oldPanel = getAiPanelEl();
-  const oldOpen = !!(oldPanel && oldPanel.classList.contains("open") && !oldPanel.classList.contains("closing"));
-  const contentBody = el("div", { class: "content-body" },
-    el("div", { class: "content-main" },
-      renderViewTopbarRow(),
-      panel,
-      el("div", { class: "main-row" }, renderMain()),
-    ),
-  );
-  markMainStale(app);
-  app.replaceChildren(
-    ...(customTopBarActive ? [renderCustomTopBar()] : []),
-    ...(sidebar ? [sidebar] : []),
-    el(
-      "div",
-      { class: "content" },
-      renderTopStrip(),
-      contentBody,
-      renderAudioBar(),
-      renderVideoBar(),
-      renderGitProgressDock(),
-    ),
-  );
-  syncAiPanel(contentBody, oldPanel, oldOpen);
-  if (modal) {
-    state.selection = modalSelection;
-    renderCardModal();
-  }
-  syncAudioUi();
-  queueViewTabsResponsive();
-  syncWindowPresence();
-  // Preserve the sidebar's exact scroll position across rebuilds, then only
-  // scroll if the active row is completely outside the viewport (e.g. opened
-  // via search/link/history). Clicking a visible row must never move it.
-  for (const sc of document.querySelectorAll(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections")) {
-    if (sc.scrollTop !== prevSidebarScroll) sc.scrollTop = prevSidebarScroll;
-  }
-  requestAnimationFrame(() => {
-    const scroller = document.querySelector(".sidebar .sidebar-sections, .sidebar-hover-panel .sidebar-sections");
-    const active = document.querySelector(".sidebar .sidebar-row.active, .sidebar-hover-panel .sidebar-row.active");
-    if (active && scroller) ensureSidebarRowVisible(scroller, active);
-    const aiMessages = document.querySelector(".ai-messages");
-    if (aiMessages) aiMessages.scrollTop = aiMessages.scrollHeight;
-  });
-}
-
-/** Full-bleed cover banner, rendered in the app frame directly under the view
- *  top bar (100% width, fixed height, spans the whole content column). */
-function renderCoverBanner(kind, id, data) {
-  const isPage = kind === "page";
-  const cover = isPage ? data?.properties?.cover : data?.cover;
-  if (!cover) return null; // no cover: "+ Add cover" lives inline in the view chrome
-  const coverPos = coverPosOf(kind, data);
-  const isGradient = coverKind(cover) === "gradient";
-  const img = isGradient
-    ? el("div", { class: "view-cover-img view-cover-gradient", style: `background: ${coverGradient(cover)}` })
-    : el("img", {
-        class: "view-cover-img", src: attachmentUrl(cover), alt: "", draggable: "false",
-        style: `object-position: 50% ${coverPos}%`,
-      });
-  if (!isGradient) img.onmousedown = (e) => startCoverReposition(e, kind, id, data, img);
-  const allowCover = contentSettings().allow_cover_images;
-  return el("div", { class: "view-cover" },
-    img,
-    el("div", { class: "view-cover-actions" },
-      allowCover ? el("button", { class: "view-cover-btn", title: "Change cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "upload"); } }, "Change image") : null,
-      allowCover ? el("button", { class: "view-cover-btn", title: "Choose a color gradient", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); openCoverPopover(e.currentTarget, kind, id, cover, "gradient"); } }, "Gradient") : null,
-      el("button", { class: "view-cover-btn", title: "Remove cover", onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); setViewCover(kind, id, null); } }, "Remove"),
-    ),
-  );
-}
-
-/** View top bar (breadcrumbs + favorite + ⋯) + cover banner, in the app frame. */
-function renderViewTopbarRow() {
-  const sel = state.selection;
-  let bar = null, fullWidth = false;
-  if (sel.kind === "page" && sel.data) {
-    bar = renderViewTopbar(sel, { kind: "page", id: sel.id, data: sel.data, title: sel.data.title || "" });
-    fullWidth = !!(sel.data.properties && sel.data.properties.full_width);
-  } else if (sel.kind === "database" && sel.data) {
-    const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
-    const data = { favorite: !!sidEl?.favorite, cover: sel.data.cover ?? sidEl?.cover ?? null, cover_pos: sel.data.cover_pos ?? sidEl?.cover_pos ?? null };
-    bar = renderViewTopbar(sel, { kind: "database", id: sel.id, data, title: sel.data.name || "Untitled database" });
-  }
-  if (!bar) return null;
-  return el("div", { class: `view-frame${fullWidth ? " full" : ""}` }, bar);
-}
-
-/** Cover banner for the current selection (inside the scrolling page content). */
-function renderViewCoverSlot() {
-  const sel = state.selection;
-  if (sel.kind === "page" && sel.data) return renderCoverBanner("page", sel.id, sel.data);
-  if (sel.kind === "database" && sel.data) {
-    const sidEl = state.elements.find((e) => e.kind === "database" && e.id === sel.id);
-    const data = { cover: sel.data.cover ?? sidEl?.cover ?? null, cover_pos: sel.data.cover_pos ?? sidEl?.cover_pos ?? null };
-    return renderCoverBanner("database", sel.id, data);
-  }
-  return null;
-}
-
-/** Drag handle on the sidebar's right edge — resizes it (persisted). */
-function renderSidebarResizer(sidebarEl) {
-  const rz = el("div", { class: "sidebar-resizer", title: "Drag to resize · double-click to reset" });
-  rz.addEventListener("mousedown", (startEv) => {
-    startEv.preventDefault();
-    const startX = startEv.clientX;
-    const startW = state.sidebarWidth;
-    rz.classList.add("dragging");
-    document.body.classList.add("resizing-sidebar");
-    const onMove = (ev) => {
-      const w = Math.max(180, Math.min(640, Math.round(startW + (ev.clientX - startX))));
-      state.sidebarWidth = w;
-      document.querySelector("#app").style.setProperty("--sidebar-width", `${w}px`);
-    };
-    const onUp = () => {
-      rz.classList.remove("dragging");
-      document.body.classList.remove("resizing-sidebar");
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-      localStorage.setItem("baseless.sidebarWidth", String(state.sidebarWidth));
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-  });
-  rz.addEventListener("dblclick", () => {
-    state.sidebarWidth = 250;
-    document.querySelector("#app").style.setProperty("--sidebar-width", "250px");
-    localStorage.setItem("baseless.sidebarWidth", "250");
-  });
-  return rz;
-}
-
-// Close the block context menu on outside click / Escape.
-document.addEventListener("scroll", () => { if (slash) renderSlashMenu(); }, true);
-window.addEventListener("resize", () => {
-  if (slash) renderSlashMenu();
-  if (compactSidebarNeedsRender()) render();
-  refreshAiPlacement();
-  queueViewTabsResponsive();
-});
-document.addEventListener("mousedown", (e) => {
-  if (state.sidebarOverlayOpen && !e.target.closest?.(".sidebar-hover-panel") && !e.target.closest?.(".compact-overlay-btn")) closeSidebarOverlay();
-  if (getBlockMenu() && !e.target.closest?.(".block-menu") && !e.target.closest?.(".block-handle")) closeBlockMenu();
-  if (slash && !e.target.closest?.(".slash-menu") && !e.target.closest?.(".block-editable")) closeSlash();
-  if (getIconPicker() && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn") && !e.target.closest?.(".icon-picker-anchor")) closeIconPicker();
-  if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
-  if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
-  closeWorkspaceMenuIfOutside(e.target);
-  if (state.overallCalendar.sourcesOpen && !e.target.closest?.(".overall-calendar-source-drawer, .overall-calendar-sources-btn")) {
-    state.overallCalendar.sourcesOpen = false;
-    if (state.selection.kind === "calendar") render();
-  }
-  closeTableCtxMenuIfOutside(e.target);
-  if (linkPagePicker && !e.target.closest?.(".linkpage-picker") && !e.target.closest?.(".slash-menu")) closeLinkPagePicker();
-  if (sidebarRename && !e.target.closest?.(".sidebar-rename")) closeSidebarRename();
-  if (state.ai.modeMenuOpen && !e.target.closest?.(".ai-mode-select")) {
-    state.ai.modeMenuOpen = false;
-    const menu = document.querySelector(".ai-mode-menu");
-    if (menu) menu.remove();
-    const trigger = document.querySelector(".ai-mode-trigger");
-    if (trigger) trigger.setAttribute("aria-expanded", "false");
-  }
-  if (state.ai.chatsMenuOpen && !e.target.closest?.(".ai-chats-select")) {
-    state.ai.chatsMenuOpen = false;
-    const menu = document.querySelector(".ai-chats-menu");
-    if (menu) menu.remove();
-    const trigger = document.querySelector(".ai-chats-trigger");
-    if (trigger) trigger.setAttribute("aria-expanded", "false");
-  }
-});
-document.addEventListener("keydown", (e) => {
-  if (isShortcutsOverlayOpen()) {
-    if (e.key === "Escape") { e.preventDefault(); closeKeyboardShortcuts(); }
-    return;
-  }
-  if (isSuperMenuOpen()) {
-    if (e.key === "Escape") { e.preventDefault(); closeSuperMenu(); }
-    return;
-  }
-  if (isSuperMenuShortcut(e)) {
-    e.preventDefault();
-    openSuperMenu("main");
-    return;
-  }
-  if (isFuzzyOpen()) {
-    if (e.key === "Escape") { e.preventDefault(); closeFuzzyFinder(); }
-    return;
-  }
-  if (newPageMenu) { newPageMenu.onKey(e); if (!newPageMenu) return; return; }
-  if ((state.ai.modeMenuOpen || state.ai.chatsMenuOpen) && e.key === "Escape") {
-    e.preventDefault();
-    state.ai.modeMenuOpen = false;
-    state.ai.chatsMenuOpen = false;
-    render();
-    return;
-  }
-  // Inline text formatting shortcuts while page text is selected.
-  if (handleInlineFormatShortcut(e)) return;
-  // Compact sidebar: Ctrl/Cmd+Shift+1..5 jumps to the visible recent page/database.
-  const recentIdx = compactRecentShortcutIndex(e);
-  if (recentIdx && state.sidebarMode === "compact") {
-    const ae = document.activeElement;
-    if (!(ae?.matches?.("input, textarea") || ae?.isContentEditable)) {
-      const entry = compactRecentEntries()[recentIdx];
-      if (entry) {
-        e.preventDefault();
-        openElement(entry.kind, entry.id);
-        return;
-      }
-    }
-  }
-  // Assistant shortcuts: Ctrl/Cmd+Shift+A opens chat; Ctrl/Cmd+Shift+N starts a new chat.
-  if (isAiChatShortcut(e)) {
-    e.preventDefault();
-    toggleAiChat();
-    return;
-  }
-  if (isNewAiChatShortcut(e)) {
-    e.preventDefault();
-    startNewAiChat();
-    return;
-  }
-  // Shift+Tab cycles assistant modes while the assistant is open.
-  if (isAiModeCycleShortcut(e) && aiModeCycleFromKeyboard()) {
-    e.preventDefault();
-    cycleAiMode();
-    return;
-  }
-  // Ctrl/Cmd+, opens Settings.
-  if (isSettingsShortcut(e)) {
-    e.preventDefault();
-    openSettings();
-    return;
-  }
-  // Git shortcuts: Ctrl/Cmd+Shift+U push, +L pull, +S sync.
-  const gitAction = gitShortcutAction(e);
-  if (gitAction) {
-    const ae = document.activeElement;
-    if (ae?.matches?.("input, textarea") || ae?.isContentEditable) return;
-    e.preventDefault();
-    triggerGitSync(gitAction);
-    return;
-  }
-  // Ctrl/Cmd+Shift+B (any layout): cycle sidebar modes.
-  if (isSidebarToggleShortcut(e)) {
-    e.preventDefault();
-    toggleSidebar();
-    return;
-  }
-  // Ctrl/Cmd+W: close the active tab.
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w") {
-    if (document.activeElement?.matches?.("input, textarea")) return;
-    if (state.activeTab >= 0 && state.tabs[state.activeTab]) {
-      e.preventDefault();
-      closeTab(state.activeTab);
-    }
-    return;
-  }
-  // Ctrl/Cmd+P: fuzzy finder over pages and databases.
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
-    if (document.activeElement?.matches?.("input, textarea")) return;
-    e.preventDefault();
-    openFuzzyFinder();
-    return;
-  }
-  // New page shortcut: Ctrl/Cmd+N opens the page-or-database menu (then P / D).
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "n") {
-    if (document.activeElement?.matches?.("input, textarea")) return;
-    e.preventDefault();
-    openNewPageMenu();
-    return;
-  }
-  // Ctrl/Cmd+Z: undo a page edit; Ctrl/Cmd+Shift+Z or Ctrl+Y: redo.
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
-    const ae = document.activeElement;
-    if (ae?.matches?.("input, textarea")) return; // let native input undo work
-    const sel = state.selection;
-    if (sel.kind === "page" && sel.data && !currentReadonly()) {
-      e.preventDefault();
-      if (e.key.toLowerCase() === "y" || e.shiftKey) redoPage(sel.id);
-      else undoPage(sel.id);
-      return;
-    }
-  }
-  if (e.key === "Escape") {
-    if (state.overallCalendar.sourcesOpen) {
-      state.overallCalendar.sourcesOpen = false;
-      if (state.selection.kind === "calendar") render();
-    }
-    closeNewPageMenu(); closeBlockMenu(); closeSlash(); closeIconPicker(); closeSidebarMenu(); closeSidebarRename(); hideFormatBar(); closePageMenu(); closeLinkPagePicker(); closeWorkspaceMenu(); closeTableCtxMenu(); closeSidebarOverlay(); clearBlockSelection({ restoreFocus: true });
-  }
-  // Marquee-selected blocks with focus outside an editable: Delete removes them.
-  if ((e.key === "Backspace" || e.key === "Delete") && state.selectedBlocks.size > 0) {
-    const ae = document.activeElement;
-    const inEditable = ae?.closest?.('[contenteditable="true"]') || ae?.matches?.("input, textarea");
-    const sel = window.getSelection();
-    if (!inEditable && (!sel || sel.isCollapsed)) {
-      e.preventDefault();
-      deleteSelectedBlocks();
-    }
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Selection formatting toolbar (B, I, U, S, code, link, highlight, clear)
-// ---------------------------------------------------------------------------
-/** Mark editables in a DOM tree that is about to be replaced so their blur
- *  handlers cannot write stale text back into the block model. */
-function markMainStale(root) {
-  root?.querySelectorAll('[contenteditable="true"], .code-input').forEach((node) => { node.__stale = true; });
-}
-
-/** First block row visible in the main panel, used as a scroll anchor across
- *  rerenders when async blocks change height after the DOM swap. */
-function captureMainScrollAnchor(main) {
-  if (!main) return null;
-  const mainRect = main.getBoundingClientRect();
-  const rows = [...main.querySelectorAll(".block-row[data-block-uid]")].map((row) => {
-    const r = row.getBoundingClientRect();
-    return { uid: row.dataset.blockUid, top: r.top, bottom: r.bottom };
-  });
-  return pickScrollAnchor(rows, mainRect.top, mainRect.bottom);
-}
-
-/** Restore main-panel scroll after a DOM swap. Keeps the captured block
- *  anchor at the same viewport offset while async content settles via
- *  ResizeObserver; a user wheel/touch gesture cancels the adjustment so it can
- *  never fight intentional scrolling. */
-function restoreMainScroll(fresh, scrollTop, anchor) {
-  if (!fresh) return;
-  fresh.scrollTop = scrollTop;
-  if (!anchor || anchor.uid == null) return;
-  const baselineOffset = anchor.offset;
-  let cancelled = false;
-  let raf = 0;
-  let timer = 0;
-  let ro = null;
-  let cleanup = () => {};
-  const anchorOffsetNow = () => {
-    const row = [...fresh.querySelectorAll(".block-row[data-block-uid]")]
-      .find((r) => r.dataset.blockUid === String(anchor.uid));
-    if (!row) return null;
-    return row.getBoundingClientRect().top - fresh.getBoundingClientRect().top;
-  };
-  const apply = () => {
-    if (cancelled) return;
-    if (!fresh.isConnected) { cleanup(); return; }
-    const rel = anchorOffsetNow();
-    if (rel == null) return;
-    const max = Math.max(0, fresh.scrollHeight - fresh.clientHeight);
-    const next = scrollTopForAnchor({
-      scrollTop: fresh.scrollTop, currentOffset: rel, anchorOffset: baselineOffset, maxScroll: max,
-    });
-    if (Math.abs(next - fresh.scrollTop) > 0.5) fresh.scrollTop = next;
-  };
-  const schedule = () => {
-    if (cancelled || raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; apply(); });
-  };
-  cleanup = () => {
-    if (cancelled) return;
-    cancelled = true;
-    clearTimeout(timer);
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    ro?.disconnect();
-    fresh.removeEventListener("wheel", cleanup, true);
-    fresh.removeEventListener("touchstart", cleanup, true);
-    fresh.removeEventListener("touchmove", cleanup, true);
-  };
-  apply();
-  if (typeof ResizeObserver !== "undefined") {
-    ro = new ResizeObserver(schedule);
-    const pageContent = fresh.querySelector(".page-container");
-    if (pageContent) ro.observe(pageContent);
-    const coverSlot = fresh.querySelector(".view-cover-slot");
-    if (coverSlot) ro.observe(coverSlot);
-    ro.observe(fresh);
-  }
-  fresh.addEventListener("wheel", cleanup, { capture: true, passive: true });
-  fresh.addEventListener("touchstart", cleanup, { capture: true, passive: true });
-  fresh.addEventListener("touchmove", cleanup, { capture: true, passive: true });
-  timer = setTimeout(cleanup, 5000);
-  schedule();
-}
-
-/** Replace only the <main> panel (editor interactions keep the sidebar intact). */
-function rerenderMain() {
-  teardownPageToc();
-  closeDbRowMenu();
-  closeViewPicker();
-  resetDbRenderMoreObserver();
-  if (state.cardModal) {
-    const oldModalMain = document.querySelector(".card-modal-body > main.main");
-    if (!oldModalMain) { render(); return; }
-    const scrollModal = oldModalMain.scrollTop;
-    const modalAnchor = captureMainScrollAnchor(oldModalMain);
-    const freshModal = renderMain();
-    markMainStale(oldModalMain);
-    oldModalMain.replaceWith(freshModal);
-    restoreMainScroll(freshModal, scrollModal, modalAnchor);
-    const oldToolbar = document.querySelector(".card-modal-toolbar");
-    if (oldToolbar) oldToolbar.replaceWith(renderCardModalToolbar());
-    syncAudioUi();
-    queueViewTabsResponsive();
-    return;
-  }
-  const old = document.querySelector("main.main");
-  if (!old) { render(); return; }
-  const scroll = old.scrollTop;
-  const anchor = captureMainScrollAnchor(old);
-  // Keep the database tables' horizontal scroll positions across the rebuild.
-  const hscroll = [...old.querySelectorAll(".db-table-editor .tablewrap")].map((w) => w.scrollLeft);
-  const fresh = renderMain();
-  markMainStale(old);
-  old.replaceWith(fresh);
-  restoreMainScroll(fresh, scroll, anchor);
-  const restoreH = () => {
-    const wraps = [...fresh.querySelectorAll(".db-table-editor .tablewrap")];
-    wraps.forEach((w, i) => { if (hscroll[i] && w.scrollLeft !== hscroll[i]) w.scrollLeft = hscroll[i]; });
-    refreshDbScrollAffordances(fresh);
-  };
-  restoreH();
-  requestAnimationFrame(restoreH);
-  // The view top bar + cover banner live in the left column; refresh them too.
-  const host = document.querySelector(".content-main");
-  const frame = host?.querySelector(":scope > .view-frame");
-  const nextFrame = renderViewTopbarRow();
-  if (frame && nextFrame) frame.replaceWith(nextFrame);
-  else if (frame && !nextFrame) frame.remove();
-  else if (!frame && nextFrame && host) host.prepend(nextFrame);
-  syncAudioUi();
-  queueViewTabsResponsive();
-}
-
-
-
-(async () => {
-  const loadFonts = async () => { try { return await api.systemFonts?.(); } catch { return null; } };
-  const loadOmarchy = async () => { try { return await api.omarchyTheme?.(); } catch { return null; } };
-  const [installed, omarchy] = await Promise.all([loadFonts(), loadOmarchy()]);
-  if (installed && installed.groups) {
-    state.fontOptions = normalizeFontOptions(installed.groups);
-    state.fontSource = installed.source || "system";
-  }
-  adoptOmarchyTheme(omarchy, { initial: true });
-  state.theme = normalizeThemeForApp(state.theme);
-  applyTheme();
-  api.onOmarchyThemeChanged?.((info) => adoptOmarchyTheme(info));
-  api.onMenuNewPage?.(() => {
-    if (document.activeElement?.matches?.("input, textarea") || workspaceReadonly()) return;
-    openNewPageMenu();
-  });
-  api.onMenuFuzzyFinder?.(() => {
-    if (document.activeElement?.matches?.("input, textarea")) return;
-    openFuzzyFinder();
-  });
-  api.onMenuCloseTab?.(() => {
-    if (state.activeTab >= 0 && state.tabs[state.activeTab]) closeTab(state.activeTab);
-  });
-  api.onUpdateAvailable?.((info) => {
-    // Startup check result: show the tiny sidebar indicator and Settings CTA.
-    if (!info || !info.newer) return;
-    if (state.update.status === "idle") state.update = { status: "available", info, error: "", path: "", sha256: "", progress: null };
-    else if (state.update.status === "available" && state.update.info?.latest !== info.latest) {
-      state.update = { ...state.update, info };
-    }
-    if (state.root) render();
-  });
-  api.onUpdateProgress?.((progress) => applyUpdateProgress(progress));
-  api.onUiPrefsChanged?.((prefs) => {
-    if (!prefs) return;
-    adoptUiPrefs(prefs);
-    if (state.uiPrefs.customTopBarActive) render();
-    else if (state.selection?.kind === "settings") render();
-  });
-  api.onWindowMaximized?.((maximized) => {
-    state.windowMaximized = !!maximized;
-    updateCustomTopBarMaxButton();
-  });
-
-  api.onGitLocalChange?.((info) => {
-    if (info && info.path) scheduleGitSyncOnChange();
-  });
-  api.onWorkspaceFileChanged?.((info) => {
-    if (info && info.path) handleWorkspaceFileChange(info.path);
-  });
-  api.onOtherWindowPages?.((pages) => {
-    state.otherWindowPages = new Set(Array.isArray(pages) ? pages : []);
-    updatePagePresenceBanners();
-  });
-  api.onSlidesPresenterCommand?.((cmd) => handleSlidesPresenterCommand(cmd));
-  api.onSlidesPresenterClosed?.(() => handleSlidesPresenterClosed());
-  state.embedOrigin = (await api.embedOrigin?.()) || "";
-  const uiPrefs = await api.uiPrefs?.();
-  if (uiPrefs) adoptUiPrefs(uiPrefs);
-  try { state.windowMaximized = !!(await api.windowIsMaximized?.()); } catch { /* optional */ }
-  const info = await api.workspaceInfo();
-  adoptMeta(info);
-  if (!(await ensureWorkspaceMigrations(info))) return;
-  // Pick up a startup update check that finished before this window loaded.
-  try {
-    const st = await api.updateStatus?.();
-    if (st && st.ok && st.newer && state.update.status === "idle") {
-      state.update = { status: "available", info: st, error: "", path: "", sha256: "", progress: null };
-    }
-  } catch { /* offline or unavailable */ }
-  await api.request("ingest");
-  await refresh();
-  await refreshGitStatus();
-  await Promise.all([refreshAiPrefs(), refreshAiWorkspace(), refreshAiChats()]);
-  // Deep link (new window): #open=<kind>:<id>
-  const m = /^#open=([^:]+):(.+)$/.exec(location.hash || "");
-  let initial = null;
-  if (m) {
-    const kind = decodeURIComponent(m[1]);
-    const id = decodeURIComponent(m[2]);
-    if (state.elements.some((e) => e.kind === kind && e.id === id)) initial = { kind, id };
-  }
-  if (!initial && homeConfig().enabled) initial = { kind: "home", id: "home" };
-  if (!initial) {
-    const first = firstWorkspaceElement(state.elements, state.meta.sections);
-    if (first) initial = { kind: first.kind, id: first.id };
-  }
-  if (initial) {
-    state.tabs.push({ kind: initial.kind, id: initial.id, title: "" });
-    state.activeTab = 0;
-    pushHistory(initial.kind, initial.id);
-    await loadElement(initial.kind, initial.id);
-  }
-  render();
-})();
-
-/** Default column widths (px) for the database table's fixed layout. */
 const DEFAULT_COL_WIDTH = 180;
 const DEFAULT_COL_TITLE_WIDTH = 280;
 

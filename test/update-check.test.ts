@@ -157,12 +157,13 @@ test("update download reports progress over IPC and renders a progress bar", () 
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const settingsUpdates = readFileSync(new URL("../electron/renderer/features/settings-updates.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(main, /updates:download-progress/);
   assert.match(preload, /onUpdateProgress/);
-  assert.match(app, /api\.onUpdateProgress/);
+  assert.match(app + appShell, /api\.onUpdateProgress/);
   assert.match(settingsUpdates, /update-progress-fill/);
   assert.match(css, /\.update-progress-fill\b/);
   assert.match(css, /\.update-progress-fill\.indeterminate/);

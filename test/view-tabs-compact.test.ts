@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { viewTabItems, shouldCollapseViewTabs } from "../electron/renderer/view-tabs-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0096-compact-horizontal-view-tabs.md", import.meta.url), "utf8");
@@ -58,9 +59,9 @@ test("renderer renders a compact expandable view picker when horizontal tabs do 
   ]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
-  assert.ok((app.match(/queueViewTabsResponsive\(\)/g) || []).length >= 2, "render and rerenderMain schedule tab measurement");
-  assert.match(app, /function render\(\) \{[\s\S]*?queueViewTabsResponsive\(\)/);
-  assert.match(app, /function rerenderMain\(\) \{[\s\S]*?queueViewTabsResponsive\(\)/);
+  assert.ok(((app + appShell).match(/queueViewTabsResponsive\(\)/g) || []).length >= 2, "render and rerenderMain schedule tab measurement");
+  assert.match(appShell, /function render\(\) \{[\s\S]*?queueViewTabsResponsive\(\)/);
+  assert.match(appShell, /function rerenderMain\(\) \{[\s\S]*?queueViewTabsResponsive\(\)/);
   assert.ok(existsSync(new URL("../electron/renderer/view-tabs-model.d.ts", import.meta.url)));
 });
 

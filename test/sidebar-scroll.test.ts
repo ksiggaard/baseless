@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { sidebarRowScrollDelta } from "../electron/renderer/sidebar-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
@@ -49,7 +50,7 @@ test("sidebar row scroll delta keeps visible rows completely still", () => {
 
 test("clicking sidebar items preserves scroll position and avoids scrollIntoView jumps", () => {
   assert.match(app, /import \{[^}]*sidebarRowScrollDelta[^}]*\} from "\.\/sidebar-model\.js"/);
-  const renderFn = /function render\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const renderFn = /function render\(\) \{[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.ok(renderFn, "found render()");
   assert.match(renderFn, /const prevSidebarScroll =/);
   assert.match(renderFn, /\.sidebar \.sidebar-sections, \.sidebar-hover-panel \.sidebar-sections/);

@@ -8,6 +8,7 @@ const pageEditor = readFileSync(new URL("../electron/renderer/features/page-edit
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -133,7 +134,7 @@ test("stale blur handlers from a replaced block DOM cannot overwrite rerendered 
   assert.match(blur, /const liveEditable = document\.querySelector\(`\[data-block-uid="\$\{uid\}"\] \[contenteditable="true"\]`\)/);
   assert.match(blur, /e\.target !== liveEditable/);
   assert.match(blur, /e\.target\.__stale/);
-  const rerender = /function rerenderMain\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const rerender = /function rerenderMain\(\)[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.ok(rerender, "found rerenderMain");
   assert.match(rerender, /markMainStale\(old\)|__stale = true/);
 });
