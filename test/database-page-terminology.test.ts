@@ -6,7 +6,8 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8"
 const app = read("../electron/renderer/app.js");
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const revisionView = readFileSync(new URL("../electron/renderer/features/revision-view.ts", import.meta.url), "utf8");
-const renderer = app + pageMenu + revisionView;
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const renderer = app + pageMenu + revisionView + pageEditor;
 const superMenu = read("../electron/renderer/super-menu.js");
 const aiTools = read("../electron/ai-tools.js");
 const aiPrompt = read("../electron/ai-prompt.js");

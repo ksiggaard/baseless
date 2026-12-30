@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const propertyEditors = readFileSync(new URL("../electron/renderer/features/property-editors.ts", import.meta.url), "utf8");
 const viewCoverChrome = readFileSync(new URL("../electron/renderer/features/view-cover-chrome.ts", import.meta.url), "utf8");
-const renderer = app + propertyEditors + viewCoverChrome;
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const renderer = app + propertyEditors + viewCoverChrome + pageEditor;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
@@ -42,7 +43,7 @@ test("template pages edit metadata, preset properties and blocks like row pages"
   assert.match(renderer, /template_title/);
   assert.match(renderer, /template_default/);
   // The block editor is rendered on template pages like any other page.
-  const editor = /function renderPageEditor\(d, sel\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const editor = /function renderPageEditor\([^)]*\)[\s\S]*?\n  \}/.exec(pageEditor)?.[0] ?? "";
   assert.match(editor, /templateBanner/);
   assert.match(editor, /renderBlocksForEditor/);
   assert.match(css, /\.template-page-meta/);

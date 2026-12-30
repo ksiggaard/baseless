@@ -269,5 +269,13 @@ Adjacent targets outside `app.js`:
   wiring for cross-feature actions. Updated super-menu, shortcut, theme,
   article-clip, git, pull-out, backup and AI UI tests. `app.js`: 21,309 →
   20,352 lines (running total 19,943 extracted).
-- Next candidates: block controls, page editor, link blocks and format bar —
-  in TypeScript.
+- **2026-12-30 — twenty-sixth slice (TypeScript):** extracted the page editor,
+  table-of-contents rail, tab title popovers, main content router and workspace
+  folder helpers into `features/page-editor-view.ts` via
+  `createPageEditorFeature(ctx)` with lazy wiring for sidebar/topbar/workspace
+  callbacks and a live block-drag getter. Updated page-editor, template,
+  slides, extension, drawing, credits, terminology, workspace-home and TOC
+  wiring tests. `app.js`: 20,352 → **19,816 lines** (running total **20,479
+  extracted**; below the 20K milestone).
+- Next candidates: block controls, link blocks, AI panel/runtime and format bar
+  — in TypeScript.

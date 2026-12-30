@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const renderer = app + pageEditor;
 
 test("creating an extension ingests the new table before opening it", () => {
   const body = /function openCreateExtensionDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
@@ -23,6 +25,6 @@ test("extension UI exposes banner, merge preview and discard actions", () => {
     "deleteRowWithConfirmation",
     "cell-inherited",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
 });

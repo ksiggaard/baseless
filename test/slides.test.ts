@@ -14,7 +14,8 @@ import {
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
-const renderer = app + slidesAccordion + slidesPages;
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const renderer = app + slidesAccordion + slidesPages + pageEditor;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0094-slides-page-type.md", import.meta.url), "utf8");
@@ -99,7 +100,7 @@ test("slides page type is wired with new-page item, page-type switch, split edit
   }
   assert.match(renderer, /key: "s", label: "Slides"/);
   assert.match(renderer, /properties:\s*\{\s*page_type:/);
-  const editor = /function renderPageEditor\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const editor = /function renderPageEditor\([^)]*\)[\s\S]*?\n  \}/.exec(pageEditor)?.[0] ?? "";
   assert.ok(editor, "found renderPageEditor");
   assert.match(editor, /isSlidesPageData\(d\)/);
   assert.match(editor, /slides-editor-layout/);

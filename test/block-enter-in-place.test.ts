@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const renderer = app + pageEditor;
 
 test("Enter splits and inserts blocks in place without rebuilding the whole page DOM", () => {
   assert.match(app, /function insertBlockRowInPlace\(/);
@@ -21,8 +23,8 @@ test("Enter splits and inserts blocks in place without rebuilding the whole page
   assert.match(insertBelow, /insertBlockRowInPlace\(block, nb, blocks\)/);
   assert.match(insertBelow, /rerenderMain\(\)/);
 
-  const addStart = app.indexOf('class: "block-add"');
-  const add = app.slice(addStart, addStart + 600);
+  const addStart = renderer.indexOf('class: "block-add"');
+  const add = renderer.slice(addStart, addStart + 1200);
   assert.match(add, /appendBlockRowToEditor\(nb, data\.blocks\)/);
   assert.match(add, /rerenderMain\(\)/);
 

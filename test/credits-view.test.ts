@@ -50,7 +50,8 @@ test("credits view renders catalog sections, opens links and goes back", () => {
 
 test("app.js delegates the credits view to the extracted feature module", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
   assert.match(app, /from "\.\/features\/credits-view\.js"/);
   assert.doesNotMatch(app, /function renderCreditsView\(/);
-  assert.match(app, /renderCreditsView\(\{\s*el,\s*brandSvg,/);
+  assert.match(pageEditor, /renderCreditsView\(\{\s*el,\s*brandSvg,/);
 });

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { tableTemplates, defaultTemplate, newRowArgs, templateSummary, templatePresetPatch } from "../electron/renderer/template-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
@@ -31,8 +32,8 @@ test("database UI has split new-row button, template manager and template page b
   assert.match(app, /newRowArgs\(/);
   assert.match(app, /openTemplatesDialog\(tableId, data\)/);
   assert.match(app, /createTemplateAndOpen\(/);
-  assert.match(app, /Template for /);
-  assert.match(app, /@date\.today/);
+  assert.match(pageEditor, /Template for /);
+  assert.match(pageEditor, /@date\.today/);
   assert.match(app, /template_for/);
   assert.match(app, /"template_for"/);
   assert.match(app, /"create_template"/);

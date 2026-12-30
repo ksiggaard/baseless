@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { moveBlockSideways, deleteBlocksAt } from "../electron/renderer/block-nav.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -135,7 +136,7 @@ test("stale blur handlers from a replaced block DOM cannot overwrite rerendered 
 });
 
 test("Enter in the page title moves the caret into the first block instead of dropping focus", () => {
-  const title = /class: "page-title view-title"[\s\S]*?onkeydown: \(e\) => \{[\s\S]*?\n      \},/.exec(app)?.[0] ?? "";
+  const title = /class: "page-title view-title"[\s\S]*?onkeydown: \(e(?:: any)?\) => \{[\s\S]*?\n\s*\},/.exec(pageEditor)?.[0] ?? "";
   assert.ok(title, "found page title keydown");
   const enter = title.slice(title.indexOf('if (e.key === "Enter"'), title.indexOf('if (e.key === "ArrowDown"'));
   assert.ok(enter, "found title Enter branch");
