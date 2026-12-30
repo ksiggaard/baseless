@@ -72,6 +72,8 @@ test("bulkParseValue converts and validates each supported property type", () =>
 
 test("bulk property editor UI, CSS and guide are wired", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
+  const renderer = app + databaseRowMenus;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of [
@@ -81,10 +83,10 @@ test("bulk property editor UI, CSS and guide are wired", () => {
     "Set properties", "Apply to", "Page icon", "Choose icon", "Clear icon",
     "kind: \"page\"", "set_icon", "set_cell",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `app includes ${token}`);
   }
   assert.match(app, /class: "small-btn db-bulk-properties-btn"/);
-  assert.match(app, /for \(const row of selectedRows\)|for \(const change of changes\)/);
+  assert.match(renderer, /for \(const row of selectedRows\)|for \(const change of changes\)/);
   for (const sel of [".db-bulk-dialog", ".db-bulk-props", ".db-bulk-row", ".db-bulk-icon-row", ".db-bulk-error", ".db-bulk-property-value"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
   }

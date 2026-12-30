@@ -7,7 +7,8 @@ const app = read("../electron/renderer/app.js");
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const revisionView = readFileSync(new URL("../electron/renderer/features/revision-view.ts", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
-const renderer = app + pageMenu + revisionView + pageEditor;
+const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
+const renderer = app + pageMenu + revisionView + pageEditor + databaseRowMenus;
 const superMenu = read("../electron/renderer/super-menu.js");
 const aiTools = read("../electron/ai-tools.js");
 const aiPrompt = read("../electron/ai-prompt.js");
@@ -51,7 +52,7 @@ test("database item UI copy consistently says page instead of row", () => {
   ]) {
     assert.ok(!renderer.includes(token), `old row UI copy still present: ${token}`);
   }
-  const pageMenu = /function openRowMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const pageMenu = /function openRowMenu\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowMenus)?.[0] ?? "";
   assert.ok(pageMenu, "found openRowMenu");
   for (const token of ["Insert row above", "Insert row below", "Delete row", "Select row", "Deselect row"]) {
     assert.ok(!pageMenu.includes(token), `database page menu still uses ${token}`);

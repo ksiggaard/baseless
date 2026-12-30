@@ -6,7 +6,8 @@ import { newInlineConfig, upsertInlineView, updateInlineViewOptions, inlineViewO
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
-const renderer = app + welcomeCardModal;
+const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
+const renderer = app + welcomeCardModal + databaseRowMenus;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
@@ -59,9 +60,9 @@ test("all layouts open rows through the configured page/modal/side-panel behavio
   assert.match(list, /openDatabaseRow\(/);
   const card = /const card = \(row, tone = "gray"\) => \{[\s\S]*?\n    \};/.exec(app)?.[0] ?? "";
   assert.match(card, /openDatabaseRow\(/);
-  const rowMenu = /function openRowMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const rowMenu = /function openRowMenu\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowMenus)?.[0] ?? "";
   assert.match(rowMenu, /openDatabaseRow\(/);
-  const boardMenu = /function openBoardCardMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const boardMenu = /function openBoardCardMenu\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowMenus)?.[0] ?? "";
   assert.match(boardMenu, /openDatabaseRow\(/);
 });
 

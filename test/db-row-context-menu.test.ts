@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
 test("table rows and list view items open a row context menu on right click", () => {
@@ -14,7 +15,7 @@ test("table rows and list view items open a row context menu on right click", ()
   assert.ok(list, "found list view renderer");
   assert.match(list, /oncontextmenu: \(e\) => openRowContextMenu\(e, row\.id, tableId\)/, "list item has right-click handler");
 
-  const fn = /function openRowContextMenu\(ev, rowId, tableId\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const fn = /function openRowContextMenu\([^)]*\) \{[\s\S]*?\n  \}/.exec(databaseRowMenus)?.[0] ?? "";
   assert.ok(fn, "found openRowContextMenu");
   assert.match(fn, /preventDefault\(\)/);
   assert.match(fn, /stopPropagation\(\)/);
@@ -23,7 +24,7 @@ test("table rows and list view items open a row context menu on right click", ()
 });
 
 test("row context menu is a proper menu with page and row actions", () => {
-  const menu = /function openRowMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function openRowMenu\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowMenus)?.[0] ?? "";
   assert.ok(menu, "found openRowMenu");
   for (const label of ["Open page", "Open in new tab", "Pull out of database…", "Insert page above", "Insert page below", "Select page", "Copy link", "Delete page"]) {
     assert.ok(menu.includes(`"${label}"`), `row context menu includes ${label}`);

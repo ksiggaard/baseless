@@ -9,6 +9,7 @@ import {
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const homeView = readFileSync(new URL("../electron/renderer/features/home-view.ts", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0121-workspace-home.md", import.meta.url), "utf8");
@@ -111,8 +112,8 @@ test("Workspace Home UI, sidebar, pin actions, context menus, guide and ADR are 
   assert.match(app, /function recordHomeActivity\(/);
   assert.match(app, /function homeConfig\(/);
   assert.match(app, /function toggleHomePinEntry\(/);
-  assert.match(app, /"Pin to Home"|Pin to Home/);
-  assert.match(app, /"Unpin from Home"|Unpin from Home/);
+  assert.match(app + databaseRowMenus, /"Pin to Home"|Pin to Home/);
+  assert.match(app + databaseRowMenus, /"Unpin from Home"|Unpin from Home/);
   assert.match(app, /home-btn|openHome\(/);
   assert.match(app, /"Home"/);
   assert.match(app, /home-sidebar-row|sidebar-home|openHome/);

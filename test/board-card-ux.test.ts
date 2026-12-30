@@ -8,7 +8,8 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
-const renderer = app + welcomeCardModal + appShell;
+const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
+const renderer = app + welcomeCardModal + appShell + databaseRowMenus;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("board cards open through the shared row overlay with outside-click and open-as-page wired", () => {
@@ -143,7 +144,7 @@ test("board card opens from any left click, not a special title button, and righ
 });
 
 test("right-clicking a board card opens a card context menu with Delete card and Move card to column submenu", () => {
-  const fn = /function openBoardCardMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const fn = /function openBoardCardMenu\([^)]*\)[\s\S]*?\n  \}/.exec(databaseRowMenus)?.[0] ?? "";
   assert.ok(fn, "found openBoardCardMenu");
   assert.match(fn, /"Open page"|"Open card"/);
   assert.match(fn, /"Delete card"/);

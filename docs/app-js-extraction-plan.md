@@ -388,5 +388,12 @@ Adjacent targets outside `app.js`:
   callbacks. Updated AI assist, button, formula editor, ID, summaries, icon and
   title-column source tests. `app.js`: 10,258 → **8,959 lines** (running total
   **31,336 extracted**; below 9K).
-- Next candidates: database row menus/bulk edit + editable cell view, table
-  layouts/view tabs, properties panel and app bootstrap — in TypeScript.
+- **2026-12-30 — forty-third slice (TypeScript):** extracted board-card and
+  database row context menus, row selection actions and the bulk-properties
+  edit dialog into `features/database-row-menus.ts` via
+  `createDatabaseRowMenusFeature(ctx)` with live menu getter and lazy wiring.
+  Updated card, bulk-edit, terminology, row-menu, open-mode, pull-out, row-open
+  and workspace-home source tests. `app.js`: 8,959 → **8,548 lines** (running
+  total **31,747 extracted**).
+- Next candidates: editable cell view + cell/ref helpers, table layouts/view
+  tabs, properties panel and app bootstrap — in TypeScript.
