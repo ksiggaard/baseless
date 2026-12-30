@@ -5,6 +5,7 @@ import { renderDrawingSvg } from "../drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "../drawing-colors.js";
 import { DRAWING_DEFAULT_VIEW, drawingZoomPercent, zoomDrawingView, fitDrawingView, selectionBounds, resetDrawingView } from "../drawing-view.js";
 import { themeCssVars, highlightPaletteFor, themeForSlot } from "../themes.js";
+import { excalidrawToDrawing, serializeExcalidraw } from "../excalidraw-format.js";
 import type { ElBuilder } from "./types.js";
 
 export interface DrawingBlockViewContext {
@@ -393,6 +394,55 @@ export function createDrawingBlockViewFeature(ctx: DrawingBlockViewContext) {
       class: "drawing-tool-btn drawing-tool-export", type: "button", title: "Export drawing as SVG", "aria-label": "Export SVG",
       onmousedown: (ev: any) => { ev.preventDefault(); exportDrawingSvg(scene); },
     }, el("span", { class: "mi" }, "download"));
+    const drawingFileBase = () => {
+      const pageTitle = state.selection.kind === "page" && state.selection.data ? (state.selection.data.title || "drawing") : "drawing";
+      return String(pageTitle).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "drawing";
+    };
+    const exportExcalidrawBtn = el("button", {
+      class: "drawing-tool-btn drawing-tool-export-excalidraw", type: "button", title: "Export as Excalidraw (.excalidraw)", "aria-label": "Export Excalidraw",
+      onmousedown: (ev: any) => {
+        ev.preventDefault();
+        try {
+          const blob = new Blob([serializeExcalidraw(scene)], { type: "application/json;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = el("a", { href: url, download: `${drawingFileBase()}.excalidraw` });
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast("Excalidraw file exported");
+        } catch { showToast("Could not export Excalidraw file"); }
+      },
+    }, el("span", { class: "mi" }, "ios_share"));
+    const excalidrawInput = el("input", {
+      type: "file", accept: ".excalidraw,.json,application/json", class: "drawing-excalidraw-input", style: "display:none",
+      onchange: async (ev: any) => {
+        const file = ev.target?.files?.[0];
+        ev.target.value = "";
+        if (!file) return;
+        try {
+          const imported = excalidrawToDrawing(await file.text());
+          if (!imported) throw new Error("invalid Excalidraw file");
+          scene.elements = imported.scene.elements;
+          if (imported.scene.colorMode) scene.colorMode = imported.scene.colorMode; else delete scene.colorMode;
+          if (imported.scene.grid === true) scene.grid = true; else delete scene.grid;
+          if (imported.scene.snap === true) scene.snap = true; else delete scene.snap;
+          selectedIds = new Set();
+          selectedId = null;
+          drag = null;
+          commit();
+          updateSvg();
+          showToast(imported.skipped ? `Imported Excalidraw drawing (${imported.skipped} unsupported element${imported.skipped === 1 ? "" : "s"} skipped)` : "Excalidraw drawing imported");
+        } catch {
+          showToast("Could not import Excalidraw file");
+        }
+      },
+    });
+    const importExcalidrawBtn = el("button", {
+      class: "drawing-tool-btn drawing-tool-import-excalidraw", type: "button", title: "Import Excalidraw file", "aria-label": "Import Excalidraw",
+      onmousedown: (ev: any) => { ev.preventDefault(); if (ro) return; excalidrawInput.click(); },
+    }, el("span", { class: "mi" }, "upload_file"));
+    toolbar.append(importExcalidrawBtn, exportExcalidrawBtn);
     const focusTitle = embedRef ? "Edit source drawing (full screen)" : isFocused ? "Back to page" : "Edit drawing (full screen)";
     const focusBtn = (embedRef || pageIdForFocus) ? el("button", {
       class: "drawing-tool-btn drawing-tool-focus", type: "button",
@@ -2008,7 +2058,7 @@ export function createDrawingBlockViewFeature(ctx: DrawingBlockViewContext) {
 
     canvas.append(canvasActions, propsPanel, zoomControls, optionsMenu);
     if (!ro) canvas.append(hint);
-    wrap.append(toolbar, canvas);
+    wrap.append(toolbar, canvas, excalidrawInput);
     if (ro) toolbar.style.display = "none";
     updateSvg();
     requestAnimationFrame(() => syncViewAspect());

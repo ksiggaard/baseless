@@ -40,3 +40,4 @@ export declare function monthGrid(year: number, month: number, weekStart?: numbe
 export declare function calendarEventsFromRow(row: any, def: any, fieldIndex?: number, titleLabel?: string): CalendarEvent | null;
 export declare function buildCalendarEvents(rows: any[], defs: any[], selectedKeys: string[]): CalendarEvent[];
 export declare function eventsForDay(events: CalendarEvent[], iso: string): CalendarEvent[];
+export declare function agendaDaysForMonth(events: CalendarEvent[], year: number, month: number): Array<{ iso: string; day: number; events: CalendarEvent[] }>;

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import { readFile } from "node:fs/promises";
 import { stat } from "node:fs/promises";
 import { basename, extname, normalize } from "node:path";
@@ -32,6 +33,7 @@ import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js"
 import { runGitJobAsync } from "./git-worker-client.js";
 import { watchWorkspaceChanges } from "./workspace-watch.js";
 import { updateWindowPresence, removeWindowPresence, otherWindowPages } from "./window-presence.js";
+import { createWebShareServer } from "./web-server/server.js";
 import { choosePresenterPlacement } from "./presenter-window.js";
 import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPrefs, writeAiPrefs } from "./ai-prefs.js";
 import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
@@ -130,6 +132,7 @@ function startEmbedHost() {
 let win;
 let core;
 let currentRoot = null;
+let webServer = null;
 let workspaceWatcher = null;
 let gitWorkerActive = 0;
 let workspaceWatchSuppressUntil = 0;
@@ -182,6 +185,7 @@ function uiPrefsInfo(targetWindow = null) {
 }
 function persistUiPrefs(patch, sourceWindow = null) {
   uiPrefs = writeUiPrefs(uiPrefsFile(), patch);
+  if (uiPrefs.webServerEnabled !== true) { try { webServer?.stop("app-gate-disabled"); } catch { /* ignore */ } }
   if (core) core.request("set_author", { name: uiPrefs.author || "" }).catch(() => {});
   for (const w of BrowserWindow.getAllWindows()) {
     if (typeof w.isDestroyed === "function" && w.isDestroyed()) continue;
@@ -424,6 +428,8 @@ function readWorkspaceMeta(root) {
       last_client: typeof v.last_client === "string" ? v.last_client : null,
       allow_mcp: v.allow_mcp !== false,
       allow_mcp_writes: v.allow_mcp_writes === true,
+      allow_web: v.allow_web === true,
+      allow_web_writes: v.allow_web === true && v.allow_web_writes === true,
       icon: typeof v.icon === "string" && v.icon ? v.icon : null,
       icon_color: typeof v.icon_color === "string" && v.icon_color ? v.icon_color : null,
       icon_image: typeof v.icon_image === "string" && v.icon_image ? v.icon_image : null,
@@ -434,13 +440,13 @@ function readWorkspaceMeta(root) {
       home: v.home && typeof v.home === "object" && !Array.isArray(v.home) ? v.home : null,
     };
   } catch {
-    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, allow_mcp_writes: false, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false }, home: null };
+    return { name: basename(root), readonly: false, version: null, schema_version: 0, last_client: null, allow_mcp: true, allow_mcp_writes: false, allow_web: false, allow_web_writes: false, icon: null, icon_color: null, icon_image: null, sections: [], content: null, media: { exclude_from_git: false }, home: null };
   }
 }
 
 function workspaceInfo(root = currentRoot) {
   const meta = readWorkspaceMeta(root);
-  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, allowMcpWrites: meta.allow_mcp_writes === true, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, home: meta.home || null, appVersion, guideRoot: guideDestDir() };
+  return { root, defaultRoot: join(dataDir(), "workspace"), name: meta.name, readonly: meta.readonly, version: meta.version, schemaVersion: meta.schema_version, lastClient: meta.last_client, allowMcp: meta.allow_mcp !== false, allowMcpWrites: meta.allow_mcp_writes === true, allowWeb: meta.allow_web === true, allowWebWrites: meta.allow_web_writes === true, migrations: currentMigrations, icon: meta.icon, icon_color: meta.icon_color, icon_image: meta.icon_image, sections: meta.sections || [], regional: meta.regional || null, content: meta.content || null, media: meta.media || { exclude_from_git: false }, home: meta.home || null, appVersion, guideRoot: guideDestDir() };
 }
 
 /** Ask the core for this workspace's migration status (cached for workspaceInfo). */
@@ -470,6 +476,7 @@ function startWorkspaceWatch(root) {
 }
 
 async function openRoot(root, { fresh = false, remember = true } = {}) {
+  try { webServer?.stop("workspace-switch"); } catch { /* ignore */ }
   const brandNew = fresh || (!existsSync(join(root, "workspace.json")) && !existsSync(join(root, "docs")) && !existsSync(join(root, "log")));
   mkdirSync(root, { recursive: true });
   // One index per workspace: the index is derived from that workspace's own
@@ -773,9 +780,59 @@ app.whenReady().then(async () => {
 
   startEmbedHost();
   ipcMain.handle("links:embed-origin", () => embedOrigin);
+  webServer = createWebShareServer({
+    core: { request: (cmd, args) => core.request(cmd, args) },
+    getRoot: () => currentRoot,
+    configFile: join(dataDir(), "web-server.json"),
+    onChange: (st) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (typeof w.isDestroyed === "function" && w.isDestroyed()) continue;
+        w.webContents.send("web:state-changed", st);
+      }
+    },
+  });
+  const webInfo = async () => {
+    const info = workspaceInfo();
+    const st = webServer.getState();
+    const cfg = webServer.getConfig();
+    return {
+      ok: true,
+      enabled: getUiPrefs().webServerEnabled === true,
+      allowWeb: info.allowWeb === true,
+      allowWebWrites: info.allowWebWrites === true,
+      addresses: Object.entries(networkInterfaces()).flatMap(([name, list]) => (list || []).filter((a) => a && !a.internal && a.family === "IPv4").map((a) => ({ name, address: a.address }))),
+      port: cfg.port, configurePort: cfg.port, passwordSet: st.passwordSet,
+      state: st,
+    };
+  };
+  ipcMain.handle("web:info", () => webInfo());
+  ipcMain.handle("web:set-password", (_e, password) => {
+    try { webServer.setPassword(password === undefined ? "" : password); return { ok: true, info: webServer.getState() }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("web:start", async (_e, opts = {}) => {
+    try {
+      const info = await webInfo();
+      if (!info.enabled) return { ok: false, error: "Enable Web sharing in Settings → Application first" };
+      if (!info.allowWeb) return { ok: false, error: "Enable Allow LAN web sharing in Workspace settings first" };
+      if (opts && typeof opts.password === "string" && opts.password) webServer.setPassword(opts.password);
+      const st = await webServer.start({ bindAddress: opts.bindAddress, port: opts.port != null ? Number(opts.port) : info.port });
+      return { ok: true, state: st };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("web:stop", () => { try { webServer.stop("user"); return { ok: true, state: webServer.getState() }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } });
+  ipcMain.handle("web:add-share", async (_e, opts = {}) => {
+    try { return { ok: true, share: await webServer.addShare(opts) }; }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("web:remove-share", (_e, token) => ({ ok: webServer.removeShare(token), state: webServer.getState() }));
   ipcMain.handle("core:request", async (_e, cmd, args) => {
     try {
-      return { ok: true, result: await core.request(cmd, args) };
+      const result = await core.request(cmd, args);
+      if (cmd === "workspace_set_web" && result && result.allow_web !== true) {
+        try { webServer?.stop("workspace-gate-disabled"); } catch { /* ignore */ }
+      }
+      return { ok: true, result };
     } catch (e) {
       return { ok: false, error: String(e.message || e) };
     }
@@ -1813,7 +1870,9 @@ app.whenReady().then(async () => {
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
+app.on("before-quit", () => { try { webServer?.stop("app-quit"); } catch { /* ignore */ } });
 app.on("window-all-closed", () => {
+  try { webServer?.stop("app-quit"); } catch { /* ignore */ }
   core?.stop();
   if (process.platform !== "darwin") app.quit();
 });

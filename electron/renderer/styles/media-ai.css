@@ -134,9 +134,9 @@
 /* Board view layout (ADR-0018): columns per select option, cards with
    optional cover, property lines and three card sizes. */
 .db-board-wrap { overflow-x: auto; overflow-y: visible; padding: 4px 2px 12px; }
-.db-board { display: flex; align-items: flex-start; gap: 12px; min-height: 120px; }
+.db-board { display: flex; align-items: stretch; gap: 12px; min-height: 120px; padding-bottom: 12px; }
 .db-board-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; }
-.db-board-col { flex: 0 0 auto; background: var(--panel-alt); border: 1px solid var(--line); border-radius: 10px; padding: 6px; display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 180px); }
+.db-board-col { flex: 0 0 auto; background: var(--panel-alt); border: 1px solid var(--line); border-radius: 10px; padding: 6px 6px 14px; display: flex; flex-direction: column; gap: 6px; min-height: min(58vh, 420px); max-height: calc(100vh - 180px); }
 .db-board-col.drop-over { border-color: var(--accent); background: var(--selected); }
 .db-board-drop { height: 3px; border-radius: 2px; box-shadow: 0 0 8px rgba(111,140,255,0.6); }
 .db-board-small .db-board-col { width: 200px; }
@@ -147,7 +147,7 @@
 .db-board-col-count { font-size: 11px; color: var(--muted); }
 .db-board-col-add { margin-left: auto; background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 4px; border-radius: 5px; }
 .db-board-col-add:hover { background: var(--chip); color: var(--text); }
-.db-board-cards { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 8px; }
+.db-board-cards { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1 1 auto; min-height: 48px; padding: 14px 0 20px; }
 .db-board-card { flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; cursor: grab; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
 .db-board-card:hover { border-color: var(--line-strong); }
 .db-board-card-colored { background: color-mix(in srgb, var(--card-color, var(--accent)) 18%, var(--panel)); border-color: color-mix(in srgb, var(--card-color, var(--accent)) 55%, var(--line)); }

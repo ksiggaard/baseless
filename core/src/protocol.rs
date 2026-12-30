@@ -35,7 +35,7 @@ fn is_read_only(cmd: &str) -> bool {
 /// Workspace metadata commands are allowed even in a read-only workspace
 /// (they don't mutate the workspace content).
 fn is_workspace_command(cmd: &str) -> bool {
-    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_set_mcp_writes" | "workspace_set_content" | "workspace_set_media" | "workspace_set_home" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
+    matches!(cmd, "workspace_info" | "workspace_set_name" | "workspace_set_regional" | "workspace_set_mcp" | "workspace_set_mcp_writes" | "workspace_set_content" | "workspace_set_media" | "workspace_set_home" | "workspace_set_web" | "workspace_set_web_writes" | "workspace_check" | "workspace_stats" | "workspace_migrate" | "set_workspace_readonly" | "set_author" | "optimize_database" | "rebuild_search_index")
 }
 
 fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -656,7 +656,7 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "workspace_info" => {
             let m = crate::workspace::meta(sync_root);
             Ok(json!({"root": sync_root.to_string_lossy(), "name": m.name, "readonly": m.readonly, "version": m.version,
-                "last_client": m.last_client, "allow_mcp": m.allow_mcp, "allow_mcp_writes": m.allow_mcp_writes, "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
+                "last_client": m.last_client, "allow_mcp": m.allow_mcp, "allow_mcp_writes": m.allow_mcp_writes, "allow_web": crate::workspace::web_allowed(sync_root), "allow_web_writes": crate::workspace::web_writes_allowed(sync_root), "schema_version": m.schema_version, "icon": m.icon, "icon_color": m.icon_color, "icon_image": m.icon_image,
                 "sections": crate::workspace::sections(sync_root), "regional": crate::workspace::regional(sync_root),
                 "content": crate::workspace::content(sync_root), "media": crate::workspace::media_config(sync_root),
                 "home": crate::workspace::home_config(sync_root)}))
@@ -692,6 +692,14 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
         "workspace_set_home" => {
             let home = crate::workspace::set_home(sync_root, args)?;
             Ok(json!({"home": home}))
+        }
+        "workspace_set_web" => {
+            let allow = args.get("allow_web").and_then(|v| v.as_bool()).ok_or("workspace_set_web requires args.allow_web")?;
+            crate::workspace::set_web_allowed(sync_root, allow)
+        }
+        "workspace_set_web_writes" => {
+            let allow = args.get("allow_web_writes").and_then(|v| v.as_bool()).ok_or("workspace_set_web_writes requires args.allow_web_writes")?;
+            crate::workspace::set_web_writes_allowed(sync_root, allow)
         }
         "set_author" => {
             let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");

@@ -94,6 +94,8 @@ export interface WorkspaceInfo {
   schemaVersion?: number;
   allowMcp?: boolean;
   allowMcpWrites?: boolean;
+  allowWeb?: boolean;
+  allowWebWrites?: boolean;
   appVersion?: string;
   [key: string]: unknown;
 }

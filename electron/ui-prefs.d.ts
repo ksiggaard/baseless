@@ -5,6 +5,7 @@ export interface UiPrefs {
   imageQuality: number;
   mcpEnabled: boolean;
   mcpWritesEnabled: boolean;
+  webServerEnabled: boolean;
 }
 
 export declare const DEFAULT_UI_PREFS: Readonly<UiPrefs>;

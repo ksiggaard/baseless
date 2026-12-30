@@ -939,3 +939,13 @@ html.theme-previewing body *::after {
 .article-clarify-dialog { width: min(620px, calc(100vw - 40px)); max-height: 88vh; overflow-y: auto; }
 .article-clarify-text { resize: vertical; min-height: 200px; font-family: var(--font-mono); font-size: 12px; line-height: 1.45; }
 
+
+/* Calendar agenda toggle: chronological list view for database + overall calendars. */
+.db-calendar-agenda-toggle.active { border-color: var(--accent); color: var(--text); }
+.db-calendar-agenda { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 16px; }
+.db-agenda-day { display: grid; grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); gap: 12px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.db-agenda-day:last-child { border-bottom: 0; }
+.db-agenda-date { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 4px; }
+.db-agenda-events { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.db-agenda-events .db-calendar-event { width: 100%; }
+.db-agenda-empty { padding: 24px; color: var(--muted); text-align: center; }

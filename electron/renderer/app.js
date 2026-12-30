@@ -118,7 +118,7 @@ import { normalizeHomeConfig, homePinKey, isPinnedToHome, toggleHomePin, buildHo
 import { isCaptionableBlock, normalizeCaption, captionMarkdownForBlock as captionMarkdown } from "./caption-block.js";
 import { parseAudioLine, formatAudioLine, formatAudioTime, chooseAudioRecordingFormat, audioRecordingFilename, audioWaveformBars, audioSpectrumBars, audioSpectrumSmooth, AUDIO_RECORDING_BITS_PER_SECOND } from "./audio-block.js";
 import { parseVideoLine, formatVideoLine, chooseVideoRecordingFormat, videoRecordingFilename, base64PayloadFromDataUrl, VIDEO_RECORDING_BITS_PER_SECOND, VIDEO_RECORDING_AUDIO_BITS_PER_SECOND } from "./video-block.js";
-import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
+import { calendarDateFields, effectiveCalendarDates, calendarCardProperties, calendarShowPropertyNames, buildCalendarEvents, eventsForDay, agendaDaysForMonth, monthGrid, calendarMonthLabel, calendarWeekdayLabels, shiftCalendarMonth, adjacentEventMonth, normalizeCalendarMonthInput, calendarDateValueForDay, todayIso } from "./calendar-model.js";
 import { overallCalendarSources } from "./overall-calendar-model.js";
 import { CHART_TYPES, CHART_AGGREGATIONS, CHART_LEGEND_POSITIONS, CHART_PALETTES, isChartLang, defaultChartConfig, normalizeChartConfig, parseChartConfig, serializeChartConfig, chartPaletteColors, buildChartData } from "./chart-model.js";
 import { renderChartSvg } from "./chart-svg.js";
@@ -201,6 +201,7 @@ const state = {
   pageSectionCollapsed: {}, // database tableId -> { sectionId: collapsed } session overrides
   tablePage: {},         // tableId -> { limit } (loaded page size when the database has a row limit)
   calendarMonth: {},     // `${tableId}:${viewId|all}` -> { year, month } (session month per calendar view)
+  calendarAgenda: {},    // `${tableId}:${viewId|all}` / "overall" -> true when agenda list view is active
   tableView: {},         // tableId -> { activeViewId, draft, dirty, tempFilter } (views/filter state; persisted via set_view)  
   dashboardEdit: {},     // `${tableId}:${viewId|all}` -> bool (dashboard edit-mode session state)
   timelineZoom: {},      // `${tableId}:${viewId|all}` -> zoom id (session-only override for locked/read-only views)
@@ -870,7 +871,7 @@ const {
 const appRuntimeFeature = createAppRuntimeFeature({
   tableLoadParams, currentButtonContext, calendarWeekdayLabels, DATE_BUCKETS, SPREADSHEET_IMPORT_TYPES, ROW_FORMAT_COLORS, HIGHLIGHT_COLORS,
   pageHistories,
-  APP_PLATFORM, DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, HOME_DATE_FUTURE_DAYS, HOME_DATE_PAST_DAYS, PRIMARY_MOD, PROPERTY_TYPES, SYSTEM_THEME_ID,
+  agendaDaysForMonth, APP_PLATFORM, DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, HOME_DATE_FUTURE_DAYS, HOME_DATE_PAST_DAYS, PRIMARY_MOD, PROPERTY_TYPES, SYSTEM_THEME_ID,
   TABLER_ICONS, TABLE_AUTOFIT_ROW_CAP, TABLE_RENDER_CHUNK, adaptShortcutText, adjacentEventMonth, api, applyFilter, applyGroupDisplay,
   boardCardTone, boardInsertIndex, boardPropertyOrder, buildCalendarEvents, buildExportMatrix, buildHomeModel, buildImportConfig, buildImportPlan,
   buildInlineTableData, calendarCardProperties, calendarDateFields, calendarDateValueForDay, calendarMonthLabel, calendarShowPropertyNames, canStoreFile, cellString,

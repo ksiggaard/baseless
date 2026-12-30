@@ -1,7 +1,7 @@
 // Migrated app runtime: state navigation, loading/saving, table/database views,
 // block model, view tabs/layouts/settings, properties panel and table resize.
 export function createAppRuntimeFeature(ctx: any) {
-  const { tableLoadParams, currentButtonContext, calendarWeekdayLabels, DATE_BUCKETS, SPREADSHEET_IMPORT_TYPES, ROW_FORMAT_COLORS, HIGHLIGHT_COLORS, pageHistories, APP_PLATFORM, DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, HOME_DATE_FUTURE_DAYS, HOME_DATE_PAST_DAYS, PRIMARY_MOD, PROPERTY_TYPES, SYSTEM_THEME_ID, TABLER_ICONS, TABLE_AUTOFIT_ROW_CAP, TABLE_RENDER_CHUNK, adaptShortcutText, adjacentEventMonth, api, applyFilter, applyGroupDisplay, boardCardTone, boardInsertIndex, boardPropertyOrder, buildCalendarEvents, buildExportMatrix, buildHomeModel, buildImportConfig, buildImportPlan, buildInlineTableData, calendarCardProperties, calendarDateFields, calendarDateValueForDay, calendarMonthLabel, calendarShowPropertyNames, canStoreFile, cellString, clampColumnWidth, cleanFilterDraft, clearChartTableCache, closePageMenu, columnIcon, columnLayout, columnOverflow, columnWidth, computeColumnSummary, countRules, createChartWidget, createHistory, createMetricWidget, createRowFormatRule, dashboardEditScope, databasePropertyEntries, dateConfigForColumn, defaultTemplate, describeFilter, describeGroupBy, editableDatabasePropsPatch, editorListItems, effectiveCalendarDates, effectiveFilter, emptyGroup, emptyRule, eventsForDay, filterIsEmpty, filterRowsBySearch, firstWorkspaceElement, formatDateRegional, formatNumber, formatRollupValue, formulaDisplayText, formulaHasRowRef, formulaRowRef, formulaValueItems, generalScheme, groupKeyString, groupRows, homePageSubtype, homePinKey, horizontalDragScrollVelocity, inferNewRowFields, isElementLocked, isElementPrivate, isPinnedToHome, isReadonlyMeta, isRowOrTemplatePageData, isTitleColumnDef, layoutDisplayKeys, layoutToView, listDisplayItems, mergePageModels, monthGrid, newRowArgs, nextSidebarMode, nextSort, normalizeCalendarMonthInput, normalizeContentSettings, normalizeDashboardConfig, normalizeFilter, normalizeGroupBy, normalizeGroupDisplay, normalizeHomeConfig, normalizeImageQuality, normalizeNumberFormat, normalizeRegional, normalizeRowFormattingConfig, normalizeSections, normalizeSidebarMode, normalizeSummaries, normalizeThemeSettings, normalizeViewLayout, normalizeViewOptions, numberFraction, numberParts, numberRuleColor, openDashboardWidgetDialog, openTimelineOptionsDialog, opsForColumn, optionColorMap, optionNames, overallCalendarSources, parseDrawingBlock, parseInlineConfig, parseMarkdownBlocks, parsePropertyValue, parseTable, propTypeForColumn, pushRecentElement, recurrenceSummary, relationConfig, relationSetValue, renderDashboard, renderTimeline, reorderGroups, resolveOpenMode, resolvePageMerge, resolveSlideshowTheme, rollupConfig, rollupNumberFormat, rowFormattingBackground, rowFormattingColorMap, rowValue, saveDashboardConfig, scrollAffordanceState, serializeDrawingBlock, serializeInlineConfig, serializeTable, setDrawingFullWidth, setSystemThemeSchemes, shiftCalendarMonth, shouldCollapseViewTabs, sidebarRowScrollDelta, sortRows, sortTableRows, state, summarizeMedia, summaryOptionsForColumn, tableChunkEnd, tableTemplates, tablerIconName, templateSummary, themeCssVars, timelineValueNode, titleKeyOf, todayIso, toggleHomePin, toggleVisibleColumn, viewSelectionMode, viewTabItems, apiTableRequest, attachmentUrl, buttonConfigFromDef, clearAiCapturedText, clearButtonColumnDefsCache, closeDbRowMenu, closePropPopover, columnDefByLabel, commitTableCellValue, confirmDialog, coverGradient, coverKind, dateEditorControl, dbRequest, defaultTypeIcon, deleteSelectedRows, getDbRenderMoreObserver, getDbRowMenu, getWindowPresenceKey, notifySlidesPlayer, observeDbRenderMore, openAddColumnDialog, openBoardCardMenu, openBulkPropertiesDialog, openColumnMenu, openColumnsVisibilityMenu, openCoverPopover, openDatabaseRow, openIconPicker, openPlacePicker, openRefPicker, openRowContextMenu, openRowMenu, placeChip, propertyPill, refreshTopChrome, reloadTable, render, renderButtonControl, renderIconEl, renderSidebarItems, renderValue, renderWorkspaceReloadButton, rerenderMain, scheduleMermaidRender, setTableViewOptions, setWindowPresenceKey, showPropPopover, showToast, toggleRowSelection }: any = ctx;
+  const { tableLoadParams, currentButtonContext, agendaDaysForMonth, calendarWeekdayLabels, DATE_BUCKETS, SPREADSHEET_IMPORT_TYPES, ROW_FORMAT_COLORS, HIGHLIGHT_COLORS, pageHistories, APP_PLATFORM, DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, HOME_DATE_FUTURE_DAYS, HOME_DATE_PAST_DAYS, PRIMARY_MOD, PROPERTY_TYPES, SYSTEM_THEME_ID, TABLER_ICONS, TABLE_AUTOFIT_ROW_CAP, TABLE_RENDER_CHUNK, adaptShortcutText, adjacentEventMonth, api, applyFilter, applyGroupDisplay, boardCardTone, boardInsertIndex, boardPropertyOrder, buildCalendarEvents, buildExportMatrix, buildHomeModel, buildImportConfig, buildImportPlan, buildInlineTableData, calendarCardProperties, calendarDateFields, calendarDateValueForDay, calendarMonthLabel, calendarShowPropertyNames, canStoreFile, cellString, clampColumnWidth, cleanFilterDraft, clearChartTableCache, closePageMenu, columnIcon, columnLayout, columnOverflow, columnWidth, computeColumnSummary, countRules, createChartWidget, createHistory, createMetricWidget, createRowFormatRule, dashboardEditScope, databasePropertyEntries, dateConfigForColumn, defaultTemplate, describeFilter, describeGroupBy, editableDatabasePropsPatch, editorListItems, effectiveCalendarDates, effectiveFilter, emptyGroup, emptyRule, eventsForDay, filterIsEmpty, filterRowsBySearch, firstWorkspaceElement, formatDateRegional, formatNumber, formatRollupValue, formulaDisplayText, formulaHasRowRef, formulaRowRef, formulaValueItems, generalScheme, groupKeyString, groupRows, homePageSubtype, homePinKey, horizontalDragScrollVelocity, inferNewRowFields, isElementLocked, isElementPrivate, isPinnedToHome, isReadonlyMeta, isRowOrTemplatePageData, isTitleColumnDef, layoutDisplayKeys, layoutToView, listDisplayItems, mergePageModels, monthGrid, newRowArgs, nextSidebarMode, nextSort, normalizeCalendarMonthInput, normalizeContentSettings, normalizeDashboardConfig, normalizeFilter, normalizeGroupBy, normalizeGroupDisplay, normalizeHomeConfig, normalizeImageQuality, normalizeNumberFormat, normalizeRegional, normalizeRowFormattingConfig, normalizeSections, normalizeSidebarMode, normalizeSummaries, normalizeThemeSettings, normalizeViewLayout, normalizeViewOptions, numberFraction, numberParts, numberRuleColor, openDashboardWidgetDialog, openTimelineOptionsDialog, opsForColumn, optionColorMap, optionNames, overallCalendarSources, parseDrawingBlock, parseInlineConfig, parseMarkdownBlocks, parsePropertyValue, parseTable, propTypeForColumn, pushRecentElement, recurrenceSummary, relationConfig, relationSetValue, renderDashboard, renderTimeline, reorderGroups, resolveOpenMode, resolvePageMerge, resolveSlideshowTheme, rollupConfig, rollupNumberFormat, rowFormattingBackground, rowFormattingColorMap, rowValue, saveDashboardConfig, scrollAffordanceState, serializeDrawingBlock, serializeInlineConfig, serializeTable, setDrawingFullWidth, setSystemThemeSchemes, shiftCalendarMonth, shouldCollapseViewTabs, sidebarRowScrollDelta, sortRows, sortTableRows, state, summarizeMedia, summaryOptionsForColumn, tableChunkEnd, tableTemplates, tablerIconName, templateSummary, themeCssVars, timelineValueNode, titleKeyOf, todayIso, toggleHomePin, toggleVisibleColumn, viewSelectionMode, viewTabItems, apiTableRequest, attachmentUrl, buttonConfigFromDef, clearAiCapturedText, clearButtonColumnDefsCache, closeDbRowMenu, closePropPopover, columnDefByLabel, commitTableCellValue, confirmDialog, coverGradient, coverKind, dateEditorControl, dbRequest, defaultTypeIcon, deleteSelectedRows, getDbRenderMoreObserver, getDbRowMenu, getWindowPresenceKey, notifySlidesPlayer, observeDbRenderMore, openAddColumnDialog, openBoardCardMenu, openBulkPropertiesDialog, openColumnMenu, openColumnsVisibilityMenu, openCoverPopover, openDatabaseRow, openIconPicker, openPlacePicker, openRefPicker, openRowContextMenu, openRowMenu, placeChip, propertyPill, refreshTopChrome, reloadTable, render, renderButtonControl, renderIconEl, renderSidebarItems, renderValue, renderWorkspaceReloadButton, rerenderMain, scheduleMermaidRender, setTableViewOptions, setWindowPresenceKey, showPropPopover, showToast, toggleRowSelection }: any = ctx;
   // Page undo/redo history: per page id, snapshots of {title, blocks} (runtime
   // __uid fields stripped). Recorded on every page save; typing coalesces.
   let applyingHistory: any = false;
@@ -158,6 +158,8 @@ export function createAppRuntimeFeature(ctx: any) {
       version: info.version || null,
       allowMcp: info.allowMcp !== false,
       allowMcpWrites: info.allowMcpWrites === true,
+      allowWeb: info.allowWeb === true,
+      allowWebWrites: info.allowWebWrites === true,
       appVersion: info.appVersion || "",
       lastClient: info.lastClient || null,
       schemaVersion: info.schemaVersion || 0,
@@ -2724,9 +2726,14 @@ export function createAppRuntimeFeature(ctx: any) {
 
   /** Create a row, optionally from a template (undefined = default template,
    *  "" = blank). Reloads the open database afterwards. */
-  async function addRowFromTemplate(tableId: any, fields: any, templateId: any = undefined) {
+  async function addRowFromTemplate(tableId: any, fields: any, templateId: any = undefined, opts: any = {}) {
     const res: any = await dbRequest("add_row", newRowArgs(tableId, fields, templateId));
     if (res) await reloadTable(tableId);
+    // Creating a page from a database New page action opens the new page in the
+    // configured presentation mode (full page, modal or side panel).
+    if (res && res.page && opts.open !== false) {
+      await openDatabaseRow(res.page, currentTableData(tableId) || null);
+    }
     return res;
   }
 
@@ -2961,7 +2968,7 @@ export function createAppRuntimeFeature(ctx: any) {
     const value: any = calendarDateValueForDay(iso, dateConfigForColumn(def).format);
     if (!value) return null;
     const fields: any = rowDefaultsFields(tableId, data, { [def.key]: value }, group);
-    const res: any = await addRowFromTemplate(tableId, fields);
+    const res: any = await addRowFromTemplate(tableId, fields, undefined, { open: false });
     if (!res) return null;
     return res;
   }
@@ -3429,6 +3436,13 @@ export function createAppRuntimeFeature(ctx: any) {
       const cardsInCol: any = (colEl: any) => [...colEl.querySelectorAll(".db-board-card")].filter((c: any) => c.dataset.rowId !== dragCard?.rowId);
       const boardDropSlot: any = (colEl: any, clientY: any) => {
         const cards: any = cardsInCol(colEl);
+        if (!cards.length) return 0;
+        // Generous top/bottom bands make dropping at the ends of a column easy
+        // even when the pointer is still over the first/last card.
+        const first: any = cards[0].getBoundingClientRect();
+        if (clientY <= first.top + first.height * 0.35) return 0;
+        const last: any = cards[cards.length - 1].getBoundingClientRect();
+        if (clientY >= last.bottom - last.height * 0.35) return cards.length;
         let slot: any = 0;
         for (const c of cards) {
           const r: any = c.getBoundingClientRect();
@@ -3637,6 +3651,12 @@ export function createAppRuntimeFeature(ctx: any) {
         disabled: disabled ? "disabled" : null,
         onmousedown: (e: any) => { e.preventDefault(); if (!disabled) fn(); },
       }, icon);
+      const agendaMode: any = !!(state.calendarAgenda && state.calendarAgenda[calKey]);
+      const setAgendaMode: any = (next: any) => {
+        if (!state.calendarAgenda) state.calendarAgenda = {};
+        state.calendarAgenda[calKey] = !!next;
+        rerenderMain();
+      };
       const head: any = el("div", { class: "db-calendar-head" },
         el("div", { class: "db-calendar-month" },
           el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
@@ -3645,6 +3665,10 @@ export function createAppRuntimeFeature(ctx: any) {
         el("div", { class: "db-calendar-nav" },
           navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
           navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+          el("button", {
+            class: `small-btn db-calendar-agenda-toggle${agendaMode ? " active" : ""}`, type: "button", title: agendaMode ? "Show month grid" : "Show agenda list", "aria-pressed": agendaMode ? "true" : "false",
+            onmousedown: (e: any) => { e.preventDefault(); setAgendaMode(!agendaMode); },
+          }, agendaMode ? "Month" : "Agenda"),
           el("button", {
             class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
             onmousedown: (e: any) => {
@@ -3700,6 +3724,15 @@ export function createAppRuntimeFeature(ctx: any) {
           ...props,
         );
       };
+      const agenda: any = el("div", { class: "db-calendar-agenda", role: "list", "aria-label": "Agenda" },
+        ...agendaDaysForMonth(events, viewYM.year, viewYM.month).flatMap((day: any) => [
+          el("div", { class: "db-agenda-day", role: "listitem", "data-agenda-day": day.iso },
+            el("div", { class: "db-agenda-date" }, formatDateRegional(day.iso, state.meta.regional)),
+            el("div", { class: "db-agenda-events" }, ...day.events.map((ev: any) => eventChip(ev, day.iso))),
+          ),
+        ]),
+        ...(agendaDaysForMonth(events, viewYM.year, viewYM.month).length ? [] : [el("div", { class: "db-agenda-empty" }, "No events this month.")]),
+      );
       const grid: any = el("div", { class: "db-calendar-grid", role: "grid" },
         weekdayRow,
         ...weeks.map((days: any, wi: any) => el("div", { class: "db-calendar-week", role: "row", "data-week": String(wi) },
@@ -3732,7 +3765,7 @@ export function createAppRuntimeFeature(ctx: any) {
           }),
         )),
       );
-      return el("div", { class: "db-calendar", "data-calendar-view": selected.join(",") }, head, grid);
+      return el("div", { class: `db-calendar${agendaMode ? " db-calendar-agenda-view" : ""}`, "data-calendar-view": selected.join(",") }, head, agendaMode ? agenda : grid);
     };
     const buildView: any = (viewRows: any, group: any = null) => {
       if (layout === "list") return dbScrollArea(el("div", { class: "tablewrap db-list-wrap" }, buildList(viewRows)));

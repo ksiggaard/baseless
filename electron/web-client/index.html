@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Baseless Share</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <section id="join-view" class="card" hidden>
+        <h1>Baseless share</h1>
+        <p id="join-warning" class="warning">Only use this on a trusted local network. Traffic is plain HTTP and not encrypted.</p>
+        <form id="join-form">
+          <label>Your name <input id="join-name" name="name" maxlength="64" autocomplete="name" required /></label>
+          <label id="password-row">Password <input id="join-password" name="password" type="password" autocomplete="current-password" /></label>
+          <button type="submit">Join</button>
+          <p id="join-error" class="error" role="alert"></p>
+        </form>
+      </section>
+      <section id="share-view" hidden>
+        <header class="topbar">
+          <div><strong id="share-kind"></strong> <span id="share-permission" class="badge"></span></div>
+          <button id="logout-btn" type="button">Leave</button>
+        </header>
+        <div id="banner" class="banner" hidden></div>
+        <div id="content"></div>
+        <footer id="status" class="status"></footer>
+      </section>
+    </main>
+    <script src="/client.js"></script>
+  </body>
+</html>

@@ -163,3 +163,5 @@ status line.
 | [0130](0130-typed-typescript-feature-slices.md) | Renderer feature slices authored in strict TypeScript, compiled to gitignored JS via esbuild, wired into start/test/package workflows | accepted |
 | [0131](0131-bulk-legacy-runtime-migration.md) | Bulk migration of the remaining app.js legacy runtime into a strict-TypeScript app-runtime slice with a temporary explicit-any boundary; app.js reduced to bootstrap/wiring | accepted |
 | [0132](0132-dependency-free-electron-e2e-harness.md) | Dependency-free Electron E2E harness over CDP with isolated temp workspaces, npm test:e2e script, CI job and documented coverage map | accepted |
+| [0133](0133-opt-in-lan-web-sharing.md) | Opt-in session-scoped LAN web sharing over an explicit interface with password/session/CSRF policy, narrow share API, SSE live events and server-local audit | accepted |
+| [0134](0134-atomic-page-writes-and-sqlite-busy-timeout.md) | Atomic temp+rename page writes and 5s SQLite busy timeout for concurrent-safety; cross-process advisory lock deferred | accepted |

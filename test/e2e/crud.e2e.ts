@@ -17,6 +17,11 @@ async function newFromMenu(label: string): Promise<void> {
   await sleep(250);
 }
 
+async function openSidebar(label: string): Promise<void> {
+  await app.clickText(label, { selector: ".sidebar .item" });
+  await sleep(400);
+}
+
 async function setTitle(title: string): Promise<void> {
   await app.setInput(".page-title.view-title", title);
   await app.blur(".page-title.view-title");
@@ -70,7 +75,11 @@ test("database CRUD: create, rename, add row, open add-column type list", async 
   await setTitle("E2E Database");
   await app.waitForText("E2E Database");
   await app.click(".add-row-btn");
-  await app.waitFor('document.querySelectorAll(".db-grid tbody tr").length >= 1');
+  // Creating a page from the database New page button opens the new page.
+  await app.waitFor('!!document.querySelector(".page-title.view-title") && document.querySelector(".page-title.view-title")?.value === "Untitled"');
+  await app.waitForText("New block");
+  await openSidebar("E2E Database");
+  await app.waitFor('!!document.querySelector(".db-grid") && document.querySelectorAll(".db-grid tbody tr").length >= 1');
   await app.click(".th-add-btn");
   await app.waitFor('!!document.querySelector(".prop-type-list, .column-type-list, .confirm-dialog, .prop-popover")');
   const text = await app.eval<string>('document.querySelector(".prop-type-list, .column-type-list, .confirm-dialog, .prop-popover")?.innerText || ""');

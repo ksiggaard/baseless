@@ -151,6 +151,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         let _ = fs::create_dir_all(parent);
     }
     let conn = Connection::open(path)?;
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // Migration: older indexes keyed applied_segments by sha256 and lack
     // op_count; rebuild it keyed by segment_id before SCHEMA runs.

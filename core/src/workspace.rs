@@ -231,6 +231,38 @@ pub fn set_mcp_writes_allowed(sync_root: &Path, allow: bool) -> Result<Workspace
     Ok(meta(sync_root))
 }
 
+/// True when local-network web sharing is allowed for this workspace.
+pub fn web_allowed(sync_root: &Path) -> bool {
+    read_doc(sync_root).get("allow_web").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// True when web shares may edit content (requires allow_web).
+pub fn web_writes_allowed(sync_root: &Path) -> bool {
+    let v = read_doc(sync_root);
+    v.get("allow_web").and_then(|x| x.as_bool()).unwrap_or(false)
+        && v.get("allow_web_writes").and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
+/// Set `workspace.json` `allow_web` (preserves unknown fields).
+pub fn set_web_allowed(sync_root: &Path, allow: bool) -> Result<Value, String> {
+    let mut v = read_doc(sync_root);
+    v["allow_web"] = Value::Bool(allow);
+    if !allow { v["allow_web_writes"] = Value::Bool(false); }
+    write_doc(sync_root, &v)?;
+    let writes = allow && v.get("allow_web_writes").and_then(|x| x.as_bool()).unwrap_or(false);
+    Ok(serde_json::json!({"allow_web": allow, "allow_web_writes": writes}))
+}
+
+/// Set `workspace.json` `allow_web_writes` (requires allow_web).
+pub fn set_web_writes_allowed(sync_root: &Path, allow: bool) -> Result<Value, String> {
+    let mut v = read_doc(sync_root);
+    let web = v.get("allow_web").and_then(|x| x.as_bool()).unwrap_or(false);
+    if allow && !web { return Err("enable allow_web before allowing web writes".into()); }
+    v["allow_web_writes"] = Value::Bool(allow);
+    write_doc(sync_root, &v)?;
+    Ok(serde_json::json!({"allow_web": web, "allow_web_writes": allow}))
+}
+
 // ---- Content settings (workspace.json `content`) ---------------------------
 pub const FILE_FORMATS: [&str; 5] = ["images", "audio", "video", "documents", "other"];
 

@@ -560,3 +560,15 @@ The Workspace view also has **Allow MCP write tools to this workspace**, stored
 as `allow_mcp_writes` in `workspace.json` (default false). Write tools are
 available only when the global MCP access and MCP write switches are also on,
 the workspace allows MCP writes, and the workspace is not read-only.
+
+
+## Share on LAN
+
+The **This workspace** tab also has a **Share on LAN** card. Enable
+**Allow LAN web sharing for this workspace** (`allow_web`) and optionally
+**Allow shared web pages and databases to be edited** (`allow_web_writes`).
+**Manage sharing…** chooses an explicit LAN interface and port, sets a
+sharing password, starts/stops the local web server, and adds per-page or
+per-database read/write links. The installation-wide switch is in Settings →
+Application; see the LAN web sharing guide for the plain-HTTP warning and
+session lifecycle.

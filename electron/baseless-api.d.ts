@@ -13,6 +13,13 @@ export interface BaselessApi {
   uiPrefs(): Promise<Record<string, unknown>>;
   setUiPrefs(patch: Record<string, unknown>): Promise<unknown>;
   mcpConfig(...args: any[]): Promise<any>;
+  webInfo(...args: any[]): Promise<any>;
+  webStart(...args: any[]): Promise<any>;
+  webStop(...args: any[]): Promise<any>;
+  webSetPassword(...args: any[]): Promise<any>;
+  webAddShare(...args: any[]): Promise<any>;
+  webRemoveShare(...args: any[]): Promise<any>;
+  onWebStateChanged(cb: (...args: any[]) => void): void;
   onUiPrefsChanged(cb: (...args: any[]) => void): void;
   aiPrefs(...args: any[]): Promise<any>;
   setAiPrefs(...args: any[]): Promise<any>;

@@ -1,6 +1,18 @@
 //! Page locking/hash/read/save, assets, segments and icons.
 use super::*;
 
+/// Write a workspace document atomically via a same-directory temp file +
+/// rename so a crash or concurrent reader never sees a partial page.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    let tmp = path.with_extension(format!("tmp-{}", rand_hex(6)));
+    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    if let Ok(f) = fs::File::open(&tmp) { let _ = f.sync_all(); }
+    fs::rename(&tmp, path).map_err(|e| { let _ = fs::remove_file(&tmp); e.to_string() })?;
+    Ok(())
+}
+
+
 /// True when a page's frontmatter says `locked: true`.
 pub fn page_is_locked(sync_root: &Path, doc_id: &str) -> bool {
     find_page_file(&sync_root.join("docs"), doc_id)
@@ -150,7 +162,7 @@ pub fn save_page_inner(sync_root: &Path, doc_id: &str, title: &str, body: &str, 
     // Body follows the closing `---\n` verbatim (no extra blank line), matching
     // the parser's body offset so a read→save round-trip is byte-stable.
     let content = format!("{}{}", crate::frontmatter::emit(doc_id, &props, DEFAULT_FM_ORDER), body);
-    fs::write(&path, &content).map_err(|e| e.to_string())?;
+    write_atomic(&path, content.as_bytes())?;
     let content_hash = hash_bytes(content.as_bytes());
     crate::db::set_page_meta(sync_root, doc_id, &now, &user)?;
 

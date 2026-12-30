@@ -434,3 +434,18 @@ export function eventsForDay(events, iso) {
     return String(a.fieldLabel || "").localeCompare(String(b.fieldLabel || ""));
   });
 }
+
+/** Days of a month that contain at least one event, in date order, with the
+ *  events expanded (including recurring occurrences) for that day. Used by the
+ *  calendar agenda toggle. */
+export function agendaDaysForMonth(events, year, month) {
+  const list = Array.isArray(events) ? events : [];
+  const daysInMonth = new Date(Date.UTC(Math.trunc(Number(year)) || 2000, Math.max(1, Math.min(12, Math.trunc(Number(month)) || 1)), 0)).getUTCDate();
+  const out = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = formatIsoDate(Math.trunc(Number(year)) || 2000, Math.max(1, Math.min(12, Math.trunc(Number(month)) || 1)), day);
+    const dayEvents = eventsForDay(list, iso);
+    if (dayEvents.length) out.push({ iso, day, events: dayEvents });
+  }
+  return out;
+}

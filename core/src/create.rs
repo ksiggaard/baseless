@@ -175,7 +175,7 @@ fn create_page_inner(sync_root: &Path, title: &str, custom: &Value, parent_id: O
             // trailing newline after closing `---` delimits the empty body
             .to_string()
     );
-    fs::write(docs_dir.join(&rel), content).map_err(|e| e.to_string())?;
+    pages::write_atomic(&docs_dir.join(&rel), content.as_bytes())?;
     crate::db::set_page_meta(sync_root, &id, &now, &user)?;
 
     Ok(Created { id, path: rel })

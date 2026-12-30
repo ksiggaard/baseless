@@ -60,6 +60,11 @@ test("Home, Library, Media library and Calendar views render from the sample wor
   const cal = await app.bodyText();
   assert.match(cal, /Calendar/);
   assert.match(cal, /Dates and timespans from every database/);
+  // Agenda toggle renders a chronological list and toggles back to the grid.
+  await app.click(".overall-calendar .db-calendar-agenda-toggle");
+  await app.waitFor('!!document.querySelector(".overall-calendar .db-calendar-agenda .db-agenda-day")');
+  await app.click(".overall-calendar .db-calendar-agenda-toggle");
+  await app.waitFor('!!document.querySelector(".overall-calendar .db-calendar-grid")');
 });
 
 test("sidebar, tabs and fuzzy search navigate the workspace", async () => {
@@ -111,7 +116,7 @@ test("Power tools, settings tabs, workspace configs and AI assistant UI work", a
   const expected: Record<string, RegExp> = {
     Regional: /Decimal separator/,
     Themes: /Theme/,
-    Application: /Application|MCP|Window top bar/i,
+    Application: /Web sharing|MCP|Window top bar/i,
     AI: /Enable AI assistant/,
     Maintenance: /Maintenance|health|migration|update/i,
     About: /About|version|Baseless/i,
@@ -147,6 +152,7 @@ test("Power tools, settings tabs, workspace configs and AI assistant UI work", a
   const ws = await app.bodyText();
   assert.match(ws, /This workspace/);
   assert.match(ws, /Content settings/i);
+  assert.match(ws, /Share on LAN/i);
   assert.match(ws, /Home/);
 });
 
@@ -184,6 +190,15 @@ test("database views, all property types and CRUD rows render", async () => {
   const gridText = await app.eval<string>('document.querySelector(".db-grid")?.innerText || ""');
   assert.match(gridText, /Name/);
   assert.ok(cookbook.columns.length >= 17, `cookbook property count ${cookbook.columns.length}`);
+  // Database calendar agenda toggle (cookbook has date properties).
+  await app.click(".db-views-btn");
+  await app.waitFor('!!document.querySelector(".views-settings-popover")');
+  await app.clickText("Calendar", { selector: ".views-settings-opt", exact: true });
+  await app.waitFor('!!document.querySelector(".db-calendar-wrap .db-calendar-agenda-toggle")');
+  await app.click(".db-calendar-wrap .db-calendar-agenda-toggle");
+  await app.waitFor('!!document.querySelector(".db-calendar-agenda .db-agenda-day, .db-agenda-empty")');
+  await app.click(".db-calendar-wrap .db-calendar-agenda-toggle");
+  await app.waitFor('!!document.querySelector(".db-calendar-wrap .db-calendar-grid")');
   await closeTransientUi();
 
   await openSidebar("Ideas Board");
@@ -266,6 +281,7 @@ test("slides editor, settings, all layouts and fullscreen player work", async ()
 test("drawing tools/options, chart examples and chart config are reachable", async () => {
   await openSidebar("Advanced Drawing Lab");
   await app.waitFor('!!document.querySelector(".drawing-block .drawing-toolbar")');
+  assert.ok(await app.eval<boolean>('!!document.querySelector(".drawing-tool-import-excalidraw") && !!document.querySelector(".drawing-tool-export-excalidraw")'), "Excalidraw import/export buttons exist");
   const toolIds = await app.eval<string[]>('[...document.querySelectorAll(".drawing-tool-btn[data-tool]")].map((b) => b.getAttribute("data-tool"))');
   for (const id of ["select", "hand", "rect", "ellipse", "diamond", "arrow", "line", "text", "freehand", "link", "crop"]) {
     assert.ok(toolIds.includes(id), `drawing tool ${id}`);

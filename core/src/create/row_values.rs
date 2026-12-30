@@ -624,7 +624,7 @@ pub(super) fn write_row_page_title(sync_root: &Path, conn: &mut Connection, page
     fm.remove("last_edited_by");
     fm.insert("title".into(), Value::String(title.to_string()));
     let content = format!("{}{}", crate::frontmatter::emit(page_id, &fm, DEFAULT_FM_ORDER), body);
-    fs::write(&path, content).map_err(|e| e.to_string())?;
+    super::pages::write_atomic(&path, content.as_bytes())?;
     let _ = crate::db::set_page_meta(sync_root, page_id, &now_iso(), &current_user());
     let _ = crate::db::scan_docs(conn, sync_root);
     Ok(true)

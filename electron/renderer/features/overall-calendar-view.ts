@@ -3,9 +3,9 @@
 import { buildOverallCalendarEvents, filterOverallCalendarEvents } from "../overall-calendar-model.js";
 import {
   todayIso, shiftCalendarMonth, monthGrid, adjacentEventMonth, calendarMonthLabel,
-  calendarWeekdayLabels, eventsForDay,
+  calendarWeekdayLabels, eventsForDay, agendaDaysForMonth,
 } from "../calendar-model.js";
-import { normalizeRegional } from "../number-format.js";
+import { normalizeRegional, formatDateRegional } from "../number-format.js";
 import { dateConfigForColumn, recurrenceSummary } from "../properties-model.js";
 import type { ElBuilder } from "./types.js";
 
@@ -17,6 +17,7 @@ export interface OverallCalendarState {
     sourcesOpen?: boolean;
   };
   calendarMonth: Record<string, { year: number; month: number }>;
+  calendarAgenda?: Record<string, boolean>;
   meta: { regional?: unknown };
 }
 
@@ -167,6 +168,12 @@ export function renderOverallCalendarView(ctx: OverallCalendarViewContext): any 
     disabled: disabled ? "disabled" : null,
     onmousedown: (e: any) => { e.preventDefault(); if (!disabled) fn(); },
   }, icon);
+  const agendaMode = !!(state.calendarAgenda && state.calendarAgenda[calKey]);
+  const setAgendaMode = (next: boolean) => {
+    if (!state.calendarAgenda) state.calendarAgenda = {};
+    state.calendarAgenda[calKey] = next;
+    render();
+  };
   const head = el("div", { class: "db-calendar-head" },
     el("div", { class: "db-calendar-month" },
       el("span", { class: "mi db-calendar-month-icon", "aria-hidden": "true" }, "calendar_month"),
@@ -175,6 +182,10 @@ export function renderOverallCalendarView(ctx: OverallCalendarViewContext): any 
     el("div", { class: "db-calendar-nav" },
       navBtn("first_page", "Previous month with events", () => goYM(prevEventYM), !prevEventYM, "db-calendar-jump-btn db-calendar-jump-prev"),
       navBtn("chevron_left", "Previous month", () => goMonth(-1)),
+      el("button", {
+        class: `small-btn db-calendar-agenda-toggle${agendaMode ? " active" : ""}`, type: "button", title: agendaMode ? "Show month grid" : "Show agenda list", "aria-pressed": agendaMode ? "true" : "false",
+        onmousedown: (e: any) => { e.preventDefault(); setAgendaMode(!agendaMode); },
+      }, agendaMode ? "Month" : "Agenda"),
       el("button", {
         class: "small-btn db-calendar-goto-btn", type: "button", title: "Go to month and year",
         onmousedown: (e: any) => { e.preventDefault(); openCalendarGotoDialog(viewYM, (next) => goYM(next)); },
@@ -225,12 +236,22 @@ export function renderOverallCalendarView(ctx: OverallCalendarViewContext): any 
       }),
     )),
   );
+  const agendaDays = agendaDaysForMonth(events as any, viewYM.year, viewYM.month);
+  const agenda = el("div", { class: "db-calendar-agenda", role: "list", "aria-label": "Agenda" },
+    ...agendaDays.flatMap((day) => [
+      el("div", { class: "db-agenda-day", role: "listitem", "data-agenda-day": day.iso },
+        el("div", { class: "db-agenda-date" }, formatDateRegional(day.iso, state.meta.regional)),
+        el("div", { class: "db-agenda-events" }, ...day.events.map((ev: any) => eventChip(ev, day.iso))),
+      ),
+    ]),
+    ...(agendaDays.length ? [] : [el("div", { class: "db-agenda-empty" }, "No events this month.")]),
+  );
   return el("main", { class: "main" },
     el("div", { class: "page-container library-page overall-calendar-page", style: "max-width:none" },
       ...header,
       sourceChips,
       el("div", { class: "tablewrap db-calendar-wrap overall-calendar-wrap" },
-        el("div", { class: "db-calendar overall-calendar", "data-overall-calendar": "1" }, head, grid),
+        el("div", { class: `db-calendar overall-calendar${agendaMode ? " db-calendar-agenda-view" : ""}`, "data-overall-calendar": "1" }, head, agendaMode ? agenda : grid),
       ),
     ),
   );

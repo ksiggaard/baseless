@@ -297,3 +297,28 @@ fn workspace_mcp_write_policy_defaults_disabled_and_can_be_enabled() {
     assert_eq!(r["result"]["allow_mcp_writes"], false);
     assert!(!workspace::mcp_writes_allowed(&root));
 }
+
+#[test]
+fn workspace_web_policy_defaults_off_and_requires_allow_web_for_writes() {
+    let root = tmp_root("webws");
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    assert!(!workspace::web_allowed(&root), "web sharing defaults off");
+    assert!(!workspace::web_writes_allowed(&root), "web writes default off");
+    let bad = handle_request(&mut conn, &root, &json!({"id":1,"cmd":"workspace_set_web_writes","args":{"allow_web_writes":true}}));
+    assert_eq!(bad["ok"], false, "writes require allow_web first: {bad}");
+    let r = handle_request(&mut conn, &root, &json!({"id":2,"cmd":"workspace_set_web","args":{"allow_web":true}}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["allow_web"], true);
+    assert_eq!(r["result"]["allow_web_writes"], false);
+    let w = handle_request(&mut conn, &root, &json!({"id":3,"cmd":"workspace_set_web_writes","args":{"allow_web_writes":true}}));
+    assert_eq!(w["ok"], true, "{w}");
+    assert!(workspace::web_writes_allowed(&root));
+    let info = handle_request(&mut conn, &root, &json!({"id":4,"cmd":"workspace_info","args":{}}));
+    assert_eq!(info["result"]["allow_web"], true, "{info}");
+    assert_eq!(info["result"]["allow_web_writes"], true, "{info}");
+    // Disabling allow_web also clears write permission.
+    let off = handle_request(&mut conn, &root, &json!({"id":5,"cmd":"workspace_set_web","args":{"allow_web":false}}));
+    assert_eq!(off["result"]["allow_web"], false);
+    assert_eq!(off["result"]["allow_web_writes"], false);
+    assert!(!workspace::web_writes_allowed(&root));
+}

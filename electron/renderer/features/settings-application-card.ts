@@ -197,5 +197,22 @@ export function renderApplicationSettingsCard(ctx: SettingsContext): any {
       el("div", { class: "form-hint" }, "Generated from this installation's MCP server path (your OS and install location may differ from other devices). Paste it into your MCP-capable AI client. With no --root, the server starts in your last active workspace and can switch between recent workspaces."),
     ),
   );
-  return [topBarCard, menuCard, imageCard, authorCard, mcpCard];
+  const webBox = el("input", { type: "checkbox", checked: prefs.webServerEnabled === true });
+  webBox.addEventListener("change", async () => {
+    const wanted = !!webBox.checked;
+    webBox.disabled = true;
+    let r = null;
+    try { r = await api.setUiPrefs?.({ webServerEnabled: wanted }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { webBox.checked = !wanted; webBox.disabled = false; showToast(`Web sharing setting failed: ${(r && r.error) || "unavailable"}`); return; }
+    adoptUiPrefs(r.prefs || {});
+    showToast(wanted ? "LAN web sharing enabled — configure workspaces and start it in Workspace settings" : "LAN web sharing disabled");
+    render();
+  });
+  const webCard = el("section", { class: "welcome-card settings-web-card" },
+    el("h2", { class: "welcome-h2" }, "Web sharing (LAN)"),
+    el("p", { class: "welcome-p" }, "Optionally share explicit pages or databases with other devices on your local network while this app is open. Off by default; no listener starts until you choose an interface and Start in Workspace → Share on LAN. Traffic is plain HTTP — use only on a trusted network."),
+    el("label", { class: "settings-check" }, webBox, el("span", {}, "Enable LAN web sharing for this installation (off by default)")),
+    el("div", { class: "form-hint" }, "Each workspace must also allow web sharing in Workspace settings, and you must explicitly start/stop it there. No internet exposure, no file uploads, no raw SQL; web writes require a sharing password."),
+  );
+  return [topBarCard, menuCard, imageCard, authorCard, mcpCard, webCard];
 }

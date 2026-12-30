@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+body { margin: 0; background: #12141a; color: #e6e8ee; }
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 60px; }
+.card { background: #1b1f2a; border: 1px solid #2a3040; border-radius: 12px; padding: 22px; max-width: 460px; margin: 10vh auto 0; }
+h1 { margin: 0 0 10px; font-size: 22px; }
+label { display: block; margin: 12px 0; font-size: 13px; color: #b9c0d0; }
+input, textarea, button { font: inherit; }
+input, textarea { width: 100%; box-sizing: border-box; margin-top: 5px; padding: 9px 10px; border-radius: 7px; border: 1px solid #343c50; background: #11151d; color: #e6e8ee; }
+button { padding: 8px 14px; border-radius: 7px; border: 1px solid #3b4660; background: #26304a; color: #fff; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+.warning { color: #f3c969; font-size: 12px; }
+.error { color: #ff8a8a; font-size: 12px; min-height: 16px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 12px; }
+.badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #26304a; color: #cfd6e6; margin-left: 6px; }
+.banner { padding: 10px 12px; border: 1px solid #a56b2d; background: #3a2a18; color: #ffd8a8; border-radius: 8px; margin-bottom: 14px; }
+.banner.readonly { border-color: #3b4660; background: #1d2537; color: #b9c7e4; }
+.status { margin-top: 20px; color: #8f98ab; font-size: 12px; }
+.page-title { font-size: 26px; margin: 0 0 14px; }
+.page-body { white-space: pre-wrap; line-height: 1.55; background: #171b24; border: 1px solid #2a3040; border-radius: 10px; padding: 16px; min-height: 80px; }
+.editor textarea { min-height: 360px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { border-bottom: 1px solid #2a3040; padding: 8px 6px; text-align: left; vertical-align: top; }
+th { color: #9aa5bb; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+td input { margin: 0; padding: 5px 7px; min-width: 80px; }
+.toolbar { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+.ok { color: #8bd49c; }
