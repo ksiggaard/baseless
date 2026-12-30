@@ -11,8 +11,9 @@ import {
   PRESENTER_LAYOUTS, normalizePresenterLayout, normalizePresenterState, applyNotesFormat,
 } from "../electron/renderer/presenter-model.js";
 import { renderSpeakerNotes } from "../electron/renderer/notes-markdown.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
 const renderer = app + slidesAccordion + slidesPages;

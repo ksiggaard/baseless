@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { readFileSync, existsSync } from "node:fs";
 import { pdfFileName } from "../electron/pdf-export.js";
 import { superMenuItems } from "../electron/renderer/super-menu.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");

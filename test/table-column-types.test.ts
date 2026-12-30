@@ -5,8 +5,9 @@ import {
   createTable, parseTable, serializeTable, setCellText, cellText,
   setColumnType, setColumnSort, parseColumnOptions, TABLE_COLUMN_TYPES,
 } from "../electron/renderer/table-block.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
 const renderer = app + tableBlock;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");

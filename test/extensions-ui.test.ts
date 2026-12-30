@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
 const renderer = app + pageEditor + sidebarFeature;

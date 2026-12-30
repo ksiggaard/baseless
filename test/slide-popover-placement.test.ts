@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   chooseSlideSettingsPlacement, rectsOverlap,
 } from "../electron/renderer/slide-popover-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const renderer = app + slidesPages;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");

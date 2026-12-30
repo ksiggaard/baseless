@@ -6,8 +6,9 @@ import {
   AI_MODES, AI_MODE_IDS, DEFAULT_AI_MODE, normalizeAiMode, nextAiMode,
   aiModeAllowsTool, aiModeTools, aiModePrompt, isReadOnlyAiTool,
 } from "../electron/ai-modes.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");

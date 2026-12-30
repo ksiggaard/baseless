@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { updateWindowPresence, removeWindowPresence, otherWindowPages } from "../electron/window-presence.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("window presence tracks pages per window and reports pages open in other windows", () => {
   let map = new Map();
@@ -17,7 +18,7 @@ test("window presence tracks pages per window and reports pages open in other wi
 test("cross-window file-change notifications and presence warnings are wired", () => {
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   assert.match(main, /window:set-pages/);

@@ -6,6 +6,7 @@ import {
   defaultButtonConfig, normalizeButtonConfig, parseButtonConfig, serializeButtonConfig,
   createButtonAction, removeButtonAction, insertButtonAction, moveButtonAction, updateButtonAction,
 } from "../electron/renderer/button-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("button config normalizes appearance and action trees", () => {
   assert.deepEqual(BUTTON_SIZES.map((s: any) => s.id), ["small", "medium", "large"]);
@@ -65,7 +66,7 @@ test("button action tree helpers remove, insert, move and update nested actions"
 });
 
 test("button property and block UI, flow runtime and docs are wired", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");

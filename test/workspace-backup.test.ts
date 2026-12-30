@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backupWorkspace, restoreWorkspaceBackup } from "../electron/workspace-backup.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("backupWorkspace copies user data next to the workspace and skips the disposable index", () => {
   const dir = mkdtempSync(join(tmpdir(), "baseless-backup-"));
@@ -99,7 +100,7 @@ test("restoreWorkspaceBackup copies a backup into an empty destination and prese
 test("workspace backup restore is wired through main, preload, renderer, guide and ADR", () => {
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
   const renderer = app + superMenuView;
   const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");

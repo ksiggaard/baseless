@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { readRendererSource } from "./renderer-source.ts";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
-const app = read("../electron/renderer/app.js");
+const app = readRendererSource();
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const revisionView = readFileSync(new URL("../electron/renderer/features/revision-view.ts", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { inferFilterDefaults, inferGroupDefaults, inferNewRowFields } from "../electron/renderer/row-defaults.js";
 import { applyFilter } from "../electron/renderer/filter-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const defs = [
   { id: "C1", key: "title", label: "Name", field_type: "scalar" },
@@ -99,7 +100,7 @@ test("merges filter, group and explicit fields with matching values winning", ()
 });
 
 test("the renderer applies inferred defaults everywhere a row can be added", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   assert.match(app, /import \{[^}]*inferNewRowFields[^}]*\} from "\.\/row-defaults\.js"/);
   assert.match(app, /function rowDefaultsFields\(/);
   assert.match(app, /dbRequest\("add_row", \{ tableId, fields/);

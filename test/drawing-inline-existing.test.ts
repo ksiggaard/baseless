@@ -5,8 +5,9 @@ import {
   emptyDrawing, setDrawingRef, normalizeDrawingRef, drawingRefKey,
   serializeDrawingBlock, parseDrawingBlock, canonicalScene, addShape,
 } from "../electron/renderer/drawing-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
 const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
 const renderer = app + drawingBlock + editorCommands;

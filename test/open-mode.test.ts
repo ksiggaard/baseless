@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { OPEN_MODES, normalizeOpenMode, resolveOpenMode, openModeLabel } from "../electron/renderer/row-open-mode.js";
 import { newInlineConfig, upsertInlineView, updateInlineViewOptions, inlineViewOptions, buildInlineTableData } from "../electron/renderer/inline-database.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
 const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
 const renderer = app + welcomeCardModal + databaseRowMenus;

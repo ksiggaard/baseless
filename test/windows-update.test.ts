@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { windowsInstallerArgs, installWindowsUpdate } from "../electron/windows-update.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("Windows updater runs the NSIS installer silently, marks it updated and asks it to reopen the app", () => {
   assert.deepEqual(windowsInstallerArgs(), ["/S", "--updated", "--force-run"]);
@@ -40,7 +41,7 @@ test("Windows updater rejects non-Windows platforms, missing installers and spaw
 
 test("main downloads Windows updates ready to install and exits into the silent installer on apply", () => {
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const settingsUpdates = readFileSync(new URL("../electron/renderer/features/settings-updates.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(main, /installWindowsUpdate/);

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const storageCard = readFileSync(new URL("../electron/renderer/features/storage-card.ts", import.meta.url), "utf8");
 const imageBlock = readFileSync(new URL("../electron/renderer/features/image-block-view.ts", import.meta.url), "utf8");
 const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-picker.ts", import.meta.url), "utf8");

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { mediaDisplayName, mediaContextLabel, filterMediaItems, summarizeMedia, normalizeMediaViewMode } from "../electron/renderer/media-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
 const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-picker.ts", import.meta.url), "utf8");

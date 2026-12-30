@@ -6,6 +6,7 @@ import {
   parseButtonAssistResponse,
   parseFormulaAssistResponse,
 } from "../electron/ai-assist.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const buttonContext = {
   currentTableId: "TBL-1",
@@ -131,7 +132,7 @@ test("parseFormulaAssistResponse returns clean expression text or JSON formula",
 });
 
 test("button, formula and AI views are wired to the inline AI assistant and docs", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const buttonRuntime = readFileSync(new URL("../electron/renderer/features/button-runtime.ts", import.meta.url), "utf8");
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
   const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");

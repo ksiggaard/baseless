@@ -8,8 +8,9 @@ import {
 import { parseMarkdownBlocks, looksLikeMarkdown } from "../electron/renderer/md-blocks.js";
 import { navKind } from "../electron/renderer/block-nav.js";
 import { fileFormatForName, canStoreFile, normalizeContentSettings } from "../electron/renderer/content-settings.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
 const renderer = app + mediaBlocks;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

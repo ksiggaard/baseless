@@ -5,8 +5,9 @@ import {
   emptyDrawing, addShape, addArrow, addLine, setConnectorEndpoint, resolveArrow,
 } from "../electron/renderer/drawing-model.js";
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
 const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

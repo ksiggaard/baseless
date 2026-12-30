@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { scrollAffordanceState } from "../electron/renderer/scroll-affordance.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("scrollAffordanceState reports scrollable sides", () => {

@@ -20,6 +20,7 @@ import {
   themeForSlot,
   generalScheme,
 } from "../electron/renderer/themes.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("theme defaults are stable and include editor favourites", () => {
   const n = normalizeThemeSettings(null);
@@ -203,7 +204,7 @@ test("code, drawings and graph schemes follow the main theme by default and can 
   assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord" }, "graph").general, "nord");
   assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord", drawingTheme: "dracula", graphTheme: "solarized-light" }, "drawing").general, "dracula");
   assert.equal(themeForSlot({ ...DEFAULT_THEME_SETTINGS, general: "nord", drawingTheme: "dracula", graphTheme: "solarized-light" }, "graph").general, "solarized-light");
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const themePanel = readFileSync(new URL("../electron/renderer/features/settings-theme-panel.ts", import.meta.url), "utf8");
   const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
   const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
@@ -253,7 +254,7 @@ test("theme-based highlight palette derives readable palette from each theme", (
   assert.equal(vars["--hl-blue"], blue);
   assert.equal(vars["--hl-default-bg"], blue);
   assert.equal(highlightPaletteFor({ ...DEFAULT_THEME_SETTINGS, general: "nord", highlightPalette: "theme" }).find((c: any) => c.id === "blue")?.hex, blue);
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const themePanel = readFileSync(new URL("../electron/renderer/features/settings-theme-panel.ts", import.meta.url), "utf8");
   const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
   const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");

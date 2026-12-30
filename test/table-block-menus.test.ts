@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { TABLE_COLUMN_TYPES } from "../electron/renderer/table-block.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
 const renderer = app + tableBlock;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -44,7 +45,7 @@ test("context menu uses Column type and Sort submenus with checks, not toggles",
 
 test("header row and header column actions are only offered on the first row/column", () => {
   const line = /function openTableLineMenu\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
-  assert.match(line, /index === 0 \? \[\{ id: "header"/);
+  assert.match(line, /index === 0 \? \[\{[\s\S]{0,100}id: "header"/);
   const ctx = /function openTableCtxMenu\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.match(ctx, /if \(r === 0\)/);
   assert.match(ctx, /if \(c === 0\)/);

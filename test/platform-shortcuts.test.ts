@@ -12,6 +12,7 @@ import {
   isNewAiChatShortcut,
   isAiModeCycleShortcut,
 } from "../electron/renderer/workspace-ui.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("shortcut labels use Ctrl on Linux/Windows and Cmd on macOS", () => {
   assert.equal(shortcutModifier("darwin"), "Cmd");
@@ -70,7 +71,7 @@ test("guide text replaces the neutral Ctrl/Cmd token with the current OS modifie
 });
 
 test("the renderer detects the OS and uses contextual shortcut labels everywhere", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");

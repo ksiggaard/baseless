@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { mergePageModels, resolvePageMerge } from "../electron/renderer/page-merge-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const b = (type: string, text: string, extra: Record<string, any> = {}) => ({ type, text, ...extra });
 
@@ -63,7 +64,7 @@ test("page merge strips runtime __uid keys before comparing/saving blocks", () =
 });
 
 test("conflict and merge UI is wired in renderer, guide and ADR", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0118-concurrent-window-editing-safety.md", import.meta.url), "utf8");

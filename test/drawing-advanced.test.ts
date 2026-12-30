@@ -6,8 +6,9 @@ import {
   setRotation, resizeElementFromHandle, resolveArrow, hitTest, elementBounds, elementWorldBounds,
 } from "../electron/renderer/drawing-model.js";
 import { renderDrawingSvg, svgExportBounds } from "../electron/renderer/drawing-svg.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const renderer = app + drawingBlock + pageEditor;

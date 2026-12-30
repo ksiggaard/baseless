@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { buildImportConfig, buildImportPlan, buildExportMatrix, convertCellValue } from "../electron/renderer/spreadsheet-import.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("import config infers column types and picks a title source", () => {
   const sheet = {
@@ -123,7 +124,7 @@ test("export matrix uses column labels and all rows", () => {
 test("renderer and main expose spreadsheet import/export wiring and guide docs", () => {
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of ['spreadsheet:import', 'spreadsheet:export']) assert.ok(main.includes(token), token);
@@ -138,7 +139,7 @@ test("renderer and main expose spreadsheet import/export wiring and guide docs",
 });
 
 test("spreadsheet import and export live in the database menu, not the view toolbar", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const viewBar = /function renderDbViewBar\(tableId, data, addRow = null\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";

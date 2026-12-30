@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { readRendererSource } from "./renderer-source.ts";
 
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
@@ -29,7 +30,7 @@ test("inline databases that are not full width always use horizontal view tabs",
 
 
 test("groups index is only shown with vertical view tabs, never horizontal listings", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const fn = /function renderDbViewTabs\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(fn, "found renderDbViewTabs");
   assert.match(fn, /if \(position === "left"\) \{[\s\S]*?databaseGroupList\(tableId, data\)/, "group index renders only in vertical left tabs");

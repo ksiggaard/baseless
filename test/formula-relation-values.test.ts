@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   formulaRowRef, formulaHasRowRef, formulaValueItems, formulaDisplayText,
 } from "../electron/renderer/formula-value-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const ref = { $row: { id: "ROW-1", table_id: "TBL-1", title: "Ada" } };
 const ref2 = { $row: { id: "ROW-2", table_id: "TBL-1", title: "Bob" } };
@@ -38,7 +39,7 @@ test("formula relation helpers detect single refs, lists and mixed values", () =
 });
 
 test("formula relation values render as clickable chips in every formula value surface", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/04-relations-rollups.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0073-formula-relation-values.md", import.meta.url), "utf8");

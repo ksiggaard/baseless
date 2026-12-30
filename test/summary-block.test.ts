@@ -5,6 +5,7 @@ import {
   SUMMARY_AGGREGATIONS, isSummaryLang, defaultSummaryConfig, normalizeSummaryConfig,
   parseSummaryConfig, serializeSummaryConfig, buildSummaryData,
 } from "../electron/renderer/summary-block-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const table = {
   id: "TBL-1",
@@ -78,7 +79,7 @@ test("buildSummaryData computes metrics and sparkline series from formula/number
 });
 
 test("formula summary and sparkline block UI/docs are wired", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0080-summary-blocks-sparklines.md", import.meta.url), "utf8");

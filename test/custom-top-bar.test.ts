@@ -4,10 +4,11 @@ import { readFileSync, rmSync } from "node:fs";
 import {
   DEFAULT_UI_PREFS, normalizeUiPrefs, readUiPrefs, writeUiPrefs, customTopBarWindowOptions,
 } from "../electron/ui-prefs.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const renderer = app + appShell;

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { threeWayMerge, resolveMergeChunks, hasConflictMarkers, conflictChunks, canUseMergeEditor } from "../electron/renderer/merge-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const textOf = (chunks: any[], choices: Record<number, "local" | "remote" | "both"> = {}) =>
   resolveMergeChunks(chunks, choices);
@@ -105,7 +106,7 @@ test("merge editor is offered for text page/workspace conflicts, not logs, binar
 });
 
 test("the app imports the merge editor and documents its per-section controls", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   assert.match(app + gitView, /merge-model\.js/);
   assert.match(app + gitView, /Merge editor/);

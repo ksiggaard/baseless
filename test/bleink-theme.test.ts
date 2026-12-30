@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, generalScheme, codeScheme, themeCssVars,
 } from "../electron/renderer/themes.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 

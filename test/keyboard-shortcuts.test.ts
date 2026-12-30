@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { keyboardShortcutGroups, filterKeyboardShortcuts } from "../electron/renderer/keyboard-shortcuts.js";
 import { superMenuItems } from "../electron/renderer/super-menu.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
 const renderer = app + superMenuView;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

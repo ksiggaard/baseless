@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { planBlockMoveToPage, planBlockCopyToPage } from "../electron/renderer/block-move-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const block = (type: string, text: string, extra: Record<string, any> = {}) => ({ type, text, ...extra });
 
@@ -74,7 +75,7 @@ test("unknown dragged ids are a no-op", () => {
 });
 
 test("cross-page block drag is wired in the renderer, CSS, guide and ADR", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
   const renderer = app + blockInteractions;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -124,7 +125,7 @@ test("copying blocks to another page appends plain copies without changing the s
 });
 
 test("block context menu offers Move to page and Copy to page actions", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
   const renderer = app + blockControls + blockInteractions;

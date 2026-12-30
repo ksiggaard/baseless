@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { gitShortcutAction, isSettingsShortcut } from "../electron/renderer/workspace-ui.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("git shortcuts map Ctrl/Cmd+Shift+U/L/S to push/pull/sync", () => {
   const ev = (key: string, mods: any = {}) => ({ key, ctrlKey: true, shiftKey: true, altKey: false, ...mods });
@@ -18,7 +19,7 @@ test("git shortcuts map Ctrl/Cmd+Shift+U/L/S to push/pull/sync", () => {
 });
 
 test("Git actions show a busy spinner, disable buttons and expose shortcuts", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const renderer = app + gitView + sidebarView;
@@ -37,7 +38,7 @@ const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-
 });
 
 test("Git hosting card does not render literal null placeholders when there are no conflicts", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const renderer = app + gitView + sidebarView;
@@ -48,7 +49,7 @@ const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-
 });
 
 test("conflict resolver first view previews only conflicting sections", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const renderer = app + gitView + sidebarView;
@@ -69,7 +70,7 @@ test("Settings shortcut is Ctrl/Cmd+, and is wired in the app and guide", () => 
   assert.equal(isSettingsShortcut(ev(",", { altKey: true })), false);
   assert.equal(isSettingsShortcut(ev(".")), false);
   assert.equal(isSettingsShortcut(null), false);
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const renderer = app + gitView + sidebarView;

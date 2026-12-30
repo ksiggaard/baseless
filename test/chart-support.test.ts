@@ -7,8 +7,9 @@ import {
   chartPaletteColors, aggregateChartValues, buildChartData,
 } from "../electron/renderer/chart-model.js";
 import { renderChartSvg } from "../electron/renderer/chart-svg.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const chartView = readFileSync(new URL("../electron/renderer/features/chart-view.ts", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const renderer = app + chartView + blockControls;

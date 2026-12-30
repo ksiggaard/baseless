@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { nextMarqueeSelection } from "../electron/renderer/selection.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("dragging across database rows draws a selection rectangle and selects the intersected rows", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
   const renderer = app + databaseRowEdit;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -22,7 +23,7 @@ test("dragging across database rows draws a selection rectangle and selects the 
 
 
 test("database row marquee works from list view and empty row areas too", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
   const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
   const renderer = app + blockInteractions + databaseRowEdit;
@@ -58,7 +59,7 @@ test("holding Shift while dragging inverts the existing row selection", () => {
   const base = new Set(["a"]);
   assert.deepEqual([...nextMarqueeSelection(base, ["a"], "invert")], []);
   assert.deepEqual([...nextMarqueeSelection(base, ["a", "b"], "invert")].sort(), ["b"]);
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
   const renderer = app + databaseRowEdit;
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");

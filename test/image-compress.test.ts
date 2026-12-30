@@ -5,6 +5,7 @@ import {
   MAX_IMAGE_EDGE, DEFAULT_IMAGE_QUALITY, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY,
   normalizeImageQuality, fitImageSize, replaceWithWebpName, imageMimeForName, shouldKeepOriginalImage,
 } from "../electron/image-compress.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("image compression limits are 4K and quality is normalised to a safe 40-100 range", () => {
   assert.equal(MAX_IMAGE_EDGE, 3840);
@@ -47,7 +48,7 @@ test("image names become .webp and SVG/GIF images are preserved", () => {
 });
 
 test("all image storage paths compress before saving and settings expose image quality", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
   const prefs = readFileSync(new URL("../electron/ui-prefs.js", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");

@@ -8,6 +8,7 @@ import {
   movePageLayoutProperty, reorderPageLayoutProperty, updatePageLayoutProperty,
   pagePropertyMeterPercent,
 } from "../electron/renderer/property-layout-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const keys = ["status", "notes", "priority", "due"];
 
@@ -126,7 +127,7 @@ test("properties can move between sections, reorder and change size/mode", () =>
 });
 
 test("row pages render organized property sections, tabs, sizes and display modes", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const propertyPopovers = readFileSync(new URL("../electron/renderer/features/property-popovers.ts", import.meta.url), "utf8");
   const renderer = app + propertyPopovers;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

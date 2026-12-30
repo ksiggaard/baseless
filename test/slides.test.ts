@@ -10,8 +10,9 @@ import {
   slideBlockRange, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUTS, SLIDE_TRANSITIONS,
   reorderSlides, moveSlide, SLIDE_LAYOUT_INFO,
 } from "../electron/renderer/slides-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");

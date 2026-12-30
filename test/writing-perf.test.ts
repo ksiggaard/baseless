@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
 const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
@@ -66,7 +67,7 @@ test("focus preview updates and duplicate slide preview timers are coalesced", (
   assert.doesNotMatch(active, /updateSlidesPreview\(\);/);
   const update = /function updateSlidesPreview\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(update, "found updateSlidesPreview");
-  assert.match(update, /if \(slidesPreviewTimer\) \{ clearTimeout\(slidesPreviewTimer\); slidesPreviewTimer = 0; \}/);
+  assert.match(update, /if \(slidesPreviewTimer\) \{\s*clearTimeout\(slidesPreviewTimer\);\s*slidesPreviewTimer = 0;\s*\}/);
 });
 
 test("ADR-0105 records the smooth writing hot-path decisions", () => {

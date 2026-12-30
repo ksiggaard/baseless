@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { bulkEditableColumns, bulkParseValue } from "../electron/renderer/bulk-edit-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const defs = [
   { key: "title", label: "Name", config: { prop_type: "text" } },
@@ -71,7 +72,7 @@ test("bulkParseValue converts and validates each supported property type", () =>
 });
 
 test("bulk property editor UI, CSS and guide are wired", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
   const renderer = app + databaseRowMenus;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

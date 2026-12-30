@@ -10,9 +10,10 @@ import {
   mermaidBackgroundColor,
 } from "../electron/renderer/mermaid-block.js";
 import { themeCssVars } from "../electron/renderer/themes.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const app = readFileSync(join(root, "electron/renderer/app.js"), "utf8");
+const app = readRendererSource();
 const diagramBlocks = readFileSync(join(root, "electron/renderer/features/diagram-blocks.ts"), "utf8");
 const codeBlocks = readFileSync(join(root, "electron/renderer/features/code-blocks.ts"), "utf8");
 const blockControls = readFileSync(join(root, "electron/renderer/features/block-controls.ts"), "utf8");

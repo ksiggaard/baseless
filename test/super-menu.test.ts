@@ -15,6 +15,7 @@ import {
   recordSuperFrequency,
   selectionPageDraft,
 } from "../electron/renderer/super-menu.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("super menu offers context-aware actions for database and page views", () => {
   const db = superMenuItems({
@@ -106,7 +107,7 @@ test("Ctrl/Cmd+Shift+P opens the super tool menu and is wired in the app and gui
   assert.equal(isSuperMenuShortcut(ev("p", { altKey: true })), false);
   assert.equal(isSuperMenuShortcut(ev("x")), false);
   assert.equal(isSuperMenuShortcut(null), false);
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
   const renderer = app + superMenuView;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

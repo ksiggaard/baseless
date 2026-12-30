@@ -10,6 +10,7 @@ import {
   normalizePagePropertyStyle, pagePropertyStyleColor, mergePageLayoutFrom,
   pageLayoutPropertyOptions,
 } from "../electron/renderer/property-layout-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const keys = ["status", "notes", "priority", "due"];
 
@@ -149,7 +150,7 @@ test("mergePageLayoutFrom copies settings by key/label, drops missing, appends t
 });
 
 test("advanced property layout UI and rollup formatting hooks are wired", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const propertyPopovers = readFileSync(new URL("../electron/renderer/features/property-popovers.ts", import.meta.url), "utf8");
   const renderer = app + propertyPopovers;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

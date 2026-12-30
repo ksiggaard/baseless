@@ -11,8 +11,9 @@ import {
   buildFeatureGuideIndex,
   featureGuideFor,
 } from "../electron/ai-feature-guide.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0095-ai-progressive-feature-guide.md", import.meta.url), "utf8");

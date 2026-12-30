@@ -8,8 +8,9 @@ import {
 import {
   buildCalendarEvents, eventsForDay, adjacentEventMonth,
 } from "../electron/renderer/calendar-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const propertyEditors = readFileSync(new URL("../electron/renderer/features/property-editors.ts", import.meta.url), "utf8");
 const renderer = app + propertyEditors;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   AI_PANEL_DEFAULT_WIDTH, AI_PANEL_MIN_WIDTH, AI_PANEL_MAX_WIDTH, clampAiPanelWidth,
 } from "../electron/renderer/ai-sheet.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const renderer = app + aiPanel;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

@@ -7,6 +7,7 @@ import {
   updatePercent, formatUpdateProgress,
 } from "../electron/update-check.js";
 import { isInsideDir } from "../electron/node-paths.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("update-check.js stays renderer-safe: no node: imports (renderer imports it for shortChecksum)", () => {
   const src = readFileSync(new URL("../electron/update-check.js", import.meta.url), "utf8");
@@ -156,7 +157,7 @@ test("formatUpdateProgress shows percent and transferred size when known", () =>
 test("update download reports progress over IPC and renders a progress bar", () => {
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const settingsUpdates = readFileSync(new URL("../electron/renderer/features/settings-updates.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { friendlyGitError } from "../electron/git-workspace.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("HTTPS 'Repository not found' explains private-repo auth and suggests credential helpers or SSH", () => {
   const msg = friendlyGitError(
@@ -38,7 +39,7 @@ test("HTTPS terminal-prompt failure is explained and unrelated errors are unchan
 });
 
 test("the Git setup dialog and bundled guide mention private-repository authentication", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   for (const text of [app + gitView, guide]) {

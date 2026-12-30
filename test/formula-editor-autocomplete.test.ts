@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   indentFormula, autoIndentEnter, autocompleteFormula, inferFormulaType,
 } from "../electron/renderer/formula-editor-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const defs = [
   { key: "title", label: "Name", field_type: "scalar", config: { prop_type: "text" } },
@@ -133,7 +134,7 @@ test("autocomplete handles functions, prop() string properties and explicit sugg
 });
 
 test("formula editor has a line-number gutter, indentation keys and autocomplete popup wiring", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
   const renderer = app + columnDialogs;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 
 test("a temporary filter on an existing view can be saved to that view without owning view metadata", () => {
   const pop = /function openFilterPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";

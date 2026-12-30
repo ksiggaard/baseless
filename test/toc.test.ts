@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { extractHeadings, activeHeadingIndex } from "../electron/renderer/toc.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("extractHeadings maps h1-h4 blocks with uid, level, text and skips empty", () => {
   const blocks = [
@@ -37,7 +38,7 @@ test("activeHeadingIndex returns the last heading above the threshold", () => {
 });
 
 test("full app render tears down the previous page TOC listener", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
   const renderFn = /function render\(\) \{[\s\S]*?\n  \}/.exec(appShell)?.[0] ?? "";
   assert.ok(renderFn, "found render()");

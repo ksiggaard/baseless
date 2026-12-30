@@ -5,8 +5,9 @@ import {
   FILE_FORMATS, FILE_FORMAT_LABELS, DEFAULT_CONTENT_SETTINGS,
   normalizeContentSettings, fileFormatForName, canStoreFile,
 } from "../electron/renderer/content-settings.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-picker.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");

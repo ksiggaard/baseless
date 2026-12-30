@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   emptyDrawing, addShape, canonicalScene, parseDrawingBlock, serializeDrawingBlock, setDrawingFullWidth,
 } from "../electron/renderer/drawing-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const renderer = app + drawingBlock + blockControls;

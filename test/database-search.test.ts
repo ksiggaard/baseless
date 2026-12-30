@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { filterRowsBySearch, searchableText } from "../electron/renderer/database-search.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const defs = [
   { key: "title", label: "Name" },
@@ -40,7 +41,7 @@ test("database search matches text across only the visible columns", () => {
 });
 
 test("temporary table search UI is wired into the database view bar and rows", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of [

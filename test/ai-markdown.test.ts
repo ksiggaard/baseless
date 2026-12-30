@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { renderAiMarkdown } from "../electron/renderer/ai-markdown.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("AI markdown renders headings, paragraphs and inline formatting", () => {
   const html = renderAiMarkdown("# Plan\n\nThis is **bold**, *italic*, ~~gone~~ and `code`.\nSecond line.");
@@ -51,7 +52,7 @@ test("AI markdown escapes raw HTML and rejects unsafe link schemes", () => {
 });
 
 test("assistant messages render markdown while user messages stay plain text", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const prompt = readFileSync(new URL("../electron/ai-prompt.js", import.meta.url), "utf8");

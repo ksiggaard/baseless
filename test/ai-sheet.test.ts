@@ -5,8 +5,9 @@ import {
   AI_SHEET_BREAKPOINT, AI_SHEET_MAX_FRACTION, AI_SHEET_DEFAULT_FRACTION,
   isNarrowAiViewport, resolveAiPanelPlacement, clampAiSheetHeight, aiSheetHeightToFraction,
 } from "../electron/renderer/ai-sheet.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const renderer = app + aiPanel + appShell;

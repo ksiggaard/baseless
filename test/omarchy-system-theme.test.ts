@@ -6,8 +6,9 @@ import {
   DEFAULT_THEME_SETTINGS, GENERAL_SCHEMES, CODE_SCHEMES, SYSTEM_THEME_ID, setSystemThemeSchemes, normalizeThemeSettings,
   themeCssVars, generalScheme, codeScheme, themeForSlot, themeHighlightPalette,
 } from "../electron/renderer/themes.js";
+import { readRendererSource } from "./renderer-source.ts";
 
-const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const app = readRendererSource();
 const settingsThemePanel = readFileSync(new URL("../electron/renderer/features/settings-theme-panel.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const renderer = app + appShell;

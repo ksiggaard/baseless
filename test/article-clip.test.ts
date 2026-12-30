@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { normalizeArticleUrl, articleNeedsClarification, articleTitle, articleMarkdown } from "../electron/article-clip.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 test("article URL normalization accepts http(s), adds https, rejects other schemes", () => {
   assert.equal(normalizeArticleUrl(" example.com/post "), "https://example.com/post");
@@ -48,7 +49,7 @@ test("article title falls back to the hostname and markdown includes images and 
 });
 
 test("pull article is a power-menu action wired to standalone web fetch IPC with image materialization", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
   const renderer = app + superMenuView + aiPanel;

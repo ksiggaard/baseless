@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "../electron/renderer/library-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const E = (id: string, title: string, extra: any = {}) => ({ kind: "page", id, title, parent_id: null, parent_title: null, parent_kind: null, parentless: true, unreferenced: true, created_at: null, updated_at: null, ...extra });
 
@@ -35,7 +36,7 @@ test("libraryTabs adds the AI workspace tab only when AI is enabled", () => {
 });
 
 test("Library renders AI workspace as a conditional tab, not on top of the page list", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

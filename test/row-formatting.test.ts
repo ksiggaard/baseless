@@ -7,6 +7,7 @@ import {
   createRowFormatRule, generateRowFormatId,
   rowFormattingRuleMatches, rowFormattingColorFor, rowFormattingColorMap, rowFormattingBackground,
 } from "../electron/renderer/row-formatting-model.js";
+import { readRendererSource } from "./renderer-source.ts";
 
 const defs = [
   { key: "title", label: "Name", config: { prop_type: "text" } },
@@ -111,7 +112,7 @@ test("row formatting rules match rows with first-match-wins colours", () => {
 });
 
 test("row formatting UI, CSS, guide and ADR are wired", () => {
-  const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const app = readRendererSource();
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0070-row-formatting.md", import.meta.url), "utf8");
