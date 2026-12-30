@@ -6,7 +6,8 @@ import { mediaDisplayName, mediaContextLabel, filterMediaItems, summarizeMedia, 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
-const renderer = app + mediaBlocks + sidebarView;
+const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-picker.ts", import.meta.url), "utf8");
+const renderer = app + mediaBlocks + sidebarView + iconPicker;
 const mediaView = readFileSync(new URL("../electron/renderer/features/media-view.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");

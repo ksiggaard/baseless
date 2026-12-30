@@ -8,6 +8,8 @@ import {
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
+const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-picker.ts", import.meta.url), "utf8");
+const renderer = app + iconPicker;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guideWorkspace = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -76,15 +78,15 @@ test("renderer reads and updates workspace content settings through workspace_se
 
 test("content settings are enforced in the renderer pickers, images, covers and icons", () => {
   // Icons are always available; emoji/image/colour options follow the workspace policy.
-  assert.match(app, /const allowEmojis = contentSettings\(\)\.allow_emojis/);
-  assert.match(app, /allowIconImages/);
-  assert.match(app, /if \(!allowIconColors\) return null/);
-  assert.match(app, /contentSettings\(\)\.allow_icon_colors \?/);
+  assert.match(renderer, /const allowEmojis = contentSettings\(\)\.allow_emojis/);
+  assert.match(renderer, /allowIconImages/);
+  assert.match(renderer, /if \(!allowIconColors\) return null/);
+  assert.match(renderer, /contentSettings\(\)\.allow_icon_colors \?/);
   // Image insertion is blocked on all paths.
   assert.match(app, /if \(!canAddImages\(\)\)[\s\S]{0,160}showToast/);
   assert.match(app, /c\.type !== "__image" \|\| canAddImages\(\)/);
   // Cover controls are hidden/blocked when cover images are disabled.
-  assert.match(app, /allow_cover_images[\s\S]{0,200}openCoverPopover/);
+  assert.match(renderer, /allow_cover_images[\s\S]{0,200}openCoverPopover/);
   assert.match(app, /contentSettings\(\)\.allow_cover_images/);
 });
 

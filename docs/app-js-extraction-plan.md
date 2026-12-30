@@ -313,5 +313,11 @@ Adjacent targets outside `app.js`:
   the shared highlight palette in app wiring. Updated inline format, writing
   hot-path and slides source tests. `app.js`: 16,684 → 16,365 lines (running
   total 23,930 extracted).
-- Next candidates: icon picker, block selection/drag/clipboard, main shell and
-  database dialogs/views — in TypeScript.
+- **2026-12-30 — thirty-third slice (TypeScript):** extracted icon rendering
+  (emoji/Tabler/image), icon upload and picker, recent icons and bulk picker
+  into `features/icon-picker.ts` via `createIconPickerFeature(ctx)` with lazy
+  wiring for earlier features; added `emoji-data.d.ts`. Updated content,
+  media and storage UI source tests. `app.js`: 16,365 → 15,976 lines (running
+  total 24,319 extracted).
+- Next candidates: block selection/drag/clipboard, main shell and database
+  dialogs/views — in TypeScript.

@@ -46,6 +46,7 @@ import { createFormatBarFeature } from "./features/format-bar.js";
 import { createBlockControlsFeature } from "./features/block-controls.js";
 import { createAiPanelFeature } from "./features/ai-panel.js";
 import { createInlineMarkdownFeature } from "./features/inline-markdown.js";
+import { createIconPickerFeature } from "./features/icon-picker.js";
 import { shortChecksum, formatUpdateProgress } from "../update-check.js";
 import { compressImageBase64, normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY, MAX_IMAGE_EDGE } from "../image-compress.js";
 import { revisionDocumentModel } from "./revision-doc.js";
@@ -1014,7 +1015,7 @@ const timelineFeature = createTimelineFeature({
 const { renderTimeline, openTimelineOptionsDialog, timelineValueNode } = timelineFeature;
 
 const workspaceSwitchFeature = createWorkspaceSwitchFeature({
-  el, state, api, render, renderIconEl, showToast, workspaceReadonly, adoptMeta,
+  el, state, api, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, workspaceReadonly, adoptMeta,
   closePageConflictDialogs, closePageMergeDialogs, homeConfig, loadElement, loadHome, pushHistory,
   refresh, refreshAiChats, refreshAiPrefs, refreshAiWorkspace, refreshGitStatus,
   clearChartTableCache, clearButtonColumnDefsCache: () => buttonRuntimeFeature.clearButtonColumnDefsCache(),
@@ -1025,7 +1026,7 @@ const {
 } = workspaceSwitchFeature;
 
 const sidebarViewFeature = createSidebarViewFeature({
-  el, state, api, platform: APP_PLATFORM, brandSvg, defaultTypeIcon, renderIconEl, showToast,
+  el, state, api, platform: APP_PLATFORM, brandSvg, defaultTypeIcon, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast,
   workspaceReadonly, homeConfig, setSidebarMode, toggleSidebar, closeSidebarOverlay,
   toggleSidebarOverlay, openElement, openHome, openLibrary, openMediaLibrary, openOverallCalendar,
   openSettings, openNewPageMenu, openSwitchWorkspaceDialog, openWorkspaceView, applyWorkspaceInfo,
@@ -1044,7 +1045,7 @@ const {
 } = sidebarViewFeature;
 
 const revisionViewFeature = createRevisionViewFeature({
-  el, state, api, render, renderIconEl, showToast, confirmDialog, currentReadonly,
+  el, state, api, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, confirmDialog, currentReadonly,
   defaultTypeIcon, reload, renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args),
   withGitBusy: (...args) => gitViewFeature.withGitBusy(...args),
   scheduleMermaidRender: (...args) => diagramBlockFeature.scheduleMermaidRender(...args),
@@ -1060,7 +1061,7 @@ const pageMenuFeature = createPageMenuFeature({
   el, state, api, platform: APP_PLATFORM, showToast, workspaceReadonly, applyViewOption,
   confirmAndDeleteElement, confirmAndDeleteRowPage, confirmDiscardExtension, contentSettings,
   exitRevisionMode, exportDatabaseSpreadsheet, exportPagePdf, fetchTableForSpreadsheet,
-  isRowOrTemplatePageData, openCoverPopover: (...args) => viewCoverChromeFeature.openCoverPopover(...args), openCreateExtensionDialog, openIconPicker,
+  isRowOrTemplatePageData, openCoverPopover: (...args) => viewCoverChromeFeature.openCoverPopover(...args), openCreateExtensionDialog, openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args),
   openMergeExtensionDialog, openPullOutOfDatabaseDialog, openRevisionMode, openSpreadsheetImport,
   openTemplatesForTable, pageHistories, redoPage, reloadTable, reloadTableData, setPageType,
   setTableViewOptions, setViewCover: (...args) => viewCoverChromeFeature.setViewCover(...args),
@@ -1084,7 +1085,7 @@ const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, co
 const topbarViewFeature = createTopbarViewFeature({
   el, state, api, platform: APP_PLATFORM, brandSvg,
   chevronIcon: (...args) => pageEditorFeature.chevronIcon(...args), closeTab, defaultTypeIcon, goHistory,
-  hideTabTitlePop: (...args) => pageEditorFeature.hideTabTitlePop(...args), render, renderAiToggleButton: (...args) => aiPanelFeature.renderAiToggleButton(...args), renderIconEl,
+  hideTabTitlePop: (...args) => pageEditorFeature.hideTabTitlePop(...args), render, renderAiToggleButton: (...args) => aiPanelFeature.renderAiToggleButton(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args),
   renderMainContent: (...args) => pageEditorFeature.renderMainContent(...args), setTablerIcon,
   showTabTitlePop: (...args) => pageEditorFeature.showTabTitlePop(...args), switchTab, toggleSidebar,
   renderSidebarSearchButton, renderWorkspaceReloadButton,
@@ -1129,15 +1130,15 @@ const storageCardFeature = createStorageCardFeature({ el, api, confirmDialog, sh
 const { drawStorageCard } = storageCardFeature;
 
 const settingsFeature = createSettingsFeature({
-  el, state, api, showToast, render, renderIconEl, brandSvg, isBundledDocs, workspaceReadonly,
+  el, state, api, showToast, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg, isBundledDocs, workspaceReadonly,
   settingsTabs, adoptUiPrefs, updateTheme, persistThemePresets, renderAiSettingsCard: (...args) => aiPanelFeature.renderAiSettingsCard(...args), creditsSelection,
   formatShortcut, platform: APP_PLATFORM,
 });
 const { renderSettingsView, checkForUpdatesNow, applyUpdateProgress } = settingsFeature;
 
 const workspaceFeature = createWorkspaceFeature({
-  el, state, api, showToast, render, renderIconEl, brandSvg, isBundledDocs, workspaceReadonly,
-  openIconPicker, adoptMeta, applyWorkspaceInfo, promptText,
+  el, state, api, showToast, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg, isBundledDocs, workspaceReadonly,
+  openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args), adoptMeta, applyWorkspaceInfo, promptText,
   refreshWorkspaceMeta: (...args) => pageEditorFeature.refreshWorkspaceMeta(...args), homeConfig,
   updateHomeConfig, toggleHomePinEntry, contentSettings,
   chooseWorkspaceFolder: (...args) => pageEditorFeature.chooseWorkspaceFolder(...args),
@@ -1146,12 +1147,12 @@ const workspaceFeature = createWorkspaceFeature({
 const { renderWorkspaceView, immediateOpenDocs } = workspaceFeature;
 
 const fuzzyFeature = createFuzzyFeature({
-  el, renderIconEl, defaultTypeIcon, state, api, showToast, openElement, reload,
+  el, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), defaultTypeIcon, state, api, showToast, openElement, reload,
   platform: APP_PLATFORM, renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args),
   drawingHighlightPalette: (...args) => drawingBlockViewFeature.drawingHighlightPalette(...args),
   drawingLinkResolver: (...args) => drawingBlockViewFeature.drawingLinkResolver(...args),
   loadDrawingRef: (...args) => drawingBlockViewFeature.loadDrawingRef(...args),
-  propertyPill: (...args) => propertyEditorsFeature.propertyPill(...args), attachmentUrl,
+  propertyPill: (...args) => propertyEditorsFeature.propertyPill(...args), attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args),
 });
 const { openFuzzyFinder, closeFuzzyFinder, isFuzzyOpen } = fuzzyFeature;
 
@@ -1159,7 +1160,7 @@ let mediaFeature;
 let imageAnnotatorFeature;
 
 const imageBlockFeature = createImageBlockFeature({
-  el, state, api, attachmentUrl, blockEditorData, blocksCommit, canAddImages, editorBlocks,
+  el, state, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, canAddImages, editorBlocks,
   newBlock, openMediaLibraryPicker: (...args) => mediaFeature.openMediaLibraryPicker(...args),
   render, rerenderMain, showToast, selectBlockForKeyboard,
   openImageAnnotator: (...args) => imageAnnotatorFeature.openImageAnnotator(...args),
@@ -1179,7 +1180,7 @@ const { openImageAnnotator, closeAnnotator, applyAnnotator, enterImageCrop } = i
 
 mediaFeature = createMediaFeature({
   el, state, api, showToast, render, currentReadonly, openWorkspaceView, openElement,
-  loadMediaLibrary, adoptMeta, attachmentUrl, compressImageForStorage: imageBlockFeature.compressImageForStorage,
+  loadMediaLibrary, adoptMeta, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), compressImageForStorage: imageBlockFeature.compressImageForStorage,
 });
 const {
   renderMediaView, openMediaLibraryPicker, closeMediaLibraryPicker,
@@ -1188,8 +1189,8 @@ const {
 } = mediaFeature;
 
 const audioVideoFeature = createAudioVideoBlockFeature({
-  el, state, api, attachmentUrl, blockEditorData, blocksCommit, canAddAudio, canAddVideo,
-  editorBlocks, fileToBase64NoPrefix, focusBlock, newBlock, openElement, render, renderIconEl,
+  el, state, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, canAddAudio, canAddVideo,
+  editorBlocks, fileToBase64NoPrefix, focusBlock, newBlock, openElement, render, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args),
   rerenderMain, savePageRequest, setTablerIcon, showToast, openMediaLibraryPicker,
 });
 const {
@@ -1218,14 +1219,14 @@ const {
   scheduleCodeHighlight, autosizeBlockSource,
 } = codeBlockFeature;
 const slidesPagesFeature = createSlidesPagesFeature({
-  el, state, api, assetFileUrl, attachmentUrl, blockEditorData, blocksCommit, currentReadonly,
+  el, state, api, assetFileUrl, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, currentReadonly,
   drawingHighlightPalette: (...args) => drawingBlockViewFeature.drawingHighlightPalette(...args),
   drawingLinkResolver: (...args) => drawingBlockViewFeature.drawingLinkResolver(...args),
   editorBlocks, ensureInlineScope,
   highlightCode: (...args) => codeBlockFeature.highlightCode(...args),
   inlineKeyFor, loadDrawingRef: (...args) => drawingBlockViewFeature.loadDrawingRef(...args), loadInlineTable, newBlock, openMediaLibraryPicker, refresh,
   renderEditableTable, renderGraphPreview: (...args) => diagramBlockFeature.renderGraphPreview(...args),
-  renderIconEl, renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args), rerenderMain, savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
+  renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args), rerenderMain, savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
   scheduleMathRender: (...args) => diagramBlockFeature.scheduleMathRender(...args),
   showToast, tableViewState, bumpForceReadonly: (delta) => { forceReadonlyRender += delta; },
 });
@@ -1258,7 +1259,7 @@ const propertyPopoversFeature = createPropertyPopoversFeature({
   withTypes: (...args) => propertyEditorsFeature.withTypes(...args),
   openColumnIconPicker,
   openDateOptionsDialog: (...args) => propertyEditorsFeature.openDateOptionsDialog(...args),
-  openEditOptionsDialog, openFormulaDialog, openIconPicker,
+  openEditOptionsDialog, openFormulaDialog, openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args),
   openIdSetupDialog: (...args) => propertyEditorsFeature.openIdSetupDialog(...args),
   openNumberFormatDialog: (...args) => propertyEditorsFeature.openNumberFormatDialog(...args),
   openRelationOptionsDialog, openRollupDialog,
@@ -1303,7 +1304,7 @@ const {
 const viewCoverChromeFeature = createViewCoverChromeFeature({
   el, state, api, platform: APP_PLATFORM, showToast, render, rerenderMain, currentReadonly,
   contentSettings, favoriteStarButton, compressImageForStorage, fileToBase64NoPrefix, openElement,
-  openIconPicker, openMediaLibraryPicker, refresh, renderIconEl, renderPageMenu, renderProperties,
+  openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args), openMediaLibraryPicker, refresh, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), renderPageMenu, renderProperties,
   closePageMenu,
 });
 const {
@@ -1319,7 +1320,7 @@ const superMenuFeature = createSuperMenuFeature({
   exportPagePdf, gitCloseBranchPrompt, gitMergeBranchPrompt, gitNewBranchPrompt,
   gitSwitchBranchPrompt, homeConfig, immediateOpenDocs, loadLibrary, loadMediaLibrary,
   mediaStorageAction, openAiChat: (...args) => aiPanelFeature.openAiChat(...args), openCalendarGotoDialog, openCoverPopover, openCreateExtensionDialog,
-  openElement, openGitConflictResolver, openGitSetupDialog, openHome, openIconPicker, openLibrary,
+  openElement, openGitConflictResolver, openGitSetupDialog, openHome, openIconPicker: (...args) => iconPickerFeature.openIconPicker(...args), openLibrary,
   openMediaLibrary, openMergeExtensionDialog, openOverallCalendar, openPullArticleDialog: (...args) => aiPanelFeature.openPullArticleDialog(...args),
   openPullOutOfDatabaseDialog, openRevisionMode, openSettings, openSpreadsheetImport,
   openSwitchWorkspaceDialog, openTemplatesForTable, openWorkspaceView, pickMediaUpload, promptText,
@@ -1335,7 +1336,7 @@ const {
   aiConfigured, aiInlineAssistEnabled, AI_PROVIDER_FALLBACK, isSuperMenuOpen, isShortcutsOverlayOpen,
 } = superMenuFeature;
 const pageEditorFeature = createPageEditorFeature({
-  el, state, api, renderIconEl, showToast, render, rerenderMain, currentReadonly, workspaceReadonly,
+  el, state, api, renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), showToast, render, rerenderMain, currentReadonly, workspaceReadonly,
   activeSlideIndexForPage, adoptMeta,
   appendBlockRowToEditor: (...args) => blockControlsFeature.appendBlockRowToEditor(...args),
   appendNewSlideToEditor: (...args) => blockControlsFeature.appendNewSlideToEditor(...args), applyBlockNav,
@@ -1354,7 +1355,7 @@ const {
   hideTabTitlePop, showTabTitlePop, renderMainContent, chooseWorkspaceFolder, refreshWorkspaceMeta,
 } = pageEditorFeature;
 const linkBlockFeature = createLinkBlockFeature({
-  el, state, api, attachmentUrl, blockEditorData, blocksCommit, canAddImages,
+  el, state, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), blockEditorData, blocksCommit, canAddImages,
   compressImageForStorage, editorBlocks, focusBlock, newBlock, rerenderMain, showToast,
 });
 const {
@@ -1420,7 +1421,7 @@ const {
   aiRequest, aiCoreMutate, executeAiTool, renderAiSettingsCard, clearAiCapturedText, getAiPanelEl,
 } = aiPanelFeature;
 const inlineMarkdownFeature = createInlineMarkdownFeature({
-  attachmentUrl, caretOffsetInEditable, pointAtTextOffset, render, selectionOffsetsInEditable, state,
+  attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args), caretOffsetInEditable, pointAtTextOffset, render, selectionOffsetsInEditable, state,
   getHighlightColors: () => HIGHLIGHT_COLORS,
 });
 const {
@@ -1429,6 +1430,17 @@ const {
   inlineTokens, tokensToMarkdown, plainTextOfMarkdown, tokenizeInline, tokenizeInlineRange,
   domToMarkdown, markdownInputRule,
 } = inlineMarkdownFeature;
+const iconPickerFeature = createIconPickerFeature({
+  api, compressImageForStorage, contentSettings, el, getHighlightColors: () => HIGHLIGHT_COLORS,
+  openMediaLibraryPicker, refresh, render, showToast, state,
+});
+const {
+  attachmentUrl, renderIconEl, closeIconPicker, applyIcon, fileToBase64, uploadIconFile,
+  loadRecentIcons, rememberIcon, recentIconsRow, renderIconPicker, openIconPicker,
+  openBulkIconPicker, getIconPicker,
+} = iconPickerFeature;
+
+
 
 
 
@@ -7057,7 +7069,7 @@ function openBulkPropertiesDialog(tableId, data) {
   const onKey = (e) => {
     if (e.key !== "Escape") return;
     e.preventDefault(); e.stopPropagation();
-    if (iconPicker) { closeIconPicker(); return; }
+    if (getIconPicker()) { closeIconPicker(); return; }
     close();
   };
   const apply = async () => {
@@ -12749,407 +12761,6 @@ let lastEditorBlocksKey = "";
 
 // ---- Inline markdown <-> DOM (mirrors core/src/blocks.rs inline_tokens) ----
 // ---- Icons: emoji picker or image (upload / drag-drop) for pages & databases ----
-const EMOJI_SET = [
-  "😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙",
-  "😋","😛","😜","🤪","😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨","😐","😑","😶","😏","😒","🙄","😬","🤥",
-  "😌","😔","😪","🤤","😴","😷","🤒","🤕","🤢","🤮","🥵","🥶","🥴","😵","🤯","🤠","🥳","😎","🤓","🧐",
-  "😕","😟","🙁","😮","😯","😲","😳","🥺","😦","😧","😨","😰","😥","😢","😭","😱","😖","😣","😞","😓",
-  "😩","😫","🥱","😤","😡","😠","🤬","😈","👿","💀","💩","🤡","👹","👺","👻","👽","👾","🤖","😺","😸",
-  "😹","😻","😼","😽","🙀","😿","😾","🙈","🙉","🙊","💋","💌","💘","💝","💖","💗","💓","💞","💕","💟",
-  "❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","💯","💢","💥","💫","💦","💨","💬","🗯️",
-  "👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤝","🙏",
-  "💪","🦾","🦿","🦵","🦶","👂","🦻","👃","🧠","🦷","🦴","👀","👁️","👅","👄","👶","🧒","👦","👧","🧑",
-  "👨","👩","🧓","👴","👵","🙍","🙎","🙅","🙆","💁","🙋","🧏","🙇","🤦","🤷","👮","🕵️","💂","🥷","👷",
-  "🤴","👸","👳","👲","🧕","🤵","👰","🤰","🤱","👼","🎅","🤶","🎄","🎁","🎂","🎈","🎉","🎊","🎋","🎍",
-  "🎎","🎏","🎐","🎑","🧧","🎀","🎗️","🎟️","🎫","🎖️","🏆","🏅","🥇","🥈","🥉","⚽","🏀","🏈","⚾","🥎",
-  "🎾","🏐","🏉","🥏","🎱","🪀","🏓","🏸","🏒","🏑","🥍","🏏","🥅","⛳","🪁","🏹","🎣","🤿","🥊","🥋",
-  "🎽","🛹","🛼","🛷","⛸️","🥌","🎿","⛷️","🏂","🏋️","🤼","🤸","🤺","🤾","🏌️","🏇","🧘","🏄","🏊","🤽",
-  "🚣","🧗","🚵","🚴","🏆","🎪","🎭","🖼️","🎨","🎬","🎤","🎧","🎼","🎹","🥁","🎷","🎺","🎸","🪕","🎻",
-  "🎲","♟️","🎯","🎳","🎮","🎰","🧩","🚀","🛸","🚁","🛰️","🚂","🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑",
-  "🚒","🚐","🛻","🚚","🚛","🚜","🦯","🦺","🧰","🧲","⚙️","🗜️","🔧","🔨","🛠️","⚒️","🔩","🔗","📎","📌",
-  "📍","✂️","🗑️","🖊️","🖋️","✒️","📝","✏️","📚","📖","📕","📗","📘","📙","📓","📔","📒","📃","📄","📑",
-  "📊","📈","📉","🗂️","📁","📂","🗃️","🗄️","📋","📅","📆","🗓️","📇","📌","📎","📏","📐","📌","🔖","🏷️",
-  "💰","💴","💵","💶","💷","💸","💳","🧾","💎","⚖️","🔑","🗝️","🚪","🪑","🛋️","🛏️","🖥️","💻","⌨️","🖱️",
-  "📱","📲","💾","💿","📀","🎥","📷","📸","📹","📼","🔍","🔎","🔬","🔭","📡","💡","🔦","🏮","🪔","📔",
-  "⏰","⌛","⏳","📅","🔔","🔕","🔊","🔉","🔈","📢","📣","📯","🔔","🎵","🎶","✅","❌","❎","❓","❔",
-  "❗","❕","⚠️","🚫","⛔","🚷","🚯","🔞","🔒","🔓","🔐","🔃","🔄","🔁","🔀","↩️","↪️","🔙","🔚","🔛",
-  "🌍","🌎","🌏","🌐","🗺️","🧭","🏔️","⛰️","🌋","🗻","🏕️","🏖️","🏜️","🏝️","🏟️","🏛️","🏗️","🏘️","🏚️","🏠",
-  "🏡","🏢","🏣","🏤","🏥","🏦","🏨","🏩","🏪","🏫","🏬","🏭","🏯","🏰","💒","🗼","🗽","⛪","🕌","🛕",
-  "🕍","⛩️","🕋","⛲","⛺","🌁","🌃","🏙️","🌄","🌅","🌆","🌇","🌉","♨️","🎠","🛝","🎡","🎢","💈","🎪",
-  "🌱","🌲","🌳","🌴","🌵","🌾","🌿","☘️","🍀","🎍","🎋","🍃","🍂","🍁","🍄","🐚","🌰","🍞","🥐","🥖",
-  "🥨","🧀","🥚","🍳","🧈","🥞","🧇","🥓","🥩","🍗","🍖","🦴","🌭","🍔","🍟","🍕","🥪","🥙","🧆","🌮",
-  "🌯","🥗","🥘","🍝","🍜","🍲","🍛","🍣","🍱","🥟","🦪","🍤","🍙","🍚","🍘","🍥","🥠","🥮","🍢","🍡",
-  "🍧","🍨","🍦","🥧","🧁","🍰","🎂","🍮","🍭","🍬","🍫","🍿","🍩","🍪","☕","🫖","🍵","🧃","🥤","🧋",
-  "🍺","🍻","🥂","🍷","🥃","🍸","🍹","🧉","🍾","⚽","⭐","🌟","✨","⚡","🔥","💧","🌊","❄️","☀️","🌤️",
-  "⛅","🌧️","⛈️","🌈","☔","⛄","🌙","🌛","🌜","🌝","🌞","🪐","🌠","🌌","☄️","⭕","✖️","➕","➖","➗",
-];
-
-// The full emoji list shown in the picker: the curated set plus every emoji
-// that has search keywords, deduped by base character (ignoring the VS16).
-const ALL_EMOJIS = (() => {
-  const seen = new Set();
-  const out = [];
-  for (const e of [...EMOJI_SET, ...Object.keys(EMOJI_KEYWORDS)]) {
-    const key = e.replace(/\uFE0F/g, "");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(e);
-  }
-  return out;
-})();
-
-function attachmentUrl(rel) {
-  if (!rel) return "";
-  const path = String(rel).replace(/\\/g, "/").replace(/^\/+/, "");
-  return "baseless-asset://workspace/" + path.split("/").map((seg) => encodeURIComponent(seg)).join("/");
-}
-
-/** Render an element's icon (emoji or image) or an empty placeholder. */
-function renderIconEl(icon, iconImage, opts = {}) {
-  const extra = opts.className ? " " + opts.className : "";
-  if (iconImage) {
-    return el("img", { class: `el-icon el-icon-img${extra}`, src: attachmentUrl(iconImage), alt: "icon" });
-  }
-  if (icon && typeof icon === "string" && icon.startsWith("material:")) {
-    const name = icon.slice("material:".length);
-    const colorClass = contentSettings().allow_icon_colors ? (HIGHLIGHT_COLORS.includes(opts.color) ? ` ic-${opts.color}` : "") : "";
-    return el("span", { class: `el-icon mi${colorClass}${extra}`, "data-material-icon": name }, name);
-  }
-  if (icon) return el("span", { class: `el-icon${extra}` }, icon);
-  return null;
-}
-
-let iconPicker = null; // { kind, id, x, y }
-
-function closeIconPicker() {
-  iconPicker = null;
-  document.querySelector(".icon-picker")?.remove();
-}
-
-async function applyIcon(kind, id, payload) {
-  const policy = contentSettings();
-  let req = { ...(payload || {}) };
-  if (req.image_base64) {
-    if (!policy.allow_icon_images) { showToast("Image icons are disabled in this workspace"); return; }
-    if (!canStoreFile(policy, "images")) { showToast("Image files are disabled in this workspace"); return; }
-    const processed = await compressImageForStorage(req.filename || "icon.png", req.image_base64, req.mime || "");
-    req = { ...req, image_base64: processed.base64, filename: processed.name || "icon.webp" };
-  }
-  if (typeof req.icon === "string" && !req.icon.startsWith("material:") && !policy.allow_emojis) {
-    showToast("Emoji icons are disabled in this workspace");
-    return;
-  }
-  if (!policy.allow_icon_colors) req.icon_color = null;
-  delete req.mime;
-  const r = await api.request("set_icon", kind === "workspace" ? { kind: "workspace", id: "", ...req } : { kind, id, ...req });
-  if (!r.ok) { state.queryError = r.error; console.error(r.error); return; }
-  if (payload.icon) rememberIcon(payload.icon);
-  closeIconPicker();
-  if (kind === "workspace") {
-    state.meta.icon = r.result.icon || null;
-    state.meta.iconImage = r.result.icon_image || null;
-    state.meta.iconColor = r.result.icon_color || null;
-    render();
-    return;
-  }
-  await refresh();
-  if (state.selection.kind === "page" && state.selection.id === id) {
-    if (state.selection.data) {
-      state.selection.data.properties = { ...(state.selection.data.properties || {}), icon: r.result.icon, icon_image: r.result.icon_image };
-      if (r.result.icon_color) state.selection.data.properties.icon_color = r.result.icon_color;
-      else delete state.selection.data.properties.icon_color;
-      // Drop nulls so properties panel doesn't show empty icon keys.
-      if (!state.selection.data.properties.icon) delete state.selection.data.properties.icon;
-      if (!state.selection.data.properties.icon_image) delete state.selection.data.properties.icon_image;
-    }
-  } else if (state.selection.kind === "database" && state.selection.id === id) {
-    if (state.selection.data) { state.selection.data.icon = r.result.icon; state.selection.data.icon_image = r.result.icon_image; state.selection.data.icon_color = r.result.icon_color; }
-  }
-  render();
-}
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => {
-      resolve(base64PayloadFromDataUrl(fr.result));
-    };
-    fr.onerror = () => reject(fr.error);
-    fr.readAsDataURL(file);
-  });
-}
-
-async function uploadIconFile(kind, id, file) {
-  if (!file) return;
-  const b64 = await fileToBase64(file);
-  await applyIcon(kind, id, { image_base64: b64, filename: file.name || "icon.png", mime: file.type || "" });
-}
-
-const RECENT_ICONS_KEY = "baseless.recentIcons";
-const RECENT_ICONS_MAX = 12;
-
-function loadRecentIcons() {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_ICONS_KEY) || "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch { return []; }
-}
-
-function rememberIcon(value) {
-  if (!value || typeof value !== "string") return;
-  if (value.startsWith("material:")) { /* icons tab handled as material:<name> */ }
-  const list = loadRecentIcons().filter((x) => x !== value);
-  list.unshift(value);
-  try { localStorage.setItem(RECENT_ICONS_KEY, JSON.stringify(list.slice(0, RECENT_ICONS_MAX))); } catch { /* ignore */ }
-}
-
-/** Render the recent-icons strip (emoji or material) used as a quick-access row. */
-function recentIconsRow(tab, pending, pick) {
-  const recent = loadRecentIcons();
-  const items = recent.filter((v) => (tab === "material" ? v.startsWith("material:") : !v.startsWith("material:")));
-  if (!items.length) return null;
-  return el("div", { class: "icon-recent" },
-    el("div", { class: "icon-recent-label" }, "Recently used"),
-    el("div", { class: "icon-recent-grid" },
-      ...items.map((v) => {
-        if (v.startsWith("material:")) {
-          return el("button", {
-            class: `icon-cell mi${pending === v ? " selected" : ""}`,
-            title: v.slice("material:".length).replace(/[-_]/g, " "),
-            onmousedown: (ev) => { ev.preventDefault(); pick(v); },
-          }, v.slice("material:".length));
-        }
-        return el("button", {
-          class: `icon-cell${pending === v ? " selected" : ""}`,
-          title: (EMOJI_KEYWORDS[v] || []).slice(0, 4).join(", "),
-          onmousedown: (ev) => { ev.preventDefault(); pick(v); },
-        }, v);
-      }),
-    ),
-  );
-}
-
-function renderIconPicker() {
-  document.querySelector(".icon-picker")?.remove();
-  if (!iconPicker) return;
-  const { kind, id, x, y } = iconPicker;
-  const bulkPick = typeof iconPicker.onPick === "function";
-  const allowEmojis = contentSettings().allow_emojis;
-  const allowIconImages = contentSettings().allow_icon_images && iconPicker.allowImage !== false;
-  const allowIconColors = contentSettings().allow_icon_colors;
-  const commitIcon = async (payload) => {
-    if (bulkPick) {
-      const cb = iconPicker?.onPick;
-      const next = { ...(payload || {}) };
-      if (!allowIconColors) next.icon_color = null;
-      closeIconPicker();
-      if (typeof cb === "function") cb(next);
-      return;
-    }
-    await applyIcon(kind, id, payload);
-  };
-  let tab = iconPicker.tab || (allowEmojis ? "emoji" : "material");
-  if (tab === "emoji" && !allowEmojis) tab = "material";
-  if (tab === "image" && !allowIconImages) tab = "material";
-  iconPicker.tab = tab;
-
-  const pop = el("div", { class: "icon-picker", style: `left:${x}px; top:${y}px` });
-
-  const tabBtn = (key, label) =>
-    el("button", { class: `icon-tab${tab === key ? " active" : ""}`, onmousedown: (e) => { e.preventDefault(); iconPicker.tab = key; iconPicker.pending = null; renderIconPicker(); } }, label);
-  const tabs = el("div", { class: "icon-tabs" },
-    ...(allowEmojis ? [tabBtn("emoji", "Emoji")] : []),
-    tabBtn("material", "Icons"),
-    ...(allowIconImages ? [tabBtn("image", "Image")] : []),
-  );
-
-  // Search filter (emoji / icons tabs only).
-  const search = el("input", {
-    class: "icon-search", type: "text",
-    placeholder: tab === "emoji" ? "Search emoji… (e.g. rocket, smile)" : "Search icons… (e.g. home, rocket)",
-    value: iconPicker.query || "",
-  });
-  const grid = el("div", { class: "icon-grid" });
-
-  const pick = (value) => {
-    // Emoji are always full-colour: apply straight away, no colour step.
-    // Monochrome icons still ask for a colour, unless the workspace
-    // disallows coloured icons (then they use the theme default).
-    if (!String(value).startsWith("material:") || !allowIconColors) {
-      commitIcon({ icon: value, icon_color: null });
-      return;
-    }
-    iconPicker.pending = value;
-    renderIconPicker();
-  };
-
-  const fill = (q) => {
-    iconPicker.query = q;
-    const query = q.toLowerCase();
-    if (tab === "emoji") {
-      let list;
-      if (!query) list = ALL_EMOJIS;
-      else {
-        const scored = [];
-        for (const e of ALL_EMOJIS) {
-          const kws = EMOJI_KEYWORDS[e] || [];
-          let score = -1;
-          if (e === q) score = 100;
-          for (const kw of kws) {
-            const k = kw.toLowerCase();
-            if (k === query) score = Math.max(score, 90);
-            else if (k.startsWith(query)) score = Math.max(score, 70);
-            else if (k.includes(query)) score = Math.max(score, 50);
-          }
-          if (score < 0 && e.includes(q)) score = 40;
-          if (score >= 0) scored.push([score, e]);
-        }
-        scored.sort((a, b) => b[0] - a[0]);
-        list = scored.map(([, e]) => e);
-      }
-      const recentRow = !query ? recentIconsRow("emoji", iconPicker.pending, pick) : null;
-      grid.replaceChildren(
-        ...[
-          recentRow,
-          ...list.map((e) => el("button", {
-            class: `icon-cell${iconPicker.pending === e ? " selected" : ""}`,
-            title: (EMOJI_KEYWORDS[e] || []).slice(0, 4).join(", "),
-            onmousedown: (ev) => { ev.preventDefault(); pick(e); },
-          }, e)),
-          list.length === 0 ? el("div", { class: "icon-empty" }, "No emoji found") : null,
-        ].filter(Boolean),
-      );
-    } else {
-      const titleCase = (n) => n.replace(/[-_]/g, " ");
-      let list;
-      if (!query) list = TABLER_ICONS;
-      else {
-        const scored = [];
-        for (const n of TABLER_ICONS) {
-          const readable = titleCase(n);
-          let score = -1;
-          if (n === query || readable === query) score = 100;
-          else if (n.startsWith(query) || readable.startsWith(query)) score = 70;
-          else if (n.includes(query) || readable.includes(query)) score = 50;
-          if (score >= 0) scored.push([score, n]);
-        }
-        scored.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
-        list = scored.map(([, n]) => n);
-      }
-      const recentRow = !query ? recentIconsRow("material", iconPicker.pending, pick) : null;
-      grid.replaceChildren(
-        ...[
-          recentRow,
-          ...list.map((n) => el("button", {
-            class: `icon-cell mi${iconPicker.pending === `material:${n}` ? " selected" : ""}`,
-            title: titleCase(n),
-            onmousedown: (ev) => { ev.preventDefault(); pick(`material:${n}`); },
-          }, n)),
-          list.length === 0 ? el("div", { class: "material-empty" }, "No icons found") : null,
-        ].filter(Boolean),
-      );
-    }
-  };
-  search.addEventListener("input", () => fill(search.value.trim()));
-
-  // Colour row: shown once an icon is pending (every selection asks for a colour).
-  const colorRow = () => {
-    if (!allowIconColors) return null;
-    if (!iconPicker.pending) return null;
-    const pendingEl = renderIconEl(iconPicker.pending, null, { className: "pending-icon", color: iconPicker.color });
-    const swatches = [
-      el("button", { class: "icon-color-swatch ic-default", title: "Default", onmousedown: (e) => { e.preventDefault(); commitIcon({ icon: iconPicker.pending, icon_color: null }); } }),
-      ...HIGHLIGHT_COLORS.map((c) => el("button", {
-        class: `icon-color-swatch ic-${c}`,
-        title: c,
-        onmousedown: (e) => { e.preventDefault(); commitIcon({ icon: iconPicker.pending, icon_color: c }); },
-      }, " ")),
-    ];
-    // Fill the colour swatches with the palette colours.
-    for (const sw of swatches.slice(1)) {
-      const c = sw.title;
-      sw.style.background = `var(--hl-${c})`;
-    }
-    return el("div", { class: "icon-color-row" },
-      el("span", { class: "icon-color-label" }, "Pick a color for this icon"),
-      pendingEl, ...swatches,
-    );
-  };
-
-  // Upload button
-  const fileInput = el("input", { type: "file", accept: "image/*", style: "display:none" });
-  fileInput.addEventListener("change", () => { const f = fileInput.files?.[0]; if (f) uploadIconFile(kind, id, f); });
-
-  // Drop zone
-  const drop = el("div", { class: "icon-drop" }, "Drop an image here, or ", el("button", { class: "small-btn", onmousedown: (ev) => { ev.preventDefault(); fileInput.click(); } }, "choose a file"));
-  drop.addEventListener("dragover", (ev) => { ev.preventDefault(); drop.classList.add("dragging"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
-  drop.addEventListener("drop", async (ev) => {
-    ev.preventDefault();
-    drop.classList.remove("dragging");
-    const f = ev.dataTransfer?.files?.[0];
-    if (f) await uploadIconFile(kind, id, f);
-  });
-
-  // Image tab: the file upload lives in its own tab (with a preview of the current image icon).
-  const currentEl = state.elements.find((e) => e.kind === kind && e.id === id);
-  const mediaIconBtn = el("button", { class: "small-btn icon-media-btn", type: "button", onmousedown: (ev) => { ev.preventDefault(); ev.stopPropagation(); closeIconPicker(); openMediaLibraryPicker({ kind: "image", title: "Choose icon image", onPick: async (path) => { await applyIcon(kind, id, { image_path: path }); } }); } }, "Choose from Media library…");
-  const imageTab = el("div", { class: "icon-image-tab" },
-    currentEl?.icon_image
-      ? el("div", { class: "icon-image-preview" }, el("img", { src: attachmentUrl(currentEl.icon_image), alt: "" }), el("span", { class: "rootline" }, "Current image icon"))
-      : null,
-    drop,
-    mediaIconBtn,
-  );
-  const imageHint = el("div", { class: "icon-image-hint" }, "Upload an image to use as the icon (stored as a content-addressed attachment).");
-
-  const removeBtn = el("button", { class: "small-btn icon-remove", title: "Clear this icon", onmousedown: (ev) => { ev.preventDefault(); commitIcon({ icon: null }); } }, "Clear icon");
-
-  pop.append(
-    el("div", { class: "icon-head" }, "Icon"),
-    tabs,
-    tab === "image" ? imageTab : colorRow() || "",
-    ...(tab === "image" ? [imageHint] : [search, grid]),
-    el("div", { class: "icon-foot" }, fileInput, removeBtn),
-  );
-  document.body.append(pop);
-  if (tab !== "image") fill(iconPicker.query || "");
-  // Keep the popover inside the viewport.
-  requestAnimationFrame(() => {
-    const r = pop.getBoundingClientRect();
-    if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-    if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
-  });
-}
-
-function openIconPicker(kind, id, anchor) {
-  const r = anchor.getBoundingClientRect();
-  const element = kind === "workspace"
-    ? { icon: state.meta.icon, icon_image: state.meta.iconImage, icon_color: state.meta.iconColor }
-    : state.elements.find((e) => e.kind === kind && e.id === id);
-  const curIcon = element?.icon || "";
-  const tab = element?.icon_image ? "image" : curIcon.startsWith("material:") ? "material" : "emoji";
-  const color = element?.icon_color || null;
-  iconPicker = { kind, id, x: Math.round(r.left), y: Math.round(r.bottom + 6), tab, query: "", color, pending: null };
-  renderIconPicker();
-}
-
-/** Open the shared icon picker in bulk mode; choosing an emoji/icon/colour
- *  (or Clear icon) calls `onPick` with a set_icon payload instead of writing
- *  to a single page. */
-function openBulkIconPicker(anchor, onPick) {
-  const r = anchor.getBoundingClientRect();
-  iconPicker = {
-    kind: "bulk", id: "", x: Math.round(r.left), y: Math.round(r.bottom + 6),
-    tab: "emoji", query: "", color: null, pending: null, onPick, allowImage: false,
-  };
-  renderIconPicker();
-}
-
-// ---- Cross-block text selection (mouse drag across block editables) ----
-// Each block is its own contenteditable, so the browser's native drag stops at
-// the block boundary. We place the caret ourselves from the pointer and drive
-// the selection with setBaseAndExtent, which can span separate editables.
 let caretDrag = null; // { anchorNode, anchorOffset }
 
 /** Convert a viewport point into a (node, offset) caret position inside a block editable. */
@@ -15771,7 +15382,7 @@ document.addEventListener("mousedown", (e) => {
   if (state.sidebarOverlayOpen && !e.target.closest?.(".sidebar-hover-panel") && !e.target.closest?.(".compact-overlay-btn")) closeSidebarOverlay();
   if (getBlockMenu() && !e.target.closest?.(".block-menu") && !e.target.closest?.(".block-handle")) closeBlockMenu();
   if (slash && !e.target.closest?.(".slash-menu") && !e.target.closest?.(".block-editable")) closeSlash();
-  if (iconPicker && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn") && !e.target.closest?.(".icon-picker-anchor")) closeIconPicker();
+  if (getIconPicker() && !e.target.closest?.(".icon-picker") && !e.target.closest?.(".icon-btn") && !e.target.closest?.(".icon-picker-anchor")) closeIconPicker();
   if (sidebarMenu && !e.target.closest?.(".sidebar-menu") && !e.target.closest?.(".sidebar-dots")) closeSidebarMenu();
   if (state.pageMenu && !e.target.closest?.(".page-menu") && !e.target.closest?.(".page-more-btn")) closePageMenu();
   closeWorkspaceMenuIfOutside(e.target);
