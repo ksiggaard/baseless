@@ -10,7 +10,8 @@ const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inlin
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
-const renderer = app + formatBar + appShell + blockRowView;
+const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
+const renderer = app + formatBar + appShell + blockRowView + editorCommands;
 const guideStart = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0090-inline-format-shortcuts.md", import.meta.url), "utf8");
@@ -64,7 +65,7 @@ test("formatting selection stays active after styles are applied", () => {
   assert.match(sync, /selectionOffsetsInEditable\(editable\)/);
   assert.match(sync, /pointAtTextOffset\(editable, selectedOff\.start\)/);
   assert.match(sync, /pointAtTextOffset\(editable, selectedOff\.end\)/);
-  assert.match(app, /function selectionOffsetsInEditable\(editable\)/);
+  assert.match(editorCommands, /function selectionOffsetsInEditable\([^)]*\)/);
   // Bold/italic/underline/strike capture and restore the selection around execCommand.
   const apply = formatBar.slice(formatBar.indexOf("function applyInlineFormat("), formatBar.indexOf("\n  function rerenderFormatBar("));
   assert.match(apply, /selectionOffsetsInEditable\(editable\)/);

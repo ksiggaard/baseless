@@ -5,7 +5,8 @@ import katex from "../electron/renderer/math.bundle.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
-const renderer = app + slidesPages;
+const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages + editorCommands;
 const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");

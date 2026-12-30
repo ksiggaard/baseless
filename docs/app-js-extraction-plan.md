@@ -358,6 +358,12 @@ Adjacent targets outside `app.js`:
   row renderers. Updated block/arrow/caption/selection/spoiler/slides/writing
   source tests. `app.js`: 12,773 → **11,874 lines** (running total **28,421
   extracted**).
-- Next candidates: slash/inline-database pickers, database column/formula/
-  rollup dialogs, row menus/cells, table layouts/views and app bootstrap — in
-  TypeScript.
+- **2026-12-30 — thirty-ninth slice (TypeScript):** extracted the slash
+  command menu, child/inline-database/link-page pickers, block creation and
+  insertion commands, block focus/caret helpers and keyboard navigation into
+  `features/editor-commands.ts` via `createEditorCommandsFeature(ctx)` with
+  live slash/link-picker getters and lazy wiring for earlier feature callbacks.
+  Updated slash, drawing, math, inline database, keyboard and spoiler tests.
+  `app.js`: 11,874 → **11,047 lines** (running total **29,248 extracted**).
+- Next candidates: database column/formula/rollup dialogs, row menus/cells,
+  table layouts/views and app bootstrap — in TypeScript.

@@ -10,6 +10,7 @@ const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inlin
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -23,7 +24,7 @@ test("ArrowLeft/Right cross text and selectable non-text blocks without jumping 
 });
 
 test("focusBlock focuses synchronously when the row exists and supports an explicit caret offset", () => {
-  const fn = /function focusBlock\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const fn = /function focusBlock\([^)]*\)[\s\S]*?\n  \}/.exec(editorCommands)?.[0] ?? "";
   assert.ok(fn, "found focusBlock");
   assert.match(fn, /cancelAnimationFrame\(pendingBlockFocusFrame\)/);
   assert.match(fn, /if \(row && row\.isConnected\) \{ applyFocus\(\); return; \}/);
@@ -33,8 +34,8 @@ test("focusBlock focuses synchronously when the row exists and supports an expli
 });
 
 test("caret edge detection uses editable text offsets, not first/last node heuristics", () => {
-  assert.match(app, /function caretOffsetInEditable\(editable\)/);
-  assert.match(app, /textOffsetIn\(editable, range\.startContainer, range\.startOffset\)/);
+  assert.match(editorCommands, /function caretOffsetInEditable\([^)]*\)/);
+  assert.match(editorCommands, /textOffsetIn\(editable, range\.startContainer, range\.startOffset\)/);
   const onKey = blockRowView.slice(blockRowView.indexOf("function onBlockKeydown("));
   assert.ok(onKey, "found onBlockKeydown");
   assert.doesNotMatch(onKey, /anchorNode/, "caretAtStart must not rely on anchorNode identity");
@@ -93,7 +94,7 @@ test("code blocks use the same block navigation, only merge text blocks, and do 
   assert.match(code, /moveBlockSideways\(blocks, idx, "right"\)/);
   assert.match(code, /applyBlockNav\(blocks, r\)/);
   assert.match(code, /navKind\(prev\.type\) === "text"/);
-  const extend = /function extendSelectionAcrossBlocks\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const extend = /function extendSelectionAcrossBlocks\([^)]*\)[\s\S]*?\n  \}/.exec(editorCommands)?.[0] ?? "";
   assert.ok(extend, "found extendSelectionAcrossBlocks");
   assert.match(extend, /if \(targetEditable\.classList\?\.contains\("code-input"\)\) \{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*return false;\s*\}/);
   assert.match(app, /import \{[^}]*moveBlockSideways[^}]*\} from "\.\/block-nav\.js"/);

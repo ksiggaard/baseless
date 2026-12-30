@@ -8,7 +8,8 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
-const renderer = app + blockControls + blockInteractions + blockRowView;
+const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
+const renderer = app + blockControls + blockInteractions + blockRowView + editorCommands;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0042-spoiler-block.md", import.meta.url), "utf8");
@@ -61,8 +62,8 @@ test("spoiler content is hidden by default with redaction bars, eye reveal and c
 
 test("new spoilers start revealed and focused; hidden spoilers are selectable and toggleable", () => {
   assert.match(renderer, /function setSpoilerRevealed\(/);
-  assert.match(app, /state\.revealedSpoilers\.add\(String\(uid\)\)/);
-  const apply = app.slice(app.indexOf("function applyCommand(type)"), app.indexOf("let pendingBlockFocusFrame"));
+  assert.match(renderer, /state\.revealedSpoilers\.add\(String\(uid\)\)/);
+  const apply = editorCommands.slice(editorCommands.indexOf("function applyCommand("), editorCommands.indexOf("let pendingBlockFocusFrame"));
   assert.match(apply, /type === "spoiler"[\s\S]{0,120}revealedSpoilers\.add\(String\(uid\)\)/, "slash-created spoilers start revealed");
   const turn = /function turnBlockInto\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(turn, "found turnBlockInto");
@@ -71,7 +72,7 @@ test("new spoilers start revealed and focused; hidden spoilers are selectable an
   assert.match(renderer, /attrs\.onmousedown[\s\S]{0,500}selectBlockForKeyboard\(uid\)/, "clicking a hidden spoiler selects the block");
   assert.match(renderer, /keyboardSelected[\s\S]{0,1400}setSpoilerRevealed\(block, true/, "Enter/Space reveals a selected hidden spoiler");
   assert.match(renderer, /if \(next\.type === "spoiler"\) state\.revealedSpoilers\.add/, "splitting a revealed spoiler keeps the new half revealed");
-  assert.match(app, /function applyBlockNav\([\s\S]*?spoiler[\s\S]{0,220}selectBlockForKeyboard/, "arrow navigation selects hidden spoilers as blocks");
+  assert.match(renderer, /function applyBlockNav\([\s\S]*?spoiler[\s\S]{0,220}selectBlockForKeyboard/, "arrow navigation selects hidden spoilers as blocks");
   assert.match(renderer, /block\.type === "spoiler"[\s\S]{0,500}setSpoilerRevealed/, "block menu can show/hide a spoiler");
   assert.match(css, /\.block-editable:focus:empty::before[^}]*opacity:\s*1/, "focused empty spoilers show their placeholder");
   assert.match(guide, /visible/i);
