@@ -277,5 +277,9 @@ Adjacent targets outside `app.js`:
   slides, extension, drawing, credits, terminology, workspace-home and TOC
   wiring tests. `app.js`: 20,352 → **19,816 lines** (running total **20,479
   extracted**; below the 20K milestone).
-- Next candidates: block controls, link blocks, AI panel/runtime and format bar
-  — in TypeScript.
+- **2026-12-30 — twenty-seventh slice (TypeScript):** extracted link block
+  rendering, URL preview metadata, image-URL download and the paste/style
+  chooser into `features/link-block-view.ts` via `createLinkBlockFeature(ctx)`.
+  `app.js`: 19,816 → 19,611 lines (running total 20,684 extracted).
+- Next candidates: block controls, summary blocks, format bar, AI panel/runtime
+  and main rerender — in TypeScript.
