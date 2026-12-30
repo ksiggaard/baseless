@@ -12,6 +12,7 @@
     "start": "node scripts/launch.mjs",
     "test": "npm run build:renderer && node --test --import tsx \"test/**/*.test.ts\" && cargo test --manifest-path core/Cargo.toml",
     "test:ts": "npm run build:renderer && node --test --import tsx \"test/**/*.test.ts\"",
+    "test:e2e": "npm run build:renderer && node --test --test-concurrency=1 --import tsx \"test/e2e/*.e2e.ts\"",
     "test:rust": "cargo test --manifest-path core/Cargo.toml",
     "migrate:workspace": "node scripts/migrate-workspace.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.jscheck.json",

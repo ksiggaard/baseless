@@ -162,3 +162,4 @@ status line.
 | [0129](0129-code-size-and-module-boundaries.md) | Code-size guidelines (~200–300 line modules, ~40–50 line functions as review prompts, not hard caps), pragmatic SOLID lens, layer boundaries and incremental legacy extraction | accepted |
 | [0130](0130-typed-typescript-feature-slices.md) | Renderer feature slices authored in strict TypeScript, compiled to gitignored JS via esbuild, wired into start/test/package workflows | accepted |
 | [0131](0131-bulk-legacy-runtime-migration.md) | Bulk migration of the remaining app.js legacy runtime into a strict-TypeScript app-runtime slice with a temporary explicit-any boundary; app.js reduced to bootstrap/wiring | accepted |
+| [0132](0132-dependency-free-electron-e2e-harness.md) | Dependency-free Electron E2E harness over CDP with isolated temp workspaces, npm test:e2e script, CI job and documented coverage map | accepted |
