@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { navKind, deleteBlockAt, backspaceIntent, deleteIntent } from "../electron/renderer/block-nav.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const renderer = app + blockRowView;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 
 test("every non-text block, including inline databases and dividers, can be keyboard selected", () => {
@@ -48,12 +50,12 @@ test("Backspace at the start of non-empty text merges lists as well as paragraph
 });
 
 test("renderer wires keyboard deletion for text blocks and all non-text block rows", () => {
-  assert.match(app, /from "\.\/block-nav\.js"/);
-  assert.match(app, /backspaceIntent\(block, index, blocks, atStart\)/);
-  assert.match(app, /e\.key === "Delete"/);
-  assert.match(app, /selectBlockForKeyboard\(uid\)/);
-  const row = /const selectableAttrs = \(\) => \(\{[\s\S]*?\}\);/.exec(app)?.[0] ?? "";
-  assert.match(row, /onkeydown: \(e\) => \{/);
+  assert.match(renderer, /from "\.\.\/block-nav\.js"/);
+  assert.match(renderer, /backspaceIntent\(block, index, blocks, atStart\)/);
+  assert.match(renderer, /e\.key === "Delete"/);
+  assert.match(renderer, /selectBlockForKeyboard\(uid\)/);
+  const row = /const selectableAttrs = \(\) => \(\{[\s\S]*?\}\);/.exec(blockRowView)?.[0] ?? "";
+  assert.match(row, /onkeydown: \(e(?:: any)?\) => \{/);
   assert.match(guide, /Backspace/);
   assert.match(guide, /Delete/);
 });

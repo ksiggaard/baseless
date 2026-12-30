@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const renderer = app + blockRowView;
 
 test("collapsed caret line detection uses a real caret rect, not the block top fallback", () => {
-  assert.match(app, /function caretClientRect\(/);
-  assert.match(app, /function textOffsetIn\(/);
-  assert.match(app, /marker\.getBoundingClientRect\(\)/);
-  assert.doesNotMatch(app, /const caretTop = caret\.top \|\| box\.top;/, "zero rects must not be treated as the first line");
-  assert.match(app, /if \(e\.key === "ArrowUp" && onFirstLine\)/);
-  assert.match(app, /if \(e\.key === "ArrowDown" && onLastLine\)/);
+  assert.match(renderer, /function caretClientRect\(/);
+  assert.match(renderer, /function textOffsetIn\(/);
+  assert.match(renderer, /marker\.getBoundingClientRect\(\)/);
+  assert.doesNotMatch(renderer, /const caretTop = caret\.top \|\| box\.top;/, "zero rects must not be treated as the first line");
+  assert.match(renderer, /if \(e\.key === "ArrowUp" && onFirstLine\)/);
+  assert.match(renderer, /if \(e\.key === "ArrowDown" && onLastLine\)/);
 });

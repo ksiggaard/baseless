@@ -9,7 +9,8 @@ const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
-const renderer = app + formatBar + appShell;
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const renderer = app + formatBar + appShell + blockRowView;
 const guideStart = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0090-inline-format-shortcuts.md", import.meta.url), "utf8");
@@ -55,8 +56,9 @@ test("keyboard shortcut reference lists all inline formatting shortcuts", () => 
 
 test("formatting selection stays active after styles are applied", () => {
   // Inline input re-render restores a non-collapsed selection range, not just a caret.
-  const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
-  const input = row.slice(row.indexOf("oninput: (e) => {"), row.indexOf("onkeydown: (e) => onBlockKeydown"));
+  const row = blockRowView.slice(blockRowView.indexOf("function renderBlockRow("), blockRowView.indexOf("\n  function slashQueryAtEnd("));
+  const inputStart = row.indexOf("oninput: (e");
+  const input = row.slice(inputStart, row.indexOf("onkeydown: (e", inputStart));
   const sync = /function syncEditableInlineRendering\([^)]*\)[\s\S]*?\n  \}/.exec(inlineMarkdown)?.[0] ?? "";
   assert.match(input, /syncEditableInlineRendering\(/);
   assert.match(sync, /selectionOffsetsInEditable\(editable\)/);

@@ -5,6 +5,7 @@ import { selectionEscapeFocusUid } from "../electron/renderer/block-nav.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
 
 test("Escape from a multi-block selection picks a text block to focus", () => {
   const blocks = [
@@ -25,6 +26,6 @@ test("renderer restores keyboard focus when Escape clears block selection", () =
   assert.match(clear, /restoreFocus/);
   assert.match(clear, /selectionEscapeFocusUid\(editorBlocks\(\),/);
   assert.match(clear, /focusBlock\(uid, "end"\)/);
-  assert.match(app, /clearBlockSelection\(\{ restoreFocus: true \}\)/);
+  assert.match(app + blockRowView, /clearBlockSelection\(\{ restoreFocus: true \}\)/);
   assert.match(blockInteractions, /import \{[^}]*selectionEscapeFocusUid[^}]*\} from "\.\.\/block-nav\.js"/);
 });

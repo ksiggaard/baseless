@@ -5,6 +5,8 @@ import { arrowDownCreatesBlock } from "../electron/renderer/block-nav.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const renderer = app + blockRowView;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 
 test("ArrowDown creates a block after a non-empty last block, but not after an empty one", () => {
@@ -16,8 +18,8 @@ test("ArrowDown creates a block after a non-empty last block, but not after an e
 
 test("renderer handles ArrowDown at the end of the page by creating a new focused paragraph", () => {
   assert.match(app, /import \{[^}]*arrowDownCreatesBlock[^}]*\} from "\.\/block-nav\.js"/);
-  assert.match(app, /if \(arrowDownCreatesBlock\(blocks, index\)\)/);
-  assert.match(app, /insertBlockBelow\(block, blocks\)/);
+  assert.match(renderer, /if \(arrowDownCreatesBlock\(blocks, index\)\)/);
+  assert.match(renderer, /insertBlockBelow\(block, blocks\)/);
   const code = /function onCodeKeydown\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.match(code, /arrowDownCreatesBlock\(blocks, idx\)/);
   assert.match(guide, /ArrowDown/);

@@ -7,7 +7,8 @@ const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-p
 const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
-const renderer = app + slidesPages + tableBlock + blockControls + inlineMarkdown;
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages + tableBlock + blockControls + inlineMarkdown + blockRowView;
 const codeBlocks = readFileSync(new URL("../electron/renderer/features/code-blocks.ts", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0105-smooth-page-writing-hot-path.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
@@ -18,7 +19,7 @@ test("typing uses plain-text fast path and skips redundant inline re-renders", (
   assert.match(renderer, /function syncEditableInlineRendering\(/);
   assert.match(renderer, /editable\.children\.length === 0/);
   assert.match(renderer, /editable\.__inlineSig/);
-  const blockInput = /"data-placeholder": isCode[\s\S]*?oninput: \(e\) => \{[\s\S]*?\n    \},/.exec(renderer)?.[0] ?? "";
+  const blockInput = /"data-placeholder": isCode[\s\S]*?oninput: \(e(?:: any)?\) => \{[\s\S]*?\n\s*\},/.exec(renderer)?.[0] ?? "";
   assert.ok(blockInput, "found block editable input handler");
   assert.match(blockInput, /children\.length === 0 \? (?:e\.)?target\.textContent : domToMarkdown/);
   assert.match(blockInput, /syncEditableInlineRendering\(/);
@@ -28,7 +29,7 @@ test("typing uses plain-text fast path and skips redundant inline re-renders", (
   assert.doesNotMatch(blockInput, /if \(isSlidesPageData\(state\.selection && state\.selection\.data\)\) updateSlidesPreview\(\)/);
   assert.match(renderer, /"table-cell table-cell-editable"[\s\S]*?syncEditableInlineRendering\((?:e\.)?target/);
   assert.match(renderer, /function onBlockKeydown\([\s\S]*?Fast path for ordinary character typing[\s\S]*?ctrlAllState = null;\s*return;/);
-  assert.match(renderer, /function slashQueryAtEnd\(text\)[\s\S]*?token\.startsWith\("\/"\)/);
+  assert.match(renderer, /function slashQueryAtEnd\(text(?:: any)?\)[\s\S]*?token\.startsWith\("\/"\)/);
 });
 
 test("slides preview and code highlighting are coalesced off the keystroke path", () => {

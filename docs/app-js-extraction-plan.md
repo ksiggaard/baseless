@@ -350,5 +350,14 @@ Adjacent targets outside `app.js`:
   existing feature callbacks. Updated extension, inline database, page/row
   delete, privacy, pull-out and sidebar menu tests. `app.js`: 13,979 →
   **12,773 lines** (running total **27,522 extracted**).
-- Next candidates: block row rendering/keyboard/input, database dialogs/views,
-  inline database/slash pickers and app bootstrap — in TypeScript.
+- **2026-12-30 — thirty-eighth slice (TypeScript):** extracted block row
+  rendering, inline database/caption blocks, block input/paste handling,
+  Ctrl+A block selection and block keyboard navigation/shortcuts into
+  `features/block-row-view.ts` via `createBlockRowViewFeature(ctx)` with live
+  slash/body-save/list/constant getters and lazy wiring for existing feature
+  row renderers. Updated block/arrow/caption/selection/spoiler/slides/writing
+  source tests. `app.js`: 12,773 → **11,874 lines** (running total **28,421
+  extracted**).
+- Next candidates: slash/inline-database pickers, database column/formula/
+  rollup dialogs, row menus/cells, table layouts/views and app bootstrap — in
+  TypeScript.

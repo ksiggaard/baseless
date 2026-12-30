@@ -114,7 +114,7 @@ test("inline table data overlays page-local views onto the source database rows"
   const allRows = buildInlineTableData(raw, cfg);
   assert.equal(allRows.all_rows_count, 1);
 
-  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8") + readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8") + readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8") + readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
   for (const token of [
     "inline-database",
     "openInlineDatabaseChooser",
@@ -137,10 +137,10 @@ test("inline table data overlays page-local views onto the source database rows"
 
 
 test("typing inside an inline database keeps keyboard events out of block editing", () => {
-  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-  const selectable = /const selectableAttrs = \(\) => \(\{[\s\S]{0,700}?\n  \}\);/.exec(source)?.[0] ?? "";
+  const source = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8") + readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+  const selectable = /const selectableAttrs = \(\) => \(\{[\s\S]{0,700}?\n    \}\);/.exec(source)?.[0] ?? "";
   assert.ok(selectable, "found selectableAttrs");
   assert.match(selectable, /closest\?\.\("input, textarea/, "interactive descendants handle their own keys");
   assert.match(source, /const NON_EDITABLE_BLOCKS = new Set\(\[[^\]]*"inlinedb"/);
-  assert.match(source, /if \(NON_EDITABLE_BLOCKS\.has\(block\.type\)\) \{/);
+  assert.match(source, /if \(getNonEditableBlocks\(\)\.has\(block\.type\)\) \{/);
 });

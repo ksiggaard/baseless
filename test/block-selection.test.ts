@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
 
 test("Shift-click extends the existing text selection instead of collapsing it", () => {
   assert.match(blockInteractions, /function extendCaretSelection\([^)]*\)/);
@@ -12,5 +13,5 @@ test("Shift-click extends the existing text selection instead of collapsing it",
   assert.match(fn, /sel\.anchorNode/);
   assert.match(fn, /sel\.anchorOffset/);
   assert.match(fn, /setBaseAndExtent\(anchorNode, anchorOffset, pos\.node, pos\.offset\)/);
-  assert.match(app, /onmousedown:[\s\S]*?e\.shiftKey[\s\S]*?extendCaretSelection\(e\)/);
+  assert.match(blockRowView, /onmousedown:[\s\S]*?e\.shiftKey[\s\S]*?extendCaretSelection\(e\)/);
 });

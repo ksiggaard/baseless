@@ -11,7 +11,8 @@ import { parseMarkdownBlocks } from "../electron/renderer/md-blocks.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
-const renderer = app + blockInteractions;
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
+const renderer = app + blockInteractions + blockRowView;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0119-block-captions.md", import.meta.url), "utf8");
@@ -77,14 +78,14 @@ test("markdown block parsing attaches caption markers to multiple media and diag
 test("renderer renders editable block captions under supported blocks", () => {
   assert.match(app, /from "\.\/caption-block\.js"/);
   assert.match(app, /import \{[\s\S]*isCaptionableBlock[\s\S]*\} from "\.\/caption-block\.js"/);
-  assert.match(app, /function renderBlockCaption\(/);
-  assert.match(app, /class: `block-caption/);
-  assert.match(app, /data-placeholder": "Add a caption…"/);
-  assert.match(app, /function renderCaptionStack\(/);
-  const stackCalls = app.match(/renderCaptionStack\(/g) || [];
+  assert.match(renderer, /function renderBlockCaption\(/);
+  assert.match(renderer, /class: `block-caption/);
+  assert.match(renderer, /data-placeholder": "Add a caption…"/);
+  assert.match(renderer, /function renderCaptionStack\(/);
+  const stackCalls = renderer.match(/renderCaptionStack\(/g) || [];
   assert.ok(stackCalls.length >= 4, `expected media/drawing/code caption stacks, got ${stackCalls.length}`);
-  assert.match(app, /block\.caption = text/);
-  assert.match(app, /delete block\.caption/);
+  assert.match(renderer, /block\.caption = text/);
+  assert.match(renderer, /delete block\.caption/);
   assert.match(renderer, /if \(b\.caption\) c\.caption = b\.caption/);
   assert.match(renderer, /captionMarkdown\(b\)/);
   assert.match(css, /\.block-caption\s*\{/);

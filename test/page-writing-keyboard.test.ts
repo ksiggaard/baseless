@@ -9,6 +9,7 @@ const blockControls = readFileSync(new URL("../electron/renderer/features/block-
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
 const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
+const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -34,7 +35,7 @@ test("focusBlock focuses synchronously when the row exists and supports an expli
 test("caret edge detection uses editable text offsets, not first/last node heuristics", () => {
   assert.match(app, /function caretOffsetInEditable\(editable\)/);
   assert.match(app, /textOffsetIn\(editable, range\.startContainer, range\.startOffset\)/);
-  const onKey = app.slice(app.indexOf("function onBlockKeydown("), app.indexOf("\nasync function toggleFullWidth("));
+  const onKey = blockRowView.slice(blockRowView.indexOf("function onBlockKeydown("));
   assert.ok(onKey, "found onBlockKeydown");
   assert.doesNotMatch(onKey, /anchorNode/, "caretAtStart must not rely on anchorNode identity");
   assert.doesNotMatch(onKey, /range\.startOffset === \(range\.startContainer\.textContent \|\| ""\)\.length/);
@@ -43,21 +44,21 @@ test("caret edge detection uses editable text offsets, not first/last node heuri
 });
 
 test("ArrowUp/Down block navigation only intercepts collapsed carets", () => {
-  const onKey = app.slice(app.indexOf("function onBlockKeydown("), app.indexOf("\nasync function toggleFullWidth("));
+  const onKey = blockRowView.slice(blockRowView.indexOf("function onBlockKeydown("));
   const block = onKey.slice(onKey.indexOf('if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey)'));
-  assert.match(block, /sel\.rangeCount && sel\.isCollapsed/);
+  assert.match(block, /sel && sel\.rangeCount && sel\.isCollapsed/);
 });
 
 test("Tab never escapes the writing surface and preserves the caret when indenting lists", () => {
-  const onKey = app.slice(app.indexOf("function onBlockKeydown("), app.indexOf("\nasync function toggleFullWidth("));
+  const onKey = blockRowView.slice(blockRowView.indexOf("function onBlockKeydown("));
   const tab = onKey.slice(onKey.indexOf('if (e.key === "Tab")'));
-  assert.match(tab, /e\.preventDefault\(\);\n    if \(!LIST_TYPES\.has\(block\.type\)\) return;/);
+  assert.match(tab, /e\.preventDefault\(\);\n\s+if \(!getListTypes\(\)\.has\(block\.type\)\) return;/);
   assert.match(tab, /const caretOff = caretOffsetInEditable\(editable\)/);
   assert.match(tab, /focusBlock\(block\.__uid, "start", caretOff\)/);
 });
 
 test("Enter splitting preserves inline markdown and puts the caret at the start of the new block", () => {
-  const onKey = app.slice(app.indexOf("function onBlockKeydown("), app.indexOf("\nasync function toggleFullWidth("));
+  const onKey = blockRowView.slice(blockRowView.indexOf("function onBlockKeydown("));
   const enter = onKey.slice(onKey.indexOf('if (e.key === "Enter" && !e.shiftKey)'));
   assert.match(enter, /rangeFragmentMarkdown\(before\)/);
   assert.match(enter, /rangeFragmentMarkdown\(after\)/);
@@ -65,7 +66,7 @@ test("Enter splitting preserves inline markdown and puts the caret at the start 
 });
 
 test("Backspace/Delete merges keep the caret at the join point instead of jumping to the end", () => {
-  const onKey = app.slice(app.indexOf("function onBlockKeydown("), app.indexOf("\nasync function toggleFullWidth("));
+  const onKey = blockRowView.slice(blockRowView.indexOf("function onBlockKeydown("));
   assert.match(onKey, /const junction = editableTextLength\(editable\);/);
   assert.match(onKey, /focusBlock\(block\.__uid, "start", junction\)/);
   assert.match(onKey, /const prevEditable = document\.querySelector\(`\[data-block-uid="\$\{prev\.__uid\}"\]/);
@@ -73,8 +74,9 @@ test("Backspace/Delete merges keep the caret at the join point instead of jumpin
 });
 
 test("inline formatting rerender preserves the caret offset", () => {
-  const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
-  const input = row.slice(row.indexOf("oninput: (e) => {"), row.indexOf("onkeydown: (e) => onBlockKeydown"));
+  const row = blockRowView.slice(blockRowView.indexOf("function renderBlockRow("), blockRowView.indexOf("\n  function slashQueryAtEnd("));
+  const inputStart = row.indexOf("oninput: (e");
+  const input = row.slice(inputStart, row.indexOf("onkeydown: (e", inputStart));
   assert.match(input, /syncEditableInlineRendering\(target, block\.text \|\| ""\)/);
   const sync = /function syncEditableInlineRendering\([^)]*\)[\s\S]*?\n  \}/.exec(inlineMarkdown)?.[0] ?? "";
   assert.match(sync, /const caretOff = caretOffsetInEditable\(editable\)/);
@@ -129,8 +131,8 @@ test("deleting marquee-selected blocks and multi-block selections restore focus 
 });
 
 test("stale blur handlers from a replaced block DOM cannot overwrite rerendered block text", () => {
-  const row = app.slice(app.indexOf("function renderBlockRow("), app.indexOf("\nfunction slashQueryAtEnd("));
-  const blur = row.slice(row.indexOf("onblur: (e) => {"), row.indexOf("onpaste: (e) => {"));
+  const row = blockRowView.slice(blockRowView.indexOf("function renderBlockRow("), blockRowView.indexOf("\n  function slashQueryAtEnd("));
+  const blur = row.slice(row.indexOf("onblur: (e"), row.indexOf("onpaste: (e"));
   assert.match(blur, /const liveEditable = document\.querySelector\(`\[data-block-uid="\$\{uid\}"\] \[contenteditable="true"\]`\)/);
   assert.match(blur, /e\.target !== liveEditable/);
   assert.match(blur, /e\.target\.__stale/);
