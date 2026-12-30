@@ -232,3 +232,15 @@ Adjacent targets outside `app.js`:
   28,388 → 26,815 lines (running total 13,480 extracted).
 - Next candidates: table block (~1,000 lines) and property popovers/layout
   (~1,100 lines) to get below 25K.
+- **2026-12-30 — twentieth slice (TypeScript):** extracted the interactive table
+  block editor (grid rendering, cell editing, selection, hover/line menus,
+  type/sort submenus, resizing, chooser) into `features/table-block-view.ts`
+  via `createTableBlockViewFeature(ctx)`; updated table wiring tests.
+  `app.js`: 26,815 → 25,907 lines (running total 14,388 extracted).
+- **2026-12-30 — twenty-first slice (TypeScript):** extracted typed property
+  popovers/menus, style and page-layout dialogs, row reload and
+  `renderProperties` into `features/property-popovers.ts` via
+  `createPropertyPopoversFeature(ctx)` with lazy wiring for shared helpers and
+  locked property metadata. Updated property/select-option wiring tests.
+  `app.js`: 25,907 → **24,781 lines** (running total **15,514 extracted**;
+  below the 25K milestone).

@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
-const renderer = app + slidesPages;
+const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages + tableBlock;
 const codeBlocks = readFileSync(new URL("../electron/renderer/features/code-blocks.ts", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0105-smooth-page-writing-hot-path.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");

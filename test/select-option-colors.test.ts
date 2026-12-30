@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const propertyPopovers = readFileSync(new URL("../electron/renderer/features/property-popovers.ts", import.meta.url), "utf8");
 
 test("select and multi-select option pickers render each option name once with its option pill color", () => {
-  const openSelect = /function openSelectPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const openSelect = /function openSelectPopover\([\s\S]*?\n  \}/.exec(propertyPopovers)?.[0] ?? "";
   assert.ok(openSelect, "found openSelectPopover");
   assert.match(openSelect, /propertyPill\(o, colorMap\[o\]\)/);
   assert.doesNotMatch(openSelect, /propertyPill\(o, colorMap\[o\]\), el\("span", \{ class: "prop-pop-label" \}, o\)/, "select option name is not repeated");

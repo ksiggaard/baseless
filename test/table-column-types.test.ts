@@ -7,6 +7,8 @@ import {
 } from "../electron/renderer/table-block.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const tableBlock = readFileSync(new URL("../electron/renderer/features/table-block-view.ts", import.meta.url), "utf8");
+const renderer = app + tableBlock;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 
 test("table columns remember their type, options, decimals and sort across serialization", () => {
@@ -73,17 +75,17 @@ test("sorting respects number types and keeps a header row first", () => {
 });
 
 test("table block renders typed cell controls and exposes column type/sort submenus", () => {
-  assert.match(app, /function tableTypeSubmenu\(/);
-  assert.match(app, /function tableSortSubmenu\(/);
-  assert.match(app, /setColumnType\(/);
-  assert.match(app, /setColumnSort\(/);
+  assert.match(renderer, /function tableTypeSubmenu\(/);
+  assert.match(renderer, /function tableSortSubmenu\(/);
+  assert.match(renderer, /setColumnType\(/);
+  assert.match(renderer, /setColumnSort\(/);
   for (const token of ["Select", "Multi-select", "Date", "Number", "URL", "Email"]) {
-    assert.ok(app.includes(token), `table type list includes ${token}`);
+    assert.ok(renderer.includes(token), `table type list includes ${token}`);
   }
-  assert.match(app, /table-cell-control/);
-  assert.match(app, /Custom order/);
-  assert.match(app, /Ascending/);
-  assert.match(app, /Descending/);
+  assert.match(renderer, /table-cell-control/);
+  assert.match(renderer, /Custom order/);
+  assert.match(renderer, /Ascending/);
+  assert.match(renderer, /Descending/);
 });
 
 test("guide explains table column types and sorting", () => {
