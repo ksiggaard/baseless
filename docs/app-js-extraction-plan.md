@@ -281,5 +281,9 @@ Adjacent targets outside `app.js`:
   rendering, URL preview metadata, image-URL download and the paste/style
   chooser into `features/link-block-view.ts` via `createLinkBlockFeature(ctx)`.
   `app.js`: 19,816 → 19,611 lines (running total 20,684 extracted).
-- Next candidates: block controls, summary blocks, format bar, AI panel/runtime
-  and main rerender — in TypeScript.
+- **2026-12-30 — twenty-eighth slice (TypeScript):** extracted formula summary
+  and sparkline blocks (preview rendering, table cache read, config dialog)
+  into `features/summary-block-view.ts` via `createSummaryBlockFeature(ctx)`.
+  `app.js`: 19,611 → 19,414 lines (running total 20,881 extracted).
+- Next candidates: block controls, format bar, AI panel/runtime and main
+  rerender — in TypeScript.
