@@ -256,5 +256,18 @@ Adjacent targets outside `app.js`:
   `features/property-editors.ts` via `createPropertyEditorsFeature(ctx)` with
   lazy wiring for cross-feature callbacks. `app.js`: 22,805 → 21,734 lines
   (running total 18,561 extracted).
-- Next candidates: super menu/keyboard shortcuts, view chrome/cover popovers,
-  block controls, link blocks and format bar — in TypeScript.
+- **2026-12-30 — twenty-fourth slice (TypeScript):** extracted page/database
+  view chrome (top bar, breadcrumbs, private badge, cover gradients, cover
+  upload/URL/reposition popovers, element menu) into
+  `features/view-cover-chrome.ts` via `createViewCoverChromeFeature(ctx)`.
+  Updated privacy, property-layout and template tests. `app.js`: 21,734 →
+  21,309 lines (running total 18,986 extracted).
+- **2026-12-30 — twenty-fifth slice (TypeScript):** extracted the super tool
+  menu, action dispatch registry, recent/frequency memory, theme live preview,
+  keyboard shortcut overlay and max-width dialog into
+  `features/super-menu-view.ts` via `createSuperMenuFeature(ctx)` with lazy
+  wiring for cross-feature actions. Updated super-menu, shortcut, theme,
+  article-clip, git, pull-out, backup and AI UI tests. `app.js`: 21,309 →
+  20,352 lines (running total 19,943 extracted).
+- Next candidates: block controls, page editor, link blocks and format bar —
+  in TypeScript.

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const settingsView = readFileSync(new URL("../electron/renderer/features/settings-view.ts", import.meta.url), "utf8");
 const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
+const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -47,7 +48,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
     "aiWebDatabaseWriteAllowed", "aiWebDrawingAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs",
     "buildAiDrawing", "baseless-drawing",
   ]) {
-    assert.ok((app + libraryView).includes(token), `renderer should include ${token}`);
+    assert.ok((app + libraryView + superMenuView).includes(token), `renderer should include ${token}`);
   }
   assert.match(app, /import \{[^}]*toolRequiresConfirmation[^}]*\} from "\.\.\/ai-tools\.js"/);
   assert.match(app, /import \{[^}]*buildAiContext[^}]*\} from "\.\/ai-context\.js"/);
@@ -75,7 +76,7 @@ test("renderer has an opt-in AI panel, Settings AI tab and Library AI workspace 
   assert.match(app, /executeAiTool\(tc\.name, tc\.arguments, mode\)/);
   assert.doesNotMatch(app, /localStorage[^\n]*apiKey/, "API keys are never kept in localStorage");
   for (const phrase of ["Enable AI assistant", "Provider", "API key", "DeepSeek", "Claude CLI", "Workspace instructions", "Workspace memory", "Personal memory", "Only on this computer", "Syncs with Git"]) {
-    assert.ok((app + libraryView).includes(phrase), `UI should mention ${phrase}`);
+    assert.ok((app + libraryView + superMenuView).includes(phrase), `UI should mention ${phrase}`);
   }
   assert.match(app, /function renderAiToggleButton\(/, "top bar has an assistant toggle button");
   const toggle = /function renderAiToggleButton\(\)[\s\S]{0,900}\n\}/.exec(app)?.[0] ?? "";

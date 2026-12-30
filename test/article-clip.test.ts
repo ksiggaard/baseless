@@ -49,12 +49,14 @@ test("article title falls back to the hostname and markdown includes images and 
 
 test("pull article is a power-menu action wired to standalone web fetch IPC with image materialization", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+  const renderer = app + superMenuView;
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const superMenu = readFileSync(new URL("../electron/renderer/super-menu.js", import.meta.url), "utf8");
   assert.match(app, /from "\.\.\/article-clip\.js"/, "renderer imports the shared article module from electron/");
   for (const token of ["function openPullArticleDialog(", "webArticleFetch", "webArticleImage", "articleNeedsClarification(", "articleMarkdown(", "materializeAiPageImages("]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   assert.match(app, /fetchImage:/, "image materializer accepts the article image fetcher");
   assert.match(main, /ipcMain\.handle\("web:article-fetch"/);
@@ -64,8 +66,8 @@ test("pull article is a power-menu action wired to standalone web fetch IPC with
   assert.match(preload, /webArticleImage:/);
   assert.match(superMenu, /pull-article/);
   assert.match(superMenu, /Pull article from URL/);
-  assert.match(app, /"pull-article"/);
-  assert.match(app, /function openPullArticleDialog\([\s\S]{0,3000}URL[\s\S]{0,3000}what to pull/i);
+  assert.match(renderer, /"pull-article"/);
+  assert.match(renderer, /function openPullArticleDialog\([\s\S]{0,3000}URL[\s\S]{0,3000}what to pull/i);
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   assert.match(guide, /Pull article from URL/i);
   assert.match(guide, /images/i);

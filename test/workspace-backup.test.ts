@@ -100,14 +100,16 @@ test("workspace backup restore is wired through main, preload, renderer, guide a
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+  const renderer = app + superMenuView;
   const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0114-super-menu-polish-and-workspace-restore.md", import.meta.url), "utf8");
   assert.match(main, /import \{ backupWorkspace, restoreWorkspaceBackup \} from "\.\/workspace-backup\.js"/);
   assert.match(main, /ipcMain\.handle\("workspace:restore-backup"/);
   assert.match(main, /restoreWorkspaceBackup\(/);
   assert.match(preload, /restoreWorkspaceBackup:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("workspace:restore-backup"/);
-  assert.match(app, /"workspace-restore-backup":\s*async/);
-  assert.match(app, /api\.restoreWorkspaceBackup\?\./);
+  assert.match(renderer, /"workspace-restore-backup":\s*async/);
+  assert.match(renderer, /api\.restoreWorkspaceBackup\?\./);
   assert.match(guide, /Restore workspace from backup/i);
   assert.match(adr, /restoreWorkspaceBackup/);
 });
