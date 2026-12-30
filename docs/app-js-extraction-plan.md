@@ -395,5 +395,18 @@ Adjacent targets outside `app.js`:
   Updated card, bulk-edit, terminology, row-menu, open-mode, pull-out, row-open
   and workspace-home source tests. `app.js`: 8,959 → **8,548 lines** (running
   total **31,747 extracted**).
-- Next candidates: editable cell view + cell/ref helpers, table layouts/view
-  tabs, properties panel and app bootstrap — in TypeScript.
+- **2026-12-30 — forty-fourth slice (TypeScript):** migrated the remaining
+  legacy runtime (state navigation, loading/saving, table/database views, block
+  model, view tabs/layouts/settings, properties panel and table resize) into
+  `features/app-runtime.ts` via `createAppRuntimeFeature(ctx)` with strict
+  `tsc`-checked explicit `any` annotations (no `@ts-nocheck`; ADR-0131).
+  `app.js` is now a ~900-line bootstrap/state/feature-wiring shell only
+  (`8,548 → 901 lines`; running total **39,394 extracted**, below 2,500).
+  Updated the combined source helper to preserve the legacy runtime's original
+  JS formatting and the build to emit UTF-8 glyphs; all 1,081 tests pass and
+  runtime smoke passes.
+- Next candidates: split `features/app-runtime.ts` along its internal clusters
+  (safe state/navigation, page saves/conflicts, cell/ref helpers, table/board/
+  calendar rendering, view menus/settings, properties panel and resize) into
+  focused typed modules as those areas are touched, replacing the temporary
+  `any` boundary with narrow interfaces.

@@ -23,6 +23,7 @@ export async function buildRendererFeatures({ watch = false, logLevel = "warning
     target: "es2022",
     platform: "browser",
     bundle: false,
+    charset: "utf8",
     sourcemap: false,
     logLevel,
   };
