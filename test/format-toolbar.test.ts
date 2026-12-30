@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar.ts", import.meta.url), "utf8");
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 
 test("selection formatting uses monochrome Material icons for link, highlight and text color", () => {
   const bar = /function renderFormatBar\(rect(?:: any)?\)[\s\S]*?\n  \}/.exec(formatBar)?.[0] ?? "";
@@ -45,7 +46,7 @@ test("highlight and text color palettes offer a Default option to remove formatt
   // Single-block default unwraps the existing mark/color span.
   assert.match(formatBar, /if \(!value\)[\s\S]{0,600}replaceWith/);
   // Multi-block default removes the format instead of writing an empty color.
-  assert.match(app, /if \(!value\) add = false/);
-  assert.match(app, /if \(add && value\) t\.highlight = value/);
-  assert.match(app, /if \(add && value\) t\.color = value/);
+  assert.match(blockInteractions, /if \(!value\) add = false/);
+  assert.match(blockInteractions, /if \(add && value\) t\.highlight = value/);
+  assert.match(blockInteractions, /if \(add && value\) t\.color = value/);
 });

@@ -319,5 +319,13 @@ Adjacent targets outside `app.js`:
   wiring for earlier features; added `emoji-data.d.ts`. Updated content,
   media and storage UI source tests. `app.js`: 16,365 → 15,976 lines (running
   total 24,319 extracted).
-- Next candidates: block selection/drag/clipboard, main shell and database
-  dialogs/views — in TypeScript.
+- **2026-12-30 — thirty-fourth slice (TypeScript):** extracted cross-block
+  text selection, block drag/drop and column placement, block marquee,
+  clipboard snapshot/paste, database row-marquee triggers, and cross-page
+  block move/copy helpers into `features/block-interactions.ts` via
+  `createBlockInteractionsFeature(ctx)` with live getters for drag/marquee/
+  clipboard state and lazy wiring for existing feature callbacks. Updated
+  selection, drag, clipboard, marquee, caption, format and keyboard tests.
+  `app.js`: 15,976 → **14,754 lines** (running total **25,541 extracted**).
+- Next candidates: main shell/render/rerender, sidebar menus/drag, database
+  dialogs/views and app bootstrap — in TypeScript.

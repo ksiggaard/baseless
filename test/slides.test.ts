@@ -17,7 +17,8 @@ const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slid
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const blockControlsFeature = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
-const renderer = app + slidesAccordion + slidesPages + pageEditor + blockControlsFeature + inlineMarkdown;
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+const renderer = app + slidesAccordion + slidesPages + pageEditor + blockControlsFeature + inlineMarkdown + blockInteractions;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0094-slides-page-type.md", import.meta.url), "utf8");
@@ -485,7 +486,7 @@ test("Slides editor renders a collapsible accordion with labeled slide dividers"
   assert.match(renderer, /slides-accordion/);
   // Hidden divider blocks must not break nav / drag / drop target math.
   assert.match(renderer, /\.block-editor\.slides-accordion/);
-  assert.match(renderer, /remaining\.findIndex\(\(b\) => String\(b\.__uid\) === String\(row\.dataset\.blockUid\)\)/);
+  assert.match(renderer, /remaining\.findIndex\(\(b(?:: any)?\) => String\(b\.__uid\) === String\(\(row as HTMLElement\)\.dataset\.blockUid\)\)/);
   assert.match(renderer, /\.slide-section-head/);
   for (const sel of [
     ".slide-section", ".slide-section-head", ".slide-section-rule", ".slide-section-line",

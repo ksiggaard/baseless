@@ -21,6 +21,8 @@ test("dragging across database rows draws a selection rectangle and selects the 
 
 test("database row marquee works from list view and empty row areas too", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+  const renderer = app + blockInteractions;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   // Row hit-testing/painting covers both table rows and list rows.
@@ -32,13 +34,13 @@ test("database row marquee works from list view and empty row areas too", () => 
   // Selection bar supports list layout too.
   assert.match(app, /\(layout === "table" \|\| layout === "list"\) && sel\.size > 0/);
   // Dragging from a list row suppresses the follow-up click; empty editor areas start the marquee.
-  assert.ok(app.includes("fromRowClick"));
-  assert.ok(app.includes("suppressClick"));
-  assert.match(app, /addEventListener\("click", suppressClick, true\)/);
-  assert.ok(app.includes('closest(".db-list-item[data-row-id]")'));
-  assert.ok(app.includes("db-list-wrap"));
-  assert.ok(app.includes("main.main .db-table-editor"));
-  assert.ok(app.includes('.querySelector(".db-list[data-table-id]")'));
+  assert.ok(renderer.includes("fromRowClick"));
+  assert.ok(renderer.includes("suppressClick"));
+  assert.match(renderer, /addEventListener\("click", suppressClick, true\)/);
+  assert.ok(renderer.includes('closest(".db-list-item[data-row-id]")'));
+  assert.ok(renderer.includes("db-list-wrap"));
+  assert.ok(renderer.includes("main.main .db-table-editor"));
+  assert.ok(renderer.includes('.querySelector(".db-list[data-table-id]")'));
   assert.match(guide, /list view|list rows|across list/i);
 });
 

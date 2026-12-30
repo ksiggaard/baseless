@@ -7,6 +7,7 @@ import { keyboardShortcutGroups } from "../electron/renderer/keyboard-shortcuts.
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const formatBar = readFileSync(new URL("../electron/renderer/features/format-bar.ts", import.meta.url), "utf8");
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 const renderer = app + formatBar;
 const guideStart = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -70,7 +71,7 @@ test("formatting selection stays active after styles are applied", () => {
   assert.match(clear, /rerenderFormatBar\(\)/);
   assert.doesNotMatch(clear, /hideFormatBar\(\)/);
   // Multi-block formatting restores the cross-block selection synchronously.
-  const multi = app.slice(app.indexOf("function applyFormatToMultiBlockSelection("), app.indexOf("\n// ---- Block drag"));
+  const multi = blockInteractions.slice(blockInteractions.indexOf("function applyFormatToMultiBlockSelection("), blockInteractions.indexOf("// ---- Block drag"));
   assert.match(multi, /rerenderMain\(\);\n\s+selectPlainOffsets\(startBlock\.block\.__uid, startOff, endBlock\.block\.__uid, endOff\);/);
 });
 
@@ -98,7 +99,7 @@ test("page keyboard handler wires formatting shortcuts without hijacking clipboa
   assert.match(renderer, /if \(action === "color"\)/);
   assert.match(renderer, /toggleHighlightPalette\(bar, "color"\)/);
   assert.match(renderer, /applyInlineFormat\(kind, value\)/);
-  const clipboard = /function handleClipboardKeydown\(e\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const clipboard = /function handleClipboardKeydown\([^)]*\) \{[\s\S]*?\n  \}/.exec(blockInteractions)?.[0] ?? "";
   assert.ok(clipboard, "found handleClipboardKeydown");
   assert.match(clipboard, /if \(e\.shiftKey\) return;|shiftKey\) return;/);
 });

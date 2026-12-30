@@ -6,7 +6,8 @@ import { spoilerRedactionLines } from "../electron/renderer/spoiler-block.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
-const renderer = app + blockControls;
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+const renderer = app + blockControls + blockInteractions;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0042-spoiler-block.md", import.meta.url), "utf8");
@@ -22,7 +23,7 @@ test("spoiler block is available from the slash menu and block menu", () => {
   assert.match(app, /\{ type: "spoiler", keywords: \[[^\]]*spoiler/);
   assert.match(app, /const TEXT_TYPES = new Set\(\[[^\]]*"spoiler"/);
   assert.match(renderer, /const turnTypes = \[[^\]]*"spoiler"/);
-  assert.match(app, /case "spoiler": return "```spoiler/);
+  assert.match(renderer, /case "spoiler": return "```spoiler/);
 });
 
 test("spoiler redaction bars use deterministic varied ch widths per line", () => {

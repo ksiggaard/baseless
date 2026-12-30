@@ -10,6 +10,8 @@ import {
 import { parseMarkdownBlocks } from "../electron/renderer/md-blocks.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+const renderer = app + blockInteractions;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0119-block-captions.md", import.meta.url), "utf8");
@@ -83,8 +85,8 @@ test("renderer renders editable block captions under supported blocks", () => {
   assert.ok(stackCalls.length >= 4, `expected media/drawing/code caption stacks, got ${stackCalls.length}`);
   assert.match(app, /block\.caption = text/);
   assert.match(app, /delete block\.caption/);
-  assert.match(app, /if \(b\.caption\) c\.caption = b\.caption/);
-  assert.match(app, /captionMarkdown\(b\)/);
+  assert.match(renderer, /if \(b\.caption\) c\.caption = b\.caption/);
+  assert.match(renderer, /captionMarkdown\(b\)/);
   assert.match(css, /\.block-caption\s*\{/);
   assert.match(css, /\.block-caption-text:empty::before/);
   assert.match(css, /\.block-caption\.has-caption/);

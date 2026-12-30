@@ -7,6 +7,7 @@ const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url)
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const inlineMarkdown = readFileSync(new URL("../electron/renderer/features/inline-markdown.ts", import.meta.url), "utf8");
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 
 const B = (type: string, text = "") => ({ type, text });
 
@@ -113,14 +114,14 @@ test("bulk block deletion picks a predictable focus target instead of dropping f
 });
 
 test("deleting marquee-selected blocks and multi-block selections restore focus synchronously", () => {
-  const del = /function deleteSelectedBlocks\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const del = /function deleteSelectedBlocks\(\)[\s\S]*?\n  \}/.exec(blockInteractions)?.[0] ?? "";
   assert.ok(del, "found deleteSelectedBlocks");
   assert.match(del, /deleteBlocksAt\(all, indices\)/);
   assert.match(del, /focusBlock\(target\.__uid, focus\.caret\)/);
-  const byUids = /function deleteBlocksByUids\(uids\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const byUids = /function deleteBlocksByUids\([^)]*\)[\s\S]*?\n  \}/.exec(blockInteractions)?.[0] ?? "";
   assert.ok(byUids, "found deleteBlocksByUids");
   assert.match(byUids, /focusBlock\(target\.__uid, focus\.caret\)/);
-  const multi = /function deleteMultiBlockSelection\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const multi = /function deleteMultiBlockSelection\([^)]*\)[\s\S]*?\n  \}/.exec(blockInteractions)?.[0] ?? "";
   assert.ok(multi, "found deleteMultiBlockSelection");
   assert.doesNotMatch(multi, /requestAnimationFrame\(/, "restore focus without a frame delay");
   assert.match(multi, /focusBlock\(startBlock\.__uid, "start", caretOffset\)/);

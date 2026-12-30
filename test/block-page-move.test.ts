@@ -75,16 +75,18 @@ test("unknown dragged ids are a no-op", () => {
 
 test("cross-page block drag is wired in the renderer, CSS, guide and ADR", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+  const renderer = app + blockInteractions;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   const workspaceGuide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0071-drag-block-to-sidebar-page.md", import.meta.url), "utf8");
   const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
-  assert.match(app, /planBlockMoveToPage/);
-  assert.match(app, /sidebarPageDropTarget/);
-  assert.match(app, /moveBlocksToSidebarPage/);
-  assert.match(app, /block-page-target/);
-  assert.match(app, /savePageRequest\([\s\S]{0,220}targetPageId/);
+  assert.match(renderer, /planBlockMoveToPage/);
+  assert.match(renderer, /sidebarPageDropTarget/);
+  assert.match(renderer, /moveBlocksToSidebarPage/);
+  assert.match(renderer, /block-page-target/);
+  assert.match(renderer, /savePageRequest\([\s\S]{0,220}targetPageId/);
   assert.match(css, /\.sidebar-row\.block-page-target\s*\{/);
   assert.match(guide, /sidebar/i);
   assert.match(guide, /drag/i);
@@ -124,7 +126,8 @@ test("copying blocks to another page appends plain copies without changing the s
 test("block context menu offers Move to page and Copy to page actions", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
   const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
-  const renderer = app + blockControls;
+  const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
+  const renderer = app + blockControls + blockInteractions;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0116-block-context-move-copy-to-page.md", import.meta.url), "utf8");

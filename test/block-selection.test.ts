@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
 
 test("Shift-click extends the existing text selection instead of collapsing it", () => {
-  assert.match(app, /function extendCaretSelection\(e\)/);
-  const fn = /function extendCaretSelection\(e\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(blockInteractions, /function extendCaretSelection\([^)]*\)/);
+  const fn = /function extendCaretSelection\([^)]*\)[\s\S]*?\n  \}/.exec(blockInteractions)?.[0] ?? "";
   assert.ok(fn, "found extendCaretSelection");
   assert.match(fn, /sel\.anchorNode/);
   assert.match(fn, /sel\.anchorOffset/);
