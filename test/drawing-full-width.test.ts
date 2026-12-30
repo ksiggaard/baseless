@@ -6,6 +6,9 @@ import {
 } from "../electron/renderer/drawing-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock + blockControls;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
@@ -34,11 +37,11 @@ test("drawing scenes persist an optional full_width flag; default is not full wi
 });
 
 test("drawing blocks are not forced full width and have a Full width block-menu toggle", () => {
-  assert.match(app, /import \{[^}]*setDrawingFullWidth[^}]*\} from "\.\/drawing-model\.js"/);
-  assert.doesNotMatch(app, /if \(block\.type === "drawing"\) return true;/);
-  assert.match(app, /block\.type === "drawing"\) return parseDrawingBlock\(block\.text\)\?\.full_width === true/);
-  assert.match(app, /block\.type === "drawing"\)[\s\S]{0,220}setDrawingFullWidth\(scene[\s\S]{0,180}serializeDrawingBlock\(scene\)/);
-  const menu = /if \(!multi && block\.type === "drawing"\) \{[\s\S]*?\n  \}/.exec(app)?.[0] ?? "";
+  assert.match(renderer, /import \{[^}]*setDrawingFullWidth[^}]*\} from "\.\.\/drawing-model\.js"/);
+  assert.doesNotMatch(renderer, /if \(block\.type === "drawing"\) return true;/);
+  assert.match(renderer, /block\.type === "drawing"\) return parseDrawingBlock\(block\.text\)\?\.full_width === true/);
+  assert.match(renderer, /block\.type === "drawing"\)[\s\S]{0,220}setDrawingFullWidth\(scene[\s\S]{0,180}serializeDrawingBlock\(scene\)/);
+  const menu = /if \(!multi && block\.type === "drawing"\) \{[\s\S]*?\n    \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(menu, "drawing block menu section exists");
   assert.match(menu, /Full width/);
   assert.match(menu, /toggleBlockFullWidth\(block, blocks\)/);

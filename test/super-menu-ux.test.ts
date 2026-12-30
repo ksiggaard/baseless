@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { readFileSync, existsSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+const renderer = app + superMenuView;
+const settingsUpdates = readFileSync(new URL("../electron/renderer/features/settings-updates.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
 const dts = readFileSync(new URL("../electron/renderer/super-menu.d.ts", import.meta.url), "utf8");
@@ -10,45 +13,45 @@ const adrPath = new URL("../docs/adr/0112-super-tool-menu.md", import.meta.url);
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
 
 test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallback and accessibility", () => {
-  assert.match(app, /import \{[^}]*rememberSuperAction[^}]*\} from "\.\/super-menu\.js"/);
-  assert.match(app, /import \{[^}]*superMenuNavIndex[^}]*\} from "\.\/super-menu\.js"/);
-  assert.match(app, /import \{[^}]*highlightSuperLabel[^}]*\} from "\.\/super-menu\.js"/);
-  assert.match(app, /import \{[^}]*superMenuFallbackItems[^}]*\} from "\.\/super-menu\.js"/);
-  assert.match(app, /import \{[^}]*recordSuperFrequency[^}]*\} from "\.\/super-menu\.js"/);
-  assert.match(app, /import \{[^}]*selectionPageDraft[^}]*\} from "\.\/super-menu\.js"/);
-  assert.match(app, /SUPER_RECENT_KEY\s*=\s*"baseless\.superRecent"/);
-  assert.match(app, /SUPER_FREQUENCY_KEY\s*=\s*"baseless\.superFrequency"/);
-  assert.match(app, /rememberSuperAction\(/);
-  assert.match(app, /recordSuperFrequency\(/);
-  assert.match(app, /highlightSuperLabel\(/);
-  assert.match(app, /superMenuFallbackItems\(/);
-  assert.match(app, /selectionPageDraft\(/);
-  assert.match(app, /frequencies:\s*superMenu\.frequencies/);
-  assert.match(app, /super-head/);
-  assert.match(app, /super-head-badge/);
-  assert.match(app, /displayWorkspaceName\(state\.meta, state\.root\)[\s\S]{0,400}super-head/);
-  assert.match(app, /"Read-only"/);
-  assert.match(app, /"aria-modal":\s*"true"/);
-  assert.match(app, /setAttribute\("inert"/);
-  assert.match(app, /removeAttribute\("inert"/);
-  assert.match(app, /e\.key === "Tab"/);
-  assert.match(app, /class: "super-status"/);
-  assert.match(app, /"aria-live":\s*"polite"/);
-  assert.match(app, /tabindex:\s*"-1"/);
-  assert.match(app, /function openElementMaxWidthDialog\(/);
-  assert.match(app, /openElementMaxWidthDialog\(/);
-  assert.match(app, /state\.media\.selectedPath/);
-  assert.match(app, /media-card selected|selected.*media-card|media-selected/);
-  assert.match(app, /superMenuNavIndex\(/);
-  assert.match(app, /updateSuperActive\(/);
-  assert.match(app, /superMenu\.recents/);
-  assert.match(app, /previousFocus/);
-  assert.match(app, /role:\s*"combobox"/);
-  assert.match(app, /"aria-activedescendant"/);
-  assert.match(app, /super-crumb/);
-  assert.match(app, /e\.key === "Backspace"[\s\S]{0,160}mode === "theme"/);
+  assert.match(renderer, /import \{[^}]*rememberSuperAction[^}]*\} from "\.\.\/super-menu\.js"/);
+  assert.match(renderer, /import \{[^}]*superMenuNavIndex[^}]*\} from "\.\.\/super-menu\.js"/);
+  assert.match(renderer, /import \{[^}]*highlightSuperLabel[^}]*\} from "\.\.\/super-menu\.js"/);
+  assert.match(renderer, /import \{[^}]*superMenuFallbackItems[^}]*\} from "\.\.\/super-menu\.js"/);
+  assert.match(renderer, /import \{[^}]*recordSuperFrequency[^}]*\} from "\.\.\/super-menu\.js"/);
+  assert.match(renderer, /import \{[^}]*selectionPageDraft[^}]*\} from "\.\.\/super-menu\.js"/);
+  assert.match(renderer, /SUPER_RECENT_KEY\s*=\s*"baseless\.superRecent"/);
+  assert.match(renderer, /SUPER_FREQUENCY_KEY\s*=\s*"baseless\.superFrequency"/);
+  assert.match(renderer, /rememberSuperAction\(/);
+  assert.match(renderer, /recordSuperFrequency\(/);
+  assert.match(renderer, /highlightSuperLabel\(/);
+  assert.match(renderer, /superMenuFallbackItems\(/);
+  assert.match(renderer, /selectionPageDraft\(/);
+  assert.match(renderer, /frequencies:\s*superMenu\.frequencies/);
+  assert.match(renderer, /super-head/);
+  assert.match(renderer, /super-head-badge/);
+  assert.match(renderer, /displayWorkspaceName\(state\.meta, state\.root\)[\s\S]{0,400}super-head/);
+  assert.match(renderer, /"Read-only"/);
+  assert.match(renderer, /"aria-modal":\s*"true"/);
+  assert.match(renderer, /setAttribute\("inert"/);
+  assert.match(renderer, /removeAttribute\("inert"/);
+  assert.match(renderer, /e\.key === "Tab"/);
+  assert.match(renderer, /class: "super-status"/);
+  assert.match(renderer, /"aria-live":\s*"polite"/);
+  assert.match(renderer, /tabindex:\s*"-1"/);
+  assert.match(renderer, /function openElementMaxWidthDialog\(/);
+  assert.match(renderer, /openElementMaxWidthDialog\(/);
+  assert.match(renderer, /state\.media\.selectedPath/);
+  assert.match(renderer, /media-card selected|selected.*media-card|media-selected/);
+  assert.match(renderer, /superMenuNavIndex\(/);
+  assert.match(renderer, /updateSuperActive\(/);
+  assert.match(renderer, /superMenu\.recents/);
+  assert.match(renderer, /previousFocus/);
+  assert.match(renderer, /role:\s*"combobox"/);
+  assert.match(renderer, /"aria-activedescendant"/);
+  assert.match(renderer, /super-crumb/);
+  assert.match(renderer, /e\.key === "Backspace"[\s\S]{0,160}mode === "theme"/);
 
-  const menuFn = /function currentSuperMenuItems\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menuFn = /function currentSuperMenuItems\(\)[\s\S]*?\n(?:  )?\}/.exec(superMenuView)?.[0] ?? "";
   assert.match(menuFn, /readonly:\s*workspaceReadonly\(\)/);
   assert.match(menuFn, /locked:/);
   assert.match(menuFn, /selectedText:\s*selectedTextOutsideAi\(\)\.trim\(\)/);
@@ -56,13 +59,13 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
     assert.match(menuFn, new RegExp(`${opt}:`), `currentSuperMenuItems passes ${opt}`);
   }
 
-  assert.match(app, /e\.key === "ArrowDown" \|\| e\.key === "ArrowUp"[\s\S]{0,500}previewSelectedSuperTheme\(\)/);
-  assert.match(app, /ArrowRight[\s\S]{0,220}theme-change[\s\S]{0,220}openSuperMenu\("theme"\)/);
+  assert.match(renderer, /e\.key === "ArrowDown" \|\| e\.key === "ArrowUp"[\s\S]{0,500}previewSelectedSuperTheme\(\)/);
+  assert.match(renderer, /ArrowRight[\s\S]{0,220}theme-change[\s\S]{0,220}openSuperMenu\("theme"\)/);
 
-  const handlersBlock = /const SUPER_ACTION_HANDLERS = \{[\s\S]*?\n\};/.exec(app)?.[0] ?? "";
+  const handlersBlock = /const SUPER_ACTION_HANDLERS(?:: [^=]+)? = \{[\s\S]*?\n(?:  )?\};/.exec(superMenuView)?.[0] ?? "";
   assert.ok(handlersBlock, "super action handlers live in a dispatch registry map");
-  assert.match(app, /async function executeSuperAction\(it\)[\s\S]*?SUPER_ACTION_HANDLERS[\s\S]*?\n\}/);
-  assert.doesNotMatch(app, /async function executeSuperAction\(it\)[\s\S]*?switch \(id\)/, "dispatch is registry-based, not a switch");
+  assert.match(renderer, /async function executeSuperAction\(it(?:: any)?\)[\s\S]*?SUPER_ACTION_HANDLERS[\s\S]*?\n(?:  )?\}/);
+  assert.doesNotMatch(renderer, /async function executeSuperAction\(it(?:: any)?\)[\s\S]*?switch \(id\)/, "dispatch is registry-based, not a switch");
 
   for (const id of [
     "new-page", "new-database", "search-pages", "library", "media", "calendar", "toggle-sidebar",
@@ -92,10 +95,10 @@ test("super menu UI wires fuzzy ranking, highlights, recents, navigation, fallba
   ]) {
     assert.ok(handlersBlock.includes(`"${id}":`), `SUPER_ACTION_HANDLERS handles ${id}`);
   }
-  assert.match(app, /openCalendarGotoDialog\(/);
-  assert.match(app, /workspace-restore-backup/);
-  assert.match(app, /api\.restoreWorkspaceBackup\?\./);
-  assert.match(app, /async function checkForUpdatesNow\(/);
+  assert.match(renderer, /openCalendarGotoDialog\(/);
+  assert.match(renderer, /workspace-restore-backup/);
+  assert.match(renderer, /api\.restoreWorkspaceBackup\?\./);
+  assert.match(settingsUpdates, /async function checkForUpdatesNow\(/);
   assert.match(handlersBlock, /"optimize-database":[\s\S]*?api\.request\("optimize_database"/);
   assert.match(handlersBlock, /"rebuild-search-index":[\s\S]*?api\.request\("rebuild_search_index"/);
   assert.match(handlersBlock, /"optimize-database":[\s\S]*?saved_bytes/);

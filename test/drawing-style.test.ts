@@ -13,6 +13,8 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
@@ -155,26 +157,26 @@ test("sloppiness has three visibly different levels while staying deterministic"
 });
 
 test("UI moves properties into a left-side panel, keeps top bar tools-only and wires connector text editing", () => {
-  assert.match(app, /drawing-properties-panel/);
-  assert.match(app, /function renderDrawingProps|renderDrawingProps\(/);
-  assert.match(app, /Stroke|stroke color|drawing-prop-label/);
-  assert.match(app, /Fill/);
-  assert.match(app, /highlightPaletteFor\(themeForSlot\(state\.theme, "drawing"\)\)/);
-  assert.match(app, /resolveDrawingStroke|resolveDrawingFill/);
-  assert.match(app, /sloppiness/);
-  assert.match(app, /strokeStyle/);
-  assert.match(app, /rounded/);
-  assert.match(app, /headStart/);
-  assert.match(app, /headEnd/);
-  assert.match(app, /route/);
-  assert.match(app, /type: "range"/);
-  assert.match(app, /opacity/);
-  assert.match(app, /DRAWING_STROKE_WIDTHS/);
-  assert.match(app, /textAlign/);
-  assert.match(app, /drawing-prop-align|Left|Center|Right/);
-  assert.match(app, /editConnectorText\(/);
-  assert.match(app, /dblclick|onCanvasDblClick/);
-  const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("));
+  assert.match(renderer, /drawing-properties-panel/);
+  assert.match(renderer, /function renderDrawingProps|renderDrawingProps\(/);
+  assert.match(renderer, /Stroke|stroke color|drawing-prop-label/);
+  assert.match(renderer, /Fill/);
+  assert.match(renderer, /highlightPaletteFor\(themeForSlot\(state\.theme, "drawing"\)\)/);
+  assert.match(renderer, /resolveDrawingStroke|resolveDrawingFill/);
+  assert.match(renderer, /sloppiness/);
+  assert.match(renderer, /strokeStyle/);
+  assert.match(renderer, /rounded/);
+  assert.match(renderer, /headStart/);
+  assert.match(renderer, /headEnd/);
+  assert.match(renderer, /route/);
+  assert.match(renderer, /type: "range"/);
+  assert.match(renderer, /opacity/);
+  assert.match(renderer, /DRAWING_STROKE_WIDTHS/);
+  assert.match(renderer, /textAlign/);
+  assert.match(renderer, /drawing-prop-align|Left|Center|Right/);
+  assert.match(renderer, /editConnectorText\(/);
+  assert.match(renderer, /dblclick|onCanvasDblClick/);
+  const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
   const topbar = /const toolBtns = new Map\(\);[\s\S]*?toolbar\.append\(el\("span", \{ class: "drawing-toolbar-spacer" \}\)/.exec(drawingFn)?.[0] ?? "";
   assert.ok(topbar, "found top toolbar construction");
   assert.doesNotMatch(topbar, /textSizeBtns|boldBtn|drawing-text-btn/, "properties are not in the top bar");
@@ -259,10 +261,10 @@ test("canvas background and default ink follow the active app theme", () => {
   assert.match(css, /\.drawing-canvas-wrap\s*\{[^}]*background:\s*var\(--bg\)/);
   assert.match(css, /\.drawing-svg\s*\{[^}]*background:\s*var\(--bg\)/);
   assert.match(css, /\.drawing-text-input\s*\{[^}]*background:\s*var\(--panel\)/);
-  assert.match(app, /themeCssVars\(state\.theme, state\.fontOptions\)/);
-  assert.match(app, /background:\s*[^,\n]*background/);
-  assert.match(app, /ink:/);
-  assert.match(app, /renderDrawingSvg\(scene, \{[\s\S]{0,260}background:/);
+  assert.match(renderer, /themeCssVars\(state\.theme, state\.fontOptions\)/);
+  assert.match(renderer, /background:\s*[^,\n]*background/);
+  assert.match(renderer, /ink:/);
+  assert.match(renderer, /renderDrawingSvg\(scene, \{[\s\S]{0,260}background:/);
   assert.match(guide, /theme/i);
   assert.match(adr, /theme/i);
 

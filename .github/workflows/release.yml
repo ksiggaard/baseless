@@ -14,6 +14,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: JS tests
+        run: npm run test:ts
+
+      - name: Check renderer and main syntax
+        run: |
+          node --check electron/renderer/app.js
+          node --check electron/main.js
+
+      - name: Rust tests
+        run: cargo test --manifest-path core/Cargo.toml
+
   prepare:
     runs-on: ubuntu-latest
     outputs:
@@ -63,7 +92,7 @@ jobs:
           path: release-notes.md
 
   build:
-    needs: prepare
+    needs: [prepare, test]
     strategy:
       fail-fast: false
       matrix:
@@ -106,6 +135,9 @@ jobs:
           else
             cargo build --release --manifest-path core/Cargo.toml
           fi
+
+      - name: Build renderer features
+        run: npm run build:renderer
 
       - name: Build installers (electron-builder)
         shell: bash

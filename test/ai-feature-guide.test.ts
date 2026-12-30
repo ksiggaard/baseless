@@ -13,6 +13,7 @@ import {
 } from "../electron/ai-feature-guide.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0095-ai-progressive-feature-guide.md", import.meta.url), "utf8");
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
@@ -217,9 +218,9 @@ test("advanced AI tool schemas and property normalization support pages, views, 
 });
 
 test("renderer serves feature guides, docs and ADR explain progressive disclosure", () => {
-  assert.match(app, /import \{[^}]*featureGuideFor[^}]*\} from "\.\.\/ai-feature-guide\.js"/);
-  assert.match(app, /case "read_feature_guide":/);
-  assert.match(app, /featureGuideFor\(/);
+  assert.match(aiPanel, /import \{[^}]*featureGuideFor[^}]*\} from "\.\.\/\.\.\/ai-feature-guide\.js"/);
+  assert.match(aiPanel, /case "read_feature_guide":/);
+  assert.match(aiPanel, /featureGuideFor\(/);
   assert.ok(existsSync(new URL("../electron/ai-feature-guide.d.ts", import.meta.url)));
   assert.match(guide, /read_feature_guide/);
   assert.match(guide, /progressive disclosure/i);

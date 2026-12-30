@@ -7,6 +7,8 @@ import {
 } from "../electron/renderer/drawing-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
@@ -38,18 +40,18 @@ test("drawing scenes can store a compact reference to an existing drawing block"
 });
 
 test("slash command can inline an existing drawing and live-resolve its source page", () => {
-  assert.match(app, /normalizeDrawingRef|setDrawingRef|drawingRefKey/);
-  assert.match(app, /__drawingembed/);
-  assert.match(app, /label: "Existing drawing"|Inline existing drawing/);
-  assert.match(app, /function openExistingDrawingChooser|openExistingDrawingChooser\(/);
-  assert.match(app, /function insertEmbeddedDrawingBlock|insertEmbeddedDrawingBlock\(/);
-  assert.match(app, /function loadDrawingRef|loadDrawingRef\(/);
-  assert.match(app, /state\.drawingRefs/);
-  assert.match(app, /api\.request\("page", \{ id: ref\.pageId \}\)|api\.request\("page", \{ id: [^}]*pageId/);
-  assert.match(app, /setDrawingRef\(/);
-  assert.match(app, /function openDrawingSourceFocus|openDrawingSourceFocus\(/);
-  assert.match(app, /parseDrawingBlock\(/);
-  assert.match(app, /if \(type === "drawing"\)/);
+  assert.match(renderer, /normalizeDrawingRef|setDrawingRef|drawingRefKey/);
+  assert.match(renderer, /__drawingembed/);
+  assert.match(renderer, /label: "Existing drawing"|Inline existing drawing/);
+  assert.match(renderer, /function openExistingDrawingChooser|openExistingDrawingChooser\(/);
+  assert.match(renderer, /function insertEmbeddedDrawingBlock|insertEmbeddedDrawingBlock\(/);
+  assert.match(renderer, /function loadDrawingRef|loadDrawingRef\(/);
+  assert.match(renderer, /state\.drawingRefs/);
+  assert.match(renderer, /api\.request\("page", \{ id: ref\.pageId \}\)|api\.request\("page", \{ id: [^}]*pageId/);
+  assert.match(renderer, /setDrawingRef\(/);
+  assert.match(renderer, /function openDrawingSourceFocus|openDrawingSourceFocus\(/);
+  assert.match(renderer, /parseDrawingBlock\(/);
+  assert.match(renderer, /if \(type === "drawing"\)/);
 });
 
 test("guide and ADR document inlining an existing drawing", () => {

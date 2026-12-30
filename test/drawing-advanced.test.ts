@@ -8,6 +8,9 @@ import {
 import { renderDrawingSvg, svgExportBounds } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock + pageEditor;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
@@ -83,19 +86,19 @@ test("hand-drawn shapes use sketchy double strokes", () => {
 });
 
 test("drawing blocks have a full-app focused view with icons and rotation/resize wiring", () => {
-  assert.match(app, /drawingFocus/);
-  assert.match(app, /function openDrawingFocus|openDrawingFocus\(/);
-  assert.match(app, /drawing-focus-main/);
-  assert.match(app, /drawing-focus-body/);
-  assert.match(app, /Back to page/);
-  assert.match(app, /open_in_full/);
-  assert.match(app, /data-rotate/);
-  assert.match(app, /resizeElementFromHandle/);
-  assert.match(app, /setRotation/);
+  assert.match(renderer, /drawingFocus/);
+  assert.match(renderer, /function openDrawingFocus|openDrawingFocus\(/);
+  assert.match(renderer, /drawing-focus-main/);
+  assert.match(renderer, /drawing-focus-body/);
+  assert.match(renderer, /Back to page/);
+  assert.match(renderer, /open_in_full/);
+  assert.match(renderer, /data-rotate/);
+  assert.match(renderer, /resizeElementFromHandle/);
+  assert.match(renderer, /setRotation/);
   for (const icon of ["near_me", "rectangle", "circle", "diamond", "arrow_forward", "title", "ballpen", "link", "delete", "download"]) {
-    assert.ok(app.includes(`"${icon}"`), `toolbar uses icon ${icon}`);
+    assert.ok(renderer.includes(`"${icon}"`), `toolbar uses icon ${icon}`);
   }
-  assert.match(app, /class: "mi"/);
+  assert.match(renderer, /class: "mi"/);
   assert.match(css, /\.drawing-focus-main/);
   assert.match(css, /\.drawing-focus-body/);
   assert.match(css, /\.drawing-tool-btn \.mi/);

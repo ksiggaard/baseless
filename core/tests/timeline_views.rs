@@ -245,3 +245,18 @@ fn timeline_writes_respect_locks_and_readonly_workspace() {
     let e = err(&mut conn, &root, "upsert_view", json!({"id": vid, "timeline": {"v": 1, "zoom": "week"}}));
     assert!(e.to_lowercase().contains("read-only") || e.to_lowercase().contains("readonly"), "{e}");
 }
+
+#[test]
+fn timeline_with_default_start_projects_date_fields_even_when_hidden() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = seed(&mut conn, &root);
+    let vid = ok(&mut conn, &root, "upsert_view", json!({
+        "tableId": tid, "name": "Default dates", "layout": "timeline",
+        "visible_columns": ["title"]
+    }))["id"].as_str().unwrap().to_string();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid, "viewId": vid}));
+    let first = t["rows"].as_array().unwrap().iter().find(|r| r["Name"] == "Alpha").unwrap();
+    assert_eq!(first["Start date"], "2026-01-10", "default timeline date fields must be projected: {t}");
+    assert_eq!(first["End date"], "2026-02-15", "{t}");
+}

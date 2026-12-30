@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { TABLER_ICONS, MATERIAL_TO_TABLER, tablerIconName, isTablerIconName } from "../electron/renderer/tabler-icons.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
+const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const html = readFileSync(new URL("../electron/renderer/index.html", import.meta.url), "utf8");
 const credits = readFileSync(new URL("../electron/renderer/credits-data.js", import.meta.url), "utf8");
@@ -48,9 +51,9 @@ test("renderer uses Tabler webfont and renders every .mi icon through the Tabler
   for (const token of ["decorateTablerIcon", "setTablerIcon", "node.classList.add(\"ti\",", "`ti-${"]) {
     assert.ok(app.includes(token), `app includes ${token}`);
   }
-  assert.match(app, /setTablerIcon\(icon, playing \? "pause" : "play_arrow"\)/);
-  assert.match(app, /setTablerIcon\(toggleCodeBtn, hidden \? "code" : "code_off"\)/);
-  assert.match(app, /setTablerIcon\(mi, state\.windowMaximized \? "box-multiple" : "square"\)/);
+  assert.match(mediaBlocks, /setTablerIcon\(icon, playing \? "pause" : "play_arrow"\)/);
+  assert.match(blockControls, /setTablerIcon\(toggleCodeBtn, hidden \? "code" : "code_off"\)/);
+  assert.match(topbarView, /setTablerIcon\(mi, state\.windowMaximized \? "box-multiple" : "square"\)/);
   assert.match(app, /TABLER_ICONS/);
   assert.ok((app.match(/TABLER_ICONS/g) || []).length >= 4, "all icon pickers use Tabler icons");
   assert.doesNotMatch(app, /MATERIAL_ICONS/);

@@ -5,6 +5,8 @@ import { keyboardShortcutGroups, filterKeyboardShortcuts } from "../electron/ren
 import { superMenuItems } from "../electron/renderer/super-menu.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+const renderer = app + superMenuView;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 
@@ -33,9 +35,9 @@ test("keyboard shortcut search filters by keys and description", () => {
 test("Keyboard shortcuts is in the super tool menu and opens a searchable overlay", () => {
   const items = superMenuItems({ platform: "linux", aiEnabled: true });
   assert.ok(items.some((it: any) => it.id === "keyboard-shortcuts"));
-  assert.match(app, /openKeyboardShortcuts\(/);
-  assert.match(app, /class: "shortcuts-overlay"/);
-  assert.match(app, /"keyboard-shortcuts": async \(\) => \{ openKeyboardShortcuts\(\); \}/);
+  assert.match(renderer, /openKeyboardShortcuts\(/);
+  assert.match(renderer, /class: "shortcuts-overlay"/);
+  assert.match(renderer, /"keyboard-shortcuts": async \(\) => \{ openKeyboardShortcuts\(\); \}/);
   assert.match(css, /\.shortcuts-overlay/);
   assert.match(guide, /Keyboard shortcuts/);
 });

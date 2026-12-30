@@ -199,6 +199,11 @@ test("columnKeyFor derives a unique key from the property name", () => {
   assert.equal(columnKeyFor("Name", ["name"]), "name_2");
   assert.equal(columnKeyFor("Name", ["name", "name_2"]), "name_3");
   assert.equal(columnKeyFor("Name", ["title"]), "name");
+  // Hidden row fields are reserved: a "Page" property must not become key "page".
+  assert.equal(columnKeyFor("Page", []), "page_2");
+  assert.equal(columnKeyFor("Position", []), "position_2");
+  assert.equal(columnKeyFor("Table id", []), "table_id_2");
+  assert.equal(columnKeyFor("Page", ["page_2"]), "page_3");
 });
 
 import { OPTION_COLORS, optionColorMap, optionNames } from "../electron/renderer/properties-model.js";

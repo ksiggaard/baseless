@@ -143,11 +143,41 @@ frontmatter/body shapes, asset paths) must add a `Migration` to
 - **Bundled guide**: `docs/guide/` (read-only workspace) is copied to
   `<userData>/guide` by `electron/guide-sync.js`; update it with code changes.
 
-## 9. Commit checklist
+## 9. Code guidelines & module boundaries
+
+Follow `docs/code-standards.md` (ADR-0129). These are judgment heuristics, not
+hard line quotas:
+
+- **Size prompts, not caps:** new production modules are comfortable around
+  200–300 lines (beyond ~500 is a review prompt unless cohesive/generated/
+  data/registry); functions ~40–50 (beyond ~80 invites a look at
+  responsibility/nesting/parameters). Split by responsibility, not line count.
+- **Legacy large files:** when touching one, extract the piece you're changing
+  if it makes the change safer, smaller to review or easier to test. Don't
+  require unrelated refactors or block small fixes because a file is big.
+  Prefer new feature logic in focused modules rather than growing
+  `electron/renderer/app.js`, which should gradually move toward wiring only.
+- **SOLID as a lens:** one reason to change per module/function (SRP),
+  data/registries when natural (OCP), shared contracts/helpers like `rowValue`
+  (LSP), narrow explicit contexts (ISP), pure plain-data models with side
+  effects at the edges (DIP). Avoid premature abstraction and module-level
+  mutable globals without a reset.
+- **Layer direction:** core owns workspace/mutation semantics; Electron main
+  owns OS/IPC adapters; preload is a narrow typed bridge; renderer models are
+  DOM-free/node-testable where practical and don't import the app shell or
+  Electron/DOM APIs.
+- New/changed pure JS model modules get JSDoc types and join
+  `tsconfig.jscheck.json` when practical. No hard line-count CI gate.
+
+## 10. Commit checklist
 
 - [ ] Failing test existed and was seen failing before the fix/feature.
 - [ ] Full Rust + TS suites green; typecheck clean.
 - [ ] ADR added/updated if a decision was made.
 - [ ] Workspace format change has a bundled migration + guide `schema_version` (ADR-0025).
 - [ ] No build artifacts or local-only files staged (`git status`).
+- [ ] Code guidelines considered (`docs/code-standards.md`): changes are
+      reasonably scoped, new logic has a sensible home (not needlessly grown
+      into `app.js` or another giant file), and any unusual exception has a
+      reason in the PR/commit message.
 - [ ] Commit message: `type(scope): what` and, in the body, why + any ruling.

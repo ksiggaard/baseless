@@ -3,6 +3,10 @@
 //! rules: pages are markdown with YAML frontmatter, databases are immutable
 //! checksummed NDJSON segments.
 use crate::db;
+use crate::row_model::{
+    check_column_label, is_reserved_column_key, is_reserved_column_label,
+    reserved_column_key_error,
+};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -207,10 +211,7 @@ pub fn create_extension(sync_root: &Path, conn: &mut Connection, source_table_id
     Ok(Created { id, path: format!("log/{filename}") })
 }
 
-/// Column keys with the reserved extension prefix are rejected on every table.
-fn is_reserved_column_key(key: &str) -> bool {
-    key.starts_with("__ext__/")
-}
+
 
 fn norm_column_label(label: &str) -> String {
     label.trim().to_lowercase()
@@ -4166,7 +4167,7 @@ pub fn column_key_for(name: &str, existing: &[String]) -> String {
     }
     let base = base.trim_matches('_').to_string();
     let mut base = if base.is_empty() { "prop".to_string() } else { base };
-    let taken = |k: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(k));
+    let taken = |k: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(k)) || is_reserved_column_key(k);
     if !taken(&base) {
         return base;
     }
@@ -4416,7 +4417,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     }
     ensure_table_context_unlocked(conn, table_id)?;
     if is_reserved_column_key(key) {
-        return Err("column keys beginning with '__ext__/' are reserved".into());
+        return Err(reserved_column_key_error(key));
     }
     let dup: bool = conn
         .query_row("SELECT 1 FROM columns WHERE table_id = ?1 AND key = ?2 AND deleted = 0 AND overlay = ''", rusqlite::params![table_id, key], |_| Ok(true))
@@ -4426,6 +4427,7 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
     }
     let ftype = field_type.unwrap_or("scalar");
     let effective_label = label.map(|l| l.trim()).filter(|l| !l.is_empty()).unwrap_or(key);
+    check_column_label(effective_label)?;
     if crate::db::table_source_id(conn, table_id).is_some() {
         validate_extension_column_spec(conn, ftype, config, opts)?;
     }
@@ -4473,6 +4475,11 @@ pub fn add_column(sync_root: &Path, conn: &mut Connection, table_id: &str, key: 
             .filter(|s| !s.is_empty())
             .unwrap_or(&source_name)
             .to_string();
+        let rev_label = if is_reserved_column_label(&rev_label) {
+            format!("{} (reverse)", rev_label.trim())
+        } else {
+            rev_label
+        };
         let mut existing = table_column_keys(conn, target);
         // A self-relation adds the reverse column to the same table, so the
         // forward key (about to be written) must count for collision suffixing.
@@ -4549,9 +4556,10 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
     };
     ensure_table_context_unlocked(conn, &table_id)?;
     if is_reserved_column_key(&key) {
-        return Err("column keys beginning with '__ext__/' are reserved".into());
+        return Err(reserved_column_key_error(&key));
     }
     let new_label_eff = label.unwrap_or(&old_label);
+    check_column_label(new_label_eff)?;
     let proposed_type = field_type.unwrap_or(&old_type);
     if crate::db::table_source_id(conn, &table_id).is_some() {
         let proposed_cfg: Option<Value> = match config {
@@ -4713,6 +4721,11 @@ pub fn update_column(sync_root: &Path, conn: &mut Connection, column_id: &str, l
             .filter(|s| !s.is_empty())
             .unwrap_or(&source_name)
             .to_string();
+        let rev_label = if is_reserved_column_label(&rev_label) {
+            format!("{} (reverse)", rev_label.trim())
+        } else {
+            rev_label
+        };
         let mut existing = table_column_keys(conn, target);
         if target == table_id && !existing.iter().any(|k| k == &key) {
             existing.push(key.clone());
@@ -5142,7 +5155,7 @@ pub fn add_row(sync_root: &Path, conn: &mut Connection, table_id: &str, fields: 
     let caller_fields = fields.and_then(|v| v.as_object()).cloned().unwrap_or_default();
     for k in caller_fields.keys() {
         if is_reserved_column_key(k) {
-            return Err("field keys beginning with '__ext__/' are reserved".into());
+            return Err(reserved_column_key_error(k));
         }
     }
     // Template preset properties are the base; caller-supplied fields win.
@@ -6076,7 +6089,7 @@ pub fn set_cell(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str
 
 pub fn set_cell_in_table(sync_root: &Path, conn: &mut Connection, row_id: &str, key: &str, value: &Value, table_id: Option<&str>) -> Result<Value, String> {
     if is_reserved_column_key(key) {
-        return Err("field keys beginning with '__ext__/' are reserved".into());
+        return Err(reserved_column_key_error(key));
     }
     let row: Option<(String, String)> = conn
         .query_row("SELECT table_id, overlay FROM rows WHERE id = ?1 AND deleted = 0 AND overlay = ''", rusqlite::params![row_id], |r| Ok((r.get(0)?, r.get(1)?)))

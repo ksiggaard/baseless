@@ -3,16 +3,17 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 
 test("Home, Library, Media and Calendar are pinned as icon-only sidebar tools", () => {
-  const content = /function renderSidebarContent\(\)\s*\{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const content = /function renderSidebarContent\(\)\s*\{[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.ok(content, "found renderSidebarContent");
   assert.match(content, /renderSidebarPinnedTools\(\)/);
   assert.doesNotMatch(content, /sidebar-library-row/);
   assert.doesNotMatch(content, /sidebar-home-row/);
-  const helper = /function renderSidebarPinnedTools\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const helper = /function renderSidebarPinnedTools\(\)[\s\S]*?\n  \}/.exec(sidebarView)?.[0] ?? "";
   assert.ok(helper, "found renderSidebarPinnedTools");
   for (const token of ["sidebar-pinned-tools", "sidebar-pinned-btn", "Home", "Library", "Media", "Calendar", "home", "library_books", "image", "calendar_month", "aria-label"]) {
     assert.ok(helper.includes(token), `pinned tools include ${token}`);

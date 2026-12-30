@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import katex from "../electron/renderer/math.bundle.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages;
+const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0111-math-and-graphing-calculator-blocks.md", import.meta.url), "utf8");
@@ -25,21 +28,21 @@ test("renderer wires math and graphing calculator blocks, slash commands, slides
     "Graphing calculator", "sampleGraph", "graphNiceTicks",
     "math-source-toggle", "graph-source-toggle", "source-hidden", "Show formula", "Hide formula",
   ]) {
-    assert.ok(app.includes(token), `renderer includes ${token}`);
+    assert.ok((app + diagramBlocks).includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /type: "__math"/);
-  assert.match(app, /type: "__graph"/);
-  assert.match(app, /b\.type = type === "__math" \? "math" : "graph"/);
-  assert.match(app, /b\.type === "math"/);
-  assert.match(app, /b\.type === "graph"/);
-  assert.match(app, /scheduleMathRender\(host, b\.text \|\| "", true\)/);
-  assert.match(app, /renderGraphPreview\(host, \{ text: b\.text \|\| "", __graphZoom: 1 \}\)/);
+  assert.match(renderer, /type: "__math"/);
+  assert.match(renderer, /type: "__graph"/);
+  assert.match(renderer, /b\.type = type === "__math" \? "math" : "graph"/);
+  assert.match(renderer, /b\.type === "math"/);
+  assert.match(renderer, /b\.type === "graph"/);
+  assert.match(renderer, /scheduleMathRender\(host, b\.text \|\| "", true\)/);
+  assert.match(renderer, /renderGraphPreview\(host, \{ text: b\.text \|\| "", __graphZoom: 1 \}\)/);
   assert.match(css, /\.math-block/);
   assert.match(css, /\.graph-svg\s*\{[^}]*width:\s*100%/);
   assert.match(css, /\.graph-axis-line/);
   assert.match(css, /\.math-source/);
   assert.match(css, /\.math-block\.source-hidden \.math-source/);
-  assert.match(app, /block\.preview_only = block\.preview_only !== true/);
+  assert.match(diagramBlocks, /block\.preview_only = block\.preview_only !== true/);
   assert.match(guide, /hide\/show formula toggle/i);
   assert.match(guide, /```math preview/);
   assert.match(guide, /## Math blocks/);

@@ -107,19 +107,21 @@ test("Ctrl/Cmd+Shift+P opens the super tool menu and is wired in the app and gui
   assert.equal(isSuperMenuShortcut(ev("x")), false);
   assert.equal(isSuperMenuShortcut(null), false);
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+  const renderer = app + superMenuView;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/01-getting-started.md", import.meta.url), "utf8");
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
-  assert.match(app, /openSuperMenu/);
-  assert.match(app, /renderSuperMenu/);
-  assert.match(app, /super-overlay/);
-  assert.match(app, /page-add-to-db/);
+  assert.match(renderer, /openSuperMenu/);
+  assert.match(renderer, /renderSuperMenu/);
+  assert.match(renderer, /super-overlay/);
+  assert.match(renderer, /page-add-to-db/);
   assert.match(css, /\.super-overlay\s*\{/);
   assert.match(guide, /Super tool menu/);
   assert.match(preload, /zoom: \(action\)/);
   assert.match(main, /zoom:action/);
-  assert.match(app, /api\.zoom\?\.\("in"\)/);
+  assert.match(renderer, /api\.zoom\?\.\("in"\)/);
 });
 
 test("super menu search is fuzzy, ranked, searches shortcuts and reports match positions", () => {

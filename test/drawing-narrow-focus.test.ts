@@ -3,8 +3,10 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
-const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.indexOf("\nfunction renderBlockRow("));
+const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 test("narrow drawing focus view fills the available canvas instead of leaving an auto-height SVG box", () => {
   const wrapRule = /\.drawing-focus-body \.drawing-canvas-wrap\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";

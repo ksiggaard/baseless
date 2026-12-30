@@ -9,11 +9,13 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
-const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.indexOf("\nfunction renderBlockRow("));
+const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 test("drawing scenes persist color mode, grid and snap settings and snap points to the grid", () => {
   assert.equal(DRAWING_GRID_SIZE, 20);
@@ -73,11 +75,11 @@ test("renderer draws a subtle blueprint-style fine grid when scene grid is enabl
 });
 
 test("app exposes light/dark/theme canvas modes, grid and snap toggles, and snaps shapes/connectors/text", () => {
-  assert.match(app, /DRAWING_GRID_SIZE|snapPointToGrid|snapToGrid/);
-  assert.match(app, /normalizeDrawingColorMode/);
-  assert.match(app, /setDrawingColorMode/);
-  assert.match(app, /setDrawingGrid/);
-  assert.match(app, /setDrawingSnap/);
+  assert.match(renderer, /DRAWING_GRID_SIZE|snapPointToGrid|snapToGrid/);
+  assert.match(renderer, /normalizeDrawingColorMode/);
+  assert.match(renderer, /setDrawingColorMode/);
+  assert.match(renderer, /setDrawingGrid/);
+  assert.match(renderer, /setDrawingSnap/);
   assert.match(drawingFn, /const optionsBtn = el\("button"/);
   assert.match(drawingFn, /class: "drawing-options-menu"/);
   for (const label of ["Light", "Dark", "Theme", "Grid", "Snap to grid"]) {
@@ -87,8 +89,8 @@ test("app exposes light/dark/theme canvas modes, grid and snap toggles, and snap
   assert.match(drawingFn, /data-grid-toggle/);
   assert.match(drawingFn, /data-snap-toggle/);
   // Canvas themes resolve fixed light/dark plus current app theme.
-  assert.match(app, /mode === "light"[\s\S]{0,120}#ffffff/);
-  assert.match(app, /mode === "dark"[\s\S]{0,120}#12141a/);
+  assert.match(renderer, /mode === "light"[\s\S]{0,120}#ffffff/);
+  assert.match(renderer, /mode === "dark"[\s\S]{0,120}#12141a/);
   // Snapping wired into creation, text, moving/resizing and connector endpoints.
   assert.match(drawingFn, /scene\.snap/);
   assert.match(drawingFn, /snapPointToGrid\(pt\.x, pt\.y\)|snapPointToGrid\(/);

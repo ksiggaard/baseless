@@ -1,4 +1,5 @@
 node_modules/
+electron/renderer/features/*.js
 *.sqlite
 *.sqlite-*
 dist/

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
 const jobs = readFileSync(new URL("../electron/git-jobs.js", import.meta.url), "utf8");
@@ -21,10 +22,10 @@ test("Git auto-sync runs on a configurable timer through the Git worker", () => 
 });
 
 test("Git settings offer auto-sync at 1, 2, 5, 10, 30 or 60 minutes (default 2) and explain only-when-changed", () => {
-  assert.match(app, /Auto-sync/);
+  assert.match(gitView, /Auto-sync/);
   assert.match(app, /autoSyncMinutes/);
   for (const v of ["1", "2", "5", "10", "30", "60"]) {
-    assert.ok(app.includes(`Every ${v === "1" ? "minute" : "minutes"}`) || app.includes(`value: "${v}"`) || app.includes(`[1, 2, 5, 10, 30, 60]`), `interval ${v} offered`);
+    assert.ok((app + gitView).includes(`Every ${v === "1" ? "minute" : "minutes"}`) || (app + gitView).includes(`value: "${v}"`) || gitView.includes(`[1, 2, 5, 10, 30, 60]`), `interval ${v} offered`);
   }
   assert.match(guide, /Auto-sync/);
   assert.match(guide, /1, 2, 5, 10, 30, 60|1\/2\/5\/10\/30\/60/);

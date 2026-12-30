@@ -48,12 +48,13 @@ test("image names become .webp and SVG/GIF images are preserved", () => {
 
 test("all image storage paths compress before saving and settings expose image quality", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const settingsApp = readFileSync(new URL("../electron/renderer/features/settings-application-card.ts", import.meta.url), "utf8");
   const prefs = readFileSync(new URL("../electron/ui-prefs.js", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(app, /from "\.\.\/image-compress\.js"/);
   assert.match(app, /compressImageBase64/);
-  assert.match(app, /imageQuality/);
-  assert.match(app, /Image quality/);
+  assert.match(app + settingsApp, /imageQuality/);
+  assert.match(settingsApp, /Image quality/);
   assert.match(prefs, /imageQuality/);
   assert.match(guide, /WebP/);
   assert.match(guide, /4K|3840/);

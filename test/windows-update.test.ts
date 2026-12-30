@@ -41,12 +41,13 @@ test("Windows updater rejects non-Windows platforms, missing installers and spaw
 test("main downloads Windows updates ready to install and exits into the silent installer on apply", () => {
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const settingsUpdates = readFileSync(new URL("../electron/renderer/features/settings-updates.ts", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(main, /installWindowsUpdate/);
   assert.match(main, /process\.platform === "win32"[\s\S]{0,160}canApply:\s*true/);
   assert.match(main, /installWindowsUpdate\(\{\s*installerPath/);
   assert.match(main, /updates:apply[\s\S]{0,2200}app\.exit\(0\)/);
-  assert.match(app, /Restart & update installs the downloaded update and reopens Baseless/);
+  assert.match(settingsUpdates, /Restart & update installs the downloaded update and reopens Baseless/);
   assert.match(guide, /On Windows, click \*\*Restart & update\*\*/);
   assert.doesNotMatch(guide, /On Windows, the verified installer is saved to/);
 });

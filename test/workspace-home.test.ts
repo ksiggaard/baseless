@@ -7,6 +7,8 @@ import {
 } from "../electron/renderer/home-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const homeView = readFileSync(new URL("../electron/renderer/features/home-view.ts", import.meta.url), "utf8");
+const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0121-workspace-home.md", import.meta.url), "utf8");
@@ -100,9 +102,10 @@ test("home model builds recent items, upcoming dates, pinned rows and insights",
 
 test("Workspace Home UI, sidebar, pin actions, context menus, guide and ADR are wired", () => {
   assert.match(app, /from "\.\/home-model\.js"/);
+  assert.match(app, /from "\.\/features\/home-view\.js"/);
   assert.match(app, /function openHome\(/);
   assert.match(app, /function loadHome\(/);
-  assert.match(app, /function renderHomeView\(/);
+  assert.match(homeView, /export function renderHomeView\(/);
   assert.match(app, /workspace_set_home/);
   assert.match(app, /function updateHomeConfig\(/);
   assert.match(app, /function recordHomeActivity\(/);
@@ -113,12 +116,12 @@ test("Workspace Home UI, sidebar, pin actions, context menus, guide and ADR are 
   assert.match(app, /home-btn|openHome\(/);
   assert.match(app, /"Home"/);
   assert.match(app, /home-sidebar-row|sidebar-home|openHome/);
-  assert.match(app, /renderHomeView\(\)/);
-  assert.match(app, /home-recent/);
-  assert.match(app, /home-upcoming/);
-  assert.match(app, /home-insights/);
-  assert.match(app, /home-pinned/);
-  assert.match(app, /Good (?:morning|afternoon|evening)|Welcome/);
+  assert.match(app + pageEditor, /renderHomeView\(\{/);
+  assert.match(homeView, /home-recent/);
+  assert.match(homeView, /home-upcoming/);
+  assert.match(homeView, /home-insights/);
+  assert.match(homeView, /home-pinned/);
+  assert.match(homeView, /Good (?:morning|afternoon|evening)|Welcome/);
   assert.match(css, /\.home-(?:hero|grid|card|recent|upcoming|insights|pinned)/);
   assert.match(guide, /Home/i);
   assert.match(guide, /pin/i);

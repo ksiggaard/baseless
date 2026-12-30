@@ -8,6 +8,8 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
@@ -66,12 +68,12 @@ test("shape text round-trips in compact drawing storage and renders wrapped/cent
 });
 
 test("double-clicking a shape edits its owned textbox and toolbar styles apply to shape text", () => {
-  assert.match(app, /function editShapeText|editShapeText\(/);
-  assert.match(app, /Double-click|dblclick|onCanvasDblClick/);
-  assert.match(app, /fitShapeText/);
-  assert.match(app, /setShapeText|shapeTextLayout/);
-  assert.match(app, /el\.type === "rect" \|\| el\.type === "ellipse" \|\| el\.type === "diamond"|isShapeType/);
-  assert.match(app, /sel && sel\.type === "text"[\s\S]{0,180}sel\.type === "rect"|sel\.type === "text" \|\|/);
+  assert.match(renderer, /function editShapeText|editShapeText\(/);
+  assert.match(renderer, /Double-click|dblclick|onCanvasDblClick/);
+  assert.match(renderer, /fitShapeText/);
+  assert.match(renderer, /setShapeText|shapeTextLayout/);
+  assert.match(renderer, /el\.type === "rect" \|\| el\.type === "ellipse" \|\| el\.type === "diamond"|isShapeType/);
+  assert.match(renderer, /sel && sel\.type === "text"[\s\S]{0,180}sel\.type === "rect"|sel\.type === "text" \|\|/);
   assert.ok(css.includes(".drawing-shape-text"));
   assert.match(guide, /Double-click.*shape|shape.*Double-click/i);
   assert.match(guide, /wrap/i);

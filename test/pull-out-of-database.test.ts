@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const superMenuView = readFileSync(new URL("../electron/renderer/features/super-menu-view.ts", import.meta.url), "utf8");
+const renderer = app + superMenuView;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const guideDb = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
@@ -10,9 +12,9 @@ const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", impor
 const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");
 
 test("row pages can be pulled out into the sidebar or under another page with a property-loss warning", () => {
-  assert.match(app, /function openPullOutOfDatabaseDialog\(/);
+  assert.match(renderer, /function openPullOutOfDatabaseDialog\(/);
   assert.match(app, /api\.request\("detach_row_page", \{ pageId/);
-  assert.match(app, /Sidebar \(top level\)/);
+  assert.match(renderer, /Sidebar \(top level\)/);
   assert.match(app, /Inside a page/);
   const dialog = /function openPullOutOfDatabaseDialog\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.ok(dialog, "found openPullOutOfDatabaseDialog");
@@ -21,9 +23,9 @@ test("row pages can be pulled out into the sidebar or under another page with a 
   assert.match(dialog, /pull-out-pages/);
   assert.match(dialog, /descendantIds\(/, "does not offer the page or its descendants as destinations");
   for (const token of ["Pull out of database…", "openPullOutOfDatabaseDialog", "detach_row_page"]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.ok((app.match(/openPullOutOfDatabaseDialog\(/g) || []).length >= 4, "page menu, row menu and board card menu all offer it");
+  assert.ok((renderer.match(/openPullOutOfDatabaseDialog\(/g) || []).length >= 4, "page menu, row menu and board card menu all offer it");
   assert.match(css, /\.pull-out-warning\s*\{/);
   assert.match(css, /\.pull-out-pages\s*\{/);
 });

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
 test("row and template pages never show the locked built-in page-properties panel", () => {
@@ -10,7 +11,7 @@ test("row and template pages never show the locked built-in page-properties pane
   assert.ok(panel, "found renderPropsPanel");
   assert.match(panel, /isRowOrTemplatePageData\(sel\.data\)/, "row/template pages opt out of locked page properties");
   assert.match(app, /function isRowOrTemplatePageData\(data\)/);
-  const menu = /function renderPageMenu\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function renderPageMenu\(\) \{[\s\S]*?\n  \}/.exec(pageMenu)?.[0] ?? "";
   assert.ok(menu, "found renderPageMenu");
   assert.match(menu, /rowPageNoPropsPanel/);
   assert.match(guide, /Locked page properties/);

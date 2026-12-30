@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
+const renderer = app + sidebarView;
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 
 test("Settings and Workspace open in their own reusable tabs", () => {
@@ -21,8 +24,8 @@ test("Settings and Workspace open in their own reusable tabs", () => {
   assert.match(workspace, /state\.selection = \{ kind: "workspace" \}/);
 
   // Opening menu entries/shortcuts/welcome/AI links routes through the tab helpers.
-  assert.match(app, /if \(id === "settings"\)\s*\{\s*openSettings\(\);\s*return;\s*\}/);
-  assert.match(app, /if \(id === "workspace"\)\s*\{\s*openWorkspaceView\(\);\s*return;\s*\}/);
+  assert.match(renderer, /if \(id === "settings"\)\s*\{\s*openSettings\(\);\s*return;\s*\}/);
+  assert.match(renderer, /if \(id === "workspace"\)\s*\{\s*openWorkspaceView\(\);\s*return;\s*\}/);
   assert.match(app, /isSettingsShortcut\(e\)[\s\S]{0,120}openSettings\(\)/);
   assert.doesNotMatch(app, /state\.selection = \{ kind: "settings" \};\s*render\(\);/);
   assert.doesNotMatch(app, /state\.selection = \{ kind: "workspace" \};\s*render\(\);/);
@@ -30,7 +33,7 @@ test("Settings and Workspace open in their own reusable tabs", () => {
   // Switching/closing tabs restores the right selection; tab chrome has icons.
   assert.match(app, /if \(kind === "settings"\)\s*\{\s*state\.selection = \{ kind: "settings" \};?\s*return;\s*\}/);
   assert.match(app, /if \(kind === "workspace"\)\s*\{\s*state\.selection = \{ kind: "workspace" \};?\s*return;\s*\}/);
-  const tabBar = /function renderTabBar\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const tabBar = /function renderTabBar\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.match(tabBar, /"settings"/);
   assert.match(tabBar, /"workspaces"/);
   assert.match(guide, /Settings.*tab|tab.*Settings/i);

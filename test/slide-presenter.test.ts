@@ -11,6 +11,9 @@ import {
 import { choosePresenterPlacement } from "../electron/presenter-window.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
+const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
+const renderer = app + slidesAccordion + slidesPages;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -103,22 +106,22 @@ test("slide speaker notes UI and second-screen presenter flow are wired", () => 
     "onSlidesPresenterCommand", "onSlidesPresenterClosed", "handleSlidesPresenterCommand",
     "activeSlidesPlayer", "sendPresenterState", "presenterCommandFromKey",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
   // Button in preview + notes editor in slide accordion + presenter sync hooks.
-  const previewFn = /function renderSlidesPreviewPanel\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const previewFn = /function renderSlidesPreviewPanel\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.match(previewFn, /slides-second-screen-btn/);
   assert.match(previewFn, /openSlidesSecondScreen\(/);
-  const accordionFn = /function renderSlidesAccordion\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const accordionFn = /function renderSlidesAccordion\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.match(accordionFn, /slide-speaker-notes/);
   assert.match(accordionFn, /Speaker notes/);
-  const playerFn = /function openSlidesPlayer\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const playerFn = /function openSlidesPlayer\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.match(playerFn, /slidesPresenterActive/);
   assert.match(playerFn, /api\.updateSlidesPresenter/);
   assert.match(playerFn, /activeSlidesPlayer/);
   assert.match(playerFn, /presenter-mode/);
   assert.match(playerFn, /nextTitle/);
-  assert.match(app, /nextHtml: nextCanvas \? nextCanvas\.outerHTML/);
+  assert.match(renderer, /nextHtml: nextCanvas \? nextCanvas\.outerHTML/);
   assert.match(css, /\.slides-player-overlay\.presenter-mode \.slides-player-controls[^{]*\{[^}]*display:\s*none/);
   assert.match(css, /\.slides-player-overlay\.presenter-mode \.slides-player-overview-btn[^{]*\{[^}]*display:\s*none/);
   assert.match(presenterJs, /nextTitle/);

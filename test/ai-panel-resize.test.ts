@@ -6,6 +6,8 @@ import {
 } from "../electron/renderer/ai-sheet.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
+const renderer = app + aiPanel;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const dbGuide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
@@ -23,18 +25,18 @@ test("AI sidebar width clamps between a usable minimum and a viewport-aware maxi
 });
 
 test("right AI sidebar has a drag handle on its left edge that resizes and persists width", () => {
-  assert.match(app, /import \{[^}]*clampAiPanelWidth[^}]*\} from "\.\/ai-sheet\.js"/);
-  assert.match(app, /function startAiPanelResize\(/);
-  assert.match(app, /class: "ai-panel-resizer"/);
-  assert.match(app, /aria-orientation": "vertical"/);
-  assert.match(app, /baseless\.aiPanelWidth/);
-  assert.match(app, /state\.ai\.panelWidth/);
-  assert.match(app, /startAiPanelResize\(panel, resizeHandle/);
-  assert.match(app, /--ai-panel-width/);
-  const resize = /function startAiPanelResize\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(aiPanel, /import \{[^}]*clampAiPanelWidth[^}]*\} from "\.\.\/ai-sheet\.js"/);
+  assert.match(renderer, /function startAiPanelResize\(/);
+  assert.match(renderer, /class: "ai-panel-resizer"/);
+  assert.match(renderer, /aria-orientation": "vertical"/);
+  assert.match(renderer, /baseless\.aiPanelWidth/);
+  assert.match(renderer, /state\.ai\.panelWidth/);
+  assert.match(renderer, /startAiPanelResize\(panel, resizeHandle/);
+  assert.match(renderer, /--ai-panel-width/);
+  const resize = /function startAiPanelResize\([^)]*\)[\s\S]*?\n  \}/.exec(aiPanel)?.[0] ?? "";
   assert.ok(resize, "found startAiPanelResize");
   assert.match(resize, /clampAiPanelWidth\(/);
-  const persist = /function persistAiPanelWidth\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const persist = /function persistAiPanelWidth\([^)]*\)[\s\S]*?\n  \}/.exec(aiPanel)?.[0] ?? "";
   assert.ok(persist, "found persistAiPanelWidth");
   assert.match(persist, /localStorage\.setItem\("baseless\.aiPanelWidth"/);
   assert.match(css, /\.ai-panel-resizer\s*\{/);
@@ -51,8 +53,8 @@ test("page side panel docks beside the AI sidebar instead of being overlapped or
   assert.match(css, /body:has\(\.card-modal-overlay\.panel\) #app\[data-ai-placement="right"\] \.ai-panel\.open\s*\{[^}]*z-index:\s*1[1-9]\d/);
   assert.match(css, /body:has\(\.card-modal-overlay\.panel\)[^{]*\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*right:\s*var\(--ai-panel-width/);
   assert.match(css, /\.card-modal-overlay\.panel \.card-modal-panel\s*\{[^}]*transition:\s*right/);
-  assert.match(app, /document\.documentElement\.style\.setProperty\("--ai-panel-width"/);
-  assert.match(app, /state\.ai\.panelWidth/);
+  assert.match(renderer, /document\.documentElement\.style\.setProperty\("--ai-panel-width"/);
+  assert.match(renderer, /state\.ai\.panelWidth/);
   assert.match(dbGuide, /AI sidebar/i);
   assert.match(dbGuide, /side-by-side|beside|stuck/i);
 });

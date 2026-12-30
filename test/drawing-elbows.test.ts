@@ -16,6 +16,8 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const svgSrc = readFileSync(new URL("../electron/renderer/drawing-svg.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -84,7 +86,7 @@ test("selected elbow connectors expose draggable elbow and add-elbow handles, no
 
 test("UI wires elbow dragging, adding elbows by dragging segment handles, clearing and docs", () => {
   for (const token of ["ensureConnectorWaypoints", "setConnectorWaypoint", "insertConnectorWaypoint", "clearConnectorWaypoints", "data-elbow", "data-add-elbow", "Reset elbows"]) {
-    assert.ok(app.includes(token), `app wires ${token}`);
+    assert.ok(renderer.includes(token), `app wires ${token}`);
   }
   for (const token of ["drawing-elbow-handle", "drawing-elbow-add", "data-elbow", "data-add-elbow"]) {
     assert.ok(svgSrc.includes(token), `drawing SVG renders ${token}`);

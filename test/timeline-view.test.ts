@@ -13,6 +13,7 @@ import { normalizeViewLayout } from "../electron/renderer/filter-model.js";
 import { normalizeInlineConfig, buildInlineTableData, updateInlineViewOptions, upsertInlineView } from "../electron/renderer/inline-database.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const timelineView = readFileSync(new URL("../electron/renderer/features/timeline-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0069-timeline-view.md", import.meta.url), "utf8");
@@ -315,7 +316,7 @@ test("timeline UI, CSS, guide and ADR are wired", () => {
     "timeline-group-head", "timeline-today-line", "timeline-notice", "timeline-undated",
     "timeline-empty", "timeline-options-btn",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok((app + timelineView).includes(token), `renderer includes ${token}`);
   }
   for (const sel of [
     ".db-timeline-wrap", ".timeline-toolbar", ".timeline-zoom", ".timeline-scroll",
@@ -342,7 +343,7 @@ test("timeline UI, CSS, guide and ADR are wired", () => {
 });
 
 test("timeline tooltip does not render null placeholders when there are no properties or notes", () => {
-  const body = /function showTimelineTooltip\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const body = /function showTimelineTooltip\([\s\S]*?\n  \}/.exec(timelineView)?.[0] ?? "";
   assert.ok(body, "found showTimelineTooltip");
   assert.doesNotMatch(body, /replaceChildren\(head, rowsNode, notesNode\)/);
   assert.match(body, /replaceChildren\(\.\.\.\[head, rowsNode, notesNode\]\.filter\(Boolean\)\)/);

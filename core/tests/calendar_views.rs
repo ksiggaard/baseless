@@ -134,3 +134,19 @@ fn calendar_options_on_all_rows_and_hidden_date_projection() {
     assert_eq!(dbview["calendar"], json!({"dates": ["start", "due"], "properties": ["notes"], "show_property_names": false}));
     assert_eq!(raw["id"], tid);
 }
+
+#[test]
+fn calendar_with_default_dates_projects_all_date_fields_even_when_hidden() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let tid = seed(&mut conn, &root);
+    let vid = ok(&mut conn, &root, "upsert_view", json!({
+        "tableId": tid, "name": "All dates", "layout": "calendar",
+        "visible_columns": ["title"]
+    }))["id"].as_str().unwrap().to_string();
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid, "viewId": vid}));
+    let first = t["rows"].as_array().unwrap().iter().find(|r| r["Name"] == "Launch").unwrap();
+    assert_eq!(first["Start"], "2026-12-19", "default calendar date fields must be projected: {t}");
+    assert_eq!(first["Due"], "2026-12-20/2026-12-22", "{t}");
+    assert_eq!(first["At"], "2026-12-19T14:30", "{t}");
+}

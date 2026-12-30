@@ -3,6 +3,11 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
+const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
+const viewCoverChrome = readFileSync(new URL("../electron/renderer/features/view-cover-chrome.ts", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
+const renderer = app + viewCoverChrome;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
@@ -16,10 +21,10 @@ test("UI exposes Private as a separate visible state from Lock and wires set_pri
   assert.match(app, /Keep private from AI & MCP/);
   assert.match(app, /Allow AI & MCP access/);
   assert.match(app, /Private \(inherited from parent\)/);
-  assert.match(app, /renderPrivateBadge/);
-  assert.match(app, /private-badge/);
+  assert.match(renderer, /renderPrivateBadge/);
+  assert.match(renderer, /private-badge/);
   assert.match(app, /private-mark/);
-  assert.match(app, /library-tag-private/);
+  assert.match(libraryView, /library-tag-private/);
   assert.match(css, /\.private-badge/);
   assert.match(css, /\.private-mark/);
   assert.match(css, /\.ai-private-note/);
@@ -27,20 +32,20 @@ test("UI exposes Private as a separate visible state from Lock and wires set_pri
 });
 
 test("built-in AI client requests all use exclude_private and block private context/tools", () => {
-  assert.match(app, /function aiRequest\(cmd, args = \{\}\)/);
-  assert.match(app, /exclude_private: true/);
-  assert.match(app, /every request made on behalf of the built-in assistant excludes private items/i);
-  const region = app.slice(app.indexOf("function aiCoreMutate("), app.indexOf("function renderAiSettingsCard()"));
+  assert.match(aiPanel, /function aiRequest\(/);
+  assert.match(aiPanel, /exclude_private: true/);
+  assert.match(aiPanel, /every request made on behalf of the built-in assistant excludes private items/i);
+  const region = aiPanel.slice(aiPanel.indexOf("function aiCoreMutate("), aiPanel.indexOf("function renderAiSettingsCard()"));
   assert.ok(region.length > 1000);
   assert.ok(!/api\.request\(/.test(region), "AI tool execution must not bypass aiRequest");
-  assert.match(app, /Private item — hidden from the assistant and not included in context/);
-  assert.match(app, /aiContextLabel\(aiContextSnapshot\(\)\)/);
+  assert.match(aiPanel, /Private item — hidden from the assistant and not included in context/);
+  assert.match(aiPanel, /aiContextLabel\(aiContextSnapshot\(\)\)/);
 });
 
 test("workspace UI explains Private vs Lock and Git caveat", () => {
-  assert.match(app, /Lock only blocks edits/);
-  assert.match(app, /marked Private/);
-  assert.match(app, /syncs with Git/);
+  assert.match(workspaceView, /Lock only blocks edits/);
+  assert.match(workspaceView, /marked Private/);
+  assert.match(workspaceView, /syncs with Git/);
 });
 
 test("bundled guide and ADR document private items and hard AI/MCP blocks", () => {

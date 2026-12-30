@@ -6,6 +6,8 @@ import {
 } from "../electron/renderer/slide-popover-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages;
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 
 const rect = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height, width, height });
@@ -75,13 +77,13 @@ test("slide settings placement falls back safely when there is no preview or no 
 });
 
 test("slide settings popover uses collision-aware placement and live preview for ranges", () => {
-  assert.match(app, /import \{[^}]*chooseSlideSettingsPlacement[^}]*\} from "\.\/slide-popover-model\.js"/);
-  assert.match(app, /chooseSlideSettingsPlacement\(/);
-  const pos = /function positionSlidesSettingsPopover\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  assert.match(renderer, /import \{[^}]*chooseSlideSettingsPlacement[^}]*\} from "\.\/slide-popover-model\.js"/);
+  assert.match(renderer, /chooseSlideSettingsPlacement\(/);
+  const pos = /function positionSlidesSettingsPopover\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(pos, "found positionSlidesSettingsPopover");
   assert.match(pos, /data-slides-preview/);
   assert.match(pos, /chooseSlideSettingsPlacement\(/);
-  assert.match(app, /previewSettingsCanvas/);
-  assert.match(app, /oninput:[\s\S]{0,220}previewSettingsCanvas\(/);
+  assert.match(renderer, /previewSettingsCanvas/);
+  assert.match(renderer, /oninput:[\s\S]{0,220}previewSettingsCanvas\(/);
   assert.match(guide, /not cover|never cover|outside the preview|beside the preview/i);
 });

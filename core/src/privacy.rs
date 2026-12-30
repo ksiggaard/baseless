@@ -301,8 +301,9 @@ pub fn scrub_table_rows(rows: &mut [Value], defs: &Value, set: &PrivacySet) {
             || matches!(ptype, "relation" | "rollup" | "formula")
             || has_rel || has_roll || has_form
         {
+            // Table rows are label-keyed; scrubbing the key too would clobber
+            // row metadata when a column key is `id`/`page`/`private`.
             sensitive_labels.push(label.to_string());
-            if key != label { sensitive_labels.push(key.to_string()); }
         }
     }
     for row in rows.iter_mut() {

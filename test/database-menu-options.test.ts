@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
@@ -20,7 +21,7 @@ test("the database toolbar button is View (singular) and the popover only has pe
 });
 
 test("general database view-list options live in the database menu", () => {
-  const menu = /function renderPageMenu\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function renderPageMenu\(\)[\s\S]*?\n  \}/.exec(pageMenu)?.[0] ?? "";
   assert.ok(menu, "found renderPageMenu");
   // View list position belongs in the database Layout submenu.
   assert.match(menu, /View list position/);

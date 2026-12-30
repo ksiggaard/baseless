@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("outgoing slide layers exit quickly and fully, with incoming slide above them", () => {
-  const goStart = app.indexOf("const goToSlide = (");
-  const goEnd = app.indexOf("const openOverview = (", goStart);
-  const go = goStart >= 0 && goEnd > goStart ? app.slice(goStart, goEnd) : "";
+  const goStart = renderer.indexOf("const goToSlide = (");
+  const goEnd = renderer.indexOf("const openOverview = (", goStart);
+  const go = goStart >= 0 && goEnd > goStart ? renderer.slice(goStart, goEnd) : "";
   assert.ok(go, "found goToSlide");
 
   const outMs = Number(/const OUT_MS = (\d+)/.exec(go)?.[1] ?? 0);
@@ -25,7 +27,7 @@ test("outgoing slide layers exit quickly and fully, with incoming slide above th
     assert.doesNotMatch(durationExpr, /IN_MS/, "outgoing animation does not wait for incoming duration");
   }
 
-  const detach = /function detachSlideTransitionCanvas\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const detach = /function detachSlideTransitionCanvas\([\s\S]*?\n(?:  )?\}/.exec(renderer)?.[0] ?? "";
   assert.ok(detach, "found detachSlideTransitionCanvas");
   assert.match(detach, /ghost\.style\.zIndex = "1"/, "outgoing layer sits below the incoming slide");
   const activeRule = /\.slide-transition-active\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";

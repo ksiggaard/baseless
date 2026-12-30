@@ -9,10 +9,12 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
-const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.indexOf("\nfunction renderBlockRow("));
+const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 function ids(scene: any): string[] {
   return scene.elements.map((e: any) => e.type);
@@ -87,7 +89,7 @@ test("arranged z-order round-trips through drawing storage and SVG rendering ord
 });
 
 test("drawing canvas right-click menu exposes Arrange actions and commits z-order changes", () => {
-  assert.match(app, /bringToFront.*bringForward.*sendBackward.*sendToBack|arrangeElements/, "drawing model arrangement helpers are imported");
+  assert.match(renderer, /bringToFront.*bringForward.*sendBackward.*sendToBack|arrangeElements/, "drawing model arrangement helpers are imported");
   assert.match(drawingFn, /svgHost\.addEventListener\("contextmenu"/, "drawing canvas handles right-click");
   assert.match(drawingFn, /closeDrawingContextMenu|closeContextMenu|drawing-context-menu/);
   for (const label of ["Arrange", "Bring to Front", "Bring Forward", "Send Backward", "Send to Back", "Delete"]) {

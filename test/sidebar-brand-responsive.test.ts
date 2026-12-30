@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("narrow expanded sidebar hides the Baseless brand text while keeping the logo and action buttons", () => {
@@ -19,6 +20,6 @@ test("narrow expanded sidebar hides the Baseless brand text while keeping the lo
   assert.match(brandNameRule, /overflow:\s*hidden/);
   assert.match(brandNameRule, /text-overflow:\s*ellipsis/);
   // The expanded brand still has the logo and name; compact rail keeps the logo only as before.
-  assert.match(app, /el\("div", \{ class: "brand" \}, brandSvg\(\), el\("span", \{ class: "brand-name" \}, "Baseless"\), searchBtn, reloadBtn\)/);
-  assert.match(app, /compact-brand/);
+  assert.match(sidebarView, /el\("div", \{ class: "brand" \}, brandSvg\(\), el\("span", \{ class: "brand-name" \}, "Baseless"\), searchBtn, reloadBtn\)/);
+  assert.match(sidebarView, /compact-brand/);
 });

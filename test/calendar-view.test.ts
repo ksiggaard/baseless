@@ -41,6 +41,12 @@ const defs = [
   { key: "notes", label: "Notes", config: { prop_type: "text" } },
 ];
 
+test("calendar date lookup keeps a null date cell instead of falling back to row metadata", () => {
+  const dateDefs = [{ key: "id", label: "ID", config: { prop_type: "date", date: { format: "date" } } }];
+  const rows = [{ id: "2026-12-29", page: "DOC-1", ID: null }];
+  assert.deepEqual(buildCalendarEvents(rows, dateDefs, ["id"]), []);
+});
+
 test("calendar date fields and selected-field configuration normalize predictably", () => {
   assert.deepEqual(CALENDAR_DATE_TYPES, ["date", "created_time", "last_edited_time"]);
   assert.equal(isCalendarDateType("date"), true);

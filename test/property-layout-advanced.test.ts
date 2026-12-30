@@ -150,6 +150,8 @@ test("mergePageLayoutFrom copies settings by key/label, drops missing, appends t
 
 test("advanced property layout UI and rollup formatting hooks are wired", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const propertyPopovers = readFileSync(new URL("../electron/renderer/features/property-popovers.ts", import.meta.url), "utf8");
+  const renderer = app + propertyPopovers;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of [
@@ -159,7 +161,7 @@ test("advanced property layout UI and rollup formatting hooks are wired", () => 
     "Copy from database", "Export JSON", "Import JSON", "page-layout-copy", "page-layout-section-plus",
     "openPropertyStyleDialog", "rollupNumberFormat", "Number format…",
   ]) {
-    assert.ok(app.includes(token) || css.includes(token) || guide.includes(token), `app/css/guide includes ${token}`);
+    assert.ok(renderer.includes(token) || css.includes(token) || guide.includes(token), `renderer/css/guide includes ${token}`);
   }
   assert.match(css, /\.prop-linked-records\s*\{/);
   assert.match(css, /\.prop-linked-card\s*\{/);

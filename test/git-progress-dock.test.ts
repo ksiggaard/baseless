@@ -4,13 +4,15 @@ import { readFileSync } from "node:fs";
 
 test("Git work shows a sliding bottom progress dock inside the content area (not over the sidebar)", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
+  const renderer = app + gitView;
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
-  assert.match(app, /renderGitProgressDock/);
-  assert.match(app, /updateGitBusyDom/);
-  assert.match(app, /git-progress-dock/);
-  assert.match(app, /git-progress-fill/);
-  assert.match(app, /git-progress-label/);
+  assert.match(renderer, /renderGitProgressDock/);
+  assert.match(renderer, /updateGitBusyDom/);
+  assert.match(renderer, /git-progress-dock/);
+  assert.match(renderer, /git-progress-fill/);
+  assert.match(renderer, /git-progress-label/);
   // Rendered as part of the main content column (which excludes the sidebar).
   assert.match(app, /\{ class: "content" \},[\s\S]{0,1600}renderGitProgressDock\(\)/);
   const dock = /\.git-progress-dock\s*\{[^}]*\}/.exec(css)?.[0] ?? "";

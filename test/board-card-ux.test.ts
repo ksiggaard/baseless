@@ -5,6 +5,7 @@ import { boardCardUsesModal } from "../electron/renderer/board-model.js";
 import { listDisplayItems, normalizeListItems } from "../electron/renderer/list-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
 test("board cards open through the shared row overlay with outside-click and open-as-page wired", () => {
@@ -41,7 +42,7 @@ test("modal page keeps favorite, page menu, cover and icon actions reachable abo
   const rerender = /function rerenderMain\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(rerender, /renderCardModalToolbar/);
   assert.match(app, /Change icon…/);
-  const menu = /function renderPageMenu\(\) \{[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function renderPageMenu\(\) \{[\s\S]*?\n  \}/.exec(pageMenu)?.[0] ?? "";
   assert.match(menu, /Add cover|Change cover/);
   assert.match(menu, /openIconPicker/);
   assert.match(css, /\.card-modal-overlay\s*\{[^}]*z-index:\s*100/);

@@ -275,6 +275,9 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                             }
                         }
                     }
+                    if let Some(key) = v.pointer("/board/by").and_then(|x| x.as_str()) {
+                        add_key(key);
+                    }
                     if let Some(props) = v.pointer("/board/properties").and_then(|x| x.as_array()) {
                         for key in props {
                             if let Some(key) = key.as_str() { add_key(key); }
@@ -309,6 +312,38 @@ fn dispatch(conn: &mut Connection, sync_root: &Path, cmd: &str, args: &Value) ->
                         let mut keys = Vec::new();
                         collect_row_formatting_field_keys(rf, &mut keys);
                         for key in keys { add_key(&key); }
+                    }
+                    // The renderer re-applies the view/temp filter, sort and
+                    // group locally on label-keyed rows; carry those columns
+                    // even if hidden from the visible column set.
+                    if let Some(filter) = v.get("filter").filter(|f| f.is_object()) {
+                        let mut keys = Vec::new();
+                        collect_filter_field_keys(filter, &mut keys);
+                        for key in keys { add_key(&key); }
+                    }
+                    if let Some(sort) = v.get("sort").and_then(|s| s.as_array()) {
+                        for s in sort {
+                            if let Some(key) = s.get("field").and_then(|f| f.as_str()) { add_key(key); }
+                        }
+                    }
+                    if let Some(field) = v.pointer("/group_by/field").and_then(|f| f.as_str()) {
+                        add_key(field);
+                    }
+                    // Calendar with no explicit dates and timeline with no
+                    // explicit start both default to the table's date fields;
+                    // carry all of them so hidden date columns still render.
+                    let layout = v.get("layout").and_then(|l| l.as_str()).unwrap_or("");
+                    let calendar_all_dates = layout == "calendar"
+                        && !v.pointer("/calendar/dates").and_then(|d| d.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+                    let timeline_default_start = layout == "timeline"
+                        && v.pointer("/timeline/start").and_then(|s| s.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
+                    if calendar_all_dates || timeline_default_start {
+                        let mut keys = Vec::new();
+                        collect_date_column_keys(conn, table_id, &mut keys);
+                        for key in keys { add_key(&key); }
+                    }
+                    if let Some(tkey) = crate::create::title_column_key(conn, table_id) {
+                        add_key(&tkey);
                     }
                     ast["select"] = Value::Array(projection);
                 }
@@ -1219,7 +1254,7 @@ fn view_row_counts(conn: &Connection, table_id: &str, views: &[Value], exclude_p
         .map(|row| {
             let mut o = serde_json::Map::new();
             for (k, label) in &defs {
-                let v = row.get(k).or_else(|| row.get(label)).cloned().unwrap_or(Value::Null);
+                let v = row.get(label).or_else(|| row.get(k)).cloned().unwrap_or(Value::Null);
                 o.insert(k.clone(), v);
             }
             Value::Object(o)
@@ -1286,6 +1321,20 @@ fn collect_timeline_field_keys(timeline: &Value, out: &mut Vec<String>) {
         for p in props {
             if let Some(v) = p.as_str() {
                 if !v.is_empty() { out.push(v.to_string()); }
+            }
+        }
+    }
+}
+
+/// Collect column keys whose property type is a calendar date/time field.
+fn collect_date_column_keys(conn: &Connection, table_id: &str, out: &mut Vec<String>) {
+    let Ok(defs) = table_column_defs(conn, table_id) else { return; };
+    let Some(arr) = defs.as_array() else { return; };
+    for c in arr {
+        let pt = c.pointer("/config/prop_type").and_then(|v| v.as_str()).unwrap_or("");
+        if matches!(pt, "date" | "created_time" | "last_edited_time") {
+            if let Some(key) = c.get("key").and_then(|v| v.as_str()) {
+                if !key.is_empty() { out.push(key.to_string()); }
             }
         }
     }
@@ -1405,10 +1454,20 @@ fn render_view(conn: &Connection, view_id: &str) -> Result<Value, String> {
         return Err(format!("view {view_id} has no query"));
     };
 
-    // visible_columns optionally projects/renames; if absent, show all columns.
+    // visible_columns stores column keys; rows are label-keyed, so map each
+    // key to its column label before projecting.
     let visible: Option<Vec<String>> = visible_json.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok());
+    let table_id = query.pointer("/ast/source/table_id").and_then(|v| v.as_str()).unwrap_or("");
+    let defs: Vec<(String, String)> = if table_id.is_empty() {
+        Vec::new()
+    } else {
+        table_column_defs(conn, table_id)?
+            .as_array()
+            .map(|a| a.iter().map(|c| (c["key"].as_str().unwrap_or("").to_string(), c["label"].as_str().unwrap_or("").to_string())).collect())
+            .unwrap_or_default()
+    };
     let result = match visible {
-        Some(vc) if !vc.is_empty() => project_columns(&result, &vc),
+        Some(vc) if !vc.is_empty() => project_columns(&result, &vc, &defs),
         _ => result,
     };
 
@@ -1419,19 +1478,33 @@ fn render_view(conn: &Connection, view_id: &str) -> Result<Value, String> {
     }))
 }
 
-fn project_columns(result: &Value, visible: &[String]) -> Value {
+fn project_columns(result: &Value, visible: &[String], defs: &[(String, String)]) -> Value {
     let rows = result.get("rows").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let selected: Vec<(String, String)> = visible
+        .iter()
+        .map(|key| {
+            let label = defs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, l)| l.clone())
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| key.clone());
+            (key.clone(), label)
+        })
+        .collect();
+    let columns: Vec<String> = selected.iter().map(|(_, label)| label.clone()).collect();
     let projected: Vec<Value> = rows
         .iter()
         .map(|row| {
             let mut obj = Map::new();
-            for key in visible {
-                obj.insert(key.clone(), row.get(key).cloned().unwrap_or(Value::Null));
+            for (key, label) in &selected {
+                let v = row.get(label).or_else(|| row.get(key)).cloned().unwrap_or(Value::Null);
+                obj.insert(label.clone(), v);
             }
             Value::Object(obj)
         })
         .collect();
-    json!({"columns": visible, "rows": projected})
+    json!({"columns": columns, "rows": projected})
 }
 
 /// Minimal AST executor for a single-table source: filter → sort → select.
@@ -1712,10 +1785,19 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             .iter()
             .map(|c| (c.key.clone(), c.storage_key.clone(), c.field_type.clone(), c.config_json.clone()))
             .collect();
+        // Row metadata lives in a reserved internal namespace while rows are
+        // assembled: a column keyed `id` (e.g. an ID property) or `page` must
+        // not overwrite the real row id/page before label-keyed projection.
+        let meta_id = crate::row_model::row_meta_key("id");
+        let meta_page = crate::row_model::row_meta_key("page");
+        let meta_page_icon = crate::row_model::row_meta_key("page_icon");
+        let meta_page_icon_image = crate::row_model::row_meta_key("page_icon_image");
+        let meta_page_icon_color = crate::row_model::row_meta_key("page_icon_color");
+        let meta_page_cover = crate::row_model::row_meta_key("page_cover");
         let mut out_rows: Vec<Value> = Vec::new();
         for row_id in &row_ids {
             let mut obj = Map::new();
-            obj.insert("id".into(), Value::String(row_id.clone()));
+            obj.insert(meta_id.clone(), Value::String(row_id.clone()));
             let row_scalars = scalars.get(row_id);
             // ADR-0010: every row references a page (row field `page`, hidden from columns).
             let page_id = row_scalars
@@ -1724,14 +1806,14 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(pid) = page_id {
-                obj.insert("page".into(), Value::String(pid.clone()));
+                obj.insert(meta_page.clone(), Value::String(pid.clone()));
                 let pv = doc_props.get(&pid).cloned().unwrap_or(Value::Null);
-                obj.insert("page_icon".into(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                obj.insert("page_icon_image".into(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                obj.insert("page_icon_color".into(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
-                obj.insert("page_cover".into(), pv.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(meta_page_icon.clone(), pv.get("icon").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(meta_page_icon_image.clone(), pv.get("icon_image").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(meta_page_icon_color.clone(), pv.get("icon_color").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                obj.insert(meta_page_cover.clone(), pv.get("cover").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
             } else {
-                obj.insert("page".into(), Value::Null);
+                obj.insert(meta_page.clone(), Value::Null);
             }
             for (key, storage, field_type, config_json) in &col_meta {
                 if let Some(vopt) = row_scalars.and_then(|m| m.get(storage)) {
@@ -1813,16 +1895,18 @@ fn execute_ast(conn: &Connection, ast: &Value, _active_overlays: &[String]) -> R
             .into_iter()
             .map(|row| {
                 let mut o = Map::new();
-                if !explicit_select || keep_row_meta {
-                    o.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
-                    o.insert("page".into(), row.get("page").cloned().unwrap_or(Value::Null));
-                    o.insert("page_icon".into(), row.get("page_icon").cloned().unwrap_or(Value::Null));
-                    o.insert("page_icon_image".into(), row.get("page_icon_image").cloned().unwrap_or(Value::Null));
-                    o.insert("page_icon_color".into(), row.get("page_icon_color").cloned().unwrap_or(Value::Null));
-                    o.insert("page_cover".into(), row.get("page_cover").cloned().unwrap_or(Value::Null));
-                }
                 for (i, key) in select.iter().enumerate() {
                     o.insert(labels[i].clone(), row.get(key).cloned().unwrap_or(Value::Null));
+                }
+                if !explicit_select || keep_row_meta {
+                    // Insert metadata last so a column label matching a
+                    // metadata key can never shadow the real row id/page.
+                    o.insert("id".into(), row.get(&meta_id).cloned().unwrap_or(Value::Null));
+                    o.insert("page".into(), row.get(&meta_page).cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon".into(), row.get(&meta_page_icon).cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon_image".into(), row.get(&meta_page_icon_image).cloned().unwrap_or(Value::Null));
+                    o.insert("page_icon_color".into(), row.get(&meta_page_icon_color).cloned().unwrap_or(Value::Null));
+                    o.insert("page_cover".into(), row.get(&meta_page_cover).cloned().unwrap_or(Value::Null));
                 }
                 Value::Object(o)
             })

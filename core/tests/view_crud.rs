@@ -283,6 +283,16 @@ fn view_hidden_columns_and_visible_order_round_trip() {
     assert!(r0.get("City").is_none() && r0.get("Notes").is_none(), "hidden columns are not projected: {r0}");
     assert_eq!(r0["id"], row_id.as_str());
 
+    // The legacy `view` command must project by column labels (visible_columns
+    // stores keys), not look up key names in label-keyed rows.
+    let rendered = ok(&mut conn, &root, "view", json!({"viewId": vid}));
+    let rcols: Vec<&str> = rendered["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert_eq!(rcols, vec!["Age", "Name"], "view projects visible columns as labels: {rendered}");
+    let rr = &rendered["rows"][0];
+    assert_eq!(rr["Age"], 30, "{rendered}");
+    assert_eq!(rr["Name"], "Ann", "{rendered}");
+    assert!(rr.get("City").is_none() && rr.get("Notes").is_none(), "{rendered}");
+
     // hidden_columns must be an array of strings.
     let bad = call(&mut conn, &root, json!({"cmd": "upsert_view", "args": {"id": vid, "hidden_columns": "nope"}}));
     assert!(!bad["ok"].as_bool().unwrap_or(false), "{bad}");

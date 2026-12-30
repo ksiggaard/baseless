@@ -1,6 +1,7 @@
 // Pure model for page summary blocks and sparklines driven by database numeric
 // or formula columns. Stored as a fenced ```summary code block (JSON config).
 import { formatNumber } from "./number-format.js";
+import { rowValue } from "./row-value.js";
 
 export const SUMMARY_AGGREGATIONS = [
   { id: "sum", label: "Sum" },
@@ -80,14 +81,6 @@ function toNumber(value) {
   if (!m) return null;
   const n = Number(m[0].replace(",", "."));
   return Number.isFinite(n) ? n : null;
-}
-
-function rowValue(row, def) {
-  if (!row || !def) return null;
-  const label = def.label || def.key;
-  if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
-  if (def.key && Object.prototype.hasOwnProperty.call(row, def.key)) return row[def.key];
-  return null;
 }
 
 function aggregateNumbers(values, aggregation) {

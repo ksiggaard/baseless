@@ -157,3 +157,7 @@ status line.
 | [0124](0124-duskberth-built-in-theme.md) | Duskberth built-in general and code color scheme matching the Omarchy dark slate/amber/coastal-blue palette | accepted |
 | [0125](0125-slide-transition-performance-and-picker-layer.md) | Smooth slide transitions via cloned live-slide ghosts, compositor-friendly motion and cleanup; media picker layered above slide settings | accepted |
 | [0126](0126-slide-settings-popover-placement.md) | Slide settings popover placed outside the slide preview pane with resize repositioning and live slider previews | accepted |
+| [0127](0127-row-model-namespace-and-shared-lookup.md) | Row-model namespace contract (reserved keys/labels, hidden-field projection) and shared label-keyed `rowValue` renderer lookup | accepted |
+| [0128](0128-incremental-js-type-safety.md) | Incremental JS type safety: ambient preload/protocol declarations plus a strict `checkJs` allowlist for pure model modules | accepted |
+| [0129](0129-code-size-and-module-boundaries.md) | Code-size guidelines (~200–300 line modules, ~40–50 line functions as review prompts, not hard caps), pragmatic SOLID lens, layer boundaries and incremental legacy extraction | accepted |
+| [0130](0130-typed-typescript-feature-slices.md) | Renderer feature slices authored in strict TypeScript, compiled to gitignored JS via esbuild, wired into start/test/package workflows | accepted |

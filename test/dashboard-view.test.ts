@@ -12,6 +12,7 @@ import { normalizeViewLayout } from "../electron/renderer/filter-model.js";
 import { normalizeInlineConfig, buildInlineTableData, updateInlineViewOptions, upsertInlineView } from "../electron/renderer/inline-database.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const dashboardView = readFileSync(new URL("../electron/renderer/features/dashboard-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0068-dashboard-view.md", import.meta.url), "utf8");
@@ -365,7 +366,7 @@ test("dashboard UI, CSS, guide and ADR are wired", () => {
     "dashboard-chart-modal-panel", "View larger", "Close larger chart",
     "dashboard-chart-modal-host",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok((app + dashboardView).includes(token), `renderer includes ${token}`);
   }
   for (const sel of [
     ".db-dashboard", ".dashboard-widget", ".dashboard-widget-head", ".dashboard-metric-value",

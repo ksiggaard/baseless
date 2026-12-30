@@ -1,6 +1,7 @@
 // Pure model for database table column summaries (the footer row under table
 // views). Config shape: `summaries: { [columnKey]: aggregationId }`.
 import { propTypeForColumn } from "./properties-model.js";
+import { rowValue } from "./row-value.js";
 
 export const SUMMARY_AGGREGATIONS = [
   { id: "filled", label: "Count filled", shortLabel: "Filled" },
@@ -64,8 +65,7 @@ export function summaryOptionsForColumn(def) {
 
 function cellValue(row, def) {
   if (!row || !def) return undefined;
-  const label = def.label || def.key;
-  return Object.prototype.hasOwnProperty.call(row, label) ? row[label] : row[def.key];
+  return rowValue(row, def);
 }
 
 function isEmptyCell(value) {

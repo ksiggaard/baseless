@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import { mediaDisplayName, mediaContextLabel, filterMediaItems, summarizeMedia, normalizeMediaViewMode } from "../electron/renderer/media-model.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
+const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
+const renderer = app + mediaBlocks + sidebarView;
+const mediaView = readFileSync(new URL("../electron/renderer/features/media-view.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 
@@ -47,17 +51,17 @@ test("media library and picker wiring is present in renderer", () => {
     "mediaSetGitExcluded", "media_library", "delete_media",
     "setMediaView", "media-card", "media-cards", "media-view-toggle",
   ]) {
-    assert.ok(app.includes(token), `renderer includes ${token}`);
+    assert.ok((app + mediaView).includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /title: "Media — images, videos, audio and files", active: state\.selection\.kind === "media", run: \(\) => openMediaLibrary\(\)/);
+  assert.match(sidebarView, /title: "Media — images, videos, audio and files", active: state\.selection\.kind === "media", run: \(\) => openMediaLibrary\(\)/);
   assert.match(app, /kind === "media"/);
   assert.match(app, /sel\.kind === "media"/);
-  assert.match(app, /openMediaLibraryPicker\(\{ kind: "image"/);
-  assert.match(app, /openMediaLibraryPicker\(\{ kind: "video"/);
-  assert.match(app, /openMediaLibraryPicker\(\{ kind: "audio"/);
-  assert.match(app, /MEDIA_VIEW_MODES/);
-  assert.match(app, /media-card/);
-  assert.match(app, /media-cards/);
+  assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "image"/);
+  assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "video"/);
+  assert.match(renderer, /openMediaLibraryPicker\(\{ kind: "audio"/);
+  assert.match(mediaView, /MEDIA_VIEW_MODES/);
+  assert.match(mediaView, /media-card/);
+  assert.match(mediaView, /media-cards/);
   assert.match(css, /\.media-cards\s*\{[^}]*flex-direction:\s*column/);
   assert.match(css, /\.media-card\s*\{[^}]*border:\s*1px solid var\(--line\)/);
   assert.match(guide, /Media library/);

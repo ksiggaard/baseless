@@ -1,6 +1,7 @@
 // Pure helpers for database-backed chart blocks stored as fenced `chart` code
 // blocks. Builds normalized config, aggregates table rows and prepares series.
 import { applyFilter, filterIsEmpty, normalizeFilter } from "./filter-model.js";
+import { rowValue } from "./row-value.js";
 
 export const CHART_TYPES = [
   { id: "bar", label: "Bar" },
@@ -138,14 +139,6 @@ export function aggregateChartValues(values, aggregation = "sum") {
 
 function labelOf(def) {
   return def ? String(def.label || def.key || "") : "";
-}
-
-function rowValue(row, def) {
-  if (!row || !def) return null;
-  const label = def.label || def.key;
-  if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
-  if (def.key && Object.prototype.hasOwnProperty.call(row, def.key)) return row[def.key];
-  return null;
 }
 
 function categoryOf(value) {

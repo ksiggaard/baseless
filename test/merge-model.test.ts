@@ -106,8 +106,9 @@ test("merge editor is offered for text page/workspace conflicts, not logs, binar
 
 test("the app imports the merge editor and documents its per-section controls", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
-  assert.match(app, /from "\.\/merge-model\.js"/);
-  assert.match(app, /Merge editor/);
+  const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
+  assert.match(app + gitView, /merge-model\.js/);
+  assert.match(app + gitView, /Merge editor/);
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   assert.match(guide, /Merge editor/);
   assert.match(guide, /Use both/);

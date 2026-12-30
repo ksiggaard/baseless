@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fuzzyScore, rankResults, highlightMatchSegments, orderEmptyHits } from "../electron/renderer/fuzzy.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const fuzzyView = readFileSync(new URL("../electron/renderer/features/fuzzy-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 
@@ -54,14 +55,14 @@ test("rankResults empty query keeps order and no positions", () => {
 });
 
 test("fuzzy preview renders drawing blocks as SVG instead of raw payload text", () => {
-  const start = app.indexOf("function renderPreviewBlocks(");
-  const end = app.indexOf("\nfunction renderFuzzyPreviewLoading(", start);
-  const fn = app.slice(start, end);
+  const start = fuzzyView.indexOf("function renderPreviewBlocks(");
+  const end = fuzzyView.indexOf("\n  function renderFuzzyPreviewLoading(", start);
+  const fn = fuzzyView.slice(start, end);
   assert.ok(start >= 0 && end > start, "found renderPreviewBlocks");
   assert.match(fn, /type === "drawing"/, "preview handles drawing blocks");
   assert.match(fn, /renderFuzzyDrawingBlock\(b\)/, "drawing blocks use the visual preview helper");
   assert.doesNotMatch(fn, /return el\("div", rowAttrs\(\), controls\(\), renderLinkBlock\(block\)\)/, "no broken link-preview return");
-  const helper = /function renderFuzzyDrawingBlock\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const helper = /function renderFuzzyDrawingBlock\([\s\S]*?\n  \}/.exec(fuzzyView)?.[0] ?? "";
   assert.ok(helper, "found renderFuzzyDrawingBlock");
   assert.match(helper, /parseDrawingBlock\(b\.text \|\| ""\)/, "parses compressed drawing payload");
   assert.match(helper, /renderDrawingSvg\(scene,/, "renders the drawing scene as SVG");
@@ -132,8 +133,8 @@ test("orderEmptyHits puts recents first, then favorites, then the rest without d
 });
 
 test("fuzzy finder wires accessibility, caching, snippet highlighting and create-page fallback", () => {
-  const openFn = /function openFuzzyFinder\(opts = \{\}\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
-  const closeFn = /function closeFuzzyFinder\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const openFn = /function openFuzzyFinder\(opts: FuzzyOptions = \{\}\)[\s\S]*?\n  \}/.exec(fuzzyView)?.[0] ?? "";
+  const closeFn = /function closeFuzzyFinder\([\s\S]*?\n  \}/.exec(fuzzyView)?.[0] ?? "";
   assert.ok(openFn, "found openFuzzyFinder");
   assert.ok(closeFn, "found closeFuzzyFinder");
   assert.match(openFn, /role:\s*"dialog"/);
@@ -146,27 +147,27 @@ test("fuzzy finder wires accessibility, caching, snippet highlighting and create
   assert.match(closeFn, /removeAttribute\("inert"/);
   assert.match(openFn, /previousFocus/);
   assert.match(closeFn, /previousFocus/);
-  assert.match(app, /previewCache/);
-  assert.match(app, /searchCache/);
-  assert.match(app, /highlightMatchSegments\(/);
-  assert.match(app, /orderEmptyHits\(/);
-  assert.match(app, /function fuzzyCreatePageFromQuery\(/);
-  assert.match(app, /fuzzy-create-btn/);
-  assert.match(app, /rankResults\([\s\S]{0,120}\{\s*recentIds/);
+  assert.match(fuzzyView, /previewCache/);
+  assert.match(fuzzyView, /searchCache/);
+  assert.match(fuzzyView, /highlightMatchSegments\(/);
+  assert.match(fuzzyView, /orderEmptyHits\(/);
+  assert.match(fuzzyView, /function fuzzyCreatePageFromQuery\(/);
+  assert.match(fuzzyView, /fuzzy-create-btn/);
+  assert.match(fuzzyView, /rankResults\([\s\S]{0,160}\{\s*recentIds/);
   assert.match(guide, /recent/i);
   assert.match(guide, /favorite/i);
   assert.match(guide, /highlight/i);
 });
 
 test("fuzzy finder opens Ctrl/Cmd+Enter in a new tab and Shift+Enter in a new window", () => {
-  const openFn = /function openFuzzyFinder\(opts = \{\}\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const openFn = /function openFuzzyFinder\(opts: FuzzyOptions = \{\}\)[\s\S]*?\n  \}/.exec(fuzzyView)?.[0] ?? "";
   assert.ok(openFn, "found openFuzzyFinder");
-  assert.match(openFn, /formatShortcut\("Enter", APP_PLATFORM\)/);
+  assert.match(openFn, /formatShortcut\("Enter", platform\)/);
   assert.match(openFn, /"Shift\+Enter"\),\s*" new window"/);
-  const calls = app.split("\n").filter((line) => line.includes("fuzzyOpen(hit"));
+  const calls = fuzzyView.split("\n").filter((line) => line.includes("fuzzyOpen(hit"));
   assert.ok(calls.length >= 3, "found fuzzyOpen calls");
   assert.ok(calls.some((line) => /ctrlKey/.test(line) && /metaKey/.test(line) && /shiftKey/.test(line)), "modifiers passed to fuzzyOpen");
-  const fn = /function fuzzyOpen\([^)]*\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const fn = /function fuzzyOpen\([^)]*\)[\s\S]*?\n  \}/.exec(fuzzyView)?.[0] ?? "";
   assert.ok(fn, "found fuzzyOpen");
   assert.match(fn, /api\.openWindow\?\./);
   assert.match(fn, /openElement\([\s\S]{0,160}newTab/);

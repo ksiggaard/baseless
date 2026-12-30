@@ -8,6 +8,7 @@ import {
 } from "./chart-model.js";
 import { applyFilter, filterIsEmpty, normalizeFilter, isTitleColumnDef } from "./filter-model.js";
 import { propTypeForColumn } from "./properties-model.js";
+import { rowValue } from "./row-value.js";
 
 export const DASHBOARD_WIDGET_KINDS = ["chart", "metric"];
 export const DASHBOARD_MAX_WIDGETS = 64;
@@ -230,14 +231,6 @@ export function resolveWidgetSpan(widget, columns = 3) {
 
 function columnLabel(def) {
   return def ? String(def.label || def.key || "") : "";
-}
-
-function rowValue(row, def) {
-  if (!row || !def) return null;
-  const label = def.label || def.key;
-  if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
-  if (def.key && Object.prototype.hasOwnProperty.call(row, def.key)) return row[def.key];
-  return null;
 }
 
 function toNumber(value) {

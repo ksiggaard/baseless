@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 
 test("Git workspaces expose revision mode with history, diffs and page restore", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
+  const revisionView = readFileSync(new URL("../electron/renderer/features/revision-view.ts", import.meta.url), "utf8");
+  const renderer = app + pageMenu + revisionView;
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
@@ -11,19 +14,19 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
   for (const fn of ["renderRevisionView", "renderRevisionDocument", "openRevisionMode", "exitRevisionMode", "loadRevisionCommits", "loadRevisionDiff", "restoreRevision"]) {
-    assert.ok(app.includes(fn), `app.js should include ${fn}`);
+    assert.ok(renderer.includes(fn), `renderer should include ${fn}`);
   }
   for (const call of ["api.gitFileHistory", "api.gitFileDiff", "api.gitFileAtCommit", "api.gitRestoreFile", "api.gitDatabaseHistory", "api.gitDatabaseDiff", "api.gitRowHistory", "api.gitRowAtCommit", "api.gitRowDiff"]) {
-    assert.ok(app.includes(call), `app.js should call ${call}`);
+    assert.ok(renderer.includes(call), `renderer should call ${call}`);
   }
   for (const cls of ["revision-layout", "revision-list", "revision-diff", "revision-document", "revision-doc-page", "revision-doc-properties", "revision-row-changes", "revision-block-changed", "revision-tabs", "revision-restore-btn"]) {
-    assert.ok(app.includes(cls), `app.js should render .${cls}`);
+    assert.ok(renderer.includes(cls), `renderer should render .${cls}`);
   }
-  assert.match(app, /Restore this version/);
-  assert.match(app, /revisionDocumentModel/);
-  assert.match(app, /Revision history/);
-  assert.match(app, /Exit revision history/);
-  assert.doesNotMatch(app, /page-history-btn/);
+  assert.match(renderer, /Restore this version/);
+  assert.match(renderer, /revisionDocumentModel/);
+  assert.match(renderer, /Revision history/);
+  assert.match(renderer, /Exit revision history/);
+  assert.doesNotMatch(renderer, /page-history-btn/);
   assert.match(preload, /gitFileHistory:/);
   assert.match(preload, /gitFileDiff:/);
   assert.match(preload, /gitFileAtCommit:/);
@@ -46,6 +49,6 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   assert.match(guide, /read-only/i);
   assert.match(guide, /conflict markers/i);
   assert.match(guide, /Row properties|property values|properties alongside/i);
-  assert.match(app, /viewTab: "diff"/);
+  assert.match(revisionView, /viewTab: "diff"/);
   assert.match(readme, /restore an older version|revision history/i);
 });

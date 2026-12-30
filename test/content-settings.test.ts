@@ -7,6 +7,7 @@ import {
 } from "../electron/renderer/content-settings.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const workspaceView = readFileSync(new URL("../electron/renderer/features/workspace-view.ts", import.meta.url), "utf8");
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guideWorkspace = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
@@ -58,17 +59,17 @@ test("file format classification covers images, audio, video, documents and othe
 });
 
 test("renderer reads and updates workspace content settings through workspace_set_content", () => {
-  assert.match(app, /from "\.\/content-settings\.js"/);
+  assert.match(workspaceView, /from "\.\.\/content-settings\.js"/);
   for (const key of ["allow_emojis", "allow_images", "allow_cover_images", "allow_icon_images", "allow_icon_colors", "allowed_file_formats"]) {
-    assert.ok(app.includes(key), `app uses ${key}`);
+    assert.ok(workspaceView.includes(key), `workspace view uses ${key}`);
   }
   for (const phrase of [
     "Allow emojis", "Allow images", "Allow cover images", "Allow icon images", "Allow colored icons",
     "Allowed file formats", "New Git-enabled workspaces start with all file formats off",
   ]) {
-    assert.ok(app.includes(phrase), `workspace settings UI mentions ${phrase}`);
+    assert.ok(workspaceView.includes(phrase), `workspace settings UI mentions ${phrase}`);
   }
-  assert.match(app, /api\.request\("workspace_set_content",/);
+  assert.match(workspaceView, /api\.request\("workspace_set_content",/);
   assert.match(app, /content: normalizeContentSettings\(info\.content\)/);
   assert.match(css, /\.workspace-content-settings\s*\{/);
 });

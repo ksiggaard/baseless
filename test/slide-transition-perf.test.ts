@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-pages.ts", import.meta.url), "utf8");
+const renderer = app + slidesPages;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0125-slide-transition-performance-and-picker-layer.md", import.meta.url), "utf8");
@@ -16,11 +18,11 @@ test("slide background media picker renders above the slide settings popover", (
 });
 
 test("slide transitions reuse the live canvas instead of cloning or re-rendering and avoid expensive paint effects", () => {
-  assert.match(app, /function detachSlideTransitionCanvas\(/);
-  assert.doesNotMatch(app, /cloneSlideTransitionGhost/);
-  const goStart = app.indexOf("const goToSlide = (");
-  const goEnd = app.indexOf("const openOverview = (", goStart);
-  const go = goStart >= 0 && goEnd > goStart ? app.slice(goStart, goEnd) : "";
+  assert.match(renderer, /function detachSlideTransitionCanvas\(/);
+  assert.doesNotMatch(renderer, /cloneSlideTransitionGhost/);
+  const goStart = renderer.indexOf("const goToSlide = (");
+  const goEnd = renderer.indexOf("const openOverview = (", goStart);
+  const go = goStart >= 0 && goEnd > goStart ? renderer.slice(goStart, goEnd) : "";
   assert.ok(go, "found goToSlide");
   assert.match(go, /detachSlideTransitionCanvas\(oldCanvas, rect\)/);
   assert.doesNotMatch(go, /cloneNode\(/, "transition outgoing canvas is the live DOM, not a deep clone");
@@ -52,9 +54,9 @@ test("slide transitions reuse the live canvas instead of cloning or re-rendering
 });
 
 test("content choreography is capped to a few direct groups and cleans up its animations", () => {
-  const entranceStart = app.indexOf("const playSlideEntrance = (");
-  const entranceEnd = app.indexOf("const overlay = el(", entranceStart);
-  const entrance = entranceStart >= 0 && entranceEnd > entranceStart ? app.slice(entranceStart, entranceEnd) : "";
+  const entranceStart = renderer.indexOf("const playSlideEntrance = (");
+  const entranceEnd = renderer.indexOf("const overlay = el(", entranceStart);
+  const entrance = entranceStart >= 0 && entranceEnd > entranceStart ? renderer.slice(entranceStart, entranceEnd) : "";
   assert.ok(entrance, "found playSlideEntrance");
   assert.match(entrance, /inner\.children/);
   assert.match(entrance, /slice\(0, 8\)/);
@@ -62,8 +64,8 @@ test("content choreography is capped to a few direct groups and cleans up its an
 });
 
 test("the player pre-renders the next slide during idle and defers presenter snapshots until transitions finish", () => {
-  const playerStart = app.indexOf("function openSlidesPlayer(");
-  const player = playerStart >= 0 ? app.slice(playerStart) : "";
+  const playerStart = renderer.indexOf("function openSlidesPlayer(");
+  const player = playerStart >= 0 ? renderer.slice(playerStart) : "";
   assert.ok(player, "found openSlidesPlayer");
   assert.match(player, /preloadNextSlide/);
   assert.match(player, /requestIdleCallback/);

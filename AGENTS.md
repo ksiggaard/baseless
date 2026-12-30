@@ -21,6 +21,15 @@ Non-negotiables:
   rules or user-facing features must update it in the same change
   (`core/tests/guide_docs.rs` checks the command reference covers every
   protocol command). See `docs/how-we-work.md` §6 and ADR-0009.
+- **Code guidelines (ADR-0129)**: follow `docs/code-standards.md`. These are
+  heuristics, not hard quotas: new production modules are comfortable around
+  200–300 lines (>500 is a review prompt for cohesive/data/registry files
+  excepted); functions ~40–50 (>80 prompts a look). When touching a large
+  legacy file, extract the piece you're changing if it makes the change safer
+  or more testable; don't force unrelated refactors. Prefer new feature logic
+  in focused modules rather than growing `electron/renderer/app.js`, which is
+  gradually moving toward wiring/bootstrap only. Keep pure models DOM/IPC-free
+  and use shared contracts/helpers (e.g. `rowValue`).
 - **Do not commit**: `core/target/`, `node_modules/`, `*.sqlite*`,
   `.baseless/`, `dist/`.
 

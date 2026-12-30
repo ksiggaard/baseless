@@ -11,10 +11,15 @@ may ignore, close or lock issues/PRs at any time, with or without explanation.
 
 ## Before you start
 
-- Read [README.md](README.md), [DEVELOPMENT.md](DEVELOPMENT.md) and
-  [docs/how-we-work.md](docs/how-we-work.md). The working agreement is
+- Read [README.md](README.md), [DEVELOPMENT.md](DEVELOPMENT.md),
+  [docs/how-we-work.md](docs/how-we-work.md) and
+  [docs/code-standards.md](docs/code-standards.md). The working agreement is
   mandatory for code changes: **TDD**, ADRs for durable decisions, and keeping
-  the bundled guide current.
+  the bundled guide current. The code guidelines are judgment heuristics (not
+  hard line quotas): prefer focused modules and put new feature logic in its
+  own module rather than growing the `app.js` monolith; when touching large
+  legacy files, extract the piece you're changing if it makes the change
+  safer or easier to test.
 - For a large feature, protocol/on-disk format change or UI redesign, please
   open an issue first so the design can be discussed before you spend time on
   a large implementation. Small fixes and docs changes can go straight to a

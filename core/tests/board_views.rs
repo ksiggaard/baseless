@@ -111,6 +111,21 @@ fn board_view_layout_and_options_round_trip_on_a_view() {
 }
 
 #[test]
+fn board_projection_carries_grouping_column_when_hidden_from_visible_columns() {
+    let root = tmp_root();
+    let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();
+    let (tid, _stage, _) = seed(&mut conn, &root);
+    let v = ok(&mut conn, &root, "upsert_view", json!({
+        "tableId": tid, "name": "Board hidden status", "layout": "board",
+        "visible_columns": ["title"],
+        "board": {"by": "stage", "properties": []}
+    }));
+    let t = ok(&mut conn, &root, "table", json!({"tableId": tid, "viewId": v["id"]}));
+    let first = &t["rows"][0];
+    assert_eq!(first["Stage"], "Todo", "board.by column must be projected even when hidden: {t}");
+}
+
+#[test]
 fn board_options_on_the_database_all_rows() {
     let root = tmp_root();
     let mut conn = db::open(&root.join("local/index.sqlite")).unwrap();

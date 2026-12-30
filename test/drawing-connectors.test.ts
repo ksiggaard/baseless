@@ -7,6 +7,8 @@ import {
 import { renderDrawingSvg } from "../electron/renderer/drawing-svg.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
@@ -62,12 +64,12 @@ test("selected arrows and lines show draggable endpoint handles and hand-drawn a
 });
 
 test("UI wires endpoint handles to free/rebind connectors and styles/document behaviour", () => {
-  assert.match(app, /setConnectorEndpoint/);
-  assert.match(app, /data-endpoint/);
-  assert.match(app, /const endpointEl = target && target\.closest \? target\.closest\("\[data-endpoint\]"\) : null/);
-  assert.match(app, /const endpoint = which === "start" \? "from" : which === "end" \? "to" : null/);
-  assert.match(app, /setConnectorEndpoint\(scene, conn\.id, endpoint, targetEl \? \{ id: targetEl\.id, side: "auto" \} : \{ x: p\.x, y: p\.y \}\)/);
-  assert.match(app, /hitTest\(scene, pt\.x, pt\.y, 11 \/ Math\.max\(0\.1, svgScale\(\)\)\)|hitTest\(scene, pt\.x, pt\.y,/);
+  assert.match(renderer, /setConnectorEndpoint/);
+  assert.match(renderer, /data-endpoint/);
+  assert.match(renderer, /const endpointEl = target && target\.closest \? target\.closest\("\[data-endpoint\]"\) : null/);
+  assert.match(renderer, /const endpoint = which === "start" \? "from" : which === "end" \? "to" : null/);
+  assert.match(renderer, /setConnectorEndpoint\(scene, conn\.id, endpoint, targetEl \? \{ id: targetEl\.id, side: "auto" \} : \{ x: p\.x, y: p\.y \}\)/);
+  assert.match(renderer, /hitTest\(scene, pt\.x, pt\.y, 11 \/ Math\.max\(0\.1, svgScale\(\)\)\)|hitTest\(scene, pt\.x, pt\.y,/);
   assert.match(css, /\.drawing-endpoint-handle/);
   assert.match(css, /\[data-endpoint\]/);
   assert.match(guide, /endpoint handle/i);

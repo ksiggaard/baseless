@@ -3,6 +3,7 @@
 // bar geometry. No DOM access; shared by the renderer and node:test.
 import { parseCalendarDateValue, calendarDateFields, isoDateParts, todayIso } from "./calendar-model.js";
 import { propTypeForColumn, optionColorMap } from "./properties-model.js";
+import { rowValue } from "./row-value.js";
 
 const DAY_MS = 86400000;
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -98,20 +99,12 @@ function isSelectLike(def) {
   return !!def && ["select", "multi_select"].includes(propTypeForColumn(def));
 }
 
-function rowValue(row, def) {
-  if (!row || !def) return null;
-  const label = def.label || def.key;
-  if (Object.prototype.hasOwnProperty.call(row, label)) return row[label];
-  if (def.key && Object.prototype.hasOwnProperty.call(row, def.key)) return row[def.key];
-  return null;
-}
-
 function titleOfRow(row, defs) {
   if (!row) return "Untitled";
   const titleDef = (Array.isArray(defs) ? defs : []).find((d) => d && (d.key === "title" || d.key === "name"))
     || (Array.isArray(defs) ? defs : []).find((d) => d && d.label === "Name") || null;
   const titleLabel = titleDef ? (titleDef.label || titleDef.key) : "title";
-  const raw = row[titleLabel] ?? (titleDef ? row[titleDef.key] : undefined) ?? row.title ?? row.name ?? row.Name ?? "";
+  const raw = (titleDef ? rowValue(row, titleDef) : rowValue(row, titleLabel)) ?? row.title ?? row.name ?? row.Name ?? "";
   return String(raw ?? "").trim() || "Untitled";
 }
 

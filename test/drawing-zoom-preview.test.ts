@@ -8,10 +8,12 @@ import {
 } from "../electron/renderer/drawing-view.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
+const renderer = app + drawingBlock;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0037-drawing-blocks.md", import.meta.url), "utf8");
-const drawingFn = app.slice(app.indexOf("function renderDrawingBlock("), app.indexOf("\nfunction renderBlockRow("));
+const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 test("drawing view helpers compute zoom percent, anchored zoom, reset and fit", () => {
   assert.deepEqual(resetDrawingView(), { x: 0, y: 0, w: 1000, h: 620 });
@@ -49,7 +51,7 @@ test("selection bounds cover the union of selected shapes and text", () => {
 });
 
 test("drawing mode shows bottom-left zoom controls with all requested actions", () => {
-  assert.match(app, /from "\.\/drawing-view\.js"/);
+  assert.match(renderer, /from "\.\.\/drawing-view\.js"/);
   assert.match(drawingFn, /class: "drawing-zoom-controls"/);
   assert.match(drawingFn, /class: "drawing-zoom-btn"/);
   assert.match(drawingFn, /drawingZoomPercent\(view\)/);
@@ -74,13 +76,13 @@ test("drawing mode shows bottom-left zoom controls with all requested actions", 
 test("embedded drawings are non-interactive previews and gain editing/pan/zoom only in drawing mode", () => {
   assert.match(drawingFn, /const preview = !isFocused/);
   assert.match(drawingFn, /const ro = [^;]*preview/);
-  const pointerStart = drawingFn.indexOf("function onCanvasPointerDown(ev)");
-  const pointerBlock = drawingFn.slice(pointerStart, drawingFn.indexOf("function onCanvasWheel(ev)", pointerStart));
+  const pointerStart = drawingFn.indexOf("function onCanvasPointerDown(ev: any)");
+  const pointerBlock = drawingFn.slice(pointerStart, drawingFn.indexOf("function onCanvasWheel(ev: any)", pointerStart));
   assert.ok(pointerBlock.indexOf("if (preview)") >= 0);
   assert.ok(pointerBlock.indexOf("if (preview)") < pointerBlock.indexOf('tool === "hand"'), "preview exits before hand/pan handling");
   assert.match(pointerBlock, /if \(preview\)[\s\S]{0,240}return;/, "preview ignores pointer edits");
-  const wheelStart = drawingFn.indexOf("function onCanvasWheel(ev)");
-  const wheelBlock = drawingFn.slice(wheelStart, drawingFn.indexOf("function onCanvasDblClick(ev)", wheelStart));
+  const wheelStart = drawingFn.indexOf("function onCanvasWheel(ev: any)");
+  const wheelBlock = drawingFn.slice(wheelStart, drawingFn.indexOf("function onCanvasDblClick(ev: any)", wheelStart));
   const previewIndex = wheelBlock.indexOf("if (preview) return;");
   const preventIndex = wheelBlock.indexOf("ev.preventDefault()");
   assert.ok(previewIndex >= 0 && preventIndex > previewIndex, "preview lets the page scroll instead of zooming");

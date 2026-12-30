@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { tablerIconName } from "../electron/renderer/tabler-icons.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const slidesAccordion = readFileSync(new URL("../electron/renderer/features/slides-accordion.ts", import.meta.url), "utf8");
 
 test("slide accordion icons resolve to clear Tabler chevrons and arrows, never fallback help circles", () => {
   const expected: Array<[string, string]> = [
@@ -20,7 +21,7 @@ test("slide accordion icons resolve to clear Tabler chevrons and arrows, never f
   for (const [material, tabler] of expected) {
     assert.equal(tablerIconName(material), tabler, `${material} should be ${tabler}`);
   }
-  const accordion = /function renderSlidesAccordion\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const accordion = /function renderSlidesAccordion\([\s\S]*?\n  \}/.exec(slidesAccordion)?.[0] ?? "";
   assert.ok(accordion, "found renderSlidesAccordion");
   for (const token of ["expand_more", "arrow_upward", "arrow_downward", "tune"]) {
     assert.ok(accordion.includes(`"${token}"`), `slide header uses ${token}`);

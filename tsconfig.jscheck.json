@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true
+  },
+  "include": [
+    "electron/renderer/row-value.js",
+    "electron/renderer/table-sort.js",
+    "electron/renderer/database-search.js",
+    "electron/renderer/relation-model.js",
+    "electron/renderer/row-value.d.ts",
+    "electron/protocol-types.d.ts"
+  ]
+}

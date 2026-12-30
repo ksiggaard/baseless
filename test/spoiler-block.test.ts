@@ -5,6 +5,8 @@ import { parseMarkdownBlocks } from "../electron/renderer/md-blocks.js";
 import { spoilerRedactionLines } from "../electron/renderer/spoiler-block.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+const renderer = app + blockControls;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0042-spoiler-block.md", import.meta.url), "utf8");
@@ -19,7 +21,7 @@ test("spoiler blocks parse from a fenced spoiler block", () => {
 test("spoiler block is available from the slash menu and block menu", () => {
   assert.match(app, /\{ type: "spoiler", keywords: \[[^\]]*spoiler/);
   assert.match(app, /const TEXT_TYPES = new Set\(\[[^\]]*"spoiler"/);
-  assert.match(app, /const turnTypes = \[[^\]]*"spoiler"/);
+  assert.match(renderer, /const turnTypes = \[[^\]]*"spoiler"/);
   assert.match(app, /case "spoiler": return "```spoiler/);
 });
 
@@ -56,11 +58,11 @@ test("spoiler content is hidden by default with redaction bars, eye reveal and c
 });
 
 test("new spoilers start revealed and focused; hidden spoilers are selectable and toggleable", () => {
-  assert.match(app, /function setSpoilerRevealed\(/);
+  assert.match(renderer, /function setSpoilerRevealed\(/);
   assert.match(app, /state\.revealedSpoilers\.add\(String\(uid\)\)/);
   const apply = app.slice(app.indexOf("function applyCommand(type)"), app.indexOf("let pendingBlockFocusFrame"));
   assert.match(apply, /type === "spoiler"[\s\S]{0,120}revealedSpoilers\.add\(String\(uid\)\)/, "slash-created spoilers start revealed");
-  const turn = /function turnBlockInto\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const turn = /function turnBlockInto\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(turn, "found turnBlockInto");
   assert.match(turn, /type === "spoiler"[\s\S]{0,160}revealedSpoilers\.add/, "turned spoilers start revealed");
   assert.match(app, /spoiler-btn[\s\S]{0,500}setSpoilerRevealed\(block, !revealed/, "eye button toggles in place");
@@ -68,7 +70,7 @@ test("new spoilers start revealed and focused; hidden spoilers are selectable an
   assert.match(app, /keyboardSelected[\s\S]{0,800}setSpoilerRevealed\(block, true/, "Enter/Space reveals a selected hidden spoiler");
   assert.match(app, /if \(next\.type === "spoiler"\) state\.revealedSpoilers\.add/, "splitting a revealed spoiler keeps the new half revealed");
   assert.match(app, /function applyBlockNav\([\s\S]*?spoiler[\s\S]{0,220}selectBlockForKeyboard/, "arrow navigation selects hidden spoilers as blocks");
-  assert.match(app, /block\.type === "spoiler"[\s\S]{0,500}setSpoilerRevealed/, "block menu can show/hide a spoiler");
+  assert.match(renderer, /block\.type === "spoiler"[\s\S]{0,500}setSpoilerRevealed/, "block menu can show/hide a spoiler");
   assert.match(css, /\.block-editable:focus:empty::before[^}]*opacity:\s*1/, "focused empty spoilers show their placeholder");
   assert.match(guide, /visible/i);
   assert.match(guide, /focus/i);

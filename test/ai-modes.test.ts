@@ -8,6 +8,8 @@ import {
 } from "../electron/ai-modes.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
+const renderer = app + aiPanel;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
@@ -111,20 +113,20 @@ test("mode prompts describe safety rules, workspace link tables, web sources and
 
 test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mode buttons", () => {
   for (const token of ["aiModeAllowsTool", "nextAiMode", "normalizeAiMode", "ai.mode", "ai-mode-select", "ai-mode-trigger", "ai-mode-menu", "ai-mode-option", "AI_MODES.map", "isAiModeCycleShortcut", "aiWebPageWriteAllowed", "aiWebDatabaseWriteAllowed", "aiWebDrawingAllowed", "normalizeDatabasePlan", "normalizeAddColumnArgs", "materializeAiPageImages", "extractRemoteImageLines", "convertMarkdownTables", "buildAiDrawing", "baseless-drawing", "api.aiWebImage"]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.doesNotMatch(app, /ai-mode-bar|ai-mode-btn/, "old tab-like mode bar is gone");
+  assert.doesNotMatch(renderer, /ai-mode-bar|ai-mode-btn/, "old tab-like mode bar is gone");
   assert.doesNotMatch(css, /\.ai-mode-bar|\.ai-mode-btn/, "old tab-like mode styles are gone");
   assert.match(css, /\.ai-mode-trigger\s*\{/);
   assert.match(css, /\.ai-mode-menu\s*\{/);
-  assert.match(app, /role:\s*"menuitemradio"/);
-  assert.match(app, /"aria-checked"/);
-  assert.match(app, /"check"/);
-  assert.match(app, /function cycleAiMode\(/);
-  assert.match(app, /isAiModeCycleShortcut\(e\)/);
-  assert.match(app, /api\.aiChat\?\.\(\{\s*messages:\s*aiProviderMessages\(chat\),\s*context,\s*mode\s*\}\)/);
-  assert.match(app, /state\.ai\.mode/);
-  assert.match(app, /baseless:\/\//);
+  assert.match(renderer, /role:\s*"menuitemradio"/);
+  assert.match(renderer, /"aria-checked"/);
+  assert.match(renderer, /"check"/);
+  assert.match(renderer, /function cycleAiMode\(/);
+  assert.match(renderer, /isAiModeCycleShortcut\(e\)/);
+  assert.match(renderer, /api\.aiChat\?\.\(\{\s*messages:\s*aiProviderMessages\(chat\),\s*context,\s*mode\s*\}\)/);
+  assert.match(renderer, /state\.ai\.mode/);
+  assert.match(renderer, /baseless:\/\//);
   assert.match(main, /aiModeTools\(/);
   assert.match(main, /mode:\s*normalizeAiMode\(payload\.mode\)|normalizeAiMode\(payload\.mode\)/);
   assert.match(main, /mode,/);

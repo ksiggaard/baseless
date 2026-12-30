@@ -6,6 +6,7 @@
 
 import { propTypeForColumn } from "./properties-model.js";
 import { todayIso } from "./calendar-model.js";
+import { rowValue } from "./row-value.js";
 
 export function emptyGroup() { return { combinator: "and", children: [] }; }
 export function emptyRule() { return { field: "", op: "=", value: "" }; }
@@ -340,8 +341,7 @@ export function applyFilter(rows, filter, defs, opts = null) {
   if (!compiled) return list.slice();
   const matchNode = (row, node) => {
     if (node.rule) {
-      const has = Object.prototype.hasOwnProperty.call(row, node.label) || Object.prototype.hasOwnProperty.call(row, node.field);
-      const cur = has ? (row[node.label] !== undefined ? row[node.label] : row[node.field]) : null;
+      const cur = rowValue(row, { key: node.field, label: node.label });
       return matchRuleValue(cur, node.rule, opts);
     }
     if (!node.children.length) return true;
@@ -471,7 +471,7 @@ export function groupRows(rows, groupBy, defs, sorts = null) {
     buckets.get(mapKey).rows.push(row);
   };
   for (const row of list) {
-    const raw = Object.prototype.hasOwnProperty.call(row, fieldLabel) ? row[fieldLabel] : (Object.prototype.hasOwnProperty.call(row, g.field) ? row[g.field] : null);
+    const raw = rowValue(row, { key: g.field, label: fieldLabel });
     if (Array.isArray(raw)) {
       // set/relation: one group per distinct member value (row appears in each)
       const members = raw.filter((m) => !isEmpty(m));
@@ -534,8 +534,8 @@ export function sortRows(rows, sort, defs) {
     .map((row, i) => ({ row, i }))
     .sort((a, b) => {
       for (const s of specs) {
-        const av = a.row[s.label] !== undefined ? a.row[s.label] : a.row[s.key];
-        const bv = b.row[s.label] !== undefined ? b.row[s.label] : b.row[s.key];
+        const av = rowValue(a.row, { key: s.key, label: s.label });
+        const bv = rowValue(b.row, { key: s.key, label: s.label });
         const ae = isEmpty(av), be = isEmpty(bv);
         if (ae && be) continue;
         if (ae) return 1;

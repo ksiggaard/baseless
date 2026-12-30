@@ -13,6 +13,11 @@ import { themeCssVars } from "../electron/renderer/themes.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const app = readFileSync(join(root, "electron/renderer/app.js"), "utf8");
+const diagramBlocks = readFileSync(join(root, "electron/renderer/features/diagram-blocks.ts"), "utf8");
+const codeBlocks = readFileSync(join(root, "electron/renderer/features/code-blocks.ts"), "utf8");
+const blockControls = readFileSync(join(root, "electron/renderer/features/block-controls.ts"), "utf8");
+const featureBlocks = diagramBlocks + codeBlocks;
+const revisionView = readFileSync(join(root, "electron/renderer/features/revision-view.ts"), "utf8");
 const css = readFileSync(join(root, "electron/renderer/styles.css"), "utf8");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const credits = readFileSync(join(root, "electron/renderer/credits-data.js"), "utf8");
@@ -79,39 +84,39 @@ test("Mermaid is bundled locally and added to language picker and slash menu", (
   assert.ok(existsSync(entry), "mermaid-entry.js exists");
   assert.ok(existsSync(bundle), "mermaid.bundle.js is committed");
   assert.ok(statSync(bundle).size > 100_000, "mermaid bundle is not an empty placeholder");
-  assert.match(app, /from "\.\/mermaid-block\.js"/);
-  assert.match(app, /import\("\.\/mermaid\.bundle\.js"\)/);
-  assert.match(app, /\["mermaid", "Mermaid"\]/);
+  assert.match(featureBlocks, /from "\.\.\/mermaid-block\.js"/);
+  assert.match(diagramBlocks, /import\("\.\.\/mermaid\.bundle\.js"\)/);
+  assert.match(codeBlocks, /\["mermaid", "Mermaid"\]/);
   assert.match(app, /type: "__mermaid"/);
   assert.match(app, /MERMAID_TEMPLATE/);
 });
 
 test("code blocks render a sanitized Mermaid preview, live update and friendly errors", () => {
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   assert.match(render, /isMermaidLang\(lang\)/);
   assert.match(render, /mermaid-preview/);
   assert.match(render, /scheduleMermaidRender/);
   assert.match(render, /scheduleCodeHighlight\(codeBlockEl, newText, block\.lang\)/);
-  const codeHighlight = /function scheduleCodeHighlight\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const codeHighlight = /function scheduleCodeHighlight\([\s\S]*?\n  \}/.exec(codeBlocks)?.[0] ?? "";
   assert.match(codeHighlight, /updateCodeHighlight\(/);
-  assert.match(app, /function updateCodeHighlight\([\s\S]*?scheduleMermaidRender\(mermaidHost, text\)/);
-  assert.match(app, /function scheduleMermaidRender\(/);
-  assert.match(app, /function renderMermaidPreview\(/);
-  assert.match(app, /securityLevel:\s*"strict"/);
-  assert.match(app, /mermaid\.parse\(/);
-  assert.match(app, /mermaid\.render\(/);
-  assert.match(app, /suppressErrorRendering:\s*true/);
-  assert.match(app, /mermaid-error/);
-  assert.match(app, /mermaidThemeVariables\(/);
-  assert.match(app, /theme:\s*"base"/);
-  assert.match(app, /themeVariables:\s*mermaidThemeVariables\(themeForSlot\(state\.theme, "graph"\), state\.fontOptions\)/);
-  assert.match(app, /host\.__mermaidText\s*=\s*text/);
+  assert.match(codeBlocks, /function updateCodeHighlight\([\s\S]*?scheduleMermaidRender\(mermaidHost, text\)/);
+  assert.match(diagramBlocks, /function scheduleMermaidRender\(/);
+  assert.match(diagramBlocks, /function renderMermaidPreview\(/);
+  assert.match(diagramBlocks, /securityLevel:\s*"strict"/);
+  assert.match(diagramBlocks, /mermaid\.parse\(/);
+  assert.match(diagramBlocks, /mermaid\.render\(/);
+  assert.match(diagramBlocks, /suppressErrorRendering:\s*true/);
+  assert.match(diagramBlocks, /mermaid-error/);
+  assert.match(diagramBlocks, /mermaidThemeVariables\(/);
+  assert.match(diagramBlocks, /theme:\s*"base"/);
+  assert.match(diagramBlocks, /themeVariables:\s*mermaidThemeVariables\(themeForSlot\(state\.theme, "graph"\), state\.fontOptions\)/);
+  assert.match(diagramBlocks, /host\.__mermaidText\s*=\s*text/);
   const applyTheme = /function applyTheme\(\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(applyTheme, /\.mermaid-preview/);
   assert.match(applyTheme, /scheduleMermaidRender/);
   // Revision history previews support Mermaid code blocks too.
-  const rev = /function renderRevisionDocument\(sel, rev\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const rev = /function renderRevisionDocument\(sel: any, rev: any\)[\s\S]*?\n  \}/.exec(revisionView)?.[0] ?? "";
   assert.match(rev, /isMermaidLang\(b\.lang\)/);
   for (const sel of [".mermaid-preview", ".mermaid-diagram", ".mermaid-error", ".mermaid-loading"]) {
     assert.ok(css.includes(sel), `styles.css defines ${sel}`);
@@ -162,7 +167,7 @@ test("Mermaid fullscreen view helpers fit, zoom around a point and pan with clam
 });
 
 test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus a zoom/pan viewer", () => {
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   assert.match(render, /preview_only/);
   assert.match(render, /code-hidden/);
@@ -171,7 +176,7 @@ test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus
   assert.match(render, /View diagram full screen/);
   assert.match(render, /exportMermaidSvg\(/);
   assert.match(render, /openMermaidFullscreen\(/);
-  const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const full = /function openMermaidFullscreen\([\s\S]*?\n  \}/.exec(diagramBlocks)?.[0] ?? "";
   assert.ok(full, "found openMermaidFullscreen");
   assert.match(full, /mermaid-fullscreen-overlay/);
   assert.match(full, /mermaid-fullscreen-viewport/);
@@ -182,9 +187,9 @@ test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus
   assert.match(full, /wheel/);
   assert.match(full, /Escape/);
   assert.match(full, /exportMermaidSvg\(/);
-  assert.match(app, /function exportMermaidSvg\(/);
-  assert.match(app, /mermaidSvgForExport\(/);
-  assert.match(app, /api\.exportDiagramSvg/);
+  assert.match(diagramBlocks, /function exportMermaidSvg\(/);
+  assert.match(diagramBlocks, /mermaidSvgForExport\(/);
+  assert.match(diagramBlocks, /api\.exportDiagramSvg/);
   const clip = /function blockMarkdownForClipboard\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
   assert.match(clip, /preview/);
   const snap = /function snapshotBlocks\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
@@ -205,13 +210,13 @@ test("Mermaid code blocks expose hide-code, save-SVG and fullscreen buttons plus
 });
 
 test("code-block and Mermaid actions use icon buttons with accessible titles, not text labels", () => {
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   for (const glyph of ["content_copy", "code_off", "code", "download", "fullscreen"]) {
     assert.ok(render.includes(`"${glyph}"`), `code toolbar uses the ${glyph} icon glyph`);
   }
   assert.doesNotMatch(render, /"⧉ Copy"|\)\s*,\s*"Hide code"\)|\)\s*,\s*"Show code"\)/);
-  const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const full = /function openMermaidFullscreen\([\s\S]*?\n  \}/.exec(diagramBlocks)?.[0] ?? "";
   assert.ok(full, "found openMermaidFullscreen");
   for (const glyph of ["zoom_out", "zoom_in", "fit_screen", "view_real_size", "download", "close"]) {
     assert.ok(full.includes(`"${glyph}"`), `fullscreen toolbar uses the ${glyph} icon glyph`);
@@ -227,19 +232,19 @@ test("Mermaid charts use a background dropdown with light, dark and default mode
   assert.equal(mermaidBackgroundColor("default", "#123456"), "#123456");
   assert.equal(mermaidBackgroundColor("", "#123456"), "#123456");
   assert.equal(mermaidBackgroundColor("purple", "#abcdef"), "#abcdef");
-  const render = /function renderCodeBlock\(block, uid, blocks\)[\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const render = /function renderCodeBlock\([^)]*\)[\s\S]*?\n  \}/.exec(blockControls)?.[0] ?? "";
   assert.ok(render, "found renderCodeBlock");
   assert.ok(render.includes('"format_color_fill"'), "block toolbar uses the background icon");
   assert.doesNotMatch(render, /"light_mode"|"dark_mode"/, "block toolbar has no sun/moon icons");
   assert.match(render, /Background color/);
   assert.match(render, /openMermaidBgMenu\(/);
-  const full = /function openMermaidFullscreen\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const full = /function openMermaidFullscreen\([\s\S]*?\n  \}/.exec(diagramBlocks)?.[0] ?? "";
   assert.ok(full, "found openMermaidFullscreen");
   assert.ok(full.includes('"format_color_fill"'), "fullscreen toolbar uses the background icon");
   assert.doesNotMatch(full, /"light_mode"|"dark_mode"/, "fullscreen toolbar has no sun/moon icons");
   assert.match(full, /Background color/);
   assert.match(full, /openMermaidBgMenu\(/);
-  const menu = /function openMermaidBgMenu\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const menu = /function openMermaidBgMenu\([\s\S]*?\n  \}/.exec(diagramBlocks)?.[0] ?? "";
   assert.ok(menu, "found openMermaidBgMenu");
   for (const label of ["Light", "Dark", "Default"]) assert.ok(menu.includes(`"${label}"`), `background menu offers ${label}`);
   assert.match(menu, /role:\s*"menuitemradio"/);
@@ -247,7 +252,7 @@ test("Mermaid charts use a background dropdown with light, dark and default mode
   assert.match(menu, /"✓"/);
   assert.match(menu, /mermaidBgMenuClose === close/);
   assert.match(menu, /mermaidBgMenuAnchor === anchor/);
-  const exp = /async function exportMermaidSvg\([\s\S]*?\n\}/.exec(app)?.[0] ?? "";
+  const exp = /async function exportMermaidSvg\([\s\S]*?\n  \}/.exec(diagramBlocks)?.[0] ?? "";
   assert.ok(exp, "found exportMermaidSvg");
   assert.match(exp, /mermaidBackgroundColor\(/);
   assert.match(css, /\[data-mermaid-bg="light"\]/);

@@ -17,6 +17,8 @@ import { navKind } from "../electron/renderer/block-nav.js";
 import { fileFormatForName, canStoreFile, normalizeContentSettings } from "../electron/renderer/content-settings.js";
 
 const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-video-blocks.ts", import.meta.url), "utf8");
+const renderer = app + mediaBlocks;
 const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
@@ -96,18 +98,18 @@ test("audio players render a styled spectrum analyser behind the progress bar", 
     "ensureAudioAnalyserGraph", "createMediaElementSource", "createAnalyser", "getByteFrequencyData",
     "drawAudioSpectra", "startAudioSpectrum", "stopAudioSpectrum",
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.doesNotMatch(app, /audio-spectrogram|audioSpectrogram/, "old spectrogram implementation is removed");
+  assert.doesNotMatch(renderer, /audio-spectrogram|audioSpectrogram/, "old spectrogram implementation is removed");
   assert.doesNotMatch(css, /audio-spectrogram/);
-  const blockFn = app.slice(app.indexOf("function renderAudioBlock("), app.indexOf("\nfunction activePageId", app.indexOf("function renderAudioBlock(")));
+  const blockFn = mediaBlocks.slice(mediaBlocks.indexOf("function renderAudioBlock("), mediaBlocks.indexOf("\n  function activePageId", mediaBlocks.indexOf("function renderAudioBlock(")));
   assert.match(blockFn, /class: "audio-progress"/, "inline audio block wraps progress bar");
   assert.match(blockFn, /class: "audio-spectrum"/, "inline audio block puts analyser inside progress bar");
-  const barFn = app.slice(app.indexOf("function renderAudioBar("), app.indexOf("\nfunction syncAudioUi", app.indexOf("function renderAudioBar(")));
+  const barFn = mediaBlocks.slice(mediaBlocks.indexOf("function renderAudioBar("), mediaBlocks.indexOf("\n  function syncAudioUi", mediaBlocks.indexOf("function renderAudioBar(")));
   assert.match(barFn, /class: "audio-progress"/, "bottom bar wraps progress bar");
   assert.match(barFn, /class: "audio-spectrum"/, "bottom bar puts analyser inside progress bar");
-  assert.match(app, /ensureAudioAnalyserGraph\(\)/, "playback initializes the audio analyser graph");
-  assert.match(app, /startAudioSpectrum\(\)/, "playback drives the spectrum animation loop");
+  assert.match(mediaBlocks, /ensureAudioAnalyserGraph\(\)/, "playback initializes the audio analyser graph");
+  assert.match(mediaBlocks, /startAudioSpectrum\(\)/, "playback drives the spectrum animation loop");
   assert.match(css, /\.audio-progress\s*\{[^}]*position:\s*relative/);
   assert.match(css, /\.audio-progress\s*\{[^}]*height:/);
   assert.match(css, /\.audio-spectrum\s*\{[^}]*position:\s*absolute/);
@@ -124,14 +126,14 @@ test("audio recordings use the audio file category and 128 kbps WebM Opus compre
   assert.equal(fileFormatForName("recording.weba"), "audio");
   assert.equal(canStoreFile(normalizeContentSettings({ allowed_file_formats: ["audio"] }), "recording.weba"), true);
   assert.equal(canStoreFile(normalizeContentSettings({ allowed_file_formats: ["images"] }), "recording.weba"), false);
-  assert.match(app, /AUDIO_RECORDING_BITS_PER_SECOND/);
-  assert.match(app, /audioBitsPerSecond:\s*AUDIO_RECORDING_BITS_PER_SECOND/);
+  assert.match(mediaBlocks, /AUDIO_RECORDING_BITS_PER_SECOND/);
+  assert.match(mediaBlocks, /audioBitsPerSecond:\s*AUDIO_RECORDING_BITS_PER_SECOND/);
 });
 
 test("audio blocks determine recorded WebM duration before playback starts", () => {
-  const start = app.indexOf("function ensureAudioDuration(");
-  const end = app.indexOf("\nfunction audioMetaForCurrentPage", start);
-  const probeFn = start >= 0 && end > start ? app.slice(start, end) : "";
+  const start = mediaBlocks.indexOf("function ensureAudioDuration(");
+  const end = mediaBlocks.indexOf("\n  function audioMetaForCurrentPage", start);
+  const probeFn = start >= 0 && end > start ? mediaBlocks.slice(start, end) : "";
   assert.ok(probeFn, "found audio duration probe");
   assert.match(probeFn, /new Audio\(\)/);
   assert.match(probeFn, /preload\s*=\s*"metadata"/);
@@ -141,7 +143,7 @@ test("audio blocks determine recorded WebM duration before playback starts", () 
   assert.match(probeFn, /addEventListener\("durationchange"/, "probe listens for the computed duration");
   assert.match(probeFn, /addEventListener\("(?:timeupdate|seeked)"/, "probe finishes when the forced seek resolves");
   assert.match(probeFn, /audioPlayer\.durations\.set\(path/, "resolved duration is cached for all blocks");
-  assert.match(app, /ensureAudioDuration\(info\.path\)/, "audio blocks probe duration as they render");
+  assert.match(mediaBlocks, /ensureAudioDuration\(info\.path\)/, "audio blocks probe duration as they render");
   assert.match(guide, /total\s+(?:length|duration)[\s\S]{0,60}?before/i);
   assert.match(adr, /duration/i);
   assert.match(adr, /Infinity|isFinite|seek/i);
@@ -154,17 +156,17 @@ test("UI, IPC, guide and ADR wire the audio block, recorder bar and audio picker
     "audio-block", "audio-bar", "data-audio-path", "data-recording-time", "audio-wave",
     '"data-tool": "audio"',
   ]) {
-    assert.ok(app.includes(token), `app includes ${token}`);
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
   }
-  assert.match(app, /class: "audio-bar (playback|recording)"/);
-  assert.match(app, /audio-recording-card/);
-  assert.match(app, /function onRecordingPage|onRecordingPage\(/);
-  assert.match(app, /function activePageId|activePageId\(/);
-  assert.match(app, /state\.cardModal\.pageId/, "modal/panel pages count as the active page");
-  assert.doesNotMatch(app, /state\.selection\.data\s*&&\s*!state\.cardModal/, "recording inserts inline in modal pages too");
-  assert.match(app, /audio\.play\(\)|play\(\)/);
-  assert.match(app, /setConnectorEndpoint|currentTime/);
-  assert.match(app, /stopAudioRecording\(true\)|stopAudioRecording\(\)/);
+  assert.match(renderer, /class: "audio-bar (playback|recording)"/);
+  assert.match(renderer, /audio-recording-card/);
+  assert.match(renderer, /function onRecordingPage|onRecordingPage\(/);
+  assert.match(renderer, /function activePageId|activePageId\(/);
+  assert.match(renderer, /state\.cardModal\.pageId/, "modal/panel pages count as the active page");
+  assert.doesNotMatch(renderer, /state\.selection\.data\s*&&\s*!state\.cardModal/, "recording inserts inline in modal pages too");
+  assert.match(renderer, /audio\.play\(\)|play\(\)/);
+  assert.match(renderer, /setConnectorEndpoint|currentTime/);
+  assert.match(renderer, /stopAudioRecording\(true\)|stopAudioRecording\(\)/);
   assert.match(main, /ipcMain\.handle\("assets:pick-audio"/);
   assert.match(main, /setPermissionRequestHandler/);
   assert.match(main, /media/);

@@ -1,6 +1,7 @@
 // Pure model for database-style typed page properties.
 // Types are stored in the page frontmatter as `types: {name: type}` and
 // per-property visibility/long-text shape as `prop_meta: {name: {...}}`.
+import { rowValue } from "./row-value.js";
 
 export const PROPERTY_TYPES = [
   { id: "text", label: "Text", icon: "segment" },
@@ -400,14 +401,19 @@ export function propTypeForColumn(def) {
   return "text";
 }
 
-/** A column key derived from a property name (unique against existing keys). */
+/** Column keys that name hidden row fields and cannot be used as user keys. */
+export const RESERVED_COLUMN_KEYS = new Set(["page", "position", "table_id"]);
+
+/** A column key derived from a property name (unique against existing keys
+ *  and reserved row-field keys). */
 export function columnKeyFor(name, existingKeys = []) {
   let base = String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   if (!base) base = "prop";
   const taken = new Set((existingKeys || []).map((k) => String(k).toLowerCase()));
-  if (!taken.has(base)) return base;
+  const isTaken = (k) => taken.has(k) || RESERVED_COLUMN_KEYS.has(k);
+  if (!isTaken(base)) return base;
   let i = 2;
-  while (taken.has(`${base}_${i}`)) i++;
+  while (isTaken(`${base}_${i}`)) i++;
   return `${base}_${i}`;
 }
 
@@ -450,7 +456,7 @@ export function unlistedOptionValues(rows, label, options) {
   const known = new Set(optionNames(options));
   const out = [];
   for (const row of Array.isArray(rows) ? rows : []) {
-    const v = row ? row[label] : null;
+    const v = row ? rowValue(row, label) : null;
     const vals = Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
     for (const x of vals) { const s = String(x); if (s && !known.has(s) && !out.includes(s)) out.push(s); }
   }

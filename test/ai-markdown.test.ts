@@ -52,14 +52,15 @@ test("AI markdown escapes raw HTML and rejects unsafe link schemes", () => {
 
 test("assistant messages render markdown while user messages stay plain text", () => {
   const app = readFileSync(new URL("../electron/renderer/app.js", import.meta.url), "utf8");
+  const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
   const prompt = readFileSync(new URL("../electron/ai-prompt.js", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
-  assert.match(app, /import \{[^}]*renderAiMarkdown[^}]*\} from "\.\/ai-markdown\.js"/);
-  const assistant = /if \(msg\.role === "assistant"\)[\s\S]{0,900}\n  \}/.exec(app)?.[0] ?? "";
+  assert.match(aiPanel, /import \{[^}]*renderAiMarkdown[^}]*\} from "\.\.\/ai-markdown\.js"/);
+  const assistant = /if \(msg\.role === "assistant"\)[\s\S]{0,900}\n    \}/.exec(aiPanel)?.[0] ?? "";
   assert.match(assistant, /innerHTML = renderAiMarkdown/);
   assert.match(assistant, /ai-md/);
-  const user = /if \(msg\.role === "user"\)[\s\S]{0,500}\n  \}/.exec(app)?.[0] ?? "";
+  const user = /if \(msg\.role === "user"\)[\s\S]{0,500}\n    \}/.exec(aiPanel)?.[0] ?? "";
   assert.doesNotMatch(user, /renderAiMarkdown/, "user messages are plain text");
   assert.match(css, /\.ai-md/);
   assert.match(css, /\.ai-md pre\b/);
