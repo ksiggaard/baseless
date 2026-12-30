@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -13,7 +14,7 @@ const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-pick
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
 const renderer = app + iconPicker + appShell + editorCommands;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guideWorkspace = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const guideCommands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");

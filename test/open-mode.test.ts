@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ const app = readRendererSource();
 const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/welcome-card-modal.ts", import.meta.url), "utf8");
 const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
 const renderer = app + welcomeCardModal + databaseRowMenus;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 
 test("row open mode helpers cover page, modal and right side panel", () => {

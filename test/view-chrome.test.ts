@@ -1,9 +1,10 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { breadcrumbChain } from "../electron/renderer/view-chrome.js";
 
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 const els = [
   { kind: "page", id: "A", title: "Root", parent_id: null },

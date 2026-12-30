@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ const mediaBlocks = readFileSync(new URL("../electron/renderer/features/audio-vi
 const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
 const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
 const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const html = readFileSync(new URL("../electron/renderer/index.html", import.meta.url), "utf8");
 const credits = readFileSync(new URL("../electron/renderer/credits-data.js", import.meta.url), "utf8");
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));

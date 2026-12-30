@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -75,7 +76,7 @@ test("bulk property editor UI, CSS and guide are wired", () => {
   const app = readRendererSource();
   const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
   const renderer = app + databaseRowMenus;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of [
     "bulk-edit-model.js", "bulkEditableColumns", "bulkParseValue",

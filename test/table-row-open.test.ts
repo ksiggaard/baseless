@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { readRendererSource } from "./renderer-source.ts";
 test("database rows do not show the redundant hover OPEN overlay beside the drag handle", () => {
   const app = readRendererSource();
   const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   assert.doesNotMatch(app, /title-open-btn|rowOpenButton/);
   assert.doesNotMatch(css, /\.title-open-btn/);
   // Opening a row page is still available from the row handle menu.
@@ -16,7 +17,7 @@ test("database rows do not show the redundant hover OPEN overlay beside the drag
 test("Ctrl/Cmd-clicking a row name opens its page; the page icon swaps to a larger drag handle on hover", () => {
   const app = readRendererSource();
   const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   assert.match(app, /\(e\.ctrlKey \|\| e\.metaKey\) && row\.page/);
   assert.match(app, /\$\{PRIMARY_MOD\}-click to open page/);

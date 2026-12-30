@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -11,7 +12,7 @@ const iconPicker = readFileSync(new URL("../electron/renderer/features/icon-pick
 const renderer = app + mediaBlocks + sidebarView + iconPicker;
 const mediaView = readFileSync(new URL("../electron/renderer/features/media-view.ts", import.meta.url), "utf8");
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 const items = [
   { path: "assets/aa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png", name: "photo.png", kind: "image", size: 100, local: true, remote: false, orphan: false, references: [{ kind: "page", id: "DOC-1", title: "Home", context: "image", count: 2 }] },

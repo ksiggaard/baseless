@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -10,7 +11,7 @@ const viewCoverChrome = readFileSync(new URL("../electron/renderer/features/view
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
 const renderer = app + viewCoverChrome + sidebarFeature;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
 const guideAi = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 const guidePages = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");

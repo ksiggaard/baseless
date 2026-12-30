@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,7 @@ test("dragging across database rows draws a selection rectangle and selects the 
   const app = readRendererSource();
   const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
   const renderer = app + databaseRowEdit;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of ["startRowMarquee", "updateRowMarquee", "rowMarquee", "db-row-marquee", "row-marquee-active"]) {
     assert.ok(renderer.includes(token) || css.includes(token), `missing ${token}`);
@@ -27,7 +28,7 @@ test("database row marquee works from list view and empty row areas too", () => 
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
   const databaseRowEdit = readFileSync(new URL("../electron/renderer/features/database-row-edit.ts", import.meta.url), "utf8");
   const renderer = app + blockInteractions + databaseRowEdit;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   // Row hit-testing/painting covers both table rows and list rows.
   assert.match(renderer, /querySelectorAll\(`\.db-table-editor \.db-list\[data-table-id="\$\{CSS\.escape\(tableId\)\}"\] \.db-list-item\[data-row-id\]`\)/);

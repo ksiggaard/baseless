@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -17,7 +18,7 @@ test("selection hot paths bail out cheaply when collapsed or AI is off", () => {
 });
 
 test("full-screen overlays avoid backdrop blur on the software-rendered path", () => {
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   for (const sel of [".fuzzy-overlay", ".super-overlay", ".confirm-overlay", ".annotate-overlay"]) {
     const esc = sel.replace(".", "\\.");
     const rule = new RegExp(`${esc}\\s*\\{[^}]*\\}`).exec(css)?.[0] ?? "";

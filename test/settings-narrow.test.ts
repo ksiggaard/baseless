@@ -1,9 +1,10 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { readRendererSource } from "./renderer-source.ts";
 
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const app = readRendererSource();
 const settingsSources = [
   "../electron/renderer/features/settings-view.ts",

@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -19,7 +20,7 @@ test("cross-window file-change notifications and presence warnings are wired", (
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const app = readRendererSource();
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   assert.match(main, /window:set-pages/);
   assert.match(main, /window:other-pages/);

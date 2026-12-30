@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ const slidesPages = readFileSync(new URL("../electron/renderer/features/slides-p
 const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
 const renderer = app + slidesPages + editorCommands;
 const diagramBlocks = readFileSync(new URL("../electron/renderer/features/diagram-blocks.ts", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0111-math-and-graphing-calculator-blocks.md", import.meta.url), "utf8");
 const credits = readFileSync(new URL("../CREDITS.md", import.meta.url), "utf8");

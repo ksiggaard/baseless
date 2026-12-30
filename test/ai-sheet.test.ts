@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -11,7 +12,7 @@ const app = readRendererSource();
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const renderer = app + aiPanel + appShell;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
 
 test("ai sheet geometry clamps between a usable minimum and 75% of the viewport", () => {

@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -62,7 +63,7 @@ test("formula editor uses the highlighted code editor, hoverable typed propertie
   const app = readRendererSource();
   const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
   const renderer = app + columnDialogs;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/04-relations-rollups.md", import.meta.url), "utf8");
   for (const token of [
     "formula-highlight.js", "highlightFormula", "FORMULA_DOC_SECTIONS",

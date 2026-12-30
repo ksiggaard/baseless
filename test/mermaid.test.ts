@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -20,7 +21,7 @@ const blockControls = readFileSync(join(root, "electron/renderer/features/block-
 const blockInteractions = readFileSync(join(root, "electron/renderer/features/block-interactions.ts"), "utf8");
 const featureBlocks = diagramBlocks + codeBlocks;
 const revisionView = readFileSync(join(root, "electron/renderer/features/revision-view.ts"), "utf8");
-const css = readFileSync(join(root, "electron/renderer/styles.css"), "utf8");
+const css = readCssSource();
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const credits = readFileSync(join(root, "electron/renderer/credits-data.js"), "utf8");
 const creditsMd = readFileSync(join(root, "CREDITS.md"), "utf8");

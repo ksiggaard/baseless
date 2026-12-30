@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -11,7 +12,7 @@ const app = readRendererSource();
 const homeView = readFileSync(new URL("../electron/renderer/features/home-view.ts", import.meta.url), "utf8");
 const pageEditor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
 const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0121-workspace-home.md", import.meta.url), "utf8");
 const index = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");

@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { readRendererSource } from "./renderer-source.ts";
 
 const app = readRendererSource();
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 test("narrow expanded sidebar hides the Baseless brand text while keeping the logo and action buttons", () => {
   assert.match(css, /\.sidebar:not\(\.sidebar-compact\)\s*\{[^}]*container-type:\s*inline-size/);

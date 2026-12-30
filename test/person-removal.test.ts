@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -12,7 +13,7 @@ test("person is no longer a property type", () => {
 
 test("People address-book feature and UI are removed", () => {
   const app = readRendererSource();
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const commands = readFileSync(new URL("../docs/guide/docs/07-commands.md", import.meta.url), "utf8");
   const adr75 = readFileSync(new URL("../docs/adr/0075-person-address-book.md", import.meta.url), "utf8");

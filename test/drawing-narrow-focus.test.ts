@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { readRendererSource } from "./renderer-source.ts";
 const app = readRendererSource();
 const drawingBlock = readFileSync(new URL("../electron/renderer/features/drawing-block-view.ts", import.meta.url), "utf8");
 const renderer = app + drawingBlock;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const drawingFn = drawingBlock.slice(drawingBlock.indexOf("function renderDrawingBlock("));
 
 test("narrow drawing focus view fills the available canvas instead of leaving an auto-height SVG box", () => {

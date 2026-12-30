@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -54,7 +55,7 @@ test("AI markdown escapes raw HTML and rejects unsafe link schemes", () => {
 test("assistant messages render markdown while user messages stay plain text", () => {
   const app = readRendererSource();
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const prompt = readFileSync(new URL("../electron/ai-prompt.js", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../docs/guide/docs/09-ai.md", import.meta.url), "utf8");
   assert.match(aiPanel, /import \{[^}]*renderAiMarkdown[^}]*\} from "\.\.\/ai-markdown\.js"/);

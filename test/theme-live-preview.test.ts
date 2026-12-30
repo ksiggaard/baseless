@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -52,7 +53,7 @@ test("theme picker live-previews arrow/hover selection, commits on Enter, and re
   assert.match(guide, /arrow keys[\s\S]{0,120}(preview|previews)/i);
   assert.match(guide, /Enter[\s\S]{0,100}(commit|apply|keep)/i);
   assert.match(guide, /Esc[^.\n]*(restore|original|cancel|previous)/i);
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   assert.match(css, /html\.theme-previewing[^{]*\{[^}]*transition:[^;]*background-color/s, "theme preview transitions colors smoothly");
 });
 

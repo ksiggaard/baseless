@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { scrollAffordanceState } from "../electron/renderer/scroll-affordance.js
 import { readRendererSource } from "./renderer-source.ts";
 
 const app = readRendererSource();
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 test("scrollAffordanceState reports scrollable sides", () => {
   assert.deepEqual(scrollAffordanceState({ scrollLeft: 0, clientWidth: 400, scrollWidth: 400 }), { left: false, right: false });

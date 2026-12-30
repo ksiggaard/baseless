@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -78,7 +79,7 @@ test("cross-page block drag is wired in the renderer, CSS, guide and ADR", () =>
   const app = readRendererSource();
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
   const renderer = app + blockInteractions;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   const workspaceGuide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0071-drag-block-to-sidebar-page.md", import.meta.url), "utf8");
@@ -129,7 +130,7 @@ test("block context menu offers Move to page and Copy to page actions", () => {
   const blockControls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
   const blockInteractions = readFileSync(new URL("../electron/renderer/features/block-interactions.ts", import.meta.url), "utf8");
   const renderer = app + blockControls + blockInteractions;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0116-block-context-move-copy-to-page.md", import.meta.url), "utf8");
   const adrIndex = readFileSync(new URL("../docs/adr/README.md", import.meta.url), "utf8");

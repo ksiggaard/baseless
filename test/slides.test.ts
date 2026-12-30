@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, existsSync } from "node:fs";
@@ -23,7 +24,7 @@ const blockRowView = readFileSync(new URL("../electron/renderer/features/block-r
 const editorCommands = readFileSync(new URL("../electron/renderer/features/editor-commands.ts", import.meta.url), "utf8");
 const newPageCommands = readFileSync(new URL("../electron/renderer/features/new-page-commands.ts", import.meta.url), "utf8");
 const renderer = app + slidesAccordion + slidesPages + pageEditor + blockControlsFeature + inlineMarkdown + blockInteractions + blockRowView + editorCommands + newPageCommands;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const adr = readFileSync(new URL("../docs/adr/0094-slides-page-type.md", import.meta.url), "utf8");
 const adrOverview = readFileSync(new URL("../docs/adr/0098-slides-new-slide-and-fullscreen-overview.md", import.meta.url), "utf8");

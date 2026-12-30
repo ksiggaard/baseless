@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -10,7 +11,7 @@ test("Git workspaces expose revision mode with history, diffs and page restore",
   const renderer = app + pageMenu + revisionView;
   const preload = readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8");
   const main = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 

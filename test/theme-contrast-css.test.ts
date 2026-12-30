@@ -1,8 +1,9 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 function ruleBody(selectorPrefix: string) {
   const start = css.indexOf(selectorPrefix + " {");

@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import {
 import { readRendererSource } from "./renderer-source.ts";
 
 const app = readRendererSource();
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
 
 test("Bleink is a high-contrast white e-ink general and code theme", () => {

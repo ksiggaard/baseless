@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -34,7 +35,7 @@ test("pinned properties are rendered above tabs and wired into the organizer", (
   const app = readRendererSource();
   const propertyPopovers = readFileSync(new URL("../electron/renderer/features/property-popovers.ts", import.meta.url), "utf8");
   const renderer = app + propertyPopovers;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0079-pinned-properties.md", import.meta.url), "utf8");
   for (const token of ["prop-pinned-section", "prop-pinned-grid", "page-layout-pin-btn", "pinned", "Pin above tabs", "Unpin property"]) {

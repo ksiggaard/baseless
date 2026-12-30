@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -68,7 +69,7 @@ test("button action tree helpers remove, insert, move and update nested actions"
 test("button property and block UI, flow runtime and docs are wired", () => {
   const app = readRendererSource();
   const columnDialogs = readFileSync(new URL("../electron/renderer/features/column-dialogs.ts", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   const adr = readFileSync(new URL("../docs/adr/0081-button-property-block.md", import.meta.url), "utf8");
   for (const token of [

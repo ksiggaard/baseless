@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { readRendererSource } from "./renderer-source.ts";
 
 const app = readRendererSource();
 const fuzzyView = readFileSync(new URL("../electron/renderer/features/fuzzy-view.ts", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const guide = readFileSync(new URL("../docs/guide/docs/05-search.md", import.meta.url), "utf8");
 
 test("fuzzyScore finds case-insensitive substrings with positions", () => {

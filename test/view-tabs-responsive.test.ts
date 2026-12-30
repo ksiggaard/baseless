@@ -1,9 +1,10 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { readRendererSource } from "./renderer-source.ts";
 
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 test("narrow main containers turn left view tabs into a horizontal row", () => {
   assert.match(css, /\.main\s*\{[^}]*container-type:\s*inline-size/, ".main is a query container");

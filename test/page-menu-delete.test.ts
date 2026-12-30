@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { readRendererSource } from "./renderer-source.ts";
 const app = readRendererSource();
 const pageMenu = readFileSync(new URL("../electron/renderer/features/page-menu.ts", import.meta.url), "utf8");
 const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 const pagesGuide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
 const dbGuide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
 

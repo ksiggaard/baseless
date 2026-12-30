@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -11,7 +12,7 @@ const welcomeCardModal = readFileSync(new URL("../electron/renderer/features/wel
 const appShell = readFileSync(new URL("../electron/renderer/features/app-shell.ts", import.meta.url), "utf8");
 const databaseRowMenus = readFileSync(new URL("../electron/renderer/features/database-row-menus.ts", import.meta.url), "utf8");
 const renderer = app + welcomeCardModal + appShell + databaseRowMenus;
-const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+const css = readCssSource();
 
 test("board cards open through the shared row overlay with outside-click and open-as-page wired", () => {
   assert.equal(boardCardUsesModal(1200), true);

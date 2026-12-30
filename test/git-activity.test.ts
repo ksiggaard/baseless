@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -23,7 +24,7 @@ test("Git actions show a busy spinner, disable buttons and expose shortcuts", ()
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const renderer = app + gitView + sidebarView;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/06-workspace.md", import.meta.url), "utf8");
   for (const token of ["gitShortcutAction", "gitBusy", "git-spinner", "git-activity", "git-action-btn", "withGitBusy", "gitSyncIndicator", "workspace-sync-badge", "git-shortcuts-hint", "workspace-reload-status"]) {
     assert.ok(renderer.includes(token), `renderer should include ${token}`);
@@ -53,7 +54,7 @@ test("conflict resolver first view previews only conflicting sections", () => {
 const sidebarView = readFileSync(new URL("../electron/renderer/features/sidebar-view.ts", import.meta.url), "utf8");
   const gitView = readFileSync(new URL("../electron/renderer/features/git-view.ts", import.meta.url), "utf8");
   const renderer = app + gitView + sidebarView;
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   assert.match(gitView, /git-conflict-sections/);
   assert.match(gitView, /conflictChunks\(threeWayMerge/);
   assert.match(css, /\.git-conflict-sections\b/);

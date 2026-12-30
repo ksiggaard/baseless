@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -42,7 +43,7 @@ test("database search matches text across only the visible columns", () => {
 
 test("temporary table search UI is wired into the database view bar and rows", () => {
   const app = readRendererSource();
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   const guide = readFileSync(new URL("../docs/guide/docs/03-databases.md", import.meta.url), "utf8");
   for (const token of [
     "database-search.js", "filterRowsBySearch", "visibleSearchColumns", "tempSearch",

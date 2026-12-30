@@ -1,3 +1,4 @@
+import { readCssSource } from "./css-source.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filterLibraryElements, sortLibraryElements, libraryFilters, formatLibraryDate } from "../electron/renderer/library-model.js";
@@ -39,7 +40,7 @@ test("Library renders AI workspace as a conditional tab, not on top of the page 
   const app = readRendererSource();
   const libraryView = readFileSync(new URL("../electron/renderer/features/library-view.ts", import.meta.url), "utf8");
   const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../electron/renderer/styles.css", import.meta.url), "utf8");
+  const css = readCssSource();
   assert.match(app, /library: \{ elements: \[\], filter: "all", query: "", tab: "pages" \}/);
   assert.match(app, /from "\.\/features\/library-view\.js"/);
   assert.match(libraryView, /libraryTabs\(/);
