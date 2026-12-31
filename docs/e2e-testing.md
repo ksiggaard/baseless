@@ -47,6 +47,7 @@ at a time).
 | Slides: editor preview, all layout choices, fullscreen player navigation/close | `sample-flows.e2e.ts` |
 | Drawings: all 11 tools selectable, actual rectangle draw, canvas color/grid/snap toggles, zoom controls, focus mode | `sample-flows.e2e.ts` |
 | Charts: sample Chart Examples page renders chart previews | `sample-flows.e2e.ts` |
+| Quiz page authoring, desktop host overlay, LAN phone player, live timer/answers/results | manual CDP script + unit/integration tests (quiz-model/quiz-room/quiz-web/quiz-ui) |
 | Git UI: branch/status reload menu and Git actions reachable | `sample-flows.e2e.ts` |
 
 ## Not yet covered by live E2E

@@ -16,6 +16,7 @@ import { normalizeArticleUrl, articleNeedsClarification, articleTitle, articleMa
 import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../../ai-database.js";
 import { buildAiDrawing } from "../../ai-drawing.js";
 import { AI_FEATURE_GUIDE_TOPICS, featureGuideFor } from "../../ai-feature-guide.js";
+import { checkQuizPage } from "../quiz-model.js";
 import type { ElBuilder } from "./types.js";
 
 export interface AiPanelContext {
@@ -1234,6 +1235,14 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
           guides: guide.sections.map((s: any) => ({ id: s.id, title: s.title, content: s.content })),
           ...(guide.unknown.length ? { unknown: guide.unknown } : {}),
         };
+      }
+      case "check_quiz": {
+        const id = String(a.id || "").trim();
+        if (!id) return { ok: false, error: "id is required" };
+        const r = await aiRequest("page", { id });
+        if (!r.ok) return { ok: false, error: r.error };
+        const check = checkQuizPage(r.result || {});
+        return { ok: true, id, title: r.result?.title || "", ...check };
       }
       case "list_workspace": {
         const [w, s, l, t] = await Promise.all([

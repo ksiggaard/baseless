@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createAppRuntimeFeature } from "../electron/renderer/features/app-runtime.ts";
+import { normalizeImageQuality } from "../electron/image-compress.js";
 import {
   DEFAULT_UI_PREFS,
   normalizeUiPrefs,
@@ -84,6 +86,22 @@ test("mcpEnabled is a universal app preference, off by default", () => {
     writeUiPrefs(file, { mcpEnabled: false, mcpWritesEnabled: false, webServerEnabled: false, customTopBar: false });
     assert.equal(readUiPrefs(file).mcpEnabled, false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("renderer adoptUiPrefs mirrors webServerEnabled from main into state", () => {
+  const prevWindow = (globalThis as any).window;
+  (globalThis as any).window = { addEventListener() {} };
+  try {
+    const state: any = { uiPrefs: {} };
+    const feature = createAppRuntimeFeature({ state, normalizeImageQuality });
+    feature.adoptUiPrefs({ webServerEnabled: true });
+    assert.equal(state.uiPrefs.webServerEnabled, true);
+    feature.adoptUiPrefs({ webServerEnabled: false });
+    assert.equal(state.uiPrefs.webServerEnabled, false);
+  } finally {
+    if (prevWindow === undefined) delete (globalThis as any).window;
+    else (globalThis as any).window = prevWindow;
+  }
 });
 
 test("mcpWritesEnabled is a separate universal app preference, off by default", () => {

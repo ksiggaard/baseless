@@ -164,6 +164,7 @@ export function orderEmptyHits(hits, options = {}) {
     used.add(hit);
     out.push(hit);
   };
+  // Recent entries are ordered most-recent first in recentIds; keep that order.
   for (const id of recentIds) push(list.find((h) => h && h.id === id));
   for (const id of favoriteIds) push(list.find((h) => h && h.id === id));
   for (const hit of list) if (hit && hit.favorite) push(hit);

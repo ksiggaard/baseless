@@ -93,6 +93,12 @@ test("slides model groups consecutive images and lists and chooses adaptive layo
   assert.equal(slideLayoutFor([]), "empty");
 });
 
+test("slides model treats YouTube embed link blocks as media", () => {
+  const link = (meta: any = {}) => ({ type: "link", text: `[link:embed] https://www.youtube.com/watch?v=dQw4w9WgXcQ ${JSON.stringify({ title: "Video", description: "", site: "YouTube", image: "", videoId: "dQw4w9WgXcQ", fill: "", start: "", end: "", ...meta })}` });
+  assert.equal(slideLayoutFor([B("h2", "Watch"), link({ start: "10", end: "30" })]), "media");
+  assert.equal(slideLayoutFor([link()]), "media");
+});
+
 test("slides page type is wired with new-page item, page-type switch, split editor preview and fullscreen player", () => {
   assert.match(renderer, /import \{[^}]*splitSlides[^}]*\} from "\.\/slides-model\.js"/);
   for (const token of [
@@ -108,6 +114,7 @@ test("slides page type is wired with new-page item, page-type switch, split edit
   }
   assert.match(renderer, /key: "s", label: "Slides"/);
   assert.match(renderer, /properties:\s*\{\s*page_type:/);
+  assert.match(newPageCommands, /material:slideshow/);
   const editor = /function renderPageEditor\([^)]*\)[\s\S]*?\n  \}/.exec(pageEditor)?.[0] ?? "";
   assert.ok(editor, "found renderPageEditor");
   assert.match(editor, /isSlidesPageData\(d\)/);
@@ -161,6 +168,26 @@ test("slides editor adds a New slide button next to New block", () => {
   assert.match(css, /\.block-add-slide\s*\{/);
 });
 
+test("New slide button rerenders the slide accordion and focuses the fresh slide", () => {
+  const controls = readFileSync(new URL("../electron/renderer/features/block-controls.ts", import.meta.url), "utf8");
+  const start = controls.indexOf("function appendNewSlideToEditor()");
+  const end = controls.indexOf("function insertBlockBelow(", start);
+  assert.ok(start >= 0 && end > start, "found appendNewSlideToEditor");
+  const fn = controls.slice(start, end);
+  assert.match(fn, /blocksCommit\(\)/);
+  assert.match(fn, /if \(!inPlace \|\| accordion\) rerenderMain\(\)/);
+  assert.match(fn, /requestAnimationFrame\(\(\) => focusBlock\(focusTarget\.__uid, "end"\)\)/, "focus runs after the accordion rerender");
+  assert.match(fn, /requestAnimationFrame\(\(\) => updateSlidesPreview\(\)\)/);
+  assert.doesNotMatch(fn, /const accordion = !!document\.querySelector\("\.block-editor\.slides-accordion"\)[\s\S]{0,400}focusBlock\(focusTarget\.__uid, "end"\);/);
+  const editor = readFileSync(new URL("../electron/renderer/features/page-editor-view.ts", import.meta.url), "utf8");
+  const newSlideStart = editor.indexOf("class: \"block-add block-add-slide\"");
+  const newSlideEnd = editor.indexOf("}, \"+ New slide\")", newSlideStart);
+  assert.ok(newSlideStart >= 0 && newSlideEnd > newSlideStart);
+  const newSlideBtn = editor.slice(newSlideStart, newSlideEnd);
+  assert.match(newSlideBtn, /onmousedown: \(e: any\) => \{ e\.preventDefault\(\); e\.stopPropagation\(\); appendNewSlideToEditor\(\); \}/);
+  assert.match(newSlideBtn, /onclick: \(e: any\) => \{ e\.preventDefault\(\); e\.stopPropagation\(\); appendNewSlideToEditor\(\); \}/);
+});
+
 test("slides presentation overview is fullscreen with zoom out/in transitions", () => {
   for (const token of [
     "slides-player-overview-close", "slides-player-overview-hint", "openOverview",
@@ -202,7 +229,9 @@ test("small slide previews scale from their own container and videos autoplay", 
   assert.match(css, /\.slide-layout-cards > \.slide-canvas-inner/);
   assert.match(renderer, /const inner = el\("div", \{ class: "slide-canvas-inner" \}\)/);
   assert.match(renderer, /inner\.append\(/);
-  const videoCase = /if \(b\.type === "video"\) \{[\s\S]*?el\("video", \{[\s\S]*?\}\);/.exec(renderer)?.[0] ?? "";
+  const slidesStart = slidesPages.indexOf('if (b.type === "video") {');
+  const slidesEnd = slidesPages.indexOf('if (b.type === "audio") {', slidesStart);
+  const videoCase = slidesStart >= 0 && slidesEnd > slidesStart ? slidesPages.slice(slidesStart, slidesEnd) : "";
   assert.ok(videoCase, "found slide video renderer");
   assert.match(videoCase, /autoplay/);
   assert.match(videoCase, /muted/);

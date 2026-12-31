@@ -99,11 +99,11 @@ fn guide_loads_cleanly_as_a_readonly_workspace() {
     let welcome_page = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id":"DOC-GUIDE-WELCOME"}}));
     assert_eq!(welcome_page["result"]["properties"]["section"], "SEC-WELCOME");
 
-    // The 11 visible guide pages (row pages are counted separately below).
+    // The 12 visible guide pages (row pages are counted separately below).
     let q = call(&mut conn, &root, json!({"id":1,"cmd":"query","args":{"sql":"SELECT id, title FROM doc_ref WHERE active = 1 AND COALESCE(json_extract(properties_json, '$.row'), '') = '' ORDER BY id"}}));
     let rows = q["result"]["rows"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(rows.len(), 11, "guide pages indexed: {ids:?}");
+    assert_eq!(rows.len(), 12, "guide pages indexed: {ids:?}");
     assert!(ids.contains(&"DOC-GUIDE-WELCOME"), "{ids:?}");
     for id in &ids {
         let p = call(&mut conn, &root, json!({"id":1,"cmd":"page","args":{"id": id}}));

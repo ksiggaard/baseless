@@ -29,6 +29,29 @@ function subtreeEnd(rows, targetIdx) {
 }
 
 /**
+ * Drop decoration for dropping an element onto a page row: the middle band of
+ * a page row (not the top/bottom reorder edges) appends a page link to that
+ * page's document content instead of changing the sidebar tree.
+ * Returns null when the normal tree drop should handle it.
+ * @returns {{kind:"append-page-link", mode:"append", targetId:string,
+ *   parentId:string, index:number, depth:number, x:number, y:number,
+ *   left:number, width:number} | null}
+ */
+export function sidebarDropDecoration({ y, rect, kind, id, draggedId, depth = 0 }) {
+  if (!rect || kind !== "page" || !id || id === draggedId) return null;
+  const h = Number(rect.height) || 0;
+  if (h <= 0) return null;
+  const rel = (y - rect.top) / h;
+  if (rel < ZONE || rel > 1 - ZONE) return null;
+  const left = rect.left + (depth + 1) * INDENT;
+  return {
+    kind: "append-page-link", mode: "append",
+    targetId: id, parentId: id, index: 0, depth: depth + 1,
+    x: rect.left, y: rect.bottom, left, width: Math.max(40, rect.right - left - 4),
+  };
+}
+
+/**
  * @returns {{mode:"child"|"before"|"after", parentId:string|null, index:number,
  *   depth:number, y:number, left:number, width:number, targetId:string|null} | null}
  */

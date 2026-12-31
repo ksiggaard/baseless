@@ -22,6 +22,7 @@ Keep this file and `electron/renderer/credits-data.js` in sync.
 | [xlsx](https://github.com/SheetJS/sheetjs) | 0.18.5 | Apache-2.0 | Copyright © SheetJS LLC and contributors | Excel (`.xlsx`) and OpenDocument (`.ods`) spreadsheet import/export |
 | [Architects Daughter](https://fonts.google.com/specimen/Architects+Daughter) | v20 (latin + latin-ext woff2) | SIL OFL 1.1 | Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com) | Hand-drawn drawing text font (embedded; license: `electron/assets/fonts/ArchitectsDaughter-OFL.txt`) and inlined into exported SVGs |
 | [lz-string](https://github.com/pieroxy/lz-string) | 1.4.5 (adapted) | WTFPL-2.0 | Copyright © 2013 Pieroxy | Compact compressed drawing-block payloads |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | 2.0.4 | MIT | Copyright © Kazuhiko Arase | QR codes for quiz room join links |
 | [rusqlite](https://github.com/rusqlite/rusqlite) | 0.44.0 | MIT | The rusqlite developers | SQLite bindings for Rust (SQLite itself is public domain) |
 | [regex](https://github.com/rust-lang/regex) | 1.13.2 | MIT OR Apache-2.0 | The Rust Project Developers | Regular expressions in core (frontmatter, templates, search and formulas) |
 | [yaml-rust2](https://github.com/Ethiraric/yaml-rust2) | 0.13.2 | MIT OR Apache-2.0 | Ethiraric and contributors | YAML frontmatter parser |
@@ -33,6 +34,12 @@ Keep this file and `electron/renderer/credits-data.js` in sync.
 Full licence texts are distributed with the corresponding dependency packages
 (npm `node_modules/*/LICENSE`, Cargo registry sources) and in the application
 bundle.
+
+## Sound effects
+
+| Asset | Licence | Used for |
+| --- | --- | --- |
+| Quiz sound effects (`electron/assets/sounds/*.wav`) | CC0 1.0 Universal (public domain) | Six original synthesized short effects (start, submit, correct, wrong, timeup, results) for the Quiz page type. |
 
 ## Services
 

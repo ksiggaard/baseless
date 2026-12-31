@@ -8,5 +8,11 @@ export function createWebShareServer(opts: { core: { request(cmd: string, args?:
   setPassword(password: string): any;
   getConfig(): any;
   getServer(): any;
+  quizState(token: string, host?: boolean): any;
+  quizCommand(token: string, command: string): any;
+  quizTick(token: string, nowMs?: number): boolean;
+  setWorkspaceShare(token: string, patch?: any): Promise<any>;
+  setItemPermission(token: string, id: string, permission: string): any;
   listAddresses(): any[];
 };
+export function qrSvgFor(url: string): string;

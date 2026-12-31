@@ -3,6 +3,7 @@
 import { moveBlock, moveBlockSideways, navKind, arrowDownCreatesBlock } from "../block-nav.js";
 import { isMermaidLang } from "../mermaid-block.js";
 import { isSlidesPageData, splitSlides, newSlideAppendPlan } from "../slides-model.js";
+import { isQuizPageData } from "../quiz-model.js";
 import { createTable, parseTable, serializeTable, insertRow, insertCol, toggleHeaderRow, toggleHeaderCol } from "../table-block.js";
 import { parseInlineConfig } from "../inline-database.js";
 import { parseLinkLine, youtubeId } from "../link-block.js";
@@ -49,6 +50,7 @@ export interface BlockControlsContext {
   scheduleCodeHighlight: any;
   scheduleMermaidRender: any;
   scheduleSlidesPreviewUpdate: any;
+  scheduleQuizPreviewUpdate: any;
   selectBlockForKeyboard: any;
   setTablerIcon: any;
   showToast: any;
@@ -63,7 +65,7 @@ export interface BlockControlsContext {
 }
 
 export function createBlockControlsFeature(ctx: BlockControlsContext) {
-  const { el, state, api, applyBlockNav, applyLinkBlock, blockEditorData, blockIsFullWidth, blocksCommit, closeMermaidBgMenu, columnsOp, copyBlocks, currentReadonly, deleteBlocksByUids, deleteSelectedBlocks, editableTextLength, editorBlocks, exportMermaidSvg, focusBlock, getAppClipboard, getBlockCommands, getListTypes, highlightCode, markMainStale, mermaidDiagramTitle, moveOrCopyWithBlocksToPage, newBlock, openChartConfigDialog, openImageAnnotator, openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks, renderBlockRow, rerenderMain, scheduleChartRender, scheduleCodeAutoSize, scheduleCodeHighlight, scheduleMermaidRender, scheduleSlidesPreviewUpdate, selectBlockForKeyboard, setTablerIcon, showToast, slidesCollapsedSet, tableCommit, tableRerender, toggleBlockFullWidth, updateCodeHighlight, updateSlidesPreview, workspaceReadonly, CODE_LANGUAGES } = ctx;
+  const { el, state, api, applyBlockNav, applyLinkBlock, blockEditorData, blockIsFullWidth, blocksCommit, closeMermaidBgMenu, columnsOp, copyBlocks, currentReadonly, deleteBlocksByUids, deleteSelectedBlocks, editableTextLength, editorBlocks, exportMermaidSvg, focusBlock, getAppClipboard, getBlockCommands, getListTypes, highlightCode, markMainStale, mermaidDiagramTitle, moveOrCopyWithBlocksToPage, newBlock, openChartConfigDialog, openImageAnnotator, openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks, renderBlockRow, rerenderMain, scheduleChartRender, scheduleCodeAutoSize, scheduleCodeHighlight, scheduleMermaidRender, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard, setTablerIcon, showToast, slidesCollapsedSet, tableCommit, tableRerender, toggleBlockFullWidth, updateCodeHighlight, updateSlidesPreview, workspaceReadonly, CODE_LANGUAGES } = ctx;
   let blockMenu: any = null; // { uid, x, y, submenu: null|"turn" }
 
   function closeBlockMenu() {
@@ -405,12 +407,14 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
 
   function setActiveBlock(uid: any) {
     state.slidesHeaderIndex = null;
+    state.quizHeaderIndex = null;
     if (state.activeBlockUid === uid) return;
     state.activeBlockUid = uid;
     for (const row of document.querySelectorAll(".block-row")) {
       row.classList.toggle("block-active", (row as HTMLElement).dataset.blockUid === String(uid));
     }
     if (isSlidesPageData(state.selection && state.selection.data)) scheduleSlidesPreviewUpdate();
+    else if (isQuizPageData(state.selection && state.selection.data)) scheduleQuizPreviewUpdate();
   }
 
   /** Recompute numbered-list markers in place after inserting/splitting items. */
@@ -514,6 +518,8 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
       b.__uid = data.__uid.next++;
       data.blocks.push(b);
       if (spec.type === "paragraph") focusTarget = b;
+      // Slides always use the accordion renderer, so mutating the editor DOM
+      // here would create stale rows the next render replaces; rerender instead.
       if (!accordion && !appendBlockRowToEditor(b, data.blocks)) inPlace = false;
     }
     if (accordion) {
@@ -523,8 +529,15 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     }
     blocksCommit();
     if (!inPlace || accordion) rerenderMain();
-    if (focusTarget) focusBlock(focusTarget.__uid, "end");
-    else updateSlidesPreview();
+    if (focusTarget) {
+      // The slide accordion was just re-rendered; wait a frame so the new
+      // block row exists before focusing its editable text.
+      requestAnimationFrame(() => focusBlock(focusTarget.__uid, "end"));
+    } else if (accordion) {
+      requestAnimationFrame(() => updateSlidesPreview());
+    } else {
+      updateSlidesPreview();
+    }
   }
 
   function insertBlockBelow(block: any, blocks: any) {

@@ -4,6 +4,7 @@ import { isElementLocked } from "../workspace-ui.js";
 import { normalizePageLayout, insertPageLayoutProperty } from "../property-layout-model.js";
 import { filterIsEmpty, applyFilter, isTitleColumnDef } from "../filter-model.js";
 import { SLIDES_PAGE_TYPE, defaultSlidesBlocks } from "../slides-model.js";
+import { QUIZ_PAGE_TYPE, defaultQuizBlocks } from "../quiz-model.js";
 import { relationExtras } from "../relation-model.js";
 import { columnSpecFor, columnKeyFor } from "../properties-model.js";
 import { emptyDrawing, serializeDrawingBlock } from "../drawing-model.js";
@@ -71,6 +72,7 @@ export function createNewPageCommandsFeature(ctx: NewPageCommandsContext) {
       { key: "d", label: "Database", hint: "A table of pages", hintKey: "D", fn: () => choose("database") },
       { key: "r", label: "Drawing", hint: "A drawing canvas", hintKey: "R", fn: () => choose("drawing") },
       { key: "s", label: "Slides", hint: "A presentation split by ---", hintKey: "S", fn: () => choose("slides") },
+      { key: "q", label: "Quiz", hint: "A markdown quiz with live LAN play", hintKey: "Q", fn: () => choose("quiz") },
     ];
     const buttons = items.map((it: any) =>
       el("button", { class: "sidebar-menu-item", onmousedown: (e: any) => { e.preventDefault(); it.fn(); } },
@@ -106,11 +108,15 @@ export function createNewPageCommandsFeature(ctx: NewPageCommandsContext) {
     setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
   }
 
+  const DEFAULT_SLIDES_ICON = "material:slideshow";
+  const DEFAULT_QUIZ_ICON = "material:users-question";
+
   async function createElement(kind: any, opts: any = {}) {
     const isDrawing = kind === "drawing";
     const isSlides = kind === "slides";
-    const apiKind = isDrawing || isSlides ? "page" : kind;
-    const title = isDrawing ? "Untitled drawing" : isSlides ? "Untitled slides" : kind === "page" ? "Untitled" : "Untitled database";
+    const isQuiz = kind === "quiz";
+    const apiKind = isDrawing || isSlides || isQuiz ? "page" : kind;
+    const title = isDrawing ? "Untitled drawing" : isSlides ? "Untitled slides" : isQuiz ? "Untitled quiz" : kind === "page" ? "Untitled" : "Untitled database";
     const r = await api.request("create", { kind: apiKind, title });
     if (!r.ok) {
       state.queryError = r.error;
@@ -127,10 +133,18 @@ export function createNewPageCommandsFeature(ctx: NewPageCommandsContext) {
       if (!save.ok) { showToast(save.error || "Could not create drawing"); return; }
     }
     if (isSlides) {
-      const save = await savePageRequest( { id: r.result.id, title, blocks: defaultSlidesBlocks(), properties: { page_type: SLIDES_PAGE_TYPE } });
+      const save = await savePageRequest( { id: r.result.id, title, blocks: defaultSlidesBlocks(), properties: { page_type: SLIDES_PAGE_TYPE, icon: DEFAULT_SLIDES_ICON } });
       if (!save.ok) { showToast(save.error || "Could not create slides page"); return; }
     }
+    if (isQuiz) {
+      const save = await savePageRequest( { id: r.result.id, title, blocks: defaultQuizBlocks(), properties: { page_type: QUIZ_PAGE_TYPE, icon: DEFAULT_QUIZ_ICON } });
+      if (!save.ok) { showToast(save.error || "Could not create quiz page"); return; }
+    }
     await reload();
+    if (isQuiz) {
+      state.quizEditPageId = r.result.id;
+      state.__lastQuizPageId = r.result.id;
+    }
     await openElement(apiKind, r.result.id);
   }
 
@@ -140,19 +154,29 @@ export function createNewPageCommandsFeature(ctx: NewPageCommandsContext) {
     if (sel.kind !== "page" || sel.id !== pageId || !sel.data) return;
     if (currentReadonly() || isElementLocked(sel.data)) { showToast("This page is read-only"); return; }
     const d = sel.data;
-    const nextType = pageType === SLIDES_PAGE_TYPE ? SLIDES_PAGE_TYPE : null;
+    const nextType = pageType === SLIDES_PAGE_TYPE ? SLIDES_PAGE_TYPE : pageType === QUIZ_PAGE_TYPE ? QUIZ_PAGE_TYPE : null;
+    const props = d.properties || {};
+    const hasCustomIcon = !!(props.icon || props.icon_image);
+    let iconPatch: string | null | undefined;
+    if (nextType === SLIDES_PAGE_TYPE && !hasCustomIcon) iconPatch = DEFAULT_SLIDES_ICON;
+    else if (nextType === QUIZ_PAGE_TYPE && !hasCustomIcon) iconPatch = DEFAULT_QUIZ_ICON;
+    else if (!nextType && !props.icon_image && (props.icon === DEFAULT_SLIDES_ICON || props.icon === DEFAULT_QUIZ_ICON)) iconPatch = null;
     const res = await savePageRequest( {
       id: pageId,
       title: d.title || "",
       blocks: d.blocks || [],
-      properties: { page_type: nextType },
+      properties: { page_type: nextType, ...(iconPatch !== undefined ? { icon: iconPatch } : {}) },
     });
     if (!res || !res.ok) { showToast(`Page type failed: ${(res && res.error) || "unknown error"}`); return; }
     if (!d.properties) d.properties = {};
     if (nextType) d.properties.page_type = nextType; else delete d.properties.page_type;
+    if (iconPatch === null) delete d.properties.icon;
+    else if (typeof iconPatch === "string") d.properties.icon = iconPatch;
+    state.quizEditPageId = nextType === QUIZ_PAGE_TYPE ? pageId : null;
+    state.__lastQuizPageId = nextType === QUIZ_PAGE_TYPE ? pageId : null;
     await refresh();
     rerenderMain();
-    showToast(nextType ? "Page type: Slides" : "Page type: Document");
+    showToast(nextType ? `Page type: ${nextType === SLIDES_PAGE_TYPE ? "Slides" : "Quiz"}` : "Page type: Document");
   }
 
   async function runQuery() {

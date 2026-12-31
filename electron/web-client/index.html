@@ -21,13 +21,24 @@
       <section id="share-view" hidden>
         <header class="topbar">
           <div><strong id="share-kind"></strong> <span id="share-permission" class="badge"></span></div>
-          <button id="logout-btn" type="button">Leave</button>
+          <div class="topbar-actions">
+            <button id="sidebar-toggle" class="icon-btn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button>
+            <button id="logout-btn" type="button">Leave</button>
+          </div>
         </header>
-        <div id="banner" class="banner" hidden></div>
-        <div id="content"></div>
+        <div class="share-layout">
+          <aside id="sidebar" class="share-sidebar" aria-label="Sidebar">
+            <div id="sidebar-title" class="sidebar-title">Workspace</div>
+            <nav id="sidebar-tree" class="sidebar-tree"></nav>
+          </aside>
+          <div class="share-main">
+            <div id="banner" class="banner" hidden></div>
+            <div id="content"></div>
+          </div>
+        </div>
         <footer id="status" class="status"></footer>
       </section>
     </main>
-    <script src="/client.js"></script>
+    <script type="module" src="/client.js"></script>
   </body>
 </html>

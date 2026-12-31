@@ -26,13 +26,19 @@ match the title even when they are out of order. While typing, title results
 appear immediately and matching body snippets highlight the words you searched
 for. Results show a readable snippet, avoiding internal IDs.
 
-When the search box is empty, your recent and favorite pages appear first.
+When the search box is empty, your most recently opened documents appear first
+(newest open at the top — up to 40 remembered opens), followed by favorites and
+the remaining pages.
 If nothing matches, press `Enter` (or click **Create page “…”**) to create a
 new page named after your query. The preview pane on the right shows the
 page's blocks, a database preview or a page's properties; previews are cached
 while the finder is open so moving through results is instant. Drawing blocks
 render as visual diagrams in the preview (including referenced drawings), and
-raw drawing payloads are kept out of search snippets.
+raw drawing payloads are kept out of search snippets. Slides pages preview as a
+stack of slide-layout cards (layout badge, title, media, bullet list and a
+compact code tag) and Quiz pages preview as question cards (type, timer/points,
+prompt with inline Markdown, answer choices with the correct ones highlighted
+and media chips) rather than raw markdown/JSON blocks.
 
 The finder keeps keyboard focus inside the dialog, makes the rest of the app
 inert while open, announces result counts to screen readers and restores focus

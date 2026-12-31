@@ -87,7 +87,7 @@ export function parseMarkdownBlocks(md) {
     if (isEmptyParagraphMarker(t)) { flush(); blocks.push({ type: "paragraph", text: "" }); i++; continue; }
 
     // Standalone image line.
-    if (t.startsWith("![") && /^!\[[^\]]*\]\(assets\/[^)\s]+\/.+\)(\{[^}]*\})?\s*$/.test(t)) {
+    if (t.startsWith("![") && /^!\[[^\]]*\]\(assets\/[^)\s]+\)(\{[^}]*\})?\s*$/.test(t)) {
       flush();
       blocks.push({ type: "image", text: t.trimEnd() });
       i++; continue;
@@ -104,6 +104,13 @@ export function parseMarkdownBlocks(md) {
     if (/^\[video\]\(assets\/[^)\s]+\)\s*$/.test(t)) {
       flush();
       blocks.push({ type: "video", text: t.trimEnd() });
+      i++; continue;
+    }
+
+    // Standalone external link/embed line.
+    if (/^\[link:(card|url|title|embed)\]\s+\S+\s+\{[\s\S]*\}$/.test(t)) {
+      flush();
+      blocks.push({ type: "link", text: t.trimEnd() });
       i++; continue;
     }
 

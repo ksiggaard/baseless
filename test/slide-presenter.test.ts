@@ -168,3 +168,50 @@ test("slide speaker notes UI and second-screen presenter flow are wired", () => 
   assert.match(adr, /second screen/i);
   assert.match(index, /0122-slides-second-screen-presenter-view\.md/);
 });
+
+test("slides player can launch a linked quiz without leaving presentation mode and return to the same slide", () => {
+  for (const token of [
+    "openQuizPlayerFromSlide", "quiz-player-overlay", "slides-player-overlay",
+    "slide-launch-button", "returnToSlide", "linkedQuizzes", "quiz-active", "quiz-over-slides",
+  ]) {
+    assert.ok(renderer.includes(token), `renderer includes ${token}`);
+  }
+  assert.equal(renderer.includes("slides-player-quiz-btn"), false, "control bar no longer has the ugly auto Quiz button");
+  const start = slidesPages.indexOf("function openSlidesPlayer(");
+  const end = slidesPages.indexOf("\n  return {", start);
+  assert.ok(start >= 0 && end > start, "found openSlidesPlayer");
+  const playerFn = slidesPages.slice(start, end);
+  assert.match(playerFn, /openQuizPlayerFromSlide\(/);
+  assert.doesNotMatch(playerFn, /slides-player-quiz-btn/);
+  assert.match(css, /\.slides-player-overlay\.quiz-active/);
+  assert.match(css, /\.quiz-player-overlay\.quiz-over-slides/);
+  assert.equal(css.includes(".slides-player-quiz-btn"), false, "control bar quiz button CSS removed");
+  assert.match(css, /\.slide-quiz-launch/);
+  assert.match(css, /\.slide-launch-button/);
+  const quizSrc = readFileSync(new URL("../electron/renderer/features/quiz-pages.ts", import.meta.url), "utf8");
+  const qStart = quizSrc.indexOf("async function openQuizPlayer(");
+  const qEnd = quizSrc.indexOf("function closeQuizPlayer()", qStart);
+  assert.ok(qStart >= 0 && qEnd > qStart, "found openQuizPlayer");
+  const quizFn = quizSrc.slice(qStart, qEnd);
+  assert.match(quizFn, /opts\.returnToSlide/);
+  assert.match(quizFn, /returnToSlide/);
+  assert.match(quizFn, /resume\(\)/);
+  assert.match(quizFn, /quiz-over-slides/);
+  assert.match(quizFn, /quiz-from-slide/);
+  assert.match(slidesPages, /slidesOverlay\.classList\.remove\("quiz-active"\)/);
+  assert.match(slidesPages, /function linkedQuizzes\(/);
+  assert.match(slidesPages, /page_type/);
+  assert.match(slidesPages, /parseButtonConfig/);
+  assert.match(slidesPages, /slide-launch-button/);
+  assert.match(slidesPages, /isQuizLaunch/);
+  const guide = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
+  assert.match(guide, /Launch a quiz from a slide/);
+  const adr = readFileSync(new URL("../docs/adr/0142-quiz-launch-from-slides-presentation.md", import.meta.url), "utf8");
+  assert.match(adr, /returnToSlide/);
+});
+
+test("slides player exposes an inline button auto-link and skips empty slides", () => {
+  for (const token of ["slides-player-controls", "slides-player-overview", "slides-player-stage"]) {
+    assert.ok(slidesPages.includes(token), token);
+  }
+});

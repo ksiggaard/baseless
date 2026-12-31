@@ -2,6 +2,7 @@
 // content settings, Home settings, and remote hosting tabs.
 import { FILE_FORMATS, FILE_FORMAT_LABELS, normalizeContentSettings } from "../content-settings.js";
 import { displayWorkspaceName } from "../workspace-ui.js";
+import { normalizeWorkspaceShare, describeItemShare, visibleTree } from "../share-model.js";
 import type { ElBuilder, IconRenderer } from "./types.js";
 
 interface WorkspaceMeta {
@@ -43,6 +44,9 @@ interface WorkspaceApi {
   webSetPassword?: (password: string) => Promise<any>;
   webAddShare?: (opts: any) => Promise<any>;
   webRemoveShare?: (token: string) => Promise<any>;
+  webAllowFirewall?: () => Promise<any>;
+  webSetWorkspaceShare?: (token: string, patch: any) => Promise<any>;
+  webSetItemPermission?: (token: string, id: string, permission: string) => Promise<any>;
 }
 
 export interface WorkspaceViewContext {
@@ -74,44 +78,99 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
     openIconPicker, adoptMeta, applyWorkspaceInfo, promptText, refreshWorkspaceMeta, homeConfig,
     updateHomeConfig, toggleHomePinEntry, contentSettings, chooseWorkspaceFolder,
     drawGitHostingCard, drawStorageCard } = ctx;
-  async function openWebShareDialog(): Promise<void> {
-    document.querySelectorAll(".web-share-overlay").forEach((n: any) => n.remove());
-    const overlay: any = el("div", { class: "confirm-overlay web-share-overlay" });
-    const dialog: any = el("div", { class: "confirm-dialog web-share-dialog" });
-    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); };
-    const onKey = (e: any) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
-    dialog.append(el("h3", {}, "Share on LAN"));
-    const warning = el("div", { class: "form-hint web-share-warning" }, "Plain HTTP on your local network — traffic (including passwords and links) is visible on the LAN. Use only on a trusted network. The server stops when you stop it, switch workspaces, disable the gate or quit Baseless.");
+  /** Build the dedicated **Share on LAN** workspace tab: start/stop controls,
+   * whole-workspace switch, per-item page/database permissions (inherited from
+   * parents) and the share link + QR code. */
+  function buildLanSharePanel(): any {
+    const panel = el("div", { class: "workspace-tab-panel workspace-lan-panel", role: "tabpanel", "aria-label": "Share on LAN" });
+    let info: any = null;
+    let workspaceShare: any = null;
     const status = el("div", { class: "form-hint web-share-status" });
     const addressSel = el("select", { class: "form-input", "aria-label": "LAN interface address" });
     const portInput = el("input", { class: "form-input", type: "number", min: "1024", max: "65535", value: "47860", "aria-label": "Port" });
     const passwordInput = el("input", { class: "form-input", type: "password", placeholder: "Set or change sharing password", "aria-label": "Sharing password" });
     const startBtn = el("button", { class: "small-btn primary", type: "button" }, "Start sharing");
     const stopBtn = el("button", { class: "small-btn", type: "button" }, "Stop sharing");
-    const sharesHost = el("div", { class: "web-share-list" });
-    const kindSel = el("select", { class: "form-input", "aria-label": "Share kind" }, el("option", { value: "page" }, "Page"), el("option", { value: "database" }, "Database"));
-    const targetSel = el("select", { class: "form-input", "aria-label": "Item to share" });
-    const permSel = el("select", { class: "form-input", "aria-label": "Permission" }, el("option", { value: "read" }, "Read only"), el("option", { value: "write" }, "Can edit"));
-    const addBtn = el("button", { class: "small-btn", type: "button" }, "Add share");
-    const fillTargets = () => {
-      const kind = kindSel.value;
-      targetSel.replaceChildren(...(state.elements || []).filter((e: any) => e.kind === kind).map((e: any) => el("option", { value: e.id }, e.title || e.name || e.id)));
+    const firewallHost = el("div", { class: "web-share-firewall" });
+    const linkHost = el("div", { class: "web-share-link-host" });
+    const treeHost = el("div", { class: "web-share-tree" });
+    const wholeRow = el("div", { class: "web-share-whole" });
+
+    const renderLink = (sh: any) => {
+      linkHost.replaceChildren();
+      if (!sh) return;
+      if (sh.url) {
+        const url = el("div", { class: "form-hint web-share-url" }, sh.url);
+        const copy = el("button", { class: "small-btn", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(sh.url); showToast("Share link copied"); } catch { showToast("Could not copy link"); } } }, "Copy link");
+        linkHost.append(el("div", { class: "web-share-link-row" }, url, copy));
+      }
+      if (sh.qrSvg) {
+        const q = el("div", { class: "web-share-qr-img" }); q.innerHTML = sh.qrSvg;
+        linkHost.append(el("div", { class: "web-share-qr", "aria-label": "QR code" }, q));
+      }
     };
-    kindSel.addEventListener("change", fillTargets);
-    fillTargets();
-    const drawShares = (st: any) => {
-      const list = st && Array.isArray(st.shares) ? st.shares : [];
-      const rows = list.map((sh: any) => el("div", { class: "web-share-row" },
-        el("div", { class: "web-share-row-info" },
-          el("div", {}, `${sh.kind === "page" ? "Page" : "Database"}: ${sh.title || sh.targetId} · ${sh.permission === "write" ? "Can edit" : "Read only"}`),
-          sh.url ? el("div", { class: "form-hint web-share-url" }, sh.url) : null,
-        ),
-        sh.url ? el("button", { class: "small-btn", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(sh.url); showToast("Share link copied"); } catch { showToast("Could not copy link"); } } }, "Copy link") : null,
-        el("button", { class: "small-btn danger-btn", type: "button", onclick: async () => { const r = await api.webRemoveShare?.(sh.token); if (r && r.ok) { await refresh(); showToast("Share removed"); } } }, "Remove"),
-      ));
-      sharesHost.replaceChildren(...rows);
+
+    const renderTree = (share: any) => {
+      treeHost.replaceChildren();
+      if (!share) return;
+      const view = normalizeWorkspaceShare(share);
+      const elements = state.elements || [];
+      const visible = new Set(visibleTree(elements, view.items, { workspace: view.workspace, defaultPermission: view.workspacePermission }).map((t: any) => t.id));
+      const childrenOf = (id: any) => elements.filter((e: any) => (e.parent_id || "") === (id || ""));
+      const all: any[] = [];
+      const walk = (e: any, depth: number) => {
+        all.push({ ...e, depth });
+        for (const c of childrenOf(e.id)) walk(c, depth + 1);
+      };
+      for (const e of childrenOf("")) walk(e, 0);
+      if (!all.length) {
+        treeHost.append(el("div", { class: "form-hint" }, "No pages or databases in this workspace."));
+        return;
+      }
+      for (const e of all) {
+        const desc = describeItemShare(e.id, elements, view.items, { workspace: view.workspace, defaultPermission: view.workspacePermission });
+        const sel = el("select", { class: "form-input web-share-perm", "aria-label": `Permission for ${e.title || e.id}` },
+          el("option", { value: "inherit" }, desc.source === "inherited" ? `Inherit (${desc.permission})` : "Inherit / default"),
+          el("option", { value: "read" }, "Can view"),
+          el("option", { value: "write" }, "Can edit"),
+          el("option", { value: "none" }, "No access"),
+        );
+        sel.value = desc.explicit === "none" ? "none" : (desc.explicit || "inherit");
+        sel.addEventListener("change", async () => {
+          if (!share) return;
+          const perm = sel.value;
+          const r = await api.webSetItemPermission?.(share.token, e.id, perm);
+          if (!r || !r.ok) { showToast(r?.error || "Could not update permission"); return; }
+          workspaceShare = r.share;
+          renderTree(workspaceShare);
+          renderLink(workspaceShare);
+        });
+        const row = el("div", { class: `web-share-item${visible.has(e.id) ? "" : " hidden-item"}`, style: `padding-left:${8 + e.depth * 14}px` },
+          el("span", { class: "web-share-item-title" }, `${e.kind === "database" ? "▦" : "▤"} ${e.title || e.id}`),
+          desc.source === "inherited" ? el("span", { class: "form-hint" }, `inherited: ${desc.permission === "write" ? "can edit" : "can view"}`) : null,
+          desc.source === "explicit-none" ? el("span", { class: "form-hint" }, "no access") : null,
+          sel,
+        );
+        treeHost.append(row);
+      }
     };
-    let info: any = null;
+
+    const drawFirewall = (firewall: any) => {
+      if (!firewall || !firewall.enabled || firewall.needsAllow === false) { firewallHost.replaceChildren(); return; }
+      const allowBtn = el("button", {
+        class: "small-btn primary web-allow-firewall-btn", type: "button",
+        onclick: async () => {
+          allowBtn.disabled = true; allowBtn.textContent = "Waiting for permission…";
+          const r = await api.webAllowFirewall?.();
+          if (!r || !r.ok) { showToast(r?.error || "Could not allow firewall access"); await refresh(); return; }
+          showToast("Phone connections allowed through the firewall");
+          await refresh();
+        },
+      }, "Allow through firewall");
+      firewallHost.replaceChildren(el("div", { class: "form-hint web-share-firewall-hint" },
+        `The host firewall may block phones on TCP port ${firewall.port}${firewall.interfaceName ? ` (${firewall.interfaceName})` : ""}. `, allowBtn));
+    };
+
     const refresh = async () => {
       try { info = await api.webInfo?.(); } catch { info = null; }
       if (!info) { status.textContent = "Web sharing is unavailable."; return; }
@@ -124,8 +183,54 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
       status.textContent = st.running ? `Listening on ${st.bindAddress}:${st.port} · ${st.sessions} session(s) · password ${st.passwordSet ? "set" : "not set"}` : `Stopped · password ${info.passwordSet ? "set" : "not set"} · allow_web ${info.allowWeb ? "on" : "off"} · web writes ${info.allowWebWrites ? "on" : "off"}`;
       startBtn.disabled = !!st.running;
       stopBtn.disabled = !st.running;
-      drawShares(st);
+      workspaceShare = (st.shares || []).find((s: any) => s.kind === "workspace") || null;
+      drawFirewall(info.firewall);
+      drawWhole();
+      renderTree(workspaceShare);
+      renderLink(workspaceShare);
     };
+
+    const wholeBox = el("input", { type: "checkbox" });
+    const drawWhole = () => {
+      wholeRow.replaceChildren();
+      if (!workspaceShare) {
+        const createBtn = el("button", { class: "small-btn primary", type: "button" }, "Share workspace on LAN");
+        createBtn.addEventListener("click", async () => {
+          if (!info?.state?.running) { status.textContent = "Start sharing first."; return; }
+          const r = await api.webAddShare?.({ kind: "workspace", targetId: "workspace", permission: "read", title: "Workspace" });
+          if (!r || !r.ok) { showToast(r?.error || "Could not create workspace share"); return; }
+          await refresh();
+        });
+        wholeRow.append(createBtn);
+        return;
+      }
+      const view = normalizeWorkspaceShare(workspaceShare);
+      wholeBox.checked = view.workspace;
+      wholeBox.disabled = !info?.allowWeb;
+      wholeBox.onchange = async () => {
+        const r = await api.webSetWorkspaceShare?.(workspaceShare.token, { workspace: wholeBox.checked });
+        if (!r || !r.ok) { showToast(r?.error || "Could not update share"); return; }
+        workspaceShare = r.share; renderTree(workspaceShare); await refresh();
+      };
+      const editBox = el("input", { type: "checkbox", checked: view.workspacePermission === "write" });
+      const writesAllowed = !!(info?.allowWeb && info?.allowWebWrites && info?.passwordSet);
+      editBox.disabled = !view.workspace || !writesAllowed;
+      editBox.onchange = async () => {
+        const r = await api.webSetWorkspaceShare?.(workspaceShare.token, { workspacePermission: editBox.checked ? "write" : "read" });
+        if (!r || !r.ok) { showToast(r?.error || "Could not update share"); return; }
+        workspaceShare = r.share; renderTree(workspaceShare);
+      };
+      const removeBtn = el("button", { class: "small-btn danger-btn", type: "button", onclick: async () => { await api.webRemoveShare?.(workspaceShare.token); await refresh(); } }, "Stop sharing workspace");
+      wholeRow.append(
+        el("label", { class: "settings-check" }, wholeBox, el("span", {}, "Share the entire workspace (all pages and databases)")),
+        el("label", { class: "settings-check" }, editBox, el("span", {}, "Allow editing the entire workspace (requires workspace web writes and a sharing password)")),
+        removeBtn,
+      );
+      if (!view.workspace) editBox.checked = false;
+      if (!writesAllowed) wholeRow.append(el("div", { class: "form-hint" }, "Editing requires “Allow LAN web sharing”, “Allow shared web pages and databases to be edited”, and a sharing password."));
+      if (!info?.allowWeb) wholeRow.append(el("div", { class: "form-hint" }, "Enable “Allow LAN web sharing for this workspace” first."));
+    };
+
     startBtn.addEventListener("click", async () => {
       const opts: any = { bindAddress: addressSel.value, port: Number(portInput.value) || 47860 };
       if (passwordInput.value.trim()) opts.password = passwordInput.value.trim();
@@ -135,33 +240,33 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
       await refresh();
     });
     stopBtn.addEventListener("click", async () => { await api.webStop?.(); await refresh(); });
-    addBtn.addEventListener("click", async () => {
-      const r = await api.webAddShare?.({ kind: kindSel.value, targetId: targetSel.value, permission: permSel.value, title: targetSel.options[targetSel.selectedIndex]?.textContent || "" });
-      if (!r || !r.ok) { status.textContent = (r && r.error) || "Could not add share"; return; }
-      await refresh();
-    });
-    dialog.append(
-      warning,
-      el("div", { class: "web-share-controls" },
-        el("label", { class: "form-label" }, "LAN interface", addressSel),
-        el("label", { class: "form-label" }, "Port", portInput),
-        el("label", { class: "form-label" }, "Password", passwordInput),
+
+    panel.append(
+      el("section", { class: "welcome-card workspace-web-card" },
+        el("h2", { class: "welcome-h2" }, "Share on LAN"),
+        el("p", { class: "welcome-p" }, "Serve shared pages and databases to other devices on this local network while Baseless is running. Off by default, session-scoped and plain HTTP — use only on a trusted network."),
+        el("div", { class: "web-share-controls" },
+          el("label", { class: "form-label" }, "LAN interface", addressSel),
+          el("label", { class: "form-label" }, "Port", portInput),
+          el("label", { class: "form-label" }, "Password", passwordInput),
+        ),
+        el("div", { class: "welcome-actions" }, startBtn, stopBtn),
+        status,
+        firewallHost,
       ),
-      el("div", { class: "welcome-actions" }, startBtn, stopBtn),
-      status,
-      el("div", { class: "web-share-add" },
-        el("div", { class: "form-label" }, "Add a share"),
-        el("div", { class: "web-share-add-row" }, kindSel, targetSel, permSel, addBtn),
-        el("div", { class: "form-hint" }, "Each share gets an unguessable link. Read-only sharing works without a password; write shares require a password and workspace web writes."),
+      el("section", { class: "welcome-card workspace-web-card" },
+        el("h2", { class: "welcome-h2" }, "Workspace share"),
+        wholeRow,
+        linkHost,
       ),
-      sharesHost,
-      el("div", { class: "form-actions" }, el("button", { class: "small-btn", type: "button", onclick: close }, "Close")),
+      el("section", { class: "welcome-card workspace-web-card" },
+        el("h2", { class: "welcome-h2" }, "What is accessible"),
+        el("p", { class: "welcome-p" }, "Pages and databases inherit the permission of their parent — sharing a database shares all pages inside it, and sharing a page shares its child pages. Override any item here."),
+        treeHost,
+      ),
     );
-    overlay.append(dialog);
-    overlay.addEventListener("mousedown", (e: any) => { if (e.target === overlay) close(); });
-    document.addEventListener("keydown", onKey, true);
-    document.body.append(overlay);
-    await refresh();
+    void refresh();
+    return panel;
   }
 
   function renderWorkspaceView(): any {
@@ -343,7 +448,7 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
       el("label", { class: "settings-check" }, webBox, el("span", {}, "Allow LAN web sharing for this workspace")),
       el("label", { class: "settings-check" }, webWritesBox, el("span", {}, "Allow shared web pages and databases to be edited (requires a password)")),
       el("div", { class: "welcome-actions" },
-        el("button", { class: "small-btn", type: "button", onclick: () => { void openWebShareDialog(); } }, "Manage sharing…"),
+        el("button", { class: "small-btn", type: "button", onclick: () => { state.workspaceTab = "share"; render(); } }, "Open Share on LAN tab"),
       ),
     );
 
@@ -437,6 +542,7 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
     const tabs = [
       ["workspaces", "Workspaces"],
       ["current", "This workspace"],
+      ...(docs ? [] : [["share", "Share on LAN"]]),
       ...(docs ? [] : [["remote", "Remote hosting"]]),
     ];
     if (!tabs.some(([id]) => id === state.workspaceTab)) state.workspaceTab = tabs[0]?.[0] ?? "workspaces";
@@ -465,6 +571,8 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
         webCard,
         docs ? null : contentCard,
       );
+    } else if (activeTab === "share") {
+      panel = buildLanSharePanel();
     } else if (activeTab === "remote") {
       panel = el("div", { class: "workspace-tab-panel workspace-remote-panel", role: "tabpanel", "aria-label": "Remote hosting" },
         remoteIntro,
@@ -496,5 +604,71 @@ export function createWorkspaceFeature(ctx: WorkspaceViewContext) {
     const info = await api.openDocumentation?.();
     if (info && info.root) await applyWorkspaceInfo(info);
   }
-  return { renderWorkspaceView, immediateOpenDocs };
+  /** Open a compact Share on LAN dialog for one page/database from the page
+   * ⋯ menu: sets the item's permission on the workspace share (creating and
+   * starting one if needed). */
+  async function openShareOnLanDialog(kind: string, id: string, title: string): Promise<void> {
+    document.querySelectorAll(".share-item-overlay").forEach((n: any) => n.remove());
+    let info: any = null;
+    try { info = await api.webInfo?.(); } catch { info = null; }
+    const overlay: any = el("div", { class: "confirm-overlay share-item-overlay" });
+    const dialog: any = el("div", { class: "confirm-dialog share-item-dialog" });
+    const close = () => overlay.remove();
+    overlay.addEventListener("mousedown", (e: any) => { if (e.target === overlay) close(); });
+    dialog.append(el("h3", {}, `Share on LAN — ${title || id}`));
+    const status = el("div", { class: "form-hint" });
+    if (!info) { status.textContent = "Web sharing is unavailable."; dialog.append(status); overlay.append(dialog); document.body.append(overlay); return; }
+    let share = (info.state?.shares || []).find((s: any) => s.kind === "workspace");
+    const ensureShare = async (): Promise<any> => {
+      if (share) return share;
+      if (!info.state?.running) {
+        const address = (info.addresses || [])[0]?.address;
+        if (!address) { status.textContent = "No LAN interface found."; return null; }
+        const started = await api.webStart?.({ bindAddress: address, port: info.port || 47860 });
+        if (!started?.ok) { status.textContent = started?.error || "Could not start sharing"; return null; }
+        info = await api.webInfo?.();
+      }
+      const added = await api.webAddShare?.({ kind: "workspace", targetId: "workspace", permission: "read", title: "Workspace" });
+      if (!added?.ok) { status.textContent = added?.error || "Could not create workspace share"; return null; }
+      info = await api.webInfo?.();
+      share = (info.state?.shares || []).find((s: any) => s.kind === "workspace") || null;
+      return share;
+    };
+    const view = share ? normalizeWorkspaceShare(share) : { workspace: false, items: {} as Record<string, string> };
+    const cur = describeItemShare(id, state.elements || [], view.items, { workspace: view.workspace });
+    const sel = el("select", { class: "form-input web-share-perm", "aria-label": "Permission" },
+      el("option", { value: "inherit" }, cur.source === "inherited" ? `Inherit (${cur.permission})` : "Inherit"),
+      el("option", { value: "read" }, "Can view (and child pages)"),
+      el("option", { value: "write" }, "Can edit (and child pages)"),
+      el("option", { value: "none" }, "No access"),
+    );
+    sel.value = cur.explicit === "none" ? "none" : (cur.explicit || "inherit");
+    const linkHost = el("div", { class: "web-share-link-host" });
+    const apply = async () => {
+      const created = await ensureShare();
+      if (!created) return;
+      const r = await api.webSetItemPermission?.(created.token, id, sel.value);
+      if (!r || !r.ok) { status.textContent = r?.error || "Could not update permission"; return; }
+      share = r.share;
+      status.textContent = sel.value === "inherit" ? "Using inherited permission." : sel.value === "none" ? "Hidden from the LAN share." : `Shared as ${sel.value === "write" ? "can edit" : "can view"}.`;
+      linkHost.replaceChildren();
+      const st = (r.state?.shares || []).find((s: any) => s.kind === "workspace");
+      if (st?.url) {
+        linkHost.append(el("div", { class: "form-hint web-share-url" }, st.url));
+        if (st.qrSvg) { const q = el("div", { class: "web-share-qr-img" }); q.innerHTML = st.qrSvg; linkHost.append(el("div", { class: "web-share-qr" }, q)); }
+      }
+    };
+    const saveBtn = el("button", { class: "small-btn primary", type: "button", onclick: async () => { saveBtn.disabled = true; await apply(); saveBtn.disabled = false; } }, "Save permission");
+    dialog.append(
+      el("div", { class: "form-hint" }, "Sharing parent pages and databases shares their child pages too. Manage every page in Workspace → Share on LAN."),
+      el("label", { class: "form-label" }, "Permission", sel),
+      status,
+      linkHost,
+      el("div", { class: "form-actions" }, saveBtn, el("button", { class: "small-btn", type: "button", onclick: close }, "Close")),
+    );
+    overlay.append(dialog);
+    document.body.append(overlay);
+  }
+
+  return { renderWorkspaceView, immediateOpenDocs, openShareOnLanDialog };
 }

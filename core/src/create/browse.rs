@@ -105,6 +105,7 @@ pub fn sidebar(sync_root: &Path, conn: &Connection) -> Result<Value, String> {
                 "cover": cover,
                 "cover_pos": cover_pos,
                 "favorite": favorite,
+                "page_type": props.get("page_type").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
                 "parent_id": parent,
                 "order": order,
                 "locked": locked,

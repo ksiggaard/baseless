@@ -33,6 +33,7 @@ import { createRevisionViewFeature } from "./features/revision-view.js";
 import { createTopbarViewFeature } from "./features/topbar-view.js";
 import { createButtonRuntimeFeature } from "./features/button-runtime.js";
 import { createSlidesPagesFeature } from "./features/slides-pages.js";
+import { createQuizPagesFeature } from "./features/quiz-pages.js";
 import { createTableBlockViewFeature } from "./features/table-block-view.js";
 import { createPropertyPopoversFeature } from "./features/property-popovers.js";
 import { createDrawingBlockViewFeature } from "./features/drawing-block-view.js";
@@ -320,6 +321,7 @@ const pageMenuFeature = createPageMenuFeature({
   setTableViewOptions: (...args) => newPageCommandsFeature.setTableViewOptions(...args), setViewCover: (...args) => viewCoverChromeFeature.setViewCover(...args),
   toggleFullWidth: (...args) => appRuntimeFeature.toggleFullWidth(...args), toggleLocked: (...args) => appRuntimeFeature.toggleLocked(...args), togglePrivate: (...args) => appRuntimeFeature.togglePrivate(...args), togglePropsPanel: (...args) => appRuntimeFeature.togglePropsPanel(...args),
   undoPage: (...args) => appRuntimeFeature.undoPage(...args), viewOptionsOf: (...args) => appRuntimeFeature.viewOptionsOf(...args), PAGE_ICONS,
+  openShareOnLanDialog: (...args) => workspaceFeature.openShareOnLanDialog(...args),
 });
 const { renderPageMenu, closePageMenu } = pageMenuFeature;
 
@@ -332,6 +334,7 @@ const slidesAccordionFeature = createSlidesAccordionFeature({
   renderBlockRow: (...args) => blockRowViewFeature.renderBlockRow(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args),
   setSlideSpeakerNotes: (...args) => slidesPagesFeature.setSlideSpeakerNotes(...args),
   updateSlidesPreview: (...args) => slidesPagesFeature.updateSlidesPreview(...args),
+  updateQuizPreview: (...args) => quizPagesFeature.updateQuizPreview(...args),
 });
 const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, slidesCollapsedSet } = slidesAccordionFeature;
 
@@ -397,7 +400,7 @@ const workspaceFeature = createWorkspaceFeature({
   chooseWorkspaceFolder: (...args) => pageEditorFeature.chooseWorkspaceFolder(...args),
   drawGitHostingCard, drawStorageCard,
 });
-const { renderWorkspaceView, immediateOpenDocs } = workspaceFeature;
+const { renderWorkspaceView, immediateOpenDocs, openShareOnLanDialog } = workspaceFeature;
 
 const fuzzyFeature = createFuzzyFeature({
   el: (...args) => appRuntimeFeature.el(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), defaultTypeIcon: (...args) => sidebarFeature.defaultTypeIcon(...args), state, api, showToast: (...args) => sidebarFeature.showToast(...args), openElement: (...args) => appRuntimeFeature.openElement(...args), reload: (...args) => appRuntimeFeature.reload(...args),
@@ -477,7 +480,7 @@ const slidesPagesFeature = createSlidesPagesFeature({
   drawingLinkResolver: (...args) => drawingBlockViewFeature.drawingLinkResolver(...args),
   editorBlocks: (...args) => appRuntimeFeature.editorBlocks(...args), ensureInlineScope: (...args) => appRuntimeFeature.ensureInlineScope(...args),
   highlightCode: (...args) => codeBlockFeature.highlightCode(...args),
-  inlineKeyFor: (...args) => appRuntimeFeature.inlineKeyFor(...args), loadDrawingRef: (...args) => drawingBlockViewFeature.loadDrawingRef(...args), loadInlineTable: (...args) => appRuntimeFeature.loadInlineTable(...args), newBlock: (...args) => appRuntimeFeature.newBlock(...args), openMediaLibraryPicker, refresh: (...args) => appRuntimeFeature.refresh(...args),
+  inlineKeyFor: (...args) => appRuntimeFeature.inlineKeyFor(...args), loadDrawingRef: (...args) => drawingBlockViewFeature.loadDrawingRef(...args), loadInlineTable: (...args) => appRuntimeFeature.loadInlineTable(...args), newBlock: (...args) => appRuntimeFeature.newBlock(...args), openMediaLibraryPicker, openQuizPlayer: (...args) => quizPagesFeature.openQuizPlayer(...args), refresh: (...args) => appRuntimeFeature.refresh(...args),
   renderEditableTable: (...args) => appRuntimeFeature.renderEditableTable(...args), renderGraphPreview: (...args) => diagramBlockFeature.renderGraphPreview(...args),
   renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), renderInlineHtml: (...args) => inlineMarkdownFeature.renderInlineHtml(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
   scheduleMathRender: (...args) => diagramBlockFeature.scheduleMathRender(...args),
@@ -554,6 +557,20 @@ const {
   openIdOptionsDialog, openDateOptionsDialog, placeChip, openPlacePicker, openRowRelationPicker,
   linkedRecordsNode, propertyValueElement,
 } = propertyEditorsFeature;
+const quizPagesFeature = createQuizPagesFeature({
+  el: (...args) => appRuntimeFeature.el(...args), state, api,
+  currentReadonly: (...args) => appRuntimeFeature.currentReadonly(...args),
+  attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args),
+  editorBlocks: (...args) => appRuntimeFeature.editorBlocks(...args),
+  blockEditorData: (...args) => appRuntimeFeature.blockEditorData(...args),
+  blocksCommit: (...args) => appRuntimeFeature.blocksCommit(...args),
+  rerenderMain: (...args) => appShellFeature.rerenderMain(...args),
+  showToast: (...args) => sidebarFeature.showToast(...args),
+  savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
+  openMediaLibraryPicker,
+  openBulkIconPicker: (...args) => iconPickerFeature.openBulkIconPicker(...args),
+});
+const { activeQuizIndexForPage, scheduleQuizPreviewUpdate, updateQuizPreview, renderQuizPreviewPanel, renderQuizLockedView, openQuizPlayer, closeQuizPlayer } = quizPagesFeature;
 const viewCoverChromeFeature = createViewCoverChromeFeature({
   el: (...args) => appRuntimeFeature.el(...args), state, api, platform: APP_PLATFORM, showToast: (...args) => sidebarFeature.showToast(...args), render: (...args) => appShellFeature.render(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args), currentReadonly: (...args) => appRuntimeFeature.currentReadonly(...args),
   contentSettings: (...args) => appRuntimeFeature.contentSettings(...args), favoriteStarButton: (...args) => appRuntimeFeature.favoriteStarButton(...args), compressImageForStorage, fileToBase64NoPrefix, openElement: (...args) => appRuntimeFeature.openElement(...args),
@@ -599,7 +616,7 @@ const pageEditorFeature = createPageEditorFeature({
   openCalendarGotoDialog: (...args) => appRuntimeFeature.openCalendarGotoDialog(...args), openElement: (...args) => appRuntimeFeature.openElement(...args), openFuzzyFinder, openMergeExtensionDialog: (...args) => sidebarFeature.openMergeExtensionDialog(...args),
   openWorkspaceView: (...args) => appRuntimeFeature.openWorkspaceView(...args), reload: (...args) => appRuntimeFeature.reload(...args), renameDatabase: (...args) => appRuntimeFeature.renameDatabase(...args), renderBlocksForEditor, renderDbViewTabs: (...args) => appRuntimeFeature.renderDbViewTabs(...args),
   renderDrawingBlock, renderEditableTable: (...args) => appRuntimeFeature.renderEditableTable(...args), renderMediaView, renderPageStatusSlot: (...args) => appRuntimeFeature.renderPageStatusSlot(...args),
-  renderPrivateBadge, renderRevisionView, renderSettingsView, renderSlidesPreviewPanel,
+  renderPrivateBadge, renderQuizLockedView, renderQuizPreviewPanel, renderRevisionView, renderSettingsView, renderSlidesPreviewPanel,
   renderTable: (...args) => appRuntimeFeature.renderTable(...args), renderViewChrome, renderViewCoverSlot: (...args) => appShellFeature.renderViewCoverSlot(...args), renderWelcomeView: (...args) => welcomeCardModalFeature.renderWelcomeView(...args), renderWorkspaceView,
   runQuery: (...args) => newPageCommandsFeature.runQuery(...args), saveTemplateMeta: (...args) => appRuntimeFeature.saveTemplateMeta(...args), saveTitle: (...args) => appRuntimeFeature.saveTitle(...args), setActiveBlock: (...args) => blockControlsFeature.setActiveBlock(...args), toggleHomePinEntry: (...args) => appRuntimeFeature.toggleHomePinEntry(...args), viewOptionsOf: (...args) => appRuntimeFeature.viewOptionsOf(...args),
 });
@@ -644,7 +661,7 @@ const blockControlsFeature = createBlockControlsFeature({
   mermaidDiagramTitle, moveOrCopyWithBlocksToPage: (...args) => blockInteractionsFeature.moveOrCopyWithBlocksToPage(...args), newBlock: (...args) => appRuntimeFeature.newBlock(...args), openChartConfigDialog, openImageAnnotator,
   openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks: (...args) => blockInteractionsFeature.pasteCopiedBlocks(...args), renderBlockRow: (...args) => blockRowViewFeature.renderBlockRow(...args), rerenderMain: (...args) => appShellFeature.rerenderMain(...args),
   scheduleChartRender, scheduleCodeAutoSize, scheduleCodeHighlight, scheduleMermaidRender,
-  scheduleSlidesPreviewUpdate, selectBlockForKeyboard: (...args) => editorCommandsFeature.selectBlockForKeyboard(...args), setTablerIcon: (...args) => appRuntimeFeature.setTablerIcon(...args), showToast: (...args) => sidebarFeature.showToast(...args), slidesCollapsedSet,
+  scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard: (...args) => editorCommandsFeature.selectBlockForKeyboard(...args), setTablerIcon: (...args) => appRuntimeFeature.setTablerIcon(...args), showToast: (...args) => sidebarFeature.showToast(...args), slidesCollapsedSet,
   tableCommit, tableRerender, toggleBlockFullWidth: (...args) => appRuntimeFeature.toggleBlockFullWidth(...args), updateCodeHighlight, updateSlidesPreview,
   workspaceReadonly: (...args) => appRuntimeFeature.workspaceReadonly(...args), CODE_LANGUAGES,
 });
@@ -823,7 +840,7 @@ const blockRowViewFeature = createBlockRowViewFeature({
   renderButtonBlock, renderCodeBlock, renderDbViewTabs: (...args) => appRuntimeFeature.renderDbViewTabs(...args), renderDrawingBlock, renderEditableTable: (...args) => appRuntimeFeature.renderEditableTable(...args),
   renderGraphBlock, renderIconEl, renderImageBlock, renderLinkBlock, renderMathBlock,
   renderSlashMenu, renderSummaryBlock, renderTableBlock, renderVideoBlock,
-  renderVideoRecordingBlock, replaceBlockRowInPlace, rerenderMain, scheduleSlidesPreviewUpdate,
+  renderVideoRecordingBlock, replaceBlockRowInPlace, rerenderMain, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate,
   selectBlockForKeyboard, selectEditableContents, selectWordAtPoint, setActiveBlock, setBlockMenu,
   setEditableInlineHtml, setSpoilerRevealed, showToast, startBlockDrag, syncEditableInlineRendering,
 });

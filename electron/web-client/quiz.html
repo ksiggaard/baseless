@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#12141a" />
+    <title>Baseless quiz</title>
+    <link rel="stylesheet" href="/quiz.css" />
+  </head>
+  <body>
+    <main id="quiz-app">
+      <section id="quiz-join" class="quiz-card">
+        <div class="quiz-join-kicker">Join this quiz</div>
+        <h1 id="quiz-join-title" class="quiz-join-title">Baseless quiz</h1>
+        <p class="quiz-warning">Only use this on a trusted local network. Traffic is plain HTTP and not encrypted.</p>
+        <form id="quiz-join-form">
+          <label>Your name <input id="quiz-name" name="name" maxlength="64" autocomplete="name" required /></label>
+          <label id="quiz-passcode-row"><span id="quiz-passcode-label">Room passcode</span> <input id="quiz-passcode" name="passcode" maxlength="12" autocomplete="off" inputmode="text" placeholder="Code shown on host screen or QR" /></label>
+          <div class="quiz-field">
+            <span class="quiz-field-label">Pick your color</span>
+            <div id="quiz-color" class="quiz-choice-row" role="radiogroup" aria-label="Player color"></div>
+          </div>
+          <div class="quiz-field">
+            <span class="quiz-field-label">Choose an emoji</span>
+            <input id="quiz-emoji-search" class="quiz-emoji-search" type="search" placeholder="Search all emoji… (e.g. rocket, smile)" autocomplete="off" aria-label="Search emoji" />
+            <div id="quiz-emoji" class="quiz-choice-row quiz-emoji-grid" role="radiogroup" aria-label="Player emoji"></div>
+          </div>
+          <label id="quiz-password-row" hidden><span id="quiz-password-label">Sharing password</span> <input id="quiz-password" name="password" type="password" autocomplete="current-password" /></label>
+          <button type="submit" class="quiz-primary">Join quiz</button>
+          <p id="quiz-join-error" class="quiz-error" role="alert"></p>
+        </form>
+      </section>
+      <section id="quiz-play" hidden>
+        <header class="quiz-topbar">
+          <div class="quiz-top-title"><strong id="quiz-top-title">Baseless quiz</strong><span id="quiz-progress" class="quiz-badge"></span></div>
+          <div class="quiz-top-actions">
+            <button id="quiz-sound-btn" type="button" class="quiz-ghost">Sound on</button>
+            <button id="quiz-leave-btn" type="button" class="quiz-ghost">Leave</button>
+          </div>
+        </header>
+        <div id="quiz-banner" class="quiz-banner" hidden></div>
+        <div id="quiz-stage" class="quiz-stage" aria-live="polite"></div>
+        <footer id="quiz-status" class="quiz-status"></footer>
+        <div id="quiz-auto-progress" class="quiz-auto-progress" hidden><div class="quiz-auto-progress-fill"></div></div>
+      </section>
+    </main>
+    <script src="/quiz.js"></script>
+  </body>
+</html>

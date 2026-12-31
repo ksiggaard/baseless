@@ -89,6 +89,15 @@ test("pushRecentElement keeps newest first, dedupes by kind+id, and caps at max"
   assert.deepEqual(pushRecentElement(null, null), []);
 });
 
+test("pushRecentElement can keep a longer recent list for the fuzzy finder without repeating items", () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ kind: "page", id: `p${i + 1}`, title: `P${i + 1}` }));
+  const next = pushRecentElement(many, { kind: "page", id: "p31", title: "P31" }, 40);
+  assert.equal(next.length, 31);
+  assert.equal(next[0]?.id, "p31");
+  assert.deepEqual(next.map((x: any) => x.id), ["p31", ...many.map((x: any) => x.id)]);
+  assert.equal(new Set(next.map((x: any) => x.id)).size, next.length);
+});
+
 test("compactRecentLimit shows 1–5 recent items based on viewport height", () => {
   assert.equal(compactRecentLimit(900), 5);
   assert.equal(compactRecentLimit(560), 5);

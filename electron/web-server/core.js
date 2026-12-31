@@ -152,16 +152,54 @@ export class SessionStore {
 export class ShareRegistry {
   constructor() { this.byToken = new Map(); }
   add({ kind, targetId, permission, title = "" }) {
-    if (!["page", "database"].includes(kind)) throw new Error("invalid share kind");
+    if (!["page", "database", "quiz", "workspace"].includes(kind)) throw new Error("invalid share kind");
     if (!["read", "write"].includes(permission)) throw new Error("invalid share permission");
     const token = newToken(16);
-    const share = { token, kind, targetId: String(targetId), permission, title: String(title || ""), createdAt: Date.now() };
+    const share = {
+      token, kind, targetId: kind === "workspace" ? "workspace" : String(targetId),
+      permission: kind === "workspace" ? "read" : permission, title: String(title || ""), createdAt: Date.now(),
+      ...(kind === "workspace" ? { workspace: false, workspacePermission: "read", items: {} } : {}),
+    };
     this.byToken.set(token, share);
     return share;
   }
   get(token) { return this.byToken.get(String(token || "")) || null; }
   remove(token) { return this.byToken.delete(String(token || "")); }
-  list() { return [...this.byToken.values()].map((s) => ({ token: s.token, kind: s.kind, targetId: s.targetId, permission: s.permission, title: s.title, createdAt: s.createdAt })); }
+  setWorkspaceShare(token, patch = {}) {
+    const share = this.get(token);
+    if (!share || share.kind !== "workspace") return null;
+    if (patch.workspace !== undefined) share.workspace = patch.workspace === true;
+    if (patch.workspacePermission !== undefined) {
+      const wp = String(patch.workspacePermission ?? "").trim().toLowerCase();
+      share.workspacePermission = wp === "write" ? "write" : "read";
+    }
+    if (patch.items !== undefined && patch.items && typeof patch.items === "object") {
+      const items = {};
+      for (const [id, perm] of Object.entries(patch.items)) {
+        const p = String(perm || "").toLowerCase();
+        if (id && (p === "read" || p === "write")) items[String(id)] = p;
+      }
+      share.items = items;
+    }
+    return this.snapshot(share);
+  }
+  setItemPermission(token, id, permission) {
+    const share = this.get(token);
+    if (!share || share.kind !== "workspace") return null;
+    const key = String(id || "");
+    if (!key) return this.snapshot(share);
+    const p = String(permission ?? "").trim().toLowerCase();
+    if (p === "read" || p === "write") share.items = { ...share.items, [key]: p };
+    else if (p === "none") share.items = { ...share.items, [key]: "none" };
+    else { const next = { ...share.items }; delete next[key]; share.items = next; }
+    return this.snapshot(share);
+  }
+  snapshot(s) {
+    const out = { token: s.token, kind: s.kind, targetId: s.targetId, permission: s.permission, title: s.title, createdAt: s.createdAt };
+    if (s.kind === "workspace") { out.workspace = s.workspace === true; out.workspacePermission = s.workspacePermission === "write" ? "write" : "read"; out.items = { ...(s.items || {}) }; }
+    return out;
+  }
+  list() { return [...this.byToken.values()].map((s) => this.snapshot(s)); }
   clear() { this.byToken.clear(); }
 }
 
@@ -225,6 +263,13 @@ export function sanitizePage(result) {
   };
 }
 
+function webColumnReadOnly(c) {
+  const propType = c.config && typeof c.config === "object" ? c.config.prop_type : undefined;
+  return c.read_only === true
+    || c.field_type === "formula" || c.field_type === "rollup"
+    || propType === "formula" || propType === "rollup" || propType === "id" || propType === "button";
+}
+
 export function sanitizeTable(result) {
   const d = result || {};
   const defs = Array.isArray(d.column_defs) ? d.column_defs : [];
@@ -236,7 +281,7 @@ export function sanitizeTable(result) {
       date: c.config.date,
       number: c.config.number,
     } : null,
-    sort_order: c.sort_order, read_only: c.read_only,
+    sort_order: c.sort_order, read_only: webColumnReadOnly(c),
   }));
   const rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, 1000).map((r) => {
     const out = {};
@@ -245,6 +290,7 @@ export function sanitizeTable(result) {
       if (Object.prototype.hasOwnProperty.call(r, label)) out[label] = r[label];
     }
     if (r.id != null) out.id = r.id;
+    if (r.page != null) out.page = String(r.page);
     return out;
   });
   return { id: d.id || "", name: d.name || "Database", column_defs: safeDefs, rows, locked: !!d.locked, layout: d.layout || "table" };

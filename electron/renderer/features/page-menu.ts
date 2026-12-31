@@ -3,6 +3,7 @@
 import { isElementLocked, isElementPrivate, formatShortcut } from "../workspace-ui.js";
 import { normalizeViewOptions, DENSITIES, FONTS, MAX_WIDTH_MIN, validateMaxWidth } from "../view-options.js";
 import { SLIDES_PAGE_TYPE } from "../slides-model.js";
+import { QUIZ_PAGE_TYPE } from "../quiz-model.js";
 import type { ElBuilder } from "./types.js";
 
 export interface PageMenuContext {
@@ -40,6 +41,7 @@ export interface PageMenuContext {
   toggleFullWidth: (id: string) => Promise<any>;
   toggleLocked: (kind: string, id: string, locked: boolean) => Promise<any>;
   togglePrivate: (kind: string, id: string, isPrivate: boolean) => Promise<any>;
+  openShareOnLanDialog?: (kind: string, id: string, title: string) => Promise<any>;
   togglePropsPanel: () => void;
   undoPage: (id: string) => Promise<any>;
   viewOptionsOf: (data: any, kind: string) => any;
@@ -55,7 +57,7 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
     openPullOutOfDatabaseDialog, openRevisionMode, openSpreadsheetImport, openTemplatesForTable,
     pageHistories, redoPage, reloadTable, reloadTableData, setPageType, setTableViewOptions,
     setViewCover, toggleFullWidth, toggleLocked, togglePrivate, togglePropsPanel, undoPage,
-    viewOptionsOf, PAGE_ICONS,
+    viewOptionsOf, PAGE_ICONS, openShareOnLanDialog,
   } = ctx;
   function renderPageMenu() {
     document.querySelectorAll(".page-menu").forEach((n: any) => n.remove());
@@ -133,7 +135,9 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
       setDatabaseViewListOption(patch);
     };
     const fullWidthNow = !!(onCurrent && kind === "page" && sel.data.properties && sel.data.properties.full_width);
-    const pageTypeNow = kind === "page" && onCurrent && sel.data?.properties?.page_type === SLIDES_PAGE_TYPE ? "slides" : "document";
+    const pageTypeRaw = kind === "page" && onCurrent ? sel.data?.properties?.page_type : null;
+    const pageTypeNow = pageTypeRaw === SLIDES_PAGE_TYPE ? "slides" : pageTypeRaw === QUIZ_PAGE_TYPE ? "quiz" : "document";
+    const pageTypeIcon = (key: string, fallback: string) => PAGE_ICONS[key] || PAGE_ICONS[fallback];
     const canChangePageType = kind === "page" && onCurrent && !isRowOrTemplatePageData(sel.data);
     const maxWidthNow = viewNow.maxWidth ?? null;
     const openMaxWidthDialog = () => {
@@ -266,9 +270,10 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
       const closeBoth = (fn: any) => { closePageMenu(); fn(); };
       const locked = workspaceReadonly() || isLocked;
       sub.append(
-        item("Document", () => closeBoth(() => { void setPageType(id, "document"); }), pageTypeNow !== "slides", locked, null, PAGE_ICONS.openFile),
+        item("Document", () => closeBoth(() => { void setPageType(id, "document"); }), pageTypeNow !== "slides" && pageTypeNow !== "quiz", locked, null, PAGE_ICONS.openFile),
         item("Slides", () => closeBoth(() => { void setPageType(id, SLIDES_PAGE_TYPE); }), pageTypeNow === "slides", locked, null, PAGE_ICONS.slides),
-        el("div", { class: "filter-name-hint", style: "padding:4px 8px" }, "Slides pages split their blocks into slides on --- lines."),
+        item("Quiz", () => closeBoth(() => { void setPageType(id, QUIZ_PAGE_TYPE); }), pageTypeNow === "quiz", locked, null, pageTypeIcon("slides", "slides")),
+        el("div", { class: "filter-name-hint", style: "padding:4px 8px" }, "Slides split on --- lines; Quiz splits questions on --- and uses [x] answers."),
       );
       document.body.append(sub);
       const mr = menu.getBoundingClientRect();
@@ -279,6 +284,7 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
       sub.style.left = `${Math.round(sx)}px`;
       sub.style.top = `${Math.round(sy)}px`;
     };
+    const shareLabel = "Share on LAN…";
     let pageTypeItem = null;
     if (canChangePageType) {
       pageTypeItem = item("Page type", () => {
@@ -381,6 +387,7 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
         layoutItem,
         lockItem,
         privateItem,
+        item(shareLabel, () => { closePageMenu(); void openShareOnLanDialog?.(kind, id, (onCurrent && sel.data?.title) || elCfg?.title || id); }, false, false, null, PAGE_ICONS.share),
         ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
         ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
         item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),
@@ -453,6 +460,7 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
         el("div", { class: "menu-sep" }),
         lockItem,
         privateItem,
+        item(shareLabel, () => { closePageMenu(); void openShareOnLanDialog?.(kind, id, (onCurrent && sel.data?.name) || elCfg?.title || id); }, false, false, null, PAGE_ICONS.share),
         ...(historyItem ? [historyItem, el("div", { class: "menu-sep" })] : []),
         ...(historyItem ? [] : [el("div", { class: "menu-sep" })]),
         item("Change icon…", () => { const r = menu.getBoundingClientRect(); closePageMenu(); openIconPicker(kind, id, { getBoundingClientRect: () => r }); }, false, false, null, PAGE_ICONS.icon),

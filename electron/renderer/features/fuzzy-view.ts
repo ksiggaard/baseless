@@ -7,6 +7,8 @@ import { parseDrawingBlock, normalizeDrawingRef, drawingRefKey } from "../drawin
 import { renderDrawingSvg } from "../drawing-svg.js";
 import { DRAWING_DEFAULT_VIEW } from "../drawing-view.js";
 import { parseLinkLine } from "../link-block.js";
+import { splitSlides, slideLayoutFor, slideSettingsFor, isSlideSettingsBlock } from "../slides-model.js";
+import { parseQuizPage, renderQuizPromptHtml, quizAnswerExpectation } from "../quiz-model.js";
 import { parseImageLine } from "../image-block.js";
 import { isTitleColumnDef } from "../filter-model.js";
 import { PROPERTY_TYPES, optionColorMap } from "../properties-model.js";
@@ -283,6 +285,154 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
     return wrap;
   }
   
+  function renderFuzzySlidePreview(d: any): any {
+    const all = splitSlides(Array.isArray(d.blocks) ? d.blocks : []);
+    if (!all.length) return el("div", { class: "fuzzy-pv-placeholder" }, "Empty slides page");
+    const wrap = el("div", { class: "fuzzy-pv-slides" });
+    const inlineHtml = (text: any) => { const n = el("span"); n.innerHTML = renderInlineHtml(text || ""); return n; };
+    const trim = (text: any, max = 120) => {
+      const t = String(text || "").replace(/\s+/g, " ").trim();
+      return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+    };
+    for (const slide of all.slice(0, 4)) {
+      const rawBlocks = (slide.blocks || []).filter((b: any) => b && b.type !== "divider" && b.type !== "step" && !isSlideSettingsBlock(b) && !(String(b.type || "").startsWith("h") && String(b.text || "").trim().toLowerCase() === "hej"));
+      const settings = slideSettingsFor(rawBlocks);
+      const layout = slideLayoutFor(rawBlocks, settings);
+      const card = el("div", { class: `fuzzy-pv-slide fuzzy-pv-slide-${layout}` });
+      const media: any[] = [];
+      const titleBlock = rawBlocks.find((b: any) => /^h[1-4]$/.test(b.type) && b.text);
+      const texts = rawBlocks.filter((b: any) => b.type !== titleBlock && b.type !== "image" && b.type !== "video" && b.type !== "code" && b.type !== "drawing");
+      for (const b of rawBlocks) {
+        if (b.type !== "inlinedb" && b.type !== "table") continue;
+        const snippet = String(b.text || "").replace(/^\s*\{[^\n]*/, "").replace(/\s+/g, " ").trim();
+        if (snippet) texts.push({ type: "paragraph", text: snippet });
+        else if (b.type === "inlinedb") texts.push({ type: "paragraph", text: "Inline database view" });
+      }
+      const codeBlocks = rawBlocks.filter((b: any) => b.type === "code" && !isSlideSettingsBlock(b));
+      for (const b of rawBlocks) {
+        if (b.type === "image") {
+          const info = parseImageLine(b.text || "");
+          if (info) media.push(el("img", { class: "fuzzy-pv-slide-img", src: attachmentUrl(info.path), alt: info.alt || "" }));
+        } else if (b.type === "video") {
+          media.push(el("div", { class: "fuzzy-pv-slide-media-chip" }, "▶ Video"));
+        } else if (b.type === "drawing") {
+          media.push(el("div", { class: "fuzzy-pv-slide-media-chip" }, "✎ Drawing"));
+        }
+      }
+      const head = el("div", { class: "fuzzy-pv-slide-head" },
+        el("span", { class: "fuzzy-pv-slide-num" }, `Slide ${slide.index + 1} / ${all.length}`),
+        el("span", { class: "fuzzy-pv-slide-layout" }, layout.replace(/-/g, " ")),
+      );
+      card.append(head);
+      if (titleBlock) {
+        const tag = /^h[1-4]$/.test(titleBlock.type) ? titleBlock.type : "h2";
+        const h = el(tag, { class: "fuzzy-pv-slide-title" });
+        h.append(inlineHtml(titleBlock.text));
+        card.append(h);
+      }
+      if (media.length) {
+        const grid = el("div", { class: `fuzzy-pv-slide-media${media.length > 1 ? " multi" : ""}` }, ...media.slice(0, 4));
+        card.append(grid);
+      }
+      const shownTexts = texts.slice(0, 4);
+      if (shownTexts.length) {
+        const body = el("div", { class: "fuzzy-pv-slide-body" });
+        for (const b of shownTexts) {
+          const row = el("div", { class: "fuzzy-pv-slide-line" });
+          if (b.type === "bullet" || b.type === "numbered" || b.type === "todo") {
+            row.append(el("span", { class: "fuzzy-pv-slide-bullet" }, b.type === "bullet" ? "•" : b.type === "todo" ? (b.checked ? "☑" : "☐") : "–"));
+          }
+          row.append(inlineHtml(trim(b.text, 160)));
+          body.append(row);
+        }
+        card.append(body);
+      }
+      const first = codeBlocks[0];
+      if (first) {
+        const fenceTag = String(first.lang || "code").toLowerCase();
+        const isChart = first.lang === "chart" || fenceTag === "chart";
+        card.append(el("div", { class: "fuzzy-pv-slide-code" },
+          el("span", { class: "fuzzy-pv-slide-code-tag" }, isChart ? "Chart" : first.lang || "Code"),
+          el("span", { class: "fuzzy-pv-slide-code-text" }, isChart ? "Chart block" : trim(first.text || "", 80)),
+        ));
+      }
+      if (!titleBlock && !media.length && !shownTexts.length && !codeBlocks.length) card.append(el("div", { class: "fuzzy-pv-placeholder" }, "Empty slide"));
+      wrap.append(card);
+    }
+    if (all.length > 4) wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, `+ ${all.length - 4} more slide${all.length - 4 === 1 ? "" : "s"}`));
+    return wrap;
+  }
+
+  function renderFuzzyQuizPreview(d: any): any {
+    const quiz = parseQuizPage({ properties: d.properties || {}, blocks: d.blocks || [] });
+    const wrap = el("div", { class: "fuzzy-pv-quiz" });
+    wrap.append(el("div", { class: "fuzzy-pv-quiz-meta" },
+      el("span", { class: "fuzzy-pv-quiz-pill" }, `${quiz.questions.length} question${quiz.questions.length === 1 ? "" : "s"}`),
+      el("span", { class: "fuzzy-pv-quiz-pill" }, `Default ${quiz.settings.defaultTimeLimit > 0 ? `${quiz.settings.defaultTimeLimit}s` : "no timer"}`),
+      quiz.settings.answerDelay > 0 ? el("span", { class: "fuzzy-pv-quiz-pill" }, `Delay ${quiz.settings.answerDelay}s`) : null,
+      quiz.errors.length ? el("span", { class: "fuzzy-pv-quiz-pill error" }, `${quiz.errors.length} issue${quiz.errors.length === 1 ? "" : "s"}`) : el("span", { class: "fuzzy-pv-quiz-pill ok" }, "Valid"),
+    ));
+    if (!quiz.questions.length) {
+      wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, "No questions yet"));
+      return wrap;
+    }
+    for (const q of quiz.questions.slice(0, 3)) {
+      const expect = quizAnswerExpectation(q);
+      if (q.roundStart) {
+        wrap.append(el("div", { class: "fuzzy-pv-question fuzzy-pv-round" },
+          el("div", { class: "fuzzy-pv-question-head" },
+            el("span", { class: "fuzzy-pv-question-num" }, q.roundStart.icon || "🎬"),
+            el("span", { class: "fuzzy-pv-question-kind" }, q.roundStart.title || "Round"),
+            el("span", { class: "fuzzy-pv-question-points" }, q.roundStart.timeLimit > 0 ? `${q.roundStart.timeLimit}s auto` : "Manual"),
+          ),
+          q.roundStart.subtitle ? el("div", { class: "fuzzy-pv-question-prompt" }, q.roundStart.subtitle) : null,
+        ));
+      }
+      const card = el("div", { class: `fuzzy-pv-question${q.valid ? "" : " invalid"}` });
+      const prompt = el("div", { class: "fuzzy-pv-question-prompt" });
+      prompt.innerHTML = renderQuizPromptHtml(q.promptText || "Untitled question");
+      card.append(
+        el("div", { class: "fuzzy-pv-question-head" },
+          el("span", { class: "fuzzy-pv-question-num" }, `Q${q.index + 1}`),
+          el("span", { class: "fuzzy-pv-question-kind" }, q.type === "number" ? "🎯 Closest number" : q.type === "multiple" ? "Multiple answers" : "One answer"),
+          el("span", { class: "fuzzy-pv-question-points" }, q.timeLimit > 0 ? `${q.timeLimit}s · ${q.points} pts` : `${q.points} pts`),
+        ),
+        prompt,
+      );
+      if (q.type === "number") {
+        card.append(el("div", { class: "fuzzy-pv-answers" },
+          el("div", { class: "fuzzy-pv-answer correct" },
+            el("span", { class: "fuzzy-pv-answer-mark" }, "🎯"),
+            el("span", { class: "fuzzy-pv-answer-text" }, `Target ${q.answer ?? "?"}${q.unit ? " " + q.unit : ""} · step ${q.step}${q.unit ? " " + q.unit : ""}`),
+          ),
+        ));
+      } else {
+        const answers = el("div", { class: "fuzzy-pv-answers" });
+        q.options.slice(0, 6).forEach((o: any, i: number) => {
+          const row = el("div", { class: `fuzzy-pv-answer${o.correct ? " correct" : ""}` },
+            el("span", { class: "fuzzy-pv-answer-mark" }, o.correct ? "✓" : ("ABCDEFGH"[i] || String(i + 1))),
+            el("span", { class: "fuzzy-pv-answer-text" }, o.text),
+          );
+          answers.append(row);
+        });
+        card.append(answers);
+      }
+      if ((q.media || []).length) {
+        card.append(el("div", { class: "fuzzy-pv-question-media" }, ...q.media.map((m: any) => {
+          const label = m.type === "video" ? (m.youtubeId ? "▶ YouTube" : "▶ Video") : m.type === "audio" ? "♪ Audio" : m.type === "chart" ? "▥ Chart" : "▣ Image";
+          const range = m.type === "video" && (m.start != null || m.end != null)
+            ? ` ${m.start != null ? `${m.start}s` : "0s"}–${m.end != null ? `${m.end}s` : "end"}`
+            : "";
+          return el("span", { class: "fuzzy-pv-media-chip" }, `${label}${range}`);
+        })));
+      }
+      if (!q.valid) card.append(el("div", { class: "fuzzy-pv-question-invalid" }, q.error || "Invalid question"));
+      wrap.append(card);
+    }
+    if (quiz.questions.length > 3) wrap.append(el("div", { class: "fuzzy-pv-placeholder" }, `+ ${quiz.questions.length - 3} more question${quiz.questions.length - 3 === 1 ? "" : "s"}`));
+    return wrap;
+  }
+
   function renderPreviewBlocks(blocks: any[]): any {
     const wrap = el("div", { class: "fuzzy-pv-blocks" });
     const out = [];
@@ -392,9 +542,18 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
           })));
         }
       }
-      if (blocks.length) parts.push(renderPreviewBlocks(blocks));
-      else if (!isRowPage) parts.push(el("div", { class: "fuzzy-pv-placeholder" }, "Empty page"));
-      else parts.push(el("div", { class: "fuzzy-pv-placeholder" }, "No content"));
+      const pageType = String(d.properties?.page_type || "");
+      if (pageType === "slides") {
+        parts.push(renderFuzzySlidePreview(d));
+      } else if (pageType === "quiz") {
+        parts.push(renderFuzzyQuizPreview(d));
+      } else if (blocks.length) {
+        parts.push(renderPreviewBlocks(blocks));
+      } else if (!isRowPage) {
+        parts.push(el("div", { class: "fuzzy-pv-placeholder" }, "Empty page"));
+      } else {
+        parts.push(el("div", { class: "fuzzy-pv-placeholder" }, "No content"));
+      }
       fuzzy.previewEl.replaceChildren(...parts);
     } else {
       const sidEl = (state.elements || []).find((e) => e.kind === "database" && e.id === hit.id);
@@ -477,7 +636,13 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
   }
   
   function fuzzySearchOptions(): { recentIds: string[]; favoriteIds: string[] } {
-    const recentIds = (state.recentElements || []).map((r) => r.id);
+    const seenRecent = new Set<string>();
+    const recentIds: string[] = [];
+    for (const r of state.recentElements || []) {
+      if (!r || typeof r.id !== "string" || seenRecent.has(r.id)) continue;
+      seenRecent.add(r.id);
+      recentIds.push(r.id);
+    }
     const favoriteIds = [...(state.elements || []), ...((state.library && state.library.elements) || [])]
       .filter((e) => e && (e.favorite || (e.properties && e.properties.favorite)))
       .map((e) => e.id);
@@ -498,6 +663,13 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
       hits.push(fuzzyElementHit(e));
     }
     const { recentIds, favoriteIds } = fuzzySearchOptions();
+    const known = new Set(hits.map((h) => h.id));
+    for (const r of state.recentElements || []) {
+      if (!r || !r.id || known.has(r.id)) continue;
+      if (r.kind !== "page" && r.kind !== "database") continue;
+      hits.push(fuzzyElementHit(r));
+      known.add(r.id);
+    }
     return orderEmptyHits(hits, { recentIds, favoriteIds });
   }
   

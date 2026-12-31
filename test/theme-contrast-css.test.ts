@@ -19,6 +19,13 @@ test("accent-filled buttons use contrast-color(var(--accent)) for their text", (
   }
 });
 
+test("secondary .small-btn buttons have a visible surface and border", () => {
+  const btn = ruleBody(".small-btn");
+  assert.match(btn, /background:\s*color-mix\(in srgb,\s*var\(--panel-alt\)/, "secondary button uses a subtle panel surface");
+  assert.match(btn, /border:\s*1px solid var\(--line-strong\)/, "secondary button outline uses the stronger theme line");
+  assert.match(btn, /color:\s*var\(--text\)/, "secondary button label uses theme text");
+});
+
 test("checkmarks on accent fills also use contrast-color", () => {
   assert.match(ruleBody(".block-row .block-marker.block-check.checked"), /color:\s*contrast-color\(var\(--accent\)\)/);
   assert.match(ruleBody(".prop-check.checked"), /color:\s*contrast-color\(var\(--accent\)\)/);

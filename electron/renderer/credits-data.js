@@ -74,6 +74,14 @@ export const CREDITS_SECTIONS = [
         note: "LZString base64 compression for compact drawing blocks (embedded adaptation).",
       },
       {
+        name: "qrcode-generator",
+        version: "2.0.4",
+        license: "MIT",
+        url: "https://github.com/kazuhikoarase/qrcode-generator",
+        copyright: "Copyright © Kazuhiko Arase",
+        note: "QR codes for quiz room join links.",
+      },
+      {
         name: "rusqlite",
         version: "0.44.0",
         license: "MIT",
@@ -122,6 +130,18 @@ export const CREDITS_SECTIONS = [
         license: "MIT OR Apache-2.0",
         url: "https://github.com/Stebalien/tempfile",
         note: "Temporary directories in the test suite.",
+      },
+    ],
+  },
+  {
+    id: "sound-effects",
+    title: "Sound effects",
+    items: [
+      {
+        name: "Quiz sound effects",
+        license: "CC0 1.0 Universal (public domain)",
+        url: "https://creativecommons.org/publicdomain/zero/1.0/",
+        note: "Six short WAV files (start, submit, correct, wrong, timeup, results) synthesized for Baseless in electron/assets/sounds/.",
       },
     ],
   },

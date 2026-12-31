@@ -165,3 +165,16 @@ status line.
 | [0132](0132-dependency-free-electron-e2e-harness.md) | Dependency-free Electron E2E harness over CDP with isolated temp workspaces, npm test:e2e script, CI job and documented coverage map | accepted |
 | [0133](0133-opt-in-lan-web-sharing.md) | Opt-in session-scoped LAN web sharing over an explicit interface with password/session/CSRF policy, narrow share API, SSE live events and server-local audit | accepted |
 | [0134](0134-atomic-page-writes-and-sqlite-busy-timeout.md) | Atomic temp+rename page writes and 5s SQLite busy timeout for concurrent-safety; cross-process advisory lock deferred | accepted |
+| [0135](0135-quiz-page-type-and-live-lan-play.md) | Quiz page type authored as markdown questions, animated host presentation with theme lock, ephemeral LAN rooms, phone-first live player, scoring/timers and CC0 sounds | accepted |
+| [0136](0136-ai-quiz-skill-and-check-tool.md) | Bundled AI quiz authoring guide topic and read-only `check_quiz` validation tool using the shared quiz parser | accepted |
+| [0137](0137-quiz-presentation-clarity-and-celebration.md) | Quiz answer-expectation clarity, safe inline Markdown prompts, title on phone join, scoreboard-only results, leader crowns, larger emojis, winner congratulations and confetti | accepted |
+| [0138](0138-quiz-privacy-background-sound-and-transition.md) | Answer-only phone questions, crown removed from emoji choices, softer synthesized sounds, dimmed quiz background image and bottom auto-advance progress bar | accepted |
+| [0139](0139-quiz-per-question-background-local-play.md) | Per-question quiz background overrides, Musikquiz video question and local single-player mode with clickable options and scoring | accepted |
+| [0140](0140-youtube-clip-ranges-and-quiz-video-gating.md) | YouTube clip start/end controls in link blocks, Slides and quiz questions; quiz options wait for YouTube video end before unlock and timer start | accepted |
+| [0141](0141-fuzzy-finder-recent-documents-first.md) | Fuzzy finder empty query defaults to most recently opened documents first (longer in-memory recent list, favorites after) | accepted |
+| [0142](0142-quiz-launch-from-slides-presentation.md) | Launch a linked quiz from a slide presentation without leaving presentation mode; return to the same slide | accepted |
+| [0143](0143-workspace-lan-share-sidebar-permissions.md) | Workspace-wide LAN share with sidebar web client, inherited page/database permissions, dedicated Share on LAN tab and page-menu sharing | accepted |
+| [0144](0144-quiz-closest-number-questions.md) | Closest-number quiz question type (`type: "number"`) with configurable target, unit, increment step and min/max; closest guess wins, playful host/phone UI | accepted |
+| [0145](0145-quiz-round-separators.md) | Quiz round separators: title-card sections between rounds, manual resume by default or timed `roundTime` auto-resume | accepted |
+| [0146](0146-quiz-closest-number-format-slider-proximity.md) | Closest-number questions: number format controls (`thousands`, `decimals`), slider input style and proximity scoring option | accepted |
+| [0147](0147-quiz-presenter-fit-and-number-prompt-clarity.md) | Quiz presenter container-query fit card, prompt headline/paragraph split in payloads, short number wording, `skip-wait` command and all-emoji phone picker | accepted |

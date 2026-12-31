@@ -1,6 +1,8 @@
 // Pure model for Slides pages: markdown blocks split into slides by divider
 // (`---`) blocks, plus step breaks (`+++`), per-slide settings, adaptive and
 // explicit layouts, columns and navigation helpers.
+import { parseLinkLine, youtubeId } from "./link-block.js";
+
 export const SLIDES_PAGE_TYPE = "slides";
 
 export const SLIDE_SETTINGS_LANG = "slide";
@@ -360,7 +362,12 @@ export function slideLayoutFor(blocks, settings = null) {
   if (groups.some((g) => g.kind === "images" && g.blocks.length >= 2)) return "image-grid";
   if (meaningful.length === 1 && meaningful[0].type === "h1") return "title";
   if (meaningful.length === 1 && HEADING_TYPES.has(meaningful[0].type)) return "section";
-  const hasMedia = meaningful.some((b) => b.type === "image" || b.type === "video" || b.type === "drawing");
+  const hasLinkVideo = meaningful.some((b) => {
+    if (!b || b.type !== "link") return false;
+    const info = parseLinkLine(b.text || "");
+    return !!info && info.style === "embed" && !!(info.meta?.videoId || youtubeId(info.url));
+  });
+  const hasMedia = hasLinkVideo || meaningful.some((b) => b.type === "image" || b.type === "video" || b.type === "drawing");
   const bodyGroups = groups.filter((g) => !HEADING_TYPES.has(g.kind));
   if (!hasMedia && bodyGroups.length >= 2) return "cards";
   if (hasMedia) return "media";

@@ -13,7 +13,7 @@ export function checkHost(hostHeader: string | undefined, bindAddress: string, p
 export function checkOrigin(originHeader: string | undefined, bindAddress: string, port: number): boolean;
 export class JoinRateLimiter { constructor(opts?: any); isBlocked(ip: string, now?: number): boolean; fail(ip: string, now?: number): boolean; succeed(ip: string): void; }
 export class SessionStore { constructor(opts?: any); create(opts: any): any; get(id: string): any; delete(id: string): boolean; clear(): void; count(): number; }
-export class ShareRegistry { add(opts: any): any; get(token: string): any; remove(token: string): boolean; list(): any[]; clear(): void; }
+export class ShareRegistry { add(opts: any): any; get(token: string): any; remove(token: string): boolean; list(): any[]; clear(): void; setWorkspaceShare(token: string, patch?: any): any; setItemPermission(token: string, id: string, permission: string): any; snapshot(s: any): any; }
 export class EventHub { constructor(opts?: any); subscribe(res: any, shareToken: string, opts?: any): boolean; notify(shareToken: string, event: any): void; stopAll(): void; count(): number; }
 export function appendAudit(root: string, entry: any): void;
 export function sanitizePage(result: any): any;

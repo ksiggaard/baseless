@@ -1,0 +1,828 @@
+(async () => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  let csrf = "";
+  let state = null;
+  let token = "";
+  let events = null;
+  let clockOffset = 0;
+  let selected = new Set();
+  let lastQuestionKey = "";
+  let lastAnsweredId = "";
+  let lastPhase = "";
+  let lastQuestionId = "";
+  let muted = false;
+  let timerHandle = null;
+  let connection = "Connecting…";
+  let quizTitle = "Baseless quiz";
+  const COLORS = ["#4f8cff", "#4fb286", "#e6a23c", "#e05d6f", "#c07be0", "#3fb7c8"];
+  const OPTION_COLORS = ["#4f8cff", "#f08b45", "#a66bff", "#2fbf9a"];
+  const EMOJIS = [
+    "🙂", "😎", "🤓", "😄", "🥳", "😇", "🤠", "🤡",
+    "🦊", "🐼", "🐸", "🐯", "🦁", "🐨", "🐵", "🐧",
+    "🦄", "🐉", "🐙", "🦋", "🐝", "🦉", "🐢", "🐬",
+    "🚀", "🌟", "⚡", "🔥", "🌈", "🍀", "🎯", "🏆",
+    "🎉", "🎈", "🎸", "🎮", "🧩", "🧠", "💎", "🎵",
+    "🍕", "🍎", "🍩", "☕", "🌮", "🍪", "🍿", "🍫",
+    "☀️", "🌙", "⭐", "🌊", "🌵", "🌸", "❄️", "⚽",
+    "🚗", "✈️", "🛸", "🔮", "📚", "💡", "🧪", "🎨",
+  ];
+  let playerColor = COLORS[0];
+  let playerEmoji = EMOJIS[0];
+  let lastViewKey = "";
+  let numberValue = null; // current number-guess draft
+
+  function mediaUrl(path) { return `/api/quiz/media?path=${encodeURIComponent(path)}`; }
+
+  function escapeRichHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderRichText(text) {
+    const placeholders = [];
+    const put = (html) => {
+      const token = `\u0000${placeholders.length}\u0000`;
+      placeholders.push(html);
+      return token;
+    };
+    let s = String(text ?? "");
+    s = s.replace(/(`+)([\s\S]*?)\1/g, (_, _ticks, code) => put(`<code>${escapeRichHtml(String(code).trim())}</code>`));
+    s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))+)(?:\s+"[^"]*")?\)/g, (_, label, url) => {
+      const raw = String(url || "").trim();
+      if (!/^(https?:|mailto:)/i.test(raw)) return put(escapeRichHtml(label));
+      return put(`<a href="${escapeRichHtml(raw)}" target="_blank" rel="noopener noreferrer">${escapeRichHtml(label)}</a>`);
+    });
+    s = escapeRichHtml(s);
+    s = s.replace(/~~([\s\S]+?)~~/g, (_m, inner) => put(`<del>${inner}</del>`));
+    s = s.replace(/\*\*\*([\s\S]+?)\*\*\*|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__/g, (_m, a, b, c) => (
+      put(a != null ? `<strong><em>${a}</em></strong>` : b != null ? `<strong>${b}</strong>` : `<strong>${c}</strong>`)
+    ));
+    s = s.replace(/(^|[^*])\*(?!\s)([\s\S]+?)(?<!\s)\*(?!\*)/g, (_m, lead, inner) => `${lead}${put(`<em>${inner}</em>`)}`);
+    s = s.replace(/(^|[^_\w])_(?!\s)([\s\S]+?)(?<!\s)_(?![\w])/g, (_m, lead, inner) => `${lead}${put(`<em>${inner}</em>`)}`);
+    s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => placeholders[Number(i)] ?? "");
+    return s;
+  }
+
+  function setRichText(node, text) {
+    node.innerHTML = renderRichText(text);
+    return node;
+  }
+
+  function topScoreOf(rows) {
+    return Math.max(0, ...(Array.isArray(rows) ? rows : []).map((r) => Number(r.score) || 0));
+  }
+
+  function isLeaderRow(row, rows) {
+    const top = topScoreOf(rows);
+    if (top > 0) return (Number(row && row.score) || 0) === top;
+    return Number(row && row.rank) === 1;
+  }
+
+  function formatNames(names) {
+    const list = (names || []).map((n) => String(n || "Player"));
+    if (list.length <= 1) return list[0] || "";
+    if (list.length === 2) return `${list[0]} and ${list[1]}`;
+    return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  }
+
+  function emojiWithCrown(emoji, isLeader) {
+    const wrap = document.createElement("span"); wrap.className = "quiz-emoji-wrap";
+    const em = document.createElement("span"); em.className = "quiz-emoji-lg"; em.textContent = emoji || "🙂";
+    wrap.append(em);
+    if (isLeader) {
+      const crown = document.createElement("span"); crown.className = "quiz-crown"; crown.textContent = "👑"; crown.setAttribute("aria-hidden", "true");
+      wrap.append(crown);
+    }
+    return wrap;
+  }
+
+  function appendConfetti(host) {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const colors = ["#4f8cff", "#7fb8a0", "#f0c36d", "#ff8a8a", "#c07be0", "#3fb7c8"];
+    const wrap = document.createElement("div"); wrap.className = "quiz-confetti"; wrap.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 64; i++) {
+      const piece = document.createElement("span");
+      piece.className = `quiz-confetti-piece${i % 3 === 0 ? " round" : ""}`;
+      piece.style.left = `${(i * 37 + 11) % 100}vw`;
+      piece.style.background = colors[i % colors.length];
+      piece.style.setProperty("--drift", `${((i * 29) % 140) - 70}px`);
+      piece.style.setProperty("--spin", `${((i * 47) % 900) - 450}deg`);
+      piece.style.setProperty("--dur", `${2.6 + ((i * 7) % 17) / 10}s`);
+      piece.style.setProperty("--delay", `${((i * 13) % 24) / 10}s`);
+      wrap.append(piece);
+    }
+    host.append(wrap);
+  }
+
+  function renderProfile(pickerEl, values, selected, onPick, makeNode) {
+    pickerEl.replaceChildren();
+    for (const value of values) {
+      const btn = makeNode(value);
+      btn.type = "button";
+      btn.className = pickerEl.id === "quiz-color" ? "quiz-swatch" : "quiz-emoji-btn";
+      if (value === selected) btn.classList.add("selected");
+      btn.setAttribute("aria-label", value);
+      btn.addEventListener("click", () => { onPick(value); renderProfile(pickerEl, values, value, onPick, makeNode); });
+      pickerEl.append(btn);
+    }
+  }
+
+  const api = async (path, opts = {}) => {
+    const headers = { "content-type": "application/json", ...(opts.headers || {}) };
+    if (csrf && opts.method === "POST") headers["x-csrf-token"] = csrf;
+    const r = await fetch(path, { ...opts, headers, credentials: "same-origin", body: opts.body ? JSON.stringify(opts.body) : undefined });
+    const data = await r.json().catch(() => ({ ok: false, error: "invalid response" }));
+    data.status = r.status;
+    if (typeof data.serverNow === "number") clockOffset = data.serverNow - Date.now();
+    return data;
+  };
+
+  function setBanner(text, cls = "") {
+    const el = $("quiz-banner");
+    if (!text) { el.hidden = true; return; }
+    el.hidden = false; el.className = `quiz-banner ${cls}`; el.textContent = text;
+  }
+  function setStatus(text, cls = "") { $("quiz-status").textContent = text; $("quiz-status").className = `quiz-status ${cls}`; }
+  function setConnection(text) { connection = text; if (state) setStatus(text, text === "Connected" ? "ok" : ""); }
+
+  function applyBackground(source = state) {
+    const baseBg = source && source.settings && typeof source.settings.backgroundImage === "string" ? source.settings.backgroundImage.trim() : "";
+    const perQuestion = source && source.phase === "round" && source.round && typeof source.round.backgroundImage === "string"
+      ? source.round.backgroundImage.trim()
+      : (source && source.phase !== "lobby" && source.phase !== "finished" && source.question && typeof source.question.backgroundImage === "string"
+        ? source.question.backgroundImage.trim()
+        : "");
+    const bg = perQuestion || baseBg;
+    const srcObj = source && source.phase === "round" ? source.round : (source && source.question);
+    const dimVal = srcObj && typeof srcObj.backgroundDim === "number" ? Math.max(0, Math.min(100, srcObj.backgroundDim)) : null;
+    if (bg) {
+      document.documentElement.classList.add("quiz-has-background");
+      document.body.classList.add("quiz-has-background");
+      document.body.style.setProperty("--quiz-bg-image", `url("${mediaUrl(bg).replace(/"/g, "%22")}")`);
+      document.documentElement.style.setProperty("--quiz-bg-dim", dimVal != null ? String(dimVal / 100) : "0.78");
+    } else {
+      document.documentElement.classList.remove("quiz-has-background");
+      document.body.classList.remove("quiz-has-background");
+      document.body.style.removeProperty("--quiz-bg-image");
+      document.documentElement.style.removeProperty("--quiz-bg-dim");
+    }
+  }
+
+  function updateAutoProgress() {
+    const bar = $("quiz-auto-progress");
+    const fill = bar && bar.querySelector(".quiz-auto-progress-fill");
+    if (!bar || !fill) return;
+    const show = !!(state && state.phase === "results" && state.autoAdvanceAt);
+    bar.hidden = !show;
+    if (!show) return;
+    const total = Math.max(1, Number(state.settings && state.settings.autoAdvanceSeconds) || 5) * 1000;
+    const remaining = Math.max(0, state.autoAdvanceAt - nowMs());
+    fill.style.width = `${Math.max(0, Math.min(100, (remaining / total) * 100))}%`;
+  }
+
+  function playSound(name) {
+    if (!state || !state.settings || state.settings.sounds === false || muted) return;
+    try { const a = new Audio(`/sounds/${name}.wav`); a.volume = 0.7; a.play().catch(() => {}); } catch { /* ignore */ }
+  }
+
+  function nowMs() { return Date.now() + clockOffset; }
+  function remainingMs() { return state && state.deadlineAt ? Math.max(0, state.deadlineAt - nowMs()) : null; }
+
+  function markFor(i) { return "ABCDEFGH"[i] || String(i + 1); }
+
+  function timersForPop(btn) {
+    setTimeout(() => { try { btn.classList.remove("quiz-option-pop"); } catch { /* ignore */ } }, 320);
+  }
+
+  function playerViewKey(s) {
+    if (!s) return "";
+    const q = s.question;
+    return JSON.stringify({
+      phase: s.phase,
+      q: q ? q.id : "",
+      answered: s.you ? s.you.answered : false,
+      score: (s.phase === "results" || s.phase === "finished") && s.you ? s.you.score : 0,
+      correctIds: s.correctIds || null,
+      results: s.results || null,
+      numberResults: s.numberResults || null,
+      qtype: q ? q.type : "",
+      leaderboard: s.leaderboard || null,
+      playerCount: s.phase === "lobby" ? s.playerCount : 0,
+      deadlineAt: s.phase === "question" ? s.deadlineAt : null,
+      optionsReady: s.phase === "question" ? s.optionsReady !== false : true,
+      waitingForVideo: s.phase === "question" ? !!s.waitingForVideo : false,
+      optionsAvailableAt: s.phase === "question" ? s.optionsAvailableAt : null,
+      options: q ? (q.options || []).map((o) => o.id) : null,
+      round: s.phase === "round" ? s.round || null : null,
+      roundAuto: s.phase === "round" ? s.roundAutoResumeAt || null : null,
+    });
+  }
+
+  function syncSelectionUi() {
+    if (!state || !state.question) return;
+    for (const btn of document.querySelectorAll(".quiz-option[data-option-id]")) {
+      btn.classList.toggle("selected", selected.has(btn.dataset.optionId));
+    }
+    const submit = document.querySelector(".quiz-submit");
+    const isNumberQ = state.question.type === "number";
+    if (submit) submit.disabled = (isNumberQ ? false : selected.size === 0) || remainingMs() === 0;
+  }
+
+  function markAnsweredUi() {
+    for (const btn of document.querySelectorAll(".quiz-option[data-option-id]")) btn.disabled = true;
+    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider")) btn.disabled = true;
+    document.querySelector(".quiz-submit")?.remove();
+    const stage = $("quiz-stage");
+    if (stage && !stage.querySelector(".quiz-answered-note")) {
+      const sent = document.createElement("p");
+      sent.className = "quiz-muted quiz-pop quiz-answered-note";
+      sent.textContent = "Answer sent — waiting for the other players…";
+      stage.append(sent);
+    }
+  }
+
+  function updateDelayCountdown() {
+    if (!state || state.phase !== "question" || state.optionsReady !== false) return;
+    const el = $("quiz-delay-text");
+    if (!el) return;
+    if (state.optionsAvailableAt) {
+      const left = Math.max(0, Math.ceil((state.optionsAvailableAt - nowMs()) / 1000));
+      el.textContent = state.waitingForVideo
+        ? (left > 0 ? `Options appear after the video (in ${left}s)…` : "Options appear after the video…")
+        : (left > 0 ? `Options appear in ${left}s…` : "Options are opening…");
+    } else if (state.waitingForVideo) {
+      el.textContent = "Answer options unlock when the video ends…";
+    }
+  }
+
+  function renderTimer(host) {
+    if (state && state.phase === "round" && state.round && state.round.autoResumeAt) {
+      const leftMs = Math.max(0, state.round.autoResumeAt - nowMs());
+      const total = Math.max(1, Number(state.round.timeLimit) || 1) * 1000;
+      const text = host.querySelector(".quiz-round-timer-text");
+      const fill = host.querySelector(".quiz-round-timer-fill");
+      if (text) text.textContent = `${Math.ceil(leftMs / 1000)}s`;
+      if (fill) fill.style.width = `${Math.max(0, Math.min(100, (leftMs / total) * 100))}%`;
+      return;
+    }
+    if (!state || !state.deadlineAt || state.phase !== "question") return;
+    const remain = remainingMs();
+    const total = Math.max(1, Number(state.question && state.question.timeLimit) || 1) * 1000;
+    const pct = Math.max(0, Math.min(100, (remain / total) * 100));
+    const fill = host.querySelector(".quiz-timer-fill");
+    const text = host.querySelector(".quiz-timer-text");
+    if (fill) { fill.style.width = `${pct}%`; fill.classList.toggle("urgent", remain <= 5000); }
+    if (text) text.textContent = `${Math.ceil(remain / 1000)}s`;
+  }
+
+  function renderLeaderboard(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const ul = document.createElement("ol");
+    ul.className = "quiz-leaderboard";
+    for (const row of list) {
+      const li = document.createElement("li");
+      const leader = isLeaderRow(row, list);
+      if (leader) li.classList.add("leader");
+      if (state.you && row.id === state.you.id) li.classList.add("you");
+      const name = document.createElement("span"); name.className = "quiz-leader-name";
+      const dot = document.createElement("span"); dot.className = "quiz-dot"; dot.style.background = row.color || "#4f8cff";
+      name.append(dot, emojiWithCrown(row.emoji, leader), document.createTextNode(` ${row.rank}. ${row.name}${state.you && row.id === state.you.id ? " (you)" : ""}`));
+      const score = document.createElement("strong"); score.textContent = `${row.score} pts`;
+      li.append(name, score); ul.append(li);
+    }
+    return ul;
+  }
+
+  function formatGuessNumber(value, opts = {}) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    const thousands = opts.thousands !== false;
+    const decimals = opts.decimals !== undefined && opts.decimals !== null && Number.isFinite(Number(opts.decimals)) ? Math.max(0, Math.min(6, Math.round(Number(opts.decimals)))) : null;
+    let text;
+    if (decimals !== null) {
+      text = n.toFixed(decimals);
+      if (thousands) {
+        const [whole, frac] = text.split(".");
+        const neg = whole.startsWith("-");
+        const body = (neg ? whole.slice(1) : whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        text = (neg ? "-" : "") + body + (frac !== undefined ? "." + frac : "");
+      }
+    } else {
+      const rounded = Math.round(n * 1000) / 1000;
+      text = thousands ? rounded.toLocaleString("en-US") : String(rounded);
+    }
+    const unit = String(opts.unit || "").trim();
+    return unit ? `${text} ${unit}` : text;
+  }
+
+  function renderNumberResultsPhone(nr) {
+    const wrap = document.createElement("div"); wrap.className = "quiz-number-results quiz-pop";
+    const unit = String(nr.unit || "");
+    const fmt = (v) => formatGuessNumber(v, { thousands: nr.thousands !== false, decimals: nr.decimals ?? null, unit });
+    const target = document.createElement("div"); target.className = "quiz-number-target";
+    target.innerHTML = `<span class="quiz-number-target-label">🎯 The answer was</span><strong>${escapeRichHtml(fmt(nr.target))}</strong>`;
+    wrap.append(target);
+    const rows = Array.isArray(nr.results) ? nr.results.slice().sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity)) : [];
+    const list = document.createElement("div"); list.className = "quiz-number-guesses";
+    for (const r of rows) {
+      const you = state.you && r.id === state.you.id;
+      const row = document.createElement("div");
+      row.className = `quiz-number-guess${r.winner ? " winner" : ""}${you ? " you" : ""}`;
+      const who = document.createElement("span"); who.className = "quiz-number-guess-who";
+      who.textContent = `${r.winner ? "🏆 " : ""}${r.name}${you ? " (you)" : ""}`;
+      const val = document.createElement("strong"); val.textContent = Number.isFinite(Number(r.value)) ? fmt(r.value) : "—";
+      const dist = document.createElement("span"); dist.className = "quiz-number-guess-dist";
+      dist.textContent = r.distance == null ? "" : r.distance === 0 ? "Bullseye! 🎯" : `off by ${fmt(r.distance)}${r.points != null ? ` · +${Number(r.points).toLocaleString("en-US")} pts` : ""}`;
+      row.append(who, val, dist);
+      list.append(row);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function renderNumberQuestion(card, q, answered) {
+    document.body.classList.toggle("quiz-slider-view", q.input === "slider");
+    const unit = String(q.unit || "");
+    const step = Number(q.step) > 0 ? Number(q.step) : 1;
+    const min = q.min != null ? Number(q.min) : null;
+    const max = q.max != null ? Number(q.max) : null;
+    const wrap = document.createElement("div");
+    wrap.className = "quiz-number quiz-pop";
+    if (numberValue == null) {
+      if (state.you && typeof state.you.guess === "number") numberValue = state.you.guess;
+      else if (min != null || max != null) {
+        // start at a friendly middle if possible
+        numberValue = min != null && max != null ? Math.round((min + max) / 2 / step) * step : (min != null ? min : max);
+      } else numberValue = 0;
+    }
+    const clamp = (v) => {
+      if (!Number.isFinite(v)) return numberValue;
+      if (min != null) v = Math.max(min, v);
+      if (max != null) v = Math.min(max, v);
+      return Math.round(v * 1000) / 1000;
+    };
+    const fmt = (v) => formatGuessNumber(v, { thousands: q.thousands !== false, decimals: q.decimals ?? null, unit });
+    const isSlider = q.input === "slider";
+    const minus = document.createElement("button"); minus.type = "button"; minus.className = "quiz-number-step quiz-number-minus";
+    minus.textContent = `− ${step}${unit ? " " + unit : ""}`; minus.setAttribute("aria-label", `Decrease by ${step}${unit ? " " + unit : ""}`);
+    const plus = document.createElement("button"); plus.type = "button"; plus.className = "quiz-number-step quiz-number-plus";
+    plus.textContent = `+ ${step}${unit ? " " + unit : ""}`; plus.setAttribute("aria-label", `Increase by ${step}${unit ? " " + unit : ""}`);
+    const range = (() => {
+      if (min != null && max != null) return { min, max };
+      const span = Math.max(step * 20, Math.abs(Number(numberValue) || 0) * 0.5 || step * 20);
+      const lo = min != null ? min : Math.floor(((Number(numberValue) || 0) - span) / step) * step;
+      const hi = max != null ? max : Math.ceil(((Number(numberValue) || 0) + span) / step) * step;
+      return { min: lo, max: hi > lo ? hi : lo + step };
+    })();
+    // Slider mode uses one large editable value field (for precision) and the
+    // slider; the ± stepper buttons are only for stepper mode.
+    let display;
+    if (isSlider) {
+      if (numberValue == null) numberValue = Math.round(((range.min + range.max) / 2) / step) * step;
+      display = document.createElement("input");
+      display.type = "number"; display.inputMode = "decimal"; display.className = "quiz-number-value quiz-number-input";
+      display.step = String(step); display.value = String(numberValue);
+      if (min != null) display.min = String(min);
+      if (max != null) display.max = String(max);
+      display.setAttribute("aria-label", `Your guess${unit ? " in " + unit : ""}`);
+    } else {
+      display = document.createElement("div"); display.className = "quiz-number-value";
+      display.setAttribute("aria-live", "polite");
+    }
+    let slider = null;
+    if (isSlider) {
+      slider = document.createElement("input"); slider.type = "range"; slider.className = "quiz-number-slider";
+      slider.min = String(range.min); slider.max = String(range.max); slider.step = String(Math.max(step, (range.max - range.min) / 200));
+      slider.value = String(Math.max(range.min, Math.min(range.max, Number(numberValue)))); slider.disabled = answered || remainingMs() === 0;
+      slider.setAttribute("aria-label", `Your guess${unit ? " in " + unit : ""}`);
+    }
+    const syncSubmit = () => { const submit = document.querySelector(".quiz-submit"); if (submit) submit.disabled = answered || remainingMs() === 0 || !Number.isFinite(Number(numberValue)); };
+    const sync = () => {
+      if (document.activeElement !== display) display.value = String(numberValue);
+      if (slider) slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), Number(numberValue))));
+      syncSubmit();
+    };
+    if (slider) {
+      slider.addEventListener("input", () => {
+        numberValue = clamp(Number(slider.value));
+        if (document.activeElement !== display) display.value = String(numberValue);
+        syncSubmit();
+        popNumber(display);
+      });
+    }
+    minus.addEventListener("click", () => { if (minus.disabled) return; numberValue = clamp(Number(numberValue) - step); sync(); popNumber(display); });
+    plus.addEventListener("click", () => { if (plus.disabled) return; numberValue = clamp(Number(numberValue) + step); sync(); popNumber(display); });
+    display.addEventListener("input", () => { const v = Number(display.value); if (display.value === "" || !Number.isFinite(v)) return; numberValue = clamp(v); if (slider) slider.value = String(numberValue); syncSubmit(); });
+    display.addEventListener("change", () => { numberValue = clamp(Number(display.value)); sync(); });
+    if (isSlider) display.disabled = answered || remainingMs() === 0;
+    minus.disabled = answered || remainingMs() === 0;
+    plus.disabled = answered || remainingMs() === 0;
+    const ends = isSlider
+      ? (() => { const row = document.createElement("div"); row.className = "quiz-number-slider-ends"; row.innerHTML = `<span>${escapeRichHtml(fmt(range.min))}</span><span>${escapeRichHtml(fmt(range.max))}</span>`; return row; })()
+      : null;
+    wrap.className = `quiz-number quiz-pop${isSlider ? " quiz-number-slider-mode" : ""}${q.scoring === "proximity" ? " quiz-number-proximity" : ""}`;
+    wrap.append(
+      document.createElement("div"),
+      ...(slider ? [slider, ends] : []),
+      display,
+      ...(isSlider ? [] : [minus, plus]),
+    );
+    wrap.firstChild.className = "quiz-number-hint";
+    wrap.firstChild.textContent = q.scoring === "proximity" ? "Guess the number — closer earns more points!" : "Guess the number!";
+    card.append(wrap);
+    if (answered) {
+      const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop"; sent.textContent = "Guess locked in — waiting for the other players…";
+      card.append(sent);
+    } else {
+      const submit = document.createElement("button");
+      submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = "Lock in my guess";
+      submit.addEventListener("click", () => void submitAnswer(q.id));
+      card.append(submit);
+    }
+  }
+
+  function popNumber(node) {
+    try { node.classList.remove("quiz-number-pop"); void node.offsetWidth; node.classList.add("quiz-number-pop"); } catch { /* ignore */ }
+  }
+
+  function render() {
+    if (!state) return;
+    const phase = state.phase;
+    $("quiz-progress").textContent = phase === "question" ? `Question ${state.questionIndex + 1} / ${state.totalQuestions}` : phase === "lobby" ? "Lobby" : phase === "finished" ? "Finished" : "Results";
+    const stage = $("quiz-stage");
+    const frag = document.createDocumentFragment();
+    if (phase === "round") {
+      const r = state.round || {};
+      const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop quiz-round-card";
+      const kicker = document.createElement("div"); kicker.className = "quiz-kicker"; kicker.textContent = r.manual ? "Round break" : "Next round is coming up";
+      const emoji = document.createElement("div"); emoji.className = "quiz-round-emoji"; emoji.setAttribute("aria-hidden", "true");
+      const iconRaw = String(r.icon || "").trim();
+      if (iconRaw.startsWith("material:")) {
+        emoji.classList.add("quiz-round-icon-material");
+        const ic = document.createElement("span"); ic.className = "mi"; ic.setAttribute("aria-hidden", "true"); ic.textContent = iconRaw.slice(9) || "flag";
+        emoji.append(ic);
+      } else {
+        emoji.textContent = iconRaw || "🎬";
+      }
+      const title = document.createElement("h2"); title.className = "quiz-prompt quiz-round-title"; title.textContent = r.title || "Round";
+      const sub = document.createElement("p"); sub.className = "quiz-muted quiz-round-subtitle"; setRichText(sub, r.subtitle || "");
+      card.append(kicker, emoji, title);
+      if (r.subtitle) card.append(sub);
+      if (r.autoResumeAt) {
+        const timer = document.createElement("div"); timer.className = "quiz-timer quiz-round-timer";
+        timer.innerHTML = '<div class="quiz-timer-track"><div class="quiz-timer-fill quiz-round-timer-fill"></div></div><span class="quiz-timer-text quiz-round-timer-text" data-role="round-countdown"></span>';
+        card.append(timer);
+        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted", textContent: "Next question starts automatically — or when the host starts the round." }));
+      } else {
+        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted", textContent: "Grab a drink 🥤 — the host will start the next round." }));
+      }
+      frag.append(card);
+      applyBackground();
+    } else if (phase === "lobby") {
+      const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop";
+      const kicker = document.createElement("div"); kicker.className = "quiz-kicker"; kicker.textContent = "You're in";
+      const prompt = document.createElement("h2"); prompt.className = "quiz-prompt"; prompt.textContent = "Waiting for the host to start…";
+      const me = document.createElement("p"); me.className = "quiz-muted"; me.textContent = `${state.you.emoji || "🙂"} ${state.you.name} · ready`;
+      const mutedEl = document.createElement("p"); mutedEl.className = "quiz-muted"; mutedEl.textContent = `${state.playerCount} player${state.playerCount === 1 ? "" : "s"} joined. Keep this page open — questions will appear here automatically.`;
+      card.append(kicker, prompt, me, mutedEl); frag.append(card);
+    } else if (phase === "question" && state.question) {
+      const q = state.question;
+      if (lastQuestionKey !== q.id) { lastQuestionKey = q.id; selected = new Set(); numberValue = null; }
+      document.body.classList.toggle("quiz-slider-view", q.type === "number" && q.input === "slider");
+      const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop";
+      const kicker = document.createElement("div"); kicker.className = "quiz-kicker quiz-question-kicker";
+      const isNumberQ = q.type === "number";
+      kicker.textContent = isNumberQ ? "Guess the number 🎯" : q.type === "multiple" ? "Multiple answers expected" : "One answer expected";
+      const prompt = document.createElement("h2"); prompt.className = "quiz-prompt quiz-question-prompt";
+      const parts = q.promptParts && Array.isArray(q.promptParts.lead) && q.promptParts.lead.length
+        ? q.promptParts
+        : { lead: String(q.promptText || "Question").split("\n").slice(0, 1), rest: String(q.promptText || "").split("\n").slice(1).filter(Boolean) };
+      setRichText(prompt, parts.lead.join("\n") || "Question");
+      const expectation = document.createElement("div");
+      expectation.className = `quiz-expectation ${isNumberQ ? "number" : q.type === "multiple" ? "multiple" : "single"}`;
+      expectation.textContent = isNumberQ ? "How close can you get? The closest guess takes the prize!" : q.type === "multiple" ? "Select all correct answers — more than one may apply." : "Choose exactly one answer.";
+      card.append(kicker, prompt);
+      for (const para of parts.rest || []) {
+        const pEl = document.createElement("p"); pEl.className = "quiz-prompt-paragraph";
+        setRichText(pEl, para); card.append(pEl);
+      }
+      card.append(expectation);
+      const delayPending = state.optionsReady === false;
+      if (delayPending) {
+        const waitingVideo = !!state.waitingForVideo;
+        const warm = document.createElement("div"); warm.className = "quiz-warmup quiz-pop";
+        const wk = document.createElement("div"); wk.className = "quiz-kicker"; wk.textContent = waitingVideo ? "Watch the video" : "Get ready";
+        const wt = document.createElement("div"); wt.className = "quiz-warmup-text"; wt.id = "quiz-delay-text"; wt.textContent = waitingVideo && !state.optionsAvailableAt ? "Answer options unlock when the video ends…" : "Options appear in…";
+        const wm = document.createElement("p"); wm.className = "quiz-muted"; wm.textContent = waitingVideo
+          ? "Look at the host screen. Answer options become available after the video finishes."
+          : "Read the question. The timer starts when the options become available.";
+        warm.append(wk, wt, wm); card.append(warm); frag.append(card);
+        stage.replaceChildren(frag);
+        updateDelayCountdown();
+        if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+        return;
+      }
+      if (state.deadlineAt) {
+        const timer = document.createElement("div"); timer.className = "quiz-timer";
+        timer.innerHTML = '<div class="quiz-timer-track"><div class="quiz-timer-fill"></div></div><span class="quiz-timer-text"></span>';
+        card.append(timer);
+      }
+      const answered = !!state.you.answered;
+      if (isNumberQ) {
+        renderNumberQuestion(card, q, answered);
+        frag.append(card);
+        stage.replaceChildren(frag);
+        renderTimer(stage);
+        updateAutoProgress();
+        if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+        return;
+      }
+      const options = document.createElement("div"); options.className = "quiz-options";
+      q.options.forEach((opt, i) => {
+        const colorIdx = i % OPTION_COLORS.length;
+        const btn = document.createElement("button");
+        btn.type = "button"; btn.className = `quiz-option quiz-option-color-${colorIdx}`; btn.dataset.optionId = opt.id;
+        btn.style.setProperty("--option-color", OPTION_COLORS[colorIdx]);
+        btn.style.animationDelay = `${Math.min(i * 70, 420)}ms`;
+        if (selected.has(opt.id)) btn.classList.add("selected");
+        btn.disabled = answered || remainingMs() === 0;
+        const mark = document.createElement("span"); mark.className = "quiz-option-mark"; mark.textContent = markFor(i);
+        const label = document.createElement("span"); label.className = "quiz-option-label"; setRichText(label, opt.text);
+        btn.append(mark, label);
+        btn.addEventListener("click", () => {
+          if (answered) return;
+          if (q.type === "single") { selected = new Set([opt.id]); }
+          else if (selected.has(opt.id)) selected.delete(opt.id);
+          else selected.add(opt.id);
+          const wasSelected = btn.classList.contains("selected");
+          if (q.type === "single" || (wasSelected && !selected.has(opt.id))) btn.classList.remove("selected");
+          syncSelectionUi();
+          if (selected.has(opt.id)) {
+            btn.classList.remove("quiz-option-pop");
+            void btn.offsetWidth;
+            btn.classList.add("quiz-option-pop");
+            timersForPop(btn);
+          }
+        });
+        options.append(btn);
+      });
+      card.append(options); frag.append(card);
+      if (answered) {
+        const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop"; sent.textContent = "Answer sent — waiting for the other players…";
+        frag.append(sent);
+      } else {
+        const submit = document.createElement("button");
+        submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = q.type === "multiple" ? "Submit answers" : "Submit answer";
+        submit.disabled = selected.size === 0 || remainingMs() === 0;
+        submit.addEventListener("click", () => void submitAnswer(q.id));
+        frag.append(submit);
+      }
+    } else if (phase === "results") {
+      const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop quiz-scoreboard-screen";
+      const kicker = document.createElement("div"); kicker.className = "quiz-kicker";
+      kicker.textContent = `Question ${state.questionIndex + 1} / ${state.totalQuestions} · Scoreboard`;
+      const heading = document.createElement("h2"); heading.className = "quiz-prompt"; heading.textContent = "Scoreboard";
+      card.append(kicker, heading);
+      if (state.numberResults) card.append(renderNumberResultsPhone(state.numberResults));
+      const scoreRow = document.createElement("div"); scoreRow.className = "quiz-score-row";
+      const s1 = document.createElement("div"); s1.className = "quiz-stat"; s1.innerHTML = `<strong>${state.you.score}</strong><span>Your score</span>`;
+      const rank = (state.leaderboard || []).find((r) => r.id === state.you.id);
+      const s2 = document.createElement("div"); s2.className = "quiz-stat"; s2.innerHTML = `<strong>${rank ? `#${rank.rank}` : "—"}</strong><span>Your rank</span>`;
+      scoreRow.append(s1, s2); card.append(scoreRow);
+      card.append(renderLeaderboard(state.leaderboard || []));
+      frag.append(card);
+    } else if (phase === "finished") {
+      const standings = Array.isArray(state.leaderboard) ? state.leaderboard : [];
+      const top = topScoreOf(standings);
+      const leaders = standings.filter((row) => isLeaderRow(row, standings));
+      const names = formatNames(leaders.map((row) => row.name));
+      const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop quiz-scoreboard-screen";
+      const kicker = document.createElement("div"); kicker.className = "quiz-kicker"; kicker.textContent = "Finished";
+      if (standings.length) {
+        const heading = document.createElement("h2"); heading.className = "quiz-prompt quiz-congrats";
+        heading.textContent = `🎉 ${leaders.length > 1 ? `It's a tie — congratulations, ${names}!` : `Congratulations, ${names}!`}`;
+        const youWon = leaders.some((row) => state.you && row.id === state.you.id);
+        const line = document.createElement("p"); line.className = "quiz-muted quiz-winner-line";
+        line.textContent = top > 0
+          ? (leaders.length > 1 ? `They tied with ${top} point${top === 1 ? "" : "s"}.` : `${youWon ? "You won" : `${names} won`} with ${top} point${top === 1 ? "" : "s"}.`)
+          : "No points scored — thanks for playing!";
+        card.append(kicker, heading, line, renderLeaderboard(standings));
+      } else {
+        const heading = document.createElement("h2"); heading.className = "quiz-prompt"; heading.textContent = "Final standings";
+        const empty = document.createElement("p"); empty.className = "quiz-muted"; empty.textContent = "No players joined this room.";
+        card.append(kicker, heading, empty);
+      }
+      frag.append(card);
+      appendConfetti(frag);
+    }
+    stage.replaceChildren(frag);
+    renderTimer(stage);
+    updateAutoProgress();
+    if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+  }
+
+  function onStateChange(next) {
+    const prevPhase = lastPhase;
+    const prevQid = lastQuestionId;
+    state = next;
+    if (state.themeVars && typeof state.themeVars === "object") {
+      for (const [key, value] of Object.entries(state.themeVars)) {
+        if (typeof value === "string") document.documentElement.style.setProperty(key, value);
+      }
+    }
+    applyBackground();
+    const viewKey = playerViewKey(state);
+    lastPhase = state.phase;
+    lastQuestionId = state.question ? state.question.id : "";
+    if (viewKey === lastViewKey) return;
+    lastViewKey = viewKey;
+    if (state.phase === "question" && lastQuestionId && lastQuestionId !== prevQid) {
+      selected = new Set(); lastAnsweredId = lastQuestionId; playSound("start");
+    }
+    if (state.phase === "results" && lastQuestionId && prevPhase === "question") {
+      const answered = !!state.you.answered;
+      if (!answered) playSound("timeup");
+      else {
+        const correct = new Set(state.correctIds || []);
+        const allRight = selected.size > 0 && selected.size === correct.size && [...selected].every((id) => correct.has(id));
+        playSound(allRight ? "correct" : "wrong");
+      }
+    }
+    if (state.phase === "finished" && prevPhase !== "finished") playSound("results");
+    if (state.phase !== "question" || state.you.answered) selected = state.phase === "results" ? selected : new Set();
+    render();
+  }
+
+  async function refresh() {
+    const r = await api("/api/quiz/state");
+    if (!r.ok) { showJoin(r.error || "Sign in to continue"); return; }
+    csrf = r.csrf || csrf;
+    onStateChange(r.quiz);
+    setConnection("Connected");
+  }
+
+  function connectEvents() {
+    if (events) return;
+    events = new EventSource("/api/events");
+    events.addEventListener("changed", (ev) => {
+      let data = {};
+      try { data = JSON.parse(ev.data || "{}"); } catch { /* ignore */ }
+      if (data.type === "server-stopping") { setBanner("Sharing has stopped. This room is no longer connected.", "readonly"); setStatus("Disconnected"); return; }
+      setConnection("Connected");
+      void refresh();
+    });
+    events.addEventListener("server-stopping", () => { setBanner("Sharing has stopped. This room is no longer connected.", "readonly"); setStatus("Disconnected"); });
+    events.onerror = () => { setConnection("Reconnecting…"); };
+  }
+
+  async function submitAnswer(questionId) {
+    const q = state && state.question;
+    const isNumberQ = q && q.type === "number";
+    if (!isNumberQ && !selected.size) return;
+    if (isNumberQ && !Number.isFinite(Number(numberValue))) return;
+    const ids = [...selected];
+    setStatus("Sending…");
+    const body = isNumberQ ? { questionId, value: numberValue } : { questionId, optionIds: ids };
+    const r = await api("/api/quiz/answer", { method: "POST", body });
+    if (r.ok) {
+      playSound("submit");
+      if (state) state.you.answered = true;
+      lastViewKey = playerViewKey(state);
+      markAnsweredUi();
+      setStatus("Answer sent", "ok");
+      void refresh();
+    } else {
+      setStatus(r.error || "Could not send answer", "error");
+      void refresh();
+    }
+  }
+
+  async function join(ev) {
+    ev.preventDefault();
+    const name = $("quiz-name").value.trim();
+    const password = $("quiz-password").value;
+    const passcode = $("quiz-passcode").value.trim();
+    $("quiz-join-error").textContent = "";
+    const r = await api("/api/join", { method: "POST", body: { token, name, password, passcode, color: playerColor, emoji: playerEmoji } });
+    if (!r.ok) { $("quiz-join-error").textContent = r.error || "Could not join"; return; }
+    csrf = r.csrf; $("quiz-join").hidden = true; $("quiz-play").hidden = false;
+    connectEvents();
+    onStateChange(r.quiz);
+    setConnection("Connected");
+  }
+
+  async function leave() {
+    await api("/api/logout", { method: "POST", body: {} });
+    csrf = ""; state = null;
+    if (events) { events.close(); events = null; }
+    $("quiz-play").hidden = true; $("quiz-join").hidden = false;
+    $("quiz-join-error").textContent = "You left the quiz.";
+  }
+
+  function showJoin(error = "") {
+    $("quiz-join").hidden = false; $("quiz-play").hidden = true;
+    $("quiz-join-error").textContent = error;
+  }
+
+  renderProfile($("quiz-color"), COLORS, playerColor, (v) => { playerColor = v; }, (c) => {
+    const b = document.createElement("button"); b.style.background = c; b.title = c; return b;
+  });
+  // Emoji picker: the curated list shows first; searching filters every emoji
+  // (same keyword data as the desktop page-icon picker, served as JSON).
+  let allEmojiKeywords = null;
+  let emojiList = EMOJIS.slice();
+  const emojiGrid = $("quiz-emoji");
+  const emojiSearch = $("quiz-emoji-search");
+  function paintEmojiGrid() {
+    renderProfile(emojiGrid, emojiList, playerEmoji, (v) => { playerEmoji = v; }, (e) => {
+      const b = document.createElement("button"); b.textContent = e;
+      const kws = allEmojiKeywords && allEmojiKeywords[e];
+      if (kws) b.title = kws.slice(0, 4).join(", ");
+      return b;
+    });
+  }
+  paintEmojiGrid();
+  const loadAllEmojis = async () => {
+    if (allEmojiKeywords) return allEmojiKeywords;
+    try {
+      const r = await fetch("/quiz-emojis.json", { credentials: "same-origin" });
+      allEmojiKeywords = await r.json();
+    } catch { allEmojiKeywords = {}; }
+    return allEmojiKeywords;
+  };
+  let emojiSearchSeq = 0;
+  emojiSearch?.addEventListener("input", async () => {
+    const q = emojiSearch.value.trim();
+    const seq = ++emojiSearchSeq;
+    if (!q) { emojiList = EMOJIS.slice(); paintEmojiGrid(); return; }
+    const kws = await loadAllEmojis();
+    if (seq !== emojiSearchSeq) return;
+    const query = q.toLowerCase();
+    const scored = [];
+    for (const [e, words] of Object.entries(kws)) {
+      let score = -1;
+      if (e === q) score = 100;
+      for (const kw of words || []) {
+        const k = String(kw).toLowerCase();
+        if (k === query) score = Math.max(score, 90);
+        else if (k.startsWith(query)) score = Math.max(score, 70);
+        else if (k.includes(query)) score = Math.max(score, 50);
+      }
+      if (score < 0 && e.includes(q)) score = 40;
+      if (score >= 0) scored.push([score, e]);
+    }
+    scored.sort((a, b) => b[0] - a[0]);
+    emojiList = scored.map(([, e]) => e);
+    paintEmojiGrid();
+  });
+  const m = /^\/join\/([A-Za-z0-9_-]+)$/.exec(location.pathname);
+  token = m ? m[1] : "";
+  const queryPasscode = new URLSearchParams(location.search).get("passcode");
+  if (queryPasscode) {
+    $("quiz-passcode").value = queryPasscode;
+    $("quiz-passcode-row").hidden = true;
+  }
+  $("quiz-join-form").addEventListener("submit", join);
+  $("quiz-leave-btn").addEventListener("click", () => void leave());
+  $("quiz-sound-btn").addEventListener("click", () => { muted = !muted; $("quiz-sound-btn").textContent = muted ? "Sound off" : "Sound on"; if (!muted) playSound("submit"); });
+  timerHandle = setInterval(() => {
+    if (!state) return;
+    updateAutoProgress();
+    if (state.phase !== "question") return;
+    if (state.optionsReady === false) updateDelayCountdown();
+    else renderTimer($("quiz-stage"));
+  }, 100);
+  if (!token) showJoin("This link is missing its room code.");
+  else {
+    const info = await api(`/api/quiz/join-info?token=${encodeURIComponent(token)}`);
+    if (info.ok && info.title) {
+      quizTitle = String(info.title);
+      const joinTitle = $("quiz-join-title"); if (joinTitle) joinTitle.textContent = quizTitle;
+      const topTitle = $("quiz-top-title"); if (topTitle) topTitle.textContent = quizTitle;
+      document.title = `${quizTitle} · Baseless quiz`;
+    }
+    if (info.ok && typeof info.backgroundImage === "string") {
+      applyBackground({
+        settings: { backgroundImage: info.backgroundImage },
+        phase: "lobby",
+        question: null,
+      });
+    }
+    if (info.ok && info.passwordSet) {
+      $("quiz-password-row").hidden = false;
+      $("quiz-password-label").textContent = "Sharing password (set by host)";
+    } else {
+      $("quiz-password-row").hidden = true;
+    }
+    const session = await api("/api/session");
+    if (session.ok) {
+      csrf = session.csrf; $("quiz-join").hidden = true; $("quiz-play").hidden = false;
+      connectEvents(); onStateChange(session.quiz); setConnection("Connected");
+    } else showJoin("");
+  }
+})();

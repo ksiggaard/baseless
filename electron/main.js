@@ -18,6 +18,7 @@ import { touchRecent, resolvedRecents, removeRecent, readRecents, writeActiveWor
 import { CoreClient, resolveCoreBin } from "./core-client.js";
 import { mcpConfigInfo } from "./mcp-config.js";
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { checkGithubRelease, platformAssetName, checksumForAsset, verifyChecksum, updatePercent } from "./update-check.js";
 import { isInsideDir } from "./node-paths.js";
 import { readUiPrefs, writeUiPrefs, applyMenuBarVisibility, toggleAppMenuPrefs, customTopBarWindowOptions } from "./ui-prefs.js";
@@ -33,7 +34,8 @@ import { gitStatus, configureGitWorkspace, isGitRepo } from "./git-workspace.js"
 import { runGitJobAsync } from "./git-worker-client.js";
 import { watchWorkspaceChanges } from "./workspace-watch.js";
 import { updateWindowPresence, removeWindowPresence, otherWindowPages } from "./window-presence.js";
-import { createWebShareServer } from "./web-server/server.js";
+import { createWebShareServer, networkInfoForAddress } from "./web-server/server.js";
+import { detectFirewallStatus, firewallAllowCommand } from "./firewall.js";
 import { choosePresenterPlacement } from "./presenter-window.js";
 import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPrefs, writeAiPrefs } from "./ai-prefs.js";
 import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
@@ -103,6 +105,45 @@ protocol.registerSchemesAsPrivileged([{
 // serves a wrapper page per video; the renderer iframes the wrapper, which
 // iframes the nocookie player with the matching `origin` param.
 let embedOrigin = "";
+const YOUTUBE_EMBED_PLAYER_JS = `(() => {
+  const frame = document.getElementById("yt");
+  if (!frame) return;
+  const videoId = frame.dataset.videoId || "";
+  const end = Number(frame.dataset.end || 0);
+  let lastState = null;
+  let endedSent = false;
+  const post = (payload) => { try { window.parent.postMessage({ type: "baseless-youtube", videoId, ...payload }, "*"); } catch {} };
+  const send = (func, args = []) => { try { frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch {} };
+  const listen = () => { try { frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1 }), "*"); } catch {} };
+  const autoplay = frame.dataset.autoplay === "1";
+  const control = () => {
+    listen();
+    if (autoplay) {
+      send("unMute");
+      send("playVideo");
+      try { const v = frame.contentWindow?.document?.querySelector("video"); if (v) { v.muted = false; v.play?.()?.catch?.(() => {}); } } catch {}
+    }
+  };
+  frame.addEventListener("load", () => { control(); for (const ms of [300, 800, 1500, 3000]) setTimeout(control, ms); });
+  window.addEventListener("message", (ev) => {
+    if (ev.source !== frame.contentWindow) return;
+    let data = ev.data;
+    if (typeof data === "string") { try { data = JSON.parse(data); } catch { return; } }
+    if (!data || typeof data !== "object") return;
+    const info = data.info || {};
+    const state = data.event === "infoDelivery" && typeof info.playerState === "number"
+      ? info.playerState
+      : (data.event === "onStateChange" && typeof data.info === "number" ? data.info : null);
+    if (state === null) return;
+    const currentTime = typeof info.currentTime === "number" ? info.currentTime : undefined;
+    if (state !== lastState) { lastState = state; post({ event: "state", state, currentTime, duration: info.duration }); }
+    const hitEnd = state === 1 && end > 0 && currentTime != null && currentTime >= end - 0.2;
+    if ((state === 0 || hitEnd) && !endedSent) {
+      endedSent = true;
+      post({ event: "ended", state: 0, currentTime, duration: info.duration });
+    }
+  });
+})();`;
 function startEmbedHost() {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
@@ -110,21 +151,50 @@ function startEmbedHost() {
         const hostHdr = req.headers.host || "";
         if (req.method !== "GET" || hostHdr !== new URL(embedOrigin).host) { res.writeHead(404).end(); return; }
         const u = new URL(req.url || "/", embedOrigin);
+        if (u.pathname === "/youtube/player.js") {
+          res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "content-security-policy": "default-src 'none'" });
+          res.end(YOUTUBE_EMBED_PLAYER_JS);
+          return;
+        }
         const m = /^\/youtube\/([A-Za-z0-9_-]{11})$/.exec(u.pathname);
         if (!m) { res.writeHead(404).end(); return; }
         const player = new URL(`/embed/${m[1]}`, "https://www.youtube-nocookie.com");
-        for (const k of ["rel", "start"]) { const v = u.searchParams.get(k); if (v && /^\d+$/.test(v)) player.searchParams.set(k, v); }
+        for (const k of ["rel", "start", "end"]) { const v = u.searchParams.get(k); if (v && /^\d+$/.test(v)) player.searchParams.set(k, v); }
+        // Quiz embeds hide controls/title/related chrome and start playing on
+        // their own. Mute is applied by the embed API in player.js.
+        if (u.searchParams.get("autoplay") === "1") {
+          player.searchParams.set("autoplay", "1");
+          player.searchParams.set("mute", "1");
+          player.searchParams.set("controls", "0");
+          player.searchParams.set("modestbranding", "1");
+          player.searchParams.set("rel", "0");
+          player.searchParams.set("showinfo", "0");
+          player.searchParams.set("iv_load_policy", "3");
+          player.searchParams.set("disablekb", "1");
+          player.searchParams.set("fs", "0");
+          player.searchParams.set("cc_load_policy", "0");
+        }
+        if (player.searchParams.has("end") && player.searchParams.has("start") && Number(player.searchParams.get("end")) <= Number(player.searchParams.get("start"))) {
+          player.searchParams.delete("end");
+        }
+        player.searchParams.set("enablejsapi", "1");
+        player.searchParams.set("playsinline", "1");
         player.searchParams.set("origin", embedOrigin);
+        const endAttr = player.searchParams.get("end") || "";
+        const autoplayAttr = player.searchParams.get("autoplay") === "1" ? "1" : "";
         const allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen";
-        const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{margin:0;width:100%;height:100%;border:0;display:block;background:#000}</style></head><body><iframe src="${player.toString().replaceAll("&", "&amp;")}" allow="${allow}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="YouTube embed"></iframe></body></html>`;
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com" });
+        const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{margin:0;width:100%;height:100%;border:0;display:block;background:#000}</style></head><body><iframe id="yt" data-video-id="${m[1]}" data-end="${endAttr}" data-autoplay="${autoplayAttr}" src="${player.toString().replaceAll("&", "&amp;")}" allow="${allow}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="YouTube embed"></iframe><script src="/youtube/player.js"></script></body></html>`;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; frame-src https://www.youtube-nocookie.com" });
         res.end(html);
       } catch { res.writeHead(404).end(); }
     });
     server.on("error", () => resolve(null));
     server.listen(0, "127.0.0.1", () => {
       const port = server.address().port;
-      embedOrigin = `http://127.0.0.1:${port}`;
+      // YouTube rejects the 127.0.0.1 host as an embed origin ("This video is
+      // unavailable"); `localhost` is accepted by the player and still loops
+      // back to the same 127.0.0.1 listener above.
+      embedOrigin = `http://localhost:${port}`;
       resolve(embedOrigin);
     });
   });
@@ -791,6 +861,12 @@ app.whenReady().then(async () => {
       }
     },
   });
+  const webFirewallStatus = () => {
+    const st = webServer.getState();
+    if (!st.running || !st.bindAddress) return { tool: "none", enabled: false, port: st.port || 47860, interfaceName: "", needsAllow: false, canAllow: false };
+    const net = networkInfoForAddress(st.bindAddress);
+    return detectFirewallStatus({ platform: process.platform, port: st.port, interfaceName: net.interfaceName });
+  };
   const webInfo = async () => {
     const info = workspaceInfo();
     const st = webServer.getState();
@@ -802,6 +878,7 @@ app.whenReady().then(async () => {
       allowWebWrites: info.allowWebWrites === true,
       addresses: Object.entries(networkInterfaces()).flatMap(([name, list]) => (list || []).filter((a) => a && !a.internal && a.family === "IPv4").map((a) => ({ name, address: a.address }))),
       port: cfg.port, configurePort: cfg.port, passwordSet: st.passwordSet,
+      firewall: webFirewallStatus(),
       state: st,
     };
   };
@@ -826,6 +903,61 @@ app.whenReady().then(async () => {
     catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
   ipcMain.handle("web:remove-share", (_e, token) => ({ ok: webServer.removeShare(token), state: webServer.getState() }));
+  ipcMain.handle("web:set-workspace-share", async (_e, token, patch) => {
+    try {
+      const share = await webServer.setWorkspaceShare(token, patch || {});
+      if (!share) return { ok: false, error: "workspace share not found" };
+      return { ok: true, share, state: webServer.getState() };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("web:set-item-permission", (_e, token, id, permission) => {
+    try {
+      const share = webServer.setItemPermission(token, id, permission);
+      if (!share) return { ok: false, error: "workspace share not found" };
+      return { ok: true, share, state: webServer.getState() };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("web:allow-firewall", async () => {
+    try {
+      const st = webServer.getState();
+      if (!st.running || !st.bindAddress) return { ok: false, error: "Sharing is not running" };
+      const net = networkInfoForAddress(st.bindAddress);
+      const status = detectFirewallStatus({ platform: process.platform, port: st.port, interfaceName: net.interfaceName });
+      if (!status.needsAllow) return { ok: true, status };
+      if (!status.canAllow) return { ok: false, error: "No automatic firewall permission is needed on this system", status };
+      const ufwPath = existsSync("/usr/sbin/ufw") ? "/usr/sbin/ufw" : "ufw";
+      const cmd = firewallAllowCommand({ platform: process.platform, port: st.port, interfaceName: net.interfaceName, ufwPath });
+      if (!cmd) return { ok: false, error: "No automatic firewall helper is available on this system", status };
+      const result = await new Promise((resolve) => {
+        let err = "";
+        let child;
+        try { child = spawn(cmd.command, cmd.args, { stdio: ["ignore", "pipe", "pipe"] }); }
+        catch (e) { resolve({ code: -1, err: String((e && e.message) || e) }); return; }
+        child.stderr?.on("data", (d) => { err += d.toString(); });
+        child.stdout?.on("data", () => {});
+        child.on("error", (e) => resolve({ code: -1, err: String((e && e.message) || e) }));
+        child.on("exit", (code) => resolve({ code: code == null ? -1 : code, err }));
+      });
+      if (result.code !== 0) {
+        const msg = /not authorized|polkit|dismiss|126|127/i.test(result.err)
+          ? "Firewall permission was not granted"
+          : (result.err.trim() || `Firewall command failed (${result.code})`);
+        return { ok: false, error: msg, status };
+      }
+      return { ok: true, status: detectFirewallStatus({ platform: process.platform, port: st.port, interfaceName: net.interfaceName }) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("quiz:room-state", (_e, token) => {
+    try {
+      const state = webServer.quizState(token, true);
+      if (!state) return { ok: false, error: "quiz room not found" };
+      return { ok: true, state: { ...state, firewall: webFirewallStatus() } };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle("quiz:room-command", (_e, token, command, opts) => {
+    try { return webServer.quizCommand(token, command, opts || {}); }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
   ipcMain.handle("core:request", async (_e, cmd, args) => {
     try {
       const result = await core.request(cmd, args);

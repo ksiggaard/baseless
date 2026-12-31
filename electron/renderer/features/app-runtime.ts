@@ -143,6 +143,7 @@ export function createAppRuntimeFeature(ctx: any) {
       imageQuality: normalizeImageQuality(p.imageQuality ?? prev.imageQuality),
       mcpEnabled: p.mcpEnabled === true,
       mcpWritesEnabled: p.mcpWritesEnabled === true,
+      webServerEnabled: p.webServerEnabled === true,
       canHideAppMenu: p.canHideAppMenu !== false,
     };
     return state.uiPrefs;
@@ -551,13 +552,14 @@ export function createAppRuntimeFeature(ctx: any) {
     syncActiveTabTitle();
   }
 
-  /** Remember a page/database the user opened (newest first, max 5). */
+  /** Remember a page/database the user opened (newest first). Compact
+   *  sidebar shortcuts use the first 5; fuzzy finder ordering uses up to 40. */
   function noteRecentElement(kind: any, id: any) {
     if (kind !== "page" && kind !== "database") return;
     const sel: any = state.selection;
     const entry: any = state.elements.find((e: any) => e.kind === kind && e.id === id);
     const dataTitle: any = sel.kind === kind && sel.id === id && sel.data ? (sel.data.title || sel.data.name || "") : "";
-    state.recentElements = pushRecentElement(state.recentElements, { kind, id, title: dataTitle || entry?.title || id });
+    state.recentElements = pushRecentElement(state.recentElements, { kind, id, title: dataTitle || entry?.title || id }, 40);
     recordHomeActivity(kind, id);
   }
 
@@ -748,6 +750,7 @@ export function createAppRuntimeFeature(ctx: any) {
       if (k === "class") node.className = v;
       else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
       else if (v === null || v === undefined || v === false) continue; // e.g. disabled: null → not disabled
+      else if (["checked", "disabled", "selected"].includes(k) || (k === "value" && tag !== "option")) node[k] = v;
       else if (v === true) node.setAttribute(k, "");
       else node.setAttribute(k, v);
     }
@@ -7226,10 +7229,10 @@ export function createAppRuntimeFeature(ctx: any) {
     return wrap;
   }
 
-  const LOCKED_PROPERTIES: any = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type", "slide_transition", "slide_theme"];
+  const LOCKED_PROPERTIES: any = ["id", "title", "created_at", "updated_at", "created_by", "last_edited_by", "parent", "favorite", "full_width", "icon", "icon_image", "icon_color", "cover", "cover_pos", "order", "density", "font", "toc", "max_width", "locked", "private", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type", "slide_transition", "slide_theme", "quiz_default_time", "quiz_default_delay", "quiz_speed_bonus", "quiz_auto_advance", "quiz_auto_advance_seconds", "quiz_scoring", "quiz_sounds", "quiz_shuffle_questions", "quiz_shuffle_answers", "quiz_theme", "quiz_background"];
 
   // System properties that are so internal they aren't shown in the panel at all.
-  const HIDDEN_SYSTEM_PROPERTIES: any = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type", "slide_transition", "slide_theme"];
+  const HIDDEN_SYSTEM_PROPERTIES: any = ["full_width", "icon", "icon_image", "icon_color", "parent", "cover", "cover_pos", "order", "favorite", "density", "font", "toc", "max_width", "locked", "section", "types", "prop_meta", "row", "template_for", "template_title", "template_props", "template_default", "page_type", "slide_transition", "slide_theme", "quiz_default_time", "quiz_default_delay", "quiz_speed_bonus", "quiz_auto_advance", "quiz_auto_advance_seconds", "quiz_scoring", "quiz_sounds", "quiz_shuffle_questions", "quiz_shuffle_answers", "quiz_theme", "quiz_background"];
 
   function lockedPropertyEntries(d: any) {
     const p: any = d.properties || {};

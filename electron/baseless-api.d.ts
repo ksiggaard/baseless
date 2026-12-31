@@ -19,6 +19,11 @@ export interface BaselessApi {
   webSetPassword(...args: any[]): Promise<any>;
   webAddShare(...args: any[]): Promise<any>;
   webRemoveShare(...args: any[]): Promise<any>;
+  webAllowFirewall(...args: any[]): Promise<any>;
+  webSetWorkspaceShare(...args: any[]): Promise<any>;
+  webSetItemPermission(...args: any[]): Promise<any>;
+  quizRoomState(...args: any[]): Promise<any>;
+  quizRoomCommand(...args: any[]): Promise<any>;
   onWebStateChanged(cb: (...args: any[]) => void): void;
   onUiPrefsChanged(cb: (...args: any[]) => void): void;
   aiPrefs(...args: any[]): Promise<any>;

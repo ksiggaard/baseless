@@ -1,13 +1,15 @@
 // Slides pages: slide splitting/grouping, canvas rendering, preview panel,
 // slide settings popover, presenter/second-screen bridge and full player.
 import { isSlidesPageData, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, splitSlideSteps, slideSettingsFor, slideNotesFor, slideOutlineTitle, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS } from "../slides-model.js";
+import { isQuizPageData } from "../quiz-model.js";
 import { chooseSlideSettingsPlacement } from "../slide-popover-model.js";
 import { parseDrawingBlock, normalizeDrawingRef, drawingRefKey } from "../drawing-model.js";
 import { renderDrawingSvg } from "../drawing-svg.js";
 import { DRAWING_DEFAULT_VIEW } from "../drawing-view.js";
 import { parseTable, cellText } from "../table-block.js";
 import { parseInlineConfig, serializeInlineConfig } from "../inline-database.js";
-import { parseLinkLine } from "../link-block.js";
+import { parseLinkLine, youtubeId, youtubeEmbedSrc } from "../link-block.js";
+import { parseButtonConfig } from "../button-model.js";
 import { parseImageLine } from "../image-block.js";
 import { parseAudioLine } from "../audio-block.js";
 import { parseVideoLine } from "../video-block.js";
@@ -33,6 +35,7 @@ export interface SlidesPagesContext {
   loadInlineTable: (key: string) => Promise<any>;
   newBlock: (type?: string, text?: string, checked?: boolean, depth?: number) => any;
   openMediaLibraryPicker: (opts: any) => void;
+  openQuizPlayer?: (pageData: any, blocks: any[], opts?: any) => Promise<void> | void;
   refresh: () => Promise<any>;
   renderEditableTable: (key: string, data: any) => any;
   renderGraphPreview: (host: any, block: any, zoomLabel?: any) => void;
@@ -50,7 +53,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
   const {
     el, state, api, assetFileUrl, attachmentUrl, blockEditorData, blocksCommit, currentReadonly,
     drawingHighlightPalette, drawingLinkResolver, editorBlocks, ensureInlineScope, highlightCode,
-    inlineKeyFor, loadDrawingRef, loadInlineTable, newBlock, openMediaLibraryPicker, refresh,
+    inlineKeyFor, loadDrawingRef, loadInlineTable, newBlock, openMediaLibraryPicker, openQuizPlayer, refresh,
     renderEditableTable, renderGraphPreview, renderIconEl, renderInlineHtml, rerenderMain,
     savePageProperties, scheduleMathRender, showToast, tableViewState, bumpForceReadonly,
   } = ctx;
@@ -59,6 +62,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
   let slidesPresenterActive = false;
   let slidesNotesDirty = false; // speaker notes edited from presenter while a presentation is open
   let activeSlidesPlayer: any = null; // bridge used by presenter-window commands
+  let activeQuizFromSlide: { overlay: any; close: () => void; quizFromSlide?: boolean } | null = null; // quiz opened from a slide presentation
 
   /** Re-render slides after an embedded drawing reference finishes loading. */
   function refreshSlideDrawingViews() {
@@ -72,6 +76,27 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     const sel = state.selection;
     if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) updateSlidesPreview();
     if (typeof slidesPlayerRefresh === "function") slidesPlayerRefresh();
+  }
+
+  /** Resolve a slide's linked quiz pages from `[[Page title]]` page-link blocks. */
+  function linkedQuizzes(slideBlocks: any) {
+    const targets: any[] = [];
+    const seen = new Set<string>();
+    for (const b of Array.isArray(slideBlocks) ? slideBlocks : []) {
+      if (!b || b.type !== "pagelink") continue;
+      const m = /^\[\[([^\]]+)\]\]$/.exec(String(b.text || "").trim());
+      const id = m ? m[1] : "";
+      if (!id || seen.has(id)) continue;
+      const el = (state.elements || []).find((x: any) => x.id === id);
+      if (!el) continue;
+      const props = el.properties || el.data?.properties || {};
+      const pageType = String(el.page_type || props.page_type || "").trim();
+      if (el.kind === "page" && pageType === "quiz") {
+        seen.add(id);
+        targets.push({ id, title: el.title || el.data?.title || "Quiz" });
+      }
+    }
+    return targets;
   }
 
   function slideInlineNode(tag: any, text: any, cls: any) {
@@ -209,6 +234,31 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     if (/^h[1-4]$/.test(b.type)) return mark(slideInlineNode(b.type, b.text || "", `slide-heading slide-${b.type}`), b);
     if (b.type === "quote") return mark(slideInlineNode("blockquote", b.text || "", "slide-quote"), b);
     if (b.type === "spoiler") return mark(slideInlineNode("p", b.text || "", "slide-spoiler"), b);
+    if (b.type === "code" && String(b.lang || "").trim().toLowerCase() === "button") {
+      const parsedBtn = parseButtonConfig(b.text || "");
+      const cfg = parsedBtn.ok ? parsedBtn.config : null;
+      const action = cfg && Array.isArray(cfg.actions) ? cfg.actions.find((a: any) => a && a.type === "open" && a.targetId) : null;
+      const quizId = action && action.target === "page" ? action.targetId : "";
+      const targetEl = quizId ? (state.elements || []).find((x: any) => x.id === quizId) : null;
+      const targetType = String((targetEl && (targetEl.page_type || targetEl.properties?.page_type)) || "").trim();
+      const isQuizLaunch = !!(quizId && targetEl && targetEl.kind === "page" && targetType === "quiz");
+      const btn = el("button", {
+        class: `slide-launch-button slide-launch-button-${cfg?.size || "medium"} slide-launch-button-${cfg?.color || "accent"}${!parsedBtn.ok ? " invalid" : ""}`,
+        type: "button",
+        title: parsedBtn.ok ? (isQuizLaunch ? `Start quiz: ${targetEl?.title || "Quiz"}` : cfg.label) : parsedBtn.error,
+        onclick: (e: any) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!parsedBtn.ok) return;
+          if (isQuizLaunch) {
+            if (typeof opts.onLaunchQuiz === "function") void opts.onLaunchQuiz(quizId);
+            else void openQuizPlayerFromSlide(quizId);
+          }
+        },
+      }, cfg ? cfg.label : "Button");
+      if (!parsedBtn.ok) btn.append(el("span", { class: "slide-button-error" }, parsedBtn.error));
+      return mark(el("div", { class: "slide-launch-button-wrap" }, btn), b);
+    }
     if (b.type === "code" || b.type === "raw") {
       const pre = el("pre", { class: "slide-code" });
       const code = el("code");
@@ -292,6 +342,20 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
       const info = parseLinkLine(b.text || "");
       if (!info) return mark(slideInlineNode("p", b.text || "", "slide-paragraph"), b);
       const meta = info.meta || {};
+      if (info.style === "embed") {
+        const vid = meta.videoId || youtubeId(info.url);
+        if (vid) {
+          const src = youtubeEmbedSrc(state.embedOrigin || "", vid, { url: info.url, meta });
+          return mark(el("div", { class: "slide-video-embed" },
+            el("iframe", {
+              src,
+              allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen",
+              allowfullscreen: "true", frameborder: "0", loading: "lazy",
+              title: meta.title || "YouTube video",
+            }),
+          ), b);
+        }
+      }
       return mark(el("a", { class: "slide-link-card", href: info.url, onclick: (e: any) => { e.preventDefault(); api.openExternal?.(info.url); } },
         meta.image ? el("img", { class: "slide-link-image", src: meta.image, alt: "", draggable: "false" }) : null,
         el("span", { class: "slide-link-body" },
@@ -304,12 +368,23 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     if (b.type === "pagelink") {
       const m = /^\[\[([^\]]+)\]\]$/.exec(String(b.text || "").trim());
       const target = m ? state.elements.find((x: any) => x.id === m[1]) : null;
+      const targetProps = target?.properties || target?.data?.properties || {};
+      const targetType = String(target?.page_type || targetProps.page_type || "").trim();
+      const isQuizTarget = !!(m && target && target.kind === "page" && targetType === "quiz");
+      const launch = isQuizTarget && opts.allowQuizLaunch && opts.onLaunchQuiz
+        ? el("button", {
+          class: "slide-quiz-launch-btn", type: "button",
+          title: `Start quiz: ${target.title || "Quiz"}`,
+          onclick: (e: any) => { e.preventDefault(); e.stopPropagation(); void opts.onLaunchQuiz(m![1]); },
+        }, "Start quiz")
+        : null;
       return mark(el("div", { class: "slide-link-card slide-pagelink-card" },
         target ? renderIconEl(target.icon, target.icon_image, { className: "slide-page-icon", color: target.icon_color }) : null,
         el("span", { class: "slide-link-body" },
           el("span", { class: "slide-link-title" }, target?.title || m?.[1] || "Missing page"),
-          el("span", { class: "slide-link-url" }, target?.kind === "database" ? "Database" : "Page"),
+          el("span", { class: "slide-link-url" }, isQuizTarget ? "Quiz" : target?.kind === "database" ? "Database" : "Page"),
         ),
+        launch,
       ), b);
     }
     return mark(slideInlineNode("p", b.text || "", "slide-paragraph"), b);
@@ -927,6 +1002,10 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
   }
 
   function closeSlidesPlayer(opts: any = {}) {
+    if (activeQuizFromSlide) {
+      try { activeQuizFromSlide.close(); } catch { /* ignore */ }
+      activeQuizFromSlide = null;
+    }
     const closePresenter = opts.closePresenter !== false && slidesPresenterActive;
     if (slidesPlayerCleanup) { slidesPlayerCleanup(); slidesPlayerCleanup = null; }
     document.querySelector(".slides-player-overlay")?.remove();
@@ -1004,6 +1083,92 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     slidesPresenterActive = true;
     openSlidesPlayer(pageData, blocks, startIndex, { fullscreen: !!res.secondScreen, presenter: true });
     showToast(res.secondScreen ? "Presenter view opened on the second screen" : "Presenter view opened");
+  }
+
+  /** Open a quiz page on top of the active slide presentation without leaving
+   *  the slides player. The slides overlay stays mounted underneath, is hidden
+   *  from interaction, and the quiz player is given a callback that returns to
+   *  the same slide when it closes. */
+  async function openQuizPlayerFromSlide(quizId: any, opts: any = {}) {
+    if (!quizId) return false;
+    if (activeQuizFromSlide) {
+      activeQuizFromSlide.close();
+      activeQuizFromSlide = null;
+    }
+    if (typeof openQuizPlayer !== "function") {
+      showToast("Quiz player is unavailable");
+      return false;
+    }
+    const slidesOverlay = document.querySelector(".slides-player-overlay");
+    let pageData = null;
+    let blocks: any[] = [];
+    try {
+      const r: any = await api.request?.("page", { id: quizId });
+      if (r?.ok && r.result) {
+        pageData = r.result;
+        blocks = Array.isArray(r.result.blocks) ? r.result.blocks : [];
+      }
+    } catch { /* ignore */ }
+    if (!pageData) {
+      const entry = (state.elements || []).find((x: any) => x.id === quizId);
+      if (!entry || entry.kind !== "page") { showToast("Quiz page not found"); return false; }
+      pageData = { id: quizId, title: entry.title || "Quiz", properties: { page_type: "quiz" }, blocks: [] };
+      try {
+        const r: any = await api.request?.("page", { id: quizId });
+        if (r?.ok && r.result) { pageData = r.result; blocks = Array.isArray(r.result.blocks) ? r.result.blocks : []; }
+      } catch { /* ignore */ }
+    }
+    const props = pageData?.properties || {};
+    if (String(props.page_type || "").trim() !== "quiz") {
+      showToast("That page is not a quiz");
+      return false;
+    }
+    if (!slidesOverlay) {
+      await openQuizPlayer(pageData, blocks, opts);
+      return true;
+    }
+    slidesOverlay.classList.add("quiz-active");
+    slidesOverlay.setAttribute("aria-hidden", "true");
+    const resume = () => {
+      slidesOverlay.classList.remove("quiz-active");
+      slidesOverlay.removeAttribute("aria-hidden");
+      try { (slidesOverlay as any).focus?.({ preventScroll: true }); } catch { /* ignore */ }
+      activeQuizFromSlide = null;
+    };
+    let closeQuiz: (() => void) | null = null;
+    let resumeOnCleanup = true;
+    const bridge = {
+      overlay: slidesOverlay,
+      quizFromSlide: true,
+      close: () => {
+        resumeOnCleanup = false;
+        try { closeQuiz?.(); } catch { /* ignore */ }
+        try { document.querySelector(".quiz-player-overlay")?.remove(); } catch { /* ignore */ }
+        resumeOnCleanup = true;
+        try { resume(); } catch { /* ignore */ }
+      },
+      resume,
+      activate: () => { document.querySelector(".quiz-player-overlay")?.classList.add("quiz-over-slides"); },
+    };
+    activeQuizFromSlide = bridge;
+    try {
+      const result: any = await openQuizPlayer(pageData, blocks, {
+        ...opts,
+        fromSlide: true,
+        returnToSlide: {
+          activate: bridge.activate,
+          resume: () => { if (!resumeOnCleanup) return; if (activeQuizFromSlide === bridge) bridge.resume(); else resume(); },
+        },
+      });
+      const closeFn = typeof result === "function" ? result : result?.close || result?.cleanup;
+      if (typeof closeFn === "function") closeQuiz = closeFn;
+      else if (!result) { if (activeQuizFromSlide === bridge) resume(); return false; }
+    } catch (e: any) {
+      if (activeQuizFromSlide === bridge) resume();
+      showToast(String((e && e.message) || e || "Could not open quiz"));
+      return false;
+    }
+    return true;
   }
 
   /** Fullscreen slides player: arrows/space/click advance steps then slides,
@@ -1153,7 +1318,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
       const canvas = stageCanvas || renderSlideCanvas(slide.blocks, { pageId, stepLimit: stepIndex, noAutoplay: true, ...slideThemeOpts });
       const nextIdx = index + 1 < slides.length ? index + 1 : null;
       const nextBlocks = nextIdx != null ? (slides[nextIdx]?.blocks || []) : null;
-      const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, noAutoplay: true, ...slideThemeOpts }) : null;
+      const nextCanvas = nextBlocks ? renderSlideCanvas(nextBlocks, { pageId, noAutoplay: true, allowQuizLaunch: true, onLaunchQuiz: (id: any) => openQuizPlayerFromSlide(id), ...slideThemeOpts }) : null;
       const nextTitle = nextIdx != null ? (slideOutlineTitle(nextBlocks || []) || `Slide ${nextIdx + 1}`) : "";
       const payload = {
         pageId,
@@ -1206,7 +1371,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
         if (!alive() || overviewOpen || transitionAnimating || index + 1 !== nextIndex) return;
         if (preloadedSlide && preloadedSlide.index === nextIndex) return;
         refreshSlideshowTheme();
-        const canvas = renderSlideCanvas(nextBlocks, { pageId, stepLimit: 0, noAutoplay: true, ...slideThemeOpts });
+        const canvas = renderSlideCanvas(nextBlocks, { pageId, stepLimit: 0, noAutoplay: true, allowQuizLaunch: true, onLaunchQuiz: (id: any) => openQuizPlayerFromSlide(id), ...slideThemeOpts });
         preloadedSlide = { index: nextIndex, stepIndex: 0, canvas };
       };
       preloadUsesIdle = typeof window.requestIdleCallback === "function";
@@ -1246,6 +1411,8 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
           pageId,
           stepLimit: stepIndex,
           animateSteps: !!opts.animateSteps,
+          allowQuizLaunch: true,
+          onLaunchQuiz: (id: any) => openQuizPlayerFromSlide(id),
           ...slideThemeOpts,
         });
       }
@@ -1583,6 +1750,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
       if (e.clientY >= window.innerHeight - 90) setControlsHidden(false);
     });
     const onKey = (e: any) => {
+      if (activeQuizFromSlide && activeQuizFromSlide.overlay === overlay) return;
       const key = e.key;
       if (key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSlidesPlayer(); return; }
       if (key === "ArrowRight" || key === "ArrowDown" || key === " " || key === "PageDown") {
@@ -1653,7 +1821,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     patchSlideSettings, setSlideSpeakerNotes, pickSlideBackgroundImage, slideLayoutMini,
     positionSlidesSettingsPopover, openSlideSettingsPopover, renderSlidesPreviewPanel,
     scheduleSlidesPreviewUpdate, updateSlidesPreview, closeSlidesPlayer, detachSlideTransitionCanvas,
-    handleSlidesPresenterCommand, openSlidesSecondScreen, openSlidesPlayer,
+    handleSlidesPresenterCommand, openSlidesSecondScreen, openSlidesPlayer, openQuizPlayerFromSlide,
     notifySlidesPlayer: () => { try { activeSlidesPlayer?.notify?.(); } catch { /* ignore */ } },
     handleSlidesPresenterClosed: () => {
       slidesPresenterActive = false;

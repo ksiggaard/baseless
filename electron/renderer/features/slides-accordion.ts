@@ -1,6 +1,7 @@
 // Slides editor accordion: collapsible/reorderable slide sections, slide block
 // list rendering, column-row operations and editor block dispatch.
 import { isSlidesPageData, splitSlides, slideSettingsFor, slideNotesFor, isSlideSettingsBlock, reorderSlides, moveSlide } from "../slides-model.js";
+import { isQuizPageData, splitQuestions, isQuizSettingsBlock, isRoundSettings, parseQuizSettingsBlock, isQuizAnswerDelimiter, parseQuizPage, moveQuestion, removeQuestion } from "../quiz-model.js";
 import { applyNotesFormat } from "../presenter-model.js";
 import type { ElBuilder } from "./types.js";
 
@@ -19,15 +20,17 @@ export interface SlidesAccordionContext {
   rerenderMain: () => void;
   setSlideSpeakerNotes: (index: number, notes: string, opts?: any) => void;
   updateSlidesPreview: () => void;
+  updateQuizPreview: () => void;
 }
 
 export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
   const {
     el, state, blockEditorData, blocksCommit, columnRowOf, currentReadonly, editorBlocks,
     newColumnGroupId, newEmptyBlock, openSlideSettingsPopover, renderBlockRow, rerenderMain,
-    setSlideSpeakerNotes, updateSlidesPreview,
+    setSlideSpeakerNotes, updateSlidesPreview, updateQuizPreview,
   } = ctx;
   let slidesCollapsedByPage = new Map();
+  let quizCollapsedByPage = new Map();
   let slideDrag: any = null; // { fromIndex, pageId, dropRawIndex }
 
   function slidesCollapsedSet() {
@@ -371,11 +374,240 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
     return out;
   }
 
+  function quizCollapsedSet() {
+    const sel = state.selection;
+    const pageId = sel && sel.kind === "page" ? sel.id : "";
+    if (!quizCollapsedByPage.has(pageId)) quizCollapsedByPage.set(pageId, new Set());
+    return quizCollapsedByPage.get(pageId);
+  }
+
+  function moveQuizQuestionAt(index: number, delta: number) {
+    if (currentReadonly()) return;
+    const blocks = editorBlocks();
+    const moved = moveQuestion(blocks, index, delta);
+    if (moved === blocks) return;
+    blocks.splice(0, blocks.length, ...moved);
+    blocksCommit();
+    rerenderMain();
+  }
+
+  function deleteQuizQuestionAt(index: number) {
+    if (currentReadonly()) return;
+    const blocks = editorBlocks();
+    const next = removeQuestion(blocks, index);
+    if (next === blocks) return;
+    blocks.splice(0, blocks.length, ...next);
+    const remaining = splitQuestions(next).length;
+    if (remaining === 0) state.quizHeaderIndex = null;
+    else state.quizHeaderIndex = Math.min(index, remaining - 1);
+    const collapsed = quizCollapsedSet();
+    const shifted = new Set<number>();
+    for (const idx of collapsed) {
+      if (idx < index) shifted.add(idx);
+      else if (idx > index) shifted.add(idx - 1);
+    }
+    collapsed.clear();
+    for (const idx of shifted) collapsed.add(idx);
+    blocksCommit();
+    rerenderMain();
+  }
+
+  function appendQuizAnswer(index: number) {
+    if (currentReadonly()) return;
+    const blocks = editorBlocks();
+    const groups = splitQuestions(blocks);
+    const group = groups[index];
+    if (!group || !group.length) return;
+    const last = group[group.length - 1];
+    const at = blocks.indexOf(last);
+    const data = blockEditorData();
+    const nb = { type: "todo", text: "New answer", checked: false, __uid: data.__uid.next++ };
+    blocks.splice(at + 1, 0, nb);
+    blocksCommit();
+    rerenderMain();
+  }
+
+  function addQuizDelimiter(index: number) {
+    if (currentReadonly()) return;
+    const blocks = editorBlocks();
+    const groups = splitQuestions(blocks);
+    const group = groups[index];
+    if (!group || !group.length) return;
+    const firstAnswer = group.find((b: any) => b && b.type === "todo");
+    const at = firstAnswer ? blocks.indexOf(firstAnswer) : blocks.indexOf(group[group.length - 1]) + 1;
+    const data = blockEditorData();
+    const nb = { type: "paragraph", text: "???", __uid: data.__uid.next++ };
+    blocks.splice(at, 0, nb);
+    blocksCommit();
+    rerenderMain();
+  }
+
+  function appendQuizPromptBlock(index: number) {
+    if (currentReadonly()) return;
+    const blocks = editorBlocks();
+    const groups = splitQuestions(blocks);
+    const group = groups[index];
+    if (!group || !group.length) return;
+    const promptBlocks = group.filter((b: any) => b && b.type !== "todo" && !isQuizSettingsBlock(b) && !isQuizAnswerDelimiter(b));
+    const anchor = promptBlocks.length
+      ? promptBlocks[promptBlocks.length - 1]
+      : group.find((b: any) => b.type === "todo" || isQuizAnswerDelimiter(b) || isQuizSettingsBlock(b)) || group[0];
+    const anchorInBlocks = anchor ? blocks.indexOf(anchor) : -1;
+    const insertAt = promptBlocks.length ? anchorInBlocks + 1 : Math.max(0, anchorInBlocks);
+    const data = blockEditorData();
+    const nb = { type: "paragraph", text: "", __uid: data.__uid.next++ };
+    blocks.splice(insertAt, 0, nb);
+    blocksCommit();
+    rerenderMain();
+  }
+
+  /** Quiz editor: one collapsible section per markdown question using the
+   *  normal block editor rows; the hidden ```quiz settings block stays out of
+   *  the flow, with delimiter/answer presets and pattern warnings. */
+  function renderQuizAccordion(blocks: any) {
+    const groups = splitQuestions(blocks);
+    const parsed = parseQuizPage({ blocks, properties: state.selection?.data?.properties || {} });
+    const collapsedSet = quizCollapsedSet();
+    const ro = currentReadonly();
+    const out: any[] = [];
+    // Map group index → question index (round groups are not questions).
+    const roundGroups = new Set<number>();
+    let questionCount = 0;
+    const questionIndexForGroup: number[] = [];
+    groups.forEach((group: any, gi: number) => {
+      if (group.some((b: any) => isRoundSettings(b))) { roundGroups.add(gi); questionIndexForGroup[gi] = -1; return; }
+      questionIndexForGroup[gi] = questionCount++;
+    });
+    groups.forEach((group: any, i: number) => {
+      const collapsed = collapsedSet.has(i);
+      const isRound = roundGroups.has(i);
+      const q = isRound ? null : parsed.questions[questionIndexForGroup[i] ?? 0];
+      // The preview panel addresses items by group index (questions and round
+      // separators are peer items there too).
+      const focusIndex = i;
+      const roundRaw = isRound ? (group.find((b: any) => isRoundSettings(b)) && parseQuizSettingsBlock(group.find((b: any) => isRoundSettings(b)))) || {} : null;
+      const roundTitle = isRound ? (roundRaw?.round || "Round") : "";
+      const roundTime = isRound ? Math.max(0, Number(roundRaw?.roundTime) || 0) : 0;
+      const summary = isRound
+        ? `Title card — ${roundTime > 0 ? `auto-resumes after ${roundTime}s` : "manual resume (host action)"}`
+        : (q && q.promptText ? q.promptText.split("\n").join(" ").slice(0, 110) : "Empty question");
+      const label = isRound ? `Round · ${roundTitle}` : `Question ${(questionIndexForGroup[i] ?? 0) + 1}`;
+      const toggleCollapse = (e: any) => {
+        e.stopPropagation();
+        state.quizHeaderIndex = focusIndex;
+        updateQuizPreview();
+        const collapsedNow = !collapsedSet.has(i);
+        if (collapsedNow) collapsedSet.add(i); else collapsedSet.delete(i);
+        e.currentTarget.closest?.(".quiz-section")?.classList.toggle("collapsed", collapsedNow)
+          || e.currentTarget.parentElement?.parentElement?.classList.toggle("collapsed", collapsedNow);
+      };
+      const head = el("div", {
+        class: "quiz-section-head",
+        onclick: (e: any) => {
+          if (e.target.closest?.("button")) return;
+          state.quizHeaderIndex = focusIndex;
+          updateQuizPreview();
+          const collapsedNow = !collapsedSet.has(i);
+          if (collapsedNow) collapsedSet.add(i); else collapsedSet.delete(i);
+          e.currentTarget.parentElement?.classList.toggle("collapsed", collapsedNow);
+        },
+      },
+        el("button", {
+          class: "slide-collapse-btn mi", type: "button",
+          title: collapsed ? (isRound ? "Expand round" : "Expand question") : (isRound ? "Collapse round" : "Collapse question"),
+          "aria-expanded": collapsed ? "false" : "true",
+          onclick: toggleCollapse,
+        }, "expand_more"),
+        el("span", { class: `quiz-section-label${isRound ? " quiz-round-label" : ""}` }, label),
+        el("span", { class: "quiz-section-summary", title: summary }, summary),
+        isRound
+          ? el("span", { class: "quiz-badge quiz-round-badge" }, roundTime > 0 ? `⏱ ${roundTime}s` : "Manual")
+          : (q ? el("span", { class: "quiz-badge" }, q.type === "number" ? "Closest guess" : q.correctCount === 0 ? "No correct answer" : q.type === "multiple" ? "Multiple" : "Single") : null),
+        !isRound && q ? el("span", { class: "quiz-preview-meta" }, q.timeLimit > 0 ? `${q.timeLimit}s` : "No timer") : null,
+        q && !q.hasDelimiter ? el("span", { class: "quiz-section-warning", title: "Missing delimiter — add ??? before the answers" }, "??? missing") : null,
+        q && !q.valid ? el("span", { class: "quiz-section-warning", title: q.error }, "⚠ pattern") : null,
+        ro ? null : el("span", { class: "quiz-section-tools" },
+          el("button", {
+            class: "slide-tool-btn mi", type: "button", title: isRound ? "Move round up" : "Move question up", "aria-label": `Move ${label} up`,
+            disabled: i === 0 ? "disabled" : null,
+            onclick: (e: any) => { e.stopPropagation(); moveQuizQuestionAt(i, -1); },
+          }, "arrow_upward"),
+          el("button", {
+            class: "slide-tool-btn mi", type: "button", title: isRound ? "Move round down" : "Move question down", "aria-label": `Move ${label} down`,
+            disabled: i === groups.length - 1 ? "disabled" : null,
+            onclick: (e: any) => { e.stopPropagation(); moveQuizQuestionAt(i, 1); },
+          }, "arrow_downward"),
+          el("button", {
+            class: "slide-tool-btn mi quiz-delete-question", type: "button", title: isRound ? "Delete round separator" : "Delete question", "aria-label": `Delete ${label}`,
+            onclick: (e: any) => { e.stopPropagation(); deleteQuizQuestionAt(i); },
+          }, "delete"),
+        ),
+      );
+      if (isRound) {
+        const promptBlocks = group.filter((b: any) => b && b.type !== "todo" && !isQuizSettingsBlock(b) && !isQuizAnswerDelimiter(b));
+        const promptRows = renderBlockRowsForList(blocks, promptBlocks);
+        const body = el("div", { class: "quiz-section-body quiz-round-edit-body" },
+          ...(promptRows.length ? promptRows : [el("div", { class: "slide-section-empty" }, "Round title (heading) and optional subtitle blocks.")]),
+          el("div", { class: "quiz-round-edit-note" }, roundTime > 0
+            ? `🎬 Round title card — resumes automatically after ${roundTime}s (host can start early).`
+            : "🎬 Round title card — pauses until the host starts the round. Set roundTime in the settings block to auto-resume after N seconds."),
+        );
+        out.push(el("section", { class: `quiz-section quiz-round-section${collapsed ? " collapsed" : ""}`, "data-question-index": String(i) }, head, body));
+        return;
+      }
+      const promptBlocks = group.filter((b: any) => b && b.type !== "todo" && !isQuizSettingsBlock(b) && !isQuizAnswerDelimiter(b));
+      const answerBlocks = group.filter((b: any) => b && b.type === "todo");
+      const correctMarked = answerBlocks.filter((b: any) => b && b.checked === true).length;
+      const answerHint = correctMarked === 0
+        ? "No correct answer marked — tick 1 for single-answer or 2+ for multiple-answer"
+        : correctMarked === 1
+          ? "1 correct marked — single-answer (choose one)"
+          : `${correctMarked} correct marked — multiple-answer (select all)`;
+      const promptRows = renderBlockRowsForList(blocks, promptBlocks);
+      const answerRows = renderBlockRowsForList(blocks, answerBlocks);
+      for (const row of answerRows) row.classList.add("quiz-answer-edit");
+      const missingDelimiter = !!(q && !q.hasDelimiter);
+      const body = el("div", { class: "quiz-section-body" },
+        ...(promptRows.length ? promptRows : [el("div", { class: "slide-section-empty" }, "Add question text or media blocks with the block editor.")]),
+        ro ? null : el("div", { class: "quiz-section-add-row" },
+          el("button", {
+            class: "small-btn quiz-add-prompt", type: "button", title: "Add a prompt/media block to this question",
+            onclick: (e: any) => { e.stopPropagation(); appendQuizPromptBlock(i); },
+          }, "+ Prompt block"),
+        ),
+        q && q.type === "number"
+          ? el("div", { class: "quiz-number-edit-note" }, `🎯 Closest guess — target ${q.answer ?? "?"}${q.unit ? " " + q.unit : ""}, increments of ${q.step}${q.unit ? " " + q.unit : ""}. Players type a number on their phone; the closest guess wins.`)
+          : el("div", { class: `quiz-answers-divider${missingDelimiter ? " missing" : ""}` },
+          el("span", { class: "quiz-answers-title" }, "Answers"),
+          el("span", { class: "quiz-answers-hint" }, answerHint),
+          missingDelimiter ? el("span", { class: "quiz-section-warning", title: "Missing delimiter — add ??? before the answers" }, "??? missing") : null,
+          ro ? null : el("span", { class: "quiz-answers-actions" },
+            el("button", {
+              class: "small-btn quiz-add-answer", type: "button", title: "Add answer", "aria-label": `Add answer to question ${(questionIndexForGroup[i] ?? 0) + 1}`,
+              onclick: (e: any) => { e.stopPropagation(); appendQuizAnswer(i); },
+            }, "+ Answer"),
+            missingDelimiter ? el("button", {
+              class: "small-btn quiz-add-delimiter", type: "button", title: "Add missing delimiter ???", "aria-label": `Add missing delimiter to question ${(questionIndexForGroup[i] ?? 0) + 1}`,
+              onclick: (e: any) => { e.stopPropagation(); addQuizDelimiter(i); },
+            }, "+ ???") : null,
+          ),
+        ),
+        ...(q && q.type === "number" ? [] : (answerRows.length ? answerRows : [el("div", { class: "slide-section-empty" }, "No answers yet — add choices with + Answer.")])),
+      );
+      out.push(el("section", { class: `quiz-section${collapsed ? " collapsed" : ""}`, "data-question-index": String(i) },
+        head,
+        body,
+      ));
+    });
+    return out;
+  }
+
   /** Render block rows, wrapping column groups into a CSS grid row with equal columns. */
   function renderBlocksForEditor() {
     const blocks = editorBlocks();
     const sel = state.selection;
     if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) return renderSlidesAccordion(blocks);
+    if (sel && sel.kind === "page" && isQuizPageData(sel.data)) return renderQuizAccordion(blocks);
     return renderBlockRowsForList(blocks, blocks);
   }
 

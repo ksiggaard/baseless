@@ -1,6 +1,6 @@
 // Sidebar context menu, rename/toast, deletion/extension/pull-out dialogs,
 // sidebar drag/reorder and sidebar item rendering.
-import { computeSidebarDrop } from "../sidebar-drag.js";
+import { computeSidebarDrop, sidebarDropDecoration } from "../sidebar-drag.js";
 import { isElementPrivate } from "../workspace-ui.js";
 import { appendPageRef, pageRefLine } from "../page-refs.js";
 import { partitionSidebar } from "../sidebar-model.js";
@@ -801,6 +801,8 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
    * edits are kept), otherwise reads the page from disk and saves it back.
    */
   async function appendPageReference(parentId: any, pageId: any) {
+    if (!parentId || !pageId || parentId === pageId) return;
+    if (currentReadonly()) { showToast("Read-only — cannot append a page link"); return; }
     const ref = pageRefLine(pageId);
     const sel = state.selection;
     if (sel.kind === "page" && sel.id === parentId && sel.data) {
@@ -811,12 +813,14 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
       blocks.push(nb);
       clearTimeout(getBodySaveTimer());
       await savePage(parentId, sel.data.title || "", blocks);
+      showToast("Appended page link");
       return;
     }
     const p = await api.request("page", { id: parentId });
     if (!p.ok) return;
     const nextBody = appendPageRef(p.result.body || "", pageId);
-    await savePageRequest( { id: parentId, title: p.result.title || "", body: nextBody });
+    const saved = await savePageRequest( { id: parentId, title: p.result.title || "", body: nextBody });
+    if (saved && saved.ok) showToast("Appended page link");
   }
 
   function toggleExpanded(id: any) {
@@ -899,7 +903,15 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
       // Dropping onto a section header or a section's empty area assigns the
       // element to that section (Pages section clears the section).
       const sectionEl = under.closest?.("[data-sidebar-section]");
-      const rowEl = under.closest?.('.sidebar-row[data-tree="1"]');
+      const rowEl: any = under.closest?.('.sidebar-row[data-tree="1"]');
+      if (rowEl && rowEl.dataset.kind === "page") {
+        const rect = rowEl.getBoundingClientRect();
+        const appendDrop = sidebarDropDecoration({
+          y: cy, rect, kind: rowEl.dataset.kind, id: rowEl.dataset.id,
+          draggedId: element.id, depth: Number(rowEl.dataset.depth || 0),
+        });
+        if (appendDrop) return appendDrop;
+      }
       if (sectionEl && !rowEl) {
         const secKey = sectionEl.getAttribute("data-sidebar-section");
         // Only root-level elements can be moved into sections.
@@ -911,7 +923,7 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
       }
       if (!sectionEl) return null;
       const domRows = treeRows(sectionEl);
-      if (domRows.length === 0 || !rowEl) return null;
+      if (!rowEl) return null;
       const container = sectionEl.querySelector(".items") || sectionEl;
       const treeRect = container.getBoundingClientRect();
       const rows = domRows.map((r: any) => {
@@ -931,7 +943,7 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
     };
 
     const updateHighlight = (d: any) => {
-      const next = d && d.kind === "tree" && d.mode === "child"
+      const next = (d && ((d.kind === "tree" && d.mode === "child") || d.kind === "append-page-link"))
         ? document.querySelector(`.sidebar-row[data-tree="1"][data-kind="page"][data-id="${CSS.escape(d.targetId)}"]`)
         : null;
       if (childTargetRow !== next) {
@@ -977,6 +989,18 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
         const section = d.sectionKey === "pages" ? null : d.sectionKey.replace(/^sec:/, "");
         const r = await api.request("set_element_section", { kind: element.kind, id: element.id, section });
         if (!r.ok) { console.warn(r.error); return; }
+        await refresh();
+        render();
+        return;
+      }
+      if (d.kind === "append-page-link") {
+        // Dropping onto a page row both makes the dragged item a child of that
+        // page (tree reparent, like before) and appends a page link to the
+        // target's document content.
+        await appendPageReference(d.targetId, element.id);
+        const r = await api.request("move_element", { kind: element.kind, id: element.id, parent_id: d.targetId, index: 0 });
+        if (!r.ok) { console.warn(r.error); return; }
+        state.expanded.add(d.targetId);
         await refresh();
         render();
         return;
@@ -1096,10 +1120,11 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
             renderIconEl(dbEl?.icon, dbEl?.icon_image, { className: "sidebar-icon", color: dbEl?.icon_color }) || defaultTypeIcon("database"),
             views.length
               ? el("span", {
-                  class: `tree-chevron${expanded ? " open" : ""}`,
+                  class: `tree-chevron${expanded ? " open" : ""}`, role: "button",
+                  "aria-label": expanded ? "Collapse" : "Expand", "aria-expanded": expanded ? "true" : "false",
                   title: expanded ? "Collapse" : "Expand",
                   onmousedown: (ev: any) => { ev.preventDefault(); ev.stopPropagation(); toggleExpanded(sid); },
-                }, expanded ? "▾" : "▸")
+                })
               : null,
           ),
           el("span", { class: "item-label" }, dbEl?.title || entry.table_id),
@@ -1168,10 +1193,11 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
               iconEl || defaultTypeIcon(e.kind),
               hasChildren
                 ? el("span", {
-                    class: `tree-chevron${expanded ? " open" : ""}`,
+                    class: `tree-chevron${expanded ? " open" : ""}`, role: "button",
+                    "aria-label": expanded ? "Collapse" : "Expand", "aria-expanded": expanded ? "true" : "false",
                     title: expanded ? "Collapse" : "Expand",
                     onmousedown: (ev: any) => { ev.preventDefault(); ev.stopPropagation(); toggleExpanded(e.id); },
-                  }, expanded ? "▾" : "▸")
+                  })
                 : null,
             ),
             el("span", { class: "item-label" }, e.title || e.id),

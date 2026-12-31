@@ -1,6 +1,7 @@
 // Page editor, table-of-contents rail, main content and workspace folder helpers.
 import { extractHeadings, activeHeadingIndex } from "../toc.js";
 import { isSlidesPageData } from "../slides-model.js";
+import { isQuizPageData, insertRoundSeparator } from "../quiz-model.js";
 import { moveBlock } from "../block-nav.js";
 import { viewClasses, containerMaxWidth } from "../view-options.js";
 import { creditsBackSelection } from "../credits-data.js";
@@ -56,6 +57,8 @@ export interface PageEditorContext {
   renderMediaView: (...args: any[]) => any;
   renderPageStatusSlot: (...args: any[]) => any;
   renderPrivateBadge: (...args: any[]) => any;
+  renderQuizLockedView: (...args: any[]) => any;
+  renderQuizPreviewPanel: (...args: any[]) => any;
   renderRevisionView: (...args: any[]) => any;
   renderSettingsView: (...args: any[]) => any;
   renderSlidesPreviewPanel: (...args: any[]) => any;
@@ -82,7 +85,7 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
     openCalendarGotoDialog, openElement, openFuzzyFinder, openMergeExtensionDialog,
     openWorkspaceView, reload, renameDatabase, renderBlocksForEditor, renderDbViewTabs,
     renderDrawingBlock, renderEditableTable, renderMediaView, renderPageStatusSlot,
-    renderPrivateBadge, renderRevisionView, renderSettingsView, renderSlidesPreviewPanel,
+    renderPrivateBadge, renderQuizLockedView, renderQuizPreviewPanel, renderRevisionView, renderSettingsView, renderSlidesPreviewPanel,
     renderTable, renderViewChrome, renderViewCoverSlot, renderWelcomeView, renderWorkspaceView,
     runQuery, saveTemplateMeta, saveTitle, setActiveBlock, toggleHomePinEntry, viewOptionsOf,
   } = ctx;
@@ -170,7 +173,7 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
       },
       ...renderBlocksForEditor(),
       el("div", { class: "block-add-row" },
-        el("div", {
+        !isQuizPageData(d) ? el("div", {
           class: "block-add",
           role: "button",
           tabindex: "0",
@@ -188,21 +191,89 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
             e.preventDefault();
             e.currentTarget.click();
           },
-        }, "+ New block"),
+        }, "+ New block") : null,
         isSlidesPageData(d) && !currentReadonly() ? el("div", {
           class: "block-add block-add-slide",
           role: "button",
           tabindex: "0",
           title: "Add a new slide (standalone --- separator)",
-          onclick: () => { appendNewSlideToEditor(); },
+          onmousedown: (e: any) => { e.preventDefault(); e.stopPropagation(); appendNewSlideToEditor(); },
+          onclick: (e: any) => { e.preventDefault(); e.stopPropagation(); appendNewSlideToEditor(); },
           onkeydown: (e: any) => {
             if (e.key !== "Enter" && e.key !== " ") return;
             e.preventDefault();
             e.currentTarget.click();
           },
         }, "+ New slide") : null,
+        isQuizPageData(d) && !currentReadonly() ? el("div", {
+          class: "block-add block-add-question",
+          role: "button",
+          tabindex: "0",
+          title: "Add a new quiz question preset (--- separator, ??? delimiter and starter answers)",
+          onclick: () => {
+            const data = blockEditorData();
+            data.blocks.push(
+              newBlock("divider"),
+              newBlock("h2", "New question"),
+              newBlock("paragraph", "???"),
+              newBlock("todo", "Correct answer", true),
+              newBlock("todo", "Wrong answer", false),
+              newBlock("todo", "Wrong answer", false),
+            );
+            blocksCommit();
+            rerenderMain();
+          },
+          onkeydown: (e: any) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.currentTarget.click();
+          },
+        }, "+ New question") : null,
+        isQuizPageData(d) && !currentReadonly() ? el("div", {
+          class: "block-add block-add-round",
+          role: "button",
+          tabindex: "0",
+          title: "Add a round separator (title card between rounds; manual by default, optional timed resume)",
+          onclick: () => {
+            const data = blockEditorData();
+            const existing = (data.blocks || []).filter((b: any) => b && b.type === "code" && String(b.lang || "").trim() === "quiz" && /"round"\s*:/.test(b.text || "")).length;
+            const next = insertRoundSeparator(data.blocks, `Round ${existing + 1}`, { appendAtEnd: true });
+            data.blocks.splice(0, data.blocks.length, ...next);
+            for (const b of data.blocks) if (b && b.__uid == null) b.__uid = data.__uid.next++;
+            blocksCommit();
+            rerenderMain();
+          },
+          onkeydown: (e: any) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.currentTarget.click();
+          },
+        }, "+ Round separator") : null,
+        isQuizPageData(d) && !currentReadonly() ? el("div", {
+          class: "block-add block-add-quiz-answers",
+          role: "button",
+          tabindex: "0",
+          title: "Add the ??? answer delimiter and answer choices preset",
+          onclick: () => {
+            const data = blockEditorData();
+            data.blocks.push(
+              newBlock("paragraph", "???"),
+              newBlock("todo", "Correct answer", true),
+              newBlock("todo", "Wrong answer", false),
+              newBlock("todo", "Wrong answer", false),
+            );
+            blocksCommit();
+            rerenderMain();
+          },
+          onkeydown: (e: any) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.currentTarget.click();
+          },
+        }, "+ Answers to last") : null,
       ),
     );
+    if (isQuizPageData(d)) editor.classList.add("quiz-accordion");
     const ro = currentReadonly();
     const templateFor = d.properties && typeof d.properties.template_for === "string" ? d.properties.template_for : "";
     let templateBanner = null;
@@ -302,6 +373,20 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
       ro ? el("span", { class: "lock-badge", title: "Read-only" }, "🔒 Locked") : null,
     );
     const slidesPage = isSlidesPageData(d);
+    const quizPage = isQuizPageData(d);
+    if (quizPage) {
+      if (state.__lastQuizPageId !== d.id) {
+        state.quizEditPageId = null;
+        state.quizHeaderIndex = null;
+        state.__lastQuizPageId = d.id;
+      }
+    } else {
+      state.__lastQuizPageId = null;
+      state.quizEditPageId = null;
+      state.quizHeaderIndex = null;
+    }
+    const quizEditing = quizPage && state.quizEditPageId === d.id;
+    const specialPage = slidesPage || quizPage;
     let pageContent = templateBanner ? el("div", { class: "template-page-content" }, templateBanner, editor) : editor;
     if (slidesPage) {
       const previewPane = el("aside", { class: "slides-preview-pane", "data-slides-preview": "", "aria-label": "Slide preview" });
@@ -311,9 +396,21 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
         previewPane,
       );
     }
+    if (quizPage) {
+      if (!quizEditing) {
+        pageContent = renderQuizLockedView(d, editorBlocks());
+      } else {
+        const previewPane = el("aside", { class: "quiz-preview-pane", "data-quiz-preview": "", "aria-label": "Quiz preview" });
+        renderQuizPreviewPanel(previewPane, editorBlocks(), d);
+        pageContent = el("div", { class: "quiz-editor-layout" },
+          el("div", { class: "quiz-editor-pane" }, templateBanner ? el("div", { class: "template-page-content" }, templateBanner, editor) : editor),
+          previewPane,
+        );
+      }
+    }
     const chrome = renderViewChrome(sel, {
       kind: "page", id: sel.id, data: d,
-      fullWidth: fullWidth || slidesPage,
+      fullWidth: fullWidth || specialPage,
       hasCover: !!d.properties?.cover,
       titleNode,
       content: pageContent,
@@ -322,12 +419,12 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
     // Dynamic width: a manual max-width (Layout → Max width…) or the default
     // narrow (920px) / full width toggle.
     const pageMaxW = containerMaxWidth("page", view, fullWidth);
-    const pageMaxStyle = slidesPage ? "max-width:none" : (pageMaxW != null ? `max-width:${pageMaxW}px` : "max-width:none");
+    const pageMaxStyle = specialPage ? "max-width:none" : (pageMaxW != null ? `max-width:${pageMaxW}px` : "max-width:none");
     // The TOC rail sits below the cover (so it starts under it) and sticks to
     // the top of the scroll viewport once the page scrolls past the cover.
-    return el("main", { class: `main ${viewClasses(view).join(" ")}${slidesPage ? " slides-page" : ""}`.trim() },
+    return el("main", { class: `main ${viewClasses(view).join(" ")}${slidesPage ? " slides-page" : ""}${quizPage ? " quiz-page" : ""}`.trim() },
       el("div", { class: "view-cover-slot" }, renderViewCoverSlot()),
-      !slidesPage && view.toc ? renderPageToc(editorBlocks()) : null,
+      !specialPage && view.toc ? renderPageToc(editorBlocks()) : null,
       el("div", { class: "page-container", style: pageMaxStyle }, renderPageStatusSlot(sel), chrome),
     );
   }
@@ -459,6 +556,11 @@ export function createPageEditorFeature(ctx: PageEditorContext) {
   // dragging, drop over a tab's left/right half to insert before/after.
   function renderMainContent(opts: any = {}) {
     const sel = state.selection;
+    if (sel.kind !== "page") {
+      state.quizEditPageId = null;
+      state.quizHeaderIndex = null;
+      state.__lastQuizPageId = null;
+    }
 
     if ((sel.kind === "page" || sel.kind === "database") && sel.data && !sel.error
       && state.revision && state.revision.kind === sel.kind && state.revision.id === sel.id) {

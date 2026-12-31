@@ -25,3 +25,21 @@ test("narrow expanded sidebar hides the Baseless brand text while keeping the lo
   assert.match(sidebarView, /el\("div", \{ class: "brand" \}, brandSvg\(\), el\("span", \{ class: "brand-name" \}, "Baseless"\), searchBtn, reloadBtn\)/);
   assert.match(sidebarView, /compact-brand/);
 });
+
+test("sidebar child chevrons use a large, visible glyph swapped over the icon on hover", () => {
+  assert.match(css, /\.sidebar-icon-wrap\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px/);
+  const chevronRule = /\.tree-chevron\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(chevronRule, /width:\s*18px/);
+  assert.match(chevronRule, /height:\s*18px/);
+  assert.match(chevronRule, /width:\s*18px/);
+  const beforeRule = /\.tree-chevron::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(beforeRule, /border-left:\s*7px solid currentColor/);
+  assert.match(beforeRule, /border-top:\s*5px solid transparent/);
+  assert.match(css, /\.tree-chevron\.open::before\s*\{[^}]*rotate\(90deg\)/);
+  assert.match(css, /\.sidebar-row\.has-children:hover \.tree-chevron[^{]*\{[^}]*opacity:\s*1/);
+  assert.match(css, /\.sidebar-row\.has-children:hover \.sidebar-icon-wrap \.sidebar-icon[^{]*\{[^}]*opacity:\s*0/);
+  const sidebarFeature = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
+  assert.match(sidebarFeature, /class: `tree-chevron\$\{expanded \? " open" : ""\}`/);
+  assert.match(sidebarFeature, /aria-expanded/);
+  assert.doesNotMatch(sidebarFeature, /expanded \? "▾" : "▸"/, "chevron glyph comes from CSS so it is never tiny/missing in markup");
+});

@@ -19,7 +19,11 @@ remember.
 - Click a title to rename it. The title and everything you write are saved
   automatically.
 - Pages live in a tree in the sidebar. Drag a page onto another page to make
-  it a child page, or drag it between siblings to reorder it.
+  it a child page, or drag it between siblings to reorder it. Dropping a page,
+  database, quiz, drawing or slides page directly on top of a page row (its
+  middle band) does both: it becomes a child of that page in the tree and a
+  page link is appended to that page's document content, so the link shows up
+  at the end of the page.
 - Click the star in the top bar to add a page to **Favourites**.
 - Right-click a page or use the sidebar `⋯` menu for actions such as
   **Duplicate**, **Add to favourite**, **Open in new tab**, **Lock** and
@@ -201,6 +205,8 @@ Write normally, then use these blocks:
   caption text to remove it. Captions move and save with their block.
 - **Links** — paste a web address to turn it into a tidy link card with
   title, description and preview image. YouTube links can embed a player
+  (hover the player and use **✂** to set an optional start/end clip in seconds
+  or `m:ss`; this range is respected in page blocks and Slides)
   right in the page.
 - **Page links** — type `[[` and choose a page to create a card that opens
   that page. Pasting a `baseless://page/…` or `baseless://database/…` link
@@ -290,6 +296,7 @@ or action; press `Esc` or click outside to close it.
 
 Create a **Slides** page from the New page menu (press `S` in the menu) or
 switch any normal page with the page `⋯` menu → **Page type** → **Slides**.
+New Slides pages get the **Slideshow** (`slideshow`) icon by default.
 Slides pages are still ordinary markdown blocks: a standalone `---` line on its
 own starts a new slide. For example:
 
@@ -412,8 +419,9 @@ switches slide text to a dark ink. Auto layouts adapt to their content: single
 headings become title/section slides, consecutive images become an image
 grid, multiple independent body blocks become cards, and lists, quotes, code,
 tables, links, drawings, video, audio and **inline database views** are
-rendered in the slide. Manual side-by-side layouts can also use the regular
-`::: columns` blocks.
+rendered in the slide. YouTube link embeds render as players on slides and
+respect the link block’s start/end clip range. Manual side-by-side layouts can
+also use the regular `::: columns` blocks.
 
 **Second screen / Presenter view.** Click **Second screen** beside **Present**
 to open the presenter window on another display (or as a floating window on a
@@ -468,6 +476,18 @@ drawing** references (their source drawings load automatically and use the
 referenced crop frame when set). Inline databases on slides show a compact,
 read-only snapshot of the block's active view (table, list, board, calendar,
 dashboard or timeline) and never change data during presentation.
+
+**Launch a quiz from a slide.** Put a **Button** block on the slide (slash
+menu → Button) and set its **Open page / database** action to the Quiz page
+(the button renders in the slide content, styled by its size/color; clicking it
+during presentation starts the quiz);
+give it any label such as "Start quiz". During presentation the button appears
+in the slide content and clicking it opens the full quiz presentation on top
+of the slides without leaving presentation mode — LAN rooms and QR codes work
+exactly as when presenting from the quiz page. A `[[Quiz page]]` page-link
+block on a slide also gets a **Start quiz** button, and either way closing the
+quiz returns you to the same slide with the presentation state and controls
+intact.
 
 ## Exporting pages
 

@@ -26,7 +26,63 @@ export function isSingleUrl(text) {
   return URL_RE.test(t) ? t : null;
 }
 
-const EMPTY_META = () => ({ title: "", description: "", site: "", image: "", videoId: "", fill: "" });
+const EMPTY_META = () => ({ title: "", description: "", site: "", image: "", videoId: "", fill: "", start: "", end: "" });
+
+/** Parse a YouTube clip time (seconds, m:ss, h:mm:ss or 1m30s) to whole seconds. */
+export function parseYouTubeTime(value) {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  let m = /^(?:(\d+):)?(\d+):(\d{2})$/.exec(raw);
+  if (m) {
+    const h = m[1] ? Number(m[1]) : 0;
+    const min = Number(m[2]);
+    const sec = Number(m[3]);
+    if (sec >= 60) return null;
+    if (m[1] && min >= 60) return null;
+    return h * 3600 + min * 60 + sec;
+  }
+  if (/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.test(raw) && /[hms]/.test(raw)) {
+    m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(raw);
+    return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+  }
+  return null;
+}
+
+export function formatYouTubeTime(value) {
+  const sec = parseYouTubeTime(value);
+  if (sec == null) return "";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/** Read optional start/end clip times from a YouTube URL's t/start/end params. */
+export function youtubeRangeFromUrl(url) {
+  let u;
+  try { u = new URL(String(url || "")); } catch { return { start: null, end: null }; }
+  const start = parseYouTubeTime(u.searchParams.get("start") ?? u.searchParams.get("t"));
+  const end = parseYouTubeTime(u.searchParams.get("end"));
+  return { start, end };
+}
+
+/** Build a YouTube embed source using the local origin wrapper when available,
+ *  applying optional start/end seconds from explicit values, link meta or URL. */
+export function youtubeEmbedSrc(origin, videoId, opts = {}) {
+  const vid = String(videoId || "").trim();
+  if (!vid) return "";
+  const meta = opts && typeof opts.meta === "object" && opts.meta ? opts.meta : {};
+  const urlRange = youtubeRangeFromUrl(opts && opts.url || "");
+  const start = parseYouTubeTime(opts.start) ?? parseYouTubeTime(meta.start) ?? urlRange.start;
+  const end = parseYouTubeTime(opts.end) ?? parseYouTubeTime(meta.end) ?? urlRange.end;
+  const params = new URLSearchParams({ rel: "0" });
+  if (start != null) params.set("start", String(start));
+  if (end != null && (start == null || end > start)) params.set("end", String(end));
+  const base = origin ? `${String(origin).replace(/\/$/, "")}/youtube/${encodeURIComponent(vid)}` : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}`;
+  return `${base}?${params.toString()}`;
+}
 
 export function parseLinkLine(text) {
   const line = String(text ?? "").trim();

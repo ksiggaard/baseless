@@ -4,7 +4,7 @@ import { AI_TOOLS, aiTool, toolRequiresConfirmation, describeToolCall, toolSpecs
 
 test("AI tools cover reading, navigation, pages, databases and AI workspace, with valid schemas", () => {
   const names = AI_TOOLS.map((t: any) => t.name);
-  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "read_feature_guide", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_drawing", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill"]) {
+  for (const required of ["list_workspace", "read_page", "read_database", "search_workspace", "query_sql", "read_feature_guide", "open_item", "web_search", "web_fetch", "create_page", "update_page", "create_drawing", "create_database", "add_column", "add_row", "set_cell", "upsert_view", "set_view", "delete_element", "delete_row", "delete_column", "delete_view", "update_workspace_memory", "update_client_memory", "save_skill", "delete_skill", "check_quiz"]) {
     assert.ok(names.includes(required), `missing AI tool ${required}`);
   }
   assert.equal(new Set(names).size, names.length, "tool names are unique");
@@ -29,6 +29,9 @@ test("AI tools cover reading, navigation, pages, databases and AI workspace, wit
   assert.ok(createDrawing?.inputSchema?.properties?.pageId, "create_drawing accepts pageId");
   const addCol = aiTool("add_column") as any;
   assert.match(addCol?.description || "", /select|url|number/i);
+  const checkQuiz = aiTool("check_quiz") as any;
+  assert.match(checkQuiz?.description || "", /quiz/i);
+  assert.deepEqual(checkQuiz?.inputSchema?.required, ["id"]);
   assert.equal(aiTool("read_page")?.name, "read_page");
   assert.equal(aiTool("nope"), null);
   const specs = toolSpecsForProvider();
@@ -54,6 +57,7 @@ test("destructive AI actions require confirmation; reads and additive actions do
   }
   for (const [name, args] of [
     ["read_page", { id: "P1" }],
+    ["check_quiz", { id: "P1" }],
     ["create_page", { title: "New" }],
     ["update_page", { id: "P1", mode: "append", markdown: "more" }],
     ["web_search", { query: "OpenCode modes" }],

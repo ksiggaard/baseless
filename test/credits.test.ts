@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { CREDITS_SECTIONS, creditItems, CREDITS_ENTRY, creditsSelection, creditsBackSelection } from "../electron/renderer/credits-data.js";
 
-test("credits catalog has libraries and services sections, each item linked and licensed", () => {
+test("credits catalog has libraries, sound effects and services sections, each item linked and licensed", () => {
   const ids = CREDITS_SECTIONS.map((s) => s.id);
-  assert.deepEqual(ids, ["libraries", "services"]);
+  assert.deepEqual(ids, ["libraries", "sound-effects", "services"]);
   for (const sec of CREDITS_SECTIONS) {
     assert.ok(sec.title.length > 0);
     assert.ok(sec.items.length > 0);

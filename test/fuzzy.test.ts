@@ -120,18 +120,38 @@ test("highlightMatchSegments highlights all query tokens in a body snippet", () 
   assert.deepEqual(highlightMatchSegments("Text", ""), [{ text: "Text", match: false }]);
 });
 
-test("orderEmptyHits puts recents first, then favorites, then the rest without duplicates", () => {
+test("orderEmptyHits puts recents first (most recent first), then favorites, then the rest without duplicates", () => {
   const hits = [
-    { kind: "page", id: "a", title: "A" },
+    { kind: "page", id: "a", title: "A", favorite: true },
     { kind: "database", id: "b", title: "B" },
     { kind: "page", id: "c", title: "C", favorite: true },
     { kind: "page", id: "d", title: "D", favorite: true },
   ];
-  const ordered = orderEmptyHits(hits, { recentIds: ["b"], favoriteIds: ["c", "d"] });
-  assert.deepEqual(ordered.map((h: any) => h.id), ["b", "c", "d", "a"]);
+  const ordered = orderEmptyHits(hits, { recentIds: ["b", "d"], favoriteIds: ["c", "d"] });
+  assert.deepEqual(ordered.map((h: any) => h.id), ["b", "d", "c", "a"]);
   // Existing favorite flag on a hit also counts as favorite.
   const flagged = orderEmptyHits(hits, { favoriteIds: ["b"] });
-  assert.deepEqual(flagged.map((h: any) => h.id), ["b", "c", "d", "a"]);
+  assert.deepEqual(flagged.map((h: any) => h.id), ["b", "a", "c", "d"]);
+});
+
+test("fuzzy preview renders slideshows as slide cards and quizzes as question cards, not raw JSON/code blocks", () => {
+  const previewFn = /function renderFuzzyPreviewData\([\s\S]*?\n  \}/.exec(fuzzyView)?.[0] ?? "";
+  assert.ok(previewFn, "found renderFuzzyPreviewData");
+  assert.match(fuzzyView, /import \{[^}]*slideLayoutFor[^}]*\} from "\.\.\/slides-model\.js"/);
+  assert.match(fuzzyView, /import \{[^}]*parseQuizPage[^}]*\} from "\.\.\/quiz-model\.js"/);
+  assert.match(fuzzyView, /function renderFuzzySlidePreview\(/);
+  assert.match(fuzzyView, /function renderFuzzyQuizPreview\(/);
+  assert.match(fuzzyView, /renderFuzzySlidePreview\(d\)/);
+  assert.match(fuzzyView, /renderFuzzyQuizPreview\(d\)/);
+  assert.match(fuzzyView, /pageType === "slides"/);
+  assert.match(fuzzyView, /pageType === "quiz"/);
+  assert.match(fuzzyView, /slideLayoutFor\(/);
+  assert.match(fuzzyView, /parseQuizPage\(/);
+  assert.match(previewFn, /renderFuzzySlidePreview\(/);
+  assert.match(previewFn, /renderFuzzyQuizPreview\(/);
+  assert.match(css, /\.fuzzy-pv-slide\s*\{/);
+  assert.match(css, /\.fuzzy-pv-question\s*\{/);
+  assert.match(css, /\.fuzzy-pv-answer\.correct\s*\{/);
 });
 
 test("fuzzy finder wires accessibility, caching, snippet highlighting and create-page fallback", () => {
@@ -156,6 +176,7 @@ test("fuzzy finder wires accessibility, caching, snippet highlighting and create
   assert.match(fuzzyView, /function fuzzyCreatePageFromQuery\(/);
   assert.match(fuzzyView, /fuzzy-create-btn/);
   assert.match(fuzzyView, /rankResults\([\s\S]{0,160}\{\s*recentIds/);
+  assert.match(fuzzyView, /recentElements/);
   assert.match(guide, /recent/i);
   assert.match(guide, /favorite/i);
   assert.match(guide, /highlight/i);

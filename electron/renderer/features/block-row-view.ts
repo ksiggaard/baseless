@@ -6,6 +6,7 @@ import { moveBlock, moveBlockSideways, backspaceIntent, deleteIntent, arrowDownC
 import { isMermaidLang } from "../mermaid-block.js";
 import { spoilerRedactionLines } from "../spoiler-block.js";
 import { isSlidesPageData } from "../slides-model.js";
+import { isQuizPageData } from "../quiz-model.js";
 import { parseMarkdownBlocks, looksLikeMarkdown } from "../md-blocks.js";
 import { parseInlineConfig, serializeInlineConfig } from "../inline-database.js";
 import { isSingleUrl } from "../link-block.js";
@@ -88,6 +89,7 @@ export interface BlockRowViewContext {
   replaceBlockRowInPlace: any;
   rerenderMain: any;
   scheduleSlidesPreviewUpdate: any;
+  scheduleQuizPreviewUpdate?: any;
   selectBlockForKeyboard: any;
   selectEditableContents: any;
   selectWordAtPoint: any;
@@ -103,7 +105,7 @@ export interface BlockRowViewContext {
 }
 
 export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
-  const { applyBlockNav, applyCommand, applyLinkBlock, beginCaretDrag, blockEditorData, blockIsFullWidth, blocksCommit, caretClientRect, caretOffsetInEditable, clearBlockSelection, closeBlockMenu, closeSlash, currentReadonly, defaultTypeIcon, deleteMultiBlockSelection, deleteSelectedBlocks, domToMarkdown, editableTextLength, editorBlocks, ensureInlineScope, extendCaretSelection, extendSelectionAcrossBlocks, fetchLinkMeta, filteredCommands, focusBlock, getAudioRecording, getBlockMenu, getBodySaveTimer, getListTypes, getNonEditableBlocks, getSlash, getVideoRecording, indentBlock, inlineKeyFor, insertBlockBelow, insertBlockRowInPlace, insertImageFromFile, insertImageFromUrlBlock, isButtonBlockLang, isMultiBlockSelection, loadInlineTable, markdownInputRule, newBlock, onRecordingPage, openElement, openInlineDatabase, openLinkChooser, openSlash, outdentBlock, plainTextOfMarkdown, rangeFragmentMarkdown, removeBlockWithKeyboard, renderAudioBlock, renderAudioRecordingBlock, renderBlockMenu, renderButtonBlock, renderCodeBlock, renderDbViewTabs, renderDrawingBlock, renderEditableTable, renderGraphBlock, renderIconEl, renderImageBlock, renderLinkBlock, renderMathBlock, renderSlashMenu, renderSummaryBlock, renderTableBlock, renderVideoBlock, renderVideoRecordingBlock, replaceBlockRowInPlace, rerenderMain, scheduleSlidesPreviewUpdate, selectBlockForKeyboard, selectEditableContents, selectWordAtPoint, setActiveBlock, setBlockMenu, setEditableInlineHtml, setSpoilerRevealed, showToast, startBlockDrag, state, syncEditableInlineRendering, el } = ctx;
+  const { applyBlockNav, applyCommand, applyLinkBlock, beginCaretDrag, blockEditorData, blockIsFullWidth, blocksCommit, caretClientRect, caretOffsetInEditable, clearBlockSelection, closeBlockMenu, closeSlash, currentReadonly, defaultTypeIcon, deleteMultiBlockSelection, deleteSelectedBlocks, domToMarkdown, editableTextLength, editorBlocks, ensureInlineScope, extendCaretSelection, extendSelectionAcrossBlocks, fetchLinkMeta, filteredCommands, focusBlock, getAudioRecording, getBlockMenu, getBodySaveTimer, getListTypes, getNonEditableBlocks, getSlash, getVideoRecording, indentBlock, inlineKeyFor, insertBlockBelow, insertBlockRowInPlace, insertImageFromFile, insertImageFromUrlBlock, isButtonBlockLang, isMultiBlockSelection, loadInlineTable, markdownInputRule, newBlock, onRecordingPage, openElement, openInlineDatabase, openLinkChooser, openSlash, outdentBlock, plainTextOfMarkdown, rangeFragmentMarkdown, removeBlockWithKeyboard, renderAudioBlock, renderAudioRecordingBlock, renderBlockMenu, renderButtonBlock, renderCodeBlock, renderDbViewTabs, renderDrawingBlock, renderEditableTable, renderGraphBlock, renderIconEl, renderImageBlock, renderLinkBlock, renderMathBlock, renderSlashMenu, renderSummaryBlock, renderTableBlock, renderVideoBlock, renderVideoRecordingBlock, replaceBlockRowInPlace, rerenderMain, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard, selectEditableContents, selectWordAtPoint, setActiveBlock, setBlockMenu, setEditableInlineHtml, setSpoilerRevealed, showToast, startBlockDrag, state, syncEditableInlineRendering, el } = ctx;
   function renderInlineDatabaseBlock(block: any, uid: any, blocks: any) {
     const sel = state.selection;
     const config = parseInlineConfig(block.text);
@@ -452,6 +454,7 @@ export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
           syncEditableInlineRendering(target, block.text || "");
         }
         if (isSlidesPageData(state.selection && state.selection.data)) scheduleSlidesPreviewUpdate();
+        else if (isQuizPageData(state.selection && state.selection.data)) scheduleQuizPreviewUpdate?.();
       },
       onkeydown: (e: any) => onBlockKeydown(e, block, blocks.indexOf(block), blocks),
       onfocus: () => setActiveBlock(uid),

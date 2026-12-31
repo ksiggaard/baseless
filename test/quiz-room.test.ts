@@ -1,0 +1,530 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseQuizPage } from "../electron/renderer/quiz-model.js";
+import { createQuizRoom } from "../electron/web-server/quiz-room.js";
+
+const h = (text: string) => ({ type: "h2", text });
+const p = (text: string) => ({ type: "paragraph", text });
+const todo = (text: string, correct: boolean) => ({ type: "todo", text, checked: correct });
+const div = () => ({ type: "divider" });
+const quizBlock = (obj: unknown) => ({ type: "code", lang: "quiz", text: JSON.stringify(obj) });
+
+function sampleQuiz() {
+  return parseQuizPage({
+    properties: { quiz_auto_advance: true, quiz_auto_advance_seconds: 5, quiz_speed_bonus: true },
+    blocks: [
+      h("Q1 multiple partial"),
+      todo("A", true),
+      todo("B", true),
+      todo("C", false),
+      quizBlock({ timeLimit: 10, points: 1000, answerDelay: 0 }),
+      div(),
+      h("Q2 untimed single"),
+      todo("Yes", true),
+      todo("No", false),
+      quizBlock({ timeLimit: 0, points: 500, answerDelay: 0 }),
+    ],
+  });
+}
+
+test("quiz room runs lobby -> question -> results -> auto-advance -> finished with ephemeral state", () => {
+  const room = createQuizRoom({ quiz: sampleQuiz(), code: "ABC123", hostToken: "secret-host", passcode: "PASS99" });
+  assert.equal(room.phase, "lobby");
+  assert.equal(room.revision, 0);
+  assert.equal(room.verifyPasscode("PASS99"), true);
+  assert.equal(room.verifyPasscode("wrong"), false);
+  assert.equal(room.hostState().joinPasscode, "PASS99");
+  room.addPlayer("s1", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("s2", "Grace", "not-a-color", "x".repeat(20));
+  let p1: any = room.playerState("s1");
+  assert.equal("joinPasscode" in p1, false);
+  assert.equal(p1.phase, "lobby");
+  assert.equal(p1.playerCount, 2);
+  assert.equal(p1.question, null);
+  assert.equal(p1.you.color, "#4f8cff");
+  assert.equal(p1.you.emoji, "🦊");
+  assert.notEqual(room.playerState("s2").you.color, "not-a-color", "invalid colors fall back");
+  assert.ok(room.playerState("s2").you.emoji.length <= 8);
+
+  room.start(1000);
+  assert.equal(room.phase, "question");
+  p1 = room.playerState("s1");
+  assert.equal(p1.questionIndex, 0);
+  assert.equal(p1.totalQuestions, 2);
+  assert.equal(p1.deadlineAt, 11000);
+  assert.deepEqual(p1.question.options.map((o: any) => o.text), ["A", "B", "C"]);
+  assert.equal("correct" in p1.question.options[0], false, "player payload hides correct flags");
+  const host: any = room.hostState();
+  assert.equal(host.question.options[0].correct, true, "host payload includes correctness");
+  assert.equal(JSON.stringify(host).includes("secret-host"), false, "host token never in state");
+
+  const a = p1.question.options[0].id;
+  const b = p1.question.options[1].id;
+  const c = p1.question.options[2].id;
+  assert.equal(room.submitAnswer("s1", "q1", [a], 6000).ok, true);
+  assert.equal(room.submitAnswer("s1", "q1", [a], 6500).duplicate, true, "same answer retry is idempotent");
+  assert.equal(room.submitAnswer("s1", "q1", [b], 6500).ok, false, "changed answer rejected");
+  assert.equal(room.submitAnswer("nobody", "q1", [a], 5000).ok, false);
+  assert.equal(room.submitAnswer("s2", "q1", ["not-an-option"], 5000).ok, false);
+  assert.equal(room.playerState("s1").you.answered, true);
+  assert.equal(room.playerState("s1").results, undefined, "results hidden while question open");
+  const midHost: any = room.hostState();
+  assert.equal(midHost.players.find((p: any) => p.id === "s1").answered, true);
+  assert.equal(midHost.players.find((p: any) => p.id === "s2").answered, false);
+
+  assert.equal(room.tick(10999), false);
+  assert.equal(room.phase, "question");
+  assert.equal(room.tick(11000), true, "deadline locks the question");
+  assert.equal(room.phase, "results");
+  const res: any = room.playerState("s1");
+  assert.deepEqual(res.correctIds, [a, b]);
+  assert.equal(res.results.answered, 1);
+  assert.equal(res.results.counts[c], 0);
+  assert.ok(res.you.score > 0);
+  assert.equal(res.leaderboard.length, 2);
+  assert.equal(res.leaderboard[0].score >= res.leaderboard[1].score, true);
+  assert.equal(room.submitAnswer("s1", "q1", [b], 12000).ok, false, "late answer rejected");
+
+  assert.equal(room.tick(15999), false);
+  assert.equal(room.tick(16000), true, "auto-advance after results delay");
+  assert.equal(room.phase, "question");
+  assert.equal(room.playerState("s1").questionIndex, 1);
+  assert.equal(room.playerState("s1").deadlineAt, null, "untimed question has no deadline");
+  assert.equal(room.tick(999999), false, "untimed question never auto-locks");
+
+  assert.equal(room.submitAnswer("s1", "q2", [room.playerState("s1").question.options[0].id], 20000).ok, true);
+  assert.equal(room.hostCommand("lock", 21000).ok, true);
+  assert.equal(room.phase, "results");
+  assert.equal(room.tick(26000), true);
+  assert.equal(room.phase, "finished");
+  assert.equal(room.hostState().phase, "finished");
+});
+
+test("all players answering locks the question and exposes score gains", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
+    blocks: [h("Q"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 20, points: 600, answerDelay: 0 })],
+  });
+  const room = createQuizRoom({ quiz, code: "ALL", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Grace", "#4fb286", "🐼");
+  room.start(1000);
+  const opts = room.playerState("a").question.options;
+  assert.equal(room.submitAnswer("a", "q1", [opts[0].id], 2000).ok, true);
+  assert.equal(room.phase, "question", "waits for the other player");
+  const submit = room.submitAnswer("b", "q1", [opts[1].id], 3000);
+  assert.equal(submit.ok, true);
+  assert.equal(submit.locked, true);
+  assert.equal(room.phase, "results");
+  const host: any = room.hostState();
+  const ada = host.players.find((p: any) => p.id === "a");
+  const grace = host.players.find((p: any) => p.id === "b");
+  assert.equal(ada.answered, true);
+  assert.equal(ada.pointsGained, 600);
+  assert.equal(ada.correct, true);
+  assert.equal(grace.pointsGained, 0);
+  assert.equal(host.leaderboard[0].id, "a");
+});
+
+test("question answer delay reveals options after the configured delay and starts the timer then", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_default_delay: 2 },
+    blocks: [h("Delayed"), todo("A", true), todo("B", false), quizBlock({ timeLimit: 5, answerDelay: 3, points: 500 })],
+  });
+  const room = createQuizRoom({ quiz, code: "DLY", hostToken: "h" });
+  room.addPlayer("p", "Pat");
+  room.start(1000);
+  let state: any = room.playerState("p");
+  assert.equal(state.optionsReady, false);
+  assert.equal(state.optionsAvailableAt, 4000);
+  assert.equal(state.shownAt, 1000);
+  assert.equal(state.startedAt, 4000);
+  assert.equal(state.deadlineAt, 9000, "timer starts when options become available");
+  assert.deepEqual(state.question.options, [], "options are withheld until ready");
+  assert.equal(room.submitAnswer("p", "q1", ["o1"], 2000).ok, false);
+  assert.equal(room.tick(3999), false);
+  assert.equal(room.tick(4000), true, "delay completion bumps revision");
+  state = room.playerState("p");
+  assert.equal(state.optionsReady, true);
+  assert.equal(state.question.options.length, 2);
+  assert.equal(room.submitAnswer("p", "q1", [state.question.options[0].id], 5000).ok, true);
+  assert.equal(room.phase, "results", "single player answering also locks");
+});
+
+test("question payload carries promptParts so host and phones style a paragraph below the question as body text", () => {
+  const quiz = parseQuizPage({
+    properties: {},
+    blocks: [
+      { type: "heading", level: 2, text: "Mor tager en pause på en bænk..." },
+      { type: "paragraph", text: "Hvor er vi henne?" },
+      todo("A", true), todo("B", false),
+      quizBlock({ timeLimit: 20, answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "PARTS", hostToken: "h" });
+  room.addPlayer("p", "Pat");
+  room.start(1000);
+  for (const st of [room.hostState(), room.playerState("p")]) {
+    assert.deepEqual(st.question.promptParts.lead, ["Mor tager en pause på en bænk..."]);
+    assert.deepEqual(st.question.promptParts.rest, ["Hvor er vi henne?"]);
+  }
+});
+
+test("Skip wait reveals the answer options immediately during a text answer delay", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_default_delay: 2 },
+    blocks: [h("Delayed"), todo("A", true), todo("B", false), quizBlock({ timeLimit: 5, answerDelay: 30 })],
+  });
+  const room = createQuizRoom({ quiz, code: "SKIP", hostToken: "h" });
+  room.addPlayer("p", "Pat");
+  room.start(1000);
+  assert.equal(room.playerState("p").optionsReady, false);
+  const before = room.hostState().revision;
+  const res = room.hostCommand("skip-wait", 2000);
+  assert.equal(res.ok, true);
+  const state = room.playerState("p");
+  assert.equal(state.optionsReady, true, "skip-wait makes the options available now");
+  assert.equal(state.optionsAvailableAt, 2000);
+  assert.equal(state.startedAt, 2000, "the timer starts when the host skipped the wait");
+  assert.equal(state.deadlineAt, 7000);
+  assert.ok(state.revision > before, "state change is broadcast");
+  assert.equal(state.question.options.length, 2);
+  assert.equal(room.hostCommand("skip-wait", 3000).ok, false, "nothing left to skip once options are ready");
+});
+
+test("all-or-nothing override, speed bonus toggle and manual host controls", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [
+      h("Multi hard"),
+      todo("1", true),
+      todo("2", true),
+      todo("3", false),
+      quizBlock({ timeLimit: 10, points: 1000, scoring: "all_or_nothing", answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "XYZ", hostToken: "h" });
+  room.addPlayer("p", "Pat");
+  assert.equal(room.hostCommand("next", 0).ok, false, "cannot advance from lobby with next");
+  room.start(1000);
+  const options = room.playerState("p").question.options;
+  const [o1, o2] = options;
+  assert.equal(room.submitAnswer("p", "q1", [o1.id], 1500).ok, true);
+  room.hostCommand("lock", 2000);
+  assert.equal(room.playerState("p").you.score, 0, "partial selection earns nothing in all-or-nothing");
+  assert.equal(room.phase, "results");
+  assert.equal(room.tick(999999), false, "autoAdvance false stays on results");
+  assert.equal(room.hostCommand("next", 3000).ok, true);
+  assert.equal(room.phase, "finished");
+});
+
+test("shuffle flags, invalid/empty quiz and host commands are safe", () => {
+  const bad = createQuizRoom({ quiz: parseQuizPage({ blocks: [], properties: {} }), code: "BAD", hostToken: "h" });
+  assert.equal(bad.start(0).ok, false);
+  assert.equal(bad.start(0).ok, false);
+  const quiz = parseQuizPage({
+    properties: { quiz_shuffle_answers: false },
+    blocks: [h("Q"), todo("Correct", true), todo("Wrong", false), quizBlock({ timeLimit: 0 })],
+  });
+  const room = createQuizRoom({ quiz, code: "ONE", hostToken: "h" });
+  room.addPlayer("p", "P");
+  assert.equal(room.hostCommand("start", 100).ok, true);
+  assert.equal(room.hostCommand("bogus", 200).ok, false);
+  assert.equal(room.hostCommand("finish", 300).ok, true);
+  assert.equal(room.phase, "finished");
+  assert.deepEqual(room.playerState("p").leaderboard, [{ id: "p", name: "P", score: 0, rank: 1, color: "#4f8cff", emoji: "🙂" }]);
+});
+
+
+test("quiz room authorizes page and per-question background media paths", () => {
+  const quiz = parseQuizPage({
+    properties: { page_type: "quiz", quiz_background: "assets/page-bg.jpg" },
+    blocks: [
+      h("Q1"),
+      todo("Yes", true),
+      todo("No", false),
+      quizBlock({ backgroundImage: "assets/q1-bg.jpg" }),
+      div(),
+      h("Q2"),
+      todo("A", true),
+      todo("B", false),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "BG", hostToken: "h" });
+  assert.equal(room.hasMediaPath("assets/page-bg.jpg"), true);
+  assert.equal(room.hasMediaPath("assets/q1-bg.jpg"), true);
+  assert.equal(room.hasMediaPath("assets/other.jpg"), false);
+  room.addPlayer("local", "You");
+  room.start(1000);
+  const player: any = room.playerState("local");
+  assert.equal(player.question.backgroundImage, "assets/q1-bg.jpg");
+  room.advance(2000);
+  const host: any = room.hostState();
+  room.advance(2000);
+  assert.equal(room.playerState("local").question.backgroundImage, "assets/page-bg.jpg");
+});
+
+
+test("quiz room withholds options until a YouTube video finishes, then starts the timer", () => {
+  const quiz = parseQuizPage({
+    properties: { page_type: "quiz", quiz_default_delay: 1 },
+    blocks: [
+      h("Watch this"),
+      p("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10&end=25"),
+      p("???"),
+      todo("Yes", true),
+      todo("No", false),
+      quizBlock({ timeLimit: 10, points: 500 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "VID", hostToken: "h" });
+  room.addPlayer("p", "Pat");
+  room.start(1000);
+  let state: any = room.playerState("p");
+  assert.equal(state.waitingForVideo, true);
+  assert.equal(state.optionsReady, false);
+  assert.equal(state.deadlineAt, null);
+  assert.equal(state.question.media[0].start, 10);
+  assert.equal(state.question.media[0].end, 25);
+  assert.deepEqual(state.question.options, []);
+  assert.equal(room.submitAnswer("p", "q1", ["o1"], 2000).ok, false);
+  assert.equal(room.tick(1500), false);
+  const done = room.hostCommand("video-done", 3000);
+  assert.equal(done.ok, true);
+  state = room.playerState("p");
+  assert.equal(state.waitingForVideo, false);
+  assert.equal(state.optionsReady, true);
+  assert.equal(state.startedAt, 3000);
+  assert.equal(state.deadlineAt, 13000, "question timer starts after the video ends");
+  assert.equal(state.question.options.length, 2);
+});
+
+test("number-guess question: guesses accepted, closest wins on lock, results expose target and distances", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [
+      h("Which year did the first iPhone launch?"),
+      quizBlock({ type: "number", answer: 2007, step: 1, unit: "", timeLimit: 30, points: 1000, answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "NUM", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Bo", "#4fb286", "🐼");
+  room.addPlayer("c", "Cy", "#e6a23c", "🦊");
+  room.start(1000);
+  let state: any = room.playerState("a");
+  assert.equal(state.question.type, "number");
+  assert.equal(state.question.answer, undefined, "target is hidden while the question is open");
+  assert.equal(state.question.unit, "");
+  assert.equal(state.question.step, 1);
+  assert.equal(state.question.options.length, 0);
+  assert.equal(room.submitAnswer("a", "q1", [2012], 5000).ok, true);
+  assert.equal(room.submitAnswer("b", "q1", [1990], 5000).ok, true);
+  assert.equal(room.submitAnswer("c", "q1", [2005], 6000).ok, true);
+  // duplicate / invalid guesses
+  assert.equal(room.submitAnswer("c", "q1", [2006], 6500).ok, false);
+  assert.equal(room.submitAnswer("c", "q1", [2005], 6500).duplicate, true);
+  assert.equal(room.phase, "results", "all players guessed → locks");
+  state = room.playerState("a");
+  assert.equal(state.question.answer, 2007, "target revealed in results");
+  assert.equal(state.correctIds, undefined);
+  assert.equal(state.numberResults.target, 2007);
+  assert.deepEqual(state.numberResults.winnerIds, ["c"]);
+  const guesses = Object.fromEntries(state.numberResults.results.map((r: any) => [r.id, r]));
+  assert.equal(guesses.c.value, 2005);
+  assert.equal(guesses.c.distance, 2);
+  assert.equal(guesses.c.points, 1000);
+  assert.equal(guesses.a.distance, 5);
+  assert.equal(guesses.a.points, 0);
+  assert.equal(guesses.b.distance, 17);
+  assert.equal(guesses.b.points, 0);
+  // host state includes the guess values + distances too
+  const host: any = room.hostState();
+  assert.equal(host.numberResults.target, 2007);
+  assert.equal(host.players.find((p: any) => p.id === "c").pointsGained, 1000);
+  assert.equal(host.players.find((p: any) => p.id === "c").answered, true);
+  assert.equal(host.players.find((p: any) => p.id === "a").pointsGained, 0);
+  // Tie: two closest guesses both win.
+  const quiz2 = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [h("Tie"), quizBlock({ type: "number", answer: 100, timeLimit: 30, points: 500, answerDelay: 0 })],
+  });
+  const room2 = createQuizRoom({ quiz: quiz2, code: "TIE", hostToken: "h" });
+  room2.addPlayer("a", "Ada"); room2.addPlayer("b", "Bo");
+  room2.start(1000);
+  room2.submitAnswer("a", "q1", [102], 2000);
+  room2.submitAnswer("b", "q1", [98], 2000);
+  const r2: any = room2.hostState();
+  assert.deepEqual([...r2.numberResults.winnerIds].sort(), ["a", "b"]);
+  assert.equal(r2.players.find((p: any) => p.id === "a").pointsGained, 500);
+  assert.equal(r2.players.find((p: any) => p.id === "b").pointsGained, 500);
+  // One player only locks on guess.
+  const room3 = createQuizRoom({ quiz: quiz2, code: "ONE", hostToken: "h" });
+  room3.addPlayer("a", "Ada");
+  room3.start(1000);
+  assert.equal(room3.submitAnswer("a", "q1", [100], 2000).locked, true);
+  assert.equal(room3.phase, "results");
+});
+
+test("round separator pauses on a round title card until the host resumes, or auto-resumes when timed", () => {
+  const h2 = (text: string) => ({ type: "h2", text });
+  const quiz = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [
+      h2("Round 1 — Warm-up"),
+      { type: "paragraph", text: "Easy questions first." },
+      quizBlock({ round: "Round 1", roundTime: 0, icon: "🎉", backgroundImage: "assets/round.jpg", backgroundDim: 60 }),
+      div(),
+      h2("Q1"), todo("A", true), todo("B", false), quizBlock({ timeLimit: 20, answerDelay: 0, points: 500 }),
+      div(),
+      h2("Round 2 — Finale"),
+      quizBlock({ round: "Round 2", roundTime: 5 }),
+      div(),
+      h2("Q2"), todo("C", true), todo("D", false), quizBlock({ timeLimit: 20, answerDelay: 0, points: 500 }),
+    ],
+  });
+  assert.equal(quiz.questions.length, 2);
+  const room = createQuizRoom({ quiz, code: "RND", hostToken: "h" });
+  room.addPlayer("a", "Ada");
+  room.addPlayer("b", "Bo");
+  // start → round 1 card first (manual: no auto timer)
+  room.start(1000);
+  let host: any = room.hostState();
+  assert.equal(room.phase, "round");
+  assert.equal(host.round.title, "Round 1");
+  assert.equal(host.round.subtitle, "Round 1 — Warm-up\nEasy questions first.");
+  assert.equal(host.round.manual, true);
+  assert.equal(host.round.autoResumeAt, null);
+  assert.equal(host.round.icon, "🎉");
+  assert.equal(host.round.backgroundImage, "assets/round.jpg");
+  assert.equal(host.round.backgroundDim, 60);
+  assert.equal(room.hasMediaPath("assets/round.jpg"), true, "round background image is allowed for phones");
+  assert.equal(room.questionIndex, 0);
+  assert.equal(room.tick(999999), false, "manual round waits for the host");
+  assert.equal(room.phase, "round");
+  // host resumes
+  const resumed = room.hostCommand("next", 2000);
+  assert.equal(resumed.ok, true);
+  assert.equal(room.phase, "question");
+  const q1 = room.playerState("a");
+  assert.equal(q1.question.id, "q1");
+  assert.equal(q1.deadlineAt, 22000, "timer starts when the round is resumed");
+  // answer + lock + next → round 2 (timed 5s)
+  room.submitAnswer("a", "q1", ["o1"], 3000);
+  room.submitAnswer("b", "q1", ["o2"], 3000);
+  assert.equal(room.phase, "results");
+  assert.equal(room.hostCommand("next", 4000).ok, true);
+  host = room.hostState();
+  assert.equal(room.phase, "round");
+  assert.equal(host.round.title, "Round 2");
+  assert.equal(host.round.manual, false);
+  assert.equal(host.round.timeLimit, 5);
+  assert.equal(host.round.autoResumeAt, 9000);
+  assert.deepEqual(host.round.media, []);
+  assert.equal(room.tick(8999), false);
+  assert.equal(room.tick(9000), true, "timed round auto-resumes");
+  assert.equal(room.phase, "question");
+  const q2 = room.playerState("a");
+  assert.equal(q2.question.id, "q2");
+  assert.equal(q2.deadlineAt, 29000, "timer starts when the round auto-resumes");
+  // host can also resume a timed round early
+  const room2 = createQuizRoom({ quiz, code: "RND2", hostToken: "h" });
+  room2.addPlayer("a", "Ada");
+  room2.start(1000);
+  assert.equal(room2.phase, "round");
+  assert.equal(room2.hostCommand("round-done", 1500).ok, true);
+  assert.equal(room2.phase, "question");
+  // player state exposes the round card too (phones)
+  const room3 = createQuizRoom({ quiz, code: "RND3", hostToken: "h" });
+  room3.addPlayer("p", "Pat");
+  room3.start(1000);
+  const ps: any = room3.playerState("p");
+  assert.equal(ps.phase, "round");
+  assert.equal(ps.round.title, "Round 1");
+  assert.equal(ps.round.manual, true);
+});
+
+test("start can begin at a chosen question index, skipping earlier questions and round cards", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [
+      h("Q1"), todo("A", true), todo("B", false), quizBlock({ timeLimit: 10, answerDelay: 0, points: 100 }),
+      div(),
+      h("Round 2"),
+      quizBlock({ round: "Round 2", roundTime: 0 }),
+      div(),
+      h("Q2"), todo("C", true), todo("D", false), quizBlock({ timeLimit: 10, answerDelay: 0, points: 200 }),
+      div(),
+      h("Q3"), todo("E", true), todo("F", false), quizBlock({ timeLimit: 10, answerDelay: 0, points: 300 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "MID", hostToken: "h" });
+  room.addPlayer("a", "Ada");
+  const res: any = room.start(1000, { startIndex: 1 });
+  assert.equal(res.ok, true);
+  assert.equal(room.phase, "question", "round card is skipped when jumping straight to a question");
+  const st: any = room.playerState("a");
+  assert.equal(st.questionIndex, 1);
+  assert.equal(st.question.id, "q2");
+  assert.equal(st.deadlineAt, 11000, "timer starts at the chosen question");
+  // Advance goes on to q3 normally.
+  room.hostCommand("lock", 2000);
+  assert.equal(room.phase, "results");
+  room.hostCommand("next", 3000);
+  assert.equal(room.playerState("a").question.id, "q3");
+  // Out-of-range indexes clamp safely.
+  const room2 = createQuizRoom({ quiz, code: "MID2", hostToken: "h" });
+  room2.addPlayer("a", "Ada");
+  room2.start(1000, { startIndex: 99 });
+  assert.equal(room2.playerState("a").question.id, "q3");
+  const room3 = createQuizRoom({ quiz, code: "MID3", hostToken: "h" });
+  room3.addPlayer("a", "Ada");
+  room3.start(1000, { startIndex: -4 });
+  assert.equal(room3.playerState("a").question.id, "q1", "negative startIndex clamps to the first question");
+});
+
+test("closest-number question exposes format/input/scoring options and proximity scoring pays runners-up", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [
+      h("How many?"),
+      quizBlock({ type: "number", answer: 100, step: 2, thousands: false, decimals: 0, input: "slider", min: 50, max: 150, scoring: "proximity", timeLimit: 30, points: 1000, answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "PRX", hostToken: "h" });
+  room.addPlayer("a", "Ada"); room.addPlayer("b", "Bo"); room.addPlayer("c", "Cy");
+  room.start(1000);
+  const st: any = room.playerState("a");
+  assert.equal(st.question.input, "slider");
+  assert.equal(st.question.thousands, false);
+  assert.equal(st.question.decimals, 0);
+  assert.equal(st.question.scoring, "proximity");
+  assert.equal(st.question.answer, undefined, "target hidden while open");
+  room.submitAnswer("a", "q1", [102], 2000); // d=2
+  room.submitAnswer("b", "q1", [104], 2000); // d=4 → 500
+  room.submitAnswer("c", "q1", [110], 2000); // d=10 → 200
+  const host: any = room.hostState();
+  assert.equal(host.phase, "results");
+  assert.equal(host.question.answer, 100);
+  assert.equal(host.numberResults.input, "slider");
+  assert.equal(host.numberResults.thousands, false);
+  const byId = Object.fromEntries(host.players.map((p: any) => [p.id, p]));
+  assert.equal(byId.a.pointsGained, 1000);
+  assert.equal(byId.b.pointsGained, 500);
+  assert.equal(byId.c.pointsGained, 200);
+  // Default scoring is still winner-takes-all.
+  const quiz2 = parseQuizPage({
+    properties: { quiz_speed_bonus: false, quiz_auto_advance: false },
+    blocks: [h("N"), quizBlock({ type: "number", answer: 100, timeLimit: 30, points: 1000, answerDelay: 0 })],
+  });
+  const room2 = createQuizRoom({ quiz: quiz2, code: "CLS", hostToken: "h" });
+  room2.addPlayer("a", "Ada"); room2.addPlayer("b", "Bo");
+  room2.start(1000);
+  assert.equal(room2.playerState("a").question.scoring, "closest");
+  room2.submitAnswer("a", "q1", [102], 2000);
+  room2.submitAnswer("b", "q1", [104], 2000);
+  const h2: any = room2.hostState();
+  const p2 = Object.fromEntries(h2.players.map((p: any) => [p.id, p]));
+  assert.equal(p2.a.pointsGained, 1000);
+  assert.equal(p2.b.pointsGained, 0);
+});

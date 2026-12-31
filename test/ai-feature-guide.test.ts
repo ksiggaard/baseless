@@ -29,6 +29,7 @@ const REQUIRED_TOPICS = [
   "charts-summaries",
   "drawings",
   "slides",
+  "quizzes",
 ];
 
 test("built-in feature guide uses progressive disclosure with compact index and detailed topics", () => {
@@ -125,6 +126,22 @@ test("built-in feature guide uses progressive disclosure with compact index and 
   assert.match(byId["slides"], /section/);
   assert.ok(byId["slides"].length > 900);
 
+  assert.match(byId["quizzes"], /page_type/);
+  assert.match(byId["quizzes"], /quiz/);
+  assert.match(byId["quizzes"], /```quiz/);
+  assert.match(byId["quizzes"], /\?\?\?/);
+  assert.match(byId["quizzes"], /---/);
+  assert.match(byId["quizzes"], /\[x\]/);
+  assert.match(byId["quizzes"], /\[ \]/);
+  assert.match(byId["quizzes"], /check_quiz/);
+  assert.match(byId["quizzes"], /quiz_shuffle_answers/);
+  assert.match(byId["quizzes"], /shuffle.*answer|answer.*shuffle/i);
+  assert.match(byId["quizzes"], /random/i);
+  assert.match(byId["quizzes"], /timeLimit/);
+  assert.match(byId["quizzes"], /answerDelay/);
+  assert.match(byId["quizzes"], /points/);
+  assert.ok(byId["quizzes"].length > 1000);
+
   const partial = featureGuideFor(["buttons", "not-a-topic"]);
   assert.equal(partial.sections.length, 1);
   assert.equal(partial.sections[0]!.id, "buttons");
@@ -170,6 +187,14 @@ test("advanced AI tool schemas and property normalization support pages, views, 
   assert.match(updatePage.description, /```graph/);
   const readGuide = aiTool("read_feature_guide") as any;
   assert.match(readGuide.description, /math|graphing/i);
+  assert.match(readGuide.description, /quiz/i);
+  assert.match(createPage.description, /quiz/i);
+  assert.match(updatePage.description, /quiz/i);
+  const checkQuiz = aiTool("check_quiz") as any;
+  assert.ok(checkQuiz, "check_quiz tool exists");
+  assert.match(checkQuiz.description, /quiz/i);
+  assert.match(checkQuiz.description, /valid|error|warning/i);
+  assert.deepEqual(checkQuiz.inputSchema.required, ["id"]);
 
   const upsert = aiTool("upsert_view") as any;
   for (const key of ["layout", "list_items", "board", "calendar", "dashboard", "timeline", "hidden_columns", "hidden_groups", "hide_ungrouped", "group_order", "row_formatting", "summaries", "open_mode"]) {
@@ -222,10 +247,12 @@ test("renderer serves feature guides, docs and ADR explain progressive disclosur
   assert.match(aiPanel, /import \{[^}]*featureGuideFor[^}]*\} from "\.\.\/\.\.\/ai-feature-guide\.js"/);
   assert.match(aiPanel, /case "read_feature_guide":/);
   assert.match(aiPanel, /featureGuideFor\(/);
+  assert.match(aiPanel, /case "check_quiz":/);
+  assert.match(aiPanel, /checkQuizPage/);
   assert.ok(existsSync(new URL("../electron/ai-feature-guide.d.ts", import.meta.url)));
   assert.match(guide, /read_feature_guide/);
   assert.match(guide, /progressive disclosure/i);
-  for (const word of ["buttons", "formulas", "recurring", "drawings", "charts", "dashboards", "timelines", "calendars", "lists", "tables", "slides", "math", "graphing"]) {
+  for (const word of ["buttons", "formulas", "recurring", "drawings", "charts", "dashboards", "timelines", "calendars", "lists", "tables", "slides", "quizzes", "check_quiz", "math", "graphing"]) {
     assert.match(guide, new RegExp(word, "i"), `AI guide mentions ${word}`);
   }
   assert.match(adr, /progressive disclosure/i);

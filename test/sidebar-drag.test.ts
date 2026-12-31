@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { computeSidebarDrop } from "../electron/renderer/sidebar-drag.js";
+import { computeSidebarDrop, sidebarDropDecoration } from "../electron/renderer/sidebar-drag.js";
 
 // Row layout used by the tests:
 //   A (page, depth 0)          y 0..28
@@ -137,4 +138,24 @@ test("child into a collapsed page: index counts siblings without hidden rows", (
   assert.equal(d?.mode, "child");
   assert.equal(d?.parentId, "A");
   assert.equal(d?.index, 0);
+});
+
+test("sidebar drop decoration appends a page link when dropped onto a page row", () => {
+  const target = rows[0];
+  const rect = { left: 100, right: 340, top: 0, bottom: 28, height: 28 };
+  const d = sidebarDropDecoration({
+    y: 14, rect, kind: "page", id: "A", draggedId: "B", depth: 0,
+  });
+  assert.deepEqual(d, { kind: "append-page-link", mode: "append", targetId: "A", parentId: "A", index: 0, depth: 1, x: 100, y: 28, left: 116, width: 220 });
+  assert.equal(sidebarDropDecoration({ y: 1, rect, kind: "page", id: "A", draggedId: "B", depth: 0 }), null, "top edge still reorders");
+  assert.equal(sidebarDropDecoration({ y: 27, rect, kind: "page", id: "A", draggedId: "B", depth: 0 }), null, "bottom edge still reorders");
+  assert.equal(sidebarDropDecoration({ y: 14, rect, kind: "page", id: "B", draggedId: "B", depth: 0 }), null, "cannot drop onto itself");
+  assert.equal(sidebarDropDecoration({ y: 14, rect, kind: "database", id: "D", draggedId: "B", depth: 0 }), null, "databases still accept tree drops");
+  const source = readFileSync(new URL("../electron/renderer/features/sidebar-feature.ts", import.meta.url), "utf8");
+  assert.match(source, /sidebarDropDecoration\(/);
+  assert.match(source, /append-page-link/);
+  assert.match(source, /appendPageReference\(d\.targetId, element\.id\)/);
+  assert.match(source, /api\.request\("move_element", \{ kind: element\.kind, id: element\.id, parent_id: d\.targetId, index: 0 \}\)/);
+  assert.match(source, /state\.expanded\.add\(d\.targetId\)/);
+  assert.match(source, /appendPageRef/);
 });
