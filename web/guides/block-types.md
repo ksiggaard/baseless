@@ -44,7 +44,7 @@ Boxes and columns nest freely.
 :::
 ```
 
-Containers work on ordinary pages and on slides. You author boxes and column weights in the markdown source; the editor renders them.
+Containers work on ordinary pages and on slides. In the editor, the block handle menu's **Box ▸** wraps or unwraps a box, picks its colour variant and edits its title (the same `::: box` grouping), and **Columns ▸** adds or removes columns. Pasting a `::: box` or `::: columns` block from markdown keeps its grouping, and you can still author the markdown directly.
 
 ## Tables
 

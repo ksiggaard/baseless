@@ -152,6 +152,28 @@ Write normally, then use these blocks:
   frame a two-column comparison in one box. On slides each box renders as a
   card (in the Cards layout a box is one card) and inside cards groups its
   blocks. The same containers work on ordinary pages.
+  In the editor, open a block's handle menu and choose **Box ▸** to **Wrap in
+  box** / **Remove box**, pick a variant colour, or type a **Title** — it is
+  the same `::: box` metadata. Boxes render as tinted cards in the editor with
+  an inline title field; pasting `:::` markdown also keeps the grouping.
+  **How slides group blocks:** the Cards layout puts every *group* of body
+  blocks in its own card, where a group is one list, a run of consecutive
+  images, a single block (a paragraph, heading, table, code block…) or one
+  `::: box`. So a slide with a bullet list followed by three paragraphs shows
+  four cards; wrap the paragraphs in one `::: box` (or pick the **Content**
+  layout) to get a single card with those blocks grouped together. In markdown
+  the same slide is:
+
+  ```markdown
+  ::: box tip One card
+  Hej
+
+  - Hej
+  - Hej
+
+  He
+  :::
+  ```
 - **Move or copy a block to another page** — drag the block's handle (the
   dotted grip on its left) onto a page row in the sidebar, or open the block
   handle menu and choose **Move to page…** or **Copy to page…** and pick a
@@ -162,7 +184,8 @@ Write normally, then use these blocks:
   order. Read-only workspaces and locked pages cannot be changed.
 - **Block context menu** — right-click a block (or click its dotted handle) for
   block actions such as **Copy**, **Cut**, **Paste**, **Duplicate**, **Delete**,
-  **Turn into ▸** and **Columns ▸**. Every action shows a small icon, like the
+  **Turn into ▸**, **Columns ▸** and **Box ▸** (wrap/unwrap a `::: box`, pick
+  its variant colour, edit its title). Every action shows a small icon, like the
   sidebar page menu. Link blocks also offer **Copy link**, which copies the
   URL to the system clipboard.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a
@@ -442,7 +465,9 @@ Omarchy), slides safely fall back to the active app theme. Gradients sit
 on top of the background image to keep text readable; the lighter gradient
 switches slide text to a dark ink. Auto layouts adapt to their content: single
 headings become title/section slides, consecutive images become an image
-grid, multiple independent body blocks become cards, and lists, quotes, code,
+grid, multiple independent body groups become cards (one card per list,
+per image run, per block, or per `::: box` — wrap blocks in a `::: box` to
+make them one card), and lists, quotes, code,
 tables, links, drawings, video, audio and **inline database views** are
 rendered in the slide. YouTube link embeds render as players on slides and
 respect the link block’s start/end clip range. Manual side-by-side layouts can

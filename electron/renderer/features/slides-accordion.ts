@@ -3,6 +3,7 @@
 import { isSlidesPageData, splitSlides, slideSettingsFor, slideNotesFor, isSlideSettingsBlock, reorderSlides, moveSlide } from "../slides-model.js";
 import { isQuizPageData, splitQuestions, isQuizSettingsBlock, isRoundSettings, parseQuizSettingsBlock, isQuizAnswerDelimiter, parseQuizPage, moveQuestion, removeQuestion, formatDateAnswer, quizAskType } from "../quiz-model.js";
 import { applyNotesFormat } from "../presenter-model.js";
+import { boxOp as applyBoxOp } from "../box-model.js";
 import type { ElBuilder } from "./types.js";
 
 export interface SlidesAccordionContext {
@@ -272,12 +273,31 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
     return out;
   }
 
-  /** Wrap editor rows in a `::: box` card (with a title bar when titled). */
+  /** Wrap editor rows in a `::: box` card. The title is an inline input that
+   *  updates `box_title` on every block of the box; an untitled box shows the
+   *  input with a placeholder so a title can be added without markdown. */
   function boxWrap(head: any, content: any) {
     const variant = ["note", "tip", "warn", "success", "danger"].includes(head?.box_variant) ? head.box_variant : "note";
     const title = String(head?.box_title || "");
-    return el("div", { class: `block-box block-box-${variant}`, "data-box-group": String(head?.box_group || "") },
-      title ? el("div", { class: "block-box-title" }, title) : null,
+    const group = String(head?.box_group || "");
+    const ro = currentReadonly();
+    const setTitle = (value: any) => {
+      const blocks = editorBlocks();
+      for (const b of blocks) if (b && group && b.box_group === group) b.box_title = value;
+    };
+    const titleInput = el("input", {
+      class: "block-box-title block-box-title-input",
+      type: "text",
+      value: title,
+      placeholder: "Box title",
+      "aria-label": "Box title",
+      readOnly: ro ? true : null,
+      onmousedown: (e: any) => e.stopPropagation(),
+      oninput: (e: any) => { if (!ro) setTitle(e.target.value); },
+      onblur: () => { if (!ro) blocksCommit(); },
+    });
+    return el("div", { class: `block-box block-box-${variant}`, "data-box-group": group },
+      titleInput,
       el("div", { class: "block-box-body" }, ...(Array.isArray(content) ? content : [content])),
     );
   }
@@ -751,5 +771,19 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
     }
     return null;
   }
-  return { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, slidesCollapsedSet };
+
+  let boxGroupSeq = 0;
+  function newBoxGroupId() {
+    boxGroupSeq += 1;
+    return `bg-${Date.now().toString(36)}-${boxGroupSeq}`;
+  }
+
+  /** Box menu operations (`::: box` wrap/unwrap/variant/title). Returns the
+   *  focus uid when the page changed, otherwise null. */
+  function boxOp(block: any, blocks: any, op: any) {
+    const res = applyBoxOp(block, blocks, op, { newGroupId: newBoxGroupId, selection: state.selectedBlocks });
+    return res ? res.focusUid : null;
+  }
+
+  return { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, boxOp, slidesCollapsedSet };
 }

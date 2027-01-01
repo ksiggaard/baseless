@@ -337,7 +337,7 @@ const slidesAccordionFeature = createSlidesAccordionFeature({
   updateSlidesPreview: (...args) => slidesPagesFeature.updateSlidesPreview(...args),
   updateQuizPreview: (...args) => quizPagesFeature.updateQuizPreview(...args),
 });
-const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, slidesCollapsedSet } = slidesAccordionFeature;
+const { renderBlockRowsForList, renderSlidesAccordion, renderBlocksForEditor, columnsOp, boxOp, slidesCollapsedSet } = slidesAccordionFeature;
 
 const topbarViewFeature = createTopbarViewFeature({
   el: (...args) => appRuntimeFeature.el(...args), state, api, platform: APP_PLATFORM, brandSvg: (...args) => appRuntimeFeature.brandSvg(...args),
@@ -660,7 +660,7 @@ const {
 } = formatBarFeature;
 const blockControlsFeature = createBlockControlsFeature({
   el: (...args) => appRuntimeFeature.el(...args), state, api, applyBlockNav: (...args) => editorCommandsFeature.applyBlockNav(...args), applyLinkBlock, blockEditorData: (...args) => appRuntimeFeature.blockEditorData(...args), blockIsFullWidth: (...args) => appRuntimeFeature.blockIsFullWidth(...args), blocksCommit: (...args) => appRuntimeFeature.blocksCommit(...args),
-  closeMermaidBgMenu, columnsOp, copyBlocks: (...args) => blockInteractionsFeature.copyBlocks(...args), currentReadonly: (...args) => appRuntimeFeature.currentReadonly(...args),
+  closeMermaidBgMenu, columnsOp, boxOp, copyBlocks: (...args) => blockInteractionsFeature.copyBlocks(...args), currentReadonly: (...args) => appRuntimeFeature.currentReadonly(...args),
   deleteBlocksByUids: (...args) => blockInteractionsFeature.deleteBlocksByUids(...args),
   deleteSelectedBlocks: (...args) => blockInteractionsFeature.deleteSelectedBlocks(...args),
   editableTextLength: (...args) => editorCommandsFeature.editableTextLength(...args), editorBlocks: (...args) => appRuntimeFeature.editorBlocks(...args), exportMermaidSvg, focusBlock: (...args) => editorCommandsFeature.focusBlock(...args), getAppClipboard: () => blockInteractionsFeature.getAppClipboard(),

@@ -7,7 +7,7 @@ import { isMermaidLang } from "../mermaid-block.js";
 import { spoilerRedactionLines } from "../spoiler-block.js";
 import { isSlidesPageData } from "../slides-model.js";
 import { isQuizPageData } from "../quiz-model.js";
-import { parseMarkdownBlocks, looksLikeMarkdown } from "../md-blocks.js";
+import { parseMarkdownBlocks, looksLikeMarkdown, parsedBlockToEditor } from "../md-blocks.js";
 import { parseInlineConfig, serializeInlineConfig } from "../inline-database.js";
 import { isSingleUrl } from "../link-block.js";
 import { isCaptionableBlock, normalizeCaption } from "../caption-block.js";
@@ -604,8 +604,9 @@ export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
           const insert = [];
           // Carry the depth of a list block if pasting into one? No: pasted blocks keep their own types.
           for (const p of parsed) {
-            const nb = newBlock(p.type, p.text, !!p.checked, p.depth || 0);
-            if (p.lang) nb.lang = p.lang;
+            // Keep optional fields and container metadata (`::: columns` /
+            // `::: box`) so pasted markdown stays grouped.
+            const nb = parsedBlockToEditor(p);
             nb.__uid = blockEditorData().__uid.next++;
             insert.push(nb);
           }
