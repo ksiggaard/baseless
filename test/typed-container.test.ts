@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  blockMarkdownForContainer, typedContainerConversion,
+  blockMarkdownForContainer, typedContainerConversion, typedContainerForEdit,
 } from "../electron/renderer/typed-container-model.js";
 
 const B = (type: string, text = "", extra: any = {}) => ({ type, text, ...extra });
@@ -134,10 +134,49 @@ test("typedContainerConversion only fires on a closing ::: line and leaves malfo
   assert.equal(typedContainerConversion(unclosed[1], unclosed, opts()), null);
 });
 
+test("editing any block of a typed skeleton converts once the range is valid (fill-in-the-blank flow)", () => {
+  // The user's flow: pre-typed skeleton lines, then typed content into the
+  // middle blocks ("Column 2") — the range becomes valid without touching the
+  // closing ::: line itself.
+  const blocks = withUid([
+    B("h2", "Slide Three"),
+    B("paragraph", "::: columns"),
+    B("paragraph", "::: column"),
+    B("paragraph", "column"),
+    B("paragraph", ":::"),
+    B("paragraph", "::: column 2"),
+    B("paragraph", "Column 2"),
+    B("paragraph", ":::"),
+    B("paragraph", ":::"),
+  ]);
+  const res = typedContainerForEdit(blocks[6], blocks, opts())!;
+  assert.ok(res, "editing the content inside the typed skeleton converts the whole range");
+  assert.equal(res.start, 1);
+  assert.equal(res.end, 8);
+  assert.deepEqual(res.replacement.map((b: any) => b.text), ["column", "Column 2"]);
+  assert.equal(res.replacement[0].columns, 2);
+  assert.equal(res.replacement[1].column_weight, 2);
+  // Editing the header after the closer was pre-typed also converts.
+  const late = withUid([
+    B("paragraph", "::: box tip Late"),
+    B("paragraph", "body"),
+    B("paragraph", ":::"),
+  ]);
+  const lateRes = typedContainerForEdit(late[0], late, opts())!;
+  assert.ok(lateRes);
+  assert.equal(lateRes.replacement[0].box_title, "Late");
+  // Editing a block that is not inside any valid typed container does nothing.
+  const outside = withUid([B("paragraph", "plain"), B("paragraph", "text"), B("paragraph", ":::")]);
+  assert.equal(typedContainerForEdit(outside[0], outside, opts()), null);
+  // A slide divider stops the forward scan (a closer on the next slide is unrelated).
+  const across = withUid([B("paragraph", "::: box"), B("divider", ""), B("paragraph", "x"), B("paragraph", ":::")]);
+  assert.equal(typedContainerForEdit(across[0], across, opts()), null);
+});
+
 test("the block editor input handler wires typed container conversion", () => {
   const blockRowView = readFileSync(new URL("../electron/renderer/features/block-row-view.ts", import.meta.url), "utf8");
-  assert.match(blockRowView, /typedContainerConversion/);
-  assert.match(blockRowView, /const converted = typedContainerConversion\(/);
+  assert.match(blockRowView, /typedContainerForEdit/);
+  assert.match(blockRowView, /const converted = typedContainerForEdit\(/);
   // After converting the range it splices the replacement in and re-renders + focuses.
   assert.match(blockRowView, /blocks\.splice\([^)]*converted\.start[^)]*\)/);
 });

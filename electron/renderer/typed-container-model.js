@@ -116,3 +116,28 @@ export function typedContainerConversion(closerBlock, blocks, opts = {}) {
     focusUid: replacement[replacement.length - 1].__uid,
   };
 }
+
+/**
+ * Conversion triggered by editing any block: look forward from the edited
+ * block for a `:::` closer whose balanced span (from a `::: box` / `::: columns`
+ * opener) contains the edited block, and convert it. This handles a typed
+ * skeleton that only becomes valid after later edits (e.g. typing content
+ * above pre-typed `:::` lines, or typing the header after the closer).
+ * Stops at a slide divider (`divider` / `step`) or the end of the list.
+ */
+export function typedContainerForEdit(editedBlock, blocks, opts = {}) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const index = list.indexOf(editedBlock);
+  if (index < 0) return null;
+  // Cap the forward scan so a page with stray `:::` text far below does not
+  // make every keystroke walk the whole document.
+  const end = Math.min(list.length, index + 200);
+  for (let j = index; j < end; j++) {
+    const b = list[j];
+    if (!b || b.type === "divider" || b.type === "step") break;
+    if (String(b.text ?? "").trim() !== ":::") continue;
+    const converted = typedContainerConversion(b, list, opts);
+    if (converted && converted.start <= index && index <= converted.end) return converted;
+  }
+  return null;
+}

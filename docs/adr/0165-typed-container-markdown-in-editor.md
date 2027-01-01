@@ -20,18 +20,23 @@ group (one card) in `groupSlideBlocks`, like a column row.
 ## Decision
 
 - **Typed container conversion** (`electron/renderer/typed-container-model.js`,
-  typed by `.d.ts`): when a text block's content becomes a closing `:::`
-  line (the editor's `onBlockInput` hook in `block-row-view.ts`), scan
-  backwards over the block texts with a `:::`-closer / `::: box`, `::: columns`,
-  `::: column` opener balance; when it returns to 0 at a `::: box` or
-  `::: columns` opener, the typed range `[opener..closer]` is rebuilt as
-  markdown lines (`blockMarkdownForContainer` serializes block types; typed
-  `:::` lines stay verbatim) and re-parsed through `parseMarkdownBlocks`
-  (the same paste parser). The parsed blocks (with container metadata and
-  fresh `__uid`s) replace the range, the page re-renders, and the caret lands
-  on the last block inside the container. An empty box (`::: box` then `:::`,
-  which parses to no blocks) becomes one empty paragraph carrying the box
-  metadata; the opener's variant/title come from `parseBoxHeader`
+  typed by `.d.ts`): `typedContainerConversion(closer, blocks)` scans
+  backwards from a closing `:::` block with a closer/opener balance
+  (`::: box`, `::: columns`, `::: column` openers); when the balance returns
+  to 0 at a `::: box` or `::: columns` opener, the typed range
+  `[opener..closer]` is rebuilt as markdown lines (`blockMarkdownForContainer`
+  serializes block types; typed `:::` lines stay verbatim) and re-parsed
+  through `parseMarkdownBlocks` (the same paste parser). The parsed blocks
+  (with container metadata and fresh `__uid`s) replace the range.
+  `typedContainerForEdit(editedBlock, blocks)` is the editor trigger: on any
+  input in a text block (`onBlockInput` in `block-row-view.ts`) it scans
+  forward (up to 200 blocks, stopping at a divider/step) for a `:::` closer
+  whose converted span contains the edited block. So the conversion fires
+  whether the closing `:::` was just typed, a pre-typed skeleton is filled
+  in, or a typo in the header is fixed. The page re-renders and the caret
+  lands on the last block inside the container. An empty box (`::: box` then
+  `:::`, which parses to no blocks) becomes one empty paragraph carrying the
+  box metadata; the opener's variant/title come from `parseBoxHeader`
   (exported from `md-blocks.js`). Malformed typed ranges (no opener, a lone
   `::: column` section, ranges containing existing containers) are left as
   text. `::: columns` with `::: column [N]` sections and nesting convert the
@@ -58,7 +63,9 @@ group (one card) in `groupSlideBlocks`, like a column row.
   balance is deliberately simple (text-block `:::` lines only, no sections
   without `::: columns`).
 - Invariants: `typedContainerConversion` returns null on non-closer blocks and
-  malformed ranges; converted blocks carry the parser's container metadata;
+  malformed ranges; `typedContainerForEdit` only converts spans containing the
+  edited block and never crosses a slide divider; converted blocks carry the
+  parser's container metadata;
   a box with bullets saves as `::: box …\n- …\n:::`; tests in
   `test/typed-container.test.ts`, `test/box-model.test.ts`,
   `test/slide-help.test.ts` and `test/e2e/box-controls.e2e.ts`.
