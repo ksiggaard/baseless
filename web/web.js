@@ -160,17 +160,22 @@ export function initScrollSpy() {
   const targets = links.map((l) => document.getElementById(l.dataset.toc)).filter(Boolean);
   if (!links.length || !targets.length) return () => {};
   let active = null;
+  // At the very bottom of the page the last heading may never reach the top
+  // (the page is too short); treat "scrolled to the end" as the last section.
+  const atBottom = () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
   const update = () => {
     const offset = 96; // below the sticky header
     let current = targets[0];
+    let best = -Infinity;
     for (const t of targets) {
-      if (t.getBoundingClientRect().top <= offset) current = t;
-      else break;
+      const top = t.getBoundingClientRect().top;
+      if (top <= offset && top > best) { best = top; current = t; }
     }
     if (location.hash && targets.some((t) => `#${t.id}` === location.hash)) {
       const hashed = targets.find((t) => `#${t.id}` === location.hash);
       if (hashed.getBoundingClientRect().top > offset) current = hashed;
     }
+    if (atBottom() && window.scrollY > offset) current = targets[targets.length - 1];
     if (current === active) return;
     active = current;
     for (const l of links) {
