@@ -751,7 +751,14 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const score = scoreQuizAnswer(q, ids, ratio, settings);
     p.answers.set(q.id, { optionIds: ids, at, points: score.points, correct: score.correct, matched: score.matched });
     p.score += score.points;
+    // Single-answer questions auto-submit: picking an answer submits it and
+    // reveals the result immediately; nobody waits for a submit press or for
+    // the other players (multiple-answer still waits for everyone).
     const everyoneAnswered = players.size > 0 && [...players.values()].every((pl) => pl.answers.has(q.id));
+    if (askTypeOf(q) === "single" && ![...players.values()].some((pl) => pl.simulated)) {
+      lock(at);
+      return { ok: true, accepted: true, duplicate: false, locked: true };
+    }
     if (everyoneAnswered) {
       lock(at);
       return { ok: true, accepted: true, duplicate: false, locked: true };

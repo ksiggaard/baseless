@@ -52,6 +52,11 @@ the page frontmatter. Questions are normal blocks separated by standalone
   distinguish single-answer (choose one), multiple-answer (select all), and
   no-correct-answer states. Host and phone question screens state **One answer
   expected** or **Multiple answers expected** with a matching instruction.
+  **Single-answer questions auto-submit**: picking an answer (clicking it on
+  the host in single-player mode, pressing its letter key A–H, or tapping it
+  on a phone) sends it immediately and reveals the results — there is no
+  separate submit button. Multiple-answer questions still collect the
+  selection and wait for **Submit answers** (or Enter on the host).
 - **Closest-number questions (🎯)** — pick **Question type → Closest number**
   in the question preview (or set `"type": "number"` in the hidden `quiz`
   block). Instead of answer options there is one numeric target: a year, price,
@@ -120,9 +125,15 @@ the page frontmatter. Questions are normal blocks separated by standalone
   `precision` is `century`, `decade`, `year`, `month` or `day`; `answer` is
   the correct date (`1989`, `"1969-07"`, `"1969-07-20"`, `"1960s"`, or the
   decade for a century), and optional `min`/`max` set the timeline range
-  (a friendly range is derived around the answer when omitted). Players drag
-  the timeline, type a date, or use the − / + nudge buttons; the host and
-  phone reveal the correct date and each player's distance. **Scoring** is
+  (a friendly range is derived around the answer when omitted). Players pick
+  with a playful animated **calendar scroll-wheel picker** — one column per
+  precision unit (century → decade → year → month → day) that you swipe,
+  scroll, or tap to roll, with a big live readout showing the exact date you
+  are picking (e.g. *July 20, 1969*), plus − / + step buttons. On a phone the
+  wheels snap row to row with a tick sound and a light haptic buzz; the host
+  shows the same wheel picker for the local player (offline presenter shows
+  ◀ / ▶ column buttons). The host and phone reveal the correct date and each
+  player's distance. **Scoring** is
   **Proximity points** (`"scoring": "proximity"`, default: the closest date
   gets full points and everyone else earns `points × ½ / (1 + distance /
   tolerance)`, where tolerance is half a unit of the chosen precision) or
@@ -500,7 +511,8 @@ It animates in and out over ~2.2 seconds; the options and
 the question timer only start once it is done.
 Use **Single player** (in the quiz preview or locked quiz view) to run the quiz
 locally without LAN sharing or phones: answer options are clickable (or press
-their letter keys **A–H**), **Enter** submits the selected answer, the timer
+their letter keys **A–H**), a single-answer pick submits right away (there is
+no submit button — **Enter** submits a multiple-answer selection), the timer
 and scoring work as usual, each question shows its scoreboard, and the final
 screen shows your total score and congratulates you. The host
 lobby lists every joined player. During a question the host and phones show
@@ -546,7 +558,9 @@ Space/Right/Enter advance and Escape closes.
 4. The host starts the quiz; phones update automatically through live server
    events. The question prompt and media are shown on the host screen; phones
    show the answer cards only (with clear one-answer / multiple-answer
-   guidance), the countdown, a results screen with the question summary (the
+   guidance — tapping a single answer submits it immediately; date questions
+   open the animated calendar scroll wheels; number questions the number
+   pad/slider), the countdown, a results screen with the question summary (the
    correct answer, the answer distribution and who chose what) and the
    scoreboard with crowns for leaders and larger emojis, the auto-advance
    progress bar, their score and the final podium celebration (third, second,

@@ -134,13 +134,12 @@ test("LAN quiz room shares markdown quiz, joins players, accepts answers, reveal
     const answerBody: any = await answer.json();
     assert.equal(answerBody.ok, true);
     assert.equal(answerBody.accepted, true);
-    const duplicate = await postAnswer([rightId]);
-    assert.equal(duplicate.status, 200);
-    assert.equal((await duplicate.json() as any).duplicate, true);
+    // Single-answer questions auto-submit: the first pick already revealed the result.
+    assert.equal(server.quizState(share.token, true).phase, "results");
+    // Late (after the auto-lock) answers are rejected like any closed question.
     const changed = await postAnswer([wrongId]);
     assert.equal(changed.status, 409);
 
-    assert.equal(server.quizCommand(share.token, "lock").ok, true);
     const results: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie } })).json();
     assert.equal(results.quiz.phase, "results");
     assert.deepEqual(results.quiz.correctIds, [rightId]);

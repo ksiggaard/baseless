@@ -152,4 +152,21 @@ export function dateTimelineRange(question: any): { min: number; max: number; pr
 export function scoreDateGuesses(question: QuizQuestion, guesses: { id: string; name?: string; value: unknown }[], pageSettings?: any, remainingRatio?: number, perGuess?: ((id: string) => { at?: number; startedAt?: number; deadlineAt?: number } | null) | null): QuizDateResults;
 export function dateDistanceMs(guess: QuizParsedDate, target: QuizParsedDate): number | null;
 export function formatDateDistance(ms: number): string;
+export function daysInDateMonth(year: number, month: number): number;
+export function snapDateYear(year: number, precision: QuizDatePrecision): number;
+export function normalizePickedDate(question: any, value: unknown, fallbackYear?: number | null): string;
+export function datePickerStep(question: any, value: unknown, direction?: number): string;
+export function datePickerYearRange(question: any): { min: number; max: number };
+export function formatDatePickerValue(parsed: QuizParsedDate | null, precision?: QuizDatePrecision): string;
+export interface QuizDatePickerItem { value: number; label: string; selected: boolean; index: number; offset: number }
+export interface QuizDatePickerColumn { field: string; value: number; items: QuizDatePickerItem[]; selectedIndex: number }
+export interface QuizDatePickerState {
+  precision: QuizDatePrecision;
+  timeline: { min: number; max: number; precision: QuizDatePrecision; step: number };
+  value: string;
+  parsed: QuizParsedDate;
+  summary: string;
+  columns: QuizDatePickerColumn[];
+}
+export function datePickerState(question: any, value?: unknown): QuizDatePickerState;
 export function centuryMidpoint(year: number): number;
