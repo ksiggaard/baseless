@@ -319,3 +319,60 @@ fn mcp_write_tools_need_global_and_workspace_opt_in_confirmations_and_respect_pr
     let (err, text) = tool(&mut s, "create_page", json!({"title":"ReadOnly"}));
     assert!(err && text.contains("read-only"), "{text}");
 }
+
+#[test]
+fn mcp_exposes_the_shared_feature_guide_including_the_quiz_skill() {
+    let base = tempfile::tempdir().unwrap().keep();
+    let a = workspace(&base, "a", "Alpha", None, "alpha body");
+    let prefs = base.join("prefs.json");
+    fs::write(&prefs, r#"{"mcpEnabled":true}"#).unwrap();
+    let mut s = McpServer::new(McpOptions { root: Some(a.clone()), recents: Some(base.join("none.json")), app_prefs: Some(prefs), index: None, active_file: None });
+
+    // The tool is advertised as read-only (available without write gates).
+    let list = call(&mut s, "tools/list", json!({}));
+    let guide_tool = list["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "read_feature_guide").expect("read_feature_guide tool listed");
+    assert_eq!(guide_tool["annotations"]["readOnlyHint"], true, "{guide_tool}");
+    // Write tool descriptions (only listed when write gates are on) document quiz authoring.
+    let write_tools = baseless_core::mcp::write_tool_definitions();
+    for n in ["create_page", "update_page"] {
+        let desc = write_tools.as_array().unwrap().iter().find(|t| t["name"] == n).and_then(|t| t["description"].as_str()).unwrap_or("");
+        assert!(desc.contains("quiz"), "{n} mentions quizzes: {desc}");
+        assert!(desc.contains("???"), "{n} mentions the answer delimiter: {desc}");
+    }
+
+    // No topics: compact topic list, including quizzes.
+    let (err, text) = tool(&mut s, "read_feature_guide", json!({}));
+    assert!(!err, "{text}");
+    assert!(text.contains("\"quizzes\""), "{text}");
+    assert!(text.contains("pages-blocks"), "{text}");
+
+    // The quiz skill loads with the new question types and test mode.
+    let (err, text) = tool(&mut s, "read_feature_guide", json!({"topics": ["quizzes"]}));
+    assert!(!err, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["guides"][0]["id"], "quizzes", "{v}");
+    let content = v["guides"][0]["content"].as_str().unwrap();
+    for token in ["Put-in-order questions", "\"type\": \"ordering\"", "Pick-a-date questions", "\"type\": \"date\"", "Test from here", "simulated players", "Question settings", "Quiz settings"] {
+        assert!(content.contains(token), "MCP quizzes skill covers {token}");
+    }
+
+    // Mixed valid/unknown topics report the unknown ones without dropping the valid ones.
+    let (err, text) = tool(&mut s, "read_feature_guide", json!({"topics": ["quizzes", "not-a-topic"]}));
+    assert!(!err, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["guides"][0]["id"], "quizzes", "{v}");
+    assert_eq!(v["unknown"], json!(["not-a-topic"]), "{v}");
+
+    // Unknown-only topics is a clear error naming available topics.
+    let (err, text) = tool(&mut s, "read_feature_guide", json!({"topics": ["nope"]}));
+    assert!(err, "{text}");
+    assert!(text.contains("quizzes"), "{text}");
+
+    // Server instructions point MCP clients at the guide and quiz authoring.
+    let init = call(&mut s, "initialize", json!({"protocolVersion":"2024-11-05"}));
+    let instructions = init["result"]["instructions"].as_str().unwrap_or("");
+    assert!(instructions.contains("read_feature_guide"), "{instructions}");
+    assert!(instructions.contains("quiz"), "{instructions}");
+    assert!(instructions.contains("ordering"), "{instructions}");
+}

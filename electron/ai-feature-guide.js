@@ -51,7 +51,7 @@ export const AI_FEATURE_GUIDE_TOPICS = [
   {
     "id": "quizzes",
     "title": "Quizzes",
-    "summary": "Creating `page_type: quiz` pages: question markdown, `---` separators, `???` answer delimiter, `[x]`/`[ ]` answers, settings and `check_quiz` validation."
+    "summary": "Creating `page_type: quiz` pages: question markdown, `---` separators, `???` answer delimiter, `[x]`/`[ ]` answers, single/multiple, closest-number, put-in-order and pick-a-date questions, round separators, settings, test mode and `check_quiz` validation."
   }
 ];
 
@@ -484,7 +484,7 @@ export const AI_FEATURE_GUIDES = {
     "```quiz",
     "{\"type\": \"ordering\", \"items\": [\"The moon landing\", \"Berlin wall fell\", \"First Harry Potter books hit the stores\", \"USA got their first black president\"], \"points\": 1000, \"timeLimit\": 20}",
     "```",
-    "- `items` (required, at least three non-empty strings): the items in the correct order. At play time the items are shown shuffled; players drag or use ↑/↓ to arrange them.",
+    "- `items` (required, at least three non-empty strings): the items in the correct order. At play time the items are shown shuffled; players drag or use ↑/↓ to arrange them. When `items` is omitted, prompt bullet/numbered/heading blocks are used as the ordered items instead.",
     "- `scoring`: `\"exact\"` (default; only a completely correct order gets `points`) or `\"partial\"` (points × share of items sitting in their correct position).",
     "",
     "## Pick-a-date questions",
@@ -544,8 +544,8 @@ export const AI_FEATURE_GUIDES = {
 "Players see video and prompts on the host screen; phones show answer controls only. Use `answerDelay` when players should watch before answering.",
 "",
 "## Checking with check_quiz",
-    "Call `check_quiz {id}` after creating or editing a quiz. It is read-only and allowed in every mode. It returns `isQuiz`, `valid`, `ready`, `questionCount`, `settings`, `questions` (prompt, type, options with correct flags, per-question validity and settings), `errors` and `warnings`.",
-    "- `errors` block a correct quiz: page is not a quiz page, quiz has no questions, invalid settings JSON, fewer than two answer options, no correct answer, duplicate question ids, or single/multiple correct-answer mismatches.",
+    "Call `check_quiz {id}` after creating or editing a quiz. It is read-only and allowed in every mode. It returns `isQuiz`, `valid`, `ready`, `questionCount`, `settings`, `rounds`, `questions` (prompt, type, options with correct flags, per-question validity and settings; number questions include `answer`/`unit`/`step`/`min`/`max`/`input`, ordering questions `items`/`scoring`, date questions `precision`/`answer`/`min`/`max`), `errors` and `warnings`.",
+    "- `errors` block a correct quiz: page is not a quiz page, quiz has no questions, invalid settings JSON, fewer than two answer options, no correct answer, duplicate question ids, single/multiple correct-answer mismatches, an ordering question with fewer than three items, a date question without a valid `precision`/`answer` or `min > max`, or a number question without a numeric `answer` or `min > max`.",
     "- `warnings` flag things to fix such as a missing `???` delimiter or an empty prompt/media. `ready` is true only when `valid` is true and warnings are empty.",
     "- If `valid` or `ready` is false, repair the page and call `check_quiz` again. Never report success until it returns `valid: true` with no errors or warnings; then open the page.",
   ].join("\n"),

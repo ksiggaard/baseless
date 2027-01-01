@@ -203,6 +203,9 @@ pub fn tool_definitions() -> Value {
         tool("workspace_stats", "Workspace statistics: page/database/column/row counts, asset sizes, log segments, node id and last ingest.", obj_schema(json!({}), &[]), true, false),
         tool("database_health", "Local index health: size, optimization score, level, issues and last optimized timestamp.", obj_schema(json!({}), &[]), true, false),
         tool("workspace_migrations", "Workspace schema migration status: current schema version, latest version and pending migrations.", obj_schema(json!({}), &[]), true, false),
+        tool("read_feature_guide", "Load the built-in Baseless feature playbook before building or configuring advanced features (same topics as the in-app AI assistant): pages-blocks, databases, formulas, dates-recurrence, buttons, views, charts-summaries, drawings, slides and quizzes. Returns exact markdown/JSON schemas and recipes, including the quiz skill (question markdown, `---` separators, `???` answers, closest-number, put-in-order and pick-a-date questions, rounds, test mode and page settings). Pass one or more topic ids in topics; omit topics to list the available topics.", obj_schema(json!({
+            "topics": arr_prop("Feature guide topic ids to load (for example [\"quizzes\"]). Available: pages-blocks, databases, formulas, dates-recurrence, buttons, views, charts-summaries, drawings, slides, quizzes", str_prop("Topic id"))
+        }), &[]), true, false),
         tool("query_sql", "Run a read-only SELECT/WITH/EXPLAIN query over the active workspace's local index (doc_ref, tables, rows, columns, views, etc.). Unavailable while private items exist.", obj_schema(json!({"sql": str_prop("Read-only SQL query")}), &["sql"]), true, false)
     ])
 }
@@ -210,8 +213,8 @@ pub fn tool_definitions() -> Value {
 /// Mutation tools, only exposed when the global MCP write preference is on.
 pub fn write_tool_definitions() -> Value {
     json!([
-        tool("create_page", "Create a new page with optional markdown content, parent, sidebar section and properties. Safe/additive; requires MCP write access.", obj_schema(json!({"title": str_prop("Page title"), "markdown": str_prop("Initial page body as markdown"), "parentId": str_prop("Optional parent page/database id"), "section": str_prop("Optional sidebar section id"), "properties": obj_prop("Optional page properties")}), &["title"]), false, false),
-        tool("update_page", "Update an existing page. mode:'append' (default) adds markdown to the end; mode:'replace' overwrites the body. properties patches frontmatter (null removes a property).", obj_schema(json!({"id": str_prop("Page id"), "title": str_prop("Optional new title"), "markdown": str_prop("Markdown to append/use as body"), "mode": {"type": "string", "enum": ["append", "replace"], "description": "append (default) or replace"}, "properties": obj_prop("Optional properties patch; null removes a property")}), &["id"]), false, false),
+        tool("create_page", "Create a new page with optional markdown content, parent, sidebar section and properties. Safe/additive; requires MCP write access. For a Quiz page pass properties:{page_type:\"quiz\", quiz_shuffle_answers:true}, write standalone --- lines between questions and a standalone ??? line before answer to-dos ([x] correct, [ ] wrong); load the quizzes guide with read_feature_guide first (it covers single/multiple, closest-number, put-in-order and pick-a-date questions, rounds and settings).", obj_schema(json!({"title": str_prop("Page title"), "markdown": str_prop("Initial page body as markdown"), "parentId": str_prop("Optional parent page/database id"), "section": str_prop("Optional sidebar section id"), "properties": obj_prop("Optional page properties")}), &["title"]), false, false),
+        tool("update_page", "Update an existing page. mode:'append' (default) adds markdown to the end; mode:'replace' overwrites the body. properties patches frontmatter (null removes a property). Quiz pages use properties.page_type \"quiz\" with --- between questions and ??? before answer to-dos ([x] correct, [ ] wrong); load read_feature_guide \"quizzes\" before writing questions, rounds or settings.", obj_schema(json!({"id": str_prop("Page id"), "title": str_prop("Optional new title"), "markdown": str_prop("Markdown to append/use as body"), "mode": {"type": "string", "enum": ["append", "replace"], "description": "append (default) or replace"}, "properties": obj_prop("Optional properties patch; null removes a property")}), &["id"]), false, false),
         tool("create_database", "Create a database with optional title column label, typed columns and initial rows. fields values must match column types.", obj_schema(json!({
             "title": str_prop("Database title"),
             "parentId": str_prop("Optional parent id"),
@@ -460,6 +463,7 @@ impl McpServer {
                 let root = args.get("root").and_then(|v| v.as_str()).unwrap_or("");
                 if root.trim().is_empty() { Err("switch_workspace requires args.root".into()) } else { self.switch_workspace(root) }
             }
+            "read_feature_guide" => feature_guide_tool(args),
             _ if is_write_tool(name) => self.call_write_tool(name, args),
             _ => self.call_workspace_tool(name, args),
         };
@@ -487,7 +491,7 @@ impl McpServer {
                     "protocolVersion": protocol,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": "baseless-mcp", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": format!("Access to Baseless workspaces. MCP must be enabled in Baseless Settings → Application, and allowed for the workspace. Use list_workspaces and switch_workspace to choose a recent workspace.{write_note}")
+                    "instructions": format!("Access to Baseless workspaces. MCP must be enabled in Baseless Settings → Application, and allowed for the workspace. Use list_workspaces and switch_workspace to choose a recent workspace. Before building or configuring advanced features, call read_feature_guide with the matching topic ids (for example quizzes, slides, buttons, formulas, views) and follow the loaded schemas exactly; quiz pages are normal pages with properties.page_type set to \"quiz\", standalone --- lines between questions, a standalone ??? line before answer to-dos ([x] correct, [ ] wrong), optional ```quiz settings blocks and types single, multiple, number, ordering and date, plus round separators.{write_note}")
                 })
             }
             "ping" => json!({}),
@@ -533,6 +537,33 @@ impl McpServer {
             }
         }
     }
+}
+
+/// MCP `read_feature_guide`: mirrors the in-app AI tool's result shape.
+fn feature_guide_tool(args: &Value) -> Result<Value, String> {
+    let mut topics: Vec<String> = args
+        .get("topics")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    if topics.is_empty() {
+        if let Some(topic) = args.get("topic").and_then(|v| v.as_str()) {
+            topics.push(topic.to_string());
+        }
+    }
+    if topics.is_empty() {
+        return Ok(json!({"ok": true, "available_topics": crate::ai_feature_guide::topic_list()}));
+    }
+    let (sections, unknown) = crate::ai_feature_guide::sections_for(&topics);
+    if sections.is_empty() {
+        let ids: Vec<Value> = crate::ai_feature_guide::topic_list().iter().filter_map(|t| t.get("id").cloned()).collect();
+        return Err(format!("Unknown feature guide topic(s): {}. Available topics: {}", unknown.join(", "), ids.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")));
+    }
+    let mut out = json!({"ok": true, "guides": sections});
+    if !unknown.is_empty() {
+        out["unknown"] = json!(unknown);
+    }
+    Ok(out)
 }
 
 fn require_confirm(args: &Value, name: &str) -> Result<(), String> {

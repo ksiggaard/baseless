@@ -12,6 +12,7 @@ import {
   featureGuideFor,
 } from "../electron/ai-feature-guide.js";
 import { readRendererSource } from "./renderer-source.ts";
+import { renderAiFeatureGuideJson, buildAiFeatureGuideData } from "../scripts/build-ai-feature-guide.mjs";
 
 const app = readRendererSource();
 const aiPanel = readFileSync(new URL("../electron/renderer/features/ai-panel.ts", import.meta.url), "utf8");
@@ -278,5 +279,40 @@ test("inline button and formula assistants carry complete advanced guidance", ()
   });
   for (const token of ["lets", "dateBetween", "style", "current.Prop", "unique", "timestamp", "fromTimestamp", "red_background", "empty\\("]) {
     assert.match(formula.systemPrompt, new RegExp(token, "i"), `formula prompt covers ${token}`);
+  }
+});
+
+test("quiz skill covers the new quiz features (ordering, date, test mode, dialogs, rounds, number formats)", () => {
+  const quizzes = featureGuideFor(["quizzes"]).sections[0]!.content;
+  for (const [label, re] of [
+    ["put-in-order questions", /Put-in-order questions/i],
+    ["ordering items", /"type": "ordering"/],
+    ["ordering scoring exact/partial", /"exact"|"partial"/],
+    ["pick-a-date questions", /Pick-a-date questions/i],
+    ["date precisions", /"precisions?"|"century".*"decade".*"year"/],
+    ["test mode", /Test from here/i],
+    ["test quiz", /Test quiz/i],
+    ["simulated players", /simulated players/i],
+    ["settings dialogs", /Question settings/],
+    ["round settings", /round|Round/i],
+    ["quiz settings", /Quiz settings/],
+    ["number formats", /thousands/],
+    ["number input styles", /slider/],
+    ["intro transition", /quiz_intro_animate/],
+    ["delay setting", /quiz_default_delay/],
+  ] as const) {
+    assert.match(quizzes, re, `quizzes feature guide covers ${label}`);
+  }
+});
+
+test("MCP feature guide data is generated from the AI feature guide (no drift)", () => {
+  const committed = readFileSync(new URL("../core/src/ai_feature_guide.json", import.meta.url), "utf8");
+  assert.equal(committed, renderAiFeatureGuideJson(), "core/src/ai_feature_guide.json is stale — run `npm run build:ai-feature-guide`");
+  const data = buildAiFeatureGuideData();
+  assert.ok(data.index.includes("read_feature_guide"));
+  const quizzes = data.topics.find((t: any) => t.id === "quizzes");
+  assert.ok(quizzes, "quizzes topic is shared with MCP");
+  for (const token of ["ordering", "date", "Test from here", "simulated players"]) {
+    assert.ok(quizzes.content.toLowerCase().includes(token.toLowerCase()), `MCP quizzes guide covers ${token}`);
   }
 });
