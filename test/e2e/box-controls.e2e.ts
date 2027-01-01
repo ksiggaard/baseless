@@ -111,3 +111,86 @@ test("slides box controls: wrap in box, edit title, save ::: box, paste keeps gr
     await app?.close();
   }
 });
+
+// Typed container markdown (ADR-0165): typing `::: box` …, content, `:::` in
+// the editor converts the typed range into a real box when the closing `:::`
+// line is typed; the slide preview shows the box and the saved markdown is canonical.
+test("typing ::: box and a closing ::: in the editor converts the typed lines into a box", async () => {
+  const app = await launchApp();
+  const typeInto = (uid: string, text: string) => app.eval<boolean>(`(() => {
+    const row = document.querySelector('.slide-section-body .block-row[data-block-uid="${uid}"]');
+    const ed = row?.querySelector(".block-editable");
+    if (!ed) return false;
+    ed.focus();
+    ed.textContent = ${JSON.stringify(text)};
+    ed.__raw = ${JSON.stringify(text)};
+    ed.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ${JSON.stringify(text)} }));
+    return true;
+  })()`);
+  const plusBelow = (uid: string) => app.eval<boolean>(`(() => {
+    const btn = document.querySelector('.slide-section-body .block-row[data-block-uid="${uid}"] .block-plus');
+    if (!btn) return false;
+    btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window }));
+    return true;
+  })()`);
+  const activeUid = () => app.eval<string>('document.activeElement?.closest?.(".block-row")?.dataset.blockUid || ""');
+  try {
+    const created = await app.eval<any>(`(async () => {
+      const r = await window.baseless.request("create", { kind: "page", title: "Typed box" });
+      const id = r.result.id;
+      await window.baseless.request("save_page", {
+        id, title: "Typed box", properties: { page_type: "slides" },
+        blocks: [{ type: "h2", text: "Next slide" }, { type: "paragraph", text: "" }],
+      });
+      return { id };
+    })()`);
+    await app.eval("window.location.reload()");
+    await sleep(2500);
+    await app.waitFor('!!document.querySelector(".sidebar .item")');
+    await app.clickText("Typed box", { selector: ".sidebar .item" });
+    await app.waitFor('!!document.querySelector(".slides-preview-canvas")');
+    await sleep(700);
+    // Typed `::: box tip Typed` header in the empty paragraph.
+    const headerUid = await app.eval<string>('document.querySelector(".slide-section-body .block-row.block-paragraph")?.dataset.blockUid || ""');
+    assert.ok(await typeInto(headerUid, "::: box tip Typed"), "typed the box header");
+    await sleep(200);
+    assert.equal(await app.eval<number>('document.querySelectorAll(".slide-section-body .block-box").length'), 0, "header alone does not convert yet");
+    // Content blocks below it: a bullet list item and a paragraph.
+    assert.ok(await plusBelow(headerUid));
+    await sleep(250);
+    assert.ok(await typeInto(await activeUid(), "- Add bullet points or images"));
+    await sleep(250);
+    const bulletUid = await app.eval<string>('document.querySelector(".slide-section-body .block-row.block-bullet")?.dataset.blockUid || ""');
+    assert.ok(await plusBelow(bulletUid));
+    await sleep(250);
+    assert.ok(await typeInto(await activeUid(), "Consecutive images become an image grid"));
+    await sleep(250);
+    const lastUid = await activeUid();
+    assert.ok(await plusBelow(lastUid));
+    await sleep(250);
+    // Typing the closing ::: line converts the typed range above it.
+    assert.ok(await typeInto(await activeUid(), ":::"));
+    await sleep(900);
+    const state = await app.eval<any>(`({
+      boxes: document.querySelectorAll(".slide-section-body .block-box").length,
+      boxTitle: document.querySelector(".slide-section-body .block-box-title-input")?.value || "",
+      rows: [...document.querySelectorAll(".slide-section-body .block-row")].map((r) => (r.textContent || "").trim()),
+      previewBox: document.querySelectorAll(".slides-preview-canvas .slide-box").length,
+      previewCards: document.querySelectorAll(".slides-preview-canvas .slide-card, .slides-preview-canvas .slide-card-box").length,
+      previewBoxTitle: document.querySelector(".slides-preview-canvas .slide-box-title")?.textContent || "",
+    })`);
+    assert.equal(state.boxes, 1, "the typed range became a box");
+    assert.equal(state.boxTitle, "Typed", "box variant/title parsed from the typed header");
+    assert.ok(!state.rows.some((t: string) => t === "+:::" || t === "+::: box tip Typed"), `delimiter rows are gone: ${JSON.stringify(state.rows)}`);
+    assert.equal(state.previewBox, 1, "the slide preview shows one box");
+    assert.equal(state.previewBoxTitle, "Typed");
+    assert.equal(state.previewCards, 0, "the box slide uses the content layout");
+    const readBody = () => app.eval<string>(`(async () => (await window.baseless.request("page", { id: ${JSON.stringify(created.id)} })).result?.body || "")()`);
+    let body = "";
+    for (let i = 0; i < 30; i++) { body = await readBody(); if (body.includes("::: box")) break; await sleep(200); }
+    assert.match(body, /::: box tip Typed\n- Add bullet points or images\n\nConsecutive images become an image grid\n:::/, `saved markdown:\n${body}`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

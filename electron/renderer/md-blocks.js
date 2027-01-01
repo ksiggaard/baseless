@@ -281,7 +281,8 @@ function normalizeBoxVariant(word) {
   if (w === "danger" || w === "error" || w === "important") return "danger";
   return "note";
 }
-function parseBoxHeaderClient(lt) {
+/** Parse a `::: box [variant] [title]` header line → `{ variant, title }`. */
+export function parseBoxHeader(lt) {
   const rest = lt.replace(/^::: box\s*/, "").trim();
   if (!rest) return { variant: "note", title: "" };
   const sp = rest.search(/\s/);
@@ -321,7 +322,7 @@ function parseContainerBlocks(lines, start) {
   const body = lines.slice(start + 1, end);
   const next = end + 1;
   if (isBoxOpenLine(head)) {
-    const { variant, title } = parseBoxHeaderClient(head);
+    const { variant, title } = parseBoxHeader(head);
     if (!body.some((l) => l.trim())) return { blocks: [], next };
     const group = nextContainerId("box");
     const inner = parseMarkdownBlocks(body.join("\n"));

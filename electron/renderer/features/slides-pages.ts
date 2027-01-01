@@ -680,34 +680,49 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
       el("span", { class: "slides-help-intro" },
         "Each slide is separated by ---. Group blocks into cards with ::: box and lay them out with ::: columns."),
     );
+    const columns = el("div", { class: "slides-help-columns" });
     for (const section of SLIDE_SYNTAX_HELP) {
       const items = section.items.map((item: any) => el("div", { class: "slides-help-item" },
         el("pre", { class: "slides-help-code" }, el("code", {}, item.syntax)),
         el("span", { class: "slides-help-text" }, item.text),
       ));
-      pop.append(el("div", { class: "slides-help-section" },
+      columns.append(el("div", { class: "slides-help-section" },
         el("div", { class: "slides-help-section-title" }, section.title),
         ...items,
       ));
     }
-    pop.append(
+    columns.append(
       el("div", { class: "slides-help-section" },
         el("div", { class: "slides-help-section-title" }, "Example — two columns of boxes"),
         el("pre", { class: "slides-help-code slides-help-example" }, el("code", {}, SLIDE_SYNTAX_EXAMPLE)),
         el("span", { class: "slides-help-text" }, "Paste this markdown into a slide and it renders as two boxes side by side, the right one twice as wide."),
       ),
     );
+    pop.append(columns);
     pop.style.position = "fixed";
     pop.style.left = "12px";
     pop.style.top = "12px";
     pop.style.visibility = "hidden";
     document.body.append(pop);
     pop.style.maxHeight = `${Math.max(60, window.innerHeight - 24)}px`;
-    positionSlidesSettingsPopover(pop, anchor);
+    // Prefer sitting beside the preview (like the settings popover); when that
+    // forces a cramped scroll (narrow/short windows), allow covering the
+    // preview so the whole cheat sheet is readable at once.
+    const position = () => {
+      // Measure the natural height first (a previous max-height clamp must not
+      // feed back into the placement).
+      pop.style.maxHeight = "none";
+      positionSlidesSettingsPopover(pop, anchor);
+      if (pop.scrollHeight > pop.getBoundingClientRect().height + 4) {
+        pop.style.maxHeight = "none";
+        positionSlidesSettingsPopover(pop, anchor, { avoidPreview: false });
+      }
+    };
+    position();
     pop.style.visibility = "";
     const repositionOnResize = () => {
       if (!pop.isConnected) return;
-      if (anchor && anchor.isConnected) positionSlidesSettingsPopover(pop, anchor);
+      if (anchor && anchor.isConnected) position();
     };
     window.addEventListener("resize", repositionOnResize);
     const onDocDown = (e: any) => {
@@ -836,11 +851,13 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
 
   /** Keep the settings popover inside the window and out of the slide preview
    *  pane so changes can be previewed live: left of the preview on wide split
-   *  layouts, above/below it when stacked; scrolls internally when too tall. */
-  function positionSlidesSettingsPopover(pop: any, anchor: any) {
+   *  layouts, above/below it when stacked; scrolls internally when too tall.
+   *  `avoidPreview: false` drops the preview-avoidance (the help popover may
+   *  cover the preview rather than shrink to a cramped scroller). */
+  function positionSlidesSettingsPopover(pop: any, anchor: any, opts: { avoidPreview?: boolean } = {}) {
     const rect = pop.getBoundingClientRect();
     const previewEl = document.querySelector("[data-slides-preview]");
-    const previewRect = previewEl?.getBoundingClientRect?.();
+    const previewRect = opts.avoidPreview === false ? null : previewEl?.getBoundingClientRect?.();
     const anchorRect = anchor?.getBoundingClientRect?.();
     const placement = chooseSlideSettingsPlacement({
       popover: { width: rect.width || 360, height: rect.height || 1 },

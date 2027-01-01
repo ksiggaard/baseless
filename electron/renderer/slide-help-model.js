@@ -32,7 +32,7 @@ export const SLIDE_SYNTAX_HELP = [
     items: [
       {
         syntax: "::: box\n…\n:::",
-        text: "Wrap blocks in one box so they stay together. In the Cards layout every group becomes one card — a list, a run of images, a single block, or one box. Wrap the blocks in a ::: box to make them one card.",
+        text: "Wrap blocks in one box so they stay together. In the Cards layout every group becomes one card — a list, a run of images, a single block, or one box; wrap blocks in a ::: box to make them one card. Type these lines in the editor and they convert into a real box when you type the closing ::: line (pasting works too), or right-click → Box ▸.",
       },
       {
         syntax: "::: box tip My title\n…\n:::",
@@ -45,7 +45,7 @@ export const SLIDE_SYNTAX_HELP = [
     items: [
       {
         syntax: "::: columns\n::: column\nLeft\n:::\n::: column 2\nRight\n:::\n:::",
-        text: "Two to four ::: column sections, each closed by :::. A number after column (1–4) is its width weight: ::: column 2 is twice as wide as a normal column.",
+        text: "Two to four ::: column sections, each closed by :::. A number after column (1–4) is its width weight: ::: column 2 is twice as wide as a normal column. Typed in the editor, the whole block converts when you finish the last ::: line.",
       },
     ],
   },

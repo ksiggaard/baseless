@@ -8,6 +8,7 @@ import { spoilerRedactionLines } from "../spoiler-block.js";
 import { isSlidesPageData } from "../slides-model.js";
 import { isQuizPageData } from "../quiz-model.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, parsedBlockToEditor } from "../md-blocks.js";
+import { typedContainerConversion } from "../typed-container-model.js";
 import { parseInlineConfig, serializeInlineConfig } from "../inline-database.js";
 import { isSingleUrl } from "../link-block.js";
 import { isCaptionableBlock, normalizeCaption } from "../caption-block.js";
@@ -703,6 +704,27 @@ export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
       else { getSlash().query = q; getSlash().index = 0; renderSlashMenu(); }
     } else if (getSlash() && getSlash().blockUid === block.__uid) {
       closeSlash();
+    }
+
+    // Typed container markdown: finishing a `:::` line converts the typed
+    // `::: box …` / `::: columns` … range above it into real container blocks
+    // (the range is re-parsed by the shared markdown parser).
+    if (block.type !== "code" && block.type !== "raw" && String(text).trim() === ":::") {
+      const converted = typedContainerConversion(block, blocks, {
+        newUid: () => blockEditorData().__uid.next++,
+        newGroupId: () => `box-${Date.now().toString(36)}-${blockEditorData().__uid.next++}`,
+      });
+      if (converted) {
+        blocks.splice(converted.start, converted.end - converted.start + 1, ...converted.replacement);
+        // Re-render the page (the range became a container); keep the caret on
+        // the last block inside it.
+        blocksCommit();
+        rerenderMain();
+        focusBlock(converted.focusUid, "end");
+        scheduleSlidesPreviewUpdate?.();
+        scheduleQuizPreviewUpdate?.();
+        return;
+      }
     }
 
     // Markdown input rule: "# " / "- " / "1. " / "> " / "---" / "- [ ] " / "```"

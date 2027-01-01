@@ -44,7 +44,7 @@ Boxes and columns nest freely.
 :::
 ```
 
-Containers work on ordinary pages and on slides. In the editor, the block handle menu's **Box ▸** wraps or unwraps a box, picks its colour variant and edits its title (the same `::: box` grouping), and **Columns ▸** adds or removes columns. Pasting a `::: box` or `::: columns` block from markdown keeps its grouping, and you can still author the markdown directly.
+Containers work on ordinary pages and on slides. In the editor, the block handle menu's **Box ▸** wraps or unwraps a box, picks its colour variant and edits its title (the same `::: box` grouping), and **Columns ▸** adds or removes columns. Wrapping a list item wraps the whole list, and wrapping a block in a column row wraps the row. Pasting a `::: box` or `::: columns` block from markdown keeps its grouping; typing those lines in the editor converts them into a real box or column layout as soon as you type the closing `:::` line.
 
 ## Tables
 

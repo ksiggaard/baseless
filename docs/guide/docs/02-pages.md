@@ -154,8 +154,13 @@ Write normally, then use these blocks:
   blocks. The same containers work on ordinary pages.
   In the editor, open a block's handle menu and choose **Box ▸** to **Wrap in
   box** / **Remove box**, pick a variant colour, or type a **Title** — it is
-  the same `::: box` metadata. Boxes render as tinted cards in the editor with
-  an inline title field; pasting `:::` markdown also keeps the grouping.
+  the same `::: box` metadata. Wrapping a list item wraps its whole list (a
+  list is one group), and wrapping a block in a column row wraps the row.
+  Boxes render as tinted cards in the editor with an inline title field;
+  pasting `:::` markdown keeps the grouping, and typing the `::: box` /
+  `::: columns` lines in the editor converts them into real containers as
+  soon as you type the closing `:::` line. The **?** button in the slide
+  preview header shows a short syntax cheat sheet.
   **How slides group blocks:** the Cards layout puts every *group* of body
   blocks in its own card, where a group is one list, a run of consecutive
   images, a single block (a paragraph, heading, table, code block…) or one
