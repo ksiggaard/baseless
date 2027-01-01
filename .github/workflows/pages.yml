@@ -10,8 +10,9 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      - "web/guides/**"
+      - "web/reference/**"
       - "scripts/build-site.mjs"
-      - "docs/guide/docs/07-commands.md"
       - "electron/assets/icon.svg"
       - "package.json"
       - ".github/workflows/pages.yml"

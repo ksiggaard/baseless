@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Baseless — a calm, private home for your notes and databases</title>
-<meta name="description" content="Baseless keeps your notes, lists and databases in a folder you own. No account. No cloud required. Free and open source notes and database app for Linux, macOS and Windows, with optional Git sync, S3 storage and an AI assistant.">
-<meta name="theme-color" content="#4f6ef0" media="(prefers-color-scheme: light)">
+<meta name="description" content="Baseless keeps your notes, lists and databases in a folder you own. No account. No cloud required. Free and open source for Linux, macOS and Windows.">
+<meta name="theme-color" content="#3b55d9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1017" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://ksiggaard.github.io/baseless/">
 <meta property="og:type" content="website">
@@ -13,8 +13,8 @@
 <meta property="og:title" content="Baseless — a calm, private home for your notes and databases">
 <meta property="og:description" content="Write, organise and connect your work. Everything stays in a folder on your own computer.">
 <meta property="og:url" content="https://ksiggaard.github.io/baseless/">
-<meta property="og:image" content="https://ksiggaard.github.io/baseless/icon.svg">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://ksiggaard.github.io/baseless/img/app-home.webp">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Baseless — a calm, private home for your notes and databases">
 <meta name="twitter:description" content="Local-first notes and databases in a folder you own. Free and open source.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -46,8 +46,7 @@
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav"><span class="bars" aria-hidden="true"></span>Menu</button>
     <nav class="site-nav" id="site-nav" aria-label="Main">
       <a href="index.html#features" aria-current="page">Features</a>
-      <a href="index.html#docs">Guides</a>
-      <a href="index.html#open-source">Open source</a>
+      <a href="guides.html">Guides</a>
       <a class="nav-cta" href="index.html#downloads">Download</a>
     </nav>
   </div>
@@ -55,44 +54,50 @@
 
 <main id="main" tabindex="-1">
 <section class="section hero" id="hero" aria-labelledby="hero-title">
-  <div class="wrap">
-    <img class="hero-icon" src="icon.svg" alt="" width="84" height="84">
-    <h1 id="hero-title">A calm, private home for your notes and databases.</h1>
-    <p class="lede">Baseless helps you write, organise and connect your work — from quick notes and checklists to projects, clients, tasks and whatever else you can put in a table. Everything lives in a folder you choose. There is no account, and no cloud service required.</p>
-    <div class="hero-actions">
-      <a class="btn primary" href="#downloads">Download for free</a>
-      <a class="btn" href="#docs">Read the guides</a>
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow"><span id="hero-version">Latest release</span> · Free &amp; open source</p>
+      <h1 id="hero-title">A calm, private home for your notes and databases.</h1>
+      <p class="lede">Write, organise and connect your work — from quick notes and checklists to projects, clients and tasks. Everything lives in a folder you choose. No account, no cloud required.</p>
+      <div class="hero-actions">
+        <a class="btn primary" href="#downloads">Download for free</a>
+        <a class="btn" href="guides.html">Read the guides</a>
+      </div>
+      <p class="hero-note">Linux, macOS &amp; Windows · your files stay yours</p>
     </div>
-    <p class="hero-note"><span id="hero-version">Latest release</span> · Linux, macOS &amp; Windows · Free &amp; open source</p>
     <figure class="hero-figure">
       <img class="hero-shot" src="img/app-home.webp" alt="The Baseless desktop app showing the Home view: a sidebar with pages and databases, recent items and upcoming dates." width="1280" height="800" decoding="async" fetchpriority="high">
     </figure>
   </div>
 </section>
 
-<section class="section section-alt" id="tour" aria-labelledby="tour-title">
+<section class="section section-alt" id="screens" aria-labelledby="screens-title">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">A look inside</span>
-      <h2 id="tour-title">Your database, boards and charts — all in one calm window</h2>
-      <p>Real screenshots from the bundled demo workspace: projects linked to tasks and people, live charts, formulas and every block type.</p>
+      <h2 id="screens-title">One window for notes, tables, boards and charts</h2>
+      <p>Real screenshots from the built-in demo: projects linked to tasks and people, live charts and every block type.</p>
     </div>
-    <div class="shot-grid">
-      <figure class="shot">
+    <div class="shot-strip" role="list" aria-label="Application screenshots">
+      <figure class="shot" role="listitem">
         <img src="img/app-board.webp" alt="The Projects database in Baseless with coloured status options, tags, filters and saved view tabs." width="1280" height="800" loading="lazy" decoding="async">
-        <figcaption><strong>Databases &amp; views</strong> — typed columns, coloured status options, filters and saved view tabs.</figcaption>
+        <figcaption><strong>Databases &amp; views</strong> — typed columns, coloured statuses, filters and saved tabs.</figcaption>
       </figure>
-      <figure class="shot">
+      <figure class="shot" role="listitem">
         <img src="img/app-charts.webp" alt="A live bar chart of project budgets drawn from the Projects database on a Baseless page." width="1280" height="800" loading="lazy" decoding="async">
-        <figcaption><strong>Live charts</strong> — charts, summaries and sparklines that update as your data changes.</figcaption>
+        <figcaption><strong>Live charts</strong> — charts and summaries that update as your data changes.</figcaption>
       </figure>
-      <figure class="shot">
+      <figure class="shot" role="listitem">
         <img src="img/app-formula.webp" alt="The Formula cookbook page showing examples of formulas with math, logic, text, lists and related pages." width="1280" height="800" loading="lazy" decoding="async">
         <figcaption><strong>Formulas</strong> — calculate values from a row's properties and linked pages.</figcaption>
       </figure>
-      <figure class="shot">
+      <figure class="shot" role="listitem">
         <img src="img/app-blocks.webp" alt="A page showing Baseless block types: headings, formatted text, a quote, lists and checkboxes." width="1280" height="800" loading="lazy" decoding="async">
-        <figcaption><strong>Rich pages</strong> — headings, quotes, lists, code, tables, drawings and more.</figcaption>
+        <figcaption><strong>Rich pages</strong> — headings, quotes, lists, code, tables and drawings.</figcaption>
+      </figure>
+      <figure class="shot" role="listitem">
+        <img src="img/app-tasks.webp" alt="The Tasks database in Baseless with checkboxes, progress bars and done states." width="1280" height="800" loading="lazy" decoding="async">
+        <figcaption><strong>Tasks &amp; progress</strong> — checkboxes, bars and rollups across linked databases.</figcaption>
       </figure>
     </div>
   </div>
@@ -101,57 +106,21 @@
 <section class="section" id="features" aria-labelledby="features-title">
   <div class="wrap">
     <div class="section-head">
-      <span class="eyebrow">Features</span>
-      <h2 id="features-title">Everything you need, nothing you don't</h2>
-      <p>Powerful when you want it, simple when you don't.</p>
+      <span class="eyebrow">Why Baseless</span>
+      <h2 id="features-title">Powerful when you want it, simple when you don't</h2>
     </div>
-    <div class="grid">
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
-        <h3>Write freely</h3>
-        <p>Pages with headings, lists, checkboxes, tables, code blocks, images, drawings, audio, video and more. Type <code>/</code> on a blank line to insert anything.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></span>
-        <h3>Structure your data</h3>
-        <p>Databases with typed columns for dates, numbers, tags, places, people, files and contacts — as simple or as detailed as you need.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>
-        <h3>See things your way</h3>
-        <p>Table, list, board, calendar, dashboard and timeline views with filters, sorting, grouping and saved views for every project.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.9M8.3 13l7.4 3.9"/></svg></span>
-        <h3>Connect and calculate</h3>
-        <p>Link rows between databases, then show totals, counts and calculated values automatically with relations, rollups and formulas.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
-        <h3>Find anything fast</h3>
-        <p>Press <kbd>Ctrl/Cmd + P</kbd> to search pages, database rows and their contents from one place.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
-        <h3>Keep it portable</h3>
-        <p>Every workspace is just a folder. Copying it is a complete backup, and you can move it to another computer whenever you like.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11M4 12h7M4 17h11"/><circle cx="18" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>
-        <h3>Sync when you want to</h3>
-        <p>Optional Git hosting pulls, pushes and syncs your notes across devices — with branching, a visual merge editor and full revision history. Local-only workspaces stay local.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
-        <h3>Keep big files light</h3>
-        <p>Store images and attachments in S3-compatible storage so your notes stay small and syncing stays fast. Or skip it entirely.</p>
-      </article>
-      <article class="card">
-        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3Z"/><path d="M9 22h6"/></svg></span>
-        <h3>Optional AI assistant</h3>
-        <p>Off by default. Turn it on with your own API key or an installed Claude CLI, and ask for help across the whole workspace — with confirmation before anything is changed.</p>
-      </article>
-    </div>
+    <ul class="highlights">
+      <li><strong>Write freely.</strong> Headings, lists, checkboxes, tables, images, drawings, audio and video. Type <code>/</code> on a blank line.</li>
+      <li><strong>Structure your data.</strong> Typed columns for dates, numbers, tags, places, people and files.</li>
+      <li><strong>See things your way.</strong> Table, list, board, calendar, dashboard and timeline views.</li>
+      <li><strong>Connect and calculate.</strong> Relations, rollups and formulas update values automatically.</li>
+      <li><strong>Find anything fast.</strong> Press <kbd>Ctrl/Cmd + P</kbd> to search pages and database rows.</li>
+      <li><strong>Keep it portable.</strong> Your workspace is a folder. Copy it to back up or move it.</li>
+      <li><strong>Sync when you want to.</strong> Optional Git hosting with a visual merge editor and full history.</li>
+      <li><strong>Keep big files light.</strong> Store images and attachments in S3-compatible storage, or skip it.</li>
+      <li><strong>Optional AI assistant.</strong> Off by default; turn it on with your own key or Claude CLI.</li>
+    </ul>
+    <p class="side-note">Baseless is <a href="https://github.com/ksiggaard/baseless/blob/main/LICENSE">open source under the Apache License 2.0</a>, local-first by design, and built by Kasper Siggaard and contributors. <a href="https://github.com/ksiggaard/baseless">View the source on GitHub →</a></p>
   </div>
 </section>
 
@@ -159,21 +128,21 @@
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">Download</span>
-      <h2 id="downloads-title">Download Baseless</h2>
-      <p>Free and open source. Pick your platform — the files below always point at the newest release.</p>
+      <h2 id="downloads-title">Get Baseless</h2>
+      <p>Free and open source. The buttons below always point at the newest release.</p>
     </div>
     <div class="download-grid" id="download-grid" aria-live="polite">
       <article class="download-card" data-platform="linux" aria-labelledby="dl-linux-title">
         <h3 id="dl-linux-title"><span class="os-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-2.4 0-3.8 2.1-3.8 4.6 0 1.3.3 2.2-.6 3.5C6.3 12.2 5 14 5 16.2 5 19.9 8.1 22 12 22s7-2.1 7-5.8c0-2.2-1.3-4-2.6-6.1-.9-1.3-.6-2.2-.6-3.5C15.8 4.1 14.4 2 12 2Zm-1.3 5.2a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Zm2.6 0a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z"/></svg></span>Linux</h3>
         <p class="download-file" id="dl-linux-name">AppImage</p>
         <a class="btn primary" id="dl-linux" href="https://github.com/ksiggaard/baseless/releases/latest">Download AppImage</a>
-        <p class="download-help">Make it executable and run it: <code>chmod +x Baseless-*.AppImage &amp;&amp; ./Baseless-*.AppImage</code></p>
+        <p class="download-help">Make it executable and run: <code>chmod +x Baseless-*.AppImage &amp;&amp; ./Baseless-*.AppImage</code></p>
       </article>
       <article class="download-card" data-platform="mac" aria-labelledby="dl-mac-title">
         <h3 id="dl-mac-title"><span class="os-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.7-1.4 0-2.7.8-3.5 2.1-1.5 2.6-.4 6.4 1.1 8.5.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 2-1 2.7-2.1.8-1.2 1.2-2.4 1.2-2.4-.1 0-2.6-1-2.6-3.4ZM14.3 5.9c.6-.7 1-1.7.9-2.7-.9 0-2 .6-2.6 1.3-.6.6-1.1 1.7-.9 2.6 1 .1 2-.5 2.6-1.2Z"/></svg></span>macOS</h3>
         <p class="download-file" id="dl-mac-name">Apple Silicon</p>
         <a class="btn primary" id="dl-mac" href="https://github.com/ksiggaard/baseless/releases/latest">Download .dmg</a>
-        <p class="download-help">Open the disk image and drag <strong>Baseless</strong> to Applications. The first time, right-click the app and choose <strong>Open</strong> if macOS asks.</p>
+        <p class="download-help">Open the image and drag <strong>Baseless</strong> to Applications. The first time, right-click and choose <strong>Open</strong> if macOS asks.</p>
       </article>
       <article class="download-card" data-platform="win" aria-labelledby="dl-win-title">
         <h3 id="dl-win-title"><span class="os-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.3 10.3 4v7.4H3Zm0 7H10.3V19L3 17.7Zm8.2-8.5L21 3v8.4h-9.8Zm0 8.5H21V21l-9.8-1.4Z"/></svg></span>Windows</h3>
@@ -189,40 +158,17 @@
       <span class="sep" aria-hidden="true">·</span>
       <a id="checksums-link" href="https://github.com/ksiggaard/baseless/releases/latest" title="SHA256SUMS.txt">Checksums (SHA256SUMS.txt)</a>
     </p>
-    <p class="download-help center">Baseless checks for updates automatically and can install them for you on Linux and macOS (and download the installer on Windows).</p>
   </div>
 </section>
 
-<section class="section" id="docs" aria-labelledby="docs-title">
-  <div class="wrap">
-    <div class="section-head">
+<section class="section" id="guides" aria-labelledby="guides-title">
+  <div class="wrap guides-cta">
+    <div>
       <span class="eyebrow">Guides</span>
-      <h2 id="docs-title">Guides</h2>
-      <p>Start with the basics, then dig into the advanced tools when you need them. Every guide is written for everyday users, not engineers.</p>
+      <h2 id="guides-title">Learn at your own pace</h2>
+      <p>Short, friendly guides from your first page to Git sync, S3 storage, relations, rollups and formulas — written for everyday users, not engineers.</p>
     </div>
-    <!-- DOCS_SECTION -->
-  </div>
-</section>
-
-<section class="section section-alt" id="open-source" aria-labelledby="oss-title">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Open source</span>
-      <h2 id="oss-title">Open source, your data stays yours</h2>
-    </div>
-    <div class="os-grid">
-      <div>
-        <p>Baseless is local-first by design. Your pages and databases are saved as plain files in a folder you control — no account, nothing locked in a cloud service. The AI assistant is optional and off by default; when enabled, only the provider you choose receives the context it needs, and chats never go into version history.</p>
-        <p>Baseless is free software under the Apache License 2.0. You can use, modify and share it, including commercially. See the <a href="https://github.com/ksiggaard/baseless/blob/main/CREDITS.md">credits</a> for the libraries and services it builds on.</p>
-      </div>
-      <ul class="link-list">
-        <li><a href="https://github.com/ksiggaard/baseless">Source code on GitHub</a></li>
-        <li><a href="https://github.com/ksiggaard/baseless/releases">All releases</a></li>
-        <li><a href="https://github.com/ksiggaard/baseless/issues">Report a problem or request a feature</a></li>
-        <li><a href="https://github.com/ksiggaard/baseless/blob/main/CONTRIBUTING.md">Contributing</a></li>
-        <li><a href="https://github.com/ksiggaard/baseless/blob/main/LICENSE">Licence (Apache 2.0)</a></li>
-      </ul>
-    </div>
+    <a class="btn primary" href="guides.html">Browse all guides</a>
   </div>
 </section>
 </main>
@@ -231,7 +177,7 @@
   <div class="wrap">
     <p>Baseless is built by Kasper Siggaard and contributors. Made with care for people who would rather own their notes.</p>
     <nav class="foot-links" aria-label="Footer">
-      <a href="index.html#docs">Guides</a>
+      <a href="guides.html">Guides</a>
       <a href="index.html#downloads">Download</a>
       <a href="https://github.com/ksiggaard/baseless">GitHub</a>
       <a href="https://github.com/ksiggaard/baseless/blob/main/TRADEMARK.md">Name &amp; brand</a>
