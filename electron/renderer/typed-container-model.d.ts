@@ -4,3 +4,8 @@ export declare function typedContainerConversion(
   blocks: any[],
   opts?: { newUid?: () => any; newGroupId?: () => string },
 ): { start: number; end: number; replacement: any[]; focusUid: any } | null;
+export declare function typedContainerForEdit(
+  editedBlock: any,
+  blocks: any[],
+  opts?: { newUid?: () => any; newGroupId?: () => string },
+): { start: number; end: number; replacement: any[]; focusUid: any } | null;

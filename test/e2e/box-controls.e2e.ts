@@ -194,3 +194,66 @@ test("typing ::: box and a closing ::: in the editor converts the typed lines in
     await app.close();
   }
 });
+
+// Editing any block of a typed container range converts once it is valid: fix
+// a typo in the header (or fill in content) after the closing ::: was typed.
+test("fixing a typed header in the editor converts the already-typed range", async () => {
+  const app = await launchApp();
+  const typeInto = (uid: string, text: string) => app.eval<boolean>(`(() => {
+    const row = document.querySelector('.slide-section-body .block-row[data-block-uid="${uid}"]');
+    const ed = row?.querySelector(".block-editable");
+    if (!ed) return false;
+    ed.focus();
+    ed.textContent = ${JSON.stringify(text)};
+    ed.__raw = ${JSON.stringify(text)};
+    ed.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ${JSON.stringify(text)} }));
+    return true;
+  })()`);
+  const plusBelow = (uid: string) => app.eval<boolean>(`(() => {
+    const btn = document.querySelector('.slide-section-body .block-row[data-block-uid="${uid}"] .block-plus');
+    if (!btn) return false;
+    btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window }));
+    return true;
+  })()`);
+  const activeUid = () => app.eval<string>('document.activeElement?.closest?.(".block-row")?.dataset.blockUid || ""');
+  try {
+    await app.eval(`(async () => {
+      const r = await window.baseless.request("create", { kind: "page", title: "Typo box" });
+      await window.baseless.request("save_page", {
+        id: r.result.id, title: "Typo box", properties: { page_type: "slides" },
+        blocks: [{ type: "h2", text: "Slide Three" }, { type: "paragraph", text: "" }],
+      });
+    })()`);
+    await app.eval("window.location.reload()");
+    await sleep(2500);
+    await app.waitFor('!!document.querySelector(".sidebar .item")');
+    await app.clickText("Typo box", { selector: ".sidebar .item" });
+    await app.waitFor('!!document.querySelector(".slides-preview-canvas")');
+    await sleep(700);
+    // Type the whole range with a typo in the header, including the closing :::.
+    const headerUid = await app.eval<string>('document.querySelector(".slide-section-body .block-row.block-paragraph")?.dataset.blockUid || ""');
+    const lines = ["::: columms", "::: column", "column", ":::", "::: column 2", "Column 2", ":::", ":::"];
+    let uid = headerUid;
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) { assert.ok(await plusBelow(uid)); await sleep(200); uid = await activeUid(); }
+      assert.ok(await typeInto(uid, lines[i]!));
+      await sleep(120);
+    }
+    await sleep(400);
+    assert.equal(await app.eval<number>('document.querySelectorAll(".slide-section-body .column-row").length'), 0, "a typo in the header keeps the lines as text");
+    // Fix the typo in the header: the typed range is valid now and converts.
+    assert.ok(await typeInto(headerUid, "::: columns"));
+    await sleep(800);
+    const state = await app.eval<any>(`({
+      columnRows: document.querySelectorAll(".slide-section-body .column-row").length,
+      rows: [...document.querySelectorAll(".slide-section-body .block-row")].map((r) => (r.textContent || "").trim()),
+      previewCols: document.querySelectorAll(".slides-preview-canvas .slide-columns").length,
+    })`);
+    assert.equal(state.columnRows, 1, "fixing the header converts the typed range into columns");
+    assert.ok(!state.rows.some((t: string) => t === "+:::" || t === "+::: columms"), `delimiter rows are gone: ${JSON.stringify(state.rows)}`);
+    assert.equal(state.previewCols, 1, "the slide preview shows columns");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

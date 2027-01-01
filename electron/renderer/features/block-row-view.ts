@@ -8,7 +8,7 @@ import { spoilerRedactionLines } from "../spoiler-block.js";
 import { isSlidesPageData } from "../slides-model.js";
 import { isQuizPageData } from "../quiz-model.js";
 import { parseMarkdownBlocks, looksLikeMarkdown, parsedBlockToEditor } from "../md-blocks.js";
-import { typedContainerConversion } from "../typed-container-model.js";
+import { typedContainerForEdit } from "../typed-container-model.js";
 import { parseInlineConfig, serializeInlineConfig } from "../inline-database.js";
 import { isSingleUrl } from "../link-block.js";
 import { isCaptionableBlock, normalizeCaption } from "../caption-block.js";
@@ -706,17 +706,19 @@ export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
       closeSlash();
     }
 
-    // Typed container markdown: finishing a `:::` line converts the typed
-    // `::: box …` / `::: columns` … range above it into real container blocks
-    // (the range is re-parsed by the shared markdown parser).
-    if (block.type !== "code" && block.type !== "raw" && String(text).trim() === ":::") {
-      const converted = typedContainerConversion(block, blocks, {
+    // Typed container markdown: when the edited block is part of a typed
+    // `::: box …` / `::: columns` … `:::` range that is now well-formed, convert
+    // the typed lines into real container blocks (re-parsed by the shared
+    // markdown parser). Triggers on any edit inside the range, not only while
+    // typing the closing `:::`, so filling in a pre-typed skeleton converts too.
+    if (block.type !== "code" && block.type !== "raw") {
+      const converted = typedContainerForEdit(block, blocks, {
         newUid: () => blockEditorData().__uid.next++,
         newGroupId: () => `box-${Date.now().toString(36)}-${blockEditorData().__uid.next++}`,
       });
       if (converted) {
         blocks.splice(converted.start, converted.end - converted.start + 1, ...converted.replacement);
-        // Re-render the page (the range became a container); keep the caret on
+        // Re-render the page (the range became a container); put the caret on
         // the last block inside it.
         blocksCommit();
         rerenderMain();
