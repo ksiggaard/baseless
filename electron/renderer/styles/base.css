@@ -433,9 +433,14 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .block-handle-dots { display: block; width: 8px; height: 12px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 4px; background-repeat: repeat; background-position: 0 0; }
 .block-menu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 190px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; }
 .block-submenu { width: 170px; }
-.block-menu-item { border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+.block-menu-item { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
 .block-menu-item:hover { background: var(--selected); }
 .block-menu-item.current { color: var(--accent); }
+.block-menu-icon { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; color: var(--muted); }
+.block-menu-item:hover .block-menu-icon { color: var(--text); }
+.block-menu-item.current .block-menu-icon { color: var(--accent); }
+.block-menu-item.disabled .block-menu-icon { color: var(--muted); }
+.block-menu-label { flex: 1; min-width: 0; }
 .block-marker { width: auto; flex-shrink: 0; text-align: left; color: var(--muted); user-select: none; font-size: 14px; line-height: 1.7; }
 /* List items: root bullet aligns with the paragraph text above (not left of it);
    nested levels shift right by --depth-indent. */
