@@ -44,6 +44,10 @@ process isn't hot-reloaded).
 
 ## Tests
 
+For a step-by-step review of the quiz experience (host + external phone player,
+stage-by-stage pauses and feedback notes), see `docs/quiz-walkthrough.md` and
+run `node scripts/quiz-walkthrough.mjs`.
+
 ```bash
 npm test          # builds renderer features, TS reducer oracle/tests + Rust tests
 npm run typecheck # TS tests/src/features + strict checkJs allowlist

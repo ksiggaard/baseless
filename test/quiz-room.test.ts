@@ -151,6 +151,148 @@ test("question answer delay reveals options after the configured delay and start
   assert.equal(room.phase, "results", "single player answering also locks");
 });
 
+test("every question starts with an intro cue that delays the options and the timer until it is done", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_default_delay: 0 },
+    blocks: [
+      h("Single"),
+      todo("Yes", true),
+      todo("No", false),
+      quizBlock({ timeLimit: 5, answerDelay: 0 }),
+      div(),
+      h("Multi"),
+      todo("A", true),
+      todo("B", true),
+      todo("C", false),
+      quizBlock({ timeLimit: 10, answerDelay: 0 }),
+      div(),
+      h("Year?"),
+      quizBlock({ type: "number", answer: 2007, timeLimit: 15, answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "INTRO", hostToken: "h", introMs: 2200 });
+  room.addPlayer("p", "Pat");
+  room.start(1000);
+  let state: any = room.playerState("p");
+  assert.equal(state.question.kind, "single", "intro cue names the question type");
+  assert.equal(state.introUntil, 3200, "intro cue lasts introMs from the start");
+  assert.equal(state.optionsReady, false, "the question has not started while the intro plays");
+  assert.deepEqual(state.question.options, [], "options are withheld during the intro");
+  assert.equal(state.startedAt, null, "the timer has not started during the intro");
+  assert.equal(state.deadlineAt, null, "no deadline during the intro");
+  assert.equal(room.submitAnswer("p", "q1", ["o1"], 2000).ok, false, "no answering during the intro");
+  assert.equal(room.tick(3199), false);
+  assert.equal(room.tick(3200), true, "intro completion bumps revision and starts the question");
+  state = room.playerState("p");
+  assert.equal(state.introUntil, null, "intro cleared once it has finished");
+  assert.equal(state.optionsReady, true);
+  assert.equal(state.startedAt, 3200, "timer starts when the intro is done");
+  assert.equal(state.deadlineAt, 8200, "a full timeLimit runs after the intro");
+  assert.equal(state.question.options.length, 2);
+  assert.equal(room.submitAnswer("p", "q1", [state.question.options[0].id], 3300).ok, true);
+
+  room.advance(3300); // results -> next question
+  assert.equal(room.phase, "question");
+  state = room.playerState("p");
+  assert.equal(state.question.kind, "multiple");
+  assert.equal(state.introUntil, 5500);
+  assert.equal(state.deadlineAt, null);
+  assert.equal(room.tick(5500), true);
+  state = room.playerState("p");
+  assert.equal(state.deadlineAt, 15500);
+
+  // Number questions get the same cue; tiny configured intros are clamped.
+  const numberRoom = createQuizRoom({ quiz, code: "NUM", hostToken: "h", introMs: 50 });
+  numberRoom.addPlayer("p", "Pat");
+  numberRoom.start(0, { startIndex: 2 });
+  const s2: any = numberRoom.playerState("p");
+  assert.equal(s2.question.kind, "number");
+  assert.equal(s2.introUntil, 250, "intro cues never run shorter than 250ms");
+  assert.equal(numberRoom.tick(250), true);
+  assert.equal(numberRoom.playerState("p").deadlineAt, 15250);
+
+  // Disabled via introMs: 0 — no cue, the question starts immediately.
+  const noIntroQuiz = parseQuizPage({ properties: { quiz_default_delay: 0 }, blocks: [h("Q"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 5, answerDelay: 0 })] });
+  const noIntro = createQuizRoom({ quiz: noIntroQuiz, code: "NI", hostToken: "h", introMs: 0 });
+  noIntro.addPlayer("p", "Pat");
+  noIntro.start(1000);
+  const s3: any = noIntro.playerState("p");
+  assert.equal(s3.introUntil, null);
+  assert.equal(s3.optionsReady, true);
+  assert.equal(s3.deadlineAt, 6000);
+  assert.equal(noIntro.submitAnswer("p", "q1", [s3.question.options[0].id], 1100).ok, true);
+});
+
+test("the answer delay and video wait run after the intro; skip-wait ends the intro too", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_default_delay: 0 },
+    blocks: [h("Delayed"), todo("A", true), todo("B", false), quizBlock({ timeLimit: 5, answerDelay: 3 })],
+  });
+  const room = createQuizRoom({ quiz, code: "DLYI", hostToken: "h", introMs: 2200 });
+  room.addPlayer("p", "Pat");
+  room.start(1000);
+  let state: any = room.playerState("p");
+  assert.equal(state.question.kind, "single");
+  assert.equal(state.introUntil, 3200, "intro plays first");
+  assert.equal(state.optionsReady, false);
+  assert.equal(state.optionsAvailableAt, null, "the answer delay has not started during the intro");
+  assert.equal(state.deadlineAt, null);
+  assert.deepEqual(state.question.options, []);
+  assert.equal(room.tick(3199), false);
+  assert.equal(room.tick(3200), true, "intro ends, the answer delay starts");
+  state = room.playerState("p");
+  assert.equal(state.introUntil, null);
+  assert.equal(state.optionsReady, false, "the configured answer delay still runs after the intro");
+  assert.equal(state.optionsAvailableAt, 6200, "delay counts from the end of the intro");
+  assert.equal(state.startedAt, 6200);
+  assert.equal(state.deadlineAt, 11200, "timer starts when options arrive");
+  assert.equal(room.tick(6199), false);
+  assert.equal(room.tick(6200), true);
+  state = room.playerState("p");
+  assert.equal(state.optionsReady, true);
+  assert.equal(state.question.options.length, 2);
+  assert.equal(room.submitAnswer("p", "q1", [state.question.options[0].id], 6300).ok, true);
+
+  // skip-wait during the intro jumps straight to answerable options.
+  const room2 = createQuizRoom({ quiz, code: "SKIPI", hostToken: "h", introMs: 2200 });
+  room2.addPlayer("p", "Pat");
+  room2.start(1000);
+  assert.equal(room2.hostCommand("skip-wait", 1500).ok, true);
+  const s2: any = room2.playerState("p");
+  assert.equal(s2.introUntil, null);
+  assert.equal(s2.optionsReady, true);
+  assert.equal(s2.startedAt, 1500);
+  assert.equal(s2.deadlineAt, 6500);
+  assert.equal(s2.deadlineAt, 6500, "skip-wait starts the timer now");
+
+  // Video wait: the video itself plays after the intro; timer after the video.
+  const videoQuiz = parseQuizPage({
+    properties: { quiz_default_delay: 0 },
+    blocks: [
+      h("Watch this"),
+      { type: "paragraph", text: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10&end=25" },
+      { type: "paragraph", text: "???" },
+      todo("Yes", true),
+      todo("No", false),
+      quizBlock({ timeLimit: 10, points: 500 }),
+    ],
+  });
+  const room3 = createQuizRoom({ quiz: videoQuiz, code: "VIDI", hostToken: "h", introMs: 2200 });
+  room3.addPlayer("p", "Pat");
+  room3.start(1000);
+  assert.equal(room3.playerState("p").introUntil, 3200);
+  assert.equal(room3.playerState("p").waitingForVideo, true);
+  assert.equal(room3.playerState("p").deadlineAt, null);
+  assert.equal(room3.tick(3200), true);
+  const afterIntro: any = room3.playerState("p");
+  assert.equal(afterIntro.introUntil, null);
+  assert.equal(afterIntro.waitingForVideo, true, "video still waits after the intro");
+  assert.equal(afterIntro.optionsReady, false);
+  assert.equal(afterIntro.deadlineAt, null);
+  assert.equal(room3.hostCommand("video-done", 5000).ok, true);
+  assert.equal(room3.playerState("p").deadlineAt, 15000, "timer starts after the video, after intro+video");
+});
+
 test("question payload carries promptParts so host and phones style a paragraph below the question as body text", () => {
   const quiz = parseQuizPage({
     properties: {},
@@ -527,4 +669,46 @@ test("closest-number question exposes format/input/scoring options and proximity
   const p2 = Object.fromEntries(h2.players.map((p: any) => [p.id, p]));
   assert.equal(p2.a.pointsGained, 1000);
   assert.equal(p2.b.pointsGained, 0);
+});
+
+test("results include a per-question summary: correct answer, distribution counts and who chose what", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
+    blocks: [h("Capital?"), todo("Paris", true), todo("London", false), todo("Rome", false), quizBlock({ timeLimit: 30, answerDelay: 0 })],
+  });
+  const room = createQuizRoom({ quiz, code: "SUM", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Bo", "#4fb286", "🐼");
+  room.addPlayer("c", "Cleo", "#e6a23c", "🐸");
+  room.start(1000);
+  const opts = room.playerState("a").question.options;
+  const [paris, london, rome] = opts.map((o: any) => o.id);
+  room.submitAnswer("a", "q1", [paris], 2000);
+  room.submitAnswer("b", "q1", [paris], 2100);
+  room.submitAnswer("c", "q1", [london], 2200);
+  assert.equal(room.phase, "results");
+  for (const st of [room.hostState(), room.playerState("a")]) {
+    assert.ok(st.questionSummary, "summary present when results are revealed");
+    assert.equal(st.questionSummary.kind, "options");
+    assert.deepEqual(st.questionSummary.correctIds, [paris]);
+    const byId = Object.fromEntries(st.questionSummary.options.map((o: any) => [o.id, o]));
+    assert.equal(byId[paris].correct, true);
+    assert.equal(byId[paris].count, 2);
+    assert.deepEqual(byId[paris].players.map((p: any) => p.id).sort(), ["a", "b"]);
+    assert.equal(byId[paris].players.find((p: any) => p.id === "a").emoji, "🦊");
+    assert.equal(byId[paris].players.find((p: any) => p.id === "a").name, "Ada");
+    assert.equal(byId[london].count, 1);
+    assert.deepEqual(byId[london].players.map((p: any) => p.id), ["c"]);
+    assert.equal(byId[rome].count, 0);
+    assert.deepEqual(byId[rome].players, []);
+    assert.equal(st.questionSummary.totalAnswered, 3);
+    assert.equal(st.questionSummary.playerCount, 3);
+  }
+  assert.equal(room.hostState().questionSummary.options.find((o: any) => o.id === paris).players.find((p: any) => p.id === "a").color, "#4f8cff");
+  // Summary is exposed only when the results are revealed, never while open.
+  const quiz2 = parseQuizPage({ properties: { quiz_auto_advance: false }, blocks: [h("Q"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 30, answerDelay: 0 })] });
+  const room2 = createQuizRoom({ quiz: quiz2, code: "SUM2", hostToken: "h" });
+  room2.addPlayer("a", "Ada");
+  room2.start(1000);
+  assert.equal(room2.playerState("a").questionSummary, undefined, "no summary while the question is open");
 });

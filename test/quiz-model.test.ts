@@ -25,6 +25,7 @@ import {
   renderQuizPromptHtml,
   splitPromptBlocks,
   quizAnswerExpectation,
+  quizIntroMeta,
   numberGuessHint,
   defaultTextAnswerDelay,
   QUIZ_ANSWER_DELIMITER,
@@ -52,6 +53,7 @@ test("quiz page detection and page settings normalize defaults and frontmatter o
   assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.autoAdvance, true);
   assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.scoring, "partial");
   assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.sounds, true);
+  assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.intro, true, "question-type intro animation is on by default");
   const cfg = normalizeQuizPageSettings({
     quiz_default_time: 0,
     quiz_default_delay: 4,
@@ -60,6 +62,7 @@ test("quiz page detection and page settings normalize defaults and frontmatter o
     quiz_auto_advance_seconds: 8,
     quiz_scoring: "all_or_nothing",
     quiz_sounds: false,
+    quiz_intro_animate: false,
     quiz_shuffle_questions: true,
     quiz_shuffle_answers: true,
     quiz_theme: "duskberth",
@@ -72,6 +75,7 @@ test("quiz page detection and page settings normalize defaults and frontmatter o
   assert.equal(cfg.autoAdvanceSeconds, 8);
   assert.equal(cfg.scoring, "all_or_nothing");
   assert.equal(cfg.sounds, false);
+  assert.equal(cfg.intro, false, "quiz_intro_animate: false disables the question intro");
   assert.equal(cfg.shuffleQuestions, true);
   assert.equal(cfg.shuffleAnswers, true);
   assert.equal(cfg.theme, "duskberth");
@@ -951,4 +955,17 @@ test("number answer hint is short: proximity vs closest wording without range/st
   const hint = numberGuessHint({ scoring: "proximity", step: 1, min: 2010, max: 2026 });
   assert.equal(hint, "Guess the number — closer earns more points!");
   assert.equal(numberGuessHint({ scoring: "closest", step: 5, min: 0, max: 100 }), "Guess the number!");
+});
+
+test("quizIntroMeta names single, multiple and closest-number questions for the intro transition", () => {
+  assert.deepEqual(quizIntroMeta({ type: "single" }), { kind: "single", icon: "☝️", title: "Single answer", hint: "Choose exactly one answer." });
+  const multi = quizIntroMeta({ type: "multiple" });
+  assert.equal(multi.kind, "multiple");
+  assert.equal(multi.title, "Multiple answers");
+  assert.match(multi.icon, /✅/);
+  const num = quizIntroMeta({ type: "number" });
+  assert.equal(num.kind, "number");
+  assert.equal(num.title, "Closest number");
+  assert.match(num.icon, /🎯/);
+  assert.match(num.hint, /closest/i);
 });

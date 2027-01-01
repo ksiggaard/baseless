@@ -21,6 +21,7 @@ export const DEFAULT_QUIZ_PAGE_SETTINGS = Object.freeze({
   autoAdvanceSeconds: 5,
   scoring: "partial",
   sounds: true,
+  intro: true,
   shuffleQuestions: false,
   shuffleAnswers: false,
   theme: "",
@@ -81,6 +82,7 @@ export function normalizeQuizPageSettings(properties = {}) {
     autoAdvanceSeconds: Math.max(1, Math.min(120, toInt(p.quiz_auto_advance_seconds, d.autoAdvanceSeconds, -99999, 99999))),
     scoring: p.quiz_scoring === "all_or_nothing" ? "all_or_nothing" : d.scoring,
     sounds: toBool(p.quiz_sounds, d.sounds),
+    intro: toBool(p.quiz_intro_animate, d.intro),
     shuffleQuestions: toBool(p.quiz_shuffle_questions, d.shuffleQuestions),
     shuffleAnswers: toBool(p.quiz_shuffle_answers, d.shuffleAnswers),
     theme: typeof p.quiz_theme === "string" ? p.quiz_theme.trim() : d.theme,
@@ -729,6 +731,20 @@ export function parseQuizPage(pageData = {}) {
 }
 
 /** Describe how many answers a question expects (single, multiple or none marked). */
+/** Copy shown on the question-type intro transition before a question starts.
+ *  `kind` names the question type; `icon` is the display emoji, `title` the big
+ *  headline, `hint` one line of guidance. Host and phone share this. */
+export function quizIntroMeta(question) {
+  const kind = quizAnswerExpectation(question).kind;
+  if (kind === "number") {
+    return { kind: "number", icon: "🎯", title: "Closest number", hint: "How close can you get? The closest guess wins!" };
+  }
+  if (kind === "multiple") {
+    return { kind: "multiple", icon: "✅", title: "Multiple answers", hint: "Select every correct answer — more than one may apply." };
+  }
+  return { kind: "single", icon: "☝️", title: "Single answer", hint: "Choose exactly one answer." };
+}
+
 export function quizAnswerExpectation(question) {
   const q = question && typeof question === "object" ? question : {};
   if (q.type === "number") {
