@@ -1458,6 +1458,19 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
         const check = checkQuizPage(r.result || {});
         return { ok: true, id, title: r.result?.title || "", ...check };
       }
+      case "read_logs": {
+        let r = null;
+        try {
+          r = await api.logsRead?.({
+            levels: a.level === "error" || a.level === "warn" ? a.level : "all",
+            days: a.days,
+            limit: Math.max(1, Math.min(500, Number(a.limit) || 100)),
+            query: a.query || "",
+          });
+        } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
+        if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not read logs" };
+        return { ok: true, dir: r.dir || "", total: r.total || 0, entries: r.entries || [] };
+      }
       case "list_workspace": {
         const [w, s, l, t] = await Promise.all([
           aiRequest("workspace_info", {}),

@@ -151,6 +151,10 @@ export function createAppRuntimeFeature(ctx: any) {
 
   /** Fill state.meta from a workspaceInfo response. */
   function adoptMeta(info: any) {
+    try {
+      const existing = (window as any).__baselessMeta || {};
+      (window as any).__baselessMeta = { ...existing, appVersion: info.appVersion || existing.appVersion || "", platform: (window as any).baseless?.platform || existing.platform || "", root: info.root || "" };
+    } catch { /* ignore */ }
     const rootChanged: any = state.root !== info.root;
     state.root = info.root;
     state.meta = {

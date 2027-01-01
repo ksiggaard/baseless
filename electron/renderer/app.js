@@ -50,6 +50,7 @@ import { createInlineMarkdownFeature } from "./features/inline-markdown.js";
 import { createIconPickerFeature } from "./features/icon-picker.js";
 import { createBlockInteractionsFeature } from "./features/block-interactions.js";
 import { createWelcomeCardModalFeature } from "./features/welcome-card-modal.js";
+import { createDiagnosticsFeature } from "./features/diagnostics.js";
 import { createAppShellFeature } from "./features/app-shell.js";
 import { createSidebarFeature } from "./features/sidebar-feature.js";
 import { createBlockRowViewFeature } from "./features/block-row-view.js";
@@ -385,10 +386,15 @@ const {
 const storageCardFeature = createStorageCardFeature({ el: (...args) => appRuntimeFeature.el(...args), api, confirmDialog: (...args) => sidebarFeature.confirmDialog(...args), showToast: (...args) => sidebarFeature.showToast(...args) });
 const { drawStorageCard } = storageCardFeature;
 
+const diagnosticsFeature = createDiagnosticsFeature({
+  el: (...args) => appRuntimeFeature.el(...args), api, showToast: (...args) => sidebarFeature.showToast(...args), formatShortcut,
+});
+diagnosticsFeature.install();
+
 const settingsFeature = createSettingsFeature({
   el: (...args) => appRuntimeFeature.el(...args), state, api, showToast: (...args) => sidebarFeature.showToast(...args), render: (...args) => appShellFeature.render(...args), renderIconEl: (...args) => iconPickerFeature.renderIconEl(...args), brandSvg: (...args) => appRuntimeFeature.brandSvg(...args), isBundledDocs: (...args) => appRuntimeFeature.isBundledDocs(...args), workspaceReadonly: (...args) => appRuntimeFeature.workspaceReadonly(...args),
   settingsTabs, adoptUiPrefs: (...args) => appRuntimeFeature.adoptUiPrefs(...args), updateTheme: (...args) => appRuntimeFeature.updateTheme(...args), persistThemePresets: (...args) => appRuntimeFeature.persistThemePresets(...args), renderAiSettingsCard: (...args) => aiPanelFeature.renderAiSettingsCard(...args), creditsSelection,
-  formatShortcut, platform: APP_PLATFORM,
+  formatShortcut, platform: APP_PLATFORM, openLogs: diagnosticsFeature.openLogs,
 });
 const { renderSettingsView, checkForUpdatesNow, applyUpdateProgress } = settingsFeature;
 
@@ -767,6 +773,7 @@ const appShellFeature = createAppShellFeature({
   startNewAiChat, syncAiPanel, syncAiPanelWidth, syncAudioUi, syncWindowPresence: (...args) => appRuntimeFeature.syncWindowPresence(...args), teardownPageToc,
   toggleAiChat, toggleSidebar: (...args) => appRuntimeFeature.toggleSidebar(...args), triggerGitSync, undoPage: (...args) => appRuntimeFeature.undoPage(...args), updateCustomTopBarMaxButton,
   updatePagePresenceBanners: (...args) => appRuntimeFeature.updatePagePresenceBanners(...args), workspaceReadonly: (...args) => appRuntimeFeature.workspaceReadonly(...args),
+  renderDiagnosticsOverlay: diagnosticsFeature.renderOverlay,
 });
 const {
   render, renderCoverBanner, renderViewTopbarRow, renderViewCoverSlot, renderSidebarResizer,

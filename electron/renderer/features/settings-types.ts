@@ -21,6 +21,7 @@ export interface SettingsApi {
 }
 
 export interface SettingsContext {
+  openLogs?: () => void;
   el: ElBuilder;
   state: SettingsState;
   api: SettingsApi;

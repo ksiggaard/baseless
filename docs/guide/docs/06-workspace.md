@@ -242,6 +242,18 @@ When nothing is open, the welcome page shows a few theme preview cards
 - Baseless follows your system's display scaling. On Linux Wayland desktops
   it uses the native Wayland backend so fractional scaling works; KDE
   Wayland with NVIDIA stays on X11 for reliability.
+- **Diagnostics & logs** — at the bottom of the Application tab, **View logs**
+  opens a window of recent warnings and errors (Baseless records only
+  warnings and errors, never normal activity; entries older than 30 days are
+  removed automatically). The log files are plain text (one line per entry,
+  one file per day) in the app's data folder (`Baseless/baseless/logs`), so the in-app assistant (via
+  its `read_logs` tool) or another AI agent can read them to diagnose and fix
+  a problem. From the window you can filter, **Copy logs**, **Reveal folder**,
+  **Clear logs**, or **Create GitHub issue…**: it drafts a title and Markdown
+  body with the entries and environment details for a new issue on
+  `github.com/ksiggaard/baseless`, which you can edit and open in your
+  browser — nothing is sent until you submit the issue. Most people never
+  need this.
 
 ### Workspace Home
 

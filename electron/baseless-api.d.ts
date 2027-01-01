@@ -138,6 +138,11 @@ export interface BaselessApi {
   revealUpdate(...args: any[]): Promise<any>;
   onUpdateAvailable(cb: (...args: any[]) => void): void;
   onUpdateProgress(cb: (...args: any[]) => void): void;
+  logsWrite(...args: any[]): Promise<any>;
+  logsRead(...args: any[]): Promise<any>;
+  logsClear(...args: any[]): Promise<any>;
+  logsReveal(...args: any[]): Promise<any>;
+  logsOpenIssue(...args: any[]): Promise<any>;
 }
 
 declare global {
