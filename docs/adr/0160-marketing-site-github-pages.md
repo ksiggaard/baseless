@@ -34,6 +34,25 @@ formulas, sharing, AI). The site must publish itself without manual steps.
 - **Audience**: marketing copy and guides are written for non-technical users
   (no implementation jargon); `test/site.test.ts` enforces this and the topic
   coverage.
+- **Design and structure (revised)**: one shared centred `.wrap` container on
+  every section and page (never a blanket margin reset on section children);
+  identical main menu (Features / Guides / Open source / Download) rendered by
+  `mainNav()` on the one-pager and every guide subpage, with a mobile toggle;
+  one-pager sections: hero with a real app screenshot, screenshot gallery
+  (`#tour`), features, downloads, guide cards + tabbed reader, open source.
+  Guide subpages use a sticky documentation sidebar, an "On this page" TOC
+  with a scroll spy (`initScrollSpy` in `web/web.js`), prev/next pager and
+  optional header screenshot (`image:` in guide front matter). Heading ids
+  must be unique per page (the build fails on duplicates on the reference
+  page; a test checks every subpage).
+- **Screenshots**: real 1280×800 captures from the dev workspace, stored as
+  WebP in `web/img/` and copied into the build.
+- **SEO/a11y**: per-page title + description + canonical + Open Graph, JSON-LD
+  `SoftwareApplication` on the one-pager, `sitemap.xml` + `robots.txt`
+  generated at build, skip link, landmarks, labelled menu, ARIA tabs, alt text
+  and width/height on every image, lazy-loading below the fold. Points face
+  `web/img`/`web/guides`, and the viewer has `prefers-reduced-motion` and
+  dark/light via `prefers-color-scheme`.
 
 ## Consequences
 

@@ -2,6 +2,7 @@
 title: Relations, rollups & formulas
 order: 4
 summary: Once you have more than one database, connect them and let Baseless calculate the rest.
+image: app-formula
 ---
 # Relations, rollups & formulas
 

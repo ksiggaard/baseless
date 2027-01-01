@@ -2,6 +2,7 @@
 title: Pages & writing
 order: 2
 summary: Make notes that look good — headings, lists, images, drawings, slides, math, and a tidy page tree.
+image: app-blocks
 ---
 # Pages & writing
 

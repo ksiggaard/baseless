@@ -2,6 +2,7 @@
 title: Workspace & backup
 order: 8
 summary: Choose where your data lives, protect it, make it yours with themes, and move it between computers.
+image: app-tasks
 ---
 # Workspace & backup
 
