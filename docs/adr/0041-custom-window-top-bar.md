@@ -1,6 +1,6 @@
 # ADR-0041: Optional custom window top bar
 
-- **Status:** accepted
+- **Status:** accepted (window controls side on Linux added by ADR-0162)
 - **Date:** 2026-12-23
 - **Deciders:** Kasper (project owner)
 

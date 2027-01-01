@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { normalizeImageQuality } from "./image-compress.js";
 
-export const DEFAULT_UI_PREFS = Object.freeze({ hideAppMenu: false, customTopBar: false, author: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, webServerEnabled: false });
+export const DEFAULT_UI_PREFS = Object.freeze({ hideAppMenu: false, customTopBar: false, windowControlsSide: "right", author: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, webServerEnabled: false });
 /** Menu accelerator that toggles the application menu bar (Linux/Windows). */
 export const APP_MENU_TOGGLE_ACCELERATOR = "CmdOrCtrl+Shift+M";
 
@@ -16,12 +16,22 @@ export function normalizeUiPrefs(raw) {
   return {
     hideAppMenu: o.hideAppMenu === true,
     customTopBar: o.customTopBar === true,
+    windowControlsSide: o.windowControlsSide === "left" ? "left" : "right",
     author: typeof o.author === "string" ? o.author.trim() : "",
     imageQuality: normalizeImageQuality(o.imageQuality),
     mcpEnabled: o.mcpEnabled === true,
     mcpWritesEnabled: o.mcpWritesEnabled === true,
     webServerEnabled: o.webServerEnabled === true,
   };
+}
+
+/** Which side the custom top bar's minimize/maximize/close buttons sit on.
+ *  Linux lets the user choose; Windows keeps them on the right and macOS uses
+ *  native traffic lights (returns null). Falls back to the right. */
+export function windowControlsSide(prefs, platform = process.platform) {
+  if (platform === "darwin") return null;
+  if (platform !== "linux") return "right";
+  return prefs && prefs.windowControlsSide === "left" ? "left" : "right";
 }
 
 /** BrowserWindow frame options for the optional custom top bar. Linux and

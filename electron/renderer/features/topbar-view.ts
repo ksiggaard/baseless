@@ -122,7 +122,8 @@ export function createTopbarViewFeature(ctx: TopbarViewContext) {
       renderSidebarSearchButton(),
     );
     const maxLabel = state.windowMaximized ? "Restore" : "Maximize";
-    const controls = isMac ? null : el("div", { class: "custom-topbar-controls" },
+    const controlsLeft = state.uiPrefs?.windowControlsSide === "left" && state.uiPrefs?.canChooseWindowControlsSide === true;
+    const controls = isMac ? null : el("div", { class: `custom-topbar-controls${controlsLeft ? " controls-left" : ""}` },
       el("button", {
         class: "custom-topbar-btn custom-topbar-min-btn", type: "button", title: "Minimize", "aria-label": "Minimize",
         onclick: () => api.minimizeWindow?.(),
@@ -142,7 +143,7 @@ export function createTopbarViewFeature(ctx: TopbarViewContext) {
       }, el("span", { class: "mi", "aria-hidden": "true" }, "close")),
     );
     return el("header", {
-      class: `custom-topbar${isMac ? " is-mac" : ""}`,
+      class: `custom-topbar${isMac ? " is-mac" : ""}${controlsLeft ? " controls-left" : ""}`,
       ondblclick: (e: any) => {
         if (isMac || e.target.closest?.("button")) return;
         api.toggleMaximizeWindow?.().then((r: any) => {

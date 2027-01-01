@@ -25,10 +25,39 @@ export function renderApplicationSettingsCard(ctx: SettingsContext): any {
   const restartBtn = prefs.customTopBarRestartRequired === true
     ? el("button", { class: "small-btn primary settings-restart-btn", type: "button", onclick: () => api.relaunchApp?.() }, "Restart Baseless")
     : null;
+  const controlsSideSelect = el("select", { class: "settings-select", "aria-label": "Window controls side", disabled: platform === "linux" ? null : "disabled" },
+    el("option", { value: "right" }, "Right"),
+    el("option", { value: "left" }, "Left"),
+  );
+  controlsSideSelect.value = prefs.windowControlsSide === "left" ? "left" : "right";
+  controlsSideSelect.addEventListener("change", async () => {
+    const wanted = controlsSideSelect.value === "left" ? "left" : "right";
+    controlsSideSelect.disabled = true;
+    let r = null;
+    try { r = await api.setUiPrefs?.({ windowControlsSide: wanted }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) {
+      controlsSideSelect.value = prefs.windowControlsSide === "left" ? "left" : "right";
+      controlsSideSelect.disabled = platform === "linux" ? null : "disabled";
+      showToast(`Window controls setting failed: ${(r && r.error) || "unavailable"}`);
+      return;
+    }
+    adoptUiPrefs(r.prefs || {});
+    showToast(wanted === "left" ? "Window controls moved to the left" : "Window controls moved to the right");
+    render();
+  });
+  const controlsSideRow = el("label", { class: "settings-regional-row" },
+    el("span", { class: "settings-regional-label" }, "Window controls",
+      el("span", { class: "settings-regional-hint" }, platform === "linux"
+        ? "Put minimize, maximize and close on the left or right of the custom top bar."
+        : "Customizing the window controls side is available on Linux only."),
+    ),
+    controlsSideSelect,
+  );
   const topBarCard = el("section", { class: "welcome-card settings-topbar-card" },
     el("h2", { class: "welcome-h2" }, "Window top bar"),
     el("p", { class: "welcome-p" }, "Replace the operating system title bar with a custom Baseless top bar: a themed draggable strip with the workspace name and window controls. On macOS the native traffic-light buttons stay in place."),
     el("label", { class: "settings-check" }, customTopBarBox, el("span", {}, "Use custom top bar")),
+    controlsSideRow,
     el("div", { class: "form-hint" }, "Optional and off by default. Takes effect after restarting Baseless."),
     prefs.customTopBarRestartRequired === true
       ? el("div", { class: "settings-restart-row" },

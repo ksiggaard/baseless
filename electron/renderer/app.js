@@ -226,7 +226,7 @@ const state = {
   gitStatus: null, // latest Git hosting status for the current workspace
   gitBusy: "", // active slow Git operation id (sync/pull/push/merge/…) or empty
   gitBusyLabel: "",
-  uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
+  uiPrefs: { hideAppMenu: false, customTopBar: false, customTopBarActive: false, customTopBarRestartRequired: false, windowControlsSide: "right", controlsSideLeft: false, canChooseWindowControlsSide: false, author: "", defaultAuthor: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, canHideAppMenu: true }, // per-install UI preferences (from main process)
   windowMaximized: false, // custom top bar maximize/restore button state
   theme: resolveRandomTheme(normalizeThemeSettings(readStoredJson("baseless.theme", null))), // install-wide theme settings
   omarchy: { available: false, name: "" }, // detected Omarchy desktop palette (only shown when present)
