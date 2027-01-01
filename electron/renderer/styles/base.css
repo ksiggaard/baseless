@@ -157,9 +157,24 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .brand-mark svg { display: block; width: 22px; height: 22px; }
 .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 0 6px; }
 .items { display: flex; flex-direction: column; gap: 2px; }
-.sidebar-row { position: relative; display: flex; align-items: center; border-radius: 6px; padding-left: var(--tree-depth, 0px); }
-.sidebar-row:hover { background: var(--hover); }
+.sidebar-row { position: relative; display: flex; align-items: center; border-radius: 6px; padding-left: var(--tree-depth, 0px); isolation: isolate; }
+.sidebar-row::after {
+  content: ""; position: absolute; inset: 0; border-radius: 6px; pointer-events: none; z-index: 0;
+  background: linear-gradient(to right, var(--hover) 0, var(--hover) calc(100% - 60px), var(--panel) calc(100% - 28px));
+  opacity: 0; transition: opacity .12s ease;
+}
+.sidebar-row:hover::after, .sidebar-row:focus-within::after { opacity: 1; }
 .sidebar-row.active { background: var(--selected); }
+.sidebar-row.active::after {
+  background: linear-gradient(to right, var(--selected) 0, var(--selected) calc(100% - 60px), var(--panel) calc(100% - 28px));
+}
+.sidebar-row.active:hover::after { opacity: 1; }
+.sidebar-row.active:not(:focus-within)::after { display: none; }
+.sidebar-row.active:focus-within::after { display: block; }
+/* Text/icons stay inside the .item; the fade sits above .item and fades to
+   the opaque panel colour, so it cleanly hides the title under the actions. */
+.item { position: relative; z-index: 1; }
+.sidebar-actions { z-index: 2; }
 .sidebar-icon-wrap { position: relative; width: 18px; height: 18px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 .sidebar-icon-wrap .sidebar-icon { transition: opacity .1s; }
 .sidebar-icon-placeholder { display: inline-block; }
@@ -177,7 +192,7 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
 }
 .item .kind { color: var(--muted); font-size: 11px; margin-left: auto; }
-.sidebar-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; align-items: center; }
+.sidebar-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; align-items: center; z-index: 2; }
 .sidebar-row:hover .sidebar-actions, .sidebar-row:focus-within .sidebar-actions { display: flex; }
 .sidebar-row:hover .item .kind { visibility: hidden; }
 .sidebar-ctl { background: transparent; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; width: 20px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; }
