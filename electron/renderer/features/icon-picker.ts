@@ -1,4 +1,5 @@
 // Page/database icon rendering and picker (emoji, Material/Tabler icon, image).
+import { fitMenuInViewport } from "../menu-place.js";
 import { EMOJI_KEYWORDS } from "../emoji-data.js";
 import { TABLER_ICONS } from "../tabler-icons.js";
 import { canStoreFile } from "../content-settings.js";
@@ -406,8 +407,7 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
     // Keep the popover inside the viewport.
     requestAnimationFrame(() => {
       const r = pop.getBoundingClientRect();
-      if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-      if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    fitMenuInViewport(pop);
     });
   }
 

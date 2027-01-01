@@ -1,5 +1,6 @@
 // Interactive SVG drawing blocks: scene rendering, tools, selection,
 // connectors/text editing, embedded references, focus mode and source links.
+import { fitMenuInViewport } from "../menu-place.js";
 import { emptyDrawing, parseDrawingBlock, serializeDrawingBlock, addShape, addText, addFreehand, addArrow, addLine, addLink, setConnectorEndpoint, setConnectorText, connectorPoints, connectorArchHandle, setConnectorArchFromPoint, resetConnectorArch, connectorTextMidpoint, ensureConnectorWaypoints, setConnectorWaypoint, insertConnectorWaypoint, clearConnectorWaypoints, getElement, elementBounds, moveElement, resizeElement, resizeElementFromHandle, setRotation, arrangeElements, isShapeType, fitShapeText, setShapeText, shapeTextLayout, normalizeOpacity, normalizeTextAlign, DRAWING_STROKE_WIDTHS, DRAWING_TEXT_SIZES, DRAWING_GRID_SIZE, deleteElement as deleteDrawingElement, hitTest, elementsInRect, setDrawingCrop, normalizeDrawingRef, setDrawingRef, drawingRefKey, normalizeDrawingColorMode, setDrawingColorMode, setDrawingGrid, setDrawingSnap, setDrawingFullWidth, snapToGrid, snapPointToGrid } from "../drawing-model.js";
 import { renderDrawingSvg } from "../drawing-svg.js";
 import { resolveDrawingStroke, resolveDrawingFill } from "../drawing-colors.js";
@@ -1136,8 +1137,7 @@ export function createDrawingBlockViewFeature(ctx: DrawingBlockViewContext) {
       requestAnimationFrame(() => {
         if (!menu.isConnected) return;
         const r = menu.getBoundingClientRect();
-        if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-        if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+        fitMenuInViewport(menu);
       });
       const onDown = (e: any) => {
         if (!menu.isConnected || !wrap.isConnected || !backdrop.isConnected) { closeDrawingContextMenu(); return; }

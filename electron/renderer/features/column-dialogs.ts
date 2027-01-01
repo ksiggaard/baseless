@@ -1,5 +1,6 @@
 // Database column configuration dialogs: relation setup/options, type switch,
 // column menu, visibility menu, icon/edit options, rollup and formula editors.
+import { fitMenuInViewport } from "../menu-place.js";
 import { TABLER_ICONS } from "../tabler-icons.js";
 import { highlightFormula, FORMULA_DOC_SECTIONS } from "../formula-highlight.js";
 import { autocompleteFormula, indentFormula, autoIndentEnter } from "../formula-editor-model.js";
@@ -447,8 +448,7 @@ export function createColumnDialogsFeature(ctx: ColumnDialogsContext) {
     menu.style.top = `${Math.round(r.bottom + 4)}px`;
     requestAnimationFrame(() => {
       const mr = menu.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-      if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+    fitMenuInViewport(menu, { anchorTop: r.top });
     });
     // Defer so the opening mousedown does not immediately close it.
     setTimeout(() => {
@@ -646,8 +646,7 @@ export function createColumnDialogsFeature(ctx: ColumnDialogsContext) {
     requestAnimationFrame(() => {
       if (!pop.isConnected) return;
       const mr = pop.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-      if (mr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
     });
     const onDown = (e: any) => {
       if (!pop.isConnected) { closeColumnsVisibilityMenu(); return; }
@@ -702,8 +701,7 @@ export function createColumnDialogsFeature(ctx: ColumnDialogsContext) {
     document.body.append(pop);
     requestAnimationFrame(() => {
       const pr = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
     });
     setTimeout(() => { document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey, true); }, 0);
     pop.addEventListener("mousedown", (e: any) => e.stopPropagation());
@@ -1155,10 +1153,10 @@ export function createColumnDialogsFeature(ctx: ColumnDialogsContext) {
       requestAnimationFrame(() => {
         if (self.hidden) return;
         const r = self.getBoundingClientRect();
-        if (r.right > window.innerWidth - 8) self.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+        if (r.right > window.innerWidth - 8 || r.left < 8) self.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - r.width - 8))}px`;
         if (r.bottom > window.innerHeight - 8) {
           const above = rect.top + padTop + row * lineHeight - exprInput.scrollTop - r.height - 4;
-          self.style.top = `${Math.max(8, above)}px`;
+          self.style.top = `${Math.max(8, Math.min(above, window.innerHeight - 8 - r.height))}px`;
         }
       });
     }

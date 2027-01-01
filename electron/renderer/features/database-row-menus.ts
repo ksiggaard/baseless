@@ -1,4 +1,5 @@
 // Database row/board-card context menus, row selection actions and bulk edit dialog.
+import { fitMenuInViewport } from "../menu-place.js";
 import { rowValue } from "../row-value.js";
 import { bulkEditableColumns, bulkParseValue } from "../bulk-edit-model.js";
 import { propTypeForColumn, columnIcon, dateConfigForColumn, optionNames } from "../properties-model.js";
@@ -94,12 +95,7 @@ export function createDatabaseRowMenusFeature(ctx: DatabaseRowMenusContext) {
         const mr = menu.getBoundingClientRect();
         sub.style.left = `${Math.round(mr.right + 4)}px`;
         sub.style.top = `${Math.round(mr.top)}px`;
-        requestAnimationFrame(() => {
-          if (!sub) return;
-          const sr = sub.getBoundingClientRect();
-          if (sr.right > window.innerWidth - 8) sub.style.left = `${Math.max(8, mr.left - sr.width - 4)}px`;
-          if (sr.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - sr.height - 8)}px`;
-        });
+fitMenuInViewport(sub, { anchorTop: mr.top, anchorRight: mr.left, rightAligned: true });
       };
       const moveItem = el("button", {
         class: "prop-menu-item has-submenu",
@@ -135,11 +131,7 @@ export function createDatabaseRowMenusFeature(ctx: DatabaseRowMenusContext) {
     menu.style.left = `${Math.round(ev.clientX)}px`;
     menu.style.top = `${Math.round(ev.clientY)}px`;
     document.body.append(menu);
-    requestAnimationFrame(() => {
-      const mr = menu.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-      if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - mr.height - 8)}px`;
-    });
+    requestAnimationFrame(() => fitMenuInViewport(menu, { anchorTop: ev.clientY }));
     dbRowMenu = menu;
     const onDown = (e: any) => {
       if (!menu.isConnected) { closeDbRowMenu(); return; }
@@ -217,13 +209,7 @@ export function createDatabaseRowMenusFeature(ctx: DatabaseRowMenusContext) {
       : anchor.getBoundingClientRect();
     menu.style.left = `${Math.round(r.left)}px`;
     menu.style.top = `${Math.round(point ? r.top : r.bottom + 4)}px`;
-    requestAnimationFrame(() => {
-      const mr = menu.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-      if (mr.bottom > window.innerHeight - 8) {
-        menu.style.top = `${Math.max(8, point ? r.top - mr.height : r.top - mr.height - 4)}px`;
-      }
-    });
+    requestAnimationFrame(() => fitMenuInViewport(menu, { anchorTop: point ? r.top : r.bottom + 4 }));
     dbRowMenu = menu;
     const onDown = (e: any) => {
       if (!menu.isConnected) { closeDbRowMenu(); return; }

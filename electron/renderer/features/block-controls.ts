@@ -10,6 +10,7 @@ import { parseLinkLine, youtubeId } from "../link-block.js";
 import { parseImageLine, formatImageLine } from "../image-block.js";
 import { isChartLang } from "../chart-model.js";
 import { copyClipboardText } from "../clipboard.js";
+import { placeMenu, fitMenuInViewport } from "../menu-place.js";
 import type { ElBuilder } from "./types.js";
 
 export interface BlockControlsContext {
@@ -92,7 +93,11 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     if (!block) { closeBlockMenu(); return; }
     const group = blockMenuGroup(block, blocks);
     const multi = group.length > 1;
-    const menu = el("div", { class: "block-menu", style: `left:${blockMenu.x}px; top:${blockMenu.y}px` });
+    // The menu remembers the pointer that opened it; its own top-left is
+    // chosen so it never leaves the viewport (flipping up near the bottom).
+    const anchorX = blockMenu.x;
+    const anchorY = blockMenu.y;
+    const menu = el("div", { class: "block-menu", style: `left:${anchorX}px; top:${anchorY}px` });
     if (multi) {
       menu.append(el("div", { class: "block-menu-head" }, `${group.length} blocks selected`));
     }
@@ -328,7 +333,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
       const inRow = (block.columns || 0) >= 2;
       const row = inRow ? columnRowOf(block, blocks) : null;
       const col = block.column || 0;
-      const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
+      const sub = el("div", { class: "block-menu block-submenu" });
       const colItem = (label: any, op: any, disabled: any, icon: any) =>
         el("button", {
           class: `block-menu-item${disabled ? " disabled" : ""}`,
@@ -358,7 +363,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     }
 
     if (blockMenu.submenu === "turn") {
-      const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
+      const sub = el("div", { class: "block-menu block-submenu" });
       const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "math", "graph", "divider", "step", "table"];
       const turnIcons: any = {
         paragraph: "pilcrow", h1: "heading", h2: "heading", h3: "heading", h4: "heading",
@@ -385,6 +390,19 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     }
 
     document.body.append(menu);
+    const placed = placeMenu(anchorX, anchorY, menu.offsetWidth, menu.offsetHeight, {
+      vw: window.innerWidth, vh: window.innerHeight, anchorBottom: anchorY,
+    });
+    menu.style.left = `${placed.left}px`;
+    menu.style.top = `${placed.top}px`;
+    // Submenus open to the right of the menu, flipped left or fitted by the
+    // shared helper so they can't run off the right or bottom edge either.
+    const subs: any[] = Array.from(menu.querySelectorAll(":scope > .block-submenu"));
+    for (const sub of subs) {
+      sub.style.left = `${placed.left + menu.offsetWidth + 4}px`;
+      sub.style.top = `${placed.top}px`;
+      fitMenuInViewport(sub, { anchorTop: anchorY, anchorRight: placed.left, rightAligned: true });
+    }
   }
 
   /** Convert one block (or every block in a group) to another block type. */

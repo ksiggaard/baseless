@@ -6,6 +6,7 @@ import { appendPageRef, pageRefLine } from "../page-refs.js";
 import { partitionSidebar } from "../sidebar-model.js";
 import { isPinnedToHome } from "../home-model.js";
 import { copyClipboardText } from "../clipboard.js";
+import { fitMenuInViewport } from "../menu-place.js";
 import type { ElBuilder } from "./types.js";
 
 export interface SidebarFeatureContext {
@@ -663,7 +664,7 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
     }
   }
 
-  function openSidebarRename(kind: any, id: any, anchor: any, title: any) {
+  function openSidebarRename(kind: any, id: any, anchor: any, title: any, anchorBottom: any = null) {
     closeSidebarMenu();
     closeSidebarRename();
     const r = anchor.getBoundingClientRect();
@@ -710,7 +711,7 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
             const kind = sidebarMenu.kind, id = sidebarMenu.id;
             const title = element?.title || "";
             closeSidebarMenu();
-            openSidebarRename(kind, id, e.currentTarget, title);
+            openSidebarRename(kind, id, e.currentTarget, title, y);
             return;
           }
           sidebarAction(action, kind, id, element);
@@ -745,11 +746,7 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
       item("Open in new tab", "new-tab", "tab"),
     );
     document.body.append(menu);
-    requestAnimationFrame(() => {
-      const r = menu.getBoundingClientRect();
-      if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-      if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
-    });
+fitMenuInViewport(menu, { anchorTop: y, gap: 4 });
   }
 
   function openSidebarMenu(kind: any, id: any, anchor: any, point: any = null) {
