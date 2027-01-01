@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
+const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const exists = (rel: string) => existsSync(new URL(`../${rel}`, import.meta.url));
 
@@ -106,6 +108,25 @@ test("one-pager is short, friendly and shows the screenshots", () => {
     assert.ok(exists(`web/img/${shot}.webp`), `web/img/${shot}.webp exists`);
   }
   assert.match(html, /class="shot-strip"/, "screenshots are a compact horizontal strip");
+});
+
+test("screenshots are 1280×800 WebP in the default Baseless theme", () => {
+  const shots = ["app-home", "app-board", "app-charts", "app-formula", "app-blocks", "app-tasks"];
+  for (const shot of shots) {
+    const buf = readFileSync(join(root, "web/img", `${shot}.webp`));
+    assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF", `${shot}.webp is a RIFF/WebP file`);
+    assert.equal(buf.subarray(8, 12).toString("ascii"), "WEBP", `${shot}.webp is a WebP file`);
+    const kind = buf.subarray(12, 16).toString("ascii");
+    if (kind === "VP8X") {
+      const w = 1 + buf.readUIntLE(24, 3);
+      const h = 1 + buf.readUIntLE(27, 3);
+      assert.deepEqual([w, h], [1280, 800], `${shot}.webp is 1280×800`);
+    } else if (kind === "VP8 ") {
+      const w = buf.readUInt16LE(26) & 0x3fff;
+      const h = buf.readUInt16LE(28) & 0x3fff;
+      assert.deepEqual([w, h], [1280, 800], `${shot}.webp is 1280×800`);
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------

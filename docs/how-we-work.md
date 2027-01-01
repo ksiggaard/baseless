@@ -99,7 +99,10 @@ implementation jargon out, and keep advanced tools (Git, S3, relations,
 rollups, formulas, sharing, AI) explained step by step. The protocol command
 table is generated from `docs/guide/docs/07-commands.md`; `test/site.test.ts`
 guards the folder, guide coverage and workflow. Build locally with
-`npm run build:site` (output in `web/dist/`, never commit it).
+`npm run build:site` (output in `web/dist/`, never commit it). Regenerate the
+screenshots in `web/img/` from the real app with `npm run screenshots`
+(launches a throwaway copy of `dev-workspace/` on the default theme, captures
+1280×800 WebP via CDP); needs a built `baseless-core` and ImageMagick.
 
 ## 7. Database migrations (workspace format changes)
 
