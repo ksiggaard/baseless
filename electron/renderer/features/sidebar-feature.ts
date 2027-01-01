@@ -5,6 +5,7 @@ import { isElementPrivate } from "../workspace-ui.js";
 import { appendPageRef, pageRefLine } from "../page-refs.js";
 import { partitionSidebar } from "../sidebar-model.js";
 import { isPinnedToHome } from "../home-model.js";
+import { copyClipboardText } from "../clipboard.js";
 import type { ElBuilder } from "./types.js";
 
 export interface SidebarFeatureContext {
@@ -629,8 +630,8 @@ export function createSidebarFeature(ctx: SidebarFeatureContext) {
     }
     if (action === "copy-link") {
       const link = linkFor(kind, id);
-      try { await navigator.clipboard.writeText(link).catch(() => {}); } catch { /* clipboard unavailable */ }
-      showToast(`Link copied: ${link}`);
+      const copied = await copyClipboardText(link);
+      showToast(copied ? `Link copied: ${link}` : "Could not copy link");
       return;
     }
     if (action === "duplicate") {

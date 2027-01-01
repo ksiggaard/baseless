@@ -79,6 +79,55 @@ the page frontmatter. Questions are normal blocks separated by standalone
   suspense with "Closest guess wins!", then reveals the target with a distance
   meter and "off by N" for every guess. Number questions do not use `???` or
   answer options.
+- **Put in order (🔢)** — pick **Question type → Put in order** (or set
+  `"type": "ordering"` in the hidden `quiz` block). The question asks players
+  to rearrange items into the right order, for example:
+
+  ````markdown
+  ## Put these events in the right order (past to present)
+
+  ```quiz
+  {"type": "ordering", "items": [
+    "The moon landing",
+    "Berlin wall fell",
+    "First Harry Potter books hit the stores",
+    "USA got their first black president"
+  ]}
+  ```
+  ````
+
+  `items` lists the items **in the correct order**. In the editor the items
+  are shown in the clean order in the preview and can be edited as one item
+  per line in **⚙ Question settings** (or in the focused preview's inline
+  list). When a question opens, the items are presented shuffled; players
+  drag (or use ↑/↓) to arrange them and **Submit order**. **Scoring** is
+  **Only correct order gets points** (`"scoring": "exact"`, default) or
+  **Points by correct order items** (`"scoring": "partial"`: points × the
+  share of items sitting in their correct position). Ordering questions do
+  not use `???` or answer options.
+- **Pick a date (📅)** — pick **Question type → Pick a date** (or set
+  `"type": "date"` in the hidden `quiz` block). Players pick a date on a
+  timeline at the precision you choose:
+
+  ````markdown
+  ## When did the Berlin Wall fall?
+
+  ```quiz
+  {"type": "date", "precision": "year", "answer": 1989, "min": 1900, "max": 2000}
+  ```
+  ````
+
+  `precision` is `century`, `decade`, `year`, `month` or `day`; `answer` is
+  the correct date (`1989`, `"1969-07"`, `"1969-07-20"`, `"1960s"`, or the
+  decade for a century), and optional `min`/`max` set the timeline range
+  (a friendly range is derived around the answer when omitted). Players drag
+  the timeline, type a date, or use the − / + nudge buttons; the host and
+  phone reveal the correct date and each player's distance. **Scoring** is
+  **Proximity points** (`"scoring": "proximity"`, default: the closest date
+  gets full points and everyone else earns `points × ½ / (1 + distance /
+  tolerance)`, where tolerance is half a unit of the chosen precision) or
+  **Closest date wins all points** (`"closest"`: the closest guess(es) take
+  all points, ties share). Date questions do not use `???` or answers.
 - Prompt text supports inline Markdown: `**bold**`, `*italic*`, `~~strike~~`,
   `` `code` `` and links render properly on the host screen, phone and preview
   instead of showing raw stars.
@@ -140,6 +189,49 @@ A question prompt can use normal Baseless blocks as well as answer choices:
 - A `chart` block renders the database chart on the host screen and phones.
 - Multiple media blocks can appear in the same question.
 
+## Editing: preview panel and settings dialogs
+
+The right-hand panel is a **preview** of the focused question or round, not a
+settings form. The settings that are set once and left alone live in spacious
+dialogs:
+
+- **⚙ Quiz settings** (in the preview header) opens the quiz-wide options:
+  sound effects, question intro animation, speed bonus, auto-advance,
+  auto-advance seconds, default timer, default options delay, default scoring,
+  shuffle questions, shuffle answers and the background image. The collapsed
+  summary next to the button shows the current state (🔊/🔇, timer, scoring,
+  auto-advance).
+- **⚙ Question settings…** (on the focused question preview, next to
+  **Question type**) opens this question's options: timer, options delay,
+  points, scoring, video start/end, ordering items, date precision/answer/
+  range and the per-question background image.
+- **⚙ Round settings…** (on a round separator's preview) opens the round
+  title, auto-resume time, round icon and background.
+
+The preview itself stays compact: the prompt, answers/items/date, pattern
+checks, **← / →** to switch items, **Delete**, **Shuffle answers**,
+**Done editing**, **Test from here**, **Test quiz**, **Single player** and
+**Present**. Use the browser-style **Done** button or **Escape** to close a
+dialog.
+
+## Testing a quiz and simulating players
+
+- **Test from here** (preview header) opens **test mode** starting at the
+  focused question (or the first question after the focused round separator)
+  — no need to start the quiz from the beginning or join from a phone.
+  **Test quiz** runs the whole quiz in test mode.
+- Test mode is a local host presentation (no LAN sharing, no QR code) that
+  starts with simulated players (Ada, Grace…) already in the lobby. The
+  **🧪 Test mode** bar at the bottom lets you **Simulate all answers** (each
+  simulated player answers the open question), **Wrong answers** (they answer
+  wrongly), **+ Simulated player** (add another bot) and **Test this question
+  again** (restart the test at the question you started from). You can also
+  click an answer / drag the items / pick a date on the host screen yourself
+  to play one question, then press **Reveal answers** to see the results and
+  scoreboard exactly as players would. Simulated players use the same room
+  logic as phones, so scoring, speed bonus, proximity points and the final
+  podium all behave as in a real game.
+
 ## Round separators
 
 Break a quiz into rounds with a **round separator**: a title card (like a
@@ -175,8 +267,9 @@ Easy questions to get going.
 - In the quiz editor, use **+ Round separator** in the block-add row (it is
   appended to the end of the quiz). Round sections show a 🎬 badge and can be
   reordered or deleted like questions; selecting one shows its own preview
-  panel (separate from question configuration) with **Round title**,
-  **Resume after (0 = manual)**, **Round icon** and **Background image**.
+  panel (separate from question configuration) with a **⚙ Round settings…**
+  button for the **Round title**, **Resume after (0 = manual)**, **Round
+  icon** and **Background image**.
 - **Icon and background**: the round settings block also accepts `icon` (an
   emoji such as `🎉`, or a Tabler icon name like `material:flag`; defaults to
   🎬) and `backgroundImage` (a workspace image asset path, for example
@@ -185,11 +278,13 @@ Easy questions to get going.
   icons (emoji, Tabler icon or image); **Background image** chooses from the
   Media library with a **Darken background** slider. The image and dim apply
   only to the round title card on the host and phones.
-- The **Quiz options** section in the preview (sound, question intro animation,
-  speed bonus, auto-advance, default timer, delay, scoring, background) is collapsible; the
-  collapsed summary shows a quick overview. **Test from here** starts
-  single-player play at the focused question (or the first question after the
-  focused round separator) without replaying the earlier questions.
+- **⚙ Round settings…** on the round preview edits the title, resume time,
+  icon and background; **⚙ Quiz settings** in the preview header edits the
+  quiz-wide options (sound, intro animation, speed bonus, auto-advance,
+  default timer, delay, scoring, shuffling, background). **Test from here**
+  opens test mode at the focused question (or the first question after the
+  focused round separator) with simulated players, without replaying the
+  earlier questions.
 
 ## Delay and video examples
 
@@ -268,14 +363,16 @@ a short `answerDelay` if players should watch the clip before choosing.
 
 ## Quiz settings
 
-Use the quiz preview panel on the right of the editor:
+Open **⚙ Quiz settings** in the preview header (the settings are set once
+and edited in one dialog; the preview header keeps a short summary):
 
 - **Sound effects** toggles the bundled short effects (start, submit, correct,
   wrong, time up, results).
 - **Question intro animation** (page property `quiz_intro_animate`, on by
   default) plays a transition card in the middle of the host screen and on
   phones when a question opens, announcing what type of question is coming:
-  **Single answer**, **Multiple answers** or **Closest number**. The card pops
+  **Single answer**, **Multiple answers**, **Closest number**, **Put in order**
+  or **Pick a date**. The card pops
   in, holds and animates out for about 2.2 seconds; while it plays the answer
   options are withheld and the question timer has not started yet — the
   timer (and any answer delay/video wait) only begins once the card is done, so
@@ -283,6 +380,8 @@ Use the quiz preview panel on the right of the editor:
   off) to go straight to the question.
 - **Speed bonus** scales earned points by remaining time (on by default).
 - **Auto-advance** moves to the next question after results (on by default).
+- **Shuffle questions** (`quiz_shuffle_questions`) shuffles the question order
+  when a room starts.
 - **Default timer** sets the page default in seconds; `0` means no timer.
 - **Default options delay** sets how many seconds a question is shown before
   answer options appear (the timer starts when options open). Each question can
@@ -304,11 +403,12 @@ Use the quiz preview panel on the right of the editor:
   new one) to use as a dimmed background for the host presentation and phone
   screens. **Remove** returns to the plain theme background. Stored in the
   page property `quiz_background`.
-- **Per-question background** — each question in the preview has its own
-  **Background image** control (**Choose** / **Change** / **Clear**). A
-  question image overrides the quiz background while that question and its
-  scoreboard are shown, then later questions fall back to the quiz background.
-  Stored in the question’s hidden `quiz` settings as `backgroundImage`.
+- **Per-question background** — each question's **⚙ Question settings…**
+  dialog has its own **Background image** control (**Choose** / **Change** /
+  **Clear**). A question image overrides the quiz background while that
+  question and its scoreboard are shown, then later questions fall back to
+  the quiz background. Stored in the question’s hidden `quiz` settings as
+  `backgroundImage`.
 
 A question prompt is a headline followed by regular paragraphs: the first
 prompt block is styled as the big question headline and any following
@@ -338,8 +438,9 @@ LAN sharing for the quiz and creates a fresh quiz room, then the fullscreen
 host lobby shows the quiz **name in big**, the join **URL and passcode**, the
 players already in, and the **QR code** in a right-hand column.
 When a question opens, an intro transition card appears in the middle of the
-screen (and on phones) announcing **Single answer**, **Multiple answers** or
-**Closest number**. It animates in and out over ~2.2 seconds; the options and
+screen (and on phones) announcing the question type — **Single answer**,
+**Multiple answers**, **Closest number**, **Put in order** or **Pick a date**.
+It animates in and out over ~2.2 seconds; the options and
 the question timer only start once it is done.
 Use **Single player** (in the quiz preview or locked quiz view) to run the quiz
 locally without LAN sharing or phones: answer options are clickable (or press
@@ -357,7 +458,9 @@ each question the results screen shows a **question summary** next to the
 scoreboard: the correct answer, how many picked each option (a bar and count
 per answer) and which players (colour dot + emoji + name) chose each one.
 Closest-number questions show the target and everyone's guess with the
-distance. The scoreboard counts up points for each player, rows reorder into
+distance; ordering questions show the correct order and each player's
+arrangement with the items in the right place highlighted; date questions
+show the correct date and each player's pick with how far off they were. The scoreboard counts up points for each player, rows reorder into
 leader order, and players in the lead wear a crown above their larger emoji.
 When auto-advance is enabled, a countdown progress bar runs along the bottom
 of the screen until the next question opens. The final screen celebrates the

@@ -8,6 +8,8 @@
     "noEmit": true
   },
   "include": [
+    "electron/renderer/clipboard.js",
+    "electron/renderer/clipboard.d.ts",
     "electron/renderer/row-value.js",
     "electron/renderer/table-sort.js",
     "electron/renderer/database-search.js",

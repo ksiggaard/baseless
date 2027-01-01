@@ -4,6 +4,7 @@ import type { CoreResponse, WorkspaceInfo } from "./protocol-types.js";
 
 export interface BaselessApi {
   readonly platform: string;
+  copyText(text: string): Promise<{ ok?: boolean; error?: string }>;
   zoom(action: string): Promise<unknown>;
   request<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<CoreResponse<T>>;
   workspaceInfo(): Promise<WorkspaceInfo>;

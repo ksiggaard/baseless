@@ -1,5 +1,5 @@
 // Quiz pages: live preview/settings panel and animated desktop host player.
-import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizIntroMeta, formatGuessNumber, numberSliderRange } from "../quiz-model.js";
+import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
 import { resolveSlideshowTheme } from "../themes.js";
 import { youtubeEmbedSrc } from "../link-block.js";
 import { createQuizRoom, INTRO_DEFAULT_MS } from "../../web-server/quiz-room.js";
@@ -230,64 +230,115 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
   function roundPreview(roundInfo: any, groupIndex: number, ro: boolean) {
     const icon = String(roundInfo.icon || "");
     const bg = String(roundInfo.backgroundImage || "");
-    const dim = roundInfo.backgroundDim == null ? 35 : roundInfo.backgroundDim;
-    const iconBtn = el("button", {
-      class: "small-btn quiz-round-icon-btn", type: "button", disabled: ro ? "disabled" : null,
-      title: "Choose the round icon (same picker as page icons)",
-      onclick: (e: any) => {
-        if (ro) return;
-        if (typeof openBulkIconPicker === "function") {
-          openBulkIconPicker({ getBoundingClientRect: () => e.currentTarget.getBoundingClientRect() }, (payload: any) => {
-            const picked = payload && payload.icon ? String(payload.icon) : null;
-            patchRoundSettingsByGroup(groupIndex, { icon: picked });
-          });
-        } else {
-          showToast("Icon picker is unavailable");
-        }
-      },
-    }, renderRoundIcon(icon || "🎬", "quiz-round-icon-btn-icon"), el("span", {}, icon ? "Change icon" : "Choose icon"));
-    const dimInput = el("input", {
-      class: "quiz-setting-range", type: "range", min: "0", max: "100", step: "1",
-      onchange: (e: any) => patchRoundSettingsByGroup(groupIndex, { backgroundDim: Number(e.target.value) }),
-    });
-    dimInput.value = String(dim);
     return el("div", { class: `quiz-preview-question quiz-preview-round-item${roundInfo.error ? " invalid" : ""}` },
       el("div", { class: "quiz-preview-qhead" },
         el("strong", {}, "Round separator"),
         el("span", { class: "quiz-badge quiz-round-badge" }, roundInfo.timeLimit > 0 ? `⏱ ${roundInfo.timeLimit}s auto` : "Manual resume"),
       ),
+      // Preview of what players see on the round title card.
       el("div", { class: "quiz-preview-round-preview" },
         renderRoundIcon(icon || "🎬"),
         setRichText(el("div", { class: "quiz-preview-round-title" }), roundInfo.title || "Round"),
         roundInfo.subtitle ? setRichText(el("div", { class: "quiz-preview-round-subtitle" }), roundInfo.subtitle) : null,
       ),
-      el("div", { class: "quiz-preview-round quiz-preview-question-settings" },
-        el("div", { class: "quiz-preview-round-head" },
-          el("span", { class: "quiz-round-edit-icon", "aria-hidden": "true" }, "🎬"),
-          el("strong", {}, "Round title card"),
-          el("span", { class: "quiz-preview-check ok" }, roundInfo.timeLimit > 0 ? `⏱ auto-resumes after ${roundInfo.timeLimit}s` : "Manual resume (host starts the round)"),
+      el("div", { class: "form-hint quiz-preview-round-summary" },
+        bg ? `Background: ${bg.split("/").pop()} · ` : "",
+        roundInfo.timeLimit > 0 ? `Resumes automatically after ${roundInfo.timeLimit}s (host can start early).` : "Pauses until the host starts the round.",
+      ),
+      ro ? null : el("div", { class: "quiz-preview-round-actions" },
+        el("button", {
+          class: "small-btn quiz-open-round-settings", type: "button",
+          title: "Open the full settings for this round title card",
+          onclick: () => openRoundSettingsDialog(roundInfo, groupIndex),
+        }, "⚙ Round settings…"),
+      ),
+    );
+  }
+
+  /** Full round separator settings dialog: title, auto-resume time, icon and
+   *  background image (set once, then left alone while editing questions). */
+  function openRoundSettingsDialog(roundInfo: any, groupIndex: number) {
+    if (currentReadonly()) return;
+    const existing = document.querySelector(".quiz-settings-dialog-backdrop");
+    if (existing) existing.remove();
+    const liveGroupIndex = () => groupIndex;
+    const refresh = () => {
+      const sel = state.selection;
+      if (!sel || sel.kind !== "page" || !sel.data || !isQuizPageData(sel.data)) return;
+      const quiz = parseQuizPage({ properties: sel.data.properties || {}, blocks: editorBlocks() });
+      const items = quizItems(editorBlocks());
+      const item = items[liveGroupIndex()];
+      if (!item || item.kind !== "round") { close(); return; }
+      const roundsItemIdx = items.filter((it: any) => it.kind === "round").findIndex((it: any) => it.groupIndex === item.groupIndex);
+      const fresh = quiz.rounds[roundsItemIdx] || roundInfo;
+      const dialog = backdrop.querySelector(".quiz-settings-dialog");
+      if (dialog) dialog.replaceChildren(dialogContent(fresh));
+    };
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev: any) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+    const backdrop = el("div", { class: "quiz-settings-dialog-backdrop", onclick: (ev: any) => { if (ev.target === backdrop) close(); } });
+    const dialogContent = (info: any) => {
+      const ro = currentReadonly();
+      const icon = String(info.icon || "");
+      const bg = String(info.backgroundImage || "");
+      const dim = info.backgroundDim == null ? 35 : info.backgroundDim;
+      const dimInput = el("input", {
+        class: "quiz-setting-range", type: "range", min: "0", max: "100", step: "1", disabled: ro ? "disabled" : null,
+        onchange: (e: any) => { patchRoundSettingsByGroup(groupIndex, { backgroundDim: Number(e.target.value) }); refresh(); },
+      });
+      dimInput.value = String(dim);
+      const iconBtn = el("button", {
+        class: "small-btn quiz-round-icon-btn", type: "button", disabled: ro ? "disabled" : null,
+        title: "Choose the round icon (same picker as page icons)",
+        onclick: (e: any) => {
+          if (ro) return;
+          if (typeof openBulkIconPicker === "function") {
+            openBulkIconPicker({ getBoundingClientRect: () => e.currentTarget.getBoundingClientRect() }, (payload: any) => {
+              const picked = payload && payload.icon ? String(payload.icon) : null;
+              patchRoundSettingsByGroup(groupIndex, { icon: picked });
+              refresh();
+            });
+          } else {
+            showToast("Icon picker is unavailable");
+          }
+        },
+      }, renderRoundIcon(icon || "🎬", "quiz-round-icon-btn-icon"), el("span", {}, icon ? "Change icon" : "Choose icon"));
+      return el("div", { class: "quiz-settings-dialog-body" },
+        el("div", { class: "quiz-settings-dialog-head" },
+          el("div", {},
+            el("div", { class: "quiz-preview-title" }, "Round settings"),
+            el("div", { class: "quiz-preview-sub" }, "Round title card shown before the first question of a round"),
+          ),
+          el("button", { class: "small-btn quiz-settings-dialog-close", type: "button", onclick: close }, "Done"),
         ),
-        el("label", { class: "quiz-setting-field" }, "Round title",
-          el("input", {
-            class: "form-input quiz-setting-input quiz-round-title-input", type: "text", maxlength: "80",
-            value: roundInfo.title || "", disabled: ro ? "disabled" : null,
-            onchange: (e: any) => patchRoundSettingsByGroup(groupIndex, { round: e.target.value.trim() || null }),
-          }),
+        el("div", { class: "quiz-settings-grid" },
+          el("label", { class: "quiz-setting-field" }, "Round title",
+            el("input", {
+              class: "form-input quiz-setting-input quiz-round-title-input", type: "text", maxlength: "80",
+              value: info.title || "", disabled: ro ? "disabled" : null,
+              onchange: (e: any) => { patchRoundSettingsByGroup(groupIndex, { round: e.target.value.trim() || null }); refresh(); },
+            }),
+          ),
+          el("label", { class: "quiz-setting-field" }, "Resume after (0 = manual)",
+            el("input", {
+              class: "form-input quiz-setting-input quiz-round-time-input", type: "number", min: "0", max: "3600",
+              value: String(info.timeLimit || 0), disabled: ro ? "disabled" : null,
+              onchange: (e: any) => {
+                const n = Math.max(0, Math.min(3600, Math.round(Number(e.target.value) || 0)));
+                patchRoundSettingsByGroup(groupIndex, { roundTime: n });
+                refresh();
+              },
+            }),
+          ),
+          el("div", { class: "quiz-setting-field" }, "Round icon",
+            el("div", { class: "quiz-round-icon-field" }, iconBtn),
+          ),
         ),
-        el("label", { class: "quiz-setting-field" }, "Resume after (0 = manual)",
-          el("input", {
-            class: "form-input quiz-setting-input quiz-round-time-input", type: "number", min: "0", max: "3600",
-            value: String(roundInfo.timeLimit || 0), disabled: ro ? "disabled" : null,
-            onchange: (e: any) => {
-              const n = Math.max(0, Math.min(3600, Math.round(Number(e.target.value) || 0)));
-              patchRoundSettingsByGroup(groupIndex, { roundTime: n });
-            },
-          }),
-        ),
-        el("div", { class: "quiz-setting-field" }, "Round icon",
-          el("div", { class: "quiz-round-icon-field" }, iconBtn),
-        ),
-        el("div", { class: "quiz-setting-field quiz-question-background" }, "Background image",
+        el("div", { class: "quiz-settings-section" },
+          el("strong", {}, "Background image"),
           el("div", { class: "quiz-background-field quiz-round-bg-field" },
             el("span", { class: "quiz-background-name", title: bg }, bg || "None — uses the quiz background"),
             el("button", {
@@ -296,26 +347,32 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
               onclick: () => {
                 if (ro) return;
                 if (typeof openMediaLibraryPicker !== "function") { showToast("Media picker is unavailable"); return; }
-                openMediaLibraryPicker({ kind: "image", title: "Choose round background image", onPick: (path: string) => patchRoundSettingsByGroup(groupIndex, { backgroundImage: path }) });
+                openMediaLibraryPicker({ kind: "image", title: "Choose round background image", onPick: (path: string) => { patchRoundSettingsByGroup(groupIndex, { backgroundImage: path }); refresh(); } });
               },
             }, bg ? "Change image" : "Choose image"),
             bg ? el("button", {
               class: "small-btn quiz-clear-round-background", type: "button", disabled: ro ? "disabled" : null,
-              onclick: () => { if (!ro) patchRoundSettingsByGroup(groupIndex, { backgroundImage: null }); },
+              onclick: () => { if (!ro) { patchRoundSettingsByGroup(groupIndex, { backgroundImage: null }); refresh(); } },
             }, "Remove") : null,
           ),
+          bg ? el("label", { class: "quiz-setting-field quiz-round-bg-dim" }, `Darken background (${dim}%)`, dimInput) : null,
         ),
-        bg ? el("label", { class: "quiz-setting-field quiz-round-bg-dim" }, `Darken background (${dim}%)`, dimInput) : null,
-        el("div", { class: "form-hint" }, roundInfo.timeLimit > 0
-          ? `The round title card shows for ${roundInfo.timeLimit}s, then the first question starts automatically (host can start early).`
+        el("div", { class: "form-hint" }, info.timeLimit > 0
+          ? `The round title card shows for ${info.timeLimit}s, then the first question starts automatically (host can start early).`
           : "The round title card pauses until the host presses Start — perfect for a break between rounds."),
-      ),
-    );
+      );
+    };
+    backdrop.append(el("div", { class: "quiz-settings-dialog", role: "dialog", "aria-label": "Round settings" }, dialogContent(roundInfo)));
+    document.body.append(backdrop);
+    document.addEventListener("keydown", onKey, true);
+    backdrop.querySelector(".quiz-settings-dialog-close")?.focus();
   }
 
   function questionPreview(question: any, ro: boolean) {
     const expectation = quizAnswerExpectation(question);
     const isNumber = question.type === "number";
+    const isOrdering = question.type === "ordering";
+    const isDate = question.type === "date";
     const numField = (label: string, key: string, value: any, attrs: any = {}) => el("label", { class: "quiz-setting-field" }, label,
       el("input", {
         class: "form-input quiz-setting-input", type: "number", ...attrs,
@@ -329,11 +386,11 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         },
       }),
     );
-    return el("div", { class: `quiz-preview-question${question.valid ? "" : " invalid"}` },
+    const body = el("div", { class: `quiz-preview-question${question.valid ? "" : " invalid"}` },
       el("div", { class: "quiz-preview-qhead" },
         el("strong", {}, `Q${question.index + 1}`),
         el("span", { class: `quiz-badge quiz-expectation-badge ${expectation.kind}` }, expectation.badge),
-        isNumber ? null : (question.hasDelimiter ? el("span", { class: "quiz-preview-check ok" }, "??? ✓") : el("span", { class: "quiz-preview-check warn" }, "??? missing")),
+        isNumber || isOrdering || isDate ? null : (question.hasDelimiter ? el("span", { class: "quiz-preview-check ok" }, "??? ✓") : el("span", { class: "quiz-preview-check warn" }, "??? missing")),
       ),
       setRichText(el("div", { class: "quiz-preview-prompt" }), question.promptText || "Untitled question"),
       el("div", { class: `quiz-preview-expectation ${expectation.kind}` }, expectation.instruction),
@@ -404,102 +461,445 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                 })()
               : null,
           )
-        : el("div", { class: "quiz-preview-answers" },
-            ...question.options.map((o: any) => el("div", { class: `quiz-preview-answer${o.correct ? " correct" : ""}` },
-              el("span", { class: "quiz-preview-mark" }, o.correct ? "✓" : "•"),
-              richSpan("", o.text),
-            )),
-          ),
-      el("div", { class: "quiz-preview-question-settings" },
-        el("label", { class: "quiz-setting-field" }, "Question type",
-          el("select", {
-            class: "form-input quiz-setting-input quiz-question-type", disabled: ro ? "disabled" : null,
-            onchange: (e: any) => {
-              const v = e.target.value;
-              if (v === "number") patchQuestionSettings(question.index, { type: "number", answer: question.answer ?? null });
-              else if (v === "multiple") patchQuestionSettings(question.index, { type: "multiple" });
-              else patchQuestionSettings(question.index, { type: "single" });
-            },
-          },
-            el("option", { value: "single", selected: !isNumber && question.type === "single" ? "selected" : null }, "Single answer"),
-            el("option", { value: "multiple", selected: !isNumber && question.type === "multiple" ? "selected" : null }, "Multiple answers"),
-            el("option", { value: "number", selected: isNumber ? "selected" : null }, "🎯 Closest number"),
-          ),
-        ),
-        el("label", { class: "quiz-setting-field" }, "Timer (0 = off)",
-          el("input", {
-            class: "form-input quiz-setting-input", type: "number", min: "0", max: "3600",
-            value: String(question.timeLimit), disabled: ro ? "disabled" : null,
-            onchange: (e: any) => patchQuestionSettings(question.index, { timeLimit: Math.max(0, Math.min(3600, Math.round(Number(e.target.value) || 0))) }),
-          }),
-        ),
-        el("label", { class: "quiz-setting-field" }, "Options delay (s)",
-          el("input", {
-            class: "form-input quiz-setting-input", type: "number", min: "0", max: "120",
-            value: String(question.answerDelay), disabled: ro ? "disabled" : null,
-            onchange: (e: any) => patchQuestionSettings(question.index, { answerDelay: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) }),
-          }),
-        ),
-        isNumber ? null : el("label", { class: "quiz-setting-field" }, "Scoring",
-          el("select", {
-            class: "form-input quiz-setting-input", disabled: ro ? "disabled" : null,
-            onchange: (e: any) => patchQuestionSettings(question.index, { scoring: e.target.value || null }),
-          },
-            el("option", { value: "", selected: !question.scoringOverride ? "selected" : null }, "Default"),
-            el("option", { value: "partial", selected: question.scoringOverride === "partial" ? "selected" : null }, "Partial credit"),
-            el("option", { value: "all_or_nothing", selected: question.scoringOverride === "all_or_nothing" ? "selected" : null }, "All or nothing"),
-          ),
-        ),
-        el("label", { class: "quiz-setting-field" }, "Points",
-          el("input", {
-            class: "form-input quiz-setting-input", type: "number", min: "0", max: "1000000", step: "50",
-            value: String(question.points), disabled: ro ? "disabled" : null,
-            onchange: (e: any) => patchQuestionSettings(question.index, { points: Math.max(0, Math.min(1000000, Math.round(Number(e.target.value) || 0))) }),
-          }),
-        ),
-        ...((question.media || []).some((m: any) => m.type === "video" && m.youtubeId) ? [
-          el("label", { class: "quiz-setting-field" }, "Video starts (s)",
-            el("input", {
-              class: "form-input quiz-setting-input quiz-video-start", type: "number", min: "0", max: "86400",
-              value: question.videoStartOverride != null ? String(question.videoStartOverride) : "",
-              placeholder: question.videoStart != null ? String(question.videoStart) : "0",
-              disabled: ro ? "disabled" : null,
-              onchange: (e: any) => patchQuestionSettings(question.index, { videoStart: e.target.value === "" ? null : Math.max(0, Math.min(86400, Math.round(Number(e.target.value) || 0))) }),
-            }),
-          ),
-          el("label", { class: "quiz-setting-field" }, "Video ends (s)",
-            el("input", {
-              class: "form-input quiz-setting-input quiz-video-end", type: "number", min: "0", max: "86400",
-              value: question.videoEndOverride != null ? String(question.videoEndOverride) : "",
-              placeholder: question.videoEnd != null ? String(question.videoEnd) : "end",
-              disabled: ro ? "disabled" : null,
-              onchange: (e: any) => patchQuestionSettings(question.index, { videoEnd: e.target.value === "" ? null : Math.max(0, Math.min(86400, Math.round(Number(e.target.value) || 0))) }),
-            }),
-          ),
-        ] : []),
-        el("label", { class: "quiz-setting-field quiz-question-background" }, "Background image",
-          el("div", { class: "quiz-background-field" },
-            el("span", { class: "quiz-background-name", title: question.backgroundImageOverride || question.backgroundImage || "" },
-              question.backgroundImageOverride || (question.backgroundImage ? "Using quiz background" : "Using theme background"),
+        : isOrdering
+          ? el("div", { class: "quiz-preview-ordering" },
+              el("ol", { class: "quiz-preview-ordering-list" },
+                ...(question.items || []).map((it: any, i: number) => el("li", { class: "quiz-preview-answer correct" },
+                  el("span", { class: "quiz-preview-mark" }, `${i + 1}`),
+                  richSpan("", it.text),
+                )),
+              ),
+              el("div", { class: "form-hint" }, question.scoring === "partial"
+                ? "Points by correct order items: each item in the right position earns an equal share of the points."
+                : "Only the exact order gets points."),
+            )
+          : isDate
+            ? el("div", { class: "quiz-preview-date" },
+                el("div", { class: "quiz-preview-answer correct" },
+                  el("span", { class: "quiz-preview-mark" }, "📅"),
+                  el("span", {}, `Correct date (${question.precision}): ${question.parsedDate ? formatDateAnswer(question.parsedDate.year, question.parsedDate.month, question.parsedDate.day, question.precision) : "not set"}`),
+                ),
+                el("div", { class: "quiz-preview-date-timeline" },
+                  (() => {
+                    const r = dateTimelineRange(question);
+                    const lo = formatDateAnswer(r.min, 1, 1, r.precision === "month" ? "month" : r.precision === "day" ? "day" : "year");
+                    const hi = formatDateAnswer(r.max, 1, 1, r.precision === "month" ? "month" : r.precision === "day" ? "day" : "year");
+                    const pct = question.parsedDate && r.max > r.min ? Math.max(0, Math.min(100, ((question.parsedDate.year - r.min) / (r.max - r.min)) * 100)) : 50;
+                    return el("div", { class: "quiz-preview-date-track" },
+                      el("span", { class: "quiz-preview-date-end" }, lo),
+                      el("span", { class: "quiz-preview-date-marker", style: `left:${pct}%`, title: "Correct date" }, "📍"),
+                      el("span", { class: "quiz-preview-date-end" }, hi),
+                    );
+                  })(),
+                ),
+                el("div", { class: "form-hint" }, question.scoring === "closest"
+                  ? "Closest date wins all points (ties share)."
+                  : "Proximity points: the closest date gets full points; others earn less the farther they are."),
+              )
+            : el("div", { class: "quiz-preview-answers" },
+                ...question.options.map((o: any) => el("div", { class: `quiz-preview-answer${o.correct ? " correct" : ""}` },
+                  el("span", { class: "quiz-preview-mark" }, o.correct ? "✓" : "•"),
+                  richSpan("", o.text),
+                )),
+              ),
+      isOrdering
+        ? el("div", { class: "quiz-preview-question-settings quiz-ordering-settings" },
+            el("label", { class: "quiz-setting-field" }, "Items (one per line, correct order)",
+              el("textarea", {
+                class: "form-input quiz-setting-input quiz-ordering-items", rows: String(Math.max(3, (question.items || []).length)), disabled: ro ? "disabled" : null,
+                onchange: (e: any) => {
+                  const items = String(e.target.value || "").split("\n").map((t: string) => t.trim()).filter(Boolean);
+                  patchQuestionSettings(question.index, { items });
+                },
+              }, ...(question.items || []).map((it: any) => it.text).join("\n")),
             ),
+            el("label", { class: "quiz-setting-field" }, "Scoring",
+              el("select", {
+                class: "form-input quiz-setting-input quiz-ordering-scoring", disabled: ro ? "disabled" : null,
+                onchange: (e: any) => patchQuestionSettings(question.index, { scoring: e.target.value === "partial" ? "partial" : "exact" }),
+              },
+                el("option", { value: "exact", selected: question.scoring !== "partial" ? "selected" : null }, "Only correct order gets points"),
+                el("option", { value: "partial", selected: question.scoring === "partial" ? "selected" : null }, "Points by correct order items"),
+              ),
+            ),
+          )
+        : isDate
+          ? el("div", { class: "quiz-preview-question-settings quiz-date-settings" },
+              el("label", { class: "quiz-setting-field" }, "Precision",
+                el("select", {
+                  class: "form-input quiz-setting-input quiz-date-precision", disabled: ro ? "disabled" : null,
+                  onchange: (e: any) => patchQuestionSettings(question.index, { precision: e.target.value }),
+                },
+                  ...DATE_PRECISIONS.map((p: string) => el("option", { value: p, selected: question.precision === p ? "selected" : null }, (p[0] || "").toUpperCase() + p.slice(1))),
+                ),
+              ),
+              el("label", { class: "quiz-setting-field" }, "Correct date",
+                el("input", {
+                  class: "form-input quiz-setting-input quiz-date-answer", type: question.precision === "day" ? "date" : question.precision === "month" ? "month" : "number",
+                  min: question.precision === "month" ? "0001-01" : "1", max: question.precision === "month" ? "2100-12" : "2100", step: "1",
+                  value: question.parsedDate ? formatDateAnswer(question.parsedDate.year, question.parsedDate.month, question.parsedDate.day, question.precision) : "",
+                  disabled: ro ? "disabled" : null,
+                  onchange: (e: any) => patchQuestionSettings(question.index, { answer: e.target.value === "" ? null : e.target.value }),
+                }),
+              ),
+              numField("Range from (optional)", "min", question.min, { step: "1" }),
+              numField("Range to (optional)", "max", question.max, { step: "1" }),
+              el("label", { class: "quiz-setting-field" }, "Scoring",
+                el("select", {
+                  class: "form-input quiz-setting-input quiz-date-scoring", disabled: ro ? "disabled" : null,
+                  onchange: (e: any) => patchQuestionSettings(question.index, { scoring: e.target.value === "closest" ? "closest" : "proximity" }),
+                },
+                  el("option", { value: "proximity", selected: question.scoring !== "closest" ? "selected" : null }, "Proximity points (closer = more)"),
+                  el("option", { value: "closest", selected: question.scoring === "closest" ? "selected" : null }, "Closest date wins all points"),
+                ),
+              ),
+            )
+          : el("div", { class: "quiz-preview-question-settings quiz-choice-settings" },
+              el("label", { class: "quiz-setting-field" }, "Scoring",
+                el("select", {
+                  class: "form-input quiz-setting-input", disabled: ro ? "disabled" : null,
+                  onchange: (e: any) => patchQuestionSettings(question.index, { scoring: e.target.value || null }),
+                },
+                  el("option", { value: "", selected: !question.scoringOverride ? "selected" : null }, "Default"),
+                  el("option", { value: "partial", selected: question.scoringOverride === "partial" ? "selected" : null }, "Partial credit"),
+                  el("option", { value: "all_or_nothing", selected: question.scoringOverride === "all_or_nothing" ? "selected" : null }, "All or nothing"),
+                ),
+              ),
+            ),
+      question.valid ? null : el("div", { class: "quiz-preview-error", role: "alert" }, question.error),
+    );
+    // (a) Question type stays on the preview card (it is a per-question
+    // choice); (b) everything else lives in the question settings dialog.
+    const typeSel = el("select", {
+      class: "form-input quiz-setting-input quiz-question-type", disabled: ro ? "disabled" : null,
+      onchange: (e: any) => {
+        const v = e.target.value;
+        if (v === "number") patchQuestionSettings(question.index, { type: "number", answer: question.answer ?? null });
+        else if (v === "ordering") patchQuestionSettings(question.index, { type: "ordering", scoring: null });
+        else if (v === "date") patchQuestionSettings(question.index, { type: "date", precision: question.precision || "year", scoring: null, min: null, max: null, ...(typeof question.answer !== "string" ? { answer: null } : {}) });
+        else if (v === "multiple") patchQuestionSettings(question.index, { type: "multiple", scoring: null });
+        else patchQuestionSettings(question.index, { type: "single", scoring: null });
+      },
+    },
+      el("option", { value: "single", selected: !isNumber && !isOrdering && !isDate && question.type === "single" ? "selected" : null }, "Single answer"),
+      el("option", { value: "multiple", selected: !isNumber && !isOrdering && !isDate && question.type === "multiple" ? "selected" : null }, "Multiple answers"),
+      el("option", { value: "number", selected: isNumber ? "selected" : null }, "🎯 Closest number"),
+      el("option", { value: "ordering", selected: isOrdering ? "selected" : null }, "🔢 Put in order"),
+      el("option", { value: "date", selected: isDate ? "selected" : null }, "📅 Pick a date"),
+    );
+    const typeRow = el("div", { class: "quiz-preview-types" },
+      el("label", { class: "quiz-setting-field" }, "Question type", typeSel),
+      ro ? null : el("button", {
+        class: "small-btn quiz-open-question-settings", type: "button",
+        title: "Open the full settings for this question",
+        onclick: () => openQuestionSettingsDialog(question, blockIndexForQuestion(question.index)),
+      }, "⚙ Question settings…"),
+    );
+    body.prepend(typeRow);
+    return body;
+  }
+
+  /** Block index (in the editor's blocks array) of the question's settings
+   *  group, for focusing the editor on the question. */
+  function blockIndexForQuestion(questionIndex: number) {
+    const blocks = editorBlocks();
+    const groups = splitQuestions(blocks);
+    let q = -1;
+    for (const g of groups) {
+      if (g.some((b: any) => isRoundSettings(b))) continue;
+      q++;
+      if (q === questionIndex) {
+        const first = g[0];
+        const idx = first ? blocks.indexOf(first) : -1;
+        return idx >= 0 ? idx : 0;
+      }
+    }
+    return 0;
+  }
+
+  /** Full question settings dialog: all per-question options that are set
+   *  once and left alone (timer, delay, points, scoring, media range,
+   *  background, ordering items, date precision/answer) in one spacious panel
+   *  instead of a scrolling side panel. */
+  function openQuestionSettingsDialog(question: any, blockIndex: number) {
+    if (currentReadonly()) return;
+    const existing = document.querySelector(".quiz-settings-dialog-backdrop");
+    if (existing) existing.remove();
+    const refresh = () => {
+      const sel = state.selection;
+      if (!sel || sel.kind !== "page" || !sel.data || !isQuizPageData(sel.data)) return;
+      const quiz = parseQuizPage({ properties: sel.data.properties || {}, blocks: editorBlocks() });
+      const fresh = quiz.questions[question.index];
+      if (!fresh) return;
+      const freshNode = dialogContent(fresh);
+      const dialog = backdrop.querySelector(".quiz-settings-dialog");
+      if (dialog) dialog.replaceChildren(freshNode);
+    };
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev: any) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+    const backdrop = el("div", {
+      class: "quiz-settings-dialog-backdrop",
+      onclick: (ev: any) => { if (ev.target === backdrop) close(); },
+    });
+    const dialogContent = (q: any) => {
+      const ro = currentReadonly();
+      const numField = (label: string, key: string, value: any, attrs: any = {}) => el("label", { class: "quiz-setting-field" }, label,
+        el("input", {
+          class: "form-input quiz-setting-input quiz-question-setting", type: "number", ...attrs,
+          value: value === null || value === undefined ? "" : String(value), disabled: ro ? "disabled" : null,
+          onchange: (e: any) => {
+            const raw = e.target.value;
+            if (raw === "") { patchQuestionSettings(q.index, { [key]: null }); refresh(); return; }
+            const n = Number(raw);
+            if (!Number.isFinite(n)) return;
+            patchQuestionSettings(q.index, { [key]: n });
+            refresh();
+          },
+        }),
+      );
+      const isNumber = q.type === "number";
+      const isOrdering = q.type === "ordering";
+      const isDate = q.type === "date";
+      const hasYoutube = (q.media || []).some((m: any) => m.type === "video" && m.youtubeId);
+      const scoringSelect = q.type === "single" || q.type === "multiple"
+        ? el("label", { class: "quiz-setting-field" }, "Scoring",
+            el("select", {
+              class: "form-input quiz-setting-input quiz-question-setting quiz-setting-scoring", disabled: ro ? "disabled" : null,
+              onchange: (e: any) => { patchQuestionSettings(q.index, { scoring: e.target.value || null }); refresh(); },
+            },
+              el("option", { value: "", selected: !q.scoringOverride ? "selected" : null }, "Default"),
+              el("option", { value: "partial", selected: q.scoringOverride === "partial" ? "selected" : null }, "Partial credit"),
+              el("option", { value: "all_or_nothing", selected: q.scoringOverride === "all_or_nothing" ? "selected" : null }, "All or nothing"),
+            ),
+          )
+        : null;
+      const rows = [
+        el("div", { class: "quiz-settings-grid" },
+          numField("Timer (0 = off)", "timeLimit", q.timeLimit, { min: "0", max: "3600" }),
+          numField("Options delay (s)", "answerDelay", q.answerDelay, { min: "0", max: "120" }),
+          numField("Points", "points", q.points, { min: "0", max: "1000000", step: "50" }),
+          scoringSelect,
+          ...(hasYoutube ? [
+            numField("Video starts (s)", "videoStart", q.videoStartOverride, { min: "0", max: "86400", placeholder: q.videoStart != null ? String(q.videoStart) : "0" }),
+            numField("Video ends (s)", "videoEnd", q.videoEndOverride, { min: "0", max: "86400", placeholder: q.videoEnd != null ? String(q.videoEnd) : "end" }),
+          ] : []),
+        ),
+      ];
+      if (isOrdering) {
+        rows.push(el("div", { class: "quiz-settings-section" },
+          el("strong", {}, "Ordering"),
+          el("label", { class: "quiz-setting-field" }, "Items (one per line, correct order)",
+            el("textarea", {
+              class: "form-input quiz-setting-input quiz-ordering-items quiz-question-setting", rows: "6", disabled: ro ? "disabled" : null,
+              onchange: (e: any) => {
+                const items = String(e.target.value || "").split("\n").map((t: string) => t.trim()).filter(Boolean);
+                patchQuestionSettings(q.index, { items });
+                refresh();
+              },
+            }, (q.items || []).map((it: any) => it.text).join("\n")),
+          ),
+          el("label", { class: "quiz-setting-field" }, "Scoring",
+            el("select", {
+              class: "form-input quiz-setting-input quiz-ordering-scoring quiz-question-setting", disabled: ro ? "disabled" : null,
+              onchange: (e: any) => { patchQuestionSettings(q.index, { scoring: e.target.value === "partial" ? "partial" : "exact" }); refresh(); },
+            },
+              el("option", { value: "exact", selected: q.scoring !== "partial" ? "selected" : null }, "Only correct order gets points (default)"),
+              el("option", { value: "partial", selected: q.scoring === "partial" ? "selected" : null }, "Points by correct order items"),
+            ),
+          ),
+        ));
+      }
+      if (isDate) {
+        rows.push(el("div", { class: "quiz-settings-section" },
+          el("strong", {}, "Date"),
+          el("div", { class: "quiz-settings-grid" },
+            el("label", { class: "quiz-setting-field" }, "Precision",
+              el("select", {
+                class: "form-input quiz-setting-input quiz-date-precision quiz-question-setting", disabled: ro ? "disabled" : null,
+                onchange: (e: any) => { patchQuestionSettings(q.index, { precision: e.target.value }); refresh(); },
+              },
+                ...DATE_PRECISIONS.map((p: string) => el("option", { value: p, selected: q.precision === p ? "selected" : null }, (p[0] || "").toUpperCase() + p.slice(1))),
+              ),
+            ),
+            el("label", { class: "quiz-setting-field" }, "Correct date",
+              el("input", {
+                class: "form-input quiz-setting-input quiz-date-answer quiz-question-setting", type: "text", disabled: ro ? "disabled" : null,
+                placeholder: q.precision === "century" ? "e.g. 1440 (1400s)" : q.precision === "decade" ? "e.g. 1967 (1960s)" : q.precision === "month" ? "e.g. 1969-07" : q.precision === "day" ? "e.g. 1969-07-20" : "e.g. 1989",
+                // Raw answer text when available (a day stored before the
+                // precision was changed stays editable); formatted otherwise.
+                value: q.answer != null && q.answer !== "" ? String(q.answer) : (q.parsedDate ? formatDateAnswer(q.parsedDate.year, q.parsedDate.month, q.parsedDate.day, q.precision) : ""),
+                onchange: (e: any) => { patchQuestionSettings(q.index, { answer: e.target.value.trim() || null }); refresh(); },
+              }),
+            ),
+            numField("Range from (optional)", "min", q.min, { step: "1" }),
+            numField("Range to (optional)", "max", q.max, { step: "1" }),
+            el("label", { class: "quiz-setting-field" }, "Scoring",
+              el("select", {
+                class: "form-input quiz-setting-input quiz-date-scoring quiz-question-setting", disabled: ro ? "disabled" : null,
+                onchange: (e: any) => { patchQuestionSettings(q.index, { scoring: e.target.value === "closest" ? "closest" : "proximity" }); refresh(); },
+              },
+                el("option", { value: "proximity", selected: q.scoring !== "closest" ? "selected" : null }, "Proximity points (closer = more)"),
+                el("option", { value: "closest", selected: q.scoring === "closest" ? "selected" : null }, "Closest date wins all points"),
+              ),
+            ),
+          ),
+        ));
+      }
+      rows.push(el("div", { class: "quiz-question-background quiz-settings-section" },
+        el("strong", {}, "Background image"),
+        el("div", { class: "quiz-background-field" },
+          el("span", { class: "quiz-background-name", title: q.backgroundImageOverride || q.backgroundImage || "" },
+            q.backgroundImageOverride || (q.backgroundImage ? "Using quiz background" : "Using theme background"),
+          ),
+          el("button", {
+            class: "small-btn quiz-pick-question-background", type: "button", disabled: ro ? "disabled" : null,
+            title: "Choose a background image just for this question",
+            onclick: () => {
+              if (ro) return;
+              if (typeof openMediaLibraryPicker !== "function") { showToast("Media picker is unavailable"); return; }
+              openMediaLibraryPicker({ kind: "image", title: "Choose question background image", onPick: (path: string) => { patchQuestionSettings(q.index, { backgroundImage: path }); refresh(); } });
+            },
+          }, q.backgroundImageOverride ? "Change" : "Choose"),
+          q.backgroundImageOverride ? el("button", {
+            class: "small-btn quiz-clear-question-background", type: "button", disabled: ro ? "disabled" : null,
+            onclick: () => { if (!ro) { patchQuestionSettings(q.index, { backgroundImage: null }); refresh(); } },
+          }, "Clear") : null,
+        ),
+      ));
+      return el("div", { class: "quiz-settings-dialog-body" },
+        el("div", { class: "quiz-settings-dialog-head" },
+          el("div", {},
+            el("div", { class: "quiz-preview-title" }, `Question ${q.index + 1} settings`),
+            el("div", { class: "quiz-preview-sub" }, "Timer, delay, points, scoring, media and background for this question"),
+          ),
+          el("button", { class: "small-btn quiz-settings-dialog-close", type: "button", onclick: close }, "Done"),
+        ),
+        ...rows,
+      );
+    };
+    backdrop.append(el("div", { class: "quiz-settings-dialog", role: "dialog", "aria-label": "Question settings" }, dialogContent(question)));
+    document.body.append(backdrop);
+    document.addEventListener("keydown", onKey, true);
+    backdrop.querySelector(".quiz-settings-dialog-close")?.focus();
+  }
+
+  /** Quiz-wide settings dialog (sound, intro animation, speed bonus,
+   *  auto-advance, default timer/delay/scoring, background, shuffle). */
+  function openQuizSettingsDialog(pageData: any) {
+    if (currentReadonly()) return;
+    const existing = document.querySelector(".quiz-settings-dialog-backdrop");
+    if (existing) existing.remove();
+    const pageId = pageData?.id || state.selection?.id || "";
+    const ro = currentReadonly() || !!pageData?.locked;
+    const readSettings = () => {
+      const sel = state.selection;
+      const props = sel && sel.kind === "page" && sel.data ? sel.data.properties || {} : pageData?.properties || {};
+      return parseQuizPage({ properties: props, blocks: [] }).settings;
+    };
+    const close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      backdrop.remove();
+    };
+    const onKey = (ev: any) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+    const backdrop = el("div", { class: "quiz-settings-dialog-backdrop", onclick: (ev: any) => { if (ev.target === backdrop) close(); } });
+    const setProp = async (patch: Record<string, any>) => {
+      if (ro) return;
+      const ok = await savePageProperties(pageId, patch);
+      if (ok) { rerenderMain(); refresh(); }
+    };
+    const refresh = () => {
+      const settings = readSettings();
+      const dialog = backdrop.querySelector(".quiz-settings-dialog");
+      if (dialog) dialog.replaceChildren(body(settings));
+    };
+    const body = (settings: any) => {
+      const toggle = (label: string, key: string, value: boolean) => el("label", { class: "settings-check quiz-setting-check" },
+        el("input", { type: "checkbox", class: `quiz-page-setting quiz-setting-${key}`, checked: value ? "checked" : null, disabled: ro ? "disabled" : null, onchange: (e: any) => void setProp({ [key]: !!e.target.checked }) }),
+        el("span", {}, label),
+      );
+      return el("div", { class: "quiz-settings-dialog-body" },
+        el("div", { class: "quiz-settings-dialog-head" },
+          el("div", {},
+            el("div", { class: "quiz-preview-title" }, "Quiz settings"),
+            el("div", { class: "quiz-preview-sub" }, "Applies to every question in this quiz"),
+          ),
+          el("button", { class: "small-btn quiz-settings-dialog-close", type: "button", onclick: close }, "Done"),
+        ),
+        el("div", { class: "quiz-settings-section" },
+          el("strong", {}, "Experience"),
+          el("div", { class: "quiz-settings-toggles" },
+            toggle("Sound effects", "quiz_sounds", settings.sounds),
+            toggle("Question intro animation", "quiz_intro_animate", settings.intro),
+            toggle("Speed bonus", "quiz_speed_bonus", settings.speedBonus),
+            toggle("Auto-advance", "quiz_auto_advance", settings.autoAdvance),
+            toggle("Shuffle questions", "quiz_shuffle_questions", settings.shuffleQuestions),
+            toggle("Shuffle answers", "quiz_shuffle_answers", settings.shuffleAnswers),
+          ),
+        ),
+        el("div", { class: "quiz-settings-section" },
+          el("strong", {}, "Defaults"),
+          el("div", { class: "quiz-settings-grid" },
+            el("label", { class: "quiz-setting-field" }, "Default timer (0 = off)",
+              el("input", {
+                class: "form-input quiz-setting-input quiz-setting-quiz_default_time", type: "number", min: "0", max: "3600",
+                value: String(settings.defaultTimeLimit), disabled: ro ? "disabled" : null,
+                onchange: (e: any) => { const n = Math.max(0, Math.min(3600, Math.round(Number(e.target.value) || 0))); void setProp({ quiz_default_time: n }); },
+              }),
+            ),
+            el("label", { class: "quiz-setting-field" }, "Default options delay (s)",
+              el("input", {
+                class: "form-input quiz-setting-input quiz-setting-quiz_default_delay", type: "number", min: "0", max: "120",
+                value: String(settings.answerDelay ?? 0), disabled: ro ? "disabled" : null,
+                onchange: (e: any) => { const n = Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))); void setProp({ quiz_default_delay: n }); },
+              }),
+            ),
+            el("label", { class: "quiz-setting-field" }, "Auto-advance after results (s)",
+              el("input", {
+                class: "form-input quiz-setting-input quiz-setting-quiz_auto_advance_seconds", type: "number", min: "1", max: "120",
+                value: String(settings.autoAdvanceSeconds ?? 5), disabled: ro ? "disabled" : null,
+                onchange: (e: any) => { const n = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 5))); void setProp({ quiz_auto_advance_seconds: n }); },
+              }),
+            ),
+            el("label", { class: "quiz-setting-field" }, "Default scoring",
+              el("select", {
+                class: "form-input quiz-setting-input quiz-setting-quiz_scoring", disabled: ro ? "disabled" : null,
+                onchange: (e: any) => void setProp({ quiz_scoring: e.target.value }),
+              },
+                el("option", { value: "partial", selected: settings.scoring === "partial" ? "selected" : null }, "Partial credit"),
+                el("option", { value: "all_or_nothing", selected: settings.scoring === "all_or_nothing" ? "selected" : null }, "All or nothing"),
+              ),
+            ),
+          ),
+        ),
+        el("div", { class: "quiz-settings-section" },
+          el("strong", {}, "Background image"),
+          el("div", { class: "quiz-background-field" },
+            el("span", { class: "quiz-background-name", title: settings.backgroundImage || "" }, settings.backgroundImage || "None — uses the theme background"),
             el("button", {
-              class: "small-btn quiz-pick-question-background", type: "button", disabled: ro ? "disabled" : null,
-              title: "Choose a background image just for this question",
+              class: "small-btn quiz-pick-background", type: "button", disabled: ro ? "disabled" : null,
+              title: "Choose a dimmed background image for the quiz presentation and phones",
               onclick: () => {
                 if (ro) return;
                 if (typeof openMediaLibraryPicker !== "function") { showToast("Media picker is unavailable"); return; }
-                openMediaLibraryPicker({ kind: "image", title: "Choose question background image", onPick: (path: string) => patchQuestionSettings(question.index, { backgroundImage: path }) });
+                openMediaLibraryPicker({ kind: "image", title: "Choose quiz background image", onPick: (path: string) => { void setProp({ quiz_background: path }); } });
               },
-            }, question.backgroundImageOverride ? "Change" : "Choose"),
-            question.backgroundImageOverride ? el("button", {
-              class: "small-btn quiz-clear-question-background", type: "button", disabled: ro ? "disabled" : null,
-              onclick: () => { if (!ro) patchQuestionSettings(question.index, { backgroundImage: null }); },
-            }, "Clear") : null,
+            }, settings.backgroundImage ? "Change image" : "Choose image"),
+            settings.backgroundImage ? el("button", {
+              class: "small-btn quiz-clear-background", type: "button", disabled: ro ? "disabled" : null,
+              onclick: () => { if (!ro) void setProp({ quiz_background: null }); },
+            }, "Remove") : null,
           ),
         ),
-      ),
-      question.valid ? null : el("div", { class: "quiz-preview-error", role: "alert" }, question.error),
-    );
+        el("div", { class: "form-hint" }, "Present starts LAN sharing automatically and shows a QR code, URL and passcode for phones. Question prompts can include images, video, audio and charts."),
+      );
+    };
+    backdrop.append(el("div", { class: "quiz-settings-dialog", role: "dialog", "aria-label": "Quiz settings" }, body(readSettings())));
+    document.body.append(backdrop);
+    document.addEventListener("keydown", onKey, true);
+    backdrop.querySelector(".quiz-settings-dialog-close")?.focus();
   }
 
   function renderQuizPreviewPanel(host: any, blocks: any[], pageData: any, activeIndex?: number) {
@@ -526,20 +926,6 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       renderQuizPreviewPanel(host, blocks, pageData, target);
       document.querySelector(`.quiz-section[data-question-index="${target}"]`)?.scrollIntoView?.({ block: "nearest" });
     };
-    const setProp = async (patch: Record<string, any>) => {
-      if (ro) return;
-      const ok = await savePageProperties(pageId, patch);
-      if (ok) rerenderMain();
-    };
-
-    const toggle = (label: string, key: string, value: boolean) => el("label", { class: "settings-check quiz-setting-check" },
-      el("input", {
-        type: "checkbox", checked: value, disabled: ro ? "disabled" : null,
-        onchange: (e: any) => void setProp({ [key]: !!e.target.checked }),
-      }),
-      el("span", {}, label),
-    );
-
     // Question index to start play from when testing the focused item.
     const testStartQuestion = (() => {
       if (!activeItem) return null;
@@ -551,6 +937,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     const itemLabel = activeItem && activeItem.kind === "round"
       ? `Round separator${currentRound && currentRound.title ? `: ${currentRound.title}` : ""}`
       : (quiz.questions.length ? `Question preview ${(activeItem ? activeItem.questionIndex : 0) + 1} / ${quiz.questions.length}` : "Quiz preview");
+    const pageRef = () => pageData || { id: pageId, properties: {}, title: "" };
     const header = el("div", { class: "quiz-preview-head" },
       el("div", {},
         el("div", { class: "quiz-preview-title" }, itemLabel),
@@ -577,91 +964,35 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           class: "small-btn quiz-test-from-btn", type: "button",
           title: testStartQuestion != null ? `Test the quiz starting from ${activeItem && activeItem.kind === "round" ? "the first question of this round" : "this question"} (single player)` : "No question after this item to test",
           disabled: testStartQuestion == null ? "disabled" : null,
-          onclick: () => void openQuizPlayer(pageData || { id: pageId, properties: {}, title: "" }, blocks || [], { localOnly: true, startIndex: testStartQuestion }),
+          onclick: () => void openQuizPlayer(pageRef(), blocks || [], { testMode: true, startIndex: testStartQuestion }),
         }, "Test from here"),
         el("button", {
+          class: "small-btn quiz-test-quiz-btn", type: "button",
+          title: "Test the whole quiz with simulated players (no phones needed)",
+          disabled: quiz.questions.some((q: any) => q.valid) ? null : "disabled",
+          onclick: () => void openQuizPlayer(pageRef(), blocks || [], { testMode: true }),
+        }, "Test quiz"),
+        el("button", {
           class: "small-btn quiz-local-preview-btn", type: "button", title: "Play this quiz locally: click answers and see your score",
-          onclick: () => void openQuizPlayer(pageData || { id: pageId, properties: {}, title: "" }, blocks || [], { localOnly: true }),
+          onclick: () => void openQuizPlayer(pageRef(), blocks || [], { localOnly: true }),
         }, "Single player"),
         el("button", {
           class: "small-btn primary quiz-present-btn", type: "button",
-          onclick: () => void openQuizPlayer(pageData || { id: pageId, properties: {}, title: "" }, blocks || []),
+          onclick: () => void openQuizPlayer(pageRef(), blocks || []),
         }, "Present"),
       ),
     );
 
-    const optionsBody = el("div", { class: "quiz-preview-options-body" },
-      el("div", { class: "quiz-preview-settings-row" },
-        toggle("Sound effects", "quiz_sounds", settings.sounds),
-        toggle("Question intro animation", "quiz_intro_animate", settings.intro),
-        toggle("Speed bonus", "quiz_speed_bonus", settings.speedBonus),
-        toggle("Auto-advance", "quiz_auto_advance", settings.autoAdvance),
-      ),
-      el("div", { class: "quiz-preview-settings-row" },
-        el("label", { class: "quiz-setting-field" }, "Default timer (0 = off)",
-          el("input", {
-            class: "form-input quiz-setting-input", type: "number", min: "0", max: "3600",
-            value: String(settings.defaultTimeLimit), disabled: ro ? "disabled" : null,
-            onchange: (e: any) => {
-              const n = Math.max(0, Math.min(3600, Math.round(Number(e.target.value) || 0)));
-              void setProp({ quiz_default_time: n });
-            },
-          }),
-        ),
-        el("label", { class: "quiz-setting-field" }, "Default options delay (s)",
-          el("input", {
-            class: "form-input quiz-setting-input", type: "number", min: "0", max: "120",
-            value: String(settings.answerDelay ?? 0), disabled: ro ? "disabled" : null,
-            onchange: (e: any) => {
-              const n = Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0)));
-              void setProp({ quiz_default_delay: n });
-            },
-          }),
-        ),
-        el("label", { class: "quiz-setting-field" }, "Default scoring",
-          el("select", {
-            class: "form-input quiz-setting-input", disabled: ro ? "disabled" : null,
-            onchange: (e: any) => void setProp({ quiz_scoring: e.target.value }),
-          },
-            el("option", { value: "partial", selected: settings.scoring === "partial" ? "selected" : null }, "Partial credit"),
-            el("option", { value: "all_or_nothing", selected: settings.scoring === "all_or_nothing" ? "selected" : null }, "All or nothing"),
-          ),
-        ),
-      ),
-      el("div", { class: "quiz-preview-settings-row quiz-background-row" },
-        el("div", { class: "quiz-background-field" },
-          el("span", { class: "quiz-background-label" }, "Background image"),
-          el("span", { class: "quiz-background-name", title: settings.backgroundImage || "" }, settings.backgroundImage || "None — uses the theme background"),
-          el("button", {
-            class: "small-btn quiz-pick-background", type: "button", disabled: ro ? "disabled" : null,
-            title: "Choose a dimmed background image for the quiz presentation and phones",
-            onclick: () => {
-              if (ro) return;
-              if (typeof openMediaLibraryPicker !== "function") { showToast("Media picker is unavailable"); return; }
-              openMediaLibraryPicker({ kind: "image", title: "Choose quiz background image", onPick: (path: string) => { void setProp({ quiz_background: path }); } });
-            },
-          }, settings.backgroundImage ? "Change image" : "Choose image"),
-          settings.backgroundImage ? el("button", {
-            class: "small-btn quiz-clear-background", type: "button", disabled: ro ? "disabled" : null,
-            onclick: () => { if (!ro) void setProp({ quiz_background: null }); },
-          }, "Remove") : null,
-        ),
-      ),
-      el("div", { class: "form-hint" }, "Present starts LAN sharing automatically and shows a QR code, URL and passcode for phones. Question prompts can include images, video, audio and charts."),
-    );
-    const optionsOpenKey = "baseless.quizOptionsOpen";
-    let optionsOpen = false;
-    try { optionsOpen = localStorage.getItem(optionsOpenKey) === "1"; } catch { /* ignore */ }
+    // The side panel is a preview, not a settings form: quiz-wide and
+    // per-question settings are set once and edited in spacious dialogs.
     const summaryText = `${settings.sounds ? "🔊" : "🔇"} · ${settings.defaultTimeLimit > 0 ? `${settings.defaultTimeLimit}s` : "no timer"} · ${settings.scoring === "all_or_nothing" ? "all or nothing" : "partial"} · ${settings.autoAdvance ? "auto-advance" : "manual advance"}`;
-    const settingsBox = el("details", { class: "quiz-preview-options", open: optionsOpen ? "open" : null },
-      el("summary", {
-        class: "quiz-preview-options-summary",
-        onclick: () => setTimeout(() => { try { localStorage.setItem(optionsOpenKey, settingsBox.open ? "1" : "0"); } catch { /* ignore */ } }, 0),
-      },
-        el("span", { class: "quiz-preview-options-title" }, "Quiz options"),
-        el("span", { class: "quiz-preview-options-summary-text" }, summaryText),
-      ),
-      optionsBody,
+    const settingsBar = el("div", { class: "quiz-preview-settings-bar" },
+      el("span", { class: "quiz-preview-options-summary-text", title: "Current quiz settings" }, summaryText),
+      el("button", {
+        class: "small-btn quiz-open-settings", type: "button", disabled: ro ? "disabled" : null,
+        title: "Sound, intro animation, speed bonus, auto-advance, default timer/delay/scoring, shuffling and background",
+        onclick: () => openQuizSettingsDialog(pageRef()),
+      }, "⚙ Quiz settings"),
     );
 
     const errors = quiz.errors.length
@@ -670,12 +1001,12 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     const warnings = quiz.warnings?.length
       ? el("div", { class: "quiz-preview-warnings", role: "status" },
           el("strong", {}, "Pattern check: "), ...quiz.warnings.map((msg: string) => el("div", {}, msg)))
-      : el("div", { class: "quiz-preview-pattern-ok" }, "Pattern OK — ??? delimiter, answers and correct answers present.");
+      : el("div", { class: "quiz-preview-pattern-ok" }, "Pattern OK — answers and correct answers present.");
     const previewNode = activeItem && activeItem.kind === "round"
       ? roundPreview(currentRound, active, ro)
       : (currentQuestion ? questionPreview(currentQuestion, ro) : el("div", { class: "slide-section-empty" }, "No question in focus"));
     const list = el("div", { class: "quiz-preview-list" }, previewNode);
-    host.append(header, ...(errors ? [errors] : []), warnings, settingsBox, list);
+    host.append(header, ...(errors ? [errors] : []), settingsBar, warnings, list);
   }
 
   /** View-mode quiz landing: hides blocks/answers until the user enters edit mode. */
@@ -719,6 +1050,41 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     return el("div", { class: cls, "aria-hidden": "true" }, raw || "🎬");
   }
 
+  /** Correct answer payload for a simulated player (by question type). For
+   *  matching (single/multiple) questions each player gets their own variant
+   *  so the results summary shows a spread of picks. */
+  function simulatedRightAnswer(q: any) {
+    if (q.type === "number") return undefined;
+    if (q.type === "ordering") return orderingItemIds(q);
+    if (q.type === "date") return undefined;
+    const options = q.options || [];
+    const correct = options.filter((o: any) => o.correct).map((o: any) => String(o.id));
+    return q.type === "multiple" ? correct : (correct.length ? [correct[0]] : []);
+  }
+
+  function simulatedWrongAnswer(q: any) {
+    if (q.type === "number" || q.type === "date" || q.type === "ordering") return undefined;
+    const options = q.options || [];
+    const wrong = options.filter((o: any) => !o.correct).map((o: any) => String(o.id));
+    if (q.type === "multiple") return wrong.length ? [wrong[0]] : (options[0] ? [options[0].id] : []);
+    return wrong.length ? [wrong[0]] : (options[0] ? [options[0].id] : []);
+  }
+
+  function simulatedAnswerMap(q: any, players: any[]) {
+    const options = q.options || [];
+    const correct = options.filter((o: any) => o.correct).map((o: any) => String(o.id));
+    const wrong = options.filter((o: any) => !o.correct).map((o: any) => String(o.id));
+    const pool = q.type === "multiple" ? [correct, wrong.length ? [wrong[0]] : correct] : [...correct, ...wrong];
+    const map = new Map<string, any>();
+    const sims = (Array.isArray(players) ? players : []).filter((p: any) => p.simulated);
+    sims.forEach((p: any, i: number) => {
+      if (q.type === "multiple") { map.set(String(p.id), pool[i % pool.length] || []); return; }
+      const pick = pool.length ? pool[i % pool.length] : [];
+      map.set(String(p.id), pick);
+    });
+    return map;
+  }
+
   async function openQuizPlayer(pageData: any, blocks: any[], opts: any = {}) {
     activeHostCleanup?.();
     const quiz = parseQuizPage({ properties: pageData?.properties || {}, blocks: blocks || [] });
@@ -727,6 +1093,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       return;
     }
     const localOnly = !!opts.localOnly;
+    const testMode = !!opts.testMode;
     const startIndex = Number.isInteger(opts.startIndex) && opts.startIndex >= 0 ? opts.startIndex : null;
     let remote = false;
     let roomToken = "";
@@ -785,6 +1152,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     let previousOrder: string[] = [];
     let localSelected = new Set<string>();
     let localNumberValue: number | null = null;
+    let localOrder: string[] | null = null;
+    let draggingOrderId = "";
+    let localDateValue: number | null = null;
+    let localDateDraft: string | null = null;
     let localQuestionId = "";
     let videoQuestionKey = "";
     const completedVideos = new Set<string>();
@@ -904,7 +1275,24 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         el("button", { class: "quiz-player-btn", type: "button", onclick: () => cleanup() }, "Close"),
       ),
     );
-    overlay.append(topbar, stage, autoProgress, introLayer, controls);
+    // Test-mode panel: simulated players and per-question testing helpers.
+    const testPanel = testMode && !remote && !localOnly
+      ? el("div", { class: "quiz-test-panel", role: "region", "aria-label": "Quiz test mode" })
+      : null;
+    if (testPanel) {
+      const quickButtons: any[] = [
+        el("button", { class: "quiz-player-btn quiz-test-all-answer", type: "button", title: "Let every simulated player answer the open question", onclick: () => { const playerIds = (stateSnapshot?.players || []).filter((p: any) => p.simulated && !p.answered).map((p: any) => p.id); if (playerIds.length) void command("sim-answer", { playerIds, hint: "right" }); } }, "Simulate all answers"),
+        el("button", { class: "quiz-player-btn quiz-test-answer-wrong", type: "button", title: "Let every simulated player answer wrongly", onclick: () => { const playerIds = (stateSnapshot?.players || []).filter((p: any) => p.simulated && !p.answered).map((p: any) => p.id); if (playerIds.length) void command("sim-answer", { playerIds, hint: "wrong" }); } }, "Wrong answers"),
+        el("button", { class: "quiz-player-btn quiz-test-add-player", type: "button", title: "Add another simulated player", onclick: () => void command("sim-add") }, "+ Simulated player"),
+        el("button", { class: "quiz-player-btn quiz-test-restart", type: "button", title: "Restart the test from the focused question", onclick: () => void command("start", { startIndex: startIndex ?? 0 }) }, "Test this question again"),
+      ];
+      testPanel.append(
+        el("div", { class: "quiz-test-title" }, "🧪 Test mode — simulated players, no phones"),
+        ...quickButtons,
+      );
+      overlay.classList.add("quiz-test-mode");
+    }
+    overlay.append(topbar, stage, autoProgress, introLayer, controls, ...(testPanel ? [testPanel] : []));
 
     function cleanup() {
       if (closed) return;
@@ -935,6 +1323,35 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         if (r.state) applyState(r.state);
         await refreshRemote();
       } else if (localRoom) {
+        if (cmd === "sim-add") {
+          const np = localRoom.addSimulatedPlayer?.();
+          if (np) applyState(localRoom.hostState());
+          return;
+        }
+        if (cmd === "sim-answer") {
+          const hint = extra && extra.hint;
+          const q = stateSnapshot && stateSnapshot.question;
+          let all: any = null;
+          if ((hint === "right" || hint === "wrong") && q) {
+            if (q.type === "single" || q.type === "multiple") all = simulatedAnswerMap(q, stateSnapshot?.players || []);
+            else all = hint === "right" ? simulatedRightAnswer(q) : simulatedWrongAnswer(q);
+          }
+          const targets = Array.isArray(extra?.playerIds) && extra.playerIds.length
+            ? extra.playerIds.map(String)
+            : [String(extra?.playerId || "")];
+          for (const pid of targets) {
+            const explicit = all ? (all instanceof Map ? all.get(pid) : all) : undefined;
+            const res = localRoom.simulatedAnswer(pid, Date.now(), explicit);
+            if (!res?.ok) { showToast(res?.error || "Simulated answer failed"); break; }
+          }
+          applyState(localRoom.hostState());
+          return;
+        }
+        if (cmd === "start") {
+          // Test mode restarts from a question even after the test began/finished.
+          const si = Number.isInteger(extra && extra.startIndex) ? Math.max(0, Number(extra.startIndex)) : 0;
+          if (stateSnapshot && stateSnapshot.phase !== "lobby") { cleanup(); void openQuizPlayer(pageData, blocks, { ...opts, startIndex: si, testMode: true }); return; }
+        }
         const res = localRoom.hostCommand(cmd, Date.now(), extra);
         if (!res?.ok) { showToast(res?.error || "Quiz command failed"); return; }
         applyState(localRoom.hostState());
@@ -949,8 +1366,14 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         btn.setAttribute("aria-pressed", selected ? "true" : "false");
       }
       const submit = overlay.querySelector(".quiz-local-submit") as any;
-      const isNumber = stateSnapshot && stateSnapshot.question && stateSnapshot.question.type === "number";
-      if (submit) submit.disabled = isNumber ? !Number.isFinite(Number(localNumberValue)) : localSelected.size === 0;
+      const qSnap = stateSnapshot && stateSnapshot.question;
+      const isNumber = qSnap && qSnap.type === "number";
+      const isOrdering = qSnap && qSnap.type === "ordering";
+      const isDate = qSnap && qSnap.type === "date";
+      if (submit) submit.disabled = isNumber ? !Number.isFinite(Number(localNumberValue))
+        : isOrdering ? !(Array.isArray(localOrder) && qSnap.items && localOrder.length === qSnap.items.length)
+        : isDate ? !(localDateDraft != null && localDateDraft.trim() !== "")
+        : localSelected.size === 0;
       if (isNumber) {
         const q = stateSnapshot.question;
         const numValue = overlay.querySelector(".quiz-player-number-value.quiz-number-value") as any;
@@ -982,6 +1405,19 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       syncLocalSelectionUi();
     }
 
+    function setLocalDate(raw: any) {
+      localDateDraft = raw == null ? null : String(raw);
+      const q = stateSnapshot && stateSnapshot.question;
+      const tl = q && q.timeline;
+      const parsed = parseDateAnswer(localDateDraft);
+      if (parsed && tl) {
+        localDateValue = Math.max(tl.min, Math.min(tl.max, parsed.year));
+        const slider = overlay.querySelector(".quiz-date-slider") as any;
+        if (slider) slider.value = String(localDateValue);
+      }
+      syncLocalSelectionUi();
+    }
+
     function toggleLocalOption(optionId: string, type: string) {
       if (!stateSnapshot || stateSnapshot.phase !== "question" || stateSnapshot.optionsReady === false) return;
       if (type === "single") localSelected = new Set([optionId]);
@@ -993,9 +1429,20 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     async function submitLocalAnswer() {
       const playerId = localOnly ? "local" : hostLocalPlayer ? "host-local" : "";
       if (!playerId || !localRoom || !stateSnapshot || stateSnapshot.phase !== "question" || !stateSnapshot.question) return;
-      const isNumber = stateSnapshot.question.type === "number";
-      if (isNumber ? !Number.isFinite(Number(localNumberValue)) : !localSelected.size) return;
-      const res = localRoom.submitAnswer(playerId, stateSnapshot.question.id, isNumber ? [localNumberValue] : [...localSelected], Date.now());
+      const q = stateSnapshot.question;
+      const isNumber = q.type === "number";
+      const isOrdering = q.type === "ordering";
+      const isDate = q.type === "date";
+      if (isOrdering) {
+        if (!Array.isArray(localOrder) || !q.items || localOrder.length !== q.items.length) return;
+      } else if (isDate) {
+        if (localDateDraft == null || localDateDraft.trim() === "") return;
+      } else if (isNumber ? !Number.isFinite(Number(localNumberValue)) : !localSelected.size) return;
+      const payload = isOrdering ? [...(localOrder as string[])]
+        : isDate ? [String(localDateDraft).trim()]
+        : isNumber ? [localNumberValue]
+        : [...localSelected];
+      const res = localRoom.submitAnswer(playerId, stateSnapshot.question.id, payload, Date.now());
       if (!res?.ok) { showToast(res?.error || "Could not submit answer"); return; }
       applyState(localRoom.hostState());
     }
@@ -1222,6 +1669,73 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                     )),
                   )
                 : null,
+            );
+          }),
+        ),
+      );
+      return card;
+    }
+
+    function renderOrderingResultsHost(s: any, q: any) {
+      const orr = s.orderingResults || {};
+      const correctTexts = Array.isArray(orr.correctTexts) ? orr.correctTexts : [];
+      const rows = Array.isArray(orr.results) ? orr.results.slice() : [];
+      const byId = new Map<string, any>((s.players || []).map((p: any) => [String(p.id), p]));
+      const scoring = orr.scoring === "partial" ? "partial" : "exact";
+      const card = el("div", { class: "quiz-player-card quiz-pop quiz-player-ordering-results" },
+        el("div", { class: "quiz-player-kicker" }, "🔢 Put in the right order"),
+        el("div", { class: "quiz-player-ordering-correct" },
+          el("span", { class: "quiz-player-number-target-label" }, "Correct order"),
+          el("ol", { class: "quiz-player-ordering-correct-list" }, ...correctTexts.map((t: string) => el("li", {}, t))),
+        ),
+        el("div", { class: "quiz-player-ordering-guesses" },
+          ...rows.map((r: any) => {
+            const p = byId.get(String(r.id)) || { id: r.id, name: r.name, color: "#4f8cff", emoji: "🙂" };
+            const hits = Array.isArray(r.hits) ? r.hits : [];
+            const texts = Array.isArray(r.texts) ? r.texts : [];
+            return el("div", { class: `quiz-player-ordering-guess${r.correct ? " winner" : ""}` },
+              el("div", { class: "quiz-player-ordering-guess-head" }, playerIdentity(p, { leader: !!r.correct }),
+                el("span", { class: "quiz-player-ordering-guess-score" }, r.correct ? "✓ Perfect order" : `${r.matched || 0} of ${correctTexts.length} in place`),
+                el("strong", { class: "quiz-player-ordering-guess-points" }, `+${Number(r.points) || 0}`),
+              ),
+              el("ol", { class: "quiz-player-ordering-guess-list" },
+                ...texts.map((t: string, i: number) => el("li", { class: hits[i] ? "right" : "wrong" }, t)),
+              ),
+            );
+          }),
+        ),
+        el("div", { class: "quiz-player-muted" }, scoring === "partial" ? "Each item in the right position earned an equal share of the points." : "Only the exact order earned points."),
+      );
+      return card;
+    }
+
+    function renderDateResultsHost(s: any, q: any) {
+      const dr = s.dateResults || {};
+      const precision = dr.precision || q.precision || "year";
+      const rows = Array.isArray(dr.results) ? dr.results.slice().sort((a: any, b: any) => (a.distance ?? Infinity) - (b.distance ?? Infinity)) : [];
+      const byId = new Map<string, any>((s.players || []).map((p: any) => [String(p.id), p]));
+      const maxDist = rows.reduce((m: number, r: any) => Math.max(m, Number(r.distance) || 0), 0) || 1;
+      const winnerNames = (dr.winnerIds || []).map((id: string) => byId.get(String(id))?.name || "Player");
+      const card = el("div", { class: "quiz-player-card quiz-pop quiz-player-date-results" },
+        el("div", { class: "quiz-player-kicker" }, `📅 Pick a date · ${precision}`),
+        el("div", { class: "quiz-player-number-target" },
+          el("span", { class: "quiz-player-number-target-label" }, "The date was"),
+          el("strong", { class: "quiz-player-number-target-value" }, dr.target || "—"),
+        ),
+        el("div", { class: "quiz-player-number-winner-line" }, winnerNames.length
+          ? `🏆 ${winnerNames.length > 1 ? `${formatNames(winnerNames)} tied — closest to the date!` : `${formatNames(winnerNames)} nailed it — closest date!`}`
+          : "Nobody guessed — no prize this round."),
+        el("div", { class: "quiz-player-number-guesses" },
+          ...rows.map((r: any) => {
+            const p = byId.get(String(r.id)) || { id: r.id, name: r.name, color: "#4f8cff", emoji: "🙂" };
+            const pct = Math.max(0, Math.min(100, 100 - (Number(r.distance) / maxDist) * 100));
+            const isWinner = (dr.winnerIds || []).includes(r.id) || (dr.scoring !== "closest" && r.winner);
+            return el("div", { class: `quiz-player-number-guess${isWinner ? " winner" : ""}` },
+              playerIdentity(p, { leader: isWinner }),
+              el("span", { class: "quiz-player-number-guess-val" }, r.value || "—"),
+              el("span", { class: "quiz-player-number-guess-dist" }, r.distance === 0 ? "🎯 Exact!" : r.distanceLabel ? `${r.distanceLabel} off` : "—"),
+              el("div", { class: "quiz-player-number-meter" }, el("div", { class: "quiz-player-number-meter-fill", style: `width:${isWinner ? 100 : Math.round(pct)}%` })),
+              el("span", { class: "quiz-player-ordering-guess-points" }, `+${Number(r.points) || 0}`),
             );
           }),
         ),
@@ -1598,7 +2112,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         const promptParts = promptParsed.lead.length ? promptParsed : (q.promptParts || { lead: [], rest: [] });
         const promptLead = promptParts.lead.length ? promptParts.lead.join("\n") : (q.promptText || "Question");
         cardBody.append(
-          el("div", { class: "quiz-player-kicker" }, `Question ${s.questionIndex + 1} / ${s.totalQuestions} · ${isNumberQ ? "Guess the number 🎯" : expectation.kind === "multiple" ? "Multiple answers expected" : "One answer expected"}`),
+          el("div", { class: "quiz-player-kicker" }, `Question ${s.questionIndex + 1} / ${s.totalQuestions} · ${isNumberQ ? "Guess the number 🎯" : q.type === "ordering" ? "Put in the right order 🔢" : q.type === "date" ? "Pick a date 📅" : expectation.kind === "multiple" ? "Multiple answers expected" : "One answer expected"}`),
           setRichText(el("h1", { class: "quiz-player-heading quiz-player-question-prompt" }), promptLead),
           ...promptParts.rest.map((p: string) => setRichText(el("p", { class: "quiz-player-prompt-paragraph" }), p)),
         );
@@ -1629,7 +2143,106 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           } else {
             cardBody.append(el("div", { class: "quiz-player-muted" }, "No timer — reveal when ready."));
           }
-          if (isNumberQ) {
+          if (q.type === "ordering") {
+            const items = Array.isArray(q.items) ? q.items : [];
+            const hostControls = localOnly || !!hostLocalPlayer;
+            if (!hostControls) {
+              cardBody.append(el("div", { class: "quiz-player-ordering quiz-player-ordering-waiting quiz-pop" },
+                el("div", { class: "quiz-player-ordering-hint" }, "Put the items in order on your phone 🤳"),
+                ...items.map((it: any, i: number) => el("div", { class: "quiz-player-ordering-item quiz-player-ordering-static" },
+                  el("span", { class: "quiz-player-ordering-handle", "aria-hidden": "true" }, "☰"),
+                  el("span", { class: "quiz-player-ordering-text" }, it.text),
+                )),
+              ));
+            } else {
+              // Reorderable list: drag (or use ↑/↓) to place items in order.
+              let order: string[] = Array.isArray(localOrder) && localOrder.length === items.length && localOrder.every((id: string) => items.some((it: any) => it.id === id))
+                ? [...localOrder]
+                : items.map((it: any) => String(it.id));
+              localOrder = order;
+              const listWrap = el("div", { class: "quiz-player-ordering quiz-pop", "data-role": "ordering-list" });
+              const setOrder = (next: string[]) => { order = next; localOrder = order; paintOrdering(); };
+              const paintOrdering = () => {
+                listWrap.replaceChildren(...order.map((id: string, pos: number) => {
+                  const it = items.find((x: any) => x.id === id) || { text: "" };
+                  const btn = el("button", {
+                    class: "quiz-player-ordering-item quiz-local-ordering-item", type: "button", "data-item-id": id, draggable: "true",
+                    onclick: () => { setOrder([...order.filter((x: string) => x !== id), id]); },
+                    ondragstart: (ev: any) => { ev.dataTransfer?.setData("text/plain", id); draggingOrderId = id; },
+                    ondragover: (ev: any) => { ev.preventDefault(); },
+                    ondrop: (ev: any) => {
+                      ev.preventDefault();
+                      const from = draggingOrderId || ev.dataTransfer?.getData("text/plain");
+                      draggingOrderId = "";
+                      if (!from || from === id) return;
+                      const rest = order.filter((x: string) => x !== from);
+                      rest.splice(rest.indexOf(id), 0, from);
+                      setOrder(rest);
+                    },
+                  },
+                    el("span", { class: "quiz-player-ordering-pos" }, `${pos + 1}`),
+                    el("span", { class: "quiz-player-ordering-text" }, it.text),
+                  );
+                  const up = el("button", { class: "quiz-player-ordering-move quiz-ordering-up", type: "button", title: "Move up", "aria-label": `Move ${it.text} up`, disabled: pos === 0 ? "disabled" : null,
+                    onclick: (ev: any) => { ev.stopPropagation(); if (pos > 0) { const next = [...order]; [next[pos - 1], next[pos]] = [next[pos] as string, next[pos - 1] as string]; setOrder(next); } } }, "↑");
+                  const down = el("button", { class: "quiz-player-ordering-move quiz-ordering-down", type: "button", title: "Move down", "aria-label": `Move ${it.text} down`, disabled: pos === order.length - 1 ? "disabled" : null,
+                    onclick: (ev: any) => { ev.stopPropagation(); if (pos < order.length - 1) { const next = [...order]; [next[pos], next[pos + 1]] = [next[pos + 1] as string, next[pos] as string]; setOrder(next); } } }, "↓");
+                  const row = el("div", { class: "quiz-player-ordering-row", draggable: "true" }, btn, up, down);
+                  return row;
+                }));
+                syncLocalSelectionUi();
+              };
+              paintOrdering();
+              cardBody.append(el("div", { class: "quiz-player-ordering-hint" }, "Put these in the right order — drag or use ↑/↓, then press Enter to submit"), listWrap);
+            }
+          } else if (q.type === "date") {
+            const hostControls = localOnly || !!hostLocalPlayer;
+            const tl = q.timeline || { min: 1900, max: 2100, precision: q.precision || "year" };
+            const precision = q.precision || tl.precision || "year";
+            const fmtOpts = { precision };
+            if (!hostControls) {
+              cardBody.append(el("div", { class: "quiz-player-date quiz-player-date-waiting quiz-pop" },
+                el("div", { class: "quiz-player-date-hint" }, "Pick a date on the timeline on your phone 🤳"),
+              ));
+            } else {
+              const step = precision === "day" ? 1 / 365.25 : precision === "month" ? 1 / 12 : 1;
+              const valueAt = () => {
+                let v = localDateValue ?? Math.round((tl.min + tl.max) / 2);
+                return Math.max(tl.min, Math.min(tl.max, v));
+              };
+              const dateInput = el("input", {
+                class: "quiz-player-date-value quiz-date-input", type: "text", inputmode: "text",
+                value: localDateValue != null ? formatDateAnswer(Math.floor(localDateValue), 1, 1, precision) : "",
+                "aria-label": "Your date", placeholder: "e.g. 1980",
+                oninput: (e: any) => { setLocalDate(e.target.value); },
+                onchange: (e: any) => { setLocalDate(e.target.value); },
+              }) as any;
+              const slider = el("input", {
+                class: "quiz-player-date-slider quiz-date-slider", type: "range",
+                min: String(tl.min), max: String(tl.max), step: String(Math.max(0.0001, (tl.max - tl.min) / 1000)),
+                value: String(valueAt()), "aria-label": "Date timeline",
+                oninput: (e: any) => {
+                  const y = Math.round(Number(e.target.value));
+                  localDateValue = Math.max(tl.min, Math.min(tl.max, y));
+                  setLocalDate(formatDateAnswer(y, 1, 1, precision));
+                },
+              }) as any;
+              const ends = el("div", { class: "quiz-player-date-ends" },
+                el("span", {}, formatDateAnswer(tl.min, 1, 1, precision)),
+                el("span", {}, formatDateAnswer(tl.max, 1, 1, precision)),
+              );
+              const wrap = el("div", { class: `quiz-player-date quiz-pop quiz-player-date-precision-${precision}` },
+                el("div", { class: "quiz-player-date-hint" }, precision === "day" ? "Pick the day it happened" : precision === "month" ? "Pick the month it happened" : precision === "decade" ? "Which decade?" : precision === "century" ? "Which century?" : "Pick a year"),
+                slider,
+                ends,
+                el("div", { class: "quiz-player-date-readout" },
+                  el("span", { class: "quiz-player-date-label" }, "Your pick:"),
+                  dateInput,
+                ),
+              );
+              cardBody.append(wrap);
+            }
+          } else if (isNumberQ) {
             const unit = String(q.unit || "");
             const step = Number(q.step) > 0 ? Number(q.step) : 1;
             const fmtOpts = { thousands: q.thousands !== false, decimals: q.decimals ?? null, unit };
@@ -1748,19 +2361,24 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           // Controls unlock when the intro transition ends (showQuestionIntro
           // re-renders the host at that point).
         } else if (s.optionsReady) {
+          const submitLabel = q.type === "number" ? "Lock in my guess" : q.type === "ordering" ? "Submit order" : q.type === "date" ? "Lock in my date" : "Submit answer";
+          const submitDisabled = q.type === "number" ? !Number.isFinite(Number(localNumberValue))
+            : q.type === "ordering" ? !(Array.isArray(localOrder) && localOrder.length === (q.items || []).length)
+            : q.type === "date" ? !(localDateDraft != null && localDateDraft.trim() !== "")
+            : !localSelected.size;
           if (localOnly) {
             controls.append(el("button", {
               class: "quiz-player-btn primary quiz-local-submit", type: "button",
-              disabled: (q.type === "number" ? !Number.isFinite(Number(localNumberValue)) : !localSelected.size) ? "disabled" : null,
+              disabled: submitDisabled ? "disabled" : null,
               onclick: () => void submitLocalAnswer(),
-            }, q.type === "number" ? "Lock in my guess" : "Submit answer"));
+            }, submitLabel));
           } else {
             if (hostLocalPlayer) {
               controls.append(el("button", {
                 class: "quiz-player-btn primary quiz-local-submit", type: "button",
-                disabled: (q.type === "number" ? !Number.isFinite(Number(localNumberValue)) : !localSelected.size) ? "disabled" : null,
+                disabled: submitDisabled ? "disabled" : null,
                 onclick: () => void submitLocalAnswer(),
-              }, q.type === "number" ? "Lock in my guess" : "Submit answer"));
+              }, submitLabel));
             }
             controls.append(el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => void command("lock") }, "Reveal answers"));
           }
@@ -1777,7 +2395,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         }
         if (!localOnly && !intro) controls.append(el("button", { class: "quiz-player-btn", type: "button", onclick: () => void command("finish") }, "Finish quiz"));
       } else if (s.phase === "results" && q) {
-        const summaryCard = q.type === "number" && s.numberResults ? renderNumberResultsHost(s, q) : renderQuestionSummaryHost(s, q);
+        const summaryCard = q.type === "number" && s.numberResults ? renderNumberResultsHost(s, q)
+          : q.type === "ordering" && s.orderingResults ? renderOrderingResultsHost(s, q)
+          : q.type === "date" && s.dateResults ? renderDateResultsHost(s, q)
+          : renderQuestionSummaryHost(s, q);
         const scoreboard = makeScoreboard(s);
         const columns = [summaryCard, scoreboard].filter(Boolean);
         if (columns.length > 1) {
@@ -1817,6 +2438,9 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         localQuestionId = nextLocalQid;
         localSelected = new Set<string>();
         localNumberValue = null;
+        localOrder = null;
+        localDateValue = null;
+        localDateDraft = null;
         if (next.phase === "question" && next.question && next.question.type === "number") {
           const min = next.question.min;
           const max = next.question.max;
@@ -1857,6 +2481,18 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
 
     function onKey(ev: any) {
       if (ev.key === "Escape") { ev.preventDefault(); cleanup(); return; }
+      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && stateSnapshot.question.type === "date" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        const target = ev.target as any;
+        if (ev.key === "Enter") { ev.preventDefault(); if (localDateDraft != null && localDateDraft.trim() !== "") void submitLocalAnswer(); return; }
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+        const tl = stateSnapshot.question.timeline || { min: 1900, max: 2100 };
+        const cur = localDateValue ?? Math.round((tl.min + tl.max) / 2);
+        if (ev.key === "ArrowUp" || ev.key === "ArrowRight" || ev.key === "+") { ev.preventDefault(); setLocalDate(formatDateAnswer(Math.min(tl.max, cur + 1), 1, 1, stateSnapshot.question.precision || "year")); return; }
+        if (ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "-") { ev.preventDefault(); setLocalDate(formatDateAnswer(Math.max(tl.min, cur - 1), 1, 1, stateSnapshot.question.precision || "year")); return; }
+      }
+      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && stateSnapshot.question.type === "ordering" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        if (ev.key === "Enter") { ev.preventDefault(); if (Array.isArray(localOrder) && localOrder.length === (stateSnapshot.question.items || []).length) void submitLocalAnswer(); return; }
+      }
       if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && stateSnapshot.question.type === "number" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         const target = ev.target as any;
         if (ev.key === "Enter") { ev.preventDefault(); if (Number.isFinite(Number(localNumberValue))) void submitLocalAnswer(); return; }
@@ -1917,7 +2553,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         });
       } catch { /* chart fallbacks show an inline message */ }
       // Question-type intro cue: on unless the page sets quiz_intro_animate: false.
-      localRoom = createQuizRoom({ quiz, code: "local", hostToken: "local", introMs: quiz.settings.intro === false ? 0 : INTRO_DEFAULT_MS });
+      localRoom = createQuizRoom({ quiz, code: "local", hostToken: "local", introMs: quiz.settings.intro === false ? 0 : INTRO_DEFAULT_MS, testMode });
       if (localOnly) localRoom.addPlayer("local", "You", "#4f8cff", "🙂");
       applyState(localRoom.hostState());
       timers.push(setInterval(() => {

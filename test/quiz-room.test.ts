@@ -712,3 +712,221 @@ test("results include a per-question summary: correct answer, distribution count
   room2.start(1000);
   assert.equal(room2.playerState("a").questionSummary, undefined, "no summary while the question is open");
 });
+
+test("ordering questions: players submit a permutation, exact order wins, partial placement earns share", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
+    blocks: [
+      h("Put these events in the right order"),
+      quizBlock({ type: "ordering", items: ["Moon landing", "Berlin wall fell", "Obama elected"], timeLimit: 0, points: 1000, answerDelay: 0 }),
+      div(),
+      h("Order (partial)"),
+      quizBlock({ type: "ordering", items: ["A", "B", "C", "D"], scoring: "partial", points: 800, timeLimit: 0, answerDelay: 0 }),
+    ],
+  });
+  const t0 = 1_000_000;
+  const room = createQuizRoom({ quiz, now: () => t0 });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Grace", "#4fb286", "🐼");
+  room.addPlayer("c", "Linus", "#e6a23c", "🦉");
+  room.start(t0);
+  let s: any = room.hostState();
+  assert.equal(s.phase, "question");
+  assert.equal(s.question.type, "ordering");
+  assert.equal(s.question.kind, "ordering");
+  assert.deepEqual([...s.question.items.map((i: any) => i.text)].sort(), ["Berlin wall fell", "Moon landing", "Obama elected"]);
+  assert.deepEqual([...s.question.items.map((i: any) => i.text)], s.question.items.map((i: any) => i.text), "items listed");
+  assert.equal(s.question.correctOrder, undefined, "correct order stays hidden while the question is open");
+  assert.equal(room.playerState("a").question.correctOrder, undefined);
+  // Display order is shuffled: it is not the correct order (i1, i2, i3) nor its reverse.
+  const display = s.question.items.map((i: any) => i.id);
+  assert.notDeepEqual(display, ["i1", "i2", "i3"]);
+  assert.notDeepEqual(display, ["i3", "i2", "i1"]);
+  const correct = ["i1", "i2", "i3"];
+  const wrong = ["i3", "i2", "i1"];
+  // Invalid submissions are rejected.
+  assert.equal(room.submitAnswer("a", s.question.id, ["i1"], t0 + 10).ok, false);
+  assert.equal(room.submitAnswer("a", s.question.id, ["i1", "i1", "i2"], t0 + 10).ok, false);
+  assert.equal(room.submitAnswer("a", s.question.id, ["i1", "i2", "i9"], t0 + 10).ok, false);
+  assert.equal(room.submitAnswer("a", s.question.id, correct, t0 + 10).ok, true);
+  assert.equal(room.submitAnswer("b", s.question.id, wrong, t0 + 20).ok, true);
+  assert.equal(room.submitAnswer("c", s.question.id, wrong, t0 + 30).ok, true);
+  const done: any = room.hostState();
+  assert.equal(done.phase, "results", "everyone answered → lock");
+  assert.equal(done.questionSummary.kind, "ordering");
+  assert.deepEqual(done.questionSummary.correctOrder, correct);
+  assert.deepEqual(done.questionSummary.correctTexts, ["Moon landing", "Berlin wall fell", "Obama elected"]);
+  // Each player's submitted order is in the summary.
+  const byId = new Map<string, any>(done.questionSummary.results.map((r: any) => [r.id, r]));
+  assert.deepEqual(byId.get("a").order, correct);
+  assert.equal(byId.get("a").correct, true);
+  assert.equal(byId.get("a").points, 1000);
+  assert.equal(byId.get("b").correct, false);
+  assert.equal(byId.get("b").points, 0);
+  assert.equal(byId.get("c").points, 0);
+  // Duplicate after lock is idempotent; different answer rejected.
+  assert.equal(room.submitAnswer("a", s.question.id, correct, t0 + 40).duplicate, true);
+  assert.equal(room.submitAnswer("a", s.question.id, wrong, t0 + 40).ok, false);
+  // Next question: partial scoring.
+  room.advance(t0 + 50);
+  s = room.hostState();
+  assert.equal(s.question.type, "ordering");
+  // First answer in option-id-style payload order = [i1, i2, i3, i4] correct.
+  room.submitAnswer("a", s.question.id, ["i1", "i2", "i3", "i4"], t0 + 60);
+  room.submitAnswer("b", s.question.id, ["i1", "i3", "i2", "i4"], t0 + 70); // 2 of 4 in place
+  room.lock(t0 + 80);
+  const res2: any = room.hostState();
+  assert.equal(res2.phase, "results");
+  const rows2 = new Map<string, any>(res2.questionSummary.results.map((r: any) => [r.id, r]));
+  assert.equal(rows2.get("a").points, 800);
+  assert.equal(rows2.get("b").points, 400);
+  assert.equal(rows2.get("b").matched, 2);
+  assert.equal([...res2.leaderboard].find((r: any) => r.id === "a").score, 1800);
+  assert.equal([...res2.leaderboard].find((r: any) => r.id === "b").score, 400);
+});
+
+test("date questions: players submit dates, proximity and closest scoring on the timeline", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
+    blocks: [
+      h("When did the Berlin Wall fall?"),
+      quizBlock({ type: "date", precision: "year", answer: 1989, min: 1900, max: 2000, scoring: "proximity", points: 1000, timeLimit: 0, answerDelay: 0 }),
+      div(),
+      h("When did we land on the moon?"),
+      quizBlock({ type: "date", precision: "day", answer: "1969-07-20", min: 1960, max: 1975, scoring: "closest", points: 500, timeLimit: 0, answerDelay: 0 }),
+    ],
+  });
+  const t0 = 2_000_000;
+  const room = createQuizRoom({ quiz, now: () => t0 });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Grace", "#4fb286", "🐼");
+  room.start(t0);
+  let s: any = room.hostState();
+  assert.equal(s.question.type, "date");
+  assert.equal(s.question.kind, "date");
+  assert.equal(s.question.precision, "year");
+  assert.equal(s.question.scoring, "proximity");
+  assert.equal(s.question.timeline.min, 1900);
+  assert.equal(s.question.timeline.max, 2000);
+  assert.equal(s.question.answer, undefined, "target stays hidden while the question is open");
+  assert.equal(room.playerState("a").question.answer, undefined);
+  assert.equal(room.submitAnswer("a", s.question.id, ["not a date"], t0 + 10).ok, false);
+  assert.equal(room.submitAnswer("a", s.question.id, ["1989"], t0 + 10).ok, true);
+  assert.equal(room.submitAnswer("b", s.question.id, ["1979"], t0 + 20).ok, true);
+  const done: any = room.hostState();
+  assert.equal(done.phase, "results");
+  assert.equal(done.dateResults.target, "1989");
+  assert.equal(done.dateResults.precision, "year");
+  assert.equal(done.dateResults.scoring, "proximity");
+  assert.deepEqual(done.dateResults.winnerIds, ["a"]);
+  const byId = new Map<string, any>(done.dateResults.results.map((r: any) => [r.id, r]));
+  assert.equal(byId.get("a").distance, 0);
+  assert.equal(byId.get("a").points, 1000);
+  assert.ok(byId.get("b").points > 0 && byId.get("b").points < 1000, "closer-to-answer ordering: 10 years off earns partial points");
+  assert.equal(byId.get("b").value, "1979");
+  assert.equal(done.questionSummary.kind, "date");
+  assert.equal(done.questionSummary.target, "1989");
+  assert.equal(done.questionSummary.results.length, 2);
+  // Phone player sees the date results too.
+  const ps: any = room.playerState("a");
+  assert.equal(ps.dateResults.target, "1989");
+  assert.equal(ps.you.date, "1989");
+  // Duplicate after lock; wrong date rejected.
+  assert.equal(room.submitAnswer("a", s.question.id, ["1989"], t0 + 30).duplicate, true);
+  assert.equal(room.submitAnswer("a", s.question.id, ["1988"], t0 + 30).ok, false);
+  // Next question: closest scoring gives all points to the closest date, ties share.
+  room.advance(t0 + 40);
+  s = room.hostState();
+  assert.equal(s.question.precision, "day");
+  assert.equal(s.question.timeline.max, 1975);
+  room.submitAnswer("a", s.question.id, ["1969-07-21"], t0 + 60);
+  room.submitAnswer("b", s.question.id, ["1969-07-19"], t0 + 70);
+  const res2: any = room.hostState();
+  const rows2 = new Map<string, any>(res2.questionSummary.results.map((r: any) => [r.id, r]));
+  assert.equal(rows2.get("a").points, 500);
+  assert.equal(rows2.get("b").points, 500, "both one day off — tie shares the win");
+  assert.equal(rows2.get("a").winner, true);
+  assert.equal(rows2.get("b").winner, true);
+  assert.equal(res2.dateResults.results.length, 2);
+});
+
+test("test mode: simulated players answer questions, add bots, and try scoring modes", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
+    blocks: [
+      h("Capital of France?"),
+      p("???"),
+      todo("Paris", true),
+      todo("London", false),
+      todo("Rome", false),
+      quizBlock({ timeLimit: 0, points: 1000, answerDelay: 0 }),
+      div(),
+      h("Put in order"),
+      quizBlock({ type: "ordering", items: ["A", "B", "C"], points: 900, timeLimit: 0, answerDelay: 0 }),
+      div(),
+      h("When did the Berlin Wall fall?"),
+      quizBlock({ type: "date", precision: "year", answer: 1989, min: 1950, max: 2000, points: 700, timeLimit: 0, answerDelay: 0 }),
+    ],
+  });
+  let now = 5_000_000;
+  const room = createQuizRoom({ quiz, now: () => now });
+  // No simulated players in a normal room.
+  assert.equal(room.hostState().testMode, false);
+  // Test mode: preset simulated players in the lobby, not flagged as "you".
+  const tm = createQuizRoom({ quiz, now: () => now, testMode: true });
+  assert.equal(tm.hostState().testMode, true);
+  assert.deepEqual(tm.hostState().players.map((p: any) => p.name), ["Ada", "Grace"]);
+  assert.equal(tm.hostState().players.every((p: any) => p.simulated && !p.you), true);
+  const added = tm.addSimulatedPlayer("Linus");
+  assert.ok(added && added.id);
+  assert.equal(tm.hostState().playerCount, 3);
+  // Simulated players answer through the same submitAnswer path.
+  tm.hostCommand("start", now);
+  let s: any = tm.hostState();
+  assert.equal(s.question.type, "single");
+  const correctOpt = s.question.options.find((o: any) => o.text === "Paris");
+  assert.ok(correctOpt);
+  const wrongOpt = s.question.options.find((o: any) => o.text === "London");
+  assert.ok(wrongOpt);
+  // Simulated players are not auto-locked: host locks explicitly.
+  assert.equal(s.phase, "question");
+  assert.equal(tm.simulatedAnswer("sim1", now + 1000, [correctOpt.id]).ok, true);
+  assert.equal(tm.hostState().answeredCount, 1);
+  // A simulated player can still be overridden with an explicit option choice.
+  assert.equal(tm.simulatedAnswer("sim2", now + 1500, [wrongOpt.id]).ok, true);
+  assert.equal(tm.hostState().answeredCount, 2);
+  tm.hostCommand("lock", now + 2000);
+  s = tm.hostState();
+  assert.equal(s.phase, "results");
+  const byId = new Map<string, any>(s.players.map((p: any) => [p.id, p]));
+  assert.equal(byId.get("sim1").correct, true);
+  assert.equal(byId.get("sim2").correct, false);
+  // Advance to the ordering question and simulate a partial attempt.
+  tm.hostCommand("next", now + 3000);
+  s = tm.hostState();
+  assert.equal(s.question.type, "ordering");
+  assert.equal(tm.simulatedAnswer("sim1", now + 4000, ["i1", "i2", "i3"]).ok, true);
+  assert.equal(tm.simulatedAnswer("sim2", now + 4500, ["i1", "i3", "i2"]).ok, true);
+  tm.hostCommand("lock", now + 5000);
+  s = tm.hostState();
+  assert.equal(s.phase, "results");
+  const rows = new Map<string, any>(s.orderingResults.results.map((r: any) => [r.id, r]));
+  assert.equal(rows.get("sim1").points, 900);
+  // Simulated players may have been wrong via the default heuristic; explicit answer not needed.
+  assert.ok(rows.has("sim2"));
+  // Date question: explicit date and heuristic date both accepted.
+  tm.hostCommand("next", now + 6000);
+  s = tm.hostState();
+  assert.equal(s.question.type, "date");
+  assert.equal(tm.simulatedAnswer("sim1", now + 7000, ["1989"]).ok, true);
+  assert.equal(tm.simulatedAnswer("sim2", now + 7500).ok, true);
+  tm.hostCommand("lock", now + 8000);
+  s = tm.hostState();
+  assert.equal(s.phase, "results");
+  assert.equal(s.dateResults.results.find((r: any) => r.id === "sim1").points, 700);
+  // Finishing the test ends the test session.
+  tm.hostCommand("finish", now + 9000);
+  assert.equal(tm.hostState().phase, "finished");
+  tm.dispose();
+  assert.equal(room.hostState().testMode, false);
+});

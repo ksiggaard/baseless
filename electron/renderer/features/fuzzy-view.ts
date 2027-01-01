@@ -8,7 +8,7 @@ import { renderDrawingSvg } from "../drawing-svg.js";
 import { DRAWING_DEFAULT_VIEW } from "../drawing-view.js";
 import { parseLinkLine } from "../link-block.js";
 import { splitSlides, slideLayoutFor, slideSettingsFor, isSlideSettingsBlock } from "../slides-model.js";
-import { parseQuizPage, renderQuizPromptHtml, quizAnswerExpectation } from "../quiz-model.js";
+import { parseQuizPage, renderQuizPromptHtml, quizAnswerExpectation, formatDateAnswer } from "../quiz-model.js";
 import { parseImageLine } from "../image-block.js";
 import { isTitleColumnDef } from "../filter-model.js";
 import { PROPERTY_TYPES, optionColorMap } from "../properties-model.js";
@@ -394,7 +394,7 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
       card.append(
         el("div", { class: "fuzzy-pv-question-head" },
           el("span", { class: "fuzzy-pv-question-num" }, `Q${q.index + 1}`),
-          el("span", { class: "fuzzy-pv-question-kind" }, q.type === "number" ? "🎯 Closest number" : q.type === "multiple" ? "Multiple answers" : "One answer"),
+          el("span", { class: "fuzzy-pv-question-kind" }, q.type === "number" ? "🎯 Closest number" : q.type === "ordering" ? "🔢 Put in order" : q.type === "date" ? "📅 Pick a date" : q.type === "multiple" ? "Multiple answers" : "One answer"),
           el("span", { class: "fuzzy-pv-question-points" }, q.timeLimit > 0 ? `${q.timeLimit}s · ${q.points} pts` : `${q.points} pts`),
         ),
         prompt,
@@ -404,6 +404,20 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
           el("div", { class: "fuzzy-pv-answer correct" },
             el("span", { class: "fuzzy-pv-answer-mark" }, "🎯"),
             el("span", { class: "fuzzy-pv-answer-text" }, `Target ${q.answer ?? "?"}${q.unit ? " " + q.unit : ""} · step ${q.step}${q.unit ? " " + q.unit : ""}`),
+          ),
+        ));
+      } else if (q.type === "ordering") {
+        card.append(el("div", { class: "fuzzy-pv-answers" },
+          ...(q.items || []).slice(0, 6).map((it: any, i: number) => el("div", { class: "fuzzy-pv-answer correct" },
+            el("span", { class: "fuzzy-pv-answer-mark" }, `${i + 1}`),
+            el("span", { class: "fuzzy-pv-answer-text" }, it.text),
+          )),
+        ));
+      } else if (q.type === "date") {
+        card.append(el("div", { class: "fuzzy-pv-answers" },
+          el("div", { class: "fuzzy-pv-answer correct" },
+            el("span", { class: "fuzzy-pv-answer-mark" }, "📅"),
+            el("span", { class: "fuzzy-pv-answer-text" }, `${q.parsedDate ? formatDateAnswer(q.parsedDate.year, q.parsedDate.month, q.parsedDate.day, q.precision) : "?"} · ${q.precision}`),
           ),
         ));
       } else {

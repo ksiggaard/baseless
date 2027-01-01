@@ -1,5 +1,5 @@
 import type { ParsedQuiz } from "../renderer/quiz-model.js";
-export interface QuizRoomOptions { quiz: ParsedQuiz; code?: string; hostToken?: string; passcode?: string; now?: () => number; random?: () => number; introMs?: number }
+export interface QuizRoomOptions { quiz: ParsedQuiz; code?: string; hostToken?: string; passcode?: string; now?: () => number; random?: () => number; introMs?: number; testMode?: boolean }
 export interface QuizRoom {
   addPlayer(id: string, name: string, color?: string, emoji?: string): any;
   removePlayer(id: string): boolean;
@@ -11,6 +11,9 @@ export interface QuizRoom {
   finish(at?: number): { ok: boolean; error?: string; state?: any };
   submitAnswer(playerId: string, questionId: string, optionIds: Array<string | number>, at?: number): { ok: boolean; error?: string; accepted?: boolean; duplicate?: boolean; locked?: boolean };
   tick(at?: number): boolean;
+  addSimulatedPlayer(name?: string): any;
+  markSimulated(id: string): any;
+  simulatedAnswer(playerId: string, at?: number, explicit?: any): { ok: boolean; error?: string; accepted?: boolean; duplicate?: boolean; locked?: boolean };
   hostCommand(command: string, at?: number, opts?: { startIndex?: number }): { ok: boolean; error?: string; state?: any };
   hostState(): any;
   playerState(playerId: string): any;
@@ -24,6 +27,7 @@ export interface QuizRoom {
   readonly questionCount: number;
   readonly playerCount: number;
   readonly settings: any;
+  readonly testMode: boolean;
   readonly deadlineAt: number | null;
   readonly autoAdvanceAt: number | null;
 }

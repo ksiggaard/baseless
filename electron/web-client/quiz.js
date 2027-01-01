@@ -31,6 +31,8 @@
   let playerEmoji = EMOJIS[0];
   let lastViewKey = "";
   let numberValue = null; // current number-guess draft
+  let orderValue = null; // current ordering draft (item id list)
+  let dateValue = null; // current date draft (string at the question precision)
 
   function mediaUrl(path) { return `/api/quiz/media?path=${encodeURIComponent(path)}`; }
 
@@ -108,8 +110,10 @@
     return !!(s && s.phase === "question" && s.question && Number.isFinite(Number(s.introUntil)) && Number(s.introUntil) > nowMs());
   }
   function introMeta(q) {
-    const kind = !q ? "" : q.type === "number" ? "number" : q.type === "multiple" ? "multiple" : "single";
+    const kind = !q ? "" : q.type === "number" ? "number" : q.type === "ordering" ? "ordering" : q.type === "date" ? "date" : q.type === "multiple" ? "multiple" : "single";
     if (kind === "number") return { kind, icon: "🎯", title: "Closest number", hint: "How close can you get? The closest guess wins!" };
+    if (kind === "ordering") return { kind, icon: "🔢", title: "Put in order", hint: "Arrange the items in the right order." };
+    if (kind === "date") return { kind, icon: "📅", title: "Pick a date", hint: "Drag the timeline — how close can you get?" };
     if (kind === "multiple") return { kind, icon: "✅", title: "Multiple answers", hint: "Select every correct answer — more than one may apply." };
     return { kind: "single", icon: "☝️", title: "Single answer", hint: "Choose exactly one answer." };
   }
@@ -333,6 +337,8 @@
       results: s.results || null,
       questionSummary: s.questionSummary || null,
       numberResults: s.numberResults || null,
+      orderingResults: s.orderingResults || null,
+      dateResults: s.dateResults || null,
       qtype: q ? q.type : "",
       leaderboard: s.leaderboard || null,
       playerCount: s.phase === "lobby" ? s.playerCount : 0,
@@ -354,12 +360,18 @@
     }
     const submit = document.querySelector(".quiz-submit");
     const isNumberQ = state.question.type === "number";
-    if (submit) submit.disabled = (isNumberQ ? false : selected.size === 0) || remainingMs() === 0;
+    const isOrderingQ = state.question.type === "ordering";
+    const isDateQ = state.question.type === "date";
+    const ready = isNumberQ ? true
+      : isOrderingQ ? Array.isArray(orderValue) && orderValue.length === (state.question.items || []).length
+      : isDateQ ? !!(dateValue && String(dateValue).trim())
+      : selected.size > 0;
+    if (submit) submit.disabled = !ready || remainingMs() === 0;
   }
 
   function markAnsweredUi() {
     for (const btn of document.querySelectorAll(".quiz-option[data-option-id]")) btn.disabled = true;
-    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider")) btn.disabled = true;
+    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider, .quiz-ordering-move, .quiz-ordering-item, .quiz-date-slider, .quiz-date-input")) btn.disabled = true;
     document.querySelector(".quiz-submit")?.remove();
     const stage = $("quiz-stage");
     if (stage && !stage.querySelector(".quiz-answered-note")) {
@@ -420,6 +432,42 @@
       li.append(name, score); ul.append(li);
     }
     return ul;
+  }
+
+  // Date helpers mirror renderer/quiz-model.js (the phone client is a plain
+  // script bundled as-is; date parsing/formatting stay pure and local).
+  const DATE_MIN_YEAR = 1, DATE_MAX_YEAR = 2100, DAY_MS = 24 * 60 * 60 * 1000;
+  function parseDateInput(value) {
+    let year = null, month = 1, day = 1;
+    if (typeof value === "number" && Number.isFinite(value)) year = Math.trunc(value);
+    else if (typeof value === "string") {
+      const s = value.trim();
+      let m = /^(-?\d{1,4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(s);
+      if (m) { year = Number(m[1]); month = m[2] ? Number(m[2]) : 1; day = m[3] ? Number(m[3]) : 1; if (month < 1 || month > 12 || day < 1 || day > 31) return null; }
+      else { m = /^(\d{3,4})s$/i.exec(s); if (!m) return null; year = Number(m[1]) - (Number(m[1]) % 10); }
+    }
+    if (year == null || !Number.isFinite(year) || year < DATE_MIN_YEAR || year > DATE_MAX_YEAR) return null;
+    return { year, month, day };
+  }
+  function formatDateText(year, precision) {
+    const y = Math.trunc(Number(year));
+    if (precision === "century") return `${Math.floor(y / 100) * 100}s`;
+    if (precision === "decade") return `${Math.floor(y / 10) * 10}s`;
+    return String(y);
+  }
+  function dateValueFromText(text, precision) {
+    const p = parseDateInput(text);
+    if (!p) return null;
+    if (precision === "century") return Math.floor(p.year / 100) * 100;
+    if (precision === "decade") return Math.floor(p.year / 10) * 10;
+    return p.year;
+  }
+  function dateInputHint(precision) {
+    if (precision === "century") return "e.g. 1900s";
+    if (precision === "decade") return "e.g. 1980s";
+    if (precision === "month") return "e.g. 1969-07";
+    if (precision === "day") return "e.g. 1969-07-20";
+    return "e.g. 1989";
   }
 
   function formatGuessNumber(value, opts = {}) {
@@ -508,6 +556,162 @@
     }
     wrap.append(list);
     return wrap;
+  }
+
+  function renderOrderingResultsPhone(orr) {
+    const wrap = document.createElement("div"); wrap.className = "quiz-ordering-results quiz-pop";
+    const title = document.createElement("div"); title.className = "quiz-ordering-results-title"; title.textContent = "🔢 Correct order";
+    const correct = document.createElement("ol"); correct.className = "quiz-ordering-correct";
+    for (const t of orr.correctTexts || []) { const li = document.createElement("li"); li.textContent = t; correct.append(li); }
+    wrap.append(title, correct);
+    for (const r of orr.results || []) {
+      const you = state.you && r.id === state.you.id;
+      const row = document.createElement("div"); row.className = `quiz-ordering-result${r.correct ? " winner" : ""}${you ? " you" : ""}`;
+      const who = document.createElement("div"); who.className = "quiz-ordering-result-who";
+      who.textContent = `${r.correct ? "🏆 " : ""}${r.name}${you ? " (you)" : ""} — ${r.correct ? "perfect order" : `${r.matched || 0} of ${(orr.correctTexts || []).length} in place`} · +${Number(r.points) || 0} pts`;
+      const list = document.createElement("ol"); list.className = "quiz-ordering-result-list";
+      (r.texts || []).forEach((t, i) => {
+        const li = document.createElement("li"); li.textContent = t;
+        li.className = Array.isArray(r.hits) && r.hits[i] ? "right" : "wrong";
+        list.append(li);
+      });
+      row.append(who, list); wrap.append(row);
+    }
+    return wrap;
+  }
+
+  function renderDateResultsPhone(dr) {
+    const wrap = document.createElement("div"); wrap.className = "quiz-date-results quiz-pop";
+    const target = document.createElement("div"); target.className = "quiz-number-target";
+    target.innerHTML = `<span class="quiz-number-target-label">📅 The date was</span><strong>${escapeRichHtml(dr.target || "—")}</strong>`;
+    wrap.append(target);
+    const rows = Array.isArray(dr.results) ? dr.results.slice().sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity)) : [];
+    const list = document.createElement("div"); list.className = "quiz-number-guesses";
+    for (const r of rows) {
+      const you = state.you && r.id === state.you.id;
+      const isWinner = (dr.winnerIds || []).includes(r.id) || (dr.scoring !== "closest" && r.winner);
+      const row = document.createElement("div");
+      row.className = `quiz-number-guess${isWinner ? " winner" : ""}${you ? " you" : ""}`;
+      const who = document.createElement("span"); who.className = "quiz-number-guess-who";
+      who.textContent = `${isWinner ? "🏆 " : ""}${r.name}${you ? " (you)" : ""}`;
+      const val = document.createElement("strong"); val.textContent = r.value || "—";
+      const dist = document.createElement("span"); dist.className = "quiz-number-guess-dist";
+      dist.textContent = r.distance === 0 ? "Exact! 🎯" : r.distanceLabel ? `${r.distanceLabel} off${r.points != null ? ` · +${Number(r.points)} pts` : ""}` : "";
+      row.append(who, val, dist);
+      list.append(row);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function renderOrderingQuestion(card, q, answered) {
+    const items = Array.isArray(q.items) ? q.items : [];
+    const key = q.id;
+    if (!Array.isArray(orderValue) || orderValue.length !== items.length || orderValue.some((id) => !items.some((it) => it.id === id))) {
+      orderValue = items.map((it) => it.id);
+    }
+    if (state.you && Array.isArray(state.you.order) && state.you.order.length === items.length) orderValue = state.you.order.slice();
+    const hint = document.createElement("div"); hint.className = "quiz-ordering-hint";
+    hint.textContent = "Reorder the items into the correct order";
+    const list = document.createElement("div"); list.className = "quiz-ordering";
+    let draggingId = null;
+    const paint = () => {
+      list.replaceChildren();
+      orderValue.forEach((id, pos) => {
+        const it = items.find((x) => x.id === id) || { text: "" };
+        const row = document.createElement("div"); row.className = "quiz-ordering-row"; row.dataset.itemId = id; row.draggable = !answered;
+        const up = document.createElement("button"); up.type = "button"; up.className = "quiz-ordering-move quiz-ordering-up"; up.textContent = "↑"; up.disabled = answered || pos === 0; up.setAttribute("aria-label", `Move ${it.text} up`);
+        const down = document.createElement("button"); down.type = "button"; down.className = "quiz-ordering-move quiz-ordering-down"; down.textContent = "↓"; down.disabled = answered || pos === orderValue.length - 1; down.setAttribute("aria-label", `Move ${it.text} down`);
+        const posEl = document.createElement("span"); posEl.className = "quiz-ordering-pos"; posEl.textContent = String(pos + 1);
+        const text = document.createElement("span"); text.className = "quiz-ordering-text"; text.textContent = it.text;
+        up.addEventListener("click", () => { if (pos > 0) { const n = orderValue.slice(); [n[pos - 1], n[pos]] = [n[pos], n[pos - 1]]; orderValue = n; paint(); syncSelectionUi(); } });
+        down.addEventListener("click", () => { if (pos < orderValue.length - 1) { const n = orderValue.slice(); [n[pos], n[pos + 1]] = [n[pos + 1], n[pos]]; orderValue = n; paint(); syncSelectionUi(); } });
+        row.addEventListener("dragstart", (ev) => { draggingId = id; ev.dataTransfer?.setData("text/plain", id); });
+        row.addEventListener("dragover", (ev) => ev.preventDefault());
+        row.addEventListener("drop", (ev) => {
+          ev.preventDefault();
+          const from = draggingId || ev.dataTransfer?.getData("text/plain");
+          draggingId = null;
+          if (!from || from === id) return;
+          const rest = orderValue.filter((x) => x !== from); rest.splice(rest.indexOf(id), 0, from);
+          orderValue = rest; paint(); syncSelectionUi();
+        });
+        row.append(up, down, posEl, text);
+        list.append(row);
+      });
+    };
+    paint();
+    card.append(hint, list);
+    if (answered) {
+      const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop"; sent.textContent = "Order sent — waiting for the other players…";
+      card.append(sent);
+    } else {
+      const submit = document.createElement("button");
+      submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = "Submit order";
+      submit.disabled = remainingMs() === 0;
+      submit.addEventListener("click", () => void submitAnswer(key));
+      card.append(submit);
+    }
+  }
+
+  function renderDateQuestion(card, q, answered) {
+    const tl = q.timeline || { min: 1900, max: 2100 };
+    const precision = q.precision || "year";
+    if (dateValue == null) dateValue = state.you && typeof state.you.date === "string" ? state.you.date : formatDateText(Math.round((tl.min + tl.max) / 2), precision);
+    if (state.you && typeof state.you.date === "string") dateValue = state.you.date;
+    const wrap = document.createElement("div"); wrap.className = `quiz-date quiz-pop quiz-date-precision-${precision}`;
+    const hint = document.createElement("div"); hint.className = "quiz-date-hint";
+    hint.textContent = precision === "day" ? "Pick the day it happened" : precision === "month" ? "Pick the month it happened" : precision === "decade" ? "Which decade?" : precision === "century" ? "Which century?" : "Pick a year";
+    const slider = document.createElement("input"); slider.type = "range"; slider.className = "quiz-date-slider";
+    slider.min = String(tl.min); slider.max = String(tl.max); slider.step = String(Math.max(0.0001, (tl.max - tl.min) / 1000));
+    slider.disabled = answered || remainingMs() === 0;
+    slider.setAttribute("aria-label", "Date timeline");
+    const ends = document.createElement("div"); ends.className = "quiz-date-ends";
+    ends.innerHTML = `<span>${escapeRichHtml(formatDateText(tl.min, precision))}</span><span>${escapeRichHtml(formatDateText(tl.max, precision))}</span>`;
+    const field = document.createElement("input"); field.type = "text"; field.className = "quiz-date-input"; field.placeholder = dateInputHint(precision);
+    field.value = dateValue; field.disabled = answered || remainingMs() === 0;
+    field.setAttribute("aria-label", "Your date");
+    const nudge = (delta) => {
+      const base = dateValueFromText(dateValue, precision) ?? Math.round((tl.min + tl.max) / 2);
+      let next = base + delta;
+      if (precision === "decade") next = Math.floor(next / 10) * 10;
+      if (precision === "century") next = Math.floor(next / 100) * 100;
+      next = Math.max(tl.min, Math.min(tl.max, next));
+      dateValue = precision === "day" || precision === "month" ? String(next) : formatDateText(next, precision);
+      field.value = dateValue; slider.value = String(next); syncSelectionUi();
+    };
+    const minus = document.createElement("button"); minus.type = "button"; minus.className = "quiz-date-step quiz-date-minus"; minus.textContent = precision === "day" ? "− 1 day" : precision === "month" ? "− 1 month" : precision === "decade" ? "− 10 years" : precision === "century" ? "− century" : "− 1 year";
+    const plus = document.createElement("button"); plus.type = "button"; plus.className = "quiz-date-step quiz-date-plus"; plus.textContent = precision === "day" ? "+ 1 day" : precision === "month" ? "+ 1 month" : precision === "decade" ? "+ 10 years" : precision === "century" ? "+ century" : "+ 1 year";
+    minus.disabled = answered || remainingMs() === 0; plus.disabled = answered || remainingMs() === 0;
+    minus.addEventListener("click", () => nudge(precision === "day" ? -1 / 365.25 : precision === "month" ? -1 / 12 : precision === "decade" ? -10 : precision === "century" ? -100 : -1));
+    plus.addEventListener("click", () => nudge(precision === "day" ? 1 / 365.25 : precision === "month" ? 1 / 12 : precision === "decade" ? 10 : precision === "century" ? 100 : 1));
+    const setFromSlider = () => {
+      const y = Math.round(Number(slider.value));
+      dateValue = precision === "day" || precision === "month" ? String(y) : formatDateText(y, precision);
+      field.value = dateValue;
+      syncSelectionUi();
+    };
+    slider.addEventListener("input", setFromSlider);
+    field.addEventListener("input", () => {
+      dateValue = field.value;
+      const y = dateValueFromText(dateValue, precision);
+      if (y != null) slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), y)));
+      syncSelectionUi();
+    });
+    const row = document.createElement("div"); row.className = "quiz-date-row"; row.append(minus, plus);
+    wrap.append(hint, slider, ends, field, row);
+    card.append(wrap);
+    if (answered) {
+      const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop"; sent.textContent = "Date locked in — waiting for the other players…";
+      card.append(sent);
+    } else {
+      const submit = document.createElement("button");
+      submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = "Lock in my date";
+      submit.disabled = remainingMs() === 0;
+      submit.addEventListener("click", () => void submitAnswer(q.id));
+      card.append(submit);
+    }
+    slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), dateValueFromText(dateValue, precision) ?? Math.round((tl.min + tl.max) / 2))));
   }
 
   function renderNumberQuestion(card, q, answered) {
@@ -670,12 +874,16 @@
       card.append(kicker, prompt, me, mutedEl); frag.append(card);
     } else if (phase === "question" && state.question) {
       const q = state.question;
-      if (lastQuestionKey !== q.id) { lastQuestionKey = q.id; selected = new Set(); numberValue = null; }
+      if (lastQuestionKey !== q.id || lastAnsweredId !== q.id) {
+        if (lastQuestionKey !== q.id) { lastQuestionKey = q.id; selected = new Set(); numberValue = null; orderValue = null; dateValue = null; }
+      }
       document.body.classList.toggle("quiz-slider-view", q.type === "number" && q.input === "slider");
       const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop";
       const kicker = document.createElement("div"); kicker.className = "quiz-kicker quiz-question-kicker";
       const isNumberQ = q.type === "number";
-      kicker.textContent = isNumberQ ? "Guess the number 🎯" : q.type === "multiple" ? "Multiple answers expected" : "One answer expected";
+      const isOrderingQ = q.type === "ordering";
+      const isDateQ = q.type === "date";
+      kicker.textContent = isNumberQ ? "Guess the number 🎯" : isOrderingQ ? "Put in the right order 🔢" : isDateQ ? "Pick a date 📅" : q.type === "multiple" ? "Multiple answers expected" : "One answer expected";
       const prompt = document.createElement("h2"); prompt.className = "quiz-prompt quiz-question-prompt";
       const parts = q.promptParts && Array.isArray(q.promptParts.lead) && q.promptParts.lead.length
         ? q.promptParts
@@ -683,7 +891,7 @@
       setRichText(prompt, parts.lead.join("\n") || "Question");
       const expectation = document.createElement("div");
       expectation.className = `quiz-expectation ${isNumberQ ? "number" : q.type === "multiple" ? "multiple" : "single"}`;
-      expectation.textContent = isNumberQ ? "How close can you get? The closest guess takes the prize!" : q.type === "multiple" ? "Select all correct answers — more than one may apply." : "Choose exactly one answer.";
+      expectation.textContent = isNumberQ ? "How close can you get? The closest guess takes the prize!" : isOrderingQ ? (q.scoring === "partial" ? "Each item in the right place earns points." : "Only the exact order gets points.") : isDateQ ? (q.scoring === "closest" ? "The closest date wins!" : "Closer to the date earns more points!") : q.type === "multiple" ? "Select all correct answers — more than one may apply." : "Choose exactly one answer.";
       card.append(kicker, prompt);
       for (const para of parts.rest || []) {
         const pEl = document.createElement("p"); pEl.className = "quiz-prompt-paragraph";
@@ -725,6 +933,24 @@
       const answered = !!state.you.answered;
       if (isNumberQ) {
         renderNumberQuestion(card, q, answered);
+        frag.append(card);
+        stage.replaceChildren(frag);
+        renderTimer(stage);
+        updateAutoProgress();
+        if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+        return;
+      }
+      if (isOrderingQ) {
+        renderOrderingQuestion(card, q, answered);
+        frag.append(card);
+        stage.replaceChildren(frag);
+        renderTimer(stage);
+        updateAutoProgress();
+        if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+        return;
+      }
+      if (isDateQ) {
+        renderDateQuestion(card, q, answered);
         frag.append(card);
         stage.replaceChildren(frag);
         renderTimer(stage);
@@ -780,6 +1006,8 @@
       card.append(kicker, heading);
       if (state.questionSummary && state.questionSummary.kind === "options") card.append(renderQuestionSummaryPhone(state.questionSummary));
       if (state.numberResults) card.append(renderNumberResultsPhone(state.numberResults));
+      if (state.orderingResults) card.append(renderOrderingResultsPhone(state.orderingResults));
+      if (state.dateResults) card.append(renderDateResultsPhone(state.dateResults));
       const scoreRow = document.createElement("div"); scoreRow.className = "quiz-score-row";
       const s1 = document.createElement("div"); s1.className = "quiz-stat"; s1.innerHTML = `<strong>${state.you.score}</strong><span>Your score</span>`;
       const rank = (state.leaderboard || []).find((r) => r.id === state.you.id);
@@ -815,7 +1043,7 @@
     if (viewKey === lastViewKey) return;
     lastViewKey = viewKey;
     if (state.phase === "question" && lastQuestionId && lastQuestionId !== prevQid) {
-      selected = new Set(); lastAnsweredId = lastQuestionId; playSound("start");
+      selected = new Set(); numberValue = null; orderValue = null; dateValue = null; lastAnsweredId = lastQuestionId; playSound("start");
     }
     if (state.phase === "results" && lastQuestionId && prevPhase === "question") {
       const answered = !!state.you.answered;
@@ -856,11 +1084,18 @@
   async function submitAnswer(questionId) {
     const q = state && state.question;
     const isNumberQ = q && q.type === "number";
-    if (!isNumberQ && !selected.size) return;
+    const isOrderingQ = q && q.type === "ordering";
+    const isDateQ = q && q.type === "date";
+    if (!isNumberQ && !isOrderingQ && !isDateQ && !selected.size) return;
     if (isNumberQ && !Number.isFinite(Number(numberValue))) return;
+    if (isOrderingQ && (!Array.isArray(orderValue) || orderValue.length !== (q.items || []).length)) return;
+    if (isDateQ && !(dateValue && String(dateValue).trim())) return;
     const ids = [...selected];
     setStatus("Sending…");
-    const body = isNumberQ ? { questionId, value: numberValue } : { questionId, optionIds: ids };
+    const body = isNumberQ ? { questionId, value: numberValue }
+      : isOrderingQ ? { questionId, optionIds: orderValue }
+      : isDateQ ? { questionId, value: String(dateValue).trim() }
+      : { questionId, optionIds: ids };
     const r = await api("/api/quiz/answer", { method: "POST", body });
     if (r.ok) {
       playSound("submit");

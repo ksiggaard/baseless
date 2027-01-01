@@ -75,7 +75,7 @@ test("quiz page type is wired into new page, page type switching, editor and pre
   assert.match(quizPages, /Shuffle answers/);
   assert.match(accordion, /removeQuestion/);
   assert.match(accordion, /quiz-delete-question/);
-  assert.match(quizPages, /quiz_default_delay/);
+  assert.match(quizPages, /quiz_default_delay|Default options delay/);
   assert.match(quizPages, /Options delay/);
   assert.match(quizPages, /data-role": "lobby-roster"/);
   assert.match(quizPages, /data-role": "answer-roster"/);
@@ -136,8 +136,9 @@ test("quiz page type is wired into new page, page type switching, editor and pre
   assert.match(quizPages, /quiz-round-time-input/);
   assert.match(quizPages, /openBulkIconPicker/);
   assert.match(quizPages, /quiz-round-icon-btn/);
-  assert.match(quizPages, /quiz-preview-options/);
-  assert.match(quizPages, /<details|el\("details"/);
+  assert.match(quizPages, /quiz-preview-settings-bar/);
+  assert.match(quizPages, /openQuizSettingsDialog/);
+  assert.match(quizPages, /openQuestionSettingsDialog/);
   assert.match(quizPages, /quiz-test-from-btn/);
   assert.match(quizPages, /startIndex/);
   assert.match(quizPages, /roundPreview/);
@@ -523,4 +524,92 @@ test("finished screen celebrates the top 3 one by one (3rd, 2nd, winner) then re
   // Phones also celebrate the podium then show the rest.
   assert.match(phone, /quiz-podium/);
   assert.match(phoneCss, /\.quiz-podium-step/);
+});
+
+test("quiz side panel is a preview: settings live in dialogs and the panel keeps Test quiz / Test from here", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const css = read("electron/renderer/styles/quiz.css");
+  // The side panel no longer embeds the quiz-wide settings form.
+  assert.match(pages, /quiz-preview-settings-bar/);
+  assert.match(pages, /quiz-open-settings/);
+  assert.match(pages, /openQuizSettingsDialog/);
+  assert.match(pages, /quiz-settings-dialog-backdrop/);
+  assert.match(pages, /quiz-settings-dialog/);
+  // Quiz-wide settings dialog keeps sound/intro/speed/auto-advance/defaults/background.
+  for (const token of ["quiz_sounds", "quiz_intro_animate", "quiz_speed_bonus", "quiz_auto_advance", "quiz_default_time", "quiz_default_delay", "quiz_auto_advance_seconds", "quiz_scoring", "quiz_shuffle_questions", "quiz_shuffle_answers", "quiz_background"]) {
+    assert.match(pages, new RegExp(token), token);
+  }
+  assert.match(pages, /quiz_shuffle_questions/);
+  // Per-question settings live in the question settings dialog.
+  assert.match(pages, /openQuestionSettingsDialog/);
+  assert.match(pages, /quiz-open-question-settings/);
+  assert.match(pages, /Question settings/);
+  assert.match(pages, /quiz-preview-rendered|quiz-preview-round-preview/);
+  // Round settings live in their own dialog.
+  assert.match(pages, /openRoundSettingsDialog/);
+  assert.match(pages, /quiz-open-round-settings/);
+  assert.match(css, /\.quiz-preview-settings-bar/);
+  assert.match(css, /\.quiz-settings-dialog/);
+  // Test a question without starting the quiz: Test from here opens test mode at that question.
+  assert.match(pages, /testMode: true, startIndex: testStartQuestion/);
+  assert.match(pages, /quiz-test-quiz-btn/);
+  assert.match(pages, /testMode: true/);
+  // Test mode panel: simulated players.
+  assert.match(pages, /quiz-test-panel/);
+  assert.match(pages, /quiz-test-add-player/);
+  assert.match(pages, /quiz-test-all-answer/);
+  assert.match(pages, /quiz-test-restart/);
+  assert.match(pages, /sim-answer/);
+  assert.match(pages, /sim-add/);
+  assert.match(css, /\.quiz-test-panel/);
+});
+
+test("ordering and date question types are wired into the editor, host, phone and guide", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+  const phoneCss = read("electron/web-client/quiz.css");
+  const accordion = read("electron/renderer/features/slides-accordion.ts");
+  const fuzzy = read("electron/renderer/features/fuzzy-view.ts");
+  const hostCss = read("electron/renderer/styles/quiz.css");
+  const guide = read("docs/guide/docs/11-quiz.md");
+  // Question type select offers both new types.
+  assert.match(pages, /value: "ordering"[\s\S]{0,80}Put in order/);
+  assert.match(pages, /value: "date"[\s\S]{0,80}Pick a date/);
+  assert.match(pages, /quiz-ordering-items/);
+  assert.match(pages, /quiz-ordering-scoring/);
+  assert.match(pages, /quiz-date-precision/);
+  assert.match(pages, /quiz-date-answer/);
+  assert.match(pages, /quiz-date-scoring/);
+  // Host renders ordering list (drag/move) and date timeline.
+  assert.match(pages, /renderOrderingResultsHost/);
+  assert.match(pages, /renderDateResultsHost/);
+  assert.match(pages, /quiz-local-ordering-item/);
+  assert.match(pages, /quiz-player-ordering-move/);
+  assert.match(pages, /quiz-player-date-slider/);
+  assert.match(pages, /formatDateAnswer/);
+  // Phone client renders ordering list + date timeline and results.
+  assert.match(phone, /renderOrderingQuestion/);
+  assert.match(phone, /renderDateQuestion/);
+  assert.match(phone, /renderOrderingResultsPhone/);
+  assert.match(phone, /renderDateResultsPhone/);
+  assert.match(phone, /quiz-ordering-move/);
+  assert.match(phone, /quiz-date-slider/);
+  assert.match(phoneCss, /\.quiz-ordering-row/);
+  assert.match(phoneCss, /\.quiz-date-slider/);
+  // Accordion + fuzzy preview know the new types.
+  assert.match(accordion, /q\.type === "ordering"/);
+  assert.match(accordion, /q\.type === "date"/);
+  assert.match(accordion, /quiz-ordering-edit-note/);
+  assert.match(accordion, /quiz-date-edit-note/);
+  assert.match(fuzzy, /Put in order/);
+  assert.match(fuzzy, /Pick a date/);
+  assert.match(hostCss, /\.quiz-player-ordering-item/);
+  assert.match(hostCss, /\.quiz-player-date-slider/);
+  // Guide documents both types, scoring and the settings dialog.
+  assert.match(guide, /Put these in the right order|Put in order/i);
+  assert.match(guide, /Only correct order gets points/i);
+  assert.match(guide, /Points by correct order items/);
+  assert.match(guide, /Pick a date/);
+  assert.match(guide, /century`, `decade`, `year`, `month`/);
+  assert.match(guide, /Test mode|Test from here/i);
 });

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, safeStorage } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, screen, session, shell, safeStorage } from "electron";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { readFile } from "node:fs/promises";
@@ -1625,6 +1625,21 @@ app.whenReady().then(async () => {
     const type = details && details.mediaType ? details.mediaType : "audio";
     const url = webContents && webContents.getURL ? webContents.getURL() : "";
     return (type === "audio" || type === "video") && (isAppRenderer(url) || isAppRenderer(requestingOrigin));
+  });
+  // Clipboard writes from the renderer. navigator.clipboard.writeText is denied
+  // by the permission handlers above, so "Copy link" and similar actions go
+  // through Electron's native clipboard instead of silently failing.
+  ipcMain.handle("clipboard:write-text", async (e, text) => {
+    const sender = e && e.sender;
+    const url = sender && sender.getURL ? sender.getURL() : "";
+    if (!isAppRenderer(url)) return { ok: false, error: "not allowed" };
+    try {
+      // Electron's clipboard.writeText may return a promise (Electron 45+).
+      await clipboard.writeText(String(text == null ? "" : text));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
   });
   ipcMain.handle("assets:pick-audio", async () => {
     const res = await dialog.showOpenDialog(win, {

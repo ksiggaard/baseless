@@ -16,7 +16,10 @@ export interface QuizPageSettings {
   backgroundImage: string;
 }
 export interface QuizQuestionSettings {
-  type?: "single" | "multiple" | "number";
+  type?: "single" | "multiple" | "number" | "ordering" | "date";
+  items?: string[];
+  precision?: "century" | "decade" | "year" | "month" | "day";
+  answer?: number | string;
   round?: string;
   roundTime?: number;
   icon?: string;
@@ -28,7 +31,7 @@ export interface QuizQuestionSettings {
   max?: number;
   timeLimit?: number;
   answerDelay?: number;
-  scoring?: "partial" | "all_or_nothing" | "proximity" | "closest";
+  scoring?: "partial" | "all_or_nothing" | "proximity" | "closest" | "exact";
   points?: number;
   id?: string;
   explanation?: string;
@@ -37,6 +40,12 @@ export interface QuizQuestionSettings {
   videoEnd?: number;
 }
 export interface QuizOption { id: string; text: string; correct: boolean }
+export interface QuizOrderingItem { id: string; text: string; index: number }
+export interface QuizParsedDate { year: number; month: number; day: number; ms: number }
+export interface QuizOrderingResult { points: number; basePoints: number; correct: boolean; matched: number; hits: boolean[]; placed: boolean; totalCorrect: number; scoring: "exact" | "partial" }
+export interface QuizDateResultRow { id: string; name: string; value: string | null; distance: number | null; distanceLabel?: string | null; winner: boolean; points: number; correct: boolean; matched: number }
+export interface QuizDateResults { target: string | null; precision: QuizDatePrecision; tolerance: number; scoring?: "proximity" | "closest"; winnerIds: string[]; maxDistance: number; results: QuizDateResultRow[] }
+export type QuizDatePrecision = "century" | "decade" | "year" | "month" | "day";
 export interface QuizMedia { type: "image" | "video" | "audio" | "chart"; path?: string; url?: string; alt?: string; youtubeId?: string; start?: number; end?: number; config?: any; svg?: string; error?: string }
 export interface QuizRoundStart { title: string; subtitle?: string; timeLimit: number; backgroundImage?: string; backgroundDim?: number | null; icon?: string; media?: QuizMedia[] }
 export interface QuizRound { id: string; title: string; subtitle: string; timeLimit: number; manual: boolean; backgroundImage: string; backgroundDim: number | null; icon: string; promptBlocks?: any[]; media: QuizMedia[]; questionIndex: number | null }
@@ -45,8 +54,11 @@ export interface QuizQuestion {
   roundStart?: QuizRoundStart;
   id: string;
   index: number;
-  type: "single" | "multiple" | "number";
-  answer?: number | null;
+  type: "single" | "multiple" | "number" | "ordering" | "date";
+  answer?: number | string | null;
+  parsedDate?: QuizParsedDate | null;
+  items?: QuizOrderingItem[];
+  precision?: QuizDatePrecision;
   unit?: string;
   step?: number;
   min?: number | null;
@@ -62,8 +74,8 @@ export interface QuizQuestion {
   correctCount: number;
   timeLimit: number;
   answerDelay: number;
-  scoring: "partial" | "all_or_nothing" | "proximity" | "closest";
-  scoringOverride?: "" | "partial" | "all_or_nothing" | "proximity" | "closest";
+  scoring: "partial" | "all_or_nothing" | "proximity" | "closest" | "exact";
+  scoringOverride?: "" | "partial" | "all_or_nothing" | "proximity" | "closest" | "exact";
   points: number;
   explanation: string;
   backgroundImage: string;
@@ -76,7 +88,7 @@ export interface QuizQuestion {
   error: string;
 }
 export interface ParsedQuiz { settings: QuizPageSettings; questions: QuizQuestion[]; rounds: QuizRound[]; errors: string[]; warnings: string[] }
-export interface QuizCheckQuestion { number: number; index: number; id: string; type: "single" | "multiple" | "number"; prompt: string; mediaTypes: string[]; options: { text: string; correct: boolean }[]; correctCount: number; answer?: number | null; unit?: string; step?: number; min?: number | null; max?: number | null; hasDelimiter: boolean; timeLimit: number; answerDelay: number; scoring: string; points: number; valid: boolean; error: string }
+export interface QuizCheckQuestion { number: number; index: number; id: string; type: "single" | "multiple" | "number" | "ordering" | "date"; prompt: string; mediaTypes: string[]; options: { text: string; correct: boolean }[]; correctCount: number; answer?: number | null; unit?: string; step?: number; min?: number | null; max?: number | null; hasDelimiter: boolean; timeLimit: number; answerDelay: number; scoring: string; points: number; valid: boolean; error: string }
 export interface QuizCheckResult { isQuiz: boolean; valid: boolean; ready: boolean; questionCount: number; errors: string[]; warnings: string[]; questions: QuizCheckQuestion[]; settings: QuizPageSettings }
 export interface QuizScoreResult { points: number; basePoints: number; correct: boolean; matched: number; totalCorrect: number; selected: number; wrong: number }
 export const DEFAULT_QUIZ_PAGE_SETTINGS: Readonly<QuizPageSettings>;
@@ -116,3 +128,18 @@ export function isQuizAnswerDelimiter(block: any): boolean;
 export function blocksToQuizMarkdown(blocks: any[]): string;
 export function quizMarkdownToBlocks(markdown: string): any[];
 export function scoreQuizAnswer(question: QuizQuestion, selectedIds: string[], remainingRatio?: number, pageSettings?: Partial<QuizPageSettings>): QuizScoreResult;
+
+export const DATE_PRECISIONS: QuizDatePrecision[];
+export const DATE_MIN_YEAR: number;
+export const DATE_MAX_YEAR: number;
+export function orderingItemIds(question: QuizQuestion): string[];
+export function scoreOrderingAnswer(question: QuizQuestion, order: string[], remainingRatio?: number, pageSettings?: any): QuizOrderingResult;
+export function datePrecisionUnitMs(precision: QuizDatePrecision): number;
+export function dateToleranceMs(precision: QuizDatePrecision): number;
+export function parseDateAnswer(value: unknown): QuizParsedDate | null;
+export function formatDateAnswer(year: number, month: number, day: number, precision?: QuizDatePrecision): string;
+export function dateTimelineRange(question: any): { min: number; max: number; precision: QuizDatePrecision; step: number };
+export function scoreDateGuesses(question: QuizQuestion, guesses: { id: string; name?: string; value: unknown }[], pageSettings?: any, remainingRatio?: number, perGuess?: ((id: string) => { at?: number; startedAt?: number; deadlineAt?: number } | null) | null): QuizDateResults;
+export function dateDistanceMs(guess: QuizParsedDate, target: QuizParsedDate): number | null;
+export function formatDateDistance(ms: number): string;
+export function centuryMidpoint(year: number): number;

@@ -9,6 +9,7 @@ import { parseInlineConfig } from "../inline-database.js";
 import { parseLinkLine, youtubeId } from "../link-block.js";
 import { parseImageLine, formatImageLine } from "../image-block.js";
 import { isChartLang } from "../chart-model.js";
+import { copyClipboardText } from "../clipboard.js";
 import type { ElBuilder } from "./types.js";
 
 export interface BlockControlsContext {
@@ -96,8 +97,19 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
       menu.append(el("div", { class: "block-menu-head" }, `${group.length} blocks selected`));
     }
 
-    const item = (label: any, onClick: any, extra: any = "") =>
-      el("button", { class: `block-menu-item${extra ? " " + extra : ""}`, onmousedown: (e: any) => { e.preventDefault(); onClick(); } }, label);
+    // `icon` defaults to "check" for ✓-prefixed toggles so every item has a
+    // leading glyph, matching the sidebar context menu.
+    const item = (label: any, onClick: any, extra: any = "", icon: any = "") => {
+      const checked = String(label).startsWith("✓ ");
+      const text = checked ? String(label).slice(2) : label;
+      const iconName = icon || (checked ? "check" : "circle");
+      return el("button", {
+        class: `block-menu-item${extra ? " " + extra : ""}${checked ? " current" : ""}`,
+        onmousedown: (e: any) => { e.preventDefault(); onClick(); },
+      },
+        el("span", { class: "block-menu-icon mi", "aria-hidden": "true" }, iconName),
+        el("span", { class: "block-menu-label" }, text));
+    };
 
     if (!multi && block.type === "code") {
       menu.append(
@@ -106,7 +118,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
           closeBlockMenu();
           blocksCommit();
           rerenderMain();
-        }),
+        }, "", "numbers"),
       );
       if (isMermaidLang(block.lang)) {
         menu.append(item(`${block.preview_only ? "✓ " : ""}Hide code`, () => {
@@ -115,7 +127,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
           closeBlockMenu();
           blocksCommit();
           rerenderMain();
-        }));
+        }, "", "eye-off"));
       }
     }
     if (!multi && block.type === "link") {
@@ -124,13 +136,16 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         const infoStyle: any = info.style;
         const setStyle = (style: any) => { applyLinkBlock(block, style, info.url, info.meta); closeBlockMenu(); };
         menu.append(
-          ...(youtubeId(info.url) ? [item(`${infoStyle === "embed" ? "✓ " : ""}Link style: Player`, () => setStyle("embed"))] : []),
-          item(`${infoStyle === "card" ? "✓ " : ""}Link style: Card`, () => setStyle("card")),
-          item(`${infoStyle === "url" ? "✓ " : ""}Link style: URL`, () => setStyle("url")),
-          item(`${infoStyle === "title" ? "✓ " : ""}Link style: Title`, () => setStyle("title")),
+          ...(youtubeId(info.url) ? [item(`${infoStyle === "embed" ? "✓ " : ""}Link style: Player`, () => setStyle("embed"), "", "player-play")] : []),
+          item(`${infoStyle === "card" ? "✓ " : ""}Link style: Card`, () => setStyle("card"), "", "layout-cards"),
+          item(`${infoStyle === "url" ? "✓ " : ""}Link style: URL`, () => setStyle("url"), "", "link"),
+          item(`${infoStyle === "title" ? "✓ " : ""}Link style: Title`, () => setStyle("title"), "", "heading"),
           el("div", { class: "menu-sep" }),
-          item("Open link", () => { closeBlockMenu(); api.openExternal(info.url); }),
-          item("Copy link", () => { closeBlockMenu(); navigator.clipboard?.writeText(info.url).catch(() => {}); }),
+          item("Open link", () => { closeBlockMenu(); api.openExternal(info.url); }, "", "external-link"),
+          item("Copy link", () => {
+            closeBlockMenu();
+            void copyClipboardText(info.url).then((copied: any) => showToast(copied ? "Link copied" : "Could not copy link"));
+          }, "", "link"),
         );
       }
     }
@@ -144,17 +159,17 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
           closeBlockMenu();
           blocksCommit();
           rerenderMain();
-        }));
+        }, "", "arrow-back-up"));
       }
       menu.append(
-        item("Edit (crop / draw)…", () => { closeBlockMenu(); openImageAnnotator(block, block.__uid); }),
+        item("Edit (crop / draw)…", () => { closeBlockMenu(); openImageAnnotator(block, block.__uid); }, "", "crop"),
         item("Reset crop", () => {
           if (!info) return;
           block.text = formatImageLine({ alt: info.alt, path: info.path, width: info.width, crop: null });
           closeBlockMenu();
           blocksCommit();
           rerenderMain();
-        }, info && info.crop ? "" : "disabled"),
+        }, info && info.crop ? "" : "disabled", "rotate-clockwise"),
       );
     }
     if (!multi && getListTypes().has(block.type)) {
@@ -166,7 +181,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
             rerenderMain();
             focusBlock(block.__uid, "end");
           }
-        }, (block.depth || 0) >= 8 ? "disabled" : ""),
+        }, (block.depth || 0) >= 8 ? "disabled" : "", "indent-increase"),
         item("Outdent", () => {
           if (outdentBlock(block)) {
             closeBlockMenu();
@@ -174,7 +189,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
             rerenderMain();
             focusBlock(block.__uid, "end");
           }
-        }, (block.depth || 0) === 0 ? "disabled" : ""),
+        }, (block.depth || 0) === 0 ? "disabled" : "", "indent-decrease"),
       );
     }
 
@@ -185,7 +200,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
           toggleBlockFullWidth(block, blocks);
           blocksCommit();
           rerenderMain();
-        }),
+        }, "", "columns"),
         el("div", { class: "menu-sep" }),
       );
     }
@@ -198,7 +213,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
             toggleBlockFullWidth(block, blocks);
             blocksCommit();
             rerenderMain();
-          }),
+          }, "", "columns"),
           el("div", { class: "menu-sep" }),
         );
       }
@@ -213,13 +228,13 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
           toggleBlockFullWidth(block, blocks);
           blocksCommit();
           rerenderMain();
-        }),
+        }, "", "columns"),
         el("div", { class: "menu-sep" }),
-        item(`${m.headerRow ? "✓ " : ""}Header row`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderRow(m)); tableRerender(block); }),
-        item(`${m.headerCol ? "✓ " : ""}Header column`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderCol(m)); tableRerender(block); }),
+        item(`${m.headerRow ? "✓ " : ""}Header row`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderRow(m)); tableRerender(block); }, "", "layout-rows"),
+        item(`${m.headerCol ? "✓ " : ""}Header column`, () => { closeBlockMenu(); tableCommit(block, toggleHeaderCol(m)); tableRerender(block); }, "", "layout-columns"),
         el("div", { class: "menu-sep" }),
-        item("Add row", () => { closeBlockMenu(); addRowAtEnd(); }),
-        item("Add column", () => { closeBlockMenu(); addColAtEnd(); }),
+        item("Add row", () => { closeBlockMenu(); addRowAtEnd(); }, "", "plus"),
+        item("Add column", () => { closeBlockMenu(); addColAtEnd(); }, "", "plus"),
         el("div", { class: "menu-sep" }),
       );
     }
@@ -230,7 +245,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         item(spoilerShown ? "Hide spoiler" : "Show spoiler", () => {
           closeBlockMenu();
           setSpoilerRevealed(block, !spoilerShown, { focus: !spoilerShown, select: spoilerShown });
-        }),
+        }, "", spoilerShown ? "eye-off" : "eye"),
         el("div", { class: "menu-sep" }),
       );
     }
@@ -238,7 +253,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     // Copy / Cut / Paste: the whole group when several blocks are selected,
     // otherwise just this block.
     menu.append(
-      item("Copy", () => { copyBlocks(group); closeBlockMenu(); }),
+      item("Copy", () => { copyBlocks(group); closeBlockMenu(); }, "", "copy"),
       item("Cut", () => {
         copyBlocks(group);
         if (multi) {
@@ -248,8 +263,8 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         }
         closeBlockMenu();
         showToast(`Cut ${group.length} block(s)`);
-      }),
-      getAppClipboard() ? item("Paste", () => { pasteCopiedBlocks(); closeBlockMenu(); }) : "",
+      }, "", "cut"),
+      getAppClipboard() ? item("Paste", () => { pasteCopiedBlocks(); closeBlockMenu(); }, "", "clipboard") : "",
     );
 
     const moveBlocked = currentReadonly();
@@ -259,12 +274,12 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         if (moveBlocked) return;
         closeBlockMenu();
         void moveOrCopyWithBlocksToPage("move", group);
-      }, moveBlocked ? "disabled" : ""),
+      }, moveBlocked ? "disabled" : "", "arrow-right"),
       item("Copy to page…", () => {
         if (copyBlocked) return;
         closeBlockMenu();
         void moveOrCopyWithBlocksToPage("copy", group);
-      }, copyBlocked ? "disabled" : ""),
+      }, copyBlocked ? "disabled" : "", "copy-plus"),
     );
 
     menu.append(
@@ -279,7 +294,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         closeBlockMenu();
         blocksCommit();
         rerenderMain();
-      }),
+      }, "", "copy"),
       item("Delete", () => {
         if (multi) {
           deleteSelectedBlocks();
@@ -298,15 +313,15 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         closeBlockMenu();
         blocksCommit();
         rerenderMain();
-      }),
+      }, "", "trash"),
       item("Turn into ▸", () => {
         blockMenu.submenu = blockMenu.submenu === "turn" ? null : "turn";
         renderBlockMenu();
-      }),
+      }, "", "arrows-exchange"),
       !multi ? item("Columns ▸", () => {
         blockMenu.submenu = blockMenu.submenu === "columns" ? null : "columns";
         renderBlockMenu();
-      }) : "",
+      }, "", "columns") : "",
     );
 
     if (blockMenu.submenu === "columns" && !multi) {
@@ -314,7 +329,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
       const row = inRow ? columnRowOf(block, blocks) : null;
       const col = block.column || 0;
       const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
-      const colItem = (label: any, op: any, disabled: any) =>
+      const colItem = (label: any, op: any, disabled: any, icon: any) =>
         el("button", {
           class: `block-menu-item${disabled ? " disabled" : ""}`,
           onmousedown: (e: any) => {
@@ -327,15 +342,17 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
             rerenderMain();
             if (op !== "add-left" && op !== "add-right" && op !== "move-left" && op !== "move-right") focusBlock(block.__uid, "end");
           },
-        }, label);
+        },
+          el("span", { class: "block-menu-icon mi", "aria-hidden": "true" }, icon),
+          el("span", { class: "block-menu-label" }, label));
       sub.append(
-        colItem("Move left", "move-left", inRow && col === 0),
-        colItem("Move right", "move-right", inRow && row != null && col >= row.n - 1),
+        colItem("Move left", "move-left", inRow && col === 0, "arrow-left"),
+        colItem("Move right", "move-right", inRow && row != null && col >= row.n - 1, "arrow-right"),
         el("div", { class: "menu-sep" }),
-        colItem("Add column left", "add-left", inRow && row != null && row.n >= 4),
-        colItem("Add column right", "add-right", inRow && row != null && row.n >= 4),
+        colItem("Add column left", "add-left", inRow && row != null && row.n >= 4, "column-insert-left"),
+        colItem("Add column right", "add-right", inRow && row != null && row.n >= 4, "column-insert-right"),
         el("div", { class: "menu-sep" }),
-        colItem("Remove from columns", "remove", !inRow),
+        colItem("Remove from columns", "remove", !inRow, "minus"),
       );
       menu.append(sub);
     }
@@ -343,6 +360,11 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     if (blockMenu.submenu === "turn") {
       const sub = el("div", { class: "block-menu block-submenu", style: `left:${blockMenu.x + 200}px; top:${blockMenu.y}px` });
       const turnTypes = ["paragraph", "h1", "h2", "h3", "h4", "bullet", "numbered", "todo", "quote", "spoiler", "code", "math", "graph", "divider", "step", "table"];
+      const turnIcons: any = {
+        paragraph: "pilcrow", h1: "heading", h2: "heading", h3: "heading", h4: "heading",
+        bullet: "list", numbered: "list-numbers", todo: "checkbox", quote: "quote", spoiler: "eye-off",
+        code: "code", math: "math", graph: "chart-line", divider: "minus", step: "player-track-next", table: "table",
+      };
       for (const t of turnTypes) {
         const c = getBlockCommands().find((x: any) => x.type === t);
         if (!c) continue;
@@ -354,7 +376,9 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
               e.preventDefault();
               turnBlockInto(group, t);
             },
-          }, c.label),
+          },
+            el("span", { class: "block-menu-icon mi", "aria-hidden": "true" }, turnIcons[t] || "circle"),
+            el("span", { class: "block-menu-label" }, c.label)),
         );
       }
       menu.append(sub);
