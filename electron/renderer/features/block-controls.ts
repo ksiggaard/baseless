@@ -373,6 +373,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
           closeBlockMenu();
           blocksCommit();
           rerenderMain();
+          updateSlidesPreview?.();
           focusBlock(block.__uid, "end");
         },
       });
