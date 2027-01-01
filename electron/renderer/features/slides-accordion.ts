@@ -293,7 +293,12 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
       "aria-label": "Box title",
       readOnly: ro ? true : null,
       onmousedown: (e: any) => e.stopPropagation(),
-      oninput: (e: any) => { if (!ro) setTitle(e.target.value); },
+      oninput: (e: any) => {
+        if (ro) return;
+        setTitle(e.target.value);
+        const sel = state.selection;
+        if (sel && sel.kind === "page" && isSlidesPageData(sel.data)) updateSlidesPreview();
+      },
       onblur: () => { if (!ro) blocksCommit(); },
     });
     return el("div", { class: `block-box block-box-${variant}`, "data-box-group": group },
