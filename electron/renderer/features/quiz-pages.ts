@@ -1,5 +1,5 @@
 // Quiz pages: live preview/settings panel and animated desktop host player.
-import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
+import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizAskType, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
 import { resolveSlideshowTheme } from "../themes.js";
 import { youtubeEmbedSrc } from "../link-block.js";
 import { createQuizRoom, INTRO_DEFAULT_MS } from "../../web-server/quiz-room.js";
@@ -243,7 +243,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       ),
       el("div", { class: "form-hint quiz-preview-round-summary" },
         bg ? `Background: ${bg.split("/").pop()} · ` : "",
-        roundInfo.timeLimit > 0 ? `Resumes automatically after ${roundInfo.timeLimit}s (host can start early).` : "Pauses until the host starts the round.",
+        roundInfo.timeLimit > 0 ? `Resumes automatically after ${roundInfo.timeLimit}s (host can start early).` : "Pauses until the host starts the round (players can also vote to continue when Round continue vote is on).",
       ),
       ro ? null : el("div", { class: "quiz-preview-round-actions" },
         el("button", {
@@ -359,7 +359,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         ),
         el("div", { class: "form-hint" }, info.timeLimit > 0
           ? `The round title card shows for ${info.timeLimit}s, then the first question starts automatically (host can start early).`
-          : "The round title card pauses until the host presses Start — perfect for a break between rounds."),
+          : "The round title card pauses until the host presses Start — perfect for a break between rounds. Players can vote to continue (turn off Round continue vote in Quiz settings to disable)."),
       );
     };
     backdrop.append(el("div", { class: "quiz-settings-dialog", role: "dialog", "aria-label": "Round settings" }, dialogContent(roundInfo)));
@@ -370,9 +370,11 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
 
   function questionPreview(question: any, ro: boolean) {
     const expectation = quizAnswerExpectation(question);
-    const isNumber = question.type === "number";
-    const isOrdering = question.type === "ordering";
-    const isDate = question.type === "date";
+    const isMemory = question.type === "memory";
+    const askType = quizAskType(question);
+    const isNumber = askType === "number";
+    const isOrdering = askType === "ordering";
+    const isDate = askType === "date";
     const numField = (label: string, key: string, value: any, attrs: any = {}) => el("label", { class: "quiz-setting-field" }, label,
       el("input", {
         class: "form-input quiz-setting-input", type: "number", ...attrs,
@@ -390,8 +392,20 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       el("div", { class: "quiz-preview-qhead" },
         el("strong", {}, `Q${question.index + 1}`),
         el("span", { class: `quiz-badge quiz-expectation-badge ${expectation.kind}` }, expectation.badge),
-        isNumber || isOrdering || isDate ? null : (question.hasDelimiter ? el("span", { class: "quiz-preview-check ok" }, "??? ✓") : el("span", { class: "quiz-preview-check warn" }, "??? missing")),
+        isMemory
+          ? el("span", { class: "quiz-preview-check ok" }, `👀 ${question.showTime}s · then ${askType === "number" ? "closest guess" : askType === "ordering" ? "put in order" : askType === "date" ? "pick a date" : askType === "multiple" ? "multiple" : "single"}`)
+          : isNumber || isOrdering || isDate ? null : (question.hasDelimiter ? el("span", { class: "quiz-preview-check ok" }, "??? ✓") : el("span", { class: "quiz-preview-check warn" }, "??? missing")),
       ),
+      isMemory ? el("div", { class: "quiz-preview-memory" },
+        el("div", { class: "quiz-preview-memory-label" }, `Show content (${question.showTime}s)`),
+        question.showText ? setRichText(el("div", { class: "quiz-preview-memory-text" }), question.showText) : null,
+        (question.showMedia || []).length
+          ? el("div", { class: "quiz-preview-media" }, ...question.showMedia.map((m: any) => el("span", { class: "quiz-preview-media-chip" },
+              m.type === "video" ? (m.youtubeId ? "▶ YouTube video" : "▶ Video") : m.type === "audio" ? "♪ Audio" : m.type === "chart" ? "▥ Chart" : "▣ Image",
+            )))
+          : null,
+        el("div", { class: "quiz-preview-memory-label" }, "Then the question"),
+      ) : null,
       setRichText(el("div", { class: "quiz-preview-prompt" }), question.promptText || "Untitled question"),
       el("div", { class: `quiz-preview-expectation ${expectation.kind}` }, expectation.instruction),
       (question.media || []).length
@@ -574,19 +588,51 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       class: "form-input quiz-setting-input quiz-question-type", disabled: ro ? "disabled" : null,
       onchange: (e: any) => {
         const v = e.target.value;
-        if (v === "number") patchQuestionSettings(question.index, { type: "number", answer: question.answer ?? null });
+        if (v === "memory") {
+          patchQuestionSettings(question.index, { type: "memory", askType: askType === "single" ? null : askType, showTime: question.showTime || 10 });
+        } else if (isMemory) {
+          // Leaving memory: keep the ask type as the new question type and its fields.
+          patchQuestionSettings(question.index, { type: v, askType: null, showTime: null });
+        } else if (v === "number") patchQuestionSettings(question.index, { type: "number", answer: question.answer ?? null });
         else if (v === "ordering") patchQuestionSettings(question.index, { type: "ordering", scoring: null });
         else if (v === "date") patchQuestionSettings(question.index, { type: "date", precision: question.precision || "year", scoring: null, min: null, max: null, ...(typeof question.answer !== "string" ? { answer: null } : {}) });
         else if (v === "multiple") patchQuestionSettings(question.index, { type: "multiple", scoring: null });
         else patchQuestionSettings(question.index, { type: "single", scoring: null });
       },
     },
-      el("option", { value: "single", selected: !isNumber && !isOrdering && !isDate && question.type === "single" ? "selected" : null }, "Single answer"),
-      el("option", { value: "multiple", selected: !isNumber && !isOrdering && !isDate && question.type === "multiple" ? "selected" : null }, "Multiple answers"),
-      el("option", { value: "number", selected: isNumber ? "selected" : null }, "🎯 Closest number"),
-      el("option", { value: "ordering", selected: isOrdering ? "selected" : null }, "🔢 Put in order"),
-      el("option", { value: "date", selected: isDate ? "selected" : null }, "📅 Pick a date"),
+      el("option", { value: "single", selected: !isMemory && question.type === "single" ? "selected" : null }, "Single answer"),
+      el("option", { value: "multiple", selected: !isMemory && question.type === "multiple" ? "selected" : null }, "Multiple answers"),
+      el("option", { value: "number", selected: question.type === "number" ? "selected" : null }, "🎯 Closest number"),
+      el("option", { value: "ordering", selected: question.type === "ordering" ? "selected" : null }, "🔢 Put in order"),
+      el("option", { value: "date", selected: question.type === "date" ? "selected" : null }, "📅 Pick a date"),
+      el("option", { value: "memory", selected: isMemory ? "selected" : null }, "👀 Memory (show, then ask)"),
     );
+    const askSel = el("select", {
+      class: "form-input quiz-setting-input quiz-memory-ask-type", disabled: ro ? "disabled" : null,
+      onchange: (e: any) => {
+        const v = e.target.value;
+        const patch: any = { askType: v === "single" ? null : v };
+        if (v === "number") patch.answer = question.answer ?? null;
+        if (v === "date") patch.precision = question.precision || "year";
+        patchQuestionSettings(question.index, patch);
+      },
+    },
+      el("option", { value: "single", selected: askType === "single" ? "selected" : null }, "Single answer"),
+      el("option", { value: "multiple", selected: askType === "multiple" ? "selected" : null }, "Multiple answers"),
+      el("option", { value: "number", selected: askType === "number" ? "selected" : null }, "🎯 Closest number"),
+      el("option", { value: "ordering", selected: askType === "ordering" ? "selected" : null }, "🔢 Put in order"),
+      el("option", { value: "date", selected: askType === "date" ? "selected" : null }, "📅 Pick a date"),
+    );
+    const memoryControls = isMemory ? el("div", { class: "quiz-preview-memory-controls" },
+      el("label", { class: "quiz-setting-field" }, "Show time (s)",
+        el("input", {
+          class: "form-input quiz-setting-input quiz-memory-show-time", type: "number", min: "1", max: "600",
+          value: String(question.showTime ?? 10), disabled: ro ? "disabled" : null,
+          onchange: (e: any) => { const n = Math.round(Number(e.target.value) || 10); patchQuestionSettings(question.index, { showTime: Math.max(1, Math.min(600, n)) }); },
+        }),
+      ),
+      el("label", { class: "quiz-setting-field" }, "Then ask", askSel),
+    ) : null;
     const typeRow = el("div", { class: "quiz-preview-types" },
       el("label", { class: "quiz-setting-field" }, "Question type", typeSel),
       ro ? null : el("button", {
@@ -596,6 +642,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       }, "⚙ Question settings…"),
     );
     body.prepend(typeRow);
+    if (memoryControls) typeRow.after(memoryControls);
     return body;
   }
 
@@ -660,11 +707,13 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           },
         }),
       );
-      const isNumber = q.type === "number";
-      const isOrdering = q.type === "ordering";
-      const isDate = q.type === "date";
+      const isMemoryQ = q.type === "memory";
+      const askQ = quizAskType(q);
+      const isNumber = askQ === "number";
+      const isOrdering = askQ === "ordering";
+      const isDate = askQ === "date";
       const hasYoutube = (q.media || []).some((m: any) => m.type === "video" && m.youtubeId);
-      const scoringSelect = q.type === "single" || q.type === "multiple"
+      const scoringSelect = askQ === "single" || askQ === "multiple"
         ? el("label", { class: "quiz-setting-field" }, "Scoring",
             el("select", {
               class: "form-input quiz-setting-input quiz-question-setting quiz-setting-scoring", disabled: ro ? "disabled" : null,
@@ -688,6 +737,15 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           ] : []),
         ),
       ];
+      if (isMemoryQ) {
+        rows.push(el("div", { class: "quiz-settings-section quiz-memory-settings" },
+          el("strong", {}, "Memory"),
+          el("div", { class: "quiz-settings-grid" },
+            numField("Show time (s)", "showTime", q.showTime, { min: "1", max: "600" }),
+          ),
+          el("div", { class: "form-hint" }, "Players see the content before the first ??? for this many seconds (host can reveal the question early). The question between the two ??? blocks follows, with the answer options below the second ???."),
+        ));
+      }
       if (isOrdering) {
         rows.push(el("div", { class: "quiz-settings-section" },
           el("strong", {}, "Ordering"),
@@ -835,6 +893,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             toggle("Question intro animation", "quiz_intro_animate", settings.intro),
             toggle("Speed bonus", "quiz_speed_bonus", settings.speedBonus),
             toggle("Auto-advance", "quiz_auto_advance", settings.autoAdvance),
+            toggle("Players can vote to continue rounds", "quiz_round_vote", settings.roundVote !== false),
             toggle("Shuffle questions", "quiz_shuffle_questions", settings.shuffleQuestions),
             toggle("Shuffle answers", "quiz_shuffle_answers", settings.shuffleAnswers),
           ),
@@ -1054,19 +1113,20 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
    *  matching (single/multiple) questions each player gets their own variant
    *  so the results summary shows a spread of picks. */
   function simulatedRightAnswer(q: any) {
-    if (q.type === "number") return undefined;
-    if (q.type === "ordering") return orderingItemIds(q);
-    if (q.type === "date") return undefined;
+    const ask = quizAskType(q);
+    if (ask === "number") return undefined;
+    if (ask === "ordering") return orderingItemIds(q);
+    if (ask === "date") return undefined;
     const options = q.options || [];
     const correct = options.filter((o: any) => o.correct).map((o: any) => String(o.id));
-    return q.type === "multiple" ? correct : (correct.length ? [correct[0]] : []);
+    return quizAskType(q) === "multiple" ? correct : (correct.length ? [correct[0]] : []);
   }
 
   function simulatedWrongAnswer(q: any) {
-    if (q.type === "number" || q.type === "date" || q.type === "ordering") return undefined;
+    if (["number", "date", "ordering"].includes(quizAskType(q))) return undefined;
     const options = q.options || [];
     const wrong = options.filter((o: any) => !o.correct).map((o: any) => String(o.id));
-    if (q.type === "multiple") return wrong.length ? [wrong[0]] : (options[0] ? [options[0].id] : []);
+    if (quizAskType(q) === "multiple") return wrong.length ? [wrong[0]] : (options[0] ? [options[0].id] : []);
     return wrong.length ? [wrong[0]] : (options[0] ? [options[0].id] : []);
   }
 
@@ -1074,11 +1134,11 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     const options = q.options || [];
     const correct = options.filter((o: any) => o.correct).map((o: any) => String(o.id));
     const wrong = options.filter((o: any) => !o.correct).map((o: any) => String(o.id));
-    const pool = q.type === "multiple" ? [correct, wrong.length ? [wrong[0]] : correct] : [...correct, ...wrong];
+    const pool = quizAskType(q) === "multiple" ? [correct, wrong.length ? [wrong[0]] : correct] : [...correct, ...wrong];
     const map = new Map<string, any>();
     const sims = (Array.isArray(players) ? players : []).filter((p: any) => p.simulated);
     sims.forEach((p: any, i: number) => {
-      if (q.type === "multiple") { map.set(String(p.id), pool[i % pool.length] || []); return; }
+      if (quizAskType(q) === "multiple") { map.set(String(p.id), pool[i % pool.length] || []); return; }
       const pick = pool.length ? pool[i % pool.length] : [];
       map.set(String(p.id), pick);
     });
@@ -1333,7 +1393,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           const q = stateSnapshot && stateSnapshot.question;
           let all: any = null;
           if ((hint === "right" || hint === "wrong") && q) {
-            if (q.type === "single" || q.type === "multiple") all = simulatedAnswerMap(q, stateSnapshot?.players || []);
+            if (quizAskType(q) === "single" || quizAskType(q) === "multiple") all = simulatedAnswerMap(q, stateSnapshot?.players || []);
             else all = hint === "right" ? simulatedRightAnswer(q) : simulatedWrongAnswer(q);
           }
           const targets = Array.isArray(extra?.playerIds) && extra.playerIds.length
@@ -1367,9 +1427,9 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       }
       const submit = overlay.querySelector(".quiz-local-submit") as any;
       const qSnap = stateSnapshot && stateSnapshot.question;
-      const isNumber = qSnap && qSnap.type === "number";
-      const isOrdering = qSnap && qSnap.type === "ordering";
-      const isDate = qSnap && qSnap.type === "date";
+      const isNumber = qSnap && quizAskType(qSnap) === "number";
+      const isOrdering = qSnap && quizAskType(qSnap) === "ordering";
+      const isDate = qSnap && quizAskType(qSnap) === "date";
       if (submit) submit.disabled = isNumber ? !Number.isFinite(Number(localNumberValue))
         : isOrdering ? !(Array.isArray(localOrder) && qSnap.items && localOrder.length === qSnap.items.length)
         : isDate ? !(localDateDraft != null && localDateDraft.trim() !== "")
@@ -1395,7 +1455,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     }
 
     function setLocalNumber(next: any, opts: { fromField?: boolean } = {}) {
-      if (!stateSnapshot || !stateSnapshot.question || stateSnapshot.question.type !== "number") return;
+      if (!stateSnapshot || !stateSnapshot.question || quizAskType(stateSnapshot.question) !== "number") return;
       const q = stateSnapshot.question;
       let v = Number(next);
       if (!Number.isFinite(v)) v = Number(localNumberValue) || 0;
@@ -1430,9 +1490,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       const playerId = localOnly ? "local" : hostLocalPlayer ? "host-local" : "";
       if (!playerId || !localRoom || !stateSnapshot || stateSnapshot.phase !== "question" || !stateSnapshot.question) return;
       const q = stateSnapshot.question;
-      const isNumber = q.type === "number";
-      const isOrdering = q.type === "ordering";
-      const isDate = q.type === "date";
+      const ask = quizAskType(q);
+      const isNumber = ask === "number";
+      const isOrdering = ask === "ordering";
+      const isDate = ask === "date";
       if (isOrdering) {
         if (!Array.isArray(localOrder) || !q.items || localOrder.length !== q.items.length) return;
       } else if (isDate) {
@@ -1464,6 +1525,17 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
 
     function renderTimerFields(root: any) {
       if (!stateSnapshot) return;
+      const showText = root.querySelector?.('[data-role="memory-show-countdown"]');
+      if (showText && stateSnapshot.showUntil) {
+        const leftMs = Math.max(0, Number(stateSnapshot.showUntil) - Date.now());
+        showText.textContent = `${Math.ceil(leftMs / 1000)}s`;
+        const showFill = root.querySelector?.(".quiz-memory-timer-fill");
+        if (showFill) {
+          const total = Math.max(1, Number(stateSnapshot.question && stateSnapshot.question.showTime) || 1) * 1000;
+          showFill.style.width = `${Math.max(0, Math.min(100, (leftMs / total) * 100))}%`;
+        }
+        return;
+      }
       const remain = stateSnapshot.deadlineAt ? Math.max(0, stateSnapshot.deadlineAt - Date.now()) : null;
       const fill = root.querySelector?.(".quiz-player-timer-fill");
       const text = root.querySelector?.(".quiz-player-timer-text");
@@ -1919,11 +1991,13 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         question: q ? q.id : "",
         ready: s.phase === "question" ? s.optionsReady : true,
         intro: s.phase === "question" ? (introActive(s) ? 1 : 0) : 0,
+        show: s.phase === "question" ? (s.showUntil ? "show" : "") : "",
         waiting: s.phase === "question" ? !!s.waitingForVideo : false,
         leaderboard: revealed ? s.leaderboard || [] : null,
         results: s.phase === "results" ? s.results || null : null,
         numberResults: s.phase === "results" ? s.numberResults || null : null,
         qtype: q ? q.type : "",
+        askType: q ? quizAskType(q) : "",
         round: s.phase === "round" ? s.round || null : null,
         roundAuto: s.phase === "round" ? s.roundAutoResumeAt || null : null,
         // Lobby re-renders when the local host player joins/changes so the
@@ -1969,9 +2043,24 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             el("div", { class: "quiz-player-timer-track" }, el("div", { class: "quiz-player-round-timer-fill" })),
             el("span", { class: "quiz-player-round-timer-text", "data-role": "round-countdown" }, `${Math.max(1, Math.ceil((r.autoResumeAt - Date.now()) / 1000))}s`),
           ));
-          card.append(el("div", { class: "quiz-player-muted" }, "The round resumes automatically — or start it right away."));
+          card.append(el("div", { class: "quiz-player-muted" }, r.voteEnabled ? "The round resumes automatically — or start it right away (everyone can also vote to continue)." : "The round resumes automatically — or start it right away."));
         } else {
-          card.append(el("div", { class: "quiz-player-muted" }, "Take a breather. The next question starts when the host presses Start."));
+          card.append(el("div", { class: "quiz-player-muted" }, r.voteEnabled ? "Take a breather. Players can vote to continue; the next question starts when everyone is ready or the host presses Start." : "Take a breather. The next question starts when the host presses Start."));
+        }
+        if (r.voteEnabled) {
+          const votes = Number(r.votes) || 0;
+          const total = Number(r.playerCount) || 0;
+          const voteLine = el("div", { class: "quiz-player-muted quiz-round-votes", "data-role": "round-votes" },
+            total > 0 ? `${votes} of ${total} player${total === 1 ? "" : "s"} ready to continue` : "No players yet — press Start to continue");
+          card.append(voteLine);
+          const roster = el("div", { class: "quiz-round-voters", "data-role": "round-voters" });
+          for (const pl of (s.players || [])) {
+            roster.append(el("span", { class: `quiz-player-chip${pl.votedRound ? " answered" : " waiting"}`, "data-player-id": pl.id, title: pl.votedRound ? "Ready to continue" : "Not ready yet" },
+              el("span", { class: "quiz-dot", style: `background:${pl.color || "#4f8cff"}` }),
+              `${pl.emoji || "🙂"} ${pl.name}${pl.votedRound ? " ✓" : ""}`,
+            ));
+          }
+          if ((s.players || []).length) card.append(roster);
         }
         stage.append(card);
         controls.append(el("button", { class: "quiz-player-btn primary quiz-round-start-btn", type: "button", onclick: () => void command("next") }, `Start ${r.title || "round"}`));
@@ -2099,9 +2188,30 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         controls.append(
           el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => void command("start") }, "Start quiz"),
         );
+      } else if (s.phase === "question" && q && s.showUntil && Number(s.showUntil) > Date.now()) {
+        // Memory question: the show content is on screen; the question and
+        // answers are withheld until the countdown ends.
+        const totalMs = Math.max(1, (Number(q.showTime) || 0) * 1000 || 1);
+        const leftMs = Math.max(0, Number(s.showUntil) - Date.now());
+        const showCard = el("div", { class: "quiz-player-card quiz-pop quiz-memory-card" },
+          el("div", { class: "quiz-player-kicker" }, `Remember this · ${Math.ceil(leftMs / 1000)}s`),
+          q.showText ? setRichText(el("h1", { class: "quiz-player-heading quiz-memory-text" }), q.showText) : null,
+        );
+        const showMedia = renderMediaList(q.showMedia || []);
+        if (showMedia) {
+          showMedia.classList.add("quiz-memory-media");
+          showCard.append(showMedia);
+        }
+        showCard.append(el("div", { class: "quiz-player-round-timer quiz-memory-timer" },
+          el("div", { class: "quiz-player-timer-track" }, el("div", { class: "quiz-player-timer-fill quiz-memory-timer-fill" })),
+          el("span", { class: "quiz-player-round-timer-text quiz-memory-timer-text", "data-role": "memory-show-countdown" }, `${Math.ceil(leftMs / 1000)}s`),
+        ));
+        stage.append(showCard);
+        controls.append(el("button", { class: "quiz-player-btn primary quiz-memory-reveal-btn", type: "button", onclick: () => void command("skip-show") }, "Show the question"));
       } else if (s.phase === "question" && q) {
         const expectation = quizAnswerExpectation(q);
-        const isNumberQ = q.type === "number";
+        const ask = quizAskType(q);
+        const isNumberQ = ask === "number";
         const intro = introActive(s);
         const card = el("div", { class: "quiz-player-card quiz-pop quiz-question-card" });
         const cardBody = el("div", { class: "quiz-player-fit" });
@@ -2112,7 +2222,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         const promptParts = promptParsed.lead.length ? promptParsed : (q.promptParts || { lead: [], rest: [] });
         const promptLead = promptParts.lead.length ? promptParts.lead.join("\n") : (q.promptText || "Question");
         cardBody.append(
-          el("div", { class: "quiz-player-kicker" }, `Question ${s.questionIndex + 1} / ${s.totalQuestions} · ${isNumberQ ? "Guess the number 🎯" : q.type === "ordering" ? "Put in the right order 🔢" : q.type === "date" ? "Pick a date 📅" : expectation.kind === "multiple" ? "Multiple answers expected" : "One answer expected"}`),
+          el("div", { class: "quiz-player-kicker" }, `Question ${s.questionIndex + 1} / ${s.totalQuestions} · ${isNumberQ ? "Guess the number 🎯" : ask === "ordering" ? "Put in the right order 🔢" : ask === "date" ? "Pick a date 📅" : expectation.kind === "multiple" ? "Multiple answers expected" : "One answer expected"}`),
           setRichText(el("h1", { class: "quiz-player-heading quiz-player-question-prompt" }), promptLead),
           ...promptParts.rest.map((p: string) => setRichText(el("p", { class: "quiz-player-prompt-paragraph" }), p)),
         );
@@ -2143,7 +2253,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           } else {
             cardBody.append(el("div", { class: "quiz-player-muted" }, "No timer — reveal when ready."));
           }
-          if (q.type === "ordering") {
+          if (ask === "ordering") {
             const items = Array.isArray(q.items) ? q.items : [];
             const hostControls = localOnly || !!hostLocalPlayer;
             if (!hostControls) {
@@ -2195,7 +2305,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
               paintOrdering();
               cardBody.append(el("div", { class: "quiz-player-ordering-hint" }, "Put these in the right order — drag or use ↑/↓, then press Enter to submit"), listWrap);
             }
-          } else if (q.type === "date") {
+          } else if (ask === "date") {
             const hostControls = localOnly || !!hostLocalPlayer;
             const tl = q.timeline || { min: 1900, max: 2100, precision: q.precision || "year" };
             const precision = q.precision || tl.precision || "year";
@@ -2333,7 +2443,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                 type: "button", "data-option-id": o.id, "aria-pressed": selected ? "true" : "false",
                 "aria-keyshortcuts": key,
                 style: `animation-delay:${Math.min(i * 60, 360)}ms`,
-                onclick: () => toggleLocalOption(o.id, q.type),
+                onclick: () => toggleLocalOption(o.id, ask),
               }, mark, text);
               btn.style.setProperty("--option-color", color);
               return btn;
@@ -2361,10 +2471,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           // Controls unlock when the intro transition ends (showQuestionIntro
           // re-renders the host at that point).
         } else if (s.optionsReady) {
-          const submitLabel = q.type === "number" ? "Lock in my guess" : q.type === "ordering" ? "Submit order" : q.type === "date" ? "Lock in my date" : "Submit answer";
-          const submitDisabled = q.type === "number" ? !Number.isFinite(Number(localNumberValue))
-            : q.type === "ordering" ? !(Array.isArray(localOrder) && localOrder.length === (q.items || []).length)
-            : q.type === "date" ? !(localDateDraft != null && localDateDraft.trim() !== "")
+          const submitLabel = ask === "number" ? "Lock in my guess" : ask === "ordering" ? "Submit order" : ask === "date" ? "Lock in my date" : "Submit answer";
+          const submitDisabled = ask === "number" ? !Number.isFinite(Number(localNumberValue))
+            : ask === "ordering" ? !(Array.isArray(localOrder) && localOrder.length === (q.items || []).length)
+            : ask === "date" ? !(localDateDraft != null && localDateDraft.trim() !== "")
             : !localSelected.size;
           if (localOnly) {
             controls.append(el("button", {
@@ -2395,9 +2505,9 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         }
         if (!localOnly && !intro) controls.append(el("button", { class: "quiz-player-btn", type: "button", onclick: () => void command("finish") }, "Finish quiz"));
       } else if (s.phase === "results" && q) {
-        const summaryCard = q.type === "number" && s.numberResults ? renderNumberResultsHost(s, q)
-          : q.type === "ordering" && s.orderingResults ? renderOrderingResultsHost(s, q)
-          : q.type === "date" && s.dateResults ? renderDateResultsHost(s, q)
+        const summaryCard = quizAskType(q) === "number" && s.numberResults ? renderNumberResultsHost(s, q)
+          : quizAskType(q) === "ordering" && s.orderingResults ? renderOrderingResultsHost(s, q)
+          : quizAskType(q) === "date" && s.dateResults ? renderDateResultsHost(s, q)
           : renderQuestionSummaryHost(s, q);
         const scoreboard = makeScoreboard(s);
         const columns = [summaryCard, scoreboard].filter(Boolean);
@@ -2441,7 +2551,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         localOrder = null;
         localDateValue = null;
         localDateDraft = null;
-        if (next.phase === "question" && next.question && next.question.type === "number") {
+        if (next.phase === "question" && next.question && quizAskType(next.question) === "number") {
           const min = next.question.min;
           const max = next.question.max;
           const step = Number(next.question.step) > 0 ? Number(next.question.step) : 1;
@@ -2481,7 +2591,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
 
     function onKey(ev: any) {
       if (ev.key === "Escape") { ev.preventDefault(); cleanup(); return; }
-      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && stateSnapshot.question.type === "date" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && quizAskType(stateSnapshot.question) === "date" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         const target = ev.target as any;
         if (ev.key === "Enter") { ev.preventDefault(); if (localDateDraft != null && localDateDraft.trim() !== "") void submitLocalAnswer(); return; }
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -2490,10 +2600,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         if (ev.key === "ArrowUp" || ev.key === "ArrowRight" || ev.key === "+") { ev.preventDefault(); setLocalDate(formatDateAnswer(Math.min(tl.max, cur + 1), 1, 1, stateSnapshot.question.precision || "year")); return; }
         if (ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "-") { ev.preventDefault(); setLocalDate(formatDateAnswer(Math.max(tl.min, cur - 1), 1, 1, stateSnapshot.question.precision || "year")); return; }
       }
-      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && stateSnapshot.question.type === "ordering" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && quizAskType(stateSnapshot.question) === "ordering" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         if (ev.key === "Enter") { ev.preventDefault(); if (Array.isArray(localOrder) && localOrder.length === (stateSnapshot.question.items || []).length) void submitLocalAnswer(); return; }
       }
-      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && stateSnapshot.question.type === "number" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && quizAskType(stateSnapshot.question) === "number" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         const target = ev.target as any;
         if (ev.key === "Enter") { ev.preventDefault(); if (Number.isFinite(Number(localNumberValue))) void submitLocalAnswer(); return; }
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -2507,7 +2617,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         const options = stateSnapshot.question?.options || [];
         if (idx >= 0 && options[idx]) {
           ev.preventDefault();
-          toggleLocalOption(options[idx].id, stateSnapshot.question.type);
+          toggleLocalOption(options[idx].id, quizAskType(stateSnapshot.question));
           return;
         }
         if (ev.key === "Enter") {
@@ -2526,7 +2636,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           if (hostLocalPlayer && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
             if (stateSnapshot.optionsReady !== false) {
               ev.preventDefault();
-              if (stateSnapshot.question?.type === "number" ? Number.isFinite(Number(localNumberValue)) : localSelected.size) void submitLocalAnswer();
+              if (quizAskType(stateSnapshot.question) === "number" ? Number.isFinite(Number(localNumberValue)) : localSelected.size) void submitLocalAnswer();
               return;
             }
           }

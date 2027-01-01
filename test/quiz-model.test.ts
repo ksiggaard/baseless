@@ -54,6 +54,7 @@ test("quiz page detection and page settings normalize defaults and frontmatter o
   assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.scoring, "partial");
   assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.sounds, true);
   assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.intro, true, "question-type intro animation is on by default");
+  assert.equal(DEFAULT_QUIZ_PAGE_SETTINGS.roundVote, true, "players can vote to continue a round by default");
   const cfg = normalizeQuizPageSettings({
     quiz_default_time: 0,
     quiz_default_delay: 4,
@@ -63,6 +64,7 @@ test("quiz page detection and page settings normalize defaults and frontmatter o
     quiz_scoring: "all_or_nothing",
     quiz_sounds: false,
     quiz_intro_animate: false,
+    quiz_round_vote: false,
     quiz_shuffle_questions: true,
     quiz_shuffle_answers: true,
     quiz_theme: "duskberth",
@@ -76,6 +78,7 @@ test("quiz page detection and page settings normalize defaults and frontmatter o
   assert.equal(cfg.scoring, "all_or_nothing");
   assert.equal(cfg.sounds, false);
   assert.equal(cfg.intro, false, "quiz_intro_animate: false disables the question intro");
+  assert.equal(cfg.roundVote, false, "quiz_round_vote: false disables the players' round continue vote");
   assert.equal(cfg.shuffleQuestions, true);
   assert.equal(cfg.shuffleAnswers, true);
   assert.equal(cfg.theme, "duskberth");
@@ -1135,4 +1138,111 @@ test("date questions parse precision, target date, range and timeline/proximity 
   assert.equal(quizAnswerExpectation(q).kind, "date");
   assert.equal(quizIntroMeta(q).kind, "date");
   assert.match(quizAnswerExpectation(q).instruction, /date/i);
+});
+
+test("memory questions: show content, then ask any question type (two ??? delimiters)", async () => {
+  const { scoreQuizAnswer, checkQuizPage } = await import("../electron/renderer/quiz-model.js");
+  const image = { type: "image", text: "![Group photo](assets/group.png)" };
+  const blocks = [
+    image,
+    p("???"),
+    h("How many people wore blue shirts?"),
+    p("???"),
+    todo("4", false),
+    todo("6", true),
+    todo("8", false),
+    quizBlock({ type: "memory", showTime: 8, timeLimit: 20, points: 1000, answerDelay: 0 }),
+    div(),
+    image,
+    p("???"),
+    h("How many people were smiling?"),
+    quizBlock({ type: "memory", showTime: 5, askType: "number", answer: 9, min: 0, max: 20, points: 800 }),
+  ];
+  // Single-answer follow-up after a photo.
+  const page = parseQuizPage({ properties: { quiz_auto_advance: false }, blocks });
+  assert.equal(page.errors.length, 0, page.errors.join("; "));
+  assert.equal(page.warnings.length, 0, page.warnings.join("; "));
+  const q: any = page.questions[0];
+  assert.equal(q.type, "memory");
+  assert.equal(q.askType, "single");
+  assert.equal(q.valid, true, q.error);
+  assert.equal(q.showTime, 8);
+  assert.equal(q.timeLimit, 20);
+  assert.equal(q.promptText, "How many people wore blue shirts?");
+  assert.equal(q.media.length, 0, "the group photo is show content, not question media");
+  assert.equal(q.showMedia.length, 1);
+  assert.equal(q.showMedia[0].type, "image");
+  assert.equal(q.showMedia[0].path, "assets/group.png");
+  assert.deepEqual(q.options.map((o: any) => o.text), ["4", "6", "8"]);
+  assert.deepEqual(q.options.filter((o: any) => o.correct).map((o: any) => o.text), ["6"]);
+  // Scoring follows the ask type (single here).
+  const right = q.options.find((o: any) => o.correct).id;
+  const wrong = q.options.find((o: any) => !o.correct).id;
+  assert.equal(scoreQuizAnswer(q, [right], 1, { speedBonus: false }).points, 1000);
+  assert.equal(scoreQuizAnswer(q, [wrong], 1, { speedBonus: false }).points, 0);
+  // The second memory question asks a number (closest guess).
+  const q2: any = page.questions[1];
+  assert.equal(q2.type, "memory");
+  assert.equal(q2.askType, "number");
+  assert.equal(q2.valid, true, q2.error);
+  assert.equal(q2.answer, 9);
+  assert.equal(q2.showTime, 5);
+  assert.equal(q2.promptText, "How many people were smiling?");
+  assert.equal(q2.options.length, 0);
+  // Pattern checks carry the memory fields and structured ask details.
+  const check = checkQuizPage({ properties: { page_type: "quiz" }, blocks });
+  assert.equal(check.valid, true, JSON.stringify(check.errors));
+  const cq: any = check.questions[0];
+  assert.equal(cq.type, "memory");
+  assert.equal(cq.askType, "single");
+  assert.equal(cq.showTime, 8);
+  assert.equal(cq.showMediaTypes[0], "image");
+  // Expectation + intro follow the ask type.
+  assert.equal(quizAnswerExpectation(q).kind, "single");
+  assert.equal(quizAnswerExpectation(q2).kind, "number");
+  assert.equal(quizIntroMeta(q).kind, "single");
+});
+
+test("memory questions validate: need a question between two delimiters and a valid ask", () => {
+  // Multiple-answer ask, ordering ask, date ask.
+  const page = parseQuizPage({
+    properties: {},
+    blocks: [
+      { type: "image", text: "![Photo](assets/p.png)" }, p("???"), h("Select the two correct ones"), p("???"),
+      todo("A", true), todo("B", true), todo("C", false),
+      quizBlock({ type: "memory", showTime: 6 }),
+      div(),
+      p("Read this"), p("???"), h("Put the steps in order"), p("???"), quizBlock({ type: "memory", showTime: 6, askType: "ordering", items: ["One", "Two", "Three"] }),
+      div(),
+      p("Read this"), p("???"), p("When did it happen?"), p("???"), quizBlock({ type: "memory", showTime: 6, askType: "date", precision: "year", answer: 1989, min: 1900, max: 2000 }),
+    ],
+  });
+  assert.equal(page.questions.length, 3);
+  const [m1, m2, m3]: any = page.questions;
+  assert.equal(m1.valid, true, m1.error);
+  assert.equal(m1.askType, "multiple");
+  assert.equal(m1.options.filter((o: any) => o.correct).length, 2);
+  assert.equal(m2.valid, true, m2.error);
+  assert.equal(m2.askType, "ordering");
+  assert.deepEqual(m2.items.map((i: any) => i.text), ["One", "Two", "Three"]);
+  assert.equal(m3.valid, true, m3.error);
+  assert.equal(m3.askType, "date");
+  assert.equal(m3.precision, "year");
+  assert.equal(m3.answer, 1989);
+  // Missing the second delimiter / question block is an error.
+  const missing = parseQuizPage({ properties: {}, blocks: [{ type: "image", text: "![P](assets/p.png)" }, p("???"), todo("A", true), todo("B", false), quizBlock({ type: "memory", showTime: 6 })] });
+  assert.equal(missing.questions[0]!.valid, false);
+  assert.match(missing.questions[0]!.error, /memory question needs/i);
+  // Missing show content is an error.
+  const noShow = parseQuizPage({ properties: {}, blocks: [p("???"), h("Question?"), p("???"), todo("A", true), todo("B", false), quizBlock({ type: "memory", showTime: 6 })] });
+  assert.equal(noShow.questions[0]!.valid, false);
+  assert.match(noShow.questions[0]!.error, /show content/i);
+  // Ask-type validation errors are reused.
+  const badAsk = parseQuizPage({ properties: {}, blocks: [{ type: "image", text: "![P](assets/p.png)" }, p("???"), h("Q?"), p("???"), quizBlock({ type: "memory", showTime: 6, askType: "number" })] });
+  assert.equal(badAsk.questions[0]!.valid, false);
+  assert.match(badAsk.questions[0]!.error, /numeric answer/i);
+  // A memory question is allowed without showTime (defaults) and a non-memory question still works.
+  const defaults = parseQuizPage({ properties: {}, blocks: [{ type: "image", text: "![P](assets/p.png)" }, p("???"), h("Q?"), p("???"), todo("A", true), todo("B", false), quizBlock({ type: "memory" })] });
+  assert.equal(defaults.questions[0]!.valid, true, defaults.questions[0]!.error);
+  assert.ok((defaults.questions[0]!.showTime ?? 0) > 0, "a default show time applies");
 });

@@ -8,7 +8,7 @@ import { renderDrawingSvg } from "../drawing-svg.js";
 import { DRAWING_DEFAULT_VIEW } from "../drawing-view.js";
 import { parseLinkLine } from "../link-block.js";
 import { splitSlides, slideLayoutFor, slideSettingsFor, isSlideSettingsBlock } from "../slides-model.js";
-import { parseQuizPage, renderQuizPromptHtml, quizAnswerExpectation, formatDateAnswer } from "../quiz-model.js";
+import { parseQuizPage, renderQuizPromptHtml, quizAnswerExpectation, formatDateAnswer, quizAskType } from "../quiz-model.js";
 import { parseImageLine } from "../image-block.js";
 import { isTitleColumnDef } from "../filter-model.js";
 import { PROPERTY_TYPES, optionColorMap } from "../properties-model.js";
@@ -388,32 +388,39 @@ export function createFuzzyFeature(ctx: FuzzyContext) {
           q.roundStart.subtitle ? el("div", { class: "fuzzy-pv-question-prompt" }, q.roundStart.subtitle) : null,
         ));
       }
+      const ask = quizAskType(q);
       const card = el("div", { class: `fuzzy-pv-question${q.valid ? "" : " invalid"}` });
+      if (q.type === "memory") {
+        const show = el("div", { class: "fuzzy-pv-question-memory" });
+        if (q.showText) { const t = el("div", { class: "fuzzy-pv-question-prompt" }); t.innerHTML = renderQuizPromptHtml(q.showText); show.append(t); }
+        if ((q.showMedia || []).length) show.append(el("div", { class: "fuzzy-pv-question-memory-note" }, `👀 show content · ${q.showTime}s`));
+        card.append(show);
+      }
       const prompt = el("div", { class: "fuzzy-pv-question-prompt" });
       prompt.innerHTML = renderQuizPromptHtml(q.promptText || "Untitled question");
       card.append(
         el("div", { class: "fuzzy-pv-question-head" },
           el("span", { class: "fuzzy-pv-question-num" }, `Q${q.index + 1}`),
-          el("span", { class: "fuzzy-pv-question-kind" }, q.type === "number" ? "🎯 Closest number" : q.type === "ordering" ? "🔢 Put in order" : q.type === "date" ? "📅 Pick a date" : q.type === "multiple" ? "Multiple answers" : "One answer"),
+          el("span", { class: "fuzzy-pv-question-kind" }, q.type === "memory" ? `👀 Memory → ${ask === "number" ? "Closest number" : ask === "ordering" ? "Put in order" : ask === "date" ? "Pick a date" : ask === "multiple" ? "Multiple answers" : "One answer"}` : ask === "number" ? "🎯 Closest number" : ask === "ordering" ? "🔢 Put in order" : ask === "date" ? "📅 Pick a date" : ask === "multiple" ? "Multiple answers" : "One answer"),
           el("span", { class: "fuzzy-pv-question-points" }, q.timeLimit > 0 ? `${q.timeLimit}s · ${q.points} pts` : `${q.points} pts`),
         ),
         prompt,
       );
-      if (q.type === "number") {
+      if (ask === "number") {
         card.append(el("div", { class: "fuzzy-pv-answers" },
           el("div", { class: "fuzzy-pv-answer correct" },
             el("span", { class: "fuzzy-pv-answer-mark" }, "🎯"),
             el("span", { class: "fuzzy-pv-answer-text" }, `Target ${q.answer ?? "?"}${q.unit ? " " + q.unit : ""} · step ${q.step}${q.unit ? " " + q.unit : ""}`),
           ),
         ));
-      } else if (q.type === "ordering") {
+      } else if (ask === "ordering") {
         card.append(el("div", { class: "fuzzy-pv-answers" },
           ...(q.items || []).slice(0, 6).map((it: any, i: number) => el("div", { class: "fuzzy-pv-answer correct" },
             el("span", { class: "fuzzy-pv-answer-mark" }, `${i + 1}`),
             el("span", { class: "fuzzy-pv-answer-text" }, it.text),
           )),
         ));
-      } else if (q.type === "date") {
+      } else if (ask === "date") {
         card.append(el("div", { class: "fuzzy-pv-answers" },
           el("div", { class: "fuzzy-pv-answer correct" },
             el("span", { class: "fuzzy-pv-answer-mark" }, "📅"),

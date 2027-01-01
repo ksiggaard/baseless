@@ -97,7 +97,7 @@ test("the showcase covers every block type, property type, view layout, quiz typ
   }
 
   // Quiz question types + rounds.
-  for (const q of ['"type": "multiple"', '"type": "number"', '"type": "ordering"', '"type": "date"', '"round": "Round 2', '"roundTime"', "???", "[x]"]) {
+  for (const q of ['"type": "multiple"', '"type": "number"', '"type": "ordering"', '"type": "date"', '"type": "memory"', '"askType": "number"', '"showTime"', '"round": "Round 2', '"roundTime"', "???", "[x]"]) {
     assert.ok(bodies.includes(q), `showcase quiz lacks ${q}`);
   }
   assert.match(bodies, /page_type: quiz/);

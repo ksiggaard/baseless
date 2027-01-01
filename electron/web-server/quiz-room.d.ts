@@ -10,6 +10,8 @@ export interface QuizRoom {
   advance(at?: number): { ok: boolean; error?: string; state?: any };
   finish(at?: number): { ok: boolean; error?: string; state?: any };
   submitAnswer(playerId: string, questionId: string, optionIds: Array<string | number>, at?: number): { ok: boolean; error?: string; accepted?: boolean; duplicate?: boolean; locked?: boolean };
+  voteRound(playerId: string, at?: number): { ok: boolean; error?: string; duplicate?: boolean; continued?: boolean; state?: any };
+  simulatedRoundVote(playerId: string, at?: number): { ok: boolean; error?: string; duplicate?: boolean; continued?: boolean; state?: any };
   tick(at?: number): boolean;
   addSimulatedPlayer(name?: string): any;
   markSimulated(id: string): any;

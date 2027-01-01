@@ -1,7 +1,7 @@
 // Slides editor accordion: collapsible/reorderable slide sections, slide block
 // list rendering, column-row operations and editor block dispatch.
 import { isSlidesPageData, splitSlides, slideSettingsFor, slideNotesFor, isSlideSettingsBlock, reorderSlides, moveSlide } from "../slides-model.js";
-import { isQuizPageData, splitQuestions, isQuizSettingsBlock, isRoundSettings, parseQuizSettingsBlock, isQuizAnswerDelimiter, parseQuizPage, moveQuestion, removeQuestion, formatDateAnswer } from "../quiz-model.js";
+import { isQuizPageData, splitQuestions, isQuizSettingsBlock, isRoundSettings, parseQuizSettingsBlock, isQuizAnswerDelimiter, parseQuizPage, moveQuestion, removeQuestion, formatDateAnswer, quizAskType } from "../quiz-model.js";
 import { applyNotesFormat } from "../presenter-model.js";
 import type { ElBuilder } from "./types.js";
 
@@ -522,9 +522,9 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
         el("span", { class: "quiz-section-summary", title: summary }, summary),
         isRound
           ? el("span", { class: "quiz-badge quiz-round-badge" }, roundTime > 0 ? `⏱ ${roundTime}s` : "Manual")
-          : (q ? el("span", { class: "quiz-badge" }, q.type === "number" ? "Closest guess" : q.type === "ordering" ? "Order" : q.type === "date" ? "Date" : q.correctCount === 0 ? "No correct answer" : q.type === "multiple" ? "Multiple" : "Single") : null),
+          : (q ? el("span", { class: "quiz-badge" }, q.type === "memory" ? `👀 Memory · ${q.showTime}s` : quizAskType(q) === "number" ? "Closest guess" : quizAskType(q) === "ordering" ? "Order" : quizAskType(q) === "date" ? "Date" : q.correctCount === 0 ? "No correct answer" : quizAskType(q) === "multiple" ? "Multiple" : "Single") : null),
         !isRound && q ? el("span", { class: "quiz-preview-meta" }, q.timeLimit > 0 ? `${q.timeLimit}s` : "No timer") : null,
-        q && !q.hasDelimiter && q.type !== "number" && q.type !== "ordering" && q.type !== "date" ? el("span", { class: "quiz-section-warning", title: "Missing delimiter — add ??? before the answers" }, "??? missing") : null,
+        q && !q.hasDelimiter && q.type !== "number" && q.type !== "ordering" && q.type !== "date" && q.type !== "memory" ? el("span", { class: "quiz-section-warning", title: "Missing delimiter — add ??? before the answers" }, "??? missing") : null,
         q && !q.valid ? el("span", { class: "quiz-section-warning", title: q.error }, "⚠ pattern") : null,
         ro ? null : el("span", { class: "quiz-section-tools" },
           el("button", {
@@ -575,7 +575,13 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
             onclick: (e: any) => { e.stopPropagation(); appendQuizPromptBlock(i); },
           }, "+ Prompt block"),
         ),
-        q && q.type === "number"
+        q && q.type === "memory" && quizAskType(q) === "number"
+          ? el("div", { class: "quiz-number-edit-note quiz-memory-edit-note" }, `👀 Memory — show content for ${q.showTime}s, then ask a closest guess (target ${q.answer ?? "?"}${q.unit ? " " + q.unit : ""}). Edit the show time in ⚙ Question settings.`)
+          : q && q.type === "memory" && quizAskType(q) === "ordering"
+            ? el("div", { class: "quiz-number-edit-note quiz-memory-edit-note quiz-ordering-edit-note" }, `👀 Memory — show content for ${q.showTime}s, then put ${(q.items || []).length} items in order. Edit the items in ⚙ Question settings.`)
+            : q && q.type === "memory" && quizAskType(q) === "date"
+              ? el("div", { class: "quiz-number-edit-note quiz-memory-edit-note quiz-date-edit-note" }, `👀 Memory — show content for ${q.showTime}s, then pick a date (${q.parsedDate ? formatDateAnswer(q.parsedDate.year, q.parsedDate.month, q.parsedDate.day, q.precision) : "not set"}, ${q.precision}). Edit in ⚙ Question settings.`)
+              : q && q.type === "number"
           ? el("div", { class: "quiz-number-edit-note" }, `🎯 Closest guess — target ${q.answer ?? "?"}${q.unit ? " " + q.unit : ""}, increments of ${q.step}${q.unit ? " " + q.unit : ""}. Players type a number on their phone; the closest guess wins.`)
           : q && q.type === "ordering"
             ? el("div", { class: "quiz-number-edit-note quiz-ordering-edit-note" }, `🔢 Put in order — ${(q.items || []).length} items (in the correct order): ${(q.items || []).map((it: any) => it.text).join(" → ") || "—"}. Edit the list in ⚙ Question settings.`)
@@ -596,7 +602,7 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
             }, "+ ???") : null,
           ),
         ),
-        ...(q && (q.type === "number" || q.type === "ordering" || q.type === "date") ? [] : (answerRows.length ? answerRows : [el("div", { class: "slide-section-empty" }, "No answers yet — add choices with + Answer.")])),
+        ...(q && (quizAskType(q) === "number" || quizAskType(q) === "ordering" || quizAskType(q) === "date") ? [] : (answerRows.length ? answerRows : [el("div", { class: "slide-section-empty" }, "No answers yet — add choices with + Answer.")])),
       );
       out.push(el("section", { class: `quiz-section${collapsed ? " collapsed" : ""}`, "data-question-index": String(i) },
         head,

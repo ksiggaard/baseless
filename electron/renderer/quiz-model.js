@@ -12,6 +12,8 @@ export const QUIZ_PAGE_TYPE = "quiz";
 export const QUIZ_SETTINGS_LANG = "quiz";
 /** Standalone line separating a question prompt/media from its answer list. */
 export const QUIZ_ANSWER_DELIMITER = "???";
+/** Default seconds the show content of a memory question stays on screen. */
+export const DEFAULT_MEMORY_SHOW_TIME = 10;
 
 export const DEFAULT_QUIZ_PAGE_SETTINGS = Object.freeze({
   defaultTimeLimit: 20,
@@ -22,6 +24,7 @@ export const DEFAULT_QUIZ_PAGE_SETTINGS = Object.freeze({
   scoring: "partial",
   sounds: true,
   intro: true,
+  roundVote: true,
   shuffleQuestions: false,
   shuffleAnswers: false,
   theme: "",
@@ -83,6 +86,7 @@ export function normalizeQuizPageSettings(properties = {}) {
     scoring: p.quiz_scoring === "all_or_nothing" ? "all_or_nothing" : d.scoring,
     sounds: toBool(p.quiz_sounds, d.sounds),
     intro: toBool(p.quiz_intro_animate, d.intro),
+    roundVote: toBool(p.quiz_round_vote, d.roundVote),
     shuffleQuestions: toBool(p.quiz_shuffle_questions, d.shuffleQuestions),
     shuffleAnswers: toBool(p.quiz_shuffle_answers, d.shuffleAnswers),
     theme: typeof p.quiz_theme === "string" ? p.quiz_theme.trim() : d.theme,
@@ -103,7 +107,12 @@ export function normalizeQuizQuestionSettings(raw = {}) {
     const dim = Number(raw.backgroundDim);
     if (Number.isFinite(dim) && dim >= 0 && dim <= 100) out.backgroundDim = Math.round(dim);
   }
-  if (raw.type === "single" || raw.type === "multiple" || raw.type === "number" || raw.type === "ordering" || raw.type === "date") out.type = raw.type;
+  if (raw.type === "single" || raw.type === "multiple" || raw.type === "number" || raw.type === "ordering" || raw.type === "date" || raw.type === "memory") out.type = raw.type;
+  if (raw.askType === "single" || raw.askType === "multiple" || raw.askType === "number" || raw.askType === "ordering" || raw.askType === "date") out.askType = raw.askType;
+  if (raw.showTime !== undefined && raw.showTime !== null && raw.showTime !== "") {
+    const st = toInt(raw.showTime, NaN, 0, 3600);
+    if (Number.isFinite(st)) out.showTime = st;
+  }
   if (raw.type === "ordering" || raw.items !== undefined) {
     if (Array.isArray(raw.items) && raw.items.length) {
       const items = raw.items.map((t) => (typeof t === "string" ? t.trim() : String(t?.text ?? "").trim())).filter(Boolean);
@@ -589,22 +598,47 @@ function parseQuestion(blocks, index, pageSettings) {
       try { rawSettings = JSON.parse(settingsBlock.text || ""); } catch { rawSettings = {}; }
     } else settingsError = "invalid quiz settings block";
   }
-  const delimiterIdx = blocks.findIndex((b) => isQuizAnswerDelimiter(b));
-  const promptBlocks = blocks.filter((b, i) => !isQuizSettingsBlock(b) && b && b.type !== "divider" && b.type !== "todo"
-    && (delimiterIdx < 0 || i < delimiterIdx));
-  const answerBlocks = (delimiterIdx >= 0 ? blocks.slice(delimiterIdx + 1) : blocks).filter((b) => b && b.type === "todo");
+  // Delimiters split the group. Normal questions have one `???` (prompt |
+  // answers); memory questions have two (show content | question | answers).
+  const delimiterIdxs = [];
+  blocks.forEach((b, i) => { if (isQuizAnswerDelimiter(b)) delimiterIdxs.push(i); });
+  const delimiterIdx = delimiterIdxs.length ? delimiterIdxs[0] : -1;
+  const isMemory = settings.type === "memory";
+  const secondDelimiterIdx = isMemory && delimiterIdxs.length > 1 ? delimiterIdxs[1] : -1;
+  const afterBlocks = (from) => (from >= 0 ? blocks.slice(from + 1) : blocks);
+  const contentBlocksBefore = (upTo) => blocks.filter((b, i) => !isQuizSettingsBlock(b) && b && b.type !== "divider" && b.type !== "todo"
+    && (upTo < 0 || i < upTo));
+  // Show blocks: before the first `???` for memory (the rest of the question
+  // is between the two `???`). For normal questions prompt blocks are before
+  // the single delimiter.
+  const showBlocks = isMemory ? contentBlocksBefore(delimiterIdx) : [];
+  // Choice answers follow the last delimiter; non-choice asks (number /
+  // ordering / date) need no answers, so a single `???` separates show from
+  // the question.
+  const answerStartIdx = isMemory ? (secondDelimiterIdx >= 0 ? secondDelimiterIdx : delimiterIdx) : delimiterIdx;
+  const answerBlocks = afterBlocks(answerStartIdx).filter((b) => b && b.type === "todo");
   const options = answerBlocks
     .filter((b) => String(b.text || "").trim())
     .map((b, i) => ({ id: `o${i + 1}`, text: String(b.text).trim(), correct: b.checked === true }));
   const correctCount = options.filter((o) => o.correct).length;
   const backgroundImageOverride = settings.backgroundImage || "";
-  let type = settings.type;
-  if (!type) type = correctCount > 1 ? "multiple" : "single";
-  const isNumber = type === "number";
-  const isOrdering = type === "ordering";
-  const isDate = type === "date";
   const errors = [];
   if (settingsError) errors.push(settingsError);
+  // The ask type: memory questions wrap another question type (settings
+  // `askType`, else inferred from the answer options).
+  const askType = isMemory
+    ? (["single", "multiple", "number", "ordering", "date"].includes(settings.askType) ? settings.askType : (correctCount > 1 ? "multiple" : "single"))
+    : (settings.type || (correctCount > 1 ? "multiple" : "single"));
+  const isChoiceAsk = askType === "single" || askType === "multiple";
+  const promptBlocks = isMemory
+    ? (secondDelimiterIdx >= 0
+        ? blocks.filter((b, i) => !isQuizSettingsBlock(b) && b && b.type !== "divider" && b.type !== "todo" && i > delimiterIdx && i < secondDelimiterIdx)
+        : (isChoiceAsk ? [] : blocks.filter((b, i) => !isQuizSettingsBlock(b) && b && b.type !== "divider" && b.type !== "todo" && i > delimiterIdx)))
+    : contentBlocksBefore(delimiterIdx);
+  let type = isMemory ? "memory" : askType;
+  const isNumber = askType === "number";
+  const isOrdering = askType === "ordering";
+  const isDate = askType === "date";
   let orderingItems = [];
   if (isOrdering) {
     // Ordering items come from the settings `items` array; when absent, fall
@@ -630,6 +664,17 @@ function parseQuestion(blocks, index, pageSettings) {
     }
     if (settings.min !== undefined && settings.max !== undefined && settings.min > settings.max) errors.push("date question min is greater than max");
   }
+  if (isMemory) {
+    const showText = promptTextFromBlocks(showBlocks);
+    const showMedia = questionMediaFromBlocks(showBlocks);
+    if (!String(showText || "").trim() && !showMedia.length) errors.push("memory question needs show content before the first ???");
+    const askText = promptTextFromBlocks(promptBlocks);
+    const askMedia = questionMediaFromBlocks(promptBlocks);
+    if (!String(askText || "").trim() && !askMedia.length) {
+      errors.push(isChoiceAsk ? "memory question needs a question between the first and second ???" : "memory question needs a question after the first ???");
+    }
+    if (isChoiceAsk && secondDelimiterIdx < 0) errors.push("memory question needs a second ??? before its answer options");
+  }
   if (isNumber) {
     if (typeof settings.answer !== "number" || !Number.isFinite(settings.answer)) errors.push("number question needs a numeric answer");
     if (settings.min !== undefined && settings.max !== undefined && settings.min > settings.max) errors.push("number question min is greater than max");
@@ -638,10 +683,14 @@ function parseQuestion(blocks, index, pageSettings) {
     // Number questions ignore leftover answer to-do blocks (so switching a
     // question to number and back to single/multiple keeps the options).
   } else if (!isOrdering && !isDate) {
-    if (options.length < 2) errors.push("needs at least two answer options");
-    if (correctCount < 1) errors.push("needs at least one correct answer");
-    if (type === "single" && correctCount !== 1) errors.push("single-answer question needs exactly one correct answer");
-    if (type === "multiple" && correctCount < 2) errors.push("multiple-answer question needs at least two correct answers");
+    if (isMemory && !promptTextFromBlocks(promptBlocks).trim() && !questionMediaFromBlocks(promptBlocks).length) {
+      // missing ask prompt already reported above
+    } else {
+      if (options.length < 2) errors.push("needs at least two answer options");
+      if (correctCount < 1) errors.push("needs at least one correct answer");
+      if (askType === "single" && correctCount !== 1) errors.push("single-answer question needs exactly one correct answer");
+      if (askType === "multiple" && correctCount < 2) errors.push("multiple-answer question needs at least two correct answers");
+    }
   }
   const qid = settings.id || `q${index + 1}`;
   const videoStartOverride = settings.videoStart !== undefined ? settings.videoStart : null;
@@ -667,6 +716,13 @@ function parseQuestion(blocks, index, pageSettings) {
     id: qid,
     index,
     type,
+    ...(isMemory ? {
+      askType,
+      showTime: settings.showTime !== undefined ? settings.showTime : DEFAULT_MEMORY_SHOW_TIME,
+      showBlocks,
+      showText: promptTextFromBlocks(showBlocks),
+      showMedia: questionMediaFromBlocks(showBlocks),
+    } : {}),
     promptBlocks,
     promptText,
     media,
@@ -674,7 +730,7 @@ function parseQuestion(blocks, index, pageSettings) {
     videoEnd: firstYouTube && firstYouTube.end != null ? firstYouTube.end : null,
     videoStartOverride,
     videoEndOverride,
-    hasDelimiter: delimiterIdx >= 0,
+    hasDelimiter: isMemory ? delimiterIdxs.length >= (askType === "single" || askType === "multiple" ? 2 : 1) : delimiterIdx >= 0,
     options: isNumber || isOrdering || isDate ? [] : options,
     correctCount: isNumber || isOrdering || isDate ? 0 : correctCount,
     ...(isOrdering ? {
@@ -789,7 +845,7 @@ export function parseQuizPage(pageData = {}) {
     if (seen.has(q.id)) errors.push(`duplicate question id: ${q.id}`);
     seen.add(q.id);
     if (!q.valid) errors.push(`question ${q.index + 1}: ${q.error}`);
-    if (!q.hasDelimiter && q.type !== "number" && q.type !== "ordering" && q.type !== "date") warnings.push(`question ${q.index + 1}: add ??? before the answers`);
+    if (!q.hasDelimiter && q.type !== "number" && q.type !== "ordering" && q.type !== "date" && q.type !== "memory") warnings.push(`question ${q.index + 1}: add ??? before the answers`);
   }
   if (!questions.length) errors.push("quiz has no questions");
   return { settings, questions, rounds, errors, warnings };
@@ -818,21 +874,22 @@ export function quizIntroMeta(question) {
 
 export function quizAnswerExpectation(question) {
   const q = question && typeof question === "object" ? question : {};
-  if (q.type === "number") {
+  const ask = quizAskType(q);
+  if (ask === "number") {
     return {
       kind: "number",
       badge: "Closest guess",
       instruction: "Guess the number.",
     };
   }
-  if (q.type === "ordering") {
+  if (ask === "ordering") {
     return {
       kind: "ordering",
       badge: "Put in order",
       instruction: q.scoring === "partial" ? "Put the items in the right order — each item in the right place earns points." : "Put the items in the right order — only the exact order gets points.",
     };
   }
-  if (q.type === "date") {
+  if (ask === "date") {
     return {
       kind: "date",
       badge: "Pick a date",
@@ -847,7 +904,7 @@ export function quizAnswerExpectation(question) {
       instruction: "No correct answer marked — tick one for single-answer or two or more for multiple-answer.",
     };
   }
-  if (q.type === "multiple") {
+  if (ask === "multiple") {
     return {
       kind: "multiple",
       badge: "Multiple answers",
@@ -859,6 +916,13 @@ export function quizAnswerExpectation(question) {
     badge: "Single answer",
     instruction: "Choose exactly one answer.",
   };
+}
+
+/** The question type to ask: a memory question asks its wrapped `askType`. */
+export function quizAskType(question) {
+  const q = question && typeof question === "object" ? question : {};
+  if (q.type === "memory") return ["single", "multiple", "number", "ordering", "date"].includes(q.askType) ? q.askType : "single";
+  return q.type;
 }
 
 /** Short instruction shown under a closest-number question. */
@@ -917,19 +981,28 @@ export function checkQuizPage(pageData = {}) {
   const rounds = (parsed.rounds || []).map((r) => ({
     id: r.id, title: r.title, subtitle: r.subtitle, timeLimit: r.timeLimit, manual: r.manual, questionIndex: r.questionIndex,
   }));
-  const questions = parsed.questions.map((q) => ({
+  const questions = parsed.questions.map((q) => {
+    const ask = quizAskType(q);
+    return {
     number: q.index + 1,
     ...(q.round ? { round: q.round } : {}),
     index: q.index,
     id: q.id,
     type: q.type,
+    ...(q.type === "memory" ? {
+      askType: ask,
+      showTime: q.showTime,
+      show: q.showText,
+      showMediaTypes: (q.showMedia || []).map((m) => m.type).filter(Boolean),
+      ...(q.hasDelimiter === false ? { hasShowQuestion: false } : {}),
+    } : {}),
     prompt: q.promptText,
     mediaTypes: (q.media || []).map((m) => m.type).filter(Boolean),
     options: q.options.map((o) => ({ text: o.text, correct: o.correct })),
     correctCount: q.correctCount,
-    ...(q.type === "number" ? { answer: q.answer, unit: q.unit, step: q.step, min: q.min, max: q.max, thousands: q.thousands, decimals: q.decimals, input: q.input } : {}),
-    ...(q.type === "ordering" ? { items: q.items.map((it) => it.text), scoring: q.scoring } : {}),
-    ...(q.type === "date" ? { precision: q.precision, answer: q.answer ? formatDateAnswer(q.answer.year, q.answer.month, q.answer.day, q.precision) : "", min: q.min, max: q.max } : {}),
+    ...(ask === "number" ? { answer: q.answer, unit: q.unit, step: q.step, min: q.min, max: q.max, thousands: q.thousands, decimals: q.decimals, input: q.input } : {}),
+    ...(ask === "ordering" ? { items: q.items.map((it) => it.text), scoring: q.scoring } : {}),
+    ...(ask === "date" ? { precision: q.precision, answer: q.answer ? formatDateAnswer(q.answer.year, q.answer.month, q.answer.day, q.precision) : "", min: q.min, max: q.max } : {}),
     hasDelimiter: q.hasDelimiter,
     timeLimit: q.timeLimit,
     answerDelay: q.answerDelay,
@@ -937,7 +1010,8 @@ export function checkQuizPage(pageData = {}) {
     points: q.points,
     valid: q.valid,
     error: q.error || "",
-  }));
+    };
+  });
   for (const q of parsed.questions) {
     if (!String(q.promptText || "").trim() && !(Array.isArray(q.media) && q.media.length)) {
       warnings.push(`question ${q.index + 1}: prompt or media is empty`);
@@ -1039,7 +1113,7 @@ export function scoreQuizAnswer(question, selectedIds, remainingRatio = 1, pageS
   const points = Number.isFinite(Number(question?.points)) ? Math.max(0, Number(question.points)) : 1000;
   const scoring = question?.scoring || pageSettings?.scoring || "partial";
   let base = 0;
-  if (question?.type === "single" || scoring === "all_or_nothing") {
+  if (quizAskType(question) === "single" || scoring === "all_or_nothing") {
     base = allCorrect ? points : 0;
   } else if (correctIds.size > 0) {
     base = (matched / correctIds.size) * points;

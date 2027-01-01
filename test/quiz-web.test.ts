@@ -397,3 +397,162 @@ test("LAN quiz server accepts ordering and date answers through /api/quiz/answer
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("LAN quiz players vote to continue a round card through /api/quiz/vote-round", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-quiz-web-round-"));
+  const quizPage = {
+    id: "Q3",
+    title: "Round quiz",
+    private: false,
+    locked: false,
+    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_speed_bonus: false, quiz_intro_animate: false },
+    blocks: [
+      h("Round 1"), quizBlock({ round: "Round 1", roundTime: 0 }),
+      { type: "divider" },
+      h("Capital of France?"), todo("Paris", true), todo("London", false), quizBlock({ timeLimit: 0, answerDelay: 0 }),
+    ],
+  };
+  const core = {
+    async request(cmd: string, args: any = {}) {
+      if (cmd === "workspace_info") return { allow_web: true, allow_web_writes: true };
+      if (cmd === "page") return JSON.parse(JSON.stringify(quizPage));
+      throw new Error(`denied command ${cmd}`);
+    },
+  };
+  const port = 50100 + Math.floor(Math.random() * 400);
+  const server = createWebShareServer({ core: core as any, getRoot: () => dir, configFile: join(dir, "web-server.json") });
+  try {
+    await server.start({ bindAddress: "127.0.0.1", port, password: "pw" });
+    const share: any = await server.addShare({ kind: "quiz", targetId: "Q3", permission: "read", title: "Round quiz" });
+    const origin = `http://127.0.0.1:${port}`;
+    const hostInfo: any = server.quizState(share.token, true);
+    const passcode = hostInfo.joinPasscode;
+    const join = async (name: string) => {
+      const r = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name, passcode }) });
+      const body: any = await r.json();
+      return { body, cookie: (r.headers.get("set-cookie") || "").split(";")[0]! };
+    };
+    const ada = await join("Ada");
+    const grace = await join("Grace");
+    assert.equal(server.quizCommand(share.token, "start").ok, true);
+    const stateRound: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(stateRound.quiz.phase, "round");
+    assert.equal(stateRound.quiz.round.voteEnabled, true);
+    assert.equal(stateRound.quiz.round.votes, 0);
+    assert.equal(stateRound.quiz.round.playerCount, 2);
+    assert.equal(stateRound.quiz.you.votedRound, false);
+    const vote = (who: any) => fetch(`${origin}/api/quiz/vote-round`, {
+      method: "POST",
+      headers: { cookie: who.cookie, "content-type": "application/json", origin, "x-csrf-token": who.body.csrf },
+      body: JSON.stringify({}),
+    });
+    // CSRF still guards the vote route.
+    const noCsrf = await fetch(`${origin}/api/quiz/vote-round`, { method: "POST", headers: { cookie: ada.cookie, "content-type": "application/json", origin }, body: JSON.stringify({}) });
+    assert.equal(noCsrf.status, 403);
+    // One vote: still on the round card, visible to host and players.
+    assert.equal((await vote(ada)).status, 200);
+    const afterOne: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(afterOne.quiz.phase, "round");
+    assert.equal(afterOne.quiz.round.votes, 1);
+    assert.equal(afterOne.quiz.you.votedRound, true);
+    const hostMid: any = server.quizState(share.token, true);
+    assert.equal(hostMid.round.votes, 1);
+    assert.equal(hostMid.players.find((p: any) => p.name === "Ada").votedRound, true);
+    assert.equal(hostMid.players.find((p: any) => p.name === "Grace").votedRound, false);
+    // The last vote continues into the first question for everyone.
+    assert.equal((await vote(grace)).status, 200);
+    const afterAll: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: grace.cookie } })).json();
+    assert.equal(afterAll.quiz.phase, "question");
+    assert.equal(afterAll.quiz.question.type, "single");
+  } finally {
+    try { server.stop("cleanup"); } catch { /* ignore */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("LAN quiz server serves memory questions: show content first, then the question and answers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-quiz-web-memory-"));
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  writeFileSync(join(dir, "assets", "group.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const quizPage = {
+    id: "Q4",
+    title: "Memory",
+    private: false,
+    locked: false,
+    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_speed_bonus: false, quiz_intro_animate: false },
+    blocks: [
+      { type: "image", text: "![Group photo](assets/group.png)" },
+      { type: "paragraph", text: "???" },
+      h("How many people wore blue shirts?"),
+      { type: "paragraph", text: "???" },
+      todo("4", false), todo("6", true), todo("8", false),
+      quizBlock({ type: "memory", showTime: 2, timeLimit: 20, points: 1000, answerDelay: 0 }),
+    ],
+  };
+  const core = {
+    async request(cmd: string, args: any = {}) {
+      if (cmd === "workspace_info") return { allow_web: true, allow_web_writes: true };
+      if (cmd === "page") return JSON.parse(JSON.stringify(quizPage));
+      throw new Error(`denied command ${cmd}`);
+    },
+  };
+  const port = 50500 + Math.floor(Math.random() * 400);
+  const server = createWebShareServer({ core: core as any, getRoot: () => dir, configFile: join(dir, "web-server.json") });
+  try {
+    await server.start({ bindAddress: "127.0.0.1", port, password: "pw" });
+    const share: any = await server.addShare({ kind: "quiz", targetId: "Q4", permission: "read", title: "Memory" });
+    const origin = `http://127.0.0.1:${port}`;
+    const hostInfo: any = server.quizState(share.token, true);
+    const passcode = hostInfo.joinPasscode;
+    const join = async (name: string) => {
+      const r = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name, passcode }) });
+      const body: any = await r.json();
+      return { body, cookie: (r.headers.get("set-cookie") || "").split(";")[0]! };
+    };
+    const ada = await join("Ada");
+    const now = Date.now();
+    assert.equal(server.quizCommand(share.token, "start").ok, true);
+    const hostShow: any = server.quizState(share.token, true);
+    assert.equal(hostShow.question.type, "memory");
+    assert.equal(hostShow.question.askType, "single");
+    assert.ok(hostShow.showUntil > now + 1000, "show content runs for ~2 seconds");
+    assert.equal(hostShow.optionsReady, false);
+    const stateShow: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(stateShow.quiz.question.type, "memory");
+    assert.equal(stateShow.quiz.question.askType, "single");
+    assert.equal(stateShow.quiz.question.showMedia[0].path, "assets/group.png");
+    assert.equal(stateShow.quiz.question.options.length, 0, "options hidden during the show");
+    assert.ok(stateShow.quiz.showUntil > now);
+    // The media path is allowed for phones.
+    const media = await fetch(`${origin}/api/quiz/media?path=assets%2Fgroup.png`, { headers: { cookie: ada.cookie } });
+    assert.equal(media.status, 200);
+    // The show ends on tick: the question opens with its answers and timer.
+    await new Promise((r) => setTimeout(r, Math.max(0, hostShow.showUntil - Date.now()) + 50));
+    assert.equal(server.quizTick(share.token, hostShow.showUntil), true);
+    const hostQ: any = server.quizState(share.token, true);
+    assert.equal(hostQ.showUntil, null);
+    assert.equal(hostQ.optionsReady, true);
+    assert.equal(hostQ.question.options.length, 3);
+    assert.equal(hostQ.question.promptText, "How many people wore blue shirts?");
+    const stateQ: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(stateQ.quiz.question.promptText, "How many people wore blue shirts?");
+    const rightId = stateQ.quiz.question.options.find((o: any) => o.text === "6").id;
+    const post = (who: any, optionIds: string[]) => fetch(`${origin}/api/quiz/answer`, {
+      method: "POST",
+      headers: { cookie: who.cookie, "content-type": "application/json", origin, "x-csrf-token": who.body.csrf },
+      body: JSON.stringify({ questionId: stateQ.quiz.question.id, optionIds }),
+    });
+    assert.equal((await post(ada, [rightId])).status, 200);
+    const resQ: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(resQ.quiz.phase, "results");
+    assert.equal(resQ.quiz.questionSummary.kind, "options");
+    assert.equal(resQ.quiz.you.score, 1000);
+    // Phone client renders the memory show screen.
+    const quizJs = await (await fetch(`${origin}/quiz.js`)).text();
+    assert.match(quizJs, /memoryShowActive/);
+    assert.match(quizJs, /quiz-memory-card/);
+  } finally {
+    try { server.stop("cleanup"); } catch { /* ignore */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

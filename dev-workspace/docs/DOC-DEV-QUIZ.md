@@ -22,7 +22,7 @@ quiz_sounds: true
 quiz_speed_bonus: true
 quiz_theme: baseless
 section: SEC-DEV-PLAY
-summary: Single answer, multiple answers, closest number, put in order and pick a date — with rounds, timers and explanations.
+summary: Single answer, multiple answers, closest number, put in order, pick a date and memory (show, then ask) — with rounds, timers and explanations.
 tags: [dev, quiz]
 ---
 ## Which planet is closest to the Sun?
@@ -289,5 +289,57 @@ Questions with an image and a per-question background.
   "timeLimit": 15,
   "points": 1000,
   "explanation": "A rectangle is the only one that does not have rotational symmetry in the same way."
+}
+```
+
+---
+
+![Group photo](assets/04/04bc7d79f60fcf7067160a237a05c629d298b8b1d74edd64b75fb87c8f40e115.png){width=480}
+
+???
+
+## How many people wore blue shirts?
+
+???
+
+- [ ] 4
+- [x] 6
+- [ ] 8
+- [ ] 10
+
+```quiz
+{
+  "id": "q-memory-blue",
+  "type": "memory",
+  "askType": "single",
+  "showTime": 8,
+  "timeLimit": 20,
+  "points": 1000,
+  "explanation": "Look closely: six people are wearing blue shirts."
+}
+```
+
+---
+
+![Group photo](assets/04/04bc7d79f60fcf7067160a237a05c629d298b8b1d74edd64b75fb87c8f40e115.png){width=480}
+
+???
+
+## How many people were smiling?
+
+```quiz
+{
+  "id": "q-memory-smiling",
+  "type": "memory",
+  "askType": "number",
+  "showTime": 6,
+  "answer": 9,
+  "step": 1,
+  "min": 0,
+  "max": 20,
+  "thousands": false,
+  "timeLimit": 20,
+  "points": 1000,
+  "explanation": "Nine people were smiling."
 }
 ```
