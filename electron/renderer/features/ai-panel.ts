@@ -17,6 +17,7 @@ import { normalizeDatabasePlan, normalizeAddColumnArgs } from "../../ai-database
 import { buildAiDrawing } from "../../ai-drawing.js";
 import { AI_FEATURE_GUIDE_TOPICS, featureGuideFor } from "../../ai-feature-guide.js";
 import { checkQuizPage } from "../quiz-model.js";
+import { normalizeAttachments, attachmentFromDataUrl, attachmentFromBase64, attachmentDataUrl, imagePathsFromBlocks, mimeFromName, MAX_AI_ATTACHMENTS } from "../../ai-attachments.js";
 import type { ElBuilder } from "./types.js";
 
 export interface AiPanelContext {
@@ -24,6 +25,7 @@ export interface AiPanelContext {
   aiConfigured: any;
   aiInlineAssistEnabled: any;
   api: any;
+  attachmentUrl: (rel: string) => string;
   buttonMappingSources: any;
   buttonTableName: any;
   canAddImages: any;
@@ -48,7 +50,7 @@ export interface AiPanelContext {
 }
 
 export function createAiPanelFeature(ctx: AiPanelContext) {
-  const { AI_PROVIDER_FALLBACK, aiConfigured, aiInlineAssistEnabled, api, buttonMappingSources, buttonTableName, canAddImages, compressImageForStorage, confirmDialog, el, getButtonColumnDefs, openElement, openLibrary, openSettings, openWorkspaceView, platform, realTableId, refreshAiWorkspace, refreshWorkspaceMeta, reload, render, savePageRequest, showToast, state, workspaceReadonly } = ctx;
+  const { AI_PROVIDER_FALLBACK, aiConfigured, aiInlineAssistEnabled, api, attachmentUrl, buttonMappingSources, buttonTableName, canAddImages, compressImageForStorage, confirmDialog, el, getButtonColumnDefs, openElement, openLibrary, openSettings, openWorkspaceView, platform, realTableId, refreshAiWorkspace, refreshWorkspaceMeta, reload, render, savePageRequest, showToast, state, workspaceReadonly } = ctx;
   async function buildButtonAiContext(ctxSnapshot: any = {}) {
     const [tablesRes, libRes] = await Promise.all([
       api.request("tables", { exclude_private: true }).catch(() => null),
@@ -544,9 +546,13 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
   function renderAiMessage(msg: any) {
     if (!msg || typeof msg !== "object") return null;
     if (msg.role === "user") {
+      const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
       return el("div", { class: "ai-msg user" },
         el("div", { class: "ai-msg-label" }, "You"),
-        el("div", { class: "ai-msg-body" }, String(msg.content || "")),
+        atts.length ? el("div", { class: "ai-msg-attachments" },
+          ...atts.map((a: any) => el("img", { class: "ai-msg-attachment", src: attachmentDataUrl(a), alt: a.name || "Attached image", title: a.name || "" })),
+        ) : null,
+        String(msg.content || "").trim() ? el("div", { class: "ai-msg-body" }, String(msg.content || "")) : null,
       );
     }
     if (msg.role === "assistant") {
@@ -588,6 +594,22 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     const pending = state.ai.pendingConfirm;
     if (!pending) return null;
     const tc = pending.toolCall || {};
+    if (tc.name === "web_image") {
+      const a = tc.arguments || {};
+      const rawUrl = String(a.url || "");
+      const safePreview = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+      return el("div", { class: "ai-confirm-card ai-confirm-image", role: "alertdialog", "aria-label": "Allow image download" },
+        el("div", { class: "ai-confirm-title" }, "Allow downloading this image from the internet?"),
+        safePreview ? el("img", { class: "ai-confirm-image-preview", src: safePreview, alt: a.alt || "Image preview", loading: "lazy" }) : null,
+        el("div", { class: "ai-confirm-desc" }, describeToolCall(tc.name, a)),
+        el("div", { class: "ai-confirm-note" }, "The image is downloaded into this workspace as an asset so it can be shown in a page, cover, slide or quiz question. Only allow images you trust."),
+        el("div", { class: "ai-confirm-actions" },
+          el("button", { class: "small-btn", type: "button", onclick: () => resolveAiConfirmation(false) }, "Deny"),
+          el("button", { class: "small-btn", type: "button", title: `Allow all images from ${aiImageHostOf(rawUrl) || "this site"} for this chat`, onclick: () => resolveAiConfirmation("host") }, "Allow this site"),
+          el("button", { class: "small-btn confirm-danger", type: "button", onclick: () => resolveAiConfirmation(true) }, "Allow once"),
+        ),
+      );
+    }
     return el("div", { class: "ai-confirm-card", role: "alertdialog", "aria-label": "Confirm destructive AI action" },
       el("div", { class: "ai-confirm-title" }, "Confirm action"),
       el("div", { class: "ai-confirm-desc" }, describeToolCall(tc.name, tc.arguments || {})),
@@ -600,11 +622,49 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     );
   }
 
+  /** Hostname of an image URL (for the "allow this site for this chat" shortcut). */
+  function aiImageHostOf(url: any): string {
+    try { return new URL(String(url || "")).hostname.toLowerCase(); } catch { return ""; }
+  }
+
+  /** True when the user already allowed images from this URL's site in this chat. */
+  function aiImageHostAllowed(chat: any, url: any): boolean {
+    const host = aiImageHostOf(url);
+    if (!host || !chat) return false;
+    const list = Array.isArray(chat.imageAllowedHosts) ? chat.imageAllowedHosts : [];
+    return list.includes(host);
+  }
+
+  /** A web_image call is pre-approved when its site was allowed for this chat. */
+  function aiImageHostAllowedForCall(chat: any, tc: any): boolean {
+    return !!(tc && tc.name === "web_image" && aiImageHostAllowed(chat, tc.arguments && tc.arguments.url));
+  }
+
+  function rememberAiImageHost(chat: any, url: any): void {
+    const host = aiImageHostOf(url);
+    if (!host || !chat) return;
+    const list = Array.isArray(chat.imageAllowedHosts) ? chat.imageAllowedHosts : [];
+    if (!list.includes(host)) {
+      list.push(host);
+      chat.imageAllowedHosts = list.slice(-40);
+    }
+  }
+
+  /** Ask the user to allow downloading one internet image (web_image tool or
+   *  an inline remote image in update_page). Resolves true when allowed;
+   *  "host" results are remembered for the chat. */
+  async function confirmAiImageDownload(chat: any, url: any, alt: any = ""): Promise<boolean> {
+    if (aiImageHostAllowed(chat, url)) return true;
+    const res: any = await requestAiConfirmation({ name: "web_image", arguments: { url: String(url || ""), ...(alt ? { alt: String(alt) } : {}) } });
+    if (res === "host") { rememberAiImageHost(chat, url); return true; }
+    return res === true;
+  }
+
   function resolveAiConfirmation(allow: any) {
     const pending = state.ai.pendingConfirm;
     if (!pending) return;
     state.ai.pendingConfirm = null;
-    pending.resolve(!!allow);
+    pending.resolve(allow === "host" ? "host" : !!allow);
     render();
   }
 
@@ -747,6 +807,99 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     handle.addEventListener("pointercancel", finish);
   }
 
+  /** Pending image attachments for the next user message (not yet sent). */
+  function aiPendingAttachments(): any[] {
+    if (!Array.isArray(state.ai.pendingAttachments)) state.ai.pendingAttachments = [];
+    return state.ai.pendingAttachments;
+  }
+
+  function addAiAttachments(list: any[]) {
+    const norm = normalizeAttachments(list);
+    if (!norm.length) { showToast("Only image files can be attached"); return; }
+    const cur = aiPendingAttachments();
+    const room = Math.max(0, MAX_AI_ATTACHMENTS - cur.length);
+    const added = norm.slice(0, room);
+    if (norm.length > room) showToast(`At most ${MAX_AI_ATTACHMENTS} images per message`);
+    cur.push(...added);
+    render();
+  }
+
+  function removeAiAttachment(index: number) {
+    const cur = aiPendingAttachments();
+    if (index >= 0 && index < cur.length) cur.splice(index, 1);
+    render();
+  }
+
+  function fileToDataUrl(file: any): Promise<string> {
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      } catch { resolve(""); }
+    });
+  }
+
+  async function attachAiFiles(files: any[]) {
+    const images = (Array.isArray(files) ? files : [...(files || [])]).filter((f: any) => f && (String(f.type || "").startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(String(f.name || ""))));
+    if (!images.length) return;
+    const out = [];
+    for (const f of images) {
+      const url = await fileToDataUrl(f);
+      const att = attachmentFromDataUrl(url, String(f.name || "image"));
+      if (att) out.push(att);
+    }
+    if (!out.length) { showToast("Could not read the image"); return; }
+    addAiAttachments(out);
+  }
+
+  async function attachAiImageFromPicker() {
+    let r = null;
+    try { r = await api.pickImage?.(); } catch (e: any) { r = { error: String((e && e.message) || e) }; }
+    if (!r) return; // cancelled
+    if (r.error) { showToast(String(r.error)); return; }
+    const mime = mimeFromName(r.name) || "image/png";
+    const att = attachmentFromBase64(r.base64, mime, r.name || "image");
+    if (!att) { showToast("That image cannot be attached"); return; }
+    addAiAttachments([att]);
+  }
+
+  /** Attach the images on the currently open page (or its selected blocks). */
+  function aiPageImageAttachments(): Array<{ path: string; alt: string; dataUrl: string }> {
+    const cur = state.selection && state.selection.kind === "page" ? state.selection : null;
+    const blocks = cur && cur.data && Array.isArray(cur.data.blocks) ? cur.data.blocks : [];
+    return imagePathsFromBlocks(blocks).map((x: any) => ({ path: x.path, alt: x.alt, dataUrl: attachmentUrl ? attachmentUrl(x.path) : "" }));
+  }
+
+  async function attachAiPageImages() {
+    const imgs = aiPageImageAttachments().slice(0, MAX_AI_ATTACHMENTS);
+    if (!imgs.length) { showToast("No images on the current page"); return; }
+    const out = [];
+    for (const img of imgs) {
+      try {
+        const res = await fetch(img.dataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], String(img.path.split("/").pop() || "image"), { type: blob.type || mimeFromName(img.path) || "image/png" });
+        const url = await fileToDataUrl(file);
+        const att = attachmentFromDataUrl(url, img.alt || String(img.path.split("/").pop() || "image"));
+        if (att) out.push(att);
+      } catch { /* skip unreadable asset */ }
+    }
+    if (!out.length) { showToast("Could not read the page images"); return; }
+    addAiAttachments(out);
+  }
+
+  /** Short line telling the user what the configured model can do with images. */
+  function renderAiCapabilityLine() {
+    const caps = state.ai.prefs && state.ai.prefs.capabilities;
+    if (!caps || !caps.summary) return null;
+    return el("div", { class: `form-hint ai-capability-line ai-capability-${caps.canViewImages === true ? "vision" : caps.canViewImages === false ? "text" : "unknown"}`, title: caps.summary },
+      el("span", { class: "mi", "aria-hidden": "true" }, caps.canViewImages === true ? "visibility" : caps.canViewImages === false ? "visibility_off" : "help"),
+      " ", caps.summary,
+    );
+  }
+
   function renderAiPanel() {
     if (!state.ai.prefs.enabled || !state.ai.open) return null;
     const p = state.ai.prefs;
@@ -796,13 +949,54 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     input.addEventListener("keydown", (e: any) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendAiMessage(input.value); }
     });
-    const sendBtn = el("button", { class: "ai-send-btn primary", type: "button", disabled: state.ai.busy ? "" : null, onclick: () => sendAiMessage(input.value) }, "Send");
+    // Attach images: paste, drop or the attach button.
+    input.addEventListener("paste", (e: any) => {
+      const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f: any) => String(f.type || "").startsWith("image/"));
+      if (!files.length) return;
+      e.preventDefault();
+      void attachAiFiles(files);
+    });
+    const fileInput = el("input", { type: "file", accept: "image/*", multiple: "multiple", class: "ai-attach-file-input", "aria-hidden": "true", tabindex: "-1" });
+    fileInput.style.display = "none";
+    fileInput.addEventListener("change", () => { void attachAiFiles([...fileInput.files]); fileInput.value = ""; });
+    const pendingAtts = aiPendingAttachments();
+    const caps = p.capabilities || null;
+    const textBlind = !!(caps && caps.canViewImages === false);
+    const pageImages = aiPageImageAttachments();
+    const canSend = !state.ai.busy && !!(String(state.ai.draft || "").trim() || pendingAtts.length);
+    const sendBtn = el("button", { class: "ai-send-btn primary", type: "button", disabled: canSend ? null : "", onclick: () => sendAiMessage(input.value) }, "Send");
+    const attachRow = el("div", { class: "ai-composer-attach-row" },
+      fileInput,
+      el("button", {
+        class: "ai-attach-btn", type: "button", title: "Attach an image (or paste one into the message)",
+        disabled: state.ai.busy ? "" : null, "aria-label": "Attach image",
+        onclick: () => { void attachAiImageFromPicker(); },
+      }, el("span", { class: "mi", "aria-hidden": "true" }, "attach_file"), "Image"),
+      pageImages.length
+        ? el("button", {
+            class: "ai-attach-btn ai-attach-page-images", type: "button",
+            title: `Attach the images on this page (${pageImages.length})`,
+            disabled: state.ai.busy ? "" : null,
+            onclick: () => { void attachAiPageImages(); },
+          }, el("span", { class: "mi", "aria-hidden": "true" }, "photo_library"), `Page images (${pageImages.length})`)
+        : null,
+      textBlind ? el("span", { class: "form-hint ai-attach-blind-note", title: caps.summary }, "This model cannot view images — it will ask you to describe them.") : null,
+    );
+    const attChips = pendingAtts.length ? el("div", { class: "ai-composer-attachments" },
+      ...pendingAtts.map((att: any, i: number) => el("span", { class: "ai-attachment-chip", title: att.name || "image" },
+        el("img", { class: "ai-attachment-thumb", src: attachmentDataUrl(att), alt: att.name || "Attached image" }),
+        el("span", { class: "ai-attachment-name" }, att.name || "image"),
+        el("button", { class: "ai-attachment-remove", type: "button", title: "Remove image", "aria-label": `Remove ${att.name || "image"}`, onclick: () => removeAiAttachment(i) }, "×"),
+      )),
+    ) : null;
     const composer = el("div", { class: "ai-composer" },
       missing.length ? el("div", { class: "ai-config-warning" },
         `AI needs ${missing.join(" and ")}.`,
         el("button", { class: "small-btn", type: "button", onclick: () => { state.ai.open = false; openSettings({ tab: "ai" }); } }, "Open AI settings"),
       ) : null,
+      attChips,
       input,
+      attachRow,
       el("div", { class: "ai-composer-actions" },
         el("div", { class: "ai-composer-left" },
           renderAiModeControl(modeInfo),
@@ -812,6 +1006,14 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
         sendBtn,
       ),
     );
+    composer.addEventListener("dragover", (e: any) => { if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); composer.classList.add("ai-drop-target"); } });
+    composer.addEventListener("dragleave", () => composer.classList.remove("ai-drop-target"));
+    composer.addEventListener("drop", (e: any) => {
+      e.preventDefault();
+      composer.classList.remove("ai-drop-target");
+      const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+      if (files.length) void attachAiFiles(files);
+    });
     const sheetHeight = Number.isFinite(state.ai.sheetHeight) ? state.ai.sheetHeight : AI_SHEET_DEFAULT_FRACTION;
     const panelWidth = aiPanelWidth();
     syncAiPanelWidth(panelWidth);
@@ -840,6 +1042,7 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       dragHandle,
       header,
       el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
+      renderAiCapabilityLine(),
       isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
       msgHost,
       composer,
@@ -879,13 +1082,15 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       if (m.role === "tool") {
         return { role: "tool", toolCallId: m.toolCallId || "", name: m.name || "", content: m.content || "", isError: m.ok === false || m.denied === true };
       }
-      return { role: "user", content: m.content || "" };
+      const atts = normalizeAttachments(m.attachments);
+      return { role: "user", content: m.content || "", ...(atts.length ? { attachments: atts } : {}) };
     });
   }
 
   async function sendAiMessage(raw: any) {
     const text = String(raw ?? state.ai.draft ?? "").trim();
-    if (!text || state.ai.busy) return;
+    const attachments = normalizeAttachments(aiPendingAttachments());
+    if ((!text && !attachments.length) || state.ai.busy) return;
     if (!state.ai.prefs.enabled) {
       openSettings({ tab: "ai" });
       return;
@@ -893,11 +1098,13 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     const chat = ensureActiveAiChat();
     const now = new Date().toISOString();
     if (!chat.title || chat.title === "New chat") {
-      chat.title = text.length > 60 ? `${text.slice(0, 59)}…` : text;
+      const seed = text || attachments.map((a: any) => a.name || "Image").join(", ") || "Image chat";
+      chat.title = seed.length > 60 ? `${seed.slice(0, 59)}…` : seed;
     }
-    chat.messages.push({ role: "user", content: text });
+    chat.messages.push({ role: "user", content: text, ...(attachments.length ? { attachments } : {}) });
     chat.updatedAt = now;
     state.ai.draft = "";
+    state.ai.pendingAttachments = [];
     state.ai.error = "";
     state.ai.busy = true;
     persistAiChats();
@@ -978,8 +1185,10 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
           continue;
         }
         let allowed = true;
-        if (toolRequiresConfirmation(tc.name, tc.arguments)) {
-          allowed = await requestAiConfirmation(tc);
+        if (toolRequiresConfirmation(tc.name, tc.arguments) && !aiImageHostAllowedForCall(chat, tc)) {
+          const decision: any = await requestAiConfirmation(tc);
+          if (decision === "host") { rememberAiImageHost(chat, tc.arguments && tc.arguments.url); allowed = true; }
+          else allowed = decision === true;
         }
         if (!allowed) {
           chat.messages.push({
@@ -1050,7 +1259,7 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
   }
 
   /** Download remote markdown image lines into workspace assets for Web mode page writes. */
-  async function materializeAiPageImages(markdown: any, { max = 12, fetchImage = null }: any = {}) {
+  async function materializeAiPageImages(markdown: any, { max = 12, fetchImage = null, confirm = null }: any = {}) {
     const source = String(markdown ?? "");
     const images = extractRemoteImageLines(source, { max });
     if (!images.length) return { markdown: source, saved: [], failed: [] };
@@ -1059,6 +1268,7 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     const saved = [];
     const failed = [];
     const imagesAllowed = canAddImages();
+    const chat = activeAiChat();
     for (const image of images) {
       const alt = String(image.alt || "image").replace(/[\[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim() || "image";
       try {
@@ -1070,6 +1280,10 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
           saved.push({ line: image.line, alt, url: image.url, path: cached.path, cached: true });
           continue;
         }
+        // Downloading an image from the internet needs the user's permission
+        // (per image; allowing the site covers the rest of this chat).
+        const confirmed = confirm ? await confirm(image) : await confirmAiImageDownload(chat, image.url, alt);
+        if (!confirmed) throw new Error("The user denied downloading this image");
         let r = null;
         try { r = await imageFetch?.({ url: image.url }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
         if (!r || !r.ok) throw new Error((r && r.error) || "Image download failed");
@@ -1292,6 +1506,41 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
         try { r = await api.aiWebFetch?.({ url: String(a.url || ""), maxChars: a.maxChars }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
         if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Could not fetch page" };
         return { ok: true, page: r.page || null };
+      }
+      case "web_image": {
+        const url = String(a.url || "").trim();
+        if (!/^https?:\/\//i.test(url)) return { ok: false, error: "url must be an http(s) URL" };
+        if (!canAddImages()) return { ok: false, error: "Images are disabled in this workspace" };
+        const alt = String(a.alt || "").trim();
+        const cacheKey = `${state.root || ""}::${url}`;
+        const cached = aiWebImageCache.get(cacheKey);
+        if (cached) return { ok: true, path: cached.path, url, name: cached.name || "", ...(alt ? { alt } : {}), cached: true };
+        let r = null;
+        try { r = await api.aiWebImage?.({ url }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
+        if (!r || !r.ok) return { ok: false, error: (r && r.error) || "Image download failed" };
+        const img = r.image || r;
+        if (!img || !img.base64) return { ok: false, error: "Image download returned no data" };
+        const processed = await compressImageForStorage(img.name || "image.png", img.base64, img.contentType || "");
+        const st = await aiRequest("store_asset", { filename: processed.name || "image.webp", data_base64: processed.base64 });
+        if (!st.ok) return { ok: false, error: st.error || "Could not store image" };
+        const path = st.result.path;
+        if (aiWebImageCache.size >= 120) aiWebImageCache.clear();
+        aiWebImageCache.set(cacheKey, { path, name: img.name || "" });
+        await reload();
+        return { ok: true, path, url, name: img.name || "", ...(alt ? { alt } : {}) };
+      }
+      case "set_cover": {
+        const kind = a.kind === "database" ? "database" : a.kind === "page" ? "page" : "";
+        if (!kind) return { ok: false, error: "kind must be page or database" };
+        const id = String(a.id || "").trim();
+        if (!id) return { ok: false, error: "id is required" };
+        const cover = a.cover === null || a.cover === undefined || a.cover === "" ? null : String(a.cover);
+        const reqArgs: any = { kind, id, cover };
+        if (a.cover_pos !== undefined && a.cover_pos !== null && a.cover_pos !== "") reqArgs.cover_pos = Math.max(0, Math.min(100, Math.round(Number(a.cover_pos) || 0)));
+        const r = await aiRequest("set_cover", reqArgs);
+        if (!r.ok) return { ok: false, error: r.error };
+        await reload();
+        return { ok: true, kind, id, cover };
       }
       case "open_item": {
         if (a.kind === "page" || a.kind === "database") {
@@ -1631,7 +1880,10 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
           el("span", { class: "form-hint" }, "Use Claude CLI if Claude Code is installed and signed in, or choose an API provider."),
         ),
         el("label", { class: "form-label" }, "Assistant panel", panelSel, el("span", { class: "form-hint" }, "Choose where the assistant lives: adaptive, always on the right, or always a bottom sheet.")),
-        el("label", { class: "form-label" }, "Model", modelInput, el("span", { class: "form-hint" }, "Leave blank to use the provider's default model.")),
+        el("label", { class: "form-label" }, "Model", modelInput,
+          el("span", { class: "form-hint" }, "Leave blank to use the provider's default model."),
+          prefs.capabilities && prefs.capabilities.summary ? el("span", { class: "form-hint ai-settings-capability" }, prefs.capabilities.summary) : null,
+        ),
         baseRow,
         keyRow,
         cliHint,

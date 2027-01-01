@@ -30,10 +30,20 @@ export function resolveProviderConfig(prefs, { claudeCliAvailable = true } = {})
   };
 }
 
+/** Keep only image attachments that carry base64 data (`{ mime, data }`). */
+function sanitizeAttachments(list) {
+  return (Array.isArray(list) ? list : []).filter((a) => a && typeof a === "object"
+    && typeof a.mime === "string" && /^image\/[a-z0-9.+-]+$/i.test(a.mime)
+    && typeof a.data === "string" && a.data.trim().length > 0)
+    .slice(0, 12)
+    .map((a) => ({ mime: a.mime.toLowerCase(), data: a.data.trim(), name: typeof a.name === "string" ? a.name.slice(0, 120) : "" }));
+}
+
 function sanitizeMessages(messages) {
   return (Array.isArray(messages) ? messages : []).filter((m) => m && typeof m === "object" && typeof m.role === "string").map((m) => ({
     role: m.role,
     content: typeof m.content === "string" ? m.content : String(m.content ?? ""),
+    attachments: sanitizeAttachments(m.attachments),
     toolCalls: Array.isArray(m.toolCalls)
       ? m.toolCalls.filter((t) => t && typeof t === "object" && typeof t.name === "string" && t.name).map((t, i) => ({
           id: String(t.id || `tool_${i + 1}`),
@@ -87,7 +97,12 @@ export function toAnthropicMessages(messages = []) {
   };
   for (const m of sanitizeMessages(messages)) {
     if (m.role === "user") {
-      pushUserBlocks([{ type: "text", text: m.content }]);
+      const blocks = [];
+      for (const att of m.attachments) {
+        blocks.push({ type: "image", source: { type: "base64", media_type: att.mime, data: att.data } });
+      }
+      if (m.content || !blocks.length) blocks.push({ type: "text", text: m.content });
+      pushUserBlocks(blocks);
     } else if (m.role === "assistant") {
       const blocks = [];
       if (m.content) blocks.push({ type: "text", text: m.content });
@@ -109,7 +124,16 @@ export function toOpenAiMessages(messages = [], systemPrompt = "") {
   const out = [];
   if (systemPrompt) out.push({ role: "system", content: systemPrompt });
   for (const m of sanitizeMessages(messages)) {
-    if (m.role === "user") out.push({ role: "user", content: m.content });
+    if (m.role === "user") {
+      if (m.attachments.length) {
+        const parts = [];
+        if (m.content) parts.push({ type: "text", text: m.content });
+        for (const att of m.attachments) parts.push({ type: "image_url", image_url: { url: `data:${att.mime};base64,${att.data}` } });
+        out.push({ role: "user", content: parts });
+      } else {
+        out.push({ role: "user", content: m.content });
+      }
+    }
     else if (m.role === "assistant") {
       const msg = { role: "assistant", content: m.content || "" };
       if (m.toolCalls.length) {
@@ -301,7 +325,10 @@ export function buildClaudeCliPrompt({ systemPrompt = "", messages = [], tools =
   lines.push("## Conversation so far");
   for (const m of sanitizeMessages(messages)) {
     if (m.role === "user") {
-      lines.push(`\nUser: ${m.content}`);
+      const note = m.attachments.length
+        ? `\n[${m.attachments.length} image attachment${m.attachments.length === 1 ? "" : "s"} omitted — this text-only provider cannot display images: ${m.attachments.map((a) => a.name || a.mime).join(", ")}. Ask the user what the image shows if it matters.]`
+        : "";
+      lines.push(`\nUser: ${m.content}${note}`);
     } else if (m.role === "assistant") {
       if (m.content) lines.push(`\nAssistant: ${m.content}`);
       if (m.toolCalls.length) {

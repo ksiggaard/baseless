@@ -2,6 +2,7 @@
 // Pure so tests can verify exactly what context and memory the assistant gets.
 import { aiModePrompt, normalizeAiMode } from "./ai-modes.js";
 import { buildFeatureGuideIndex } from "./ai-feature-guide.js";
+import { aiCapabilityPrompt } from "./ai-capabilities.js";
 
 function clip(text, max) {
   const s = typeof text === "string" ? text : String(text ?? "");
@@ -44,6 +45,7 @@ export function buildSystemPrompt({
   tools = [],
   includeToolSchemas = false,
   mode = "chat",
+  capabilities = null,
 } = {}) {
   const activeMode = normalizeAiMode(mode);
   const parts = [];
@@ -59,6 +61,7 @@ export function buildSystemPrompt({
     "Be concise, practical and honest. Use the user's language. Do not expose API keys or secrets, and never write secrets into workspace memory or skills.",
   ].join(" "));
   parts.push(section("Mode", aiModePrompt(activeMode)));
+  parts.push(section("Model capabilities", aiCapabilityPrompt(capabilities)));
   parts.push(section("Advanced feature playbook (progressive disclosure)", buildFeatureGuideIndex()));
   if (workspaceName || platform) {
     parts.push(section("Session", `Workspace: ${workspaceName || "(unnamed)"}\nPlatform: ${platform || "unknown"}`));

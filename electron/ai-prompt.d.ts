@@ -9,4 +9,5 @@ export declare function buildSystemPrompt(input?: {
   tools?: any[];
   includeToolSchemas?: boolean;
   mode?: string;
+  capabilities?: { provider?: string; providerLabel?: string; model?: string; canViewImages?: boolean | "unknown" } | null;
 }): string;

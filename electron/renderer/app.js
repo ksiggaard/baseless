@@ -236,9 +236,9 @@ const state = {
   settingsTab: "regional", // active tab in the Settings view: regional | themes | application | ai | maintenance | about
   workspaceTab: "workspaces", // active tab in the Workspace view: workspaces | current | remote
   ai: {
-    prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto" },
+    prefs: { enabled: false, provider: "anthropic", model: "", effectiveModel: "", baseUrl: "", hasApiKey: false, needsKey: true, needsBaseUrl: false, isCli: false, claudeCliAvailable: false, providers: [], panelPosition: "auto", capabilities: null },
     workspace: { instructions: "", memory: "", skills: [], clientMemory: "", readonly: false },
-    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null, modeMenuOpen: false, chatsMenuOpen: false,
+    chats: [], activeChatId: null, open: false, busy: false, draft: "", error: "", pendingConfirm: null, modeMenuOpen: false, chatsMenuOpen: false, pendingAttachments: [],
     mode: normalizeAiMode(localStorage.getItem("baseless.aiMode")),
     sheetHeight: AI_SHEET_DEFAULT_FRACTION,
     panelWidth: (() => {
@@ -674,7 +674,7 @@ const {
   getBlockMenu, setBlockMenu,
 } = blockControlsFeature;
 const aiPanelFeature = createAiPanelFeature({
-  AI_PROVIDER_FALLBACK, platform: APP_PLATFORM, aiConfigured, aiInlineAssistEnabled, api,
+  AI_PROVIDER_FALLBACK, platform: APP_PLATFORM, aiConfigured, aiInlineAssistEnabled, api, attachmentUrl: (...args) => iconPickerFeature.attachmentUrl(...args),
   buttonMappingSources, buttonTableName, canAddImages: (...args) => appRuntimeFeature.canAddImages(...args), compressImageForStorage, confirmDialog: (...args) => sidebarFeature.confirmDialog(...args), el: (...args) => appRuntimeFeature.el(...args),
   getButtonColumnDefs, openElement: (...args) => appRuntimeFeature.openElement(...args), openLibrary: (...args) => appRuntimeFeature.openLibrary(...args), openSettings: (...args) => appRuntimeFeature.openSettings(...args), openWorkspaceView: (...args) => appRuntimeFeature.openWorkspaceView(...args), realTableId: (...args) => appRuntimeFeature.realTableId(...args),
   refreshAiWorkspace: (...args) => appRuntimeFeature.refreshAiWorkspace(...args), refreshWorkspaceMeta, reload: (...args) => appRuntimeFeature.reload(...args), render: (...args) => appShellFeature.render(...args), savePageRequest: (...args) => appRuntimeFeature.savePageRequest(...args), showToast: (...args) => sidebarFeature.showToast(...args), state,

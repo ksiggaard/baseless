@@ -243,3 +243,50 @@ test("assistant copy distinguishes local chat storage from sending messages to t
   assert.doesNotMatch(readme, /Chats stay on/);
   assert.match(readme, /messages go to the provider you choose/i);
 });
+
+test("assistant supports image attachments, model capability hints and permission-gated internet images", () => {
+  const mainSrc = readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+  // Attachments in the panel: attach button, paste, drop, chips, message thumbnails; page images.
+  for (const token of [
+    "aiPendingAttachments", "attachAiFiles", "attachAiImageFromPicker", "attachAiPageImages", "aiPageImageAttachments",
+    "ai-composer-attach-row", "ai-composer-attachments", "ai-attachment-chip", "ai-msg-attachments", "ai-msg-attachment",
+    "ai-drop-target", "ai-attach-blind-note", "pendingAttachments",
+  ]) {
+    assert.ok(aiPanel.includes(token), `ai panel includes ${token}`);
+  }
+  assert.match(aiPanel, /input\.addEventListener\("paste"/);
+  assert.match(aiPanel, /addEventListener\("drop"/);
+  // Messages sent to the provider carry the attachments.
+  assert.match(aiPanel, /normalizeAttachments\(m\.attachments\)[\s\S]{0,80}attachments: atts/);
+  // Model capability hint in the panel + settings + warning for text-only models.
+  assert.match(aiPanel, /renderAiCapabilityLine/);
+  assert.match(aiPanel, /ai-capability-line/);
+  assert.match(aiPanel, /ai-settings-capability/);
+  assert.match(aiPanel, /This model cannot view images/);
+  assert.match(aiPanel, /aiAttach.*canViewImages === false|textBlind/);
+  assert.match(mainSrc, /buildSystemPrompt\(\{[\s\S]{0,900}capabilities/);
+  assert.match(mainSrc, /prepareMessagesForCapability\(/);
+  assert.match(mainSrc, /aiModelCapabilities\(/);
+  assert.match(mainSrc, /capabilities: aiModelCapabilities\(prefs\)/);
+  // web_image tool + per-image confirmation + allow-this-site shortcut + execute case.
+  assert.match(aiPanel, /case "web_image":/);
+  assert.match(aiPanel, /case "set_cover":/);
+  assert.match(aiPanel, /confirmAiImageDownload/);
+  assert.match(aiPanel, /aiImageHostAllowedForCall/);
+  assert.match(aiPanel, /rememberAiImageHost/);
+  assert.match(aiPanel, /Allow downloading this image from the internet\?/);
+  assert.match(aiPanel, /Allow this site/);
+  assert.match(aiPanel, /ai-confirm-image-preview/);
+  // Inline remote images in update_page also ask permission before downloading.
+  assert.match(aiPanel, /confirmAiImageDownload\(chat, image\.url, alt\)/);
+  // Styles exist.
+  assert.match(css, /\.ai-composer-attachments\s*\{/);
+  assert.match(css, /\.ai-attachment-chip\s*\{/);
+  assert.match(css, /\.ai-confirm-image-preview\s*\{/);
+  assert.match(css, /\.ai-capability-line\s*\{/);
+  // Guide documents the new capabilities.
+  assert.match(guide, /attach(?:ed)? (?:an )?image|image attachment/i);
+  assert.match(guide, /cannot view images|can view images|capabilit/i);
+  assert.match(guide, /web_image/);
+  assert.match(guide, /permission|confirmation|allow/i);
+});

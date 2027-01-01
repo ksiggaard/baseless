@@ -79,8 +79,26 @@ export const AI_TOOLS = [
     }, ["url"]),
   },
   {
+    name: "web_image",
+    description: "Download an image from a public internet URL into the workspace as a local asset and return its path (for example assets/ab/abc123.webp). Every download asks the user for permission first (per image; they can allow the whole site for this chat). Use the returned asset path to inject the image: an image block in page markdown (`![alt](assets/...)`), a page/database cover (`set_cover`, or `update_page` properties.cover), a slides background (`\"background\": \"assets/...\"` in the slide settings block) or slide image block, or a quiz question image / memory show image / backgroundImage. Never write a remote https:// image URL into a page — Baseless image blocks only render workspace assets. Available in Build and Web modes.",
+    inputSchema: schema({
+      url: str("Public http(s) image URL to download into the workspace"),
+      alt: str("Optional short description used for the image alt text"),
+    }, ["url"]),
+  },
+  {
+    name: "set_cover",
+    description: "Set or clear a page or database cover image: cover is a workspace asset path (for example assets/ab/abc123.webp, get one with web_image), a gradient like 'gradient:forest', or null to remove it. cover_pos (0-100) adjusts the vertical position. For images from the internet, download them with web_image first (it asks the user).",
+    inputSchema: schema({
+      kind: { type: "string", enum: ["page", "database"], description: "What to cover" },
+      id: str("Page or database id"),
+      cover: { type: ["string", "null"], description: "Workspace asset path, gradient:<name>, or null to clear" },
+      cover_pos: num("Optional vertical position 0-100"),
+    }, ["kind", "id", "cover"]),
+  },
+  {
     name: "create_page",
-    description: "Create a new page with markdown content, optional parent/section and optional page properties. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block. Math blocks use fenced ```math LaTeX and graphing calculator blocks use fenced ```graph y=f(x) lines (add `preview` to hide formulas). For a Slides page pass properties:{page_type:'slides'} and separate slides with standalone --- lines. For a Quiz page pass properties:{page_type:'quiz', quiz_shuffle_answers:true} (randomize correct answer order), write standalone --- lines between questions and a standalone ??? line before answer to-dos ([x] correct, [ ] wrong), load the 'quizzes' feature guide first and call check_quiz after writing. For advanced blocks/buttons/charts/summaries call read_feature_guide first.",
+    description: "Create a new page with markdown content, optional parent/section and optional page properties. Safe: does not overwrite anything. For tables use a GitHub-flavored Markdown pipe table with a header row and separator (`| A | B |` then `| --- | --- |`); it is converted into a proper Baseless table block. Math blocks use fenced ```math LaTeX and graphing calculator blocks use fenced ```graph y=f(x) lines (add `preview` to hide formulas). For a Slides page pass properties:{page_type:'slides'} and separate slides with standalone --- lines. For a Quiz page pass properties:{page_type:'quiz', quiz_shuffle_answers:true} (randomize correct answer order), write standalone --- lines between questions and a standalone ??? line before answer to-dos ([x] correct, [ ] wrong), load the 'quizzes' feature guide first and call check_quiz after writing. For images from the internet call web_image first (it asks the user), then use the returned assets/... path in an image block or properties.cover; for covers also see set_cover. For advanced blocks/buttons/charts/summaries call read_feature_guide first.",
     inputSchema: schema({
       title: str("Page title"),
       markdown: str("Initial page body as markdown"),
@@ -91,7 +109,7 @@ export const AI_TOOLS = [
   },
   {
     name: "update_page",
-    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, checkboxes, quotes, dividers, code fences, ```math LaTeX blocks, ```graph y=f(x) graphing-calculator blocks (add `preview` to hide formulas), `::: columns` layouts, `[label](url)` links, page links `[[DOC-id]]`, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property); set {page_type:'slides'} for Slides. For a Quiz page set {page_type:'quiz', quiz_shuffle_answers:true} (randomize correct answer order), separate questions with standalone --- lines, put ??? before answer to-dos ([x] correct, [ ] wrong), load the 'quizzes' feature guide first and call check_quiz after writing. Call read_feature_guide before writing advanced blocks (button/chart/summary/inline-database fences), formulas/date/button configs, or advanced views.",
+    description: "Update an existing page. mode:'append' adds markdown to the end; mode:'replace' overwrites the page body (requires user confirmation). Write Baseless blocks in markdown: headings (`##`), bullet/numbered lists, checkboxes, quotes, dividers, code fences, ```math LaTeX blocks, ```graph y=f(x) graphing-calculator blocks (add `preview` to hide formulas), `::: columns` layouts, `[label](url)` links, page links `[[DOC-id]]`, standalone `![alt](https://...)` image lines (in Web mode remote images are downloaded into the workspace as image blocks), and GitHub-flavored Markdown pipe tables with a header row and separator (`| A | B |` then `| --- | --- |`), which are converted into proper Baseless table blocks. properties patches page properties (null removes a property); set {page_type:'slides'} for Slides. For a Quiz page set {page_type:'quiz', quiz_shuffle_answers:true} (randomize correct answer order), separate questions with standalone --- lines, put ??? before answer to-dos ([x] correct, [ ] wrong), load the 'quizzes' feature guide first and call check_quiz after writing. For an image from the internet call web_image first (it asks the user) and embed the returned assets/... path in an image block, cover (properties.cover / set_cover), slide background or quiz question. Call read_feature_guide before writing advanced blocks (button/chart/summary/inline-database fences), formulas/date/button configs, or advanced views.",
     inputSchema: schema({
       id: str("Page id"),
       title: str("Optional new title"),
@@ -388,6 +406,8 @@ export function toolRequiresConfirmation(name, args = {}) {
   if (DESTRUCTIVE_NAMES.has(name)) return true;
   if (name === "update_page" && args && args.mode === "replace") return true;
   if (name === "save_skill") return true;
+  // Downloading an image from the internet always asks the user first.
+  if (name === "web_image") return true;
   if ((name === "update_workspace_memory" || name === "update_client_memory") && args && args.mode === "replace") return true;
   return false;
 }
@@ -412,6 +432,8 @@ const TOOL_LABELS = {
   create_drawing: "Create drawing",
   web_search: "Search the web",
   web_fetch: "Read web page",
+  web_image: "Download image",
+  set_cover: "Set cover",
   create_page: "Create page",
   update_page: "Update page",
   create_database: "Create database",

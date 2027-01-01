@@ -854,3 +854,23 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
   .main:has(.welcome) { padding: 16px 14px; }
 }
 
+/* Assistant image attachments and internet-image permissions. */
+.ai-capability-line { display: flex; align-items: center; gap: 4px; padding: 4px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.ai-capability-line .mi { font-size: 14px; }
+.ai-capability-text .mi { color: var(--muted); }
+.ai-composer-attachments { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-attachment-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px 3px 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); font-size: 11px; max-width: 180px; }
+.ai-attachment-thumb { width: 26px; height: 26px; object-fit: cover; border-radius: 5px; flex: none; }
+.ai-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ai-attachment-remove { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.ai-attachment-remove:hover { color: var(--text); }
+.ai-composer-attach-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ai-attach-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; padding: 3px 8px; }
+.ai-attach-btn:hover { color: var(--text); border-color: var(--accent); }
+.ai-attach-btn .mi { font-size: 15px; }
+.ai-attach-blind-note { color: var(--muted); }
+.ai-composer.ai-drop-target { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.ai-msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ai-msg-attachment { max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--line); object-fit: cover; }
+.ai-confirm-image-preview { display: block; max-width: 100%; max-height: 180px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; margin: 6px 0; }
+.ai-settings-capability { color: var(--muted); }
