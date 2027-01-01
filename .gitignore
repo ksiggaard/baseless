@@ -5,3 +5,5 @@ electron/renderer/features/*.js
 dist/
 core/target/
 .baseless/
+
+web/dist/

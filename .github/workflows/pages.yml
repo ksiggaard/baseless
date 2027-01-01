@@ -1,0 +1,72 @@
+name: Pages
+
+# Publishes the marketing one-pager in `web/` to GitHub Pages.
+# Runs on every push to main, after every successful Release workflow
+# (release-* tags), and on a daily schedule so the download section is
+# rebuilt from the latest GitHub Release even when nothing was pushed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "scripts/build-site.mjs"
+      - "docs/guide/docs/07-commands.md"
+      - "electron/assets/icon.svg"
+      - "package.json"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # For workflow_run use the exact commit of the Release workflow.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build site (fetches the latest release snapshot)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional custom domain; set a repository variable to emit CNAME.
+          BASELESS_SITE_CNAME: ${{ vars.BASELESS_SITE_CNAME }}
+        run: node scripts/build-site.mjs --out web/dist
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

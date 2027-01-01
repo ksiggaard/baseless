@@ -19,6 +19,7 @@
     "build:renderer": "node scripts/build-renderer-features.mjs",
     "build:dev-workspace": "node scripts/build-dev-workspace.mjs",
     "build:ai-feature-guide": "node scripts/build-ai-feature-guide.mjs",
+    "build:site": "node scripts/build-site.mjs",
     "build:hljs": "esbuild electron/renderer/hljs-entry.js --bundle --format=esm --minify --outfile=electron/renderer/hljs.bundle.js",
     "dist": "npm run build:renderer && electron-builder --publish never",
     "dist:linux": "npm run build:renderer && electron-builder --linux AppImage --x64 --publish never",

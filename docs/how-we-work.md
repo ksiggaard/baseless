@@ -88,6 +88,19 @@ workspace menu).
   when shipping a changed guide so installed copies refresh.
 - See ADR-0009.
 
+## 6b. Keep the marketing site current (mandatory)
+
+`web/` is the public one-pager and end-user guide set published to GitHub
+Pages by `.github/workflows/pages.yml` (ADR-0160). Whenever a user-visible
+feature, setting, shortcut, storage/sync option or protocol command changes,
+update the matching `web/guides/*.md` guide in the same change as the bundled
+guide. Write for non-technical users: showcase what it does before how, keep
+implementation jargon out, and keep advanced tools (Git, S3, relations,
+rollups, formulas, sharing, AI) explained step by step. The protocol command
+table is generated from `docs/guide/docs/07-commands.md`; `test/site.test.ts`
+guards the folder, guide coverage and workflow. Build locally with
+`npm run build:site` (output in `web/dist/`, never commit it).
+
 ## 7. Database migrations (workspace format changes)
 
 Any release that modifies the on-disk **workspace** structure or semantics
