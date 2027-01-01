@@ -284,6 +284,8 @@ function uiPrefsInfo(targetWindow = null) {
     ...prefs,
     defaultAuthor: defaultAuthorName(),
     canHideAppMenu: process.platform !== "darwin",
+    windowControlsSide: process.platform === "linux" && prefs.windowControlsSide === "left" ? "left" : "right",
+    canChooseWindowControlsSide: process.platform === "linux",
     customTopBarActive: active,
     customTopBarRestartRequired: prefs.customTopBar !== active,
   };

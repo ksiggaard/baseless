@@ -11,6 +11,8 @@
     "electron/renderer/clipboard.js",
     "electron/renderer/clipboard.d.ts",
     "electron/renderer/row-value.js",
+    "electron/renderer/window-controls.js",
+    "electron/renderer/window-controls.d.ts",
     "electron/renderer/table-sort.js",
     "electron/renderer/database-search.js",
     "electron/renderer/relation-model.js",

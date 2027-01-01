@@ -1,6 +1,7 @@
 export interface UiPrefs {
   hideAppMenu: boolean;
   customTopBar: boolean;
+  windowControlsSide: "left" | "right";
   author: string;
   imageQuality: number;
   mcpEnabled: boolean;
@@ -22,6 +23,10 @@ export declare function applyMenuBarVisibility(
   prefs: Partial<UiPrefs> | null | undefined,
   platform?: string,
 ): void;
+export declare function windowControlsSide(
+  prefs: Partial<UiPrefs> | null | undefined,
+  platform?: string,
+): "left" | "right" | null;
 export declare function customTopBarWindowOptions(
   prefs: Partial<UiPrefs> | null | undefined,
   platform?: string,

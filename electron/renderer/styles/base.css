@@ -237,6 +237,9 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 #app.has-custom-topbar { padding-top: 36px; }
 .custom-topbar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 180; display: flex; align-items: center; gap: 6px; padding: 0 0 0 10px; background: var(--topbar); border-bottom: 1px solid var(--line); color: var(--text); -webkit-app-region: drag; user-select: none; }
 .custom-topbar.is-mac { padding-left: 78px; padding-right: 8px; }
+.custom-topbar.controls-left { padding-left: 132px; }
+.custom-topbar-controls.controls-left { order: -1; }
+#app.has-custom-topbar.controls-left .content { padding-left: 132px; }
 .custom-topbar-brand { display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 2px; font-size: 12.5px; flex: 0 1 auto; }
 .custom-topbar-mark { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--accent); flex: none; }
 .custom-topbar-mark svg { display: block; width: 18px; height: 18px; }
