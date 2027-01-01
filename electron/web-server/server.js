@@ -502,6 +502,19 @@ export function createWebShareServer({ core, getRoot, configFile, onChange = () 
       if (!result.duplicate) notifyRoom(ctx.share.token);
       return json(res, 200, { ok: true, accepted: true, duplicate: !!result.duplicate, revision: room.revision });
     }
+    if (req.method === "POST" && p === "/api/quiz/vote-round") {
+      const ctx = shareForReq(req);
+      if (ctx.error) return json(res, ctx.status, { ok: false, error: ctx.error });
+      const bad = requireMutation(req, url, ctx);
+      if (bad) return json(res, 403, { ok: false, error: bad });
+      if (ctx.share.kind !== "quiz") return json(res, 400, { ok: false, error: "not a quiz room" });
+      const room = rooms.get(ctx.share.token);
+      if (!room) return json(res, 410, { ok: false, error: "quiz room is no longer available" });
+      const result = room.voteRound(ctx.session.id, Date.now());
+      if (!result.ok) return json(res, /disabled|no round/i.test(String(result.error || "")) ? 409 : 400, { ok: false, error: result.error || "could not vote" });
+      if (!result.duplicate) notifyRoom(ctx.share.token);
+      return json(res, 200, { ok: true, duplicate: !!result.duplicate, continued: !!result.continued, revision: room.revision });
+    }
     if (p === "/api/tree" && req.method === "GET") {
       const ctx = shareForReq(req);
       if (ctx.error) return json(res, ctx.status, { ok: false, error: ctx.error });

@@ -128,6 +128,50 @@ the page frontmatter. Questions are normal blocks separated by standalone
   tolerance)`, where tolerance is half a unit of the chosen precision) or
   **Closest date wins all points** (`"closest"`: the closest guess(es) take
   all points, ties share). Date questions do not use `???` or answers.
+- **Memory (👀)** — pick **Question type → Memory (show, then ask)** (or set
+  `"type": "memory"` and `"askType"` in the hidden `quiz` block). The
+  question first shows some content for a few seconds — an image, a group
+  photo, text, video, audio or a chart — and then hides it and asks a question
+  about it. Typical use: show a group photo, then ask *How many people wore
+  blue shirts?* or *How many people were smiling?*. Write the show content
+  before a first `???`, the question between the first `???` and a second
+  `???`, and the answer options after the second `???` (for choice
+  follow-ups):
+
+  ````markdown
+  ![Group photo](assets/group.png)
+
+  ???
+
+  ## How many people wore blue shirts?
+
+  ???
+
+  [ ] 4
+  [x] 6
+  [ ] 8
+
+  ```quiz
+  {"type": "memory", "askType": "single", "showTime": 10, "timeLimit": 20}
+  ```
+  ````
+
+  - `showTime` (seconds, default 10): how long the show content stays on
+    screen. A countdown runs on the host screen and phones; the question and
+    answers only appear when it ends. The host can press **Show the question**
+    to reveal it early.
+  - `askType` chooses what is asked after the show: `single` (default), `multiple`,
+    `number` (closest guess), `ordering` (put in order) or `date` (pick a
+    date). Everything about the follow-up works exactly like that question
+    type — options after the second `???` for `single`/`multiple`, or the
+    `answer`/`items`/`precision` settings for `number`/`ordering`/`date` (in
+    which case only one `???` is needed and the question follows it).
+  - The show content is shown on **both the host screen and phones**; the
+    question prompt and answers appear everywhere when the show ends.
+  - In the editor, **Question type → Memory** adds **Show time (s)** and
+    **Then ask** controls under the type selector, and **⚙ Question
+    settings…** has a **Memory** section plus the follow-up's own settings
+    (target number, ordering items, date precision/answer, scoring).
 - Prompt text supports inline Markdown: `**bold**`, `*italic*`, `~~strike~~`,
   `` `code` `` and links render properly on the host screen, phone and preview
   instead of showing raw stars.
@@ -261,6 +305,14 @@ Easy questions to get going.
   plus a hidden `quiz` block with `round` (the round title) and `roundTime`.
 - **Manual by default** (`roundTime` 0 or omitted): play pauses on the round
   title card until the host presses **Start** on the host screen.
+- **Vote to continue** — on a manual round card, players on their phones can
+  press **Ready to continue**. Anyone can trigger it; when every player in
+  the room is ready the quiz moves on to the first question of the round
+  (before the host presses Start). The host and phones show how many players
+  are ready, and the host screen shows a ✓ beside each ready player. This is
+  on by default (`quiz_round_vote: true`); turn it off in **⚙ Quiz settings →
+  Players can vote to continue rounds** to make the round wait for the host
+  only (the page property is `quiz_round_vote`).
 - Set `roundTime` to a number of seconds (for example `10`) to **auto-resume**
   after that time; the host can still start the round early. A countdown shows
   on the host and phones.
@@ -378,6 +430,10 @@ and edited in one dialog; the preview header keeps a short summary):
   timer (and any answer delay/video wait) only begins once the card is done, so
   a full timer runs after it. Set `quiz_intro_animate: false` (or toggle it
   off) to go straight to the question.
+- **Players can vote to continue rounds** (`quiz_round_vote`, on by default)
+  lets players press **Ready to continue** on a round title card; when
+  everyone is ready the quiz moves on without waiting for the host. Turn it
+  off to make rounds wait for the host's **Start** button only.
 - **Speed bonus** scales earned points by remaining time (on by default).
 - **Auto-advance** moves to the next question after results (on by default).
 - **Shuffle questions** (`quiz_shuffle_questions`) shuffles the question order

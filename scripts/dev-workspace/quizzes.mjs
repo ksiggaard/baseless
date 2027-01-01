@@ -1,11 +1,12 @@
 // Quiz showcase: every question type (single, multiple, closest number,
-// put in order, pick a date), rounds, page settings, images and per-question
-// backgrounds.
+// put in order, pick a date, memory), rounds, page settings, images and
+// per-question backgrounds.
 import { makePng } from "./assets.mjs";
 
 export function addQuizzes(b) {
   const bgA = b.addAsset(makePng(320, 180, 11, [[34, 50, 92], [236, 172, 92]]), "png");
   const bgB = b.addAsset(makePng(320, 180, 12, [[60, 100, 80], [232, 228, 160]]), "png");
+  const group = b.addAsset(makePng(480, 270, 13, [[80, 96, 150], [236, 200, 160]]), "png");
 
   b.addPage({
     id: "DOC-DEV-QUIZ",
@@ -27,7 +28,7 @@ export function addQuizzes(b) {
     quiz_shuffle_answers: false,
     quiz_theme: "baseless",
     quiz_background: bgA,
-    summary: "Single answer, multiple answers, closest number, put in order and pick a date — with rounds, timers and explanations.",
+    summary: "Single answer, multiple answers, closest number, put in order, pick a date and memory (show, then ask) — with rounds, timers and explanations.",
     tags: ["dev", "quiz"],
     body: [
       "## Which planet is closest to the Sun?",
@@ -171,6 +172,37 @@ export function addQuizzes(b) {
       "",
       "```quiz",
       JSON.stringify({ id: "q-odd-one", timeLimit: 15, points: 1000, explanation: "A rectangle is the only one that does not have rotational symmetry in the same way." }, null, 2),
+      "```",
+      "",
+      "---",
+      "",
+      "![Group photo](" + group + "){width=480}",
+      "",
+      "???",
+      "",
+      "## How many people wore blue shirts?",
+      "",
+      "???",
+      "",
+      "- [ ] 4",
+      "- [x] 6",
+      "- [ ] 8",
+      "- [ ] 10",
+      "",
+      "```quiz",
+      JSON.stringify({ id: "q-memory-blue", type: "memory", askType: "single", showTime: 8, timeLimit: 20, points: 1000, explanation: "Look closely: six people are wearing blue shirts." }, null, 2),
+      "```",
+      "",
+      "---",
+      "",
+      "![Group photo](" + group + "){width=480}",
+      "",
+      "???",
+      "",
+      "## How many people were smiling?",
+      "",
+      "```quiz",
+      JSON.stringify({ id: "q-memory-smiling", type: "memory", askType: "number", showTime: 6, answer: 9, step: 1, min: 0, max: 20, thousands: false, timeLimit: 20, points: 1000, explanation: "Nine people were smiling." }, null, 2),
       "```",
     ].join("\n") + "\n",
   });

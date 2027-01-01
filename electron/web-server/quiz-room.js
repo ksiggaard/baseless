@@ -2,6 +2,13 @@
 // Electron imports: the LAN server, desktop host player and tests share it.
 import { scoreQuizAnswer, scoreNumberGuesses, scoreOrderingAnswer, scoreDateGuesses, parseDateAnswer, formatDateAnswer, dateTimelineRange, orderingItemIds, splitPromptBlocks } from "../renderer/quiz-model.js";
 
+/** The type actually asked: memory questions wrap another question type. */
+function askTypeOf(q) {
+  if (!q) return "";
+  if (q.type === "memory") return ["single", "multiple", "number", "ordering", "date"].includes(q.askType) ? q.askType : "single";
+  return q.type;
+}
+
 function shuffled(list, random) {
   const out = [...list];
   for (let i = out.length - 1; i > 0; i--) {
@@ -51,13 +58,13 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   const questions = (settings.shuffleQuestions ? shuffled(baseQuestions, random) : baseQuestions).map((q) => {
     // Ordering questions: shuffle the display order so the correct sequence is
     // not listed verbatim; the item ids still carry the correct order.
-    if (q && q.type === "ordering" && Array.isArray(q.items) && q.items.length > 1) {
+    if (q && askTypeOf(q) === "ordering" && Array.isArray(q.items) && q.items.length > 1) {
       const items = pushedApart(q.items, random);
       return { ...q, items };
     }
     // Date questions: the parsed question answer is already in the page's
     // quiz model; keep it for scoring at the question's precision.
-    if (q && q.type === "date") {
+    if (q && askTypeOf(q) === "date") {
       return {
         ...q,
         datePrecision: q.precision || "year",
@@ -109,8 +116,13 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   let waitingForVideo = false;
   let videoDone = true;
   let introUntil = null;
+  let showUntil = null;
   let roundAutoResumeAt = null;
   let pendingRoundQuestion = null;
+  // Players who voted to continue the open round card (optional convenience —
+  // the host can always start the round; when everyone has voted it continues).
+  const roundVotes = new Set();
+  const roundVoteEnabled = () => settings.roundVote !== false;
 
   const bump = () => { revision++; };
   const currentQuestion = () => (questionIndex >= 0 && questionIndex < questions.length ? questions[questionIndex] : null);
@@ -119,14 +131,21 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const q = currentQuestion();
     if (!q) return null;
     const showOptions = (optionsReady && phase === "question") || phase === "results" || phase === "finished";
-    const isNumber = q.type === "number";
-    const isOrdering = q.type === "ordering";
-    const isDate = q.type === "date";
+    const ask = askTypeOf(q);
+    const isNumber = ask === "number";
+    const isOrdering = ask === "ordering";
+    const isDate = ask === "date";
     const base = {
       id: q.id,
       index: questionIndex,
       type: q.type,
-      kind: isNumber ? "number" : isOrdering ? "ordering" : isDate ? "date" : q.type === "multiple" ? "multiple" : "single",
+      ...(q.type === "memory" ? {
+        askType: ask,
+        showTime: Number(q.showTime) || 0,
+        showText: q.showText || "",
+        showMedia: Array.isArray(q.showMedia) ? JSON.parse(JSON.stringify(q.showMedia)) : [],
+      } : {}),
+      kind: isNumber ? "number" : isOrdering ? "ordering" : isDate ? "date" : ask === "multiple" ? "multiple" : "single",
       promptText: q.promptText,
       // Headline + following paragraphs, so host and phones style the first
       // prompt block as the headline and the rest as smaller body text.
@@ -147,13 +166,23 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       ...(isOrdering ? { items: (displayItems(q)).map((it) => ({ id: it.id, text: it.text })), scoring: q.scoring === "partial" ? "partial" : "exact", points: q.points } : {}),
       ...(isDate ? { precision: q.datePrecision || "year", timeline: dateTimelineRange({ precision: q.datePrecision || "year", answer: questionDateTarget(q), min: q.min, max: q.max }), scoring: q.scoring === "closest" ? "closest" : "proximity", points: q.points } : {}),
     };
-    if (isNumber && (includeCorrect || phase !== "question")) base.answer = q.answer;
+    // While a memory question is still showing its content, keep the number
+    // target and other answers out of every payload (the host screen is public).
+    const showing = showUntil != null;
+    if (isNumber && (includeCorrect || phase !== "question") && !showing) base.answer = q.answer;
     if (isDate && phase === "results" || isDate && phase === "finished") {
       const t = questionDateTarget(q);
       base.answer = t ? formatDateAnswer(t.year, t.month, t.day, q.datePrecision || q.precision || "year") : "";
     }
     if (isOrdering && (phase === "results" || phase === "finished")) base.correctOrder = orderingItemIds(q);
     return base;
+  }
+
+  /** Milliseconds a memory question's show content stays on screen. */
+  function memoryShowMs(q) {
+    if (!q || q.type !== "memory") return 0;
+    const s = Number(q.showTime);
+    return Number.isFinite(s) && s > 0 ? Math.round(s * 1000) : 0;
   }
 
   function hasYouTubeMedia(q) {
@@ -174,6 +203,9 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       icon: rs.icon || "",
       media: Array.isArray(rs.media) ? JSON.parse(JSON.stringify(rs.media)) : [],
       autoResumeAt: roundAutoResumeAt,
+      voteEnabled: roundVoteEnabled(),
+      votes: roundVotes.size,
+      playerCount: players.size,
       questionIndex,
     };
   }
@@ -183,6 +215,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const idx = questionIndex;
     roundAutoResumeAt = null;
     pendingRoundQuestion = null;
+    roundVotes.clear();
     startQuestion(idx, at);
     return true;
   }
@@ -197,6 +230,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       optionsReady = false;
       waitingForVideo = false;
       introUntil = null;
+      showUntil = null;
       startedAt = null;
       deadlineAt = null;
       optionsAvailableAt = null;
@@ -204,6 +238,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       autoAdvanceAt = null;
       lockedAt = null;
       pendingRoundQuestion = index;
+      roundVotes.clear();
       const t = Math.max(0, Number(nextQ.roundStart.timeLimit) || 0);
       roundAutoResumeAt = t > 0 ? at + t * 1000 : null;
       bump();
@@ -218,13 +253,24 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     shownAt = at;
     const q = currentQuestion();
     const delayMs = Math.max(0, Number(q && q.answerDelay) || 0) * 1000;
+    const showMs = memoryShowMs(q);
     waitingForVideo = hasYouTubeMedia(q);
     videoDone = !waitingForVideo;
+    showUntil = null;
     // Intro cue first: the question is on screen, but the options are withheld
     // and the timer has not started. Everything else is measured from when the
     // intro finishes.
     if (introEnabled) {
       introUntil = at + introDuration;
+      optionsReady = false;
+      optionsAvailableAt = null;
+      startedAt = null;
+      deadlineAt = null;
+    } else if (showMs > 0 && q.type === "memory") {
+      // Memory question: show the content first (the question and answers are
+      // withheld until the show countdown ends).
+      introUntil = null;
+      showUntil = at + showMs;
       optionsReady = false;
       optionsAvailableAt = null;
       startedAt = null;
@@ -258,6 +304,15 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   function finishIntro(at) {
     introUntil = null;
     const q = currentQuestion();
+    const showMs = memoryShowMs(q);
+    if (showMs > 0 && q.type === "memory") {
+      showUntil = at + showMs;
+      optionsReady = false;
+      optionsAvailableAt = null;
+      startedAt = null;
+      deadlineAt = null;
+      return;
+    }
     if (waitingForVideo) {
       optionsReady = false;
       optionsAvailableAt = null;
@@ -270,6 +325,28 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     optionsAvailableAt = optionsReady ? at : at + delayMs;
     startedAt = optionsAvailableAt;
     deadlineAt = q && q.timeLimit > 0 ? optionsAvailableAt + q.timeLimit * 1000 : null;
+  }
+
+  /** A memory question's show countdown finished (or the host revealed the
+   *  question early): hide the show content, then run the normal pre-options
+   *  wait (video or answer delay) and the question timer. */
+  function finishShow(at) {
+    if (showUntil == null) return false;
+    showUntil = null;
+    const q = currentQuestion();
+    if (waitingForVideo) {
+      optionsReady = false;
+      optionsAvailableAt = null;
+      startedAt = null;
+      deadlineAt = null;
+      return true;
+    }
+    const delayMs = Math.max(0, Number(q && q.answerDelay) || 0) * 1000;
+    optionsReady = delayMs <= 0;
+    optionsAvailableAt = optionsReady ? at : at + delayMs;
+    startedAt = optionsAvailableAt;
+    deadlineAt = q && q.timeLimit > 0 ? optionsAvailableAt + q.timeLimit * 1000 : null;
+    return true;
   }
 
   function finishVideo(at = now(), { skipWait = false } = {}) {
@@ -347,14 +424,14 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     if (phase !== "question" || !q) return { ok: false, error: "no open question" };
     let payload = explicit;
     if (payload === undefined) {
-      if (q.type === "number") payload = [Number.isFinite(Number(q.answer)) ? Number(q.answer) + (random() < 0.5 ? -1 : 1) * Math.max(1, Math.round(Math.abs(Number(q.answer) || 10) * 0.08 * (0.4 + random()))) : 0];
-      else if (q.type === "ordering") {
+      if (askTypeOf(q) === "number") payload = [Number.isFinite(Number(q.answer)) ? Number(q.answer) + (random() < 0.5 ? -1 : 1) * Math.max(1, Math.round(Math.abs(Number(q.answer) || 10) * 0.08 * (0.4 + random()))) : 0];
+      else if (askTypeOf(q) === "ordering") {
         const ids = orderingItemIds(q);
         const n = ids.length;
         const out = ids.slice();
         if (random() > 0.35 && n > 1) { const i = Math.floor(random() * (n - 1)); [out[i], out[i + 1]] = [out[i + 1], out[i]]; }
         payload = out;
-      } else if (q.type === "date") {
+      } else if (askTypeOf(q) === "date") {
         const precision = q.datePrecision || q.precision || "year";
         const base = questionDateTarget(q);
         const offsetUnits = [0, 1, 2, 5, 10][Math.floor(random() * 5)] * (random() < 0.5 ? -1 : 1);
@@ -365,7 +442,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
         const correct = options.filter((o) => o.correct);
         const wrong = options.filter((o) => !o.correct);
         let choose = [];
-        if (q.type === "single") {
+        if (askTypeOf(q) === "single") {
           choose = [random() < 0.6 || !wrong.length ? (correct[0] || options[0]) : wrong[Math.floor(random() * wrong.length)]];
         } else {
           for (const o of correct) if (random() < 0.7) choose.push(o);
@@ -387,17 +464,23 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const p = String(path || "");
     if (!p) return false;
     if (settings.backgroundImage && settings.backgroundImage === p) return true;
-    return questions.some((q) => q.backgroundImage === p || (q.roundStart && q.roundStart.backgroundImage === p) || (q.roundStart && (q.roundStart.media || []).some((m) => m && m.path === p)) || (q.media || []).some((m) => m && m.path === p));
+    return questions.some((q) => q.backgroundImage === p || (q.roundStart && q.roundStart.backgroundImage === p) || (q.roundStart && (q.roundStart.media || []).some((m) => m && m.path === p)) || (q.media || []).some((m) => m && m.path === p) || (q.showMedia || []).some((m) => m && m.path === p));
   }
 
   function removePlayer(id) {
-    const ok = players.delete(String(id || ""));
-    if (ok) bump();
+    const pid = String(id || "");
+    const ok = players.delete(pid);
+    if (ok) {
+      roundVotes.delete(pid);
+      if (roundVotesComplete()) finishRound(now());
+      else bump();
+    }
     return ok;
   }
 
   function start(at = now(), opts = {}) {
     if (phase !== "lobby") return { ok: false, error: "quiz already started" };
+    roundVotes.clear();
     if (!questions.length) return { ok: false, error: "quiz has no valid questions" };
     const raw = Number(opts && opts.startIndex);
     const idx = Number.isFinite(raw) ? Math.max(0, Math.min(questions.length - 1, Math.trunc(raw))) : 0;
@@ -430,7 +513,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
    * guess(es) win the points, so awarding happens here for every player. */
   function scoreOpenNumberQuestion(at) {
     const q = currentQuestion();
-    if (!q || q.type !== "number") return;
+    if (!q || askTypeOf(q) !== "number") return;
     const guesses = [];
     for (const p of players.values()) {
       const a = p.answers.get(q.id);
@@ -457,7 +540,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
    *  needs the final permutation and the speed bonus per player). */
   function scoreOpenOrderingQuestion(at) {
     const q = currentQuestion();
-    if (!q || q.type !== "ordering") return;
+    if (!q || askTypeOf(q) !== "ordering") return;
     for (const p of players.values()) {
       const a = p.answers.get(q.id);
       if (!a || !Array.isArray(a.order)) continue;
@@ -476,7 +559,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   /** Date guesses are ranked when the question locks: proximity or closest. */
   function scoreOpenDateQuestion(at) {
     const q = currentQuestion();
-    if (!q || q.type !== "date") return;
+    if (!q || askTypeOf(q) !== "date") return;
     const guesses = [];
     for (const p of players.values()) {
       const a = p.answers.get(q.id);
@@ -499,6 +582,43 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       a.distanceLabel = r.distanceLabel ?? null;
       p.score += r.points;
     }
+  }
+
+  /** If every player currently in the room has voted to continue the round,
+   *  continue it. Only applies while the round card is open. */
+  function roundVotesComplete() {
+    if (phase !== "round" || !roundVoteEnabled()) return false;
+    if (players.size === 0) return false;
+    for (const p of players.values()) {
+      if (!p.simulatedVote && !roundVotes.has(p.id)) return false;
+    }
+    return true;
+  }
+
+  /** A player votes to continue the open round card. Idempotent; once every
+   *  player has voted the round continues automatically (same as host Start).
+   *  Returns `{ok, duplicate?, continued?}`; disabled when quiz_round_vote is
+   *  false. */
+  function voteRound(playerId, at = now()) {
+    if (phase !== "round") return { ok: false, error: "no round screen open" };
+    if (!roundVoteEnabled()) return { ok: false, error: "round voting is disabled" };
+    const p = players.get(String(playerId || ""));
+    if (!p) return { ok: false, error: "unknown player" };
+    if (roundVotes.has(p.id)) return { ok: true, duplicate: true, continued: false, state: playerState(p.id) };
+    roundVotes.add(p.id);
+    bump();
+    if (roundVotesComplete()) {
+      finishRound(at);
+      return { ok: true, duplicate: false, continued: true, state: playerState(p.id) };
+    }
+    return { ok: true, duplicate: false, continued: false, state: playerState(p.id) };
+  }
+
+  /** Simulated players in test mode can also vote to continue a round. */
+  function simulatedRoundVote(playerId, at = now()) {
+    const p = players.get(String(playerId || ""));
+    if (!p || !p.simulated) return { ok: false, error: "unknown simulated player" };
+    return voteRound(p.id, at);
   }
 
   function finish(at = now()) {
@@ -532,18 +652,18 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       const ex = qq && qq.id === String(questionId || "") ? p.answers.get(qq.id) : null;
       // Number guesses: a repeated identical guess after the question locked
       // is idempotent (matches how option answers behave while open).
-      if (ex && qq && qq.type === "number") {
+      if (ex && qq && askTypeOf(qq) === "number") {
         const raw = Array.isArray(optionIds) ? optionIds[0] : optionIds;
         const value = Number(raw);
         if (Number.isFinite(value) && ex.value === value) return { ok: true, accepted: true, duplicate: true };
         if (Number.isFinite(value)) return { ok: false, error: "already answered" };
       }
-      if (ex && qq && qq.type === "ordering") {
+      if (ex && qq && askTypeOf(qq) === "ordering") {
         const ids = (Array.isArray(optionIds) ? optionIds : []).map(String);
         const same = ex.order.length === ids.length && ex.order.every((id, i) => id === ids[i]);
         return same ? { ok: true, accepted: true, duplicate: true } : { ok: false, error: "already answered" };
       }
-      if (ex && qq && qq.type === "date") {
+      if (ex && qq && askTypeOf(qq) === "date") {
         const parsed = parseDateAnswer(Array.isArray(optionIds) ? optionIds[0] : optionIds);
         const value = parsed ? formatDateAnswer(parsed.year, parsed.month, parsed.day, qq.datePrecision || qq.precision || "year") : null;
         if (value && ex.value === value) return { ok: true, accepted: true, duplicate: true };
@@ -558,7 +678,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       lock(at);
       return { ok: false, error: "time is up" };
     }
-    if (q.type === "ordering") {
+    if (askTypeOf(q) === "ordering") {
       const ids = (Array.isArray(optionIds) ? optionIds : []).map(String);
       const validIds = new Set(displayItems(q).map((it) => it.id));
       if (!ids.length) return { ok: false, error: "answer is empty" };
@@ -579,7 +699,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       bump();
       return { ok: true, accepted: true, duplicate: false };
     }
-    if (q.type === "date") {
+    if (askTypeOf(q) === "date") {
       const raw = Array.isArray(optionIds) ? optionIds[0] : optionIds;
       const parsed = parseDateAnswer(raw);
       if (!parsed) return { ok: false, error: "pick a date" };
@@ -599,7 +719,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       bump();
       return { ok: true, accepted: true, duplicate: false };
     }
-    if (q.type === "number") {
+    if (askTypeOf(q) === "number") {
       const raw = Array.isArray(optionIds) ? optionIds[0] : optionIds;
       const value = Number(raw);
       if (!Number.isFinite(value)) return { ok: false, error: "enter a number" };
@@ -621,7 +741,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const ids = [...new Set(optionIds.map(String))];
     const validIds = new Set(q.options.map((o) => o.id));
     if (ids.some((id) => !validIds.has(id))) return { ok: false, error: "unknown option" };
-    if (q.type === "single" && ids.length !== 1) return { ok: false, error: "single-answer question takes one option" };
+    if (askTypeOf(q) === "single" && ids.length !== 1) return { ok: false, error: "single-answer question takes one option" };
     const existing = p.answers.get(q.id);
     if (existing) {
       const same = existing.optionIds.length === ids.length && ids.every((id) => existing.optionIds.includes(id));
@@ -652,6 +772,11 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       let changed = false;
       if (introUntil != null && at >= introUntil) {
         finishIntro(at);
+        bump();
+        changed = true;
+      }
+      if (showUntil != null && at >= showUntil) {
+        finishShow(showUntil);
         bump();
         changed = true;
       }
@@ -690,6 +815,12 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       finishRound(at);
       return { ok: true, state: hostState() };
     }
+    if (cmd === "skip-show" || cmd === "show-question" || cmd === "reveal-question") {
+      if (phase !== "question") return { ok: false, error: "no open question" };
+      if (!finishShow(at)) return { ok: false, error: "nothing to show" };
+      bump();
+      return { ok: true, state: hostState() };
+    }
     if (cmd === "lock" || cmd === "reveal") {
       if (phase !== "question") return { ok: false, error: "no open question" };
       lock(at);
@@ -714,7 +845,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   }
 
   function numberResults(q) {
-    if (!q || q.type !== "number") return null;
+    if (!q || askTypeOf(q) !== "number") return null;
     const guesses = [];
     for (const p of players.values()) {
       const a = p.answers.get(q.id);
@@ -735,7 +866,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   }
 
   function orderingResults(q) {
-    if (!q || q.type !== "ordering") return null;
+    if (!q || askTypeOf(q) !== "ordering") return null;
     const correct = orderingItemIds(q);
     const textById = new Map(displayItems(q).map((it) => [String(it.id), it.text]));
     const rows = [];
@@ -781,7 +912,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   }
 
   function dateResults(q) {
-    if (!q || q.type !== "date") return null;
+    if (!q || askTypeOf(q) !== "date") return null;
     const guesses = [];
     for (const p of players.values()) {
       const a = p.answers.get(q.id);
@@ -803,7 +934,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
    *  each option. Host and phones both read this. */
   function questionSummary(q) {
     if (!q) return null;
-    if (q.type === "number") {
+    if (askTypeOf(q) === "number") {
       const nr = numberResults(q);
       return {
         kind: "number",
@@ -822,7 +953,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
         playerCount: players.size,
       };
     }
-    if (q.type === "ordering") {
+    if (askTypeOf(q) === "ordering") {
       const orr = orderingResults(q);
       return {
         kind: "ordering",
@@ -837,7 +968,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
         playerCount: players.size,
       };
     }
-    if (q.type === "date") {
+    if (askTypeOf(q) === "date") {
       const dr = dateResults(q);
       return {
         kind: "date",
@@ -917,6 +1048,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       optionsAvailableAt,
       optionsReady,
       introUntil,
+      showUntil,
       round: roundInfo(),
       roundAutoResumeAt,
       waitingForVideo,
@@ -926,11 +1058,11 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       lockedAt,
       question: q ? publicQuestion(revealed || includeCorrect) : null,
       ...(revealed && q ? {
-        correctIds: q.type === "number" || q.type === "ordering" || q.type === "date" ? undefined : q.options.filter((o) => o.correct).map((o) => o.id),
-        results: q.type === "number" || q.type === "ordering" || q.type === "date" ? undefined : questionResults(q),
-        numberResults: q.type === "number" ? numberResults(q) : undefined,
-        orderingResults: q.type === "ordering" ? orderingResults(q) : undefined,
-        dateResults: q.type === "date" ? dateResults(q) : undefined,
+        correctIds: askTypeOf(q) === "number" || askTypeOf(q) === "ordering" || askTypeOf(q) === "date" ? undefined : q.options.filter((o) => o.correct).map((o) => o.id),
+        results: askTypeOf(q) === "number" || askTypeOf(q) === "ordering" || askTypeOf(q) === "date" ? undefined : questionResults(q),
+        numberResults: askTypeOf(q) === "number" ? numberResults(q) : undefined,
+        orderingResults: askTypeOf(q) === "ordering" ? orderingResults(q) : undefined,
+        dateResults: askTypeOf(q) === "date" ? dateResults(q) : undefined,
         questionSummary: questionSummary(q),
         leaderboard: leaderboard(),
       } : {}),
@@ -945,9 +1077,10 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
         id: p.id, name: p.name, color: p.color, emoji: p.emoji, score: p.score,
         ...(isTest ? { simulated: !!p.simulated } : {}),
         answered: !!a, pointsGained: a ? a.points : 0, correct: !!(a && a.correct),
-        ...(q && q.type === "number" ? { guess: a && typeof a.value === "number" ? a.value : null, distance: a && typeof a.distance === "number" ? a.distance : null } : {}),
-        ...(q && q.type === "ordering" ? { order: a && Array.isArray(a.order) ? a.order.slice() : null, matched: a && typeof a.matched === "number" ? a.matched : null } : {}),
-        ...(q && q.type === "date" ? { date: a && typeof a.value === "string" ? a.value : null, distance: a && typeof a.distance === "number" ? a.distance : null, distanceLabel: a && a.distanceLabel != null ? a.distanceLabel : null } : {}),
+        ...(phase === "round" ? { votedRound: roundVotes.has(p.id) } : {}),
+        ...(q && askTypeOf(q) === "number" ? { guess: a && typeof a.value === "number" ? a.value : null, distance: a && typeof a.distance === "number" ? a.distance : null } : {}),
+        ...(q && askTypeOf(q) === "ordering" ? { order: a && Array.isArray(a.order) ? a.order.slice() : null, matched: a && typeof a.matched === "number" ? a.matched : null } : {}),
+        ...(q && askTypeOf(q) === "date" ? { date: a && typeof a.value === "string" ? a.value : null, distance: a && typeof a.distance === "number" ? a.distance : null, distanceLabel: a && a.distanceLabel != null ? a.distanceLabel : null } : {}),
       };
     });
     return { ...baseState(true), host: true, joinPasscode, players: playersOut, testMode: isTest };
@@ -962,15 +1095,18 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       ...baseState(),
       you: {
         id: p.id, name: p.name, color: p.color, emoji: p.emoji, score: p.score, answered: !!answer,
-        ...(q && q.type === "number" && answer && typeof answer.value === "number" ? { guess: answer.value } : {}),
-        ...(q && q.type === "ordering" && answer && Array.isArray(answer.order) ? { order: answer.order.slice() } : {}),
-        ...(q && q.type === "date" && answer && typeof answer.value === "string" ? { date: answer.value } : {}),
+        ...(phase === "round" ? { votedRound: roundVotes.has(p.id) } : {}),
+        ...(q && askTypeOf(q) === "number" && answer && typeof answer.value === "number" ? { guess: answer.value } : {}),
+        ...(q && askTypeOf(q) === "ordering" && answer && Array.isArray(answer.order) ? { order: answer.order.slice() } : {}),
+        ...(q && askTypeOf(q) === "date" && answer && typeof answer.value === "string" ? { date: answer.value } : {}),
       },
     };
   }
 
   function dispose() {
+    showUntil = null;
     players.clear();
+    roundVotes.clear();
     phase = "finished";
     roundAutoResumeAt = null;
     pendingRoundQuestion = null;
@@ -981,6 +1117,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
 
   return {
     addPlayer, removePlayer, verifyPasscode, hasMediaPath, start, lock, advance, finish, submitAnswer, tick,
+    voteRound, simulatedRoundVote,
     addSimulatedPlayer, markSimulated, simulatedAnswer,
     hostCommand, hostState, playerState, dispose,
     get code() { return code; },

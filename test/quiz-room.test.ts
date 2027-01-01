@@ -930,3 +930,178 @@ test("test mode: simulated players answer questions, add bots, and try scoring m
   tm.dispose();
   assert.equal(room.hostState().testMode, false);
 });
+
+test("players can vote to continue a round card; everyone voting moves on", () => {
+  const quiz = () => parseQuizPage({
+    properties: { quiz_auto_advance: false },
+    blocks: [
+      h("Round 1"), quizBlock({ round: "Round 1", roundTime: 0 }), div(),
+      h("First question?"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 20, points: 1000, answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz: quiz(), code: "R1", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Grace", "#4fb286", "🐼");
+  room.start(1000);
+  assert.equal(room.phase, "round");
+  let host: any = room.hostState();
+  assert.equal(host.round.voteEnabled, true, "vote-to-continue is on by default");
+  assert.equal(host.round.votes, 0);
+  assert.equal(host.round.playerCount, 2);
+  assert.equal(room.playerState("a").you.votedRound, false);
+  // One vote is not enough.
+  assert.equal(room.voteRound("a", 1500).ok, true);
+  assert.equal(room.phase, "round");
+  host = room.hostState();
+  assert.equal(host.round.votes, 1);
+  assert.equal(host.players.find((p: any) => p.id === "a").votedRound, true);
+  assert.equal(host.players.find((p: any) => p.id === "b").votedRound, false);
+  assert.equal(room.playerState("a").you.votedRound, true);
+  assert.equal(room.playerState("b").you.votedRound, false);
+  // A duplicate vote is idempotent and does not continue the round.
+  const dup: any = room.voteRound("a", 1600);
+  assert.equal(dup.ok, true);
+  assert.equal(dup.duplicate, true);
+  assert.equal(room.phase, "round");
+  // The last vote continues the round into the first question.
+  const last: any = room.voteRound("b", 2000);
+  assert.equal(last.ok, true);
+  assert.equal(last.continued, true);
+  assert.equal(room.phase, "question");
+  assert.equal(room.hostState().questionIndex, 0, "the round card belongs to the first question");
+  // Unknown players are rejected.
+  assert.equal(room.voteRound("nobody", 2100).ok, false);
+});
+
+test("round vote can be disabled, and removing a voter lets the remaining players continue", () => {
+  const quiz = (props: any) => parseQuizPage({
+    properties: props,
+    blocks: [
+      h("Round 1"), quizBlock({ round: "Round 1", roundTime: 0 }), div(),
+      h("First question?"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 20, points: 1000, answerDelay: 0 }),
+    ],
+  });
+  const off = createQuizRoom({ quiz: quiz({ quiz_round_vote: false }), code: "R2", hostToken: "h" });
+  off.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  off.start(1000);
+  assert.equal(off.phase, "round");
+  assert.equal(off.hostState().round.voteEnabled, false);
+  const refused = off.voteRound("a", 1500);
+  assert.equal(refused.ok, false);
+  assert.equal(off.phase, "round", "voting does nothing when disabled; the host still starts the round");
+  assert.equal(off.hostCommand("next", 1600).ok, true);
+  assert.equal(off.phase, "question");
+
+  // Removing the only remaining non-voter completes the vote.
+  const room = createQuizRoom({ quiz: quiz({}), code: "R3", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Grace", "#4fb286", "🐼");
+  room.start(1000);
+  assert.equal(room.voteRound("a", 1500).ok, true);
+  assert.equal(room.phase, "round");
+  room.removePlayer("b");
+  assert.equal(room.phase, "question", "everyone still in the room has voted, so the round continues");
+});
+
+test("memory question shows content for showTime seconds, then asks the follow-up (single/number)", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_intro_animate: false },
+    blocks: [
+      { type: "image", text: "![Group photo](assets/group.png)" },
+      p("???"),
+      h("How many people wore blue shirts?"),
+      p("???"),
+      todo("4", false),
+      todo("6", true),
+      quizBlock({ type: "memory", showTime: 8, timeLimit: 20, points: 1000, answerDelay: 0 }),
+      div(),
+      { type: "image", text: "![Group photo](assets/group.png)" },
+      p("???"),
+      h("How many people were smiling?"),
+      quizBlock({ type: "memory", showTime: 5, askType: "number", answer: 9, min: 0, max: 20, points: 800, timeLimit: 0, answerDelay: 0 }),
+    ],
+  });
+  assert.equal(quiz.questions.length, 2);
+  const room = createQuizRoom({ quiz, code: "MEM", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.addPlayer("b", "Grace", "#4fb286", "🐼");
+  room.start(1000);
+  assert.equal(room.phase, "question");
+  let host: any = room.hostState();
+  assert.equal(host.question.type, "memory");
+  assert.equal(host.question.kind, "single");
+  assert.equal(host.question.askType, "single");
+  assert.equal(host.showUntil, 9000, "show picture for 8 seconds");
+  assert.equal(host.optionsReady, false, "answers stay hidden during the show");
+  assert.equal(host.deadlineAt, null, "the question timer has not started");
+  assert.equal(host.question.showMedia[0].path, "assets/group.png");
+  assert.equal(host.question.promptText, "How many people wore blue shirts?");
+  const player: any = room.playerState("a");
+  assert.equal(player.showUntil, 9000);
+  assert.equal(player.optionsReady, false);
+  assert.deepEqual(player.question.options, [], "options are withheld while showing");
+  assert.deepEqual(player.question.showMedia.map((m: any) => m.path), ["assets/group.png"]);
+  assert.equal("correct" in (player.question.showMedia[0] || {}), false);
+  // Answers are rejected while the content is still being shown.
+  assert.equal(room.submitAnswer("a", host.question.id, ["o1"], 2000).ok, false);
+  assert.equal(room.tick(8999), false);
+  assert.equal(room.phase, "question");
+  // The show ends: options appear and the timer starts.
+  assert.equal(room.tick(9000), true);
+  host = room.hostState();
+  assert.equal(host.showUntil, null);
+  assert.equal(host.optionsReady, true);
+  assert.equal(host.deadlineAt, 29000, "timer starts when the question appears");
+  const rightId = host.question.options.find((o: any) => o.text === "6").id;
+  assert.equal(room.submitAnswer("a", host.question.id, [rightId], 10000).ok, true);
+  assert.equal(room.submitAnswer("b", host.question.id, ["o1"], 10500).ok, true);
+  host = room.hostState();
+  assert.equal(host.phase, "results", "everyone answered → locked");
+  assert.equal(host.questionSummary.kind, "options");
+  assert.equal(host.players.find((p: any) => p.name === "Ada").correct, true);
+
+  // Next: the number memory question (no second delimiter needed).
+  room.hostCommand("next", 11000);
+  host = room.hostState();
+  assert.equal(host.question.type, "memory");
+  assert.equal(host.question.kind, "number");
+  assert.equal(host.question.askType, "number");
+  assert.equal(host.showUntil, 16000, "show for 5 seconds");
+  assert.equal(host.optionsReady, false);
+  assert.equal(host.question.answer, undefined, "number target hidden while showing");
+  assert.equal(room.submitAnswer("a", host.question.id, ["9"], 12000).ok, false);
+  assert.equal(room.tick(16000), true);
+  host = room.hostState();
+  assert.equal(host.optionsReady, true);
+  assert.equal(host.question.answer, 9);
+  assert.equal(room.submitAnswer("a", host.question.id, ["9"], 17000).ok, true);
+  room.hostCommand("lock", 18000);
+  host = room.hostState();
+  assert.equal(host.phase, "results");
+  assert.equal(host.numberResults.target, 9);
+  assert.equal(host.numberResults.results.find((r: any) => r.name === "Ada").points, 800);
+});
+
+test("the host can reveal a memory question early, skipping the rest of the show countdown", () => {
+  const quiz = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_intro_animate: false },
+    blocks: [
+      { type: "image", text: "![Group photo](assets/group.png)" },
+      p("???"),
+      h("How many people?") , p("???"), todo("5", true), todo("7", false),
+      quizBlock({ type: "memory", showTime: 30, timeLimit: 0, answerDelay: 0 }),
+    ],
+  });
+  const room = createQuizRoom({ quiz, code: "MEM2", hostToken: "h" });
+  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  room.start(1000);
+  assert.equal(room.hostState().showUntil, 31000);
+  const skipped: any = room.hostCommand("skip-show", 3000);
+  assert.equal(skipped.ok, true);
+  const host: any = room.hostState();
+  assert.equal(host.showUntil, null);
+  assert.equal(host.optionsReady, true);
+  assert.equal(host.question.options.length, 2);
+  // Host reaching the same command again is harmless (nothing to skip).
+  assert.equal(room.hostCommand("skip-show", 3100).ok, false);
+});

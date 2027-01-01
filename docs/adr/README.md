@@ -184,3 +184,5 @@ status line.
 | [0151](0151-quiz-preview-panel-settings-dialogs-test-mode.md) | Quiz editing: preview-only side panel with quiz/question/round settings dialogs, test mode with simulated players, and the ordering + date question types | accepted |
 | [0152](0152-committed-dev-workspace-showcase.md) | Committed generated `dev-workspace/` ("Baseless Dev") showcase covering the whole feature set; drift test + E2E sample workspace replace the uncommitted `samples/acme` | accepted |
 | [0153](0153-mcp-shared-feature-guide.md) | Share the AI feature playbook (skills) with MCP: generated `core/src/ai_feature_guide.json` + read-only `read_feature_guide` MCP tool, quiz instructions and tool descriptions | accepted |
+| [0154](0154-quiz-memory-questions.md) | Memory quiz question type (`type: "memory"`): show content for `showTime` seconds (host + phones), then ask any question type via `askType`; two `???` delimiters; host `skip-show` | accepted |
+| [0155](0155-quiz-round-continue-vote.md) | Players vote to continue a quiz round card ("Ready to continue"); auto-continues when everyone in the room is ready; page setting `quiz_round_vote` (default on) | accepted |

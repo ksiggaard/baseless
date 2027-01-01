@@ -109,8 +109,43 @@
   function introActive(s) {
     return !!(s && s.phase === "question" && s.question && Number.isFinite(Number(s.introUntil)) && Number(s.introUntil) > nowMs());
   }
+
+  /** Memory question: the show content is still on screen (question/answers hidden). */
+  function memoryShowActive(s) {
+    return !!(s && s.phase === "question" && s.question && s.question.type === "memory" && s.showUntil && Number(s.showUntil) > nowMs());
+  }
+
+  function questionAskType(q) {
+    if (!q) return "";
+    if (q.type === "memory") return ["single", "multiple", "number", "ordering", "date"].includes(q.askType) ? q.askType : "single";
+    return q.type;
+  }
+
+  /** Phone rendering of a media descriptor (an image block, video audio or chart). */
+  function memoryMediaNode(m) {
+    const wrap = document.createElement("div"); wrap.className = "quiz-memory-media-item";
+    if (!m) return wrap;
+    if (m.type === "image" && m.path) {
+      const img = document.createElement("img"); img.className = "quiz-memory-image"; img.src = mediaUrl(m.path); img.alt = m.alt || "Memory picture";
+      wrap.append(img);
+    } else if (m.type === "video" && m.path) {
+      const v = document.createElement("video"); v.className = "quiz-memory-video"; v.src = mediaUrl(m.path); v.controls = true; v.playsInline = true;
+      wrap.append(v);
+    } else if (m.type === "audio" && m.path) {
+      const a = document.createElement("audio"); a.className = "quiz-memory-audio"; a.src = mediaUrl(m.path); a.controls = true;
+      wrap.append(a);
+    } else if (m.type === "chart" && m.svg) {
+      const holder = document.createElement("div"); holder.className = "quiz-memory-chart"; holder.innerHTML = m.svg;
+      wrap.append(holder);
+    } else if (m.type === "image" && m.url) {
+      const img = document.createElement("img"); img.className = "quiz-memory-image"; img.src = m.url; img.alt = "";
+      wrap.append(img);
+    }
+    return wrap;
+  }
   function introMeta(q) {
-    const kind = !q ? "" : q.type === "number" ? "number" : q.type === "ordering" ? "ordering" : q.type === "date" ? "date" : q.type === "multiple" ? "multiple" : "single";
+    const ask = questionAskType(q);
+    const kind = !q ? "" : ask === "number" ? "number" : ask === "ordering" ? "ordering" : ask === "date" ? "date" : ask === "multiple" ? "multiple" : "single";
     if (kind === "number") return { kind, icon: "🎯", title: "Closest number", hint: "How close can you get? The closest guess wins!" };
     if (kind === "ordering") return { kind, icon: "🔢", title: "Put in order", hint: "Arrange the items in the right order." };
     if (kind === "date") return { kind, icon: "📅", title: "Pick a date", hint: "Drag the timeline — how close can you get?" };
@@ -340,6 +375,8 @@
       orderingResults: s.orderingResults || null,
       dateResults: s.dateResults || null,
       qtype: q ? q.type : "",
+      askType: questionAskType(q),
+      show: s.phase === "question" ? (memoryShowActive(s) ? 1 : 0) : 0,
       leaderboard: s.leaderboard || null,
       playerCount: s.phase === "lobby" ? s.playerCount : 0,
       deadlineAt: s.phase === "question" ? s.deadlineAt : null,
@@ -350,6 +387,7 @@
       options: q ? (q.options || []).map((o) => o.id) : null,
       round: s.phase === "round" ? s.round || null : null,
       roundAuto: s.phase === "round" ? s.roundAutoResumeAt || null : null,
+      roundVoted: s.phase === "round" && s.you ? !!s.you.votedRound : false,
     });
   }
 
@@ -359,9 +397,10 @@
       btn.classList.toggle("selected", selected.has(btn.dataset.optionId));
     }
     const submit = document.querySelector(".quiz-submit");
-    const isNumberQ = state.question.type === "number";
-    const isOrderingQ = state.question.type === "ordering";
-    const isDateQ = state.question.type === "date";
+    const askNow = questionAskType(state.question);
+    const isNumberQ = askNow === "number";
+    const isOrderingQ = askNow === "ordering";
+    const isDateQ = askNow === "date";
     const ready = isNumberQ ? true
       : isOrderingQ ? Array.isArray(orderValue) && orderValue.length === (state.question.items || []).length
       : isDateQ ? !!(dateValue && String(dateValue).trim())
@@ -397,6 +436,15 @@
   }
 
   function renderTimer(host) {
+    if (state && memoryShowActive(state)) {
+      const leftMs = Math.max(0, Number(state.showUntil) - nowMs());
+      const total = Math.max(1, Number(state.question && state.question.showTime) || 1) * 1000;
+      const text = host.querySelector(".quiz-memory-timer-text");
+      const fill = host.querySelector(".quiz-memory-timer-fill");
+      if (text) text.textContent = `${Math.ceil(leftMs / 1000)}s`;
+      if (fill) fill.style.width = `${Math.max(0, Math.min(100, (leftMs / total) * 100))}%`;
+      return;
+    }
     if (state && state.phase === "round" && state.round && state.round.autoResumeAt) {
       const leftMs = Math.max(0, state.round.autoResumeAt - nowMs());
       const total = Math.max(1, Number(state.round.timeLimit) || 1) * 1000;
@@ -859,9 +907,22 @@
         const timer = document.createElement("div"); timer.className = "quiz-timer quiz-round-timer";
         timer.innerHTML = '<div class="quiz-timer-track"><div class="quiz-timer-fill quiz-round-timer-fill"></div></div><span class="quiz-timer-text quiz-round-timer-text" data-role="round-countdown"></span>';
         card.append(timer);
-        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted", textContent: "Next question starts automatically — or when the host starts the round." }));
+        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted", textContent: r.voteEnabled ? "Next question starts automatically — or everyone can vote to continue." : "Next question starts automatically — or when the host starts the round." }));
       } else {
-        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted", textContent: "Grab a drink 🥤 — the host will start the next round." }));
+        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted", textContent: r.voteEnabled ? "Grab a drink 🥤 — press Ready to continue when you are; the round moves on when everyone is ready (or the host starts it)." : "Grab a drink 🥤 — the host will start the next round." }));
+      }
+      if (r.voteEnabled) {
+        const voted = !!(state.you && state.you.votedRound);
+        const votes = Number(r.votes) || 0;
+        const total = Number(r.playerCount) || state.playerCount || 0;
+        const voteBtn = document.createElement("button");
+        voteBtn.type = "button";
+        voteBtn.className = `quiz-submit quiz-vote-continue${voted ? " voted" : ""}`;
+        voteBtn.disabled = voted;
+        voteBtn.textContent = voted ? "✓ Ready — waiting for the others" : "Ready to continue";
+        voteBtn.addEventListener("click", () => void voteRound());
+        card.append(voteBtn);
+        card.append(Object.assign(document.createElement("p"), { className: "quiz-muted quiz-round-votes", "data-role": "round-votes", textContent: `${votes} of ${total} player${total === 1 ? "" : "s"} ready to continue` }));
       }
       frag.append(card);
       applyBackground();
@@ -877,21 +938,45 @@
       if (lastQuestionKey !== q.id || lastAnsweredId !== q.id) {
         if (lastQuestionKey !== q.id) { lastQuestionKey = q.id; selected = new Set(); numberValue = null; orderValue = null; dateValue = null; }
       }
-      document.body.classList.toggle("quiz-slider-view", q.type === "number" && q.input === "slider");
+      const ask = questionAskType(q);
+      document.body.classList.toggle("quiz-slider-view", ask === "number" && q.input === "slider");
+      // Memory question: show the content (and countdown) first — the question
+      // and answers stay hidden until the show countdown ends.
+      if (memoryShowActive(state)) {
+        const totalMs = Math.max(1, Number(q.showTime) || 1) * 1000;
+        const leftMs = Math.max(0, Number(state.showUntil) - nowMs());
+        const showCard = document.createElement("div"); showCard.className = "quiz-card-inner quiz-pop quiz-memory-card";
+        const memKicker = document.createElement("div"); memKicker.className = "quiz-kicker"; memKicker.textContent = "Remember this 👀";
+        showCard.append(memKicker);
+        if (q.showText) {
+          const st = document.createElement("div"); st.className = "quiz-prompt quiz-memory-text";
+          setRichText(st, q.showText); showCard.append(st);
+        }
+        for (const m of (q.showMedia || [])) showCard.append(memoryMediaNode(m));
+        const mt = document.createElement("div"); mt.className = "quiz-timer quiz-memory-timer";
+        mt.innerHTML = '<div class="quiz-timer-track"><div class="quiz-timer-fill quiz-memory-timer-fill"></div></div><span class="quiz-timer-text quiz-memory-timer-text"></span>';
+        showCard.append(mt);
+        frag.append(showCard);
+        stage.replaceChildren(frag);
+        renderTimer(stage);
+        updateAutoProgress();
+        if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+        return;
+      }
       const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop";
       const kicker = document.createElement("div"); kicker.className = "quiz-kicker quiz-question-kicker";
-      const isNumberQ = q.type === "number";
-      const isOrderingQ = q.type === "ordering";
-      const isDateQ = q.type === "date";
-      kicker.textContent = isNumberQ ? "Guess the number 🎯" : isOrderingQ ? "Put in the right order 🔢" : isDateQ ? "Pick a date 📅" : q.type === "multiple" ? "Multiple answers expected" : "One answer expected";
+      const isNumberQ = ask === "number";
+      const isOrderingQ = ask === "ordering";
+      const isDateQ = ask === "date";
+      kicker.textContent = isNumberQ ? "Guess the number 🎯" : isOrderingQ ? "Put in the right order 🔢" : isDateQ ? "Pick a date 📅" : ask === "multiple" ? "Multiple answers expected" : "One answer expected";
       const prompt = document.createElement("h2"); prompt.className = "quiz-prompt quiz-question-prompt";
       const parts = q.promptParts && Array.isArray(q.promptParts.lead) && q.promptParts.lead.length
         ? q.promptParts
         : { lead: String(q.promptText || "Question").split("\n").slice(0, 1), rest: String(q.promptText || "").split("\n").slice(1).filter(Boolean) };
       setRichText(prompt, parts.lead.join("\n") || "Question");
       const expectation = document.createElement("div");
-      expectation.className = `quiz-expectation ${isNumberQ ? "number" : q.type === "multiple" ? "multiple" : "single"}`;
-      expectation.textContent = isNumberQ ? "How close can you get? The closest guess takes the prize!" : isOrderingQ ? (q.scoring === "partial" ? "Each item in the right place earns points." : "Only the exact order gets points.") : isDateQ ? (q.scoring === "closest" ? "The closest date wins!" : "Closer to the date earns more points!") : q.type === "multiple" ? "Select all correct answers — more than one may apply." : "Choose exactly one answer.";
+      expectation.className = `quiz-expectation ${isNumberQ ? "number" : ask === "multiple" ? "multiple" : "single"}`;
+      expectation.textContent = isNumberQ ? "How close can you get? The closest guess takes the prize!" : isOrderingQ ? (q.scoring === "partial" ? "Each item in the right place earns points." : "Only the exact order gets points.") : isDateQ ? (q.scoring === "closest" ? "The closest date wins!" : "Closer to the date earns more points!") : ask === "multiple" ? "Select all correct answers — more than one may apply." : "Choose exactly one answer.";
       card.append(kicker, prompt);
       for (const para of parts.rest || []) {
         const pEl = document.createElement("p"); pEl.className = "quiz-prompt-paragraph";
@@ -972,11 +1057,11 @@
         btn.append(mark, label);
         btn.addEventListener("click", () => {
           if (answered) return;
-          if (q.type === "single") { selected = new Set([opt.id]); }
+          if (ask === "single") { selected = new Set([opt.id]); }
           else if (selected.has(opt.id)) selected.delete(opt.id);
           else selected.add(opt.id);
           const wasSelected = btn.classList.contains("selected");
-          if (q.type === "single" || (wasSelected && !selected.has(opt.id))) btn.classList.remove("selected");
+          if (ask === "single" || (wasSelected && !selected.has(opt.id))) btn.classList.remove("selected");
           syncSelectionUi();
           if (selected.has(opt.id)) {
             btn.classList.remove("quiz-option-pop");
@@ -993,7 +1078,7 @@
         frag.append(sent);
       } else {
         const submit = document.createElement("button");
-        submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = q.type === "multiple" ? "Submit answers" : "Submit answer";
+        submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = ask === "multiple" ? "Submit answers" : "Submit answer";
         submit.disabled = selected.size === 0 || remainingMs() === 0;
         submit.addEventListener("click", () => void submitAnswer(q.id));
         frag.append(submit);
@@ -1081,11 +1166,27 @@
     events.onerror = () => { setConnection("Reconnecting…"); };
   }
 
+  async function voteRound() {
+    if (!state || state.phase !== "round") return;
+    if (state.you && state.you.votedRound) return;
+    setStatus("Sending…");
+    const r = await api("/api/quiz/vote-round", { method: "POST", body: {} });
+    if (r.ok) {
+      if (state && state.you) state.you.votedRound = true;
+      setStatus("Ready to continue", "ok");
+      void refresh();
+    } else {
+      setStatus(r.error || "Could not vote", "error");
+      void refresh();
+    }
+  }
+
   async function submitAnswer(questionId) {
     const q = state && state.question;
-    const isNumberQ = q && q.type === "number";
-    const isOrderingQ = q && q.type === "ordering";
-    const isDateQ = q && q.type === "date";
+    const askNow = questionAskType(q);
+    const isNumberQ = askNow === "number";
+    const isOrderingQ = askNow === "ordering";
+    const isDateQ = askNow === "date";
     if (!isNumberQ && !isOrderingQ && !isDateQ && !selected.size) return;
     if (isNumberQ && !Number.isFinite(Number(numberValue))) return;
     if (isOrderingQ && (!Array.isArray(orderValue) || orderValue.length !== (q.items || []).length)) return;

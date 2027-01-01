@@ -410,7 +410,7 @@ test("number question answer experience: phone stepper shows the number text, ho
   assert.match(pages, /hostControls && !isSlider\s*\n?\s*\? \(\(\) => \{\s*\n\s*const input = el\("input", \{\s*\n\s*class: "quiz-player-number-input quiz-number-input"/);
 
   // Phone slider-only compact layout must not stick around on later screens.
-  assert.match(phone, /quiz-slider-view",\s*(?:false|phase|q\.type === "number" && q\.input === "slider")/);
+  assert.match(phone, /quiz-slider-view",\s*(?:false|phase|(?:q\.type|ask) === "number" && q\.input === "slider")/);
   assert.match(phone, /function clearNumberView|body\.classList\.remove\("quiz-slider-view"\)/);
 
   // Host that is not playing a local player does not show a bogus "0" guess
@@ -612,4 +612,72 @@ test("ordering and date question types are wired into the editor, host, phone an
   assert.match(guide, /Pick a date/);
   assert.match(guide, /century`, `decade`, `year`, `month`/);
   assert.match(guide, /Test mode|Test from here/i);
+});
+
+test("round continue vote: quiz setting, host vote progress and phone Ready button are wired", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+  const phoneCss = read("electron/web-client/quiz.css");
+  const hostCss = read("electron/renderer/styles/quiz.css");
+  const server = read("electron/web-server/server.js");
+  const guide = read("docs/guide/docs/11-quiz.md");
+  assert.match(pages, /quiz_round_vote/);
+  assert.match(pages, /Players can vote to continue rounds/);
+  assert.match(pages, /quiz-round-votes/);
+  assert.match(pages, /quiz-round-voters/);
+  assert.match(pages, /votedRound/);
+  assert.match(phone, /api\/quiz\/vote-round/);
+  assert.match(phone, /quiz-vote-continue/);
+  assert.match(phone, /Ready to continue/);
+  assert.match(phone, /votedRound/);
+  assert.match(phoneCss, /\.quiz-vote-continue/);
+  assert.match(hostCss, /\.quiz-round-voters/);
+  assert.match(server, /\/api\/quiz\/vote-round/);
+  assert.match(guide, /vote to continue/i);
+  assert.match(guide, /quiz_round_vote/);
+});
+
+test("memory question type: show content first, then ask — wired into editor, host, phone, guide and AI skill", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+  const phoneCss = read("electron/web-client/quiz.css");
+  const hostCss = read("electron/renderer/styles/quiz.css");
+  const accordion = read("electron/renderer/features/slides-accordion.ts");
+  const fuzzy = read("electron/renderer/features/fuzzy-view.ts");
+  const guide = read("docs/guide/docs/11-quiz.md");
+  const aiGuide = read("electron/ai-feature-guide.js");
+  // Editor: question type option, show time + ask type controls, memory settings section, preview.
+  assert.match(pages, /value: "memory"[\s\S]{0,60}Memory/);
+  assert.match(pages, /quiz-memory-show-time/);
+  assert.match(pages, /quiz-memory-ask-type/);
+  assert.match(pages, /quiz-memory-settings/);
+  assert.match(pages, /quiz-preview-memory/);
+  // Host: memory show screen with countdown + reveal button, then the ask type.
+  assert.match(pages, /quiz-memory-card/);
+  assert.match(pages, /quiz-memory-timer-fill/);
+  assert.match(pages, /memory-show-countdown/);
+  assert.match(pages, /skip-show/);
+  assert.match(pages, /quiz-memory-reveal-btn/);
+  assert.match(pages, /quizAskType/);
+  // Phone: memory show screen (text + media + countdown), ask type rendering.
+  assert.match(phone, /memoryShowActive/);
+  assert.match(phone, /quiz-memory-card/);
+  assert.match(phone, /quiz-memory-media-item/);
+  assert.match(phone, /questionAskType/);
+  assert.match(phoneCss, /\.quiz-memory-image/);
+  assert.match(hostCss, /\.quiz-memory-card/);
+  // Accordion + fuzzy preview know memory.
+  assert.match(accordion, /quizAskType/);
+  assert.match(accordion, /Memory/);
+  assert.match(fuzzy, /quizAskType/);
+  assert.match(fuzzy, /Memory/);
+  // Guide documents the memory type.
+  assert.match(guide, /Memory \(👀\)|memory question/i);
+  assert.match(guide, /"type": "memory"/);
+  assert.match(guide, /showTime/);
+  assert.match(guide, /askType/);
+  // AI skill documents it.
+  assert.match(aiGuide, /"type": \\"memory\\"|type: \\"memory\\"/);
+  assert.match(aiGuide, /askType/);
+  assert.match(aiGuide, /showTime/);
 });

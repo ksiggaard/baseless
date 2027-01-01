@@ -291,3 +291,15 @@ input::placeholder { color: var(--muted, #8f98ab); opacity: .85; }
 .quiz-date-row { display: flex; gap: 8px; width: 100%; }
 .quiz-date-step { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--line-strong, #39404f); background: var(--panel, #181b22); color: var(--text, #e6e8ee); font: inherit; font-weight: 650; }
 .quiz-date-step:disabled { opacity: .4; }
+.quiz-vote-continue { margin-top: 14px; }
+.quiz-vote-continue.voted { background: color-mix(in srgb, var(--accent, #6f8cff) 55%, #fff); }
+.quiz-round-votes { margin-top: 8px; font-size: 13px; }
+/* Memory questions: show content first on the phone too. */
+.quiz-memory-card { text-align: center; }
+.quiz-memory-text { font-size: clamp(22px, 7vw, 40px); font-weight: 800; margin: 8px 0; white-space: pre-wrap; }
+.quiz-memory-media-item { display: flex; justify-content: center; margin: 10px 0; }
+.quiz-memory-image { max-width: 100%; max-height: 46vh; border-radius: 12px; }
+.quiz-memory-video { max-width: 100%; max-height: 46vh; border-radius: 12px; }
+.quiz-memory-chart { max-width: 100%; }
+.quiz-memory-chart svg { max-width: 100%; height: auto; }
+.quiz-memory-timer { margin-top: 14px; }
