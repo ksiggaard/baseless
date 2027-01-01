@@ -191,3 +191,4 @@ status line.
 | [0158](0158-diagnostics-logs.md) | Warning/error-only diagnostics logs (NDJSON, 30-day retention) with hidden Settings → Application viewer, GitHub issue drafting, and AI `read_logs` tool | accepted |
 | [0159](0159-markdown-columns-boxes-containers.md) | Markdown containers for slides/pages: `::: box [variant] [title]` cards, weighted `::: column N` widths, nested boxes/columns; slide + editor rendering | accepted |
 | [0160](0160-marketing-site-github-pages.md) | Marketing site sources in `web/`, generated end-user guides, live download section from GitHub Releases, GitHub Pages autopublish workflow | accepted |
+| [0161](0161-quiz-date-wheel-picker-and-single-auto-submit.md) | Quiz date questions use an animated calendar scroll-wheel picker with a live readout; single-answer questions auto-submit on pick (phone, host, room) | accepted |

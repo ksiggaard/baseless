@@ -92,8 +92,8 @@ test("quiz room runs lobby -> question -> results -> auto-advance -> finished wi
   assert.equal(room.playerState("s1").deadlineAt, null, "untimed question has no deadline");
   assert.equal(room.tick(999999), false, "untimed question never auto-locks");
 
+  // Single-answer questions auto-submit: the pick locks the question right away.
   assert.equal(room.submitAnswer("s1", "q2", [room.playerState("s1").question.options[0].id], 20000).ok, true);
-  assert.equal(room.hostCommand("lock", 21000).ok, true);
   assert.equal(room.phase, "results");
   assert.equal(room.tick(26000), true);
   assert.equal(room.phase, "finished");
@@ -103,16 +103,16 @@ test("quiz room runs lobby -> question -> results -> auto-advance -> finished wi
 test("all players answering locks the question and exposes score gains", () => {
   const quiz = parseQuizPage({
     properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
-    blocks: [h("Q"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 20, points: 600, answerDelay: 0 })],
+    blocks: [h("Q"), todo("Yes", true), todo("No", true), todo("Maybe", false), todo("Never", false), quizBlock({ timeLimit: 20, points: 600, answerDelay: 0, scoring: "all_or_nothing" })],
   });
   const room = createQuizRoom({ quiz, code: "ALL", hostToken: "h" });
   room.addPlayer("a", "Ada", "#4f8cff", "🦊");
   room.addPlayer("b", "Grace", "#4fb286", "🐼");
   room.start(1000);
   const opts = room.playerState("a").question.options;
-  assert.equal(room.submitAnswer("a", "q1", [opts[0].id], 2000).ok, true);
+  assert.equal(room.submitAnswer("a", "q1", [opts[0].id, opts[1].id], 2000).ok, true);
   assert.equal(room.phase, "question", "waits for the other player");
-  const submit = room.submitAnswer("b", "q1", [opts[1].id], 3000);
+  const submit = room.submitAnswer("b", "q1", [opts[2].id], 3000);
   assert.equal(submit.ok, true);
   assert.equal(submit.locked, true);
   assert.equal(room.phase, "results");
@@ -676,35 +676,41 @@ test("results include a per-question summary: correct answer, distribution count
     properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
     blocks: [h("Capital?"), todo("Paris", true), todo("London", false), todo("Rome", false), quizBlock({ timeLimit: 30, answerDelay: 0 })],
   });
-  const room = createQuizRoom({ quiz, code: "SUM", hostToken: "h" });
-  room.addPlayer("a", "Ada", "#4f8cff", "🦊");
-  room.addPlayer("b", "Bo", "#4fb286", "🐼");
-  room.addPlayer("c", "Cleo", "#e6a23c", "🐸");
-  room.start(1000);
-  const opts = room.playerState("a").question.options;
-  const [paris, london, rome] = opts.map((o: any) => o.id);
-  room.submitAnswer("a", "q1", [paris], 2000);
-  room.submitAnswer("b", "q1", [paris], 2100);
-  room.submitAnswer("c", "q1", [london], 2200);
-  assert.equal(room.phase, "results");
-  for (const st of [room.hostState(), room.playerState("a")]) {
+  // Single-answer questions auto-submit (one pick locks the room), so the
+  // distribution is exercised with a two-correct-answer question.
+  const quizMulti = parseQuizPage({
+    properties: { quiz_auto_advance: false, quiz_speed_bonus: false },
+    blocks: [h("Capital?"), todo("Paris", true), todo("London", true), todo("Rome", false), quizBlock({ timeLimit: 30, answerDelay: 0 })],
+  });
+  const roomM = createQuizRoom({ quiz: quizMulti, code: "SUM", hostToken: "h" });
+  roomM.addPlayer("a", "Ada", "#4f8cff", "🦊");
+  roomM.addPlayer("b", "Bo", "#4fb286", "🐼");
+  roomM.addPlayer("c", "Cleo", "#e6a23c", "🐸");
+  roomM.start(1000);
+  const optsM = roomM.playerState("a").question.options;
+  const [parisM, londonM, romeM] = optsM.map((o: any) => o.id);
+  roomM.submitAnswer("a", "q1", [parisM], 2000);
+  roomM.submitAnswer("b", "q1", [parisM], 2100);
+  roomM.submitAnswer("c", "q1", [londonM], 2200);
+  assert.equal(roomM.phase, "results");
+  for (const st of [roomM.hostState(), roomM.playerState("a")]) {
     assert.ok(st.questionSummary, "summary present when results are revealed");
     assert.equal(st.questionSummary.kind, "options");
-    assert.deepEqual(st.questionSummary.correctIds, [paris]);
+    assert.deepEqual(st.questionSummary.correctIds, [parisM, londonM]);
     const byId = Object.fromEntries(st.questionSummary.options.map((o: any) => [o.id, o]));
-    assert.equal(byId[paris].correct, true);
-    assert.equal(byId[paris].count, 2);
-    assert.deepEqual(byId[paris].players.map((p: any) => p.id).sort(), ["a", "b"]);
-    assert.equal(byId[paris].players.find((p: any) => p.id === "a").emoji, "🦊");
-    assert.equal(byId[paris].players.find((p: any) => p.id === "a").name, "Ada");
-    assert.equal(byId[london].count, 1);
-    assert.deepEqual(byId[london].players.map((p: any) => p.id), ["c"]);
-    assert.equal(byId[rome].count, 0);
-    assert.deepEqual(byId[rome].players, []);
+    assert.equal(byId[parisM].correct, true);
+    assert.equal(byId[parisM].count, 2);
+    assert.deepEqual(byId[parisM].players.map((p: any) => p.id).sort(), ["a", "b"]);
+    assert.equal(byId[parisM].players.find((p: any) => p.id === "a").emoji, "🦊");
+    assert.equal(byId[parisM].players.find((p: any) => p.id === "a").name, "Ada");
+    assert.equal(byId[londonM].count, 1);
+    assert.deepEqual(byId[londonM].players.map((p: any) => p.id), ["c"]);
+    assert.equal(byId[romeM].count, 0);
+    assert.deepEqual(byId[romeM].players, []);
     assert.equal(st.questionSummary.totalAnswered, 3);
     assert.equal(st.questionSummary.playerCount, 3);
   }
-  assert.equal(room.hostState().questionSummary.options.find((o: any) => o.id === paris).players.find((p: any) => p.id === "a").color, "#4f8cff");
+  assert.equal(roomM.hostState().questionSummary.options.find((o: any) => o.id === parisM).players.find((p: any) => p.id === "a").color, "#4f8cff");
   // Summary is exposed only when the results are revealed, never while open.
   const quiz2 = parseQuizPage({ properties: { quiz_auto_advance: false }, blocks: [h("Q"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 30, answerDelay: 0 })] });
   const room2 = createQuizRoom({ quiz: quiz2, code: "SUM2", hostToken: "h" });
@@ -1053,10 +1059,10 @@ test("memory question shows content for showTime seconds, then asks the follow-u
   assert.equal(host.optionsReady, true);
   assert.equal(host.deadlineAt, 29000, "timer starts when the question appears");
   const rightId = host.question.options.find((o: any) => o.text === "6").id;
+  // Single-answer auto-submit: the first pick locks and reveals the result.
   assert.equal(room.submitAnswer("a", host.question.id, [rightId], 10000).ok, true);
-  assert.equal(room.submitAnswer("b", host.question.id, ["o1"], 10500).ok, true);
   host = room.hostState();
-  assert.equal(host.phase, "results", "everyone answered → locked");
+  assert.equal(host.phase, "results", "single-answer pick locks the question");
   assert.equal(host.questionSummary.kind, "options");
   assert.equal(host.players.find((p: any) => p.name === "Ada").correct, true);
 

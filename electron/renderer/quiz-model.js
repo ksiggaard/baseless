@@ -1388,6 +1388,169 @@ export function dateTimelineRange(question = {}) {
   return { min, max, precision, step: max - min > 100 ? (max - min) / 100 : 1 };
 }
 
+/** Days in a calendar month (Gregorian leap years; handles year 0/1). */
+export function daysInDateMonth(year, month) {
+  const m = Math.max(1, Math.min(12, Math.trunc(Number(month) || 1)));
+  const y = Math.trunc(Number(year) || 0);
+  if (m === 2) {
+    const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+    return leap ? 29 : 28;
+  }
+  return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+}
+
+/** Snap a year to the start of the unit of `precision`. */
+export function snapDateYear(year, precision) {
+  const y = Math.trunc(Number(year) || 0);
+  if (precision === "century") return Math.floor(y / 100) * 100;
+  if (precision === "decade") return Math.floor(y / 10) * 10;
+  return y;
+}
+
+/** Coerce any input (picked value, raw text, number) into the canonical
+ *  answer string at `precision`, clamped to the question's timeline range. */
+export function normalizePickedDate(question = {}, value, fallbackYear = null) {
+  const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
+  const tl = dateTimelineRange(question);
+  let parsed = parseDateAnswer(value);
+  if (!parsed && fallbackYear != null && Number.isFinite(Number(fallbackYear))) {
+    parsed = parseDateAnswer(`${snapDateYear(Number(fallbackYear), precision)}-01-01`);
+  }
+  const base = parsed || { year: Math.round((tl.min + tl.max) / 2), month: 1, day: 1 };
+  let year = snapDateYear(Math.max(tl.min, Math.min(tl.max, base.year)), precision);
+  if (year > tl.max) year = snapDateYear(tl.max, precision);
+  year = Math.max(tl.min, Math.min(tl.max, year));
+  if (precision === "century" || precision === "decade" || precision === "year") {
+    return formatDateAnswer(year, 1, 1, precision);
+  }
+  const month = Math.max(1, Math.min(12, Math.trunc(Number(base.month) || 1)));
+  const day = Math.max(1, Math.min(daysInDateMonth(year, month), Math.trunc(Number(base.day) || 1)));
+  return formatDateAnswer(year, month, day, precision);
+}
+
+/** Step a picked date by one unit of the question's precision (calendar
+ *  aware for months and days), keeping it inside the timeline range. */
+export function datePickerStep(question = {}, value, direction = 1) {
+  const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
+  const tl = dateTimelineRange(question);
+  const cur = parseDateAnswer(value) || { year: Math.round((tl.min + tl.max) / 2), month: 1, day: 1 };
+  const dir = Math.sign(Number(direction)) || 1;
+  if (precision === "day") {
+    const d = new Date(0);
+    d.setUTCFullYear(cur.year, cur.month - 1, cur.day);
+    d.setUTCHours(12, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() + dir);
+    const next = parseDateAnswer(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`);
+    // Year bounds come from the year-level timeline; clamp explicitly on day
+    // stepping so a day near the edge of the range does not snap back.
+    const lo = parseDateAnswer(`${tl.min}-01-01`), hi = parseDateAnswer(`${tl.max}-12-31`);
+    if (!next) return normalizePickedDate(question, { year: cur.year, month: cur.month, day: cur.day });
+    if (lo && next.ms < lo.ms) return formatDateAnswer(lo.year, lo.month, lo.day, "day");
+    if (hi && next.ms > hi.ms) return formatDateAnswer(hi.year, hi.month, hi.day, "day");
+    return formatDateAnswer(next.year, next.month, next.day, "day");
+  }
+  if (precision === "month") {
+    let y = cur.year, m = cur.month + dir;
+    if (m < 1) { m = 12; y -= 1; }
+    if (m > 12) { m = 1; y += 1; }
+    return normalizePickedDate(question, `${y}-${String(m).padStart(2, "0")}-01`);
+  }
+  const step = precision === "century" ? 100 : precision === "decade" ? 10 : 1;
+  const start = snapDateYear(cur.year, precision);
+  return normalizePickedDate(question, snapDateYear(start + dir * step, precision));
+}
+
+/** Inclusive year bounds of the picker's year column: the timeline range,
+ *  with derived bounds aligned down/up to the precision grid. */
+export function datePickerYearRange(question = {}) {
+  const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
+  const tl = dateTimelineRange(question);
+  let min = tl.min, max = tl.max;
+  if (precision === "century") { min = Math.floor(min / 100) * 100; max = Math.floor(max / 100) * 100; }
+  else if (precision === "decade") { min = Math.floor(min / 10) * 10; max = Math.floor(max / 10) * 10; }
+  if (max < min) max = min;
+  return { min, max };
+}
+
+/** Human summary of the picked date for the picker readout. */
+export function formatDatePickerValue(parsed, precision = "year") {
+  if (!parsed) return "";
+  const p = DATE_PRECISIONS.includes(precision) ? precision : "year";
+  const y = Math.trunc(Number(parsed.year));
+  if (p === "century") return `${Math.floor(y / 100) * 100}s`;
+  if (p === "decade") return `${Math.floor(y / 10) * 10}s`;
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const m = Math.max(1, Math.min(12, Math.trunc(Number(parsed.month) || 1)));
+  if (p === "month") return `${monthNames[m - 1]} ${y}`;
+  if (p === "day") return `${monthNames[m - 1]} ${Math.max(1, Math.min(31, Math.trunc(Number(parsed.day) || 1)))}, ${y}`;
+  return String(y);
+}
+
+/**
+ * Describe the animated date picker for a question at a picked value.
+ * Columns run coarse → fine (century, decade, year, month, day) for the
+ * question's precision. Each column lists its selectable items (value, label,
+ * selected, distance from the selected item) in display order (ascending,
+ * centred on the pick) plus the indices to centre when scrolling.
+ */
+export function datePickerState(question = {}, value = null) {
+  const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
+  const tl = dateTimelineRange(question);
+  const canonical = normalizePickedDate(question, value);
+  // For month/day questions the timeline is stored to whole years; the picked
+  // value itself carries the month/day, so read those from `value` directly.
+  const rawParsed = parseDateAnswer(value);
+  const parsed = rawParsed && rawParsed.year >= tl.min && rawParsed.year <= tl.max ? rawParsed : parseDateAnswer(canonical);
+  const y = parsed.year, month = parsed.month, day = parsed.day;
+  const fields = ["century", "decade", "year", "month", "day"];
+  const upTo = fields.indexOf(precision);
+  const wanted = fields.slice(0, upTo + 1);
+  const years = datePickerYearRange(question);
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const dayCount = daysInDateMonth(y, month);
+  const columns = wanted.map((field) => {
+    let items = [];
+    if (field === "century") {
+      const start = Math.floor(years.min / 100) * 100;
+      const end = Math.floor(years.max / 100) * 100;
+      for (let v = start; v <= end; v += 100) items.push({ value: v, label: `${v}s` });
+      const selected = Math.floor(y / 100) * 100;
+      items = items.map((it) => ({ ...it, selected: it.value === selected }));
+    } else if (field === "decade") {
+      const start = Math.floor(years.min / 10) * 10;
+      const end = Math.floor(years.max / 10) * 10;
+      for (let v = start; v <= end; v += 10) items.push({ value: v, label: `${v}s` });
+      const selected = Math.floor(y / 10) * 10;
+      items = items.map((it) => ({ ...it, selected: it.value === selected }));
+    } else if (field === "year") {
+      for (let v = years.min; v <= years.max; v++) items.push({ value: v, label: String(v) });
+      items = items.map((it) => ({ ...it, selected: it.value === y }));
+    } else if (field === "month") {
+      items = monthNames.map((label, i) => ({ value: i + 1, label, selected: i + 1 === month }));
+    } else {
+      for (let v = 1; v <= dayCount; v++) items.push({ value: v, label: String(v), selected: v === day });
+    }
+    const selIdx = Math.max(0, items.findIndex((it) => it.selected));
+    return {
+      field,
+      value: field === "century" ? Math.floor(y / 100) * 100 : field === "decade" ? Math.floor(y / 10) * 10 : field === "year" ? y : field === "month" ? month : day,
+      items: items.map((it, i) => ({ ...it, index: i, offset: i - selIdx })),
+      selectedIndex: selIdx,
+      // Highlight the coarse units containing the wider pick (1900s/1960s) only
+      // on the finest column; the coarser columns show the snapped pick.
+      limit: field === "year" ? years : null,
+    };
+  });
+  return {
+    precision,
+    timeline: tl,
+    value: canonical,
+    parsed,
+    summary: formatDatePickerValue(parsed, precision),
+    columns,
+  };
+}
+
 /**
  * Rank date guesses against the question's target date. Proximity (default):
  * the closest guess gets full points and others earn

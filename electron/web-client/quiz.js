@@ -410,7 +410,8 @@
 
   function markAnsweredUi() {
     for (const btn of document.querySelectorAll(".quiz-option[data-option-id]")) btn.disabled = true;
-    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider, .quiz-ordering-move, .quiz-ordering-item, .quiz-date-slider, .quiz-date-input")) btn.disabled = true;
+    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider, .quiz-ordering-move, .quiz-ordering-item, .quiz-date-step, .quiz-date-wheel-step")) btn.disabled = true;
+    for (const wheel of document.querySelectorAll(".quiz-date-wheel")) wheel.classList.add("quiz-date-wheel-locked");
     document.querySelector(".quiz-submit")?.remove();
     const stage = $("quiz-stage");
     if (stage && !stage.querySelector(".quiz-answered-note")) {
@@ -631,7 +632,7 @@
   function renderDateResultsPhone(dr) {
     const wrap = document.createElement("div"); wrap.className = "quiz-date-results quiz-pop";
     const target = document.createElement("div"); target.className = "quiz-number-target";
-    target.innerHTML = `<span class="quiz-number-target-label">📅 The date was</span><strong>${escapeRichHtml(dr.target || "—")}</strong>`;
+    target.innerHTML = `<span class="quiz-number-target-label">📅 The date was</span><strong>${escapeRichHtml(dr.target || "—")}</strong><span class="quiz-date-target-summary">${escapeRichHtml(pickerSummary({ precision: dr.precision || "year" }, dr.target || ""))}</span>`;
     wrap.append(target);
     const rows = Array.isArray(dr.results) ? dr.results.slice().sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity)) : [];
     const list = document.createElement("div"); list.className = "quiz-number-guesses";
@@ -702,64 +703,395 @@
     }
   }
 
-  function renderDateQuestion(card, q, answered) {
-    const tl = q.timeline || { min: 1900, max: 2100 };
+  // Calendar picker helpers for the phone date question. They mirror the pure
+  // `datePickerState` / `datePickerStep` in renderer/quiz-model.js (the phone
+  // client is a plain script bundled as-is).
+  function pickerDaysInMonth(year, month) {
+    if (month === 2) return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+    return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  }
+  function pickerRange(q) {
     const precision = q.precision || "year";
-    if (dateValue == null) dateValue = state.you && typeof state.you.date === "string" ? state.you.date : formatDateText(Math.round((tl.min + tl.max) / 2), precision);
-    if (state.you && typeof state.you.date === "string") dateValue = state.you.date;
-    const wrap = document.createElement("div"); wrap.className = `quiz-date quiz-pop quiz-date-precision-${precision}`;
-    const hint = document.createElement("div"); hint.className = "quiz-date-hint";
-    hint.textContent = precision === "day" ? "Pick the day it happened" : precision === "month" ? "Pick the month it happened" : precision === "decade" ? "Which decade?" : precision === "century" ? "Which century?" : "Pick a year";
-    const slider = document.createElement("input"); slider.type = "range"; slider.className = "quiz-date-slider";
-    slider.min = String(tl.min); slider.max = String(tl.max); slider.step = String(Math.max(0.0001, (tl.max - tl.min) / 1000));
-    slider.disabled = answered || remainingMs() === 0;
-    slider.setAttribute("aria-label", "Date timeline");
-    const ends = document.createElement("div"); ends.className = "quiz-date-ends";
-    ends.innerHTML = `<span>${escapeRichHtml(formatDateText(tl.min, precision))}</span><span>${escapeRichHtml(formatDateText(tl.max, precision))}</span>`;
-    const field = document.createElement("input"); field.type = "text"; field.className = "quiz-date-input"; field.placeholder = dateInputHint(precision);
-    field.value = dateValue; field.disabled = answered || remainingMs() === 0;
-    field.setAttribute("aria-label", "Your date");
-    const nudge = (delta) => {
-      const base = dateValueFromText(dateValue, precision) ?? Math.round((tl.min + tl.max) / 2);
-      let next = base + delta;
-      if (precision === "decade") next = Math.floor(next / 10) * 10;
-      if (precision === "century") next = Math.floor(next / 100) * 100;
-      next = Math.max(tl.min, Math.min(tl.max, next));
-      dateValue = precision === "day" || precision === "month" ? String(next) : formatDateText(next, precision);
-      field.value = dateValue; slider.value = String(next); syncSelectionUi();
+    const tl = q.timeline || (() => {
+      const ans = parseDateInput(q.answer) || { year: 2000 };
+      const span = { century: 200, decade: 60, year: 20, month: 10, day: 4 }[precision] || 20;
+      return { min: Math.max(1, ans.year - span), max: Math.min(2100, ans.year + span) };
+    })();
+    let min = tl.min, max = tl.max;
+    if (precision === "century") { min = Math.floor(min / 100) * 100; max = Math.floor(max / 100) * 100; }
+    else if (precision === "decade") { min = Math.floor(min / 10) * 10; max = Math.floor(max / 10) * 10; }
+    if (max < min) max = min;
+    return { min, max, tl, precision };
+  }
+  function pickerNormalize(q, value) {
+    const { min, max, precision } = pickerRange(q);
+    const p = parseDateInput(value) || { year: Math.round((min + max) / 2), month: 1, day: 1 };
+    let year = precision === "century" ? Math.floor(p.year / 100) * 100 : precision === "decade" ? Math.floor(p.year / 10) * 10 : p.year;
+    if (year > max) year = precision === "century" ? Math.floor(max / 100) * 100 : precision === "decade" ? Math.floor(max / 10) * 10 : max;
+    year = Math.max(min, Math.min(max, year));
+    if (precision === "century" || precision === "decade" || precision === "year") return formatDateText(year, precision);
+    if (precision === "month") return `${year}-${String(Math.max(1, Math.min(12, p.month))).padStart(2, "0")}`;
+    const month = Math.max(1, Math.min(12, p.month));
+    const day = Math.max(1, Math.min(pickerDaysInMonth(year, month), p.day));
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  function pickerStep(q, value, dir) {
+    const { min, max, tl, precision } = pickerRange(q);
+    const p = parseDateInput(value) || { year: Math.round((min + max) / 2), month: 1, day: 1 };
+    if (precision === "day") {
+      const d = new Date(0);
+      d.setUTCFullYear(p.year, p.month - 1, p.day);
+      d.setUTCHours(12, 0, 0, 0);
+      d.setUTCDate(d.getUTCDate() + dir);
+      const ymd = `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+      const lo = `${String(tl.min).padStart(4, "0")}-01-01`, hi = `${String(tl.max).padStart(4, "0")}-12-31`;
+      if (ymd < lo) return lo;
+      if (ymd > hi) return hi;
+      return ymd;
+    }
+    if (precision === "month") {
+      let year = p.year, month = p.month + dir;
+      if (month < 1) { month = 12; year -= 1; }
+      if (month > 12) { month = 1; year += 1; }
+      return pickerNormalize(q, `${year}-${String(month).padStart(2, "0")}`);
+    }
+    const step = precision === "century" ? 100 : precision === "decade" ? 10 : 1;
+    const start = precision === "century" ? Math.floor(p.year / 100) * 100 : precision === "decade" ? Math.floor(p.year / 10) * 10 : p.year;
+    return pickerNormalize(q, start + dir * step);
+  }
+  function pickerSummary(q, value) {
+    const { precision } = pickerRange(q);
+    const p = parseDateInput(value);
+    if (!p) return "";
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    if (precision === "century") return `${Math.floor(p.year / 100) * 100}s`;
+    if (precision === "decade") return `${Math.floor(p.year / 10) * 10}s`;
+    if (precision === "month") return `${months[p.month - 1]} ${p.year}`;
+    if (precision === "day") return `${months[p.month - 1]} ${p.day}, ${p.year}`;
+    return String(p.year);
+  }
+  function pickerColumns(q, value) {
+    const { min, max, precision } = pickerRange(q);
+    const p = parseDateInput(value) || { year: Math.round((min + max) / 2), month: 1, day: 1 };
+    const fieldOrder = ["century", "decade", "year", "month", "day"];
+    const wanted = fieldOrder.slice(0, fieldOrder.indexOf(precision) + 1);
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const col = (field, items, selectedValue) => {
+      const sel = Math.max(0, items.findIndex((it) => it.value === selectedValue));
+      return { field, items, selectedIndex: sel, selectedValue };
     };
-    const minus = document.createElement("button"); minus.type = "button"; minus.className = "quiz-date-step quiz-date-minus"; minus.textContent = precision === "day" ? "− 1 day" : precision === "month" ? "− 1 month" : precision === "decade" ? "− 10 years" : precision === "century" ? "− century" : "− 1 year";
-    const plus = document.createElement("button"); plus.type = "button"; plus.className = "quiz-date-step quiz-date-plus"; plus.textContent = precision === "day" ? "+ 1 day" : precision === "month" ? "+ 1 month" : precision === "decade" ? "+ 10 years" : precision === "century" ? "+ century" : "+ 1 year";
-    minus.disabled = answered || remainingMs() === 0; plus.disabled = answered || remainingMs() === 0;
-    minus.addEventListener("click", () => nudge(precision === "day" ? -1 / 365.25 : precision === "month" ? -1 / 12 : precision === "decade" ? -10 : precision === "century" ? -100 : -1));
-    plus.addEventListener("click", () => nudge(precision === "day" ? 1 / 365.25 : precision === "month" ? 1 / 12 : precision === "decade" ? 10 : precision === "century" ? 100 : 1));
-    const setFromSlider = () => {
-      const y = Math.round(Number(slider.value));
-      dateValue = precision === "day" || precision === "month" ? String(y) : formatDateText(y, precision);
-      field.value = dateValue;
-      syncSelectionUi();
-    };
-    slider.addEventListener("input", setFromSlider);
-    field.addEventListener("input", () => {
-      dateValue = field.value;
-      const y = dateValueFromText(dateValue, precision);
-      if (y != null) slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), y)));
-      syncSelectionUi();
+    return wanted.map((field) => {
+      if (field === "century") {
+        const items = [];
+        for (let v = Math.floor(min / 100) * 100; v <= Math.floor(max / 100) * 100; v += 100) items.push({ value: v, label: `${v}s` });
+        return col(field, items, Math.floor(p.year / 100) * 100);
+      }
+      if (field === "decade") {
+        const items = [];
+        for (let v = Math.floor(min / 10) * 10; v <= Math.floor(max / 10) * 10; v += 10) items.push({ value: v, label: `${v}s` });
+        return col(field, items, Math.floor(p.year / 10) * 10);
+      }
+      if (field === "year") {
+        const items = [];
+        for (let v = min; v <= max; v++) items.push({ value: v, label: String(v) });
+        return col(field, items, p.year);
+      }
+      if (field === "month") {
+        return col(field, months.map((label, i) => ({ value: i + 1, label })), p.month);
+      }
+      const items = [];
+      for (let v = 1; v <= pickerDaysInMonth(p.year, p.month); v++) items.push({ value: v, label: String(v) });
+      return col(field, items, Math.min(p.day, items.length));
     });
+  }
+
+  // The animated date picker: stacked scroll wheels (iOS-style) for each
+  // precision column with a big animated readout, haptic/sound feedback and
+  // swipe-to-pick. Much closer to a lively calendar than to the number pad.
+  function renderDateQuestion(card, q, answered) {
+    const { min, max, precision } = pickerRange(q);
+    const isLocked = () => answered || remainingMs() === 0;
+    if (dateValue == null) dateValue = state.you && typeof state.you.date === "string" ? state.you.date : pickerNormalize(q, Math.round((min + max) / 2));
+    if (state.you && typeof state.you.date === "string") dateValue = state.you.date;
+    dateValue = pickerNormalize(q, dateValue);
+    const ITEM_H = 46;
+
+    const wrap = document.createElement("div");
+    wrap.className = `quiz-date quiz-pop quiz-date-precision-${precision}`;
+    const hint = document.createElement("div"); hint.className = "quiz-date-hint";
+    hint.textContent = precision === "day" ? "Scroll to the day it happened" : precision === "month" ? "Scroll to the month it happened" : precision === "decade" ? "Scroll to the decade" : precision === "century" ? "Scroll to the century" : "Scroll to the year";
+
+    // Big live readout of the pick (what date am I choosing?).
+    const readout = document.createElement("div"); readout.className = "quiz-date-readout"; readout.setAttribute("aria-live", "polite");
+    const readoutSummary = document.createElement("strong"); readoutSummary.className = "quiz-date-readout-summary";
+    const readoutMeta = document.createElement("span"); readoutMeta.className = "quiz-date-readout-meta";
+    readout.append(readoutSummary, readoutMeta);
+
+    // Scroll wheels, coarse → fine.
+    const wheels = document.createElement("div");
+    wheels.className = `quiz-date-wheels quiz-date-wheels-${precision}`;
+    wheels.setAttribute("role", "group");
+    wheels.setAttribute("aria-label", "Date picker wheels");
+    const wheelRefs = {};
+    let rebuildScheduled = false;
+
+    const tickSound = (() => {
+      let audio = null;
+      let nextAt = 0;
+      return () => {
+        if (muted) return;
+        const now = performance.now();
+        if (now < nextAt) return;
+        nextAt = now + 45;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!audio) audio = new AC();
+          const osc = audio.createOscillator();
+          const gain = audio.createGain();
+          osc.type = "triangle";
+          osc.frequency.value = 760;
+          gain.gain.setValueAtTime(0.0001, audio.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.07, audio.currentTime + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.05);
+          osc.connect(gain).connect(audio.destination);
+          osc.start();
+          osc.stop(audio.currentTime + 0.06);
+        } catch { /* ignore */ }
+      };
+    })();
+    const buzz = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
+    const popReadout = () => {
+      readout.classList.remove("quiz-date-readout-pop");
+      void readout.offsetWidth;
+      readout.classList.add("quiz-date-readout-pop");
+    };
+    const weekdayName = (year, month, day) => {
+      try {
+        const d = new Date(0);
+        d.setUTCFullYear(year, month - 1, day);
+        d.setUTCHours(12, 0, 0, 0);
+        return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getUTCDay()];
+      } catch { return ""; }
+    };
+    const paintReadout = () => {
+      const p = parseDateInput(dateValue);
+      const summary = pickerSummary(q, dateValue);
+      readoutSummary.textContent = summary;
+      readoutMeta.textContent = p && precision === "day" ? `${weekdayName(p.year, p.month, p.day)} · picked` : "Your pick";
+      for (const field of Object.keys(wheelRefs)) wheelRefs[field].el.classList.toggle("quiz-date-wheel-locked", isLocked());
+      syncSelectionUi();
+    };
+    const feedback = () => { buzz(8); tickSound(); popReadout(); };
+
+    const paramValue = (field, value) => {
+      const cur = parseDateInput(dateValue) || { year: Math.round((min + max) / 2), month: 1, day: 1 };
+      if (field === "century") return formatDateText(Math.floor(value / 100) * 100, "year");
+      if (field === "decade") return formatDateText(Math.floor(value / 10) * 10, "year");
+      if (field === "year") return String(value);
+      if (field === "month") return `${cur.year}-${String(value).padStart(2, "0")}-01`;
+      return `${cur.year}-${String(cur.month).padStart(2, "0")}-${String(value).padStart(2, "0")}`;
+    };
+
+    const makeWheel = (col) => {
+      const field = col.field;
+      const elWheel = document.createElement("div");
+      elWheel.className = `quiz-date-wheel quiz-date-wheel-${field}`;
+      elWheel.dataset.field = field;
+      elWheel.tabIndex = 0;
+      elWheel.setAttribute("role", "listbox");
+      elWheel.setAttribute("aria-label", field === "year" ? "Year" : field[0].toUpperCase() + field.slice(1));
+      const selBar = document.createElement("div"); selBar.className = "quiz-date-wheel-select"; selBar.setAttribute("aria-hidden", "true");
+      const viewport = document.createElement("div"); viewport.className = "quiz-date-wheel-viewport";
+      const strip = document.createElement("div"); strip.className = "quiz-date-wheel-strip";
+      viewport.append(strip);
+      elWheel.append(selBar, viewport);
+
+      let items = col.items.slice();
+      let index = col.selectedIndex;
+      let pointerId = null, dragging = false, moved = 0, startY = 0, startX = 0, currentDy = 0, velocity = 0, lastMoveT = 0, lastMoveDy = 0, lastSeen = index;
+
+      const paintItems = () => {
+        strip.replaceChildren();
+        items.forEach((it, i) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "quiz-date-wheel-item";
+          row.tabIndex = -1;
+          row.dataset.value = String(it.value);
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", i === index ? "true" : "false");
+          row.textContent = it.label;
+          row.dataset.offset = String(i - index);
+          row.addEventListener("click", () => {
+            if (isLocked() || dragging) return;
+            if (i !== index) snapTo(i);
+          });
+          strip.append(row);
+        });
+        paintOffset();
+      };
+      const paintOffset = () => {
+        const children = strip.children;
+        // While a finger is mid-drag, the row nearest the centre line is
+        // "live"; otherwise the settled row is the selection.
+        const live = dragging ? Math.max(0, Math.min(items.length - 1, indexAtDrag())) : index;
+        for (let i = 0; i < children.length; i++) {
+          const off = i - live;
+          const row = children[i];
+          row.classList.toggle("selected", off === 0);
+          row.setAttribute("aria-selected", i === index ? "true" : "false");
+          if (off >= -2 && off <= 2) row.dataset.offset = String(off);
+          else delete row.dataset.offset;
+        }
+        strip.style.transform = `translateY(${-index * ITEM_H + currentDy}px)`;
+      };
+      const commit = (nextIdx, user) => {
+        const next = Math.max(0, Math.min(items.length - 1, nextIdx));
+        const changed = next !== index;
+        index = next;
+        currentDy = 0;
+        strip.style.transition = "";
+        paintOffset();
+        if (!changed) return;
+        const it = items[index];
+        if (!it) return;
+        dateValue = pickerNormalize(q, paramValue(field, it.value));
+        if (user) feedback();
+        paintReadout();
+        // Changing the year/decade/century changes the calendar for finer wheels.
+        if (field === "century" || field === "decade" || field === "year") scheduleRebuild();
+      };
+      const snapTo = (target) => {
+        strip.style.transition = "transform .3s cubic-bezier(.2,.9,.25,1)";
+        commit(target, true);
+      };
+      const indexAtDrag = () => Math.round(index - (currentDy / ITEM_H));
+
+      viewport.addEventListener("pointerdown", (ev) => {
+        if (isLocked()) return;
+        if (ev.pointerType === "mouse" && ev.button !== 0) return;
+        pointerId = ev.pointerId;
+        dragging = true; moved = 0; startY = ev.clientY; startX = ev.clientX;
+        currentDy = 0; velocity = 0; lastMoveT = ev.timeStamp || performance.now(); lastMoveDy = 0; lastSeen = index;
+        strip.style.transition = "none";
+        try { viewport.setPointerCapture(pointerId); } catch { /* ignore */ }
+      });
+      viewport.addEventListener("pointermove", (ev) => {
+        if (!dragging || ev.pointerId !== pointerId) return;
+        const dy = ev.clientY - startY;
+        const dx = ev.clientX - startX;
+        if (!moved) {
+          if (Math.abs(dy) < 5 && Math.abs(dx) > Math.abs(dy)) { dragging = false; return; }
+          if (Math.abs(dy) < 5) return;
+          moved = 1;
+        }
+        const now = ev.timeStamp || performance.now();
+        const dt = Math.max(1, now - lastMoveT);
+        velocity = (dy - lastMoveDy) / dt;
+        lastMoveDy = dy; lastMoveT = now;
+        // Rubber-band a little past the first/last row.
+        const minDy = -(items.length - 1) * ITEM_H;
+        const pull = dy > 0 ? dy * 0.3 : dy < minDy ? minDy + (dy - minDy) * 0.3 : dy;
+        currentDy = pull;
+        paintOffset();
+        const live = Math.max(0, Math.min(items.length - 1, indexAtDrag()));
+        if (live !== lastSeen) { lastSeen = live; buzz(6); tickSound(); }
+      });
+      const endDrag = (ev) => {
+        if (!dragging || (ev && ev.pointerId !== pointerId)) return;
+        const wasMoved = moved;
+        dragging = false;
+        try { viewport.releasePointerCapture(pointerId); } catch { /* ignore */ }
+        if (!wasMoved) return;
+        const fling = velocity * 110;
+        const target = Math.max(0, Math.min(items.length - 1, Math.round(index - (currentDy + fling) / ITEM_H)));
+        snapTo(target);
+      };
+      viewport.addEventListener("pointerup", endDrag);
+      viewport.addEventListener("pointercancel", endDrag);
+      viewport.addEventListener("wheel", (ev) => {
+        if (isLocked()) return;
+        ev.preventDefault();
+        const now = performance.now();
+        if (now - (viewport._wheelAt || 0) < 70) return;
+        viewport._wheelAt = now;
+        snapTo(index + (ev.deltaY > 0 ? 1 : -1));
+      }, { passive: false });
+      elWheel.addEventListener("keydown", (ev) => {
+        if (isLocked() || ev.key === "Enter") return;
+        if (ev.key === "ArrowUp" || ev.key === "ArrowDown") { ev.preventDefault(); snapTo(index + (ev.key === "ArrowDown" ? 1 : -1)); }
+        else if (ev.key === "Home") { ev.preventDefault(); snapTo(0); }
+        else if (ev.key === "End") { ev.preventDefault(); snapTo(items.length - 1); }
+      });
+      paintItems();
+      const ref = {
+        el: elWheel,
+        setItems(nextItems, selectedIndex) {
+          items = nextItems.slice();
+          index = Math.max(0, Math.min(items.length - 1, selectedIndex));
+          currentDy = 0;
+          paintItems();
+        },
+        snapToIndex(i) { snapTo(i); },
+      };
+      wheelRefs[field] = ref;
+      return elWheel;
+    };
+
+    const rebuildWheels = () => {
+      const cols = pickerColumns(q, dateValue);
+      for (const c of cols) {
+        const w = wheelRefs[c.field];
+        if (w) w.setItems(c.items, c.selectedIndex);
+      }
+      const focusField = document.activeElement && wheels.contains(document.activeElement) ? document.activeElement.dataset.field : "";
+      if (focusField && wheelRefs[focusField]) wheelRefs[focusField].el.focus({ preventScroll: true });
+    };
+    const scheduleRebuild = () => {
+      if (rebuildScheduled) return;
+      rebuildScheduled = true;
+      requestAnimationFrame(() => {
+        rebuildScheduled = false;
+        rebuildWheels();
+        paintReadout();
+      });
+    };
+
+    for (const c of pickerColumns(q, dateValue)) wheels.append(makeWheel(c));
+
+    const stepUnit = precision === "day" ? "day" : precision === "month" ? "month" : precision === "decade" ? "decade" : precision === "century" ? "century" : "year";
+    const nudge = (dir) => {
+      if (isLocked()) return;
+      dateValue = pickerStep(q, dateValue, dir);
+      feedback();
+      rebuildWheels();
+      paintReadout();
+    };
+    const minus = document.createElement("button"); minus.type = "button"; minus.className = "quiz-date-step quiz-date-minus"; minus.textContent = `− 1 ${stepUnit}`;
+    minus.setAttribute("aria-label", `Previous ${stepUnit}`);
+    const plus = document.createElement("button"); plus.type = "button"; plus.className = "quiz-date-step quiz-date-plus"; plus.textContent = `+ 1 ${stepUnit}`;
+    plus.setAttribute("aria-label", `Next ${stepUnit}`);
+    minus.addEventListener("click", () => nudge(-1));
+    plus.addEventListener("click", () => nudge(1));
+    minus.disabled = answered || remainingMs() === 0;
+    plus.disabled = answered || remainingMs() === 0;
     const row = document.createElement("div"); row.className = "quiz-date-row"; row.append(minus, plus);
-    wrap.append(hint, slider, ends, field, row);
+
+    wrap.append(hint, readout, wheels, row);
     card.append(wrap);
+    paintReadout();
     if (answered) {
-      const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop"; sent.textContent = "Date locked in — waiting for the other players…";
+      wrap.classList.add("quiz-date-locked");
+      const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop quiz-date-sent"; sent.textContent = "Date locked in — waiting for the other players…";
       card.append(sent);
     } else {
       const submit = document.createElement("button");
-      submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = "Lock in my date";
+      submit.type = "button"; submit.className = "quiz-submit quiz-date-submit"; submit.textContent = "Lock in my date";
       submit.disabled = remainingMs() === 0;
-      submit.addEventListener("click", () => void submitAnswer(q.id));
+      submit.addEventListener("click", () => { if (!isLocked()) void submitAnswer(q.id); });
       card.append(submit);
     }
-    slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), dateValueFromText(dateValue, precision) ?? Math.round((tl.min + tl.max) / 2))));
   }
 
   function renderNumberQuestion(card, q, answered) {
@@ -975,7 +1307,7 @@
         : { lead: String(q.promptText || "Question").split("\n").slice(0, 1), rest: String(q.promptText || "").split("\n").slice(1).filter(Boolean) };
       setRichText(prompt, parts.lead.join("\n") || "Question");
       const expectation = document.createElement("div");
-      expectation.className = `quiz-expectation ${isNumberQ ? "number" : ask === "multiple" ? "multiple" : "single"}`;
+      expectation.className = `quiz-expectation ${isNumberQ ? "number" : isDateQ ? "date" : ask === "multiple" ? "multiple" : "single"}`;
       expectation.textContent = isNumberQ ? "How close can you get? The closest guess takes the prize!" : isOrderingQ ? (q.scoring === "partial" ? "Each item in the right place earns points." : "Only the exact order gets points.") : isDateQ ? (q.scoring === "closest" ? "The closest date wins!" : "Closer to the date earns more points!") : ask === "multiple" ? "Select all correct answers — more than one may apply." : "Choose exactly one answer.";
       card.append(kicker, prompt);
       for (const para of parts.rest || []) {
@@ -1056,12 +1388,24 @@
         const label = document.createElement("span"); label.className = "quiz-option-label"; setRichText(label, opt.text);
         btn.append(mark, label);
         btn.addEventListener("click", () => {
-          if (answered) return;
-          if (ask === "single") { selected = new Set([opt.id]); }
-          else if (selected.has(opt.id)) selected.delete(opt.id);
+          if (answered || remainingMs() === 0) return;
+          if (ask === "single") {
+            // Single answer: picking an answer submits it right away.
+            selected = new Set([opt.id]);
+            for (const other of options.querySelectorAll(".quiz-option")) other.classList.toggle("selected", other === btn);
+            btn.classList.remove("quiz-option-pop");
+            void btn.offsetWidth;
+            btn.classList.add("quiz-option-pop");
+            timersForPop(btn);
+            syncSelectionUi();
+            btn.disabled = true;
+            void submitAnswer(q.id);
+            return;
+          }
+          if (selected.has(opt.id)) selected.delete(opt.id);
           else selected.add(opt.id);
           const wasSelected = btn.classList.contains("selected");
-          if (ask === "single" || (wasSelected && !selected.has(opt.id))) btn.classList.remove("selected");
+          if (wasSelected && !selected.has(opt.id)) btn.classList.remove("selected");
           syncSelectionUi();
           if (selected.has(opt.id)) {
             btn.classList.remove("quiz-option-pop");
@@ -1076,9 +1420,13 @@
       if (answered) {
         const sent = document.createElement("p"); sent.className = "quiz-muted quiz-pop"; sent.textContent = "Answer sent — waiting for the other players…";
         frag.append(sent);
+      } else if (ask === "single") {
+        // Single-answer questions auto-submit on pick; no submit button needed.
+        const note = document.createElement("p"); note.className = "quiz-muted quiz-single-hint"; note.textContent = "Tap an answer to lock it in.";
+        frag.append(note);
       } else {
         const submit = document.createElement("button");
-        submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = ask === "multiple" ? "Submit answers" : "Submit answer";
+        submit.type = "button"; submit.className = "quiz-submit"; submit.textContent = "Submit answers";
         submit.disabled = selected.size === 0 || remainingMs() === 0;
         submit.addEventListener("click", () => void submitAnswer(q.id));
         frag.append(submit);
@@ -1187,6 +1535,7 @@
     const isNumberQ = askNow === "number";
     const isOrderingQ = askNow === "ordering";
     const isDateQ = askNow === "date";
+    if (state && state.you && state.you.answered) return;
     if (!isNumberQ && !isOrderingQ && !isDateQ && !selected.size) return;
     if (isNumberQ && !Number.isFinite(Number(numberValue))) return;
     if (isOrderingQ && (!Array.isArray(orderValue) || orderValue.length !== (q.items || []).length)) return;

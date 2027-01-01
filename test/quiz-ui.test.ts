@@ -580,12 +580,12 @@ test("ordering and date question types are wired into the editor, host, phone an
   assert.match(pages, /quiz-date-precision/);
   assert.match(pages, /quiz-date-answer/);
   assert.match(pages, /quiz-date-scoring/);
-  // Host renders ordering list (drag/move) and date timeline.
+  // Host renders ordering list (drag/move) and the animated calendar-wheel date picker.
   assert.match(pages, /renderOrderingResultsHost/);
   assert.match(pages, /renderDateResultsHost/);
   assert.match(pages, /quiz-local-ordering-item/);
   assert.match(pages, /quiz-player-ordering-move/);
-  assert.match(pages, /quiz-player-date-slider/);
+  assert.match(pages, /quiz-player-date-wheel/);
   assert.match(pages, /formatDateAnswer/);
   // Phone client renders ordering list + date timeline and results.
   assert.match(phone, /renderOrderingQuestion/);
@@ -593,9 +593,9 @@ test("ordering and date question types are wired into the editor, host, phone an
   assert.match(phone, /renderOrderingResultsPhone/);
   assert.match(phone, /renderDateResultsPhone/);
   assert.match(phone, /quiz-ordering-move/);
-  assert.match(phone, /quiz-date-slider/);
+  assert.match(phone, /quiz-date-wheel/);
   assert.match(phoneCss, /\.quiz-ordering-row/);
-  assert.match(phoneCss, /\.quiz-date-slider/);
+  assert.match(phoneCss, /\.quiz-date-wheel/);
   // Accordion + fuzzy preview know the new types.
   assert.match(accordion, /q\.type === "ordering"/);
   assert.match(accordion, /q\.type === "date"/);
@@ -604,7 +604,7 @@ test("ordering and date question types are wired into the editor, host, phone an
   assert.match(fuzzy, /Put in order/);
   assert.match(fuzzy, /Pick a date/);
   assert.match(hostCss, /\.quiz-player-ordering-item/);
-  assert.match(hostCss, /\.quiz-player-date-slider/);
+  assert.match(hostCss, /\.quiz-player-date-wheel/);
   // Guide documents both types, scoring and the settings dialog.
   assert.match(guide, /Put these in the right order|Put in order/i);
   assert.match(guide, /Only correct order gets points/i);

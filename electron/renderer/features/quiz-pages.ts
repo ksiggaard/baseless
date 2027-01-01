@@ -1,5 +1,5 @@
 // Quiz pages: live preview/settings panel and animated desktop host player.
-import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizAskType, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
+import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizAskType, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, datePickerState, datePickerStep, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
 import { resolveSlideshowTheme } from "../themes.js";
 import { youtubeEmbedSrc } from "../link-block.js";
 import { createQuizRoom, INTRO_DEFAULT_MS } from "../../web-server/quiz-room.js";
@@ -1472,16 +1472,22 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       const parsed = parseDateAnswer(localDateDraft);
       if (parsed && tl) {
         localDateValue = Math.max(tl.min, Math.min(tl.max, parsed.year));
-        const slider = overlay.querySelector(".quiz-date-slider") as any;
-        if (slider) slider.value = String(localDateValue);
       }
       syncLocalSelectionUi();
     }
 
     function toggleLocalOption(optionId: string, type: string) {
       if (!stateSnapshot || stateSnapshot.phase !== "question" || stateSnapshot.optionsReady === false) return;
-      if (type === "single") localSelected = new Set([optionId]);
-      else if (localSelected.has(optionId)) localSelected.delete(optionId);
+      if (type === "single") {
+        localSelected = new Set([optionId]);
+        syncLocalSelectionUi();
+        // Single-answer questions auto-submit: picking an answer submits it.
+        // The host without a local player only previews the pick; a host
+        // reveal (lock) still closes the question for phones.
+        if (localOnly || hostLocalPlayer) void submitLocalAnswer();
+        return;
+      }
+      if (localSelected.has(optionId)) localSelected.delete(optionId);
       else localSelected.add(optionId);
       syncLocalSelectionUi();
     }
@@ -1793,6 +1799,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         el("div", { class: "quiz-player-number-target" },
           el("span", { class: "quiz-player-number-target-label" }, "The date was"),
           el("strong", { class: "quiz-player-number-target-value" }, dr.target || "—"),
+          el("span", { class: "quiz-player-date-target-summary" }, datePickerState({ precision, answer: dr.target }).summary),
         ),
         el("div", { class: "quiz-player-number-winner-line" }, winnerNames.length
           ? `🏆 ${winnerNames.length > 1 ? `${formatNames(winnerNames)} tied — closest to the date!` : `${formatNames(winnerNames)} nailed it — closest date!`}`
@@ -2022,6 +2029,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         return;
       }
       hostRenderKey = phaseKey;
+      (overlay as any).__quizPaintDateWheel = null;
       stage.replaceChildren();
       controls.replaceChildren();
       if (s.phase === "round") {
@@ -2307,49 +2315,92 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             }
           } else if (ask === "date") {
             const hostControls = localOnly || !!hostLocalPlayer;
-            const tl = q.timeline || { min: 1900, max: 2100, precision: q.precision || "year" };
-            const precision = q.precision || tl.precision || "year";
-            const fmtOpts = { precision };
+            const precision = q.precision || (q.timeline && q.timeline.precision) || "year";
             if (!hostControls) {
-              cardBody.append(el("div", { class: "quiz-player-date quiz-player-date-waiting quiz-pop" },
-                el("div", { class: "quiz-player-date-hint" }, "Pick a date on the timeline on your phone 🤳"),
+              cardBody.append(el("div", { class: "quiz-player-date quiz-player-date-wheel-wrap quiz-player-date-waiting quiz-pop" },
+                el("div", { class: "quiz-player-date-hint" }, "Pick a date in the calendar wheels on your phone 🤳"),
               ));
             } else {
-              const step = precision === "day" ? 1 / 365.25 : precision === "month" ? 1 / 12 : 1;
-              const valueAt = () => {
-                let v = localDateValue ?? Math.round((tl.min + tl.max) / 2);
-                return Math.max(tl.min, Math.min(tl.max, v));
+              // Animated calendar-style picker: scrolling columns per precision
+              // unit with a big live readout (so the picker always shows the
+              // exact date/number being chosen), matching the phone picker.
+              const pickerQ = { precision, answer: q.answer ?? null, min: q.min, max: q.max, timeline: q.timeline };
+              if (localDateDraft == null || localDateDraft.trim() === "") {
+                const st0 = datePickerState(pickerQ, null);
+                localDateDraft = st0.value;
+                localDateValue = st0.parsed ? st0.parsed.year : null;
+              }
+              const wrap = el("div", { class: `quiz-player-date quiz-player-date-wheel quiz-pop quiz-player-date-precision-${precision}` });
+              const paintDateWheel = () => {
+                const st = datePickerState(pickerQ, localDateDraft);
+                const p = st.parsed;
+                const t = st.timeline;
+                const weekday = (() => {
+                  if (!p || precision !== "day") return "";
+                  try {
+                    const d = new Date(0);
+                    d.setUTCFullYear(p.year, p.month - 1, p.day);
+                    d.setUTCHours(12, 0, 0, 0);
+                    return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getUTCDay()];
+                  } catch { return ""; }
+                })();
+                const readout = el("div", { class: "quiz-player-date-wheel-readout", "aria-live": "polite" },
+                  el("strong", { class: "quiz-player-date-wheel-summary" }, st.summary),
+                  el("span", { class: "quiz-player-date-wheel-meta" }, weekday ? `${weekday} · placed in range ${formatDateAnswer(t.min, 1, 1, precision)} – ${formatDateAnswer(t.max, 1, 1, precision)}` : `Range ${formatDateAnswer(t.min, 1, 1, precision)} – ${formatDateAnswer(t.max, 1, 1, precision)}`),
+                );
+                const columns = el("div", { class: `quiz-player-date-wheel-columns quiz-player-date-wheel-columns-${precision}` },
+                  ...st.columns.map((col: any) =>
+                    el("div", { class: `quiz-player-date-wheel-column quiz-player-date-wheel-column-${col.field}` },
+                      el("div", { class: "quiz-player-date-wheel-column-label" }, col.field === "year" ? "Year" : col.field[0].toUpperCase() + col.field.slice(1)),
+                      // A short window of values around the pick, with the
+                      // centre row highlighted: scroll-wheel look without
+                      // rendering the whole timeline.
+                      el("div", { class: "quiz-player-date-wheel-strip" },
+                        ...col.items.filter((it: any) => Math.abs(it.offset) <= 2).map((it: any) =>
+                          el("button", {
+                            type: "button",
+                            class: `quiz-player-date-wheel-item${it.selected ? " selected" : ""}`,
+                            "data-offset": String(it.offset),
+                            "aria-label": `${col.field} ${it.label}`,
+                            onclick: () => {
+                              if (localOnly) {
+                                const next = datePickerStep(pickerQ, localDateDraft, it.offset);
+                                if (next !== localDateDraft) { dateValueChanged(next); paintDateWheel(); }
+                              } else {
+                                // Presenter offline control: prev/next steps on that column.
+                                const next = stepColumn(col.field, it.value);
+                                dateValueChanged(next);
+                                paintDateWheel();
+                              }
+                            },
+                          }, it.label),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                const minus = el("button", { type: "button", class: "quiz-player-date-wheel-step quiz-player-date-wheel-prev", title: "Previous", onclick: () => { dateValueChanged(datePickerStep(pickerQ, localDateDraft, -1)); paintDateWheel(); } }, "◀");
+                const plus = el("button", { type: "button", class: "quiz-player-date-wheel-step quiz-player-date-wheel-next", title: "Next", onclick: () => { dateValueChanged(datePickerStep(pickerQ, localDateDraft, 1)); paintDateWheel(); } }, "▶");
+                wrap.replaceChildren(
+                  el("div", { class: "quiz-player-date-hint" }, "Scroll the wheels to pick"),
+                  readout,
+                  el("div", { class: "quiz-player-date-wheel-stage" }, minus, columns, plus),
+                );
               };
-              const dateInput = el("input", {
-                class: "quiz-player-date-value quiz-date-input", type: "text", inputmode: "text",
-                value: localDateValue != null ? formatDateAnswer(Math.floor(localDateValue), 1, 1, precision) : "",
-                "aria-label": "Your date", placeholder: "e.g. 1980",
-                oninput: (e: any) => { setLocalDate(e.target.value); },
-                onchange: (e: any) => { setLocalDate(e.target.value); },
-              }) as any;
-              const slider = el("input", {
-                class: "quiz-player-date-slider quiz-date-slider", type: "range",
-                min: String(tl.min), max: String(tl.max), step: String(Math.max(0.0001, (tl.max - tl.min) / 1000)),
-                value: String(valueAt()), "aria-label": "Date timeline",
-                oninput: (e: any) => {
-                  const y = Math.round(Number(e.target.value));
-                  localDateValue = Math.max(tl.min, Math.min(tl.max, y));
-                  setLocalDate(formatDateAnswer(y, 1, 1, precision));
-                },
-              }) as any;
-              const ends = el("div", { class: "quiz-player-date-ends" },
-                el("span", {}, formatDateAnswer(tl.min, 1, 1, precision)),
-                el("span", {}, formatDateAnswer(tl.max, 1, 1, precision)),
-              );
-              const wrap = el("div", { class: `quiz-player-date quiz-pop quiz-player-date-precision-${precision}` },
-                el("div", { class: "quiz-player-date-hint" }, precision === "day" ? "Pick the day it happened" : precision === "month" ? "Pick the month it happened" : precision === "decade" ? "Which decade?" : precision === "century" ? "Which century?" : "Pick a year"),
-                slider,
-                ends,
-                el("div", { class: "quiz-player-date-readout" },
-                  el("span", { class: "quiz-player-date-label" }, "Your pick:"),
-                  dateInput,
-                ),
-              );
+              const stepColumn = (field: string, value: number) => {
+                // Presenter offline: jump straight to a value in one column.
+                const cur = parseDateAnswer(localDateDraft) || { year: Math.round((datePickerState(pickerQ, null).timeline.min + datePickerState(pickerQ, null).timeline.max) / 2), month: 1, day: 1 };
+                if (field === "century") return datePickerState(pickerQ, `${value}-01-01`).value;
+                if (field === "decade") return datePickerState(pickerQ, `${value}-01-01`).value;
+                if (field === "year") return datePickerState(pickerQ, `${value}-01-01`).value;
+                if (field === "month") return datePickerState(pickerQ, `${cur.year}-${String(value).padStart(2, "0")}-01`).value;
+                return datePickerState(pickerQ, `${cur.year}-${String(cur.month).padStart(2, "0")}-${String(value).padStart(2, "0")}`).value;
+              };
+              function dateValueChanged(next: string) {
+                setLocalDate(next);
+              }
+              (overlay as any).__quizPaintDateWheel = paintDateWheel;
+              paintDateWheel();
               cardBody.append(wrap);
             }
           } else if (isNumberQ) {
@@ -2421,7 +2472,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           if (localOnly || hostLocalPlayer) {
             const lastKey = "ABCDEFGH"[Math.max(0, Math.min(7, q.options.length - 1))] || "H";
             const who = localOnly ? "" : `${hostLocalPlayer?.emoji || "🙂"} ${hostLocalPlayer?.name || "Host"} · `;
-            cardBody.append(el("div", { class: "quiz-player-local-keys" }, `${who}Keys: A–${lastKey} choose · Enter submits`));
+            cardBody.append(el("div", { class: "quiz-player-local-keys" }, ask === "single" ? `${who}Keys: A–${lastKey} pick · submits right away` : `${who}Keys: A–${lastKey} choose · Enter submits`));
           }
           cardBody.append(el("div", { class: "quiz-player-options" },
             ...q.options.map((o: any, i: number) => {
@@ -2476,14 +2527,15 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             : ask === "ordering" ? !(Array.isArray(localOrder) && localOrder.length === (q.items || []).length)
             : ask === "date" ? !(localDateDraft != null && localDateDraft.trim() !== "")
             : !localSelected.size;
+          // Single-answer picks auto-submit; no separate submit button.
           if (localOnly) {
-            controls.append(el("button", {
+            if (ask !== "single") controls.append(el("button", {
               class: "quiz-player-btn primary quiz-local-submit", type: "button",
               disabled: submitDisabled ? "disabled" : null,
               onclick: () => void submitLocalAnswer(),
             }, submitLabel));
           } else {
-            if (hostLocalPlayer) {
+            if (hostLocalPlayer && ask !== "single") {
               controls.append(el("button", {
                 class: "quiz-player-btn primary quiz-local-submit", type: "button",
                 disabled: submitDisabled ? "disabled" : null,
@@ -2595,10 +2647,17 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         const target = ev.target as any;
         if (ev.key === "Enter") { ev.preventDefault(); if (localDateDraft != null && localDateDraft.trim() !== "") void submitLocalAnswer(); return; }
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-        const tl = stateSnapshot.question.timeline || { min: 1900, max: 2100 };
-        const cur = localDateValue ?? Math.round((tl.min + tl.max) / 2);
-        if (ev.key === "ArrowUp" || ev.key === "ArrowRight" || ev.key === "+") { ev.preventDefault(); setLocalDate(formatDateAnswer(Math.min(tl.max, cur + 1), 1, 1, stateSnapshot.question.precision || "year")); return; }
-        if (ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "-") { ev.preventDefault(); setLocalDate(formatDateAnswer(Math.max(tl.min, cur - 1), 1, 1, stateSnapshot.question.precision || "year")); return; }
+        const next = ev.key === "ArrowUp" || ev.key === "ArrowRight" || ev.key === "+" ? 1
+          : ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "-" ? -1 : 0;
+        if (next) {
+          ev.preventDefault();
+          setLocalDate(datePickerStep(stateSnapshot.question, localDateDraft, next));
+          // Repaint the picker wheels for the stepped date.
+          const paint = (overlay as any).__quizPaintDateWheel;
+          if (typeof paint === "function") paint();
+          else { hostRenderKey = ""; renderHost(); }
+          return;
+        }
       }
       if (localOnly && stateSnapshot && stateSnapshot.phase === "question" && stateSnapshot.optionsReady !== false && stateSnapshot.question && quizAskType(stateSnapshot.question) === "ordering" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         if (ev.key === "Enter") { ev.preventDefault(); if (Array.isArray(localOrder) && localOrder.length === (stateSnapshot.question.items || []).length) void submitLocalAnswer(); return; }
@@ -2620,7 +2679,9 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           toggleLocalOption(options[idx].id, quizAskType(stateSnapshot.question));
           return;
         }
-        if (ev.key === "Enter") {
+        // Single-answer questions auto-submit on pick (Enter is not needed);
+        // multiple-answer needs Enter to submit the selection.
+        if (ev.key === "Enter" && quizAskType(stateSnapshot.question) !== "single") {
           ev.preventDefault();
           if (localSelected.size) void submitLocalAnswer();
           return;
@@ -2635,8 +2696,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           if (localOnly) return;
           if (hostLocalPlayer && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
             if (stateSnapshot.optionsReady !== false) {
+              const askKey = quizAskType(stateSnapshot.question);
+              if (askKey === "single") return; // auto-submitted on pick
               ev.preventDefault();
-              if (quizAskType(stateSnapshot.question) === "number" ? Number.isFinite(Number(localNumberValue)) : localSelected.size) void submitLocalAnswer();
+              if (askKey === "number" ? Number.isFinite(Number(localNumberValue)) : localSelected.size) void submitLocalAnswer();
               return;
             }
           }
