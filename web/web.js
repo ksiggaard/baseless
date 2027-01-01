@@ -1,9 +1,8 @@
-// One-pager behaviour: live download section + documentation tabs.
-//
-// The download section is always refreshed: a snapshot baked at build time
-// (`downloads.json`) paints the page instantly, then the browser fetches the
-// latest GitHub Release from the public API. If that fails (offline, rate
-// limit) the snapshot and the plain `releases/latest` links stay usable.
+// Site behaviour shared by the one-pager and the guide subpages:
+// - live download section (refreshed from the GitHub Releases API)
+// - mobile main menu toggle
+// - guide tabs on the one-pager
+// - in-page table of contents scroll spy on long pages
 
 const REPO = "ksiggaard/baseless";
 export const API = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -21,7 +20,7 @@ export function pickRelease(releases) {
   return releases.find((r) => r && !r.draft && !r.prerelease) || releases.find((r) => r && !r.draft) || null;
 }
 
-/** Map release assets then the asset URLs onto the three download cards. */
+/** Map a platform to its release asset (AppImage / .dmg / NSIS setup .exe). */
 export function findAsset(assets, platform) {
   const list = Array.isArray(assets) ? assets : [];
   const nameOf = (a) => String(a.name || "");
@@ -31,7 +30,7 @@ export function findAsset(assets, platform) {
   return null;
 }
 
-function applyRelease(release, extra) {
+function applyRelease(release) {
   const versionEl = document.getElementById("hero-version");
   const label = document.getElementById("release-label");
   const notes = document.getElementById("release-notes-link");
@@ -76,20 +75,20 @@ function applyRelease(release, extra) {
 }
 
 async function refreshDownloads() {
+  if (!document.getElementById("downloads")) return;
   // 1. Build-time snapshot so the section is right even before/without fetch.
   try {
     const res = await fetch("downloads.json", { cache: "no-store" });
     if (res.ok) {
       const snap = await res.json();
-      if (snap && snap.tag) applyRelease({ ...snap, html_url: snap.url, published_at: snap.publishedAt, assets: snap.assets }, true);
+      if (snap && snap.tag) applyRelease({ ...snap, html_url: snap.url, published_at: snap.publishedAt, assets: snap.assets });
     }
   } catch { /* ignore */ }
   // 2. Live, always-fresh from the GitHub Releases API.
   try {
     const res = await fetch(API, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
     if (res.ok) {
-      const latest = await res.json();
-      applyRelease(latest, false);
+      applyRelease(await res.json());
       return;
     }
   } catch { /* offline or blocked — keep snapshot / fallback links */ }
@@ -97,21 +96,52 @@ async function refreshDownloads() {
   if (label && /Checking/.test(label.textContent || "")) label.textContent = "Could not reach GitHub — the download buttons open the releases page.";
 }
 
-function wireDocTabs() {
-  const links = [...document.querySelectorAll(".doc-nav [data-doc]")];
-  const panels = [...document.querySelectorAll(".doc-panel[data-doc]")];
-  if (!links.length || !panels.length) return;
-  const show = (slug, scroll) => {
-    for (const l of links) l.classList.toggle("active", l.dataset.doc === slug);
-    for (const p of panels) p.classList.toggle("active", p.dataset.doc === slug);
-    if (scroll) history.replaceState(null, "", `#doc-${slug}`);
+/** Mobile menu: the toggle shows/hides the shared main navigation and keeps aria-expanded in sync. */
+export function initMobileMenu() {
+  const toggle = document.querySelector(".menu-toggle");
+  const nav = document.getElementById("site-nav");
+  if (!toggle || !nav) return;
+  const setOpen = (open) => {
+    nav.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
   };
-  for (const l of links) {
-    l.addEventListener("click", (e) => {
+  toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
+  nav.addEventListener("click", (e) => { if (e.target.closest("a")) setOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") { setOpen(false); toggle.focus(); } });
+}
+
+/** Guide tabs on the one-pager (ARIA tablist: click, arrow keys, Home/End). */
+export function initDocTabs() {
+  const tabs = [...document.querySelectorAll('.doc-nav [role="tab"]')];
+  const panels = [...document.querySelectorAll(".doc-panel[data-doc]")];
+  if (!tabs.length || !panels.length) return;
+  const show = (slug, updateHash = true) => {
+    for (const t of tabs) {
+      const on = t.dataset.doc === slug;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+    }
+    for (const p of panels) {
+      const on = p.dataset.doc === slug;
+      p.classList.toggle("active", on);
+      p.hidden = !on;
+    }
+    if (updateHash) history.replaceState(null, "", `#doc-${slug}`);
+  };
+  tabs.forEach((t, idx) => {
+    t.addEventListener("click", (e) => { e.preventDefault(); show(t.dataset.doc); });
+    t.addEventListener("keydown", (e) => {
+      let next = null;
+      if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
+      if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+      if (e.key === "Home") next = 0;
+      if (e.key === "End") next = tabs.length - 1;
+      if (next === null) return;
       e.preventDefault();
-      show(l.dataset.doc, true);
+      tabs[next].focus();
+      show(tabs[next].dataset.doc);
     });
-  }
+  });
   const fromHash = () => {
     const h = location.hash.replace(/^#doc-/, "");
     if (h && panels.some((p) => p.dataset.doc === h)) show(h, false);
@@ -120,7 +150,52 @@ function wireDocTabs() {
   fromHash();
 }
 
+/**
+ * Scroll spy: highlights the table-of-contents link for the heading currently
+ * at the top of the viewport. Uses getBoundingClientRect on scroll (rAF
+ * throttled) so it is exact on short and very long pages alike.
+ */
+export function initScrollSpy() {
+  const links = [...document.querySelectorAll(".toc-link[data-toc]")];
+  const targets = links.map((l) => document.getElementById(l.dataset.toc)).filter(Boolean);
+  if (!links.length || !targets.length) return () => {};
+  let active = null;
+  const update = () => {
+    const offset = 96; // below the sticky header
+    let current = targets[0];
+    for (const t of targets) {
+      if (t.getBoundingClientRect().top <= offset) current = t;
+      else break;
+    }
+    if (location.hash && targets.some((t) => `#${t.id}` === location.hash)) {
+      const hashed = targets.find((t) => `#${t.id}` === location.hash);
+      if (hashed.getBoundingClientRect().top > offset) current = hashed;
+    }
+    if (current === active) return;
+    active = current;
+    for (const l of links) {
+      const on = l.dataset.toc === current.id;
+      l.classList.toggle("active", on);
+      if (on) l.setAttribute("aria-current", "true");
+      else l.removeAttribute("aria-current");
+    }
+  };
+  let ticking = false;
+  const onScroll = () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => { ticking = false; update(); });
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("hashchange", update);
+  window.addEventListener("resize", onScroll);
+  update();
+  return update;
+}
+
 if (typeof document !== "undefined") {
-  wireDocTabs();
+  initMobileMenu();
+  initDocTabs();
+  initScrollSpy();
   refreshDownloads();
 }

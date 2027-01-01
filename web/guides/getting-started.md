@@ -2,6 +2,7 @@
 title: Getting started
 order: 1
 summary: Go from opening Baseless for the first time to writing your first page and database — in about ten minutes.
+image: app-home
 ---
 # Getting started
 

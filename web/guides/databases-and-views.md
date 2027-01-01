@@ -2,6 +2,7 @@
 title: Databases & views
 order: 3
 summary: Turn repeating things into structured tables — then look at them as lists, boards, calendars, dashboards and timelines.
+image: app-board
 ---
 # Databases & views
 
