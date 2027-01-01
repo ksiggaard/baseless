@@ -140,6 +140,11 @@ Write normally, then use these blocks:
   source page untouched. If the source page had only that block, moving leaves
   an empty paragraph. Several selected blocks move or copy together in source
   order. Read-only workspaces and locked pages cannot be changed.
+- **Block context menu** — right-click a block (or click its dotted handle) for
+  block actions such as **Copy**, **Cut**, **Paste**, **Duplicate**, **Delete**,
+  **Turn into ▸** and **Columns ▸**. Every action shows a small icon, like the
+  sidebar page menu. Link blocks also offer **Copy link**, which copies the
+  URL to the system clipboard.
 - **Tables** — type `/table` and pick the grid size (default 3 × 3). Click a
   cell to edit. Use `Tab` / `Shift + Tab` and the arrow keys to move between
   cells. Drag across cells to select a range; right-click for insert/delete

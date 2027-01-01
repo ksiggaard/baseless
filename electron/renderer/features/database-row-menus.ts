@@ -3,6 +3,7 @@ import { rowValue } from "../row-value.js";
 import { bulkEditableColumns, bulkParseValue } from "../bulk-edit-model.js";
 import { propTypeForColumn, columnIcon, dateConfigForColumn, optionNames } from "../properties-model.js";
 import { isPinnedToHome } from "../home-model.js";
+import { copyClipboardText } from "../clipboard.js";
 import type { ElBuilder } from "./types.js";
 
 export interface DatabaseRowMenusContext {
@@ -201,8 +202,8 @@ export function createDatabaseRowMenusFeature(ctx: DatabaseRowMenusContext) {
       item(selected ? "Deselect page" : "Select page", "check_box", () => toggleRowSelection(tableId, rowId)),
       row && row.page ? item("Copy link", "link", async () => {
         const link = linkFor("page", row.page);
-        try { await navigator.clipboard.writeText(link).catch(() => {}); } catch { /* clipboard unavailable */ }
-        showToast(`Link copied: ${link}`);
+        const copied = await copyClipboardText(link);
+        showToast(copied ? `Link copied: ${link}` : "Could not copy link");
       }) : null,
       item("Delete page", "delete", async () => {
         const res = await deleteRowWithConfirmation(rowId, tableId);
