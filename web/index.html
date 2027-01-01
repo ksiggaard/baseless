@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseless — a calm, private home for your notes and databases</title>
+<meta name="description" content="Baseless keeps your notes, lists and databases in a folder you own. No account. No cloud required. Free and open source for Linux, macOS and Windows.">
+<meta property="og:title" content="Baseless — a calm, private home for your notes and databases">
+<meta property="og:description" content="Write, organise and connect your work. Everything stays in a folder on your own computer.">
+<meta property="og:type" content="website">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-head">
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="34" height="34"><span>Baseless</span></a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#docs">Guides</a>
+    <a href="#downloads">Download</a>
+    <a href="#open-source">Open source</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <img class="hero-icon" src="icon.svg" alt="" width="88" height="88">
+  <h1>A calm, private home for your notes and databases.</h1>
+  <p class="lede">Baseless helps you write, organise and connect your work — from quick notes and checklists to projects, clients, tasks and whatever else you can put in a table. Everything lives in a folder you choose. There is no account, and no cloud service required.</p>
+  <div class="hero-actions">
+    <a class="btn primary" href="#downloads">Download for free</a>
+    <a class="btn" href="#docs">Read the guides</a>
+  </div>
+  <p class="hero-note"><span id="hero-version">Latest release</span> · Linux, macOS &amp; Windows · Free &amp; open source</p>
+</section>
+
+<section class="features" id="features">
+  <h2>Everything you need, nothing you don't</h2>
+  <div class="grid">
+    <article class="card">
+      <h3>Write freely</h3>
+      <p>Pages with headings, lists, checkboxes, tables, code blocks, images, drawings, audio, video and more. Type <code>/</code> on a blank line to insert anything.</p>
+    </article>
+    <article class="card">
+      <h3>Structure your data</h3>
+      <p>Databases with typed columns for dates, numbers, tags, places, people, files and contacts — as simple or as detailed as you need.</p>
+    </article>
+    <article class="card">
+      <h3>See things your way</h3>
+      <p>Table, list, board, calendar, dashboard and timeline views with filters, sorting, grouping and saved views for every project.</p>
+    </article>
+    <article class="card">
+      <h3>Connect and calculate</h3>
+      <p>Link rows between databases, then show totals, counts and calculated values automatically with relations, rollups and formulas.</p>
+    </article>
+    <article class="card">
+      <h3>Find anything fast</h3>
+      <p>Press <kbd>Ctrl/Cmd + P</kbd> to search pages, database rows and their contents from one place.</p>
+    </article>
+    <article class="card">
+      <h3>Keep it portable</h3>
+      <p>Every workspace is just a folder. Copying it is a complete backup, and you can move it to another computer whenever you like.</p>
+    </article>
+    <article class="card">
+      <h3>Sync when you want to</h3>
+      <p>Optional Git hosting pulls, pushes and syncs your notes across devices — with branch support, a visual merge editor and full revision history. Local-only workspaces stay local.</p>
+    </article>
+    <article class="card">
+      <h3>Keep big files light</h3>
+      <p>Store images and attachments in S3-compatible storage so your notes stay small and syncing stays fast. Or skip it entirely.</p>
+    </article>
+    <article class="card">
+      <h3>Optional AI assistant</h3>
+      <p>Off by default. Turn it on with your own API key or an installed Claude CLI, and ask for help across the whole workspace — with confirmation before anything is changed.</p>
+    </article>
+  </div>
+</section>
+
+<section class="downloads" id="downloads">
+  <h2>Download Baseless</h2>
+  <p class="section-lede">Free and open source. Pick your platform — the files below always point at the newest release.</p>
+  <div class="download-grid" id="download-grid" aria-live="polite">
+    <article class="download-card" data-platform="linux">
+      <h3>Linux</h3>
+      <p class="download-file" id="dl-linux-name">AppImage</p>
+      <a class="btn primary" id="dl-linux" href="https://github.com/ksiggaard/baseless/releases/latest">Download AppImage</a>
+      <p class="download-help">Make it executable and run it: <code>chmod +x Baseless-*.AppImage &amp;&amp; ./Baseless-*.AppImage</code></p>
+    </article>
+    <article class="download-card" data-platform="mac">
+      <h3>macOS</h3>
+      <p class="download-file" id="dl-mac-name">Apple Silicon</p>
+      <a class="btn primary" id="dl-mac" href="https://github.com/ksiggaard/baseless/releases/latest">Download .dmg</a>
+      <p class="download-help">Open the disk image and drag <strong>Baseless</strong> to Applications. The first time, right-click the app and choose <strong>Open</strong> if macOS asks.</p>
+    </article>
+    <article class="download-card" data-platform="win">
+      <h3>Windows</h3>
+      <p class="download-file" id="dl-win-name">Installer</p>
+      <a class="btn primary" id="dl-win" href="https://github.com/ksiggaard/baseless/releases/latest">Download .exe</a>
+      <p class="download-help">Run the installer. If Windows shows a SmartScreen warning, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+    </article>
+  </div>
+  <p class="release-meta">
+    <span id="release-label">Checking the latest release…</span>
+    <span class="sep">·</span>
+    <a id="release-notes-link" href="https://github.com/ksiggaard/baseless/releases/latest">Release notes</a>
+    <span class="sep">·</span>
+    <a id="checksums-link" href="https://github.com/ksiggaard/baseless/releases/latest" title="SHA256SUMS.txt">Checksums (SHA256SUMS.txt)</a>
+  </p>
+  <p class="download-help center">Baseless checks for updates automatically and can install them for you on Linux and macOS (and download the installer on Windows).</p>
+</section>
+
+<section class="docs" id="docs">
+  <h2>Guides</h2>
+  <p class="section-lede">Start with the basics, then dig into the advanced tools when you need them. Every guide is written for everyday users, not engineers.</p>
+  <!-- DOCS_SECTION -->
+</section>
+
+<section class="open-source" id="open-source">
+  <h2>Open source, your data stays yours</h2>
+  <div class="two-col">
+    <div>
+      <p>Baseless is local-first by design. Your pages and databases are saved as plain files in a folder you control — no account, nothing locked in a cloud service. The AI assistant is optional and off by default; when enabled, only the provider you choose receives the context it needs, and chats never go into version history.</p>
+      <p>Baseless is free software under the Apache License 2.0. You can use, modify and share it, including commercially. See the <a href="https://github.com/ksiggaard/baseless/blob/main/CREDITS.md">credits</a> for the libraries and services it builds on.</p>
+    </div>
+    <ul class="plain">
+      <li><a href="https://github.com/ksiggaard/baseless">Source code on GitHub</a></li>
+      <li><a href="https://github.com/ksiggaard/baseless/releases">All releases</a></li>
+      <li><a href="https://github.com/ksiggaard/baseless/issues">Report a problem or request a feature</a></li>
+      <li><a href="https://github.com/ksiggaard/baseless/blob/main/CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/ksiggaard/baseless/blob/main/LICENSE">Licence</a> · <a href="https://github.com/ksiggaard/baseless/blob/main/TRADEMARK.md">Name &amp; brand</a></li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer class="site-foot">
+  <p>Baseless is built by Kasper Siggaard and contributors. Made with care for people who would rather own their notes.</p>
+</footer>
+
+<script src="site.js" type="module"></script>
+</body>
+</html>

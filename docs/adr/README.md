@@ -190,3 +190,4 @@ status line.
 | [0157](0157-ai-internet-images-with-permission.md) | Assistant downloads internet images via `web_image` with per-image confirmation (allow-once / allow-site-per-chat), `set_cover` tool, injection into pages/covers/slides/quizzes; inline remote images also ask | accepted |
 | [0158](0158-diagnostics-logs.md) | Warning/error-only diagnostics logs (NDJSON, 30-day retention) with hidden Settings → Application viewer, GitHub issue drafting, and AI `read_logs` tool | accepted |
 | [0159](0159-markdown-columns-boxes-containers.md) | Markdown containers for slides/pages: `::: box [variant] [title]` cards, weighted `::: column N` widths, nested boxes/columns; slide + editor rendering | accepted |
+| [0160](0160-marketing-site-github-pages.md) | Marketing site sources in `web/`, generated end-user guides, live download section from GitHub Releases, GitHub Pages autopublish workflow | accepted |
