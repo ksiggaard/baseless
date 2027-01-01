@@ -19,6 +19,15 @@ export const DEV_WORKSPACE_SECTION_DEFS = [
 export const FIXED_TIME = "2026-12-31T12:00:00Z";
 export const AUTHOR = "baseless";
 
+/** Recursively sort object keys (serde_json maps are BTreeMaps). */
+function sortKeysDeep(value) {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (!value || typeof value !== "object") return value;
+  const out = {};
+  for (const key of Object.keys(value).sort()) out[key] = sortKeysDeep(value[key]);
+  return out;
+}
+
 export class WorkspaceBuilder {
   constructor() {
     this.op = createOpWriter();
@@ -104,7 +113,9 @@ export class WorkspaceBuilder {
         pinned: [{ kind: "page", id: "DOC-DEV-OVERVIEW" }],
       },
     };
-    return JSON.stringify(meta, null, 2) + "\n";
+    // Match serde_json's pretty output (object keys sorted) so opening the
+    // workspace in the app does not reformat workspace.json.
+    return JSON.stringify(sortKeysDeep(meta), null, 2) + "\n";
   }
 
   /** Write the whole workspace to `root` (replacing its contents). */
