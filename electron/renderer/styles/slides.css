@@ -38,6 +38,17 @@
 .slides-settings-range-val { flex: none; min-width: 34px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .slides-settings-hint { font-size: 11px; line-height: 1.35; color: var(--muted); }
 .slides-preview-hint { font-size: 11px; color: var(--muted); line-height: 1.35; }
+/* Slide syntax help popover (preview header's ? button). */
+.slides-help-btn { display: inline-flex; align-items: center; justify-content: center; }
+.slides-help-btn .mi { font-size: 16px; }
+.slides-help-popover { position: fixed; z-index: 500; width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 10px; }
+.slides-help-intro { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.slides-help-section { display: flex; flex-direction: column; gap: 6px; }
+.slides-help-section-title { font-size: 12px; font-weight: 650; color: var(--text); }
+.slides-help-item { display: flex; flex-direction: column; gap: 3px; }
+.slides-help-code { margin: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-alt); color: var(--text); font-family: ui-monospace, "JetBrains Mono", "Fira Code", monospace; font-size: 11px; line-height: 1.45; white-space: pre; overflow-x: auto; }
+.slides-help-text { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.slides-help-example { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .slides-play-btn { display: inline-flex; align-items: center; gap: 5px; }
 .slides-play-btn .mi { font-size: 15px; }
 .slides-preview-canvas { box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
@@ -284,7 +295,7 @@ body.dragging-slide, body.dragging-slide * { user-select: none !important; }
   .block-controls, .block-add, .block-menu, .drop-indicator, .confirm-overlay,
   .db-view-bar, .db-sort-bar, .db-sel-bar, .db-add-row, .db-load-more-row,
   .db-view-tabs, .db-group-actions, .db-summary-add, .table-toolbar,
-  .slides-preview-pane, .slides-player-controls, .slides-player-overview, .slides-settings-popover { display: none !important; }
+  .slides-preview-pane, .slides-player-controls, .slides-player-overview, .slides-settings-popover, .slides-help-popover { display: none !important; }
   .content, .content-body, .content-main, .main-row, main.main,
   .card-modal-overlay, .card-modal-panel, .card-modal-body, .page-container {
     display: block !important; position: static !important; inset: auto !important;
