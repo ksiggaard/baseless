@@ -207,8 +207,9 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
     applySlideDrop(d.fromIndex, raw);
   }
 
-  /** Render block rows for a list of blocks (a whole page or one slide),
-   *  wrapping column groups into a CSS grid row with equal columns. */
+  /** Render block rows for a list of blocks (a whole page or one slide):
+   *  boxes (`::: box`) wrap their block rows in a card, column groups become
+   *  a CSS grid row (with `::: column N` weights). */
   function renderBlockRowsForList(blocks: any, list: any) {
     const items = Array.isArray(list) ? list : [];
     const out: any[] = [];
@@ -225,16 +226,43 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
         }
         const n = row.n;
         const rowSet = new Set(row.rowBlocks);
+        // A box wrapping the whole row is the outer container.
+        const rowBox = row.rowBlocks[0]?.box_group && row.rowBlocks.every((x: any) => x.box_group === row.rowBlocks[0].box_group) ? row.rowBlocks[0].box_group : null;
         const cells = [];
+        const weights: number[] = [];
         for (let c = 0; c < n; c++) {
           const colBlocks = row.rowBlocks.filter((x: any) => (x.column || 0) === c);
-          cells.push(el("div", { class: "column-cell", "data-column": String(c) },
-            ...colBlocks.map((cb: any) => renderBlockRow(cb, blocks.indexOf(cb), blocks)),
+          const w = Math.max(1, Math.min(4, Number(colBlocks[0]?.column_weight) || 1));
+          weights.push(w);
+          // A column's blocks still carry the row's column metadata; strip it
+          // so they render as ordinary rows inside the cell.
+          const cellBlocks = colBlocks.map((cb: any) => ({ ...cb, columns: 0, column: 0, column_group: undefined, column_weight: undefined, ...(rowBox ? { box_group: undefined, box_variant: undefined, box_title: undefined } : {}) }));
+          cells.push(el("div", { class: "column-cell", "data-column": String(c), "data-column-weight": String(w) },
+            ...renderBlockRowsForList(blocks, cellBlocks),
           ));
         }
-        out.push(el("div", { class: "column-row", "data-columns": String(n), style: `grid-template-columns:repeat(${n},minmax(0,1fr))` }, ...cells));
+        const weighted = weights.some((w) => w > 1);
+        const grid = el("div", {
+          class: `column-row${weighted ? " column-row-weighted" : ""}`, "data-columns": String(n),
+          style: `grid-template-columns:${weighted ? weights.map((w) => `minmax(0,${w}fr)`).join(" ") : `repeat(${n},minmax(0,1fr))`}`,
+        }, ...cells);
+        if (rowBox) {
+          out.push(boxWrap(row.rowBlocks[0], grid));
+        } else {
+          out.push(grid);
+        }
         let j = i + 1;
         while (j < items.length && rowSet.has(items[j])) j++;
+        i = j;
+        continue;
+      }
+      if (b.box_group) {
+        const group = b.box_group;
+        const inner = [];
+        let j = i;
+        while (j < items.length && items[j] && items[j].box_group === group && (items[j].columns || 0) < 2) { inner.push(items[j]); j++; }
+        const boxBlocks = inner.map((x: any) => ({ ...x, box_group: undefined, box_variant: undefined, box_title: undefined }));
+        out.push(boxWrap(b, renderBlockRowsForList(blocks, boxBlocks)));
         i = j;
         continue;
       }
@@ -242,6 +270,16 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
       i++;
     }
     return out;
+  }
+
+  /** Wrap editor rows in a `::: box` card (with a title bar when titled). */
+  function boxWrap(head: any, content: any) {
+    const variant = ["note", "tip", "warn", "success", "danger"].includes(head?.box_variant) ? head.box_variant : "note";
+    const title = String(head?.box_title || "");
+    return el("div", { class: `block-box block-box-${variant}`, "data-box-group": String(head?.box_group || "") },
+      title ? el("div", { class: "block-box-title" }, title) : null,
+      el("div", { class: "block-box-body" }, ...(Array.isArray(content) ? content : [content])),
+    );
   }
 
   /** Slides editor: group blocks into collapsible accordion slide sections with
@@ -644,6 +682,10 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
       const nb = newEmptyBlock();
       nb.columns = n;
       nb.column_group = row.group || (row.rowBlocks[0].column_group = newColumnGroupId());
+      // A row wrapped in one box (`::: box` around `::: columns`) keeps the new
+      // column inside that box.
+      const rowBox = row.rowBlocks[0]?.box_group && row.rowBlocks.every((x: any) => x.box_group === row.rowBlocks[0].box_group) ? row.rowBlocks[0] : null;
+      if (rowBox) { nb.box_group = rowBox.box_group; nb.box_variant = rowBox.box_variant; nb.box_title = rowBox.box_title; }
       if (op === "add-right") {
         nb.column = n - 1;
         blocks.splice(row.end, 0, nb);

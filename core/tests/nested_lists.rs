@@ -4,7 +4,7 @@
 use baseless_core::blocks::{block_from_json, block_to_json, blocks_to_markdown, markdown_to_blocks, Block, BlockType};
 
 fn b(ty: BlockType, text: &str, depth: u8) -> Block {
-    Block { ty, text: text.to_string(), checked: false, depth, lang: None, line_numbers: false, preview_only: false, caption: String::new(), columns: 0, column: 0, column_group: None }
+    Block { depth, ..Block::new(ty, text) }
 }
 
 #[test]

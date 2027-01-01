@@ -38,77 +38,16 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
         let indent_spaces: usize = line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum();
         let list_depth: u8 = (indent_spaces / 2).min(8) as u8;
 
-        // Column row: ::: columns ... ::: with ::: column ... ::: sections.
-        if t == "::: columns" {
-            flush(&mut para, &mut blocks);
-            let start = i;
-            let mut j = i + 1;
-            // Find the closing ::: of the columns container: a `:::` line that
-            // is not the terminator of a `::: column` section.
-            let mut end = None;
-            let mut in_section = false;
-            while j < lines.len() {
-                let lt = lines[j].trim();
-                if lt == "::: column" { in_section = true; }
-                else if lt == ":::" {
-                    if in_section { in_section = false; }
-                    else { end = Some(j); break; }
-                }
-                j += 1;
-            }
-            let Some(end) = end else {
-                // Unterminated: keep going as plain text (treat the line normally below).
-                para.push(line);
-                i += 1;
+        // Containers: `::: columns` holds `::: column [weight]` sections,
+        // `::: box [variant] [title]` wraps blocks in a card. Containers may
+        // nest (a box inside a column, columns inside a box).
+        if is_container_open(t) {
+            if let Some((inner, next)) = parse_container(&lines, i) {
+                flush(&mut para, &mut blocks);
+                blocks.extend(inner);
+                i = next;
                 continue;
-            };
-            let inner = &lines[start + 1..end];
-            // Split into columns on lines equal to "::: column".
-            let mut columns: Vec<Vec<&str>> = Vec::new();
-            let mut cur: Vec<&str> = Vec::new();
-            let mut in_col = false;
-            for l in inner {
-                let lt = l.trim();
-                if lt == "::: column" {
-                    if in_col { columns.push(std::mem::take(&mut cur)); }
-                    in_col = true;
-                    continue;
-                }
-                if lt == ":::" && in_col {
-                    columns.push(std::mem::take(&mut cur));
-                    in_col = false;
-                    continue;
-                }
-                if in_col { cur.push(*l); }
             }
-            if in_col { columns.push(cur); }
-            let n = columns.len().min(4) as u8;
-            if n >= 2 {
-                let group_id = format!("col-{}", blocks.len());
-                for (ci, col_lines) in columns.iter().take(4).enumerate() {
-                    let inner_md = col_lines.join("\n");
-                    let mut inner = markdown_to_blocks(&inner_md);
-                    // An empty column still holds one (empty) paragraph block so
-                    // the column isn't dropped on round-trip.
-                    if inner.is_empty() {
-                        inner.push(Block::new(BlockType::Paragraph, ""));
-                    }
-                    for mut b in inner {
-                        b.columns = n;
-                        b.column = ci as u8;
-                        b.column_group = Some(group_id.clone());
-                        blocks.push(b);
-                    }
-                }
-            } else if n == 1 {
-                // A single ::: column is just its content, unwrapped.
-                for mut b in markdown_to_blocks(&columns[0].join("\n")) {
-                    b.columns = 0;
-                    blocks.push(b);
-                }
-            }
-            i = end + 1;
-            continue;
         }
 
         // Fenced code block (``` or ~~~).
@@ -335,7 +274,7 @@ pub fn markdown_to_blocks(md: &str) -> Vec<Block> {
         }
         if let Some(rest) = t.strip_prefix("- [x] ").or_else(|| t.strip_prefix("* [x] ")) {
             flush(&mut para, &mut blocks);
-            blocks.push(Block { ty: BlockType::Todo, text: rest.to_string(), checked: true, depth: list_depth, lang: None, line_numbers: false, preview_only: false, caption: String::new(), columns: 0, column: 0, column_group: None });
+            blocks.push(Block { ty: BlockType::Todo, text: rest.to_string(), checked: true, depth: list_depth, ..Block::new(BlockType::Todo, rest) });
             i += 1;
             continue;
         }
@@ -381,80 +320,19 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut i = 0;
     while i < blocks.len() {
-        // A column row: consecutive blocks sharing a column group are
-        // serialized as a `::: columns` container with `::: column` sections.
-        if blocks[i].columns >= 2 {
-            let group_id = blocks[i].column_group.clone();
-            let n = blocks[i].columns;
-            let mut j = i;
-            let mut row: Vec<&Block> = Vec::new();
-            while j < blocks.len()
-                && blocks[j].columns == n
-                && (group_id.is_none() || blocks[j].column_group == group_id)
-            {
-                row.push(&blocks[j]);
-                j += 1;
-            }
-            let mut md = String::from("::: columns");
-            for ci in 0..n {
-                md.push_str("\n::: column\n");
-                let col_blocks: Vec<Block> = row
-                    .iter()
-                    .filter(|b| b.column == ci)
-                    .map(|b| {
-                        let mut c = (*b).clone();
-                        c.columns = 0;
-                        c.column = 0;
-                        c.column_group = None;
-                        c
-                    })
-                    .collect();
-                // An empty column keeps its legacy blank form; the parser
-                // still restores its (single) empty paragraph block.
-                let only_empty_paragraph = col_blocks.len() == 1
-                    && col_blocks[0].ty == BlockType::Paragraph
-                    && col_blocks[0].text.is_empty();
-                if !only_empty_paragraph {
-                    md.push_str(blocks_to_markdown(&col_blocks).trim_end_matches('\n'));
-                }
-                md.push_str("\n:::");
-            }
-            md.push_str("\n:::");
-            out.push(md);
-            i = j;
+        // Containers (column rows and boxes), possibly nested.
+        if is_container_root(&blocks[i]) {
+            let (rendered, next) = render_container(&blocks, i, &[]);
+            out.push(rendered);
+            i = next;
             continue;
         }
         let ty = blocks[i].ty;
         match ty {
             BlockType::Bullet | BlockType::Numbered | BlockType::Todo => {
-                // Group consecutive list items of the same kind.
-                let mut group: Vec<String> = Vec::new();
-                let mut numbers: [usize; 9] = [0; 9]; // per-depth counters for numbered lists
-                while i < blocks.len() && blocks[i].ty == ty {
-                    let text = &blocks[i].text;
-                    let depth = (blocks[i].depth as usize).min(8);
-                    let indent = "  ".repeat(depth);
-                    let line = match ty {
-                        BlockType::Bullet => format!("{indent}- {text}"),
-                        BlockType::Numbered => {
-                            numbers[depth] += 1;
-                            // Deeper levels restart when we return to a shallower one.
-                            for d in (depth + 1)..9 { numbers[d] = 0; }
-                            format!("{indent}{}. {text}", numbers[depth])
-                        }
-                        BlockType::Todo => {
-                            if blocks[i].checked {
-                                format!("{indent}- [x] {text}")
-                            } else {
-                                format!("{indent}- [ ] {text}")
-                            }
-                        }
-                        _ => unreachable!(),
-                    };
-                    group.push(line);
-                    i += 1;
-                }
-                out.push(group.join("\n"));
+                let (chunk, next) = render_list_run(blocks, i, ty);
+                out.push(chunk);
+                i = next;
             }
             _ => {
                 let rendered = render_single(&blocks[i]);
@@ -552,4 +430,438 @@ pub fn markdown_input_rule(text: &str) -> Option<(BlockType, String)> {
     }
     None
 }
+
+
+// ---- Containers: columns (weighted, nested) and boxes (ADR-0159) -----------
+
+fn is_box_open(lt: &str) -> bool {
+    lt == "::: box" || lt.starts_with("::: box ")
+}
+
+fn is_container_open(lt: &str) -> bool {
+    lt == "::: columns" || is_box_open(lt)
+}
+
+fn is_column_open(lt: &str) -> bool {
+    lt == "::: column" || lt.starts_with("::: column ")
+}
+
+fn parse_column_weight(lt: &str) -> u8 {
+    lt.strip_prefix("::: column")
+        .unwrap_or("")
+        .split_whitespace()
+        .next()
+        .and_then(|w| w.parse::<u8>().ok())
+        .map(|w| w.clamp(1, 4))
+        .unwrap_or(1)
+}
+
+/// Parse `::: box [variant] [title…]`. The first word is a variant when it is
+/// one of the recognised names, otherwise the whole rest is the title.
+fn parse_box_header(lt: &str) -> (String, String) {
+    let rest = lt.strip_prefix("::: box").unwrap_or("").trim();
+    if rest.is_empty() {
+        return ("note".to_string(), String::new());
+    }
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let first = parts.next().unwrap_or("");
+    let after = parts.next().unwrap_or("").trim();
+    if is_box_variant(first) {
+        (normalize_box_variant(first), after.to_string())
+    } else {
+        ("note".to_string(), rest.to_string())
+    }
+}
+
+pub(super) fn is_box_variant(word: &str) -> bool {
+    matches!(
+        word.to_lowercase().as_str(),
+        "note" | "tip" | "hint" | "warn" | "warning" | "caution" | "success" | "ok" | "done" | "danger" | "error" | "important"
+    )
+}
+
+/// Split a `::: columns` container body at its direct `::: column [weight]`
+/// sections (nesting aware). Each section is `(weight, start, end)` line
+/// indices into `body`.
+/// Scan container lines (`::: columns`, `::: box`, `::: column …`, `:::`) with
+/// a proper nesting stack. Returns the index of the closer for the container
+/// opened at `start`, plus the parsed body description used by callers.
+fn container_end_index(lines: &[&str], start: usize, columns_head: bool) -> Option<usize> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Open { Columns, Column, Box }
+    let mut stack: Vec<Open> = vec![if columns_head { Open::Columns } else { Open::Box }];
+    let mut j = start + 1;
+    while j < lines.len() {
+        let lt = lines[j].trim();
+        if is_box_open(lt) {
+            stack.push(Open::Box);
+        } else if lt == "::: columns" {
+            stack.push(Open::Columns);
+        } else if is_column_open(lt) && stack.last() == Some(&Open::Columns) {
+            stack.push(Open::Column);
+        } else if lt == ":::" {
+            match stack.pop() {
+                Some(Open::Column) | None => {}
+                Some(Open::Columns) | Some(Open::Box) => {
+                    if stack.is_empty() { return Some(j); }
+                }
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+/// Split a columns container body at its direct `::: column [weight]`
+/// sections. Each section is `(weight, start, end)` line indices into `body`.
+fn split_columns_sections(body: &[&str]) -> Vec<(u8, usize, usize)> {
+    #[derive(PartialEq)]
+    enum Open { Columns, Column, Box }
+    let mut sections: Vec<(u8, usize, usize)> = Vec::new();
+    let mut stack: Vec<Open> = vec![Open::Columns];
+    let mut open: Option<(u8, usize)> = None;
+    for (i, l) in body.iter().enumerate() {
+        let lt = l.trim();
+        if is_box_open(lt) {
+            stack.push(Open::Box);
+        } else if lt == "::: columns" {
+            stack.push(Open::Columns);
+        } else if is_column_open(lt) && stack.last() == Some(&Open::Columns) {
+            if let Some((w, st)) = open.take() {
+                sections.push((w, st, i));
+            }
+            stack.push(Open::Column);
+            open = Some((parse_column_weight(lt), i + 1));
+        } else if lt == ":::" {
+            match stack.pop() {
+                Some(Open::Column) => {
+                    if let Some((w, st)) = open.take() {
+                        sections.push((w, st, i));
+                    }
+                }
+                Some(Open::Columns) => {
+                    if stack.is_empty() {
+                        break;
+                    }
+                }
+                Some(Open::Box) | None => {}
+            }
+        }
+    }
+    if let Some((w, st)) = open {
+        sections.push((w, st, body.len()));
+    }
+    sections
+}
+
+/// Parse a container opened at `lines[start]`; `None` when unterminated.
+fn parse_container(lines: &[&str], start: usize) -> Option<(Vec<Block>, usize)> {
+    let head = lines[start].trim();
+    let seq = || {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    };
+    let columns_head = head == "::: columns";
+    let end = container_end_index(lines, start, columns_head)?;
+    let body = &lines[start + 1..end];
+    let next = end + 1;
+
+    if is_box_open(head) {
+        let (variant, title) = parse_box_header(head);
+        if body.iter().all(|l| l.trim().is_empty()) {
+            return Some((vec![], next));
+        }
+        let group_id = format!("box-{}", seq());
+        let inner = markdown_to_blocks(&body.join("\n"));
+        let out = inner
+            .into_iter()
+            .map(|mut b| {
+                b.box_group = Some(group_id.clone());
+                b.box_variant = variant.clone();
+                b.box_title = title.clone();
+                b
+            })
+            .collect();
+        return Some((out, next));
+    }
+
+    let body_lines: Vec<&str> = body.iter().map(|l| l.trim_end()).collect();
+    let sections = split_columns_sections(&body_lines);
+    if sections.is_empty() {
+        // `::: columns` without `::: column` sections: unwrap its content.
+        return Some((markdown_to_blocks(&body.join("\n")), next));
+    }
+    if sections.len() == 1 {
+        let (_, a, b) = sections[0];
+        return Some((markdown_to_blocks(&body_lines[a..b].join("\n")), next));
+    }
+    let n = sections.len().min(4) as u8;
+    let group_id = format!("col-{}", seq());
+    let mut out: Vec<Block> = Vec::new();
+    let push_section = |sec: (u8, usize, usize), ci: u8, out: &mut Vec<Block>| {
+        let (w, a, b) = sec;
+        let weight = w.clamp(1, 4);
+        let mut inner = markdown_to_blocks(&body_lines[a..b].join("\n"));
+        if inner.is_empty() {
+            inner.push(Block::new(BlockType::Paragraph, ""));
+        }
+        for mut block in inner {
+            block.columns = n;
+            block.column = ci;
+            block.column_group = Some(group_id.clone());
+            block.column_weight = weight;
+            out.push(block);
+        }
+    };
+    for (ci, sec) in sections.iter().take(4).enumerate() {
+        push_section((sec.0, sec.1, sec.2), ci as u8, &mut out);
+    }
+    // Columns beyond four are folded into the last column's section.
+    for sec in sections.iter().skip(4) {
+        push_section(*sec, n - 1, &mut out);
+    }
+    Some((out, next))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ContainerKey {
+    Columns { n: u8, group: Option<String> },
+    Box { group: Option<String> },
+}
+
+/// True when `b` can start a container at the top level (not nested in an
+/// already-rendered container handled by the recursive renderer).
+fn is_container_root(b: &Block) -> bool {
+    b.columns >= 2 || b.box_group.is_some()
+}
+
+/// Ordered container keys for the block at `blocks[start]`: outermost first.
+/// A box wrapping a whole column row is outer; otherwise the column row is.
+fn container_keys_for(blocks: &[Block], start: usize) -> Vec<ContainerKey> {
+    let b = &blocks[start];
+    let mut keys = Vec::new();
+    if b.columns >= 2 {
+        let n = b.columns;
+        let group = b.column_group.clone();
+        let mut j = start;
+        while j > 0 && blocks[j - 1].columns == n && (group.is_none() || blocks[j - 1].column_group == group) {
+            j -= 1;
+        }
+        let mut k = j;
+        let mut row_box: Option<&Option<String>> = None;
+        let mut uniform = true;
+        while k < blocks.len() && blocks[k].columns == n && (group.is_none() || blocks[k].column_group == group) {
+            if let Some(first) = row_box {
+                if first != &blocks[k].box_group {
+                    uniform = false;
+                }
+            } else {
+                row_box = Some(&blocks[k].box_group);
+            }
+            k += 1;
+        }
+        let box_outer = uniform && b.box_group.is_some();
+        if box_outer {
+            keys.push(ContainerKey::Box { group: b.box_group.clone() });
+            keys.push(ContainerKey::Columns { n, group });
+        } else if b.box_group.is_some() {
+            keys.push(ContainerKey::Columns { n, group });
+            keys.push(ContainerKey::Box { group: b.box_group.clone() });
+        } else {
+            keys.push(ContainerKey::Columns { n, group });
+        }
+        return keys;
+    }
+    if let Some(g) = &b.box_group {
+        keys.push(ContainerKey::Box { group: Some(g.clone()) });
+    }
+    keys
+}
+
+/// Render the container at `blocks[start]` while `stack` holds the container
+/// contexts already being rendered (outermost first).
+fn render_container(blocks: &[Block], start: usize, stack: &[ContainerKey]) -> (String, usize) {
+    let keys = container_keys_for(blocks, start);
+    let current = keys.iter().find(|k| !stack.contains(k)).cloned();
+    match current {
+        Some(ContainerKey::Box { .. }) => render_box(blocks, start, stack),
+        Some(ContainerKey::Columns { n, .. }) => render_columns(blocks, start, n, stack),
+        None => (render_single(&blocks[start]), start + 1),
+    }
+}
+
+fn render_box(blocks: &[Block], start: usize, stack: &[ContainerKey]) -> (String, usize) {
+    let head = &blocks[start];
+    let group = head.box_group.clone();
+    let variant = head.box_variant.clone();
+    let title = head.box_title.clone();
+    let key = ContainerKey::Box { group: group.clone() };
+    let mut j = start;
+    while j < blocks.len() && blocks[j].box_group == group {
+        j += 1;
+    }
+    let mut child_stack = stack.to_vec();
+    child_stack.push(key);
+    let inner = render_blocks(&blocks[start..j], &child_stack);
+    let mut header = String::from("::: box");
+    if variant != "note" || !title.is_empty() {
+        header.push(' ');
+        header.push_str(&variant);
+    }
+    if !title.is_empty() {
+        header.push(' ');
+        header.push_str(&title);
+    }
+    let body = inner.trim_end_matches('\n');
+    let md = if body.is_empty() { format!("{header}\n:::") } else { format!("{header}\n{body}\n:::") };
+    (md, j)
+}
+
+fn render_columns(blocks: &[Block], start: usize, n: u8, stack: &[ContainerKey]) -> (String, usize) {
+    let head = &blocks[start];
+    let group = head.column_group.clone();
+    let key = ContainerKey::Columns { n, group: group.clone() };
+    let mut j = start;
+    while j < blocks.len()
+        && blocks[j].columns == n
+        && (group.is_none() || blocks[j].column_group == group)
+    {
+        j += 1;
+    }
+    let row: Vec<&Block> = (start..j).map(|k| &blocks[k]).collect();
+    let weights: Vec<u8> = (0..n as usize)
+        .map(|c| row.iter().find(|b| b.column == c as u8).map(|b| b.column_weight).unwrap_or(1).clamp(1, 4))
+        .collect();
+    let mut child_stack = stack.to_vec();
+    child_stack.push(key);
+    let mut md = String::from("::: columns");
+    for (ci, w) in weights.iter().enumerate() {
+        md.push_str(&(if *w > 1 { format!("\n::: column {w}") } else { "\n::: column".to_string() }));
+        let col_blocks: Vec<Block> = row.iter().filter(|b| b.column == ci as u8).map(|b| (*b).clone()).collect();
+        // An empty column keeps its legacy blank form (`::: column` then `:::`);
+        // the parser restores its single empty paragraph block.
+        let only_empty_paragraph = col_blocks.len() == 1
+            && col_blocks[0].ty == BlockType::Paragraph
+            && col_blocks[0].text.is_empty();
+        let body = if only_empty_paragraph { String::new() } else { render_blocks(&col_blocks, &child_stack) };
+        let body = body.trim_end_matches('\n');
+        if !body.is_empty() {
+            md.push('\n');
+            md.push_str(body);
+            md.push_str("\n:::");
+        } else if only_empty_paragraph {
+            md.push_str("\n\n:::");
+        } else {
+            md.push_str("\n:::");
+        }
+    }
+    md.push_str("\n:::");
+    (md, j)
+}
+
+/// Render a slice of blocks as markdown chunks (without the trailing
+/// newline), skipping the containers in `stack` so nested content is
+/// rendered inline inside its container.
+fn render_blocks(blocks: &[Block], stack: &[ContainerKey]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < blocks.len() {
+        let b = &blocks[i];
+        if is_container_root(b) {
+            let keys = container_keys_for(blocks, i);
+            let current = keys.iter().find(|k| !stack.contains(k)).cloned();
+            match current {
+                Some(ContainerKey::Box { .. }) => {
+                    let (md, next) = render_box(blocks, i, stack);
+                    out.push(md);
+                    i = next;
+                    continue;
+                }
+                Some(ContainerKey::Columns { n, .. }) => {
+                    let (md, next) = render_columns(blocks, i, n, stack);
+                    out.push(md);
+                    i = next;
+                    continue;
+                }
+                None => { /* already inside this container: render singularly below */ }
+            }
+        }
+        let ty = b.ty;
+        match ty {
+            BlockType::Bullet | BlockType::Numbered | BlockType::Todo => {
+                // Group consecutive list items of the same type that belong to
+                // the same innermost container.
+                let mut group: Vec<String> = Vec::new();
+                let mut numbers: [usize; 9] = [0; 9];
+                while i < blocks.len()
+                    && blocks[i].ty == ty
+                    && inner_container_key(blocks, i, stack) == inner_container_key(blocks, i, stack)
+                {
+                    let text = &blocks[i].text;
+                    let depth = (blocks[i].depth as usize).min(8);
+                    let indent = "  ".repeat(depth);
+                    let line = match ty {
+                        BlockType::Bullet => format!("{indent}- {text}"),
+                        BlockType::Numbered => {
+                            numbers[depth] += 1;
+                            for d in (depth + 1)..9 { numbers[d] = 0; }
+                            format!("{indent}{}. {text}", numbers[depth])
+                        }
+                        BlockType::Todo => {
+                            if blocks[i].checked { format!("{indent}- [x] {text}") } else { format!("{indent}- [ ] {text}") }
+                        }
+                        _ => unreachable!(),
+                    };
+                    group.push(line);
+                    i += 1;
+                }
+                out.push(group.join("\n"));
+            }
+            _ => {
+                out.push(render_single(b));
+                i += 1;
+            }
+        }
+    }
+    out.join("\n\n")
+}
+
+/// The container keys of the block at `blocks[i]` not already accounted for
+/// by `stack`; blocks with the same result belong to the same innermost
+/// container.
+fn inner_container_key(blocks: &[Block], i: usize, stack: &[ContainerKey]) -> Vec<ContainerKey> {
+    container_keys_for(blocks, i).into_iter().filter(|k| !stack.contains(k)).collect()
+}
+
+/// Render a run of consecutive list blocks (same type, not inside a
+/// container), returning the markdown and the next index.
+fn render_list_run(blocks: &[Block], start: usize, ty: BlockType) -> (String, usize) {
+    let mut group: Vec<String> = Vec::new();
+    let mut numbers: [usize; 9] = [0; 9];
+    let mut i = start;
+    while i < blocks.len() && blocks[i].ty == ty && !is_container_root(&blocks[i]) {
+        let text = &blocks[i].text;
+        let depth = (blocks[i].depth as usize).min(8);
+        let indent = "  ".repeat(depth);
+        let line = match ty {
+            BlockType::Bullet => format!("{indent}- {text}"),
+            BlockType::Numbered => {
+                numbers[depth] += 1;
+                for d in (depth + 1)..9 { numbers[d] = 0; }
+                format!("{indent}{}. {text}", numbers[depth])
+            }
+            BlockType::Todo => {
+                if blocks[i].checked { format!("{indent}- [x] {text}") } else { format!("{indent}- [ ] {text}") }
+            }
+            _ => unreachable!(),
+        };
+        group.push(line);
+        i += 1;
+    }
+    (group.join("\n"), i)
+}
+
+
+
 

@@ -148,3 +148,21 @@ test("block context menu offers Move to page and Copy to page actions", () => {
   assert.match(adr, /appended/i);
   assert.match(adrIndex, /0116-block-context-move-copy-to-page\.md/);
 });
+
+test("moved blocks drop container metadata (columns, weights, boxes)", async () => {
+  const { planBlockMoveToPage } = await import("../electron/renderer/block-move-model.js");
+  const source = [
+    { __uid: 1, type: "paragraph", text: "a", columns: 2, column: 0, column_group: "g1", column_weight: 2, box_group: "b1", box_variant: "tip", box_title: "T" },
+    { __uid: 2, type: "paragraph", text: "b", columns: 2, column: 1, column_group: "g1" },
+  ];
+  const r = planBlockMoveToPage(source, new Set(["1"]), []);
+  assert.ok(r);
+  const moved: any = r!.targetBlocks[0];
+  for (const k of ["columns", "column", "column_group", "column_weight", "box_group", "box_variant", "box_title"]) {
+    assert.equal(k in moved, false, `moved block has no ${k}`);
+  }
+  // The remaining single column block collapses to a plain paragraph.
+  assert.equal(r!.sourceBlocks.length, 1);
+  assert.equal(r!.sourceBlocks[0].columns, 0);
+  assert.equal(r!.sourceBlocks[0].box_group, undefined);
+});

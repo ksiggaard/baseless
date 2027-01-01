@@ -131,7 +131,27 @@ Write normally, then use these blocks:
   database in the page with its own page-local views and layouts. See
   **Databases → Inline databases**.
 - **Columns** — drag blocks side by side into equal-width columns (up to
-  four) for cards, comparisons or side-by-side notes.
+  four) for cards, comparisons or side-by-side notes. In markdown a column row
+  is a `::: columns` block with `::: column` sections (each closed by `:::`),
+  and a column can be made wider with a weight: `::: column 2` takes twice the
+  width of a normal `::: column` (weights 1–4).
+- **Boxes** — wrap blocks in a bordered card with `::: box`, closed by `:::`
+  on its own line:
+
+  ```markdown
+  ::: box tip Good to know
+  **Boxes** group blocks into one card.
+  :::
+  ```
+
+  The optional variant after `box` sets its accent colour: `note` (the
+  default), `tip`, `warn`, `success` or `danger`; the remaining words on the
+  `::: box` line are the box title (for example `::: box warn Watch out`).
+  Containers nest: a box can sit inside a `::: column`, and a `::: columns`
+  row can sit inside a box, so you can put side-by-side boxes in columns, or
+  frame a two-column comparison in one box. On slides each box renders as a
+  card (in the Cards layout a box is one card) and inside cards groups its
+  blocks. The same containers work on ordinary pages.
 - **Move or copy a block to another page** — drag the block's handle (the
   dotted grip on its left) onto a page row in the sidebar, or open the block
   handle menu and choose **Move to page…** or **Copy to page…** and pick a

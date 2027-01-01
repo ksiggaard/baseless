@@ -725,3 +725,83 @@ test("extra slide layouts (sidebar, 4 columns, comparison, statement, center) an
   assert.match(adrMoreLayouts, /comparison/);
   assert.match(adrIndex, /0104-more-slide-layouts-and-popover-fit\.md/);
 });
+
+test("slide model groups boxes and weighted columns (markdown containers)", () => {
+  // A box outside columns is one group with its inner groups.
+  const boxy = [
+    B("h2", "Title"),
+    B("paragraph", "Box one", { box_group: "b1", box_variant: "tip", box_title: "Tip" }),
+    B("paragraph", "Box two", { box_group: "b1", box_variant: "tip", box_title: "Tip" }),
+    B("paragraph", "Outside"),
+  ];
+  const bg = groupSlideBlocks(boxy);
+  assert.deepEqual(bg.map((g: any) => g.kind), ["h2", "box", "paragraph"]);
+  assert.equal(bg[1]!.variant, "tip");
+  assert.equal(bg[1]!.title, "Tip");
+  assert.deepEqual(bg[1]!.children!.map((c: any) => c.block!.text), ["Box one", "Box two"]);
+  // Boxes render in content layout; cards layout puts a box in its own card.
+  assert.equal(slideLayoutFor(boxy), "content");
+  assert.equal(slideLayoutFor(boxy, { layout: "cards" }), "cards");
+
+  // Columns with weights and a box per column.
+  const weighted = [
+    B("paragraph", "Wide", { columns: 2, column: 0, column_group: "g1", column_weight: 2, box_group: "b2", box_variant: "warn", box_title: "W" }),
+    B("paragraph", "Narrow", { columns: 2, column: 1, column_group: "g1", column_weight: 1 }),
+  ];
+  const wg = groupSlideBlocks(weighted);
+  assert.deepEqual(wg.map((g: any) => g.kind), ["columns"]);
+  assert.deepEqual(wg[0]!.weights, [2, 1]);
+  assert.equal((wg[0]!.columns![0]![0] as any).kind, "box");
+  assert.equal((wg[0]!.columns![0]![0] as any).variant, "warn");
+  assert.equal((wg[0]!.columns![0]![0] as any).title, "W");
+  assert.equal((wg[0]!.columns![1]![0] as any).kind, "paragraph");
+
+  // A box wrapping a whole column row is outer: the columns group is its child.
+  const wrapped = [
+    B("paragraph", "L", { columns: 2, column: 0, column_group: "g2", box_group: "b3", box_variant: "note", box_title: "" }),
+    B("paragraph", "R", { columns: 2, column: 1, column_group: "g2", box_group: "b3", box_variant: "note", box_title: "" }),
+  ];
+  const wrapp = groupSlideBlocks(wrapped);
+  assert.equal(wrapp.length, 1);
+  assert.equal(wrapp[0]!.kind, "box");
+  assert.equal(wrapp[0]!.children![0]!.kind, "columns");
+  assert.equal(wrapp[0]!.children![0]!.columns!.length, 2);
+});
+
+test("renderer models markdown containers: columns (weighted), boxes, nesting", async () => {
+  const { parseMarkdownBlocks } = await import("../electron/renderer/md-blocks.js");
+  const md = "::: columns\n::: column 2\nleft\n\nleft two\n:::\n::: column\n::: box tip Hello\nright\n:::\n:::\n:::\n\n::: box warn Watch out\nbody\n:::\n";
+  const parsed = parseMarkdownBlocks(md) as any[];
+  assert.deepEqual(parsed.map((b: any) => b.text), ["left", "left two", "right", "body"]);
+  assert.equal(parsed[0].column_weight, 2);
+  assert.equal(parsed[1].column_weight, 2);
+  assert.equal(parsed[0].column, 0);
+  assert.equal(parsed[2].column, 1);
+  assert.equal(parsed[1].column_group, parsed[2].column_group);
+  assert.equal(parsed[2].box_variant, "tip");
+  assert.equal(parsed[2].box_title, "Hello");
+  assert.equal(parsed[2].columns, 2);
+  assert.equal(parsed[3].box_variant, "warn");
+  assert.equal(parsed[3].box_title, "Watch out");
+  assert.ok(parsed[3].box_group && parsed[3].box_group !== parsed[2].box_group);
+  // Unterminated containers stay plain text.
+  const plain = parseMarkdownBlocks("::: box\nno close") as any[];
+  assert.ok(!plain.some((b: any) => b.box_group));
+  // Renderer renders slide boxes and weighted columns.
+  assert.match(slidesPages, /group\.kind === "box"/);
+  assert.match(slidesPages, /slide-box slide-box-\$\{|slide-box-"\s*\+\s*.*variant|slide-box-\$\{.*variant/);
+  assert.match(slidesPages, /group\.weights/);
+  assert.match(css, /\.slide-box\s*\{/);
+  assert.match(css, /\.slide-box-title\s*\{/);
+  // Editor rows render box groups and weighted column grids.
+  assert.match(slidesAccordion, /box_group/);
+  assert.match(slidesAccordion, /block-box/);
+  assert.match(slidesAccordion, /column_weight/);
+  const guide02 = readFileSync(new URL("../docs/guide/docs/02-pages.md", import.meta.url), "utf8");
+  assert.match(guide02, /::: box/);
+  assert.match(guide02, /::: column 2|column 2/);
+});
+
+test("editor column operations keep a box-wrapped row inside its box", () => {
+  assert.match(slidesAccordion, /const rowBox = row\.rowBlocks\[0\]\?\.box_group[\s\S]{0,200}nb\.box_group = rowBox\.box_group/);
+});

@@ -220,9 +220,21 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     const mark = (node: any, b: any) => { opts.markBlockStep?.(node, b); return node; };
     if (group.kind === "columns") {
       const n = Math.max(2, group.columnsCount || group.columns?.length || 2);
-      return el("div", { class: "slide-columns", style: `grid-template-columns:repeat(${n},minmax(0,1fr))` },
-        ...(group.columns || []).map((colGroups: any) => el("div", { class: "slide-column" },
+      const weights: number[] = Array.isArray(group.weights) ? group.weights.map((w: any) => Math.max(1, Math.min(4, Number(w) || 1))) : [];
+      const weighted = weights.length === n && weights.some((w) => w > 1);
+      const template = weighted ? weights.map((w) => `minmax(0,${w}fr)`).join(" ") : `repeat(${n},minmax(0,1fr))`;
+      return el("div", { class: `slide-columns${weighted ? " slide-columns-weighted" : ""}`, style: `grid-template-columns:${template}` },
+        ...(group.columns || []).map((colGroups: any, ci: number) => el("div", { class: "slide-column", "data-column-weight": String(weights[ci] ?? 1) },
           ...(colGroups || []).map((g: any) => renderSlideGroup(g, opts)).filter(Boolean))));
+    }
+    if (group.kind === "box") {
+      const variant = ["note", "tip", "warn", "success", "danger"].includes(group.variant) ? group.variant : "note";
+      const box = el("div", { class: `slide-box slide-box-${variant}` },
+        group.title ? el("div", { class: "slide-box-title" }, String(group.title)) : null,
+        el("div", { class: "slide-box-body" },
+          ...(group.children || []).map((g: any) => renderSlideGroup(g, opts)).filter(Boolean)));
+      if (Array.isArray(group.blocks)) mark(box, group.blocks.length === 1 ? group.blocks[0] : group.blocks);
+      return box;
     }
     if (group.kind === "images") {
       const count = group.blocks.length;
@@ -471,6 +483,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     const groupBlocks = (group: any) => {
       if (!group) return [];
       if (group.kind === "columns") return (group.columns || []).flatMap((col: any) => (col || []).flatMap(groupBlocks));
+      if (group.kind === "box") return (group.blocks || (group.children || []).flatMap(groupBlocks));
       if (group.blocks) return group.blocks;
       return group.block ? [group.block] : [];
     };
@@ -497,6 +510,12 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
         ...cards.map((c: any) => {
           const span = groupStepSpan(c);
           const splitAcrossSteps = span.min !== span.max;
+          // An explicit `::: box` is already a card: render it as the card itself.
+          if (c.kind === "box") {
+            const box = renderSlideGroup(c, splitAcrossSteps ? groupOpts : { ...groupOpts, markBlockStep: null });
+            if (box) box.classList.add("slide-card-box");
+            return box;
+          }
           const card = el("div", { class: "slide-card" },
             renderSlideGroup(c, splitAcrossSteps ? groupOpts : { ...groupOpts, markBlockStep: null }));
           if (!splitAcrossSteps) markBlockStep?.(card, groupBlocks(c));

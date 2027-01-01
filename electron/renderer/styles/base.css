@@ -976,3 +976,16 @@ h1.view-title { border-bottom: 0; }
 .small-btn.confirm-danger { background: #b42318; border-color: #b42318; color: #fff; }
 .small-btn.confirm-danger:hover { background: #961b12; color: #fff; }
 
+/* Markdown container cards (`::: box`) in the block editor. */
+.block-box { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; padding: 8px 12px 10px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.block-box-title { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.01em; }
+.block-box-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.block-box-tip { border-color: color-mix(in srgb, var(--success) 42%, var(--line)); border-left-color: var(--success); background: color-mix(in srgb, var(--success) 6%, var(--panel)); }
+.block-box-tip .block-box-title { color: var(--success); }
+.block-box-warn { border-color: color-mix(in srgb, var(--warning) 42%, var(--line)); border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 6%, var(--panel)); }
+.block-box-warn .block-box-title { color: var(--warning); }
+.block-box-success { border-color: color-mix(in srgb, var(--success) 42%, var(--line)); border-left-color: var(--success); background: color-mix(in srgb, var(--success) 6%, var(--panel)); }
+.block-box-success .block-box-title { color: var(--success); }
+.block-box-danger { border-color: color-mix(in srgb, var(--danger) 42%, var(--line)); border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 6%, var(--panel)); }
+.block-box-danger .block-box-title { color: var(--danger); }
+.column-row-weighted { align-items: stretch; }

@@ -130,11 +130,30 @@ pub struct Block {
     pub columns: u8,
     pub column: u8,
     pub column_group: Option<String>,
+    /// Relative width of this block's column (1..=4, default 1). Only
+    /// meaningful when `columns >= 2`.
+    pub column_weight: u8,
+    /// Box container (`::: box`): id shared by the blocks inside one box,
+    /// the variant (note/tip/warn/success/danger) and an optional title.
+    pub box_group: Option<String>,
+    pub box_variant: String,
+    pub box_title: String,
 }
 
 impl Block {
     pub fn new(ty: BlockType, text: &str) -> Block {
-        Block { ty, text: text.to_string(), checked: false, depth: 0, lang: None, line_numbers: false, preview_only: false, caption: String::new(), columns: 0, column: 0, column_group: None }
+        Block { ty, text: text.to_string(), checked: false, depth: 0, lang: None, line_numbers: false, preview_only: false, caption: String::new(), columns: 0, column: 0, column_group: None, column_weight: 1, box_group: None, box_variant: "note".to_string(), box_title: String::new() }
+    }
+}
+
+/// Canonical box variant name: note, tip, warn, success or danger.
+pub fn normalize_box_variant(raw: &str) -> String {
+    match raw.trim().to_lowercase().as_str() {
+        "tip" | "hint" => "tip".into(),
+        "warn" | "warning" | "caution" => "warn".into(),
+        "success" | "ok" | "done" => "success".into(),
+        "danger" | "error" | "important" => "danger".into(),
+        _ => "note".into(),
     }
 }
 
@@ -173,6 +192,16 @@ pub fn block_to_json(b: &Block) -> serde_json::Value {
         if let Some(g) = &b.column_group {
             obj.insert("column_group".into(), serde_json::Value::String(g.clone()));
         }
+        if b.column_weight > 1 {
+            obj.insert("column_weight".into(), serde_json::Value::Number(b.column_weight.into()));
+        }
+    }
+    if let Some(g) = &b.box_group {
+        obj.insert("box_group".into(), serde_json::Value::String(g.clone()));
+        obj.insert("box_variant".into(), serde_json::Value::String(b.box_variant.clone()));
+        if !b.box_title.is_empty() {
+            obj.insert("box_title".into(), serde_json::Value::String(b.box_title.clone()));
+        }
     }
     serde_json::Value::Object(obj)
 }
@@ -189,7 +218,11 @@ pub fn block_from_json(v: &serde_json::Value) -> Option<Block> {
     let columns = v.get("columns").and_then(|c| c.as_u64()).unwrap_or(0).min(4) as u8;
     let column = v.get("column").and_then(|c| c.as_u64()).unwrap_or(0).min(3) as u8;
     let column_group = v.get("column_group").and_then(|g| g.as_str()).map(|x| x.to_string());
-    Some(Block { ty, text, checked, depth, lang, line_numbers, preview_only, caption, columns, column, column_group })
+    let column_weight = v.get("column_weight").and_then(|c| c.as_u64()).unwrap_or(1).clamp(1, 4) as u8;
+    let box_group = v.get("box_group").and_then(|g| g.as_str()).filter(|g| !g.is_empty()).map(|x| x.to_string());
+    let box_variant = normalize_box_variant(v.get("box_variant").and_then(|g| g.as_str()).unwrap_or("note"));
+    let box_title = v.get("box_title").and_then(|g| g.as_str()).unwrap_or("").trim().to_string();
+    Some(Block { ty, text, checked, depth, lang, line_numbers, preview_only, caption, columns, column, column_group, column_weight, box_group, box_variant, box_title })
 }
 
 /// Placeholder line used in page markdown for an empty paragraph block.
