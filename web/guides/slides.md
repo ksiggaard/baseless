@@ -6,7 +6,7 @@ image: app-blocks
 ---
 # Slides & presentations
 
-A **Slides** page is an ordinary page read as a deck. You write markdown blocks as usual, split slides with `---`, and present them full screen. While you edit, a live preview of the slide containing the cursor sits beside the editor.
+A **Slides** page is an ordinary page read as a deck. You write markdown blocks as usual, split slides with `---`, and present them full screen. While you edit, a live preview of the slide containing the cursor sits beside the editor. Click the **?** button in the preview header for a quick syntax cheat sheet — slide dividers, steps, boxes, columns, nesting and the Cards grouping rule, with an example you can paste.
 
 ## Creating a slideshow
 

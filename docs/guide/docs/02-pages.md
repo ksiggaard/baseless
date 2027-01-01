@@ -364,7 +364,9 @@ own starts a new slide. For example:
 ```
 
 While you edit, the right side shows a live preview of the slide containing
-the cursor, with a **Present** button and a slide settings button. Use
+the cursor, with a **?** slide syntax help button (dividers `---`, steps
+`+++`, boxes, columns, nesting and the Cards grouping rule, with an
+example), a slide settings button, **Second screen** and **Present**. Use
 **+ New slide** next to **+ New block** at the end of the editor to add a
 slide — it inserts the standalone `---` divider when needed plus a fresh empty
 paragraph and focuses it for typing.

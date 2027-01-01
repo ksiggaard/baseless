@@ -3,6 +3,7 @@
 import { isSlidesPageData, splitSlides, slideIndexForBlock, groupSlideBlocks, slideLayoutFor, splitSlideSteps, slideSettingsFor, slideNotesFor, slideOutlineTitle, mergeSlideSettings, serializeSlideSettings, isSlideSettingsBlock, slideBlockRange, resolveSlideTransition, normalizeSlideTransition, DEFAULT_SLIDE_TRANSITION, SLIDE_LAYOUT_INFO, SLIDE_TRANSITIONS } from "../slides-model.js";
 import { isQuizPageData } from "../quiz-model.js";
 import { chooseSlideSettingsPlacement } from "../slide-popover-model.js";
+import { SLIDE_SYNTAX_HELP, SLIDE_SYNTAX_EXAMPLE } from "../slide-help-model.js";
 import { parseDrawingBlock, normalizeDrawingRef, drawingRefKey } from "../drawing-model.js";
 import { renderDrawingSvg } from "../drawing-svg.js";
 import { DRAWING_DEFAULT_VIEW } from "../drawing-view.js";
@@ -655,6 +656,83 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     slidesSettingsPopover = null;
   }
 
+  // ---- Slide syntax help popover (the preview header's ? button) -----------
+  let slidesHelpPopover: any = null;
+
+  function closeSlideHelpPopover() {
+    if (!slidesHelpPopover) return;
+    slidesHelpPopover.cleanup?.();
+    slidesHelpPopover.el?.remove();
+    slidesHelpPopover = null;
+  }
+
+  /** Open (or close, when already open for this anchor) the slide syntax
+   *  cheat sheet popover: dividers, steps, boxes, columns, nesting and the
+   *  Cards grouping rule, with a copyable markdown example. */
+  function openSlideHelpPopover(anchor: any) {
+    const wasOpen = !!slidesHelpPopover;
+    closeSlideHelpPopover();
+    closeSlideSettingsPopover();
+    if (wasOpen) return;
+    const pop = el("div", { class: "slides-help-popover", role: "dialog", "aria-label": "Slide syntax" });
+    pop.append(
+      el("div", { class: "slides-settings-title" }, "Slide syntax"),
+      el("span", { class: "slides-help-intro" },
+        "Each slide is separated by ---. Group blocks into cards with ::: box and lay them out with ::: columns."),
+    );
+    for (const section of SLIDE_SYNTAX_HELP) {
+      const items = section.items.map((item: any) => el("div", { class: "slides-help-item" },
+        el("pre", { class: "slides-help-code" }, el("code", {}, item.syntax)),
+        el("span", { class: "slides-help-text" }, item.text),
+      ));
+      pop.append(el("div", { class: "slides-help-section" },
+        el("div", { class: "slides-help-section-title" }, section.title),
+        ...items,
+      ));
+    }
+    pop.append(
+      el("div", { class: "slides-help-section" },
+        el("div", { class: "slides-help-section-title" }, "Example — two columns of boxes"),
+        el("pre", { class: "slides-help-code slides-help-example" }, el("code", {}, SLIDE_SYNTAX_EXAMPLE)),
+        el("span", { class: "slides-help-text" }, "Paste this markdown into a slide and it renders as two boxes side by side, the right one twice as wide."),
+      ),
+    );
+    pop.style.position = "fixed";
+    pop.style.left = "12px";
+    pop.style.top = "12px";
+    pop.style.visibility = "hidden";
+    document.body.append(pop);
+    pop.style.maxHeight = `${Math.max(60, window.innerHeight - 24)}px`;
+    positionSlidesSettingsPopover(pop, anchor);
+    pop.style.visibility = "";
+    const repositionOnResize = () => {
+      if (!pop.isConnected) return;
+      if (anchor && anchor.isConnected) positionSlidesSettingsPopover(pop, anchor);
+    };
+    window.addEventListener("resize", repositionOnResize);
+    const onDocDown = (e: any) => {
+      if (pop.contains(e.target)) return;
+      if (anchor && anchor.contains(e.target)) return;
+      closeSlideHelpPopover();
+    };
+    const onDocKey = (e: any) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeSlideHelpPopover();
+    };
+    document.addEventListener("mousedown", onDocDown, true);
+    document.addEventListener("keydown", onDocKey, true);
+    slidesHelpPopover = {
+      el: pop,
+      cleanup: () => {
+        document.removeEventListener("mousedown", onDocDown, true);
+        document.removeEventListener("keydown", onDocKey, true);
+        window.removeEventListener("resize", repositionOnResize);
+      },
+    };
+  }
+
   /** Apply a settings patch to the slide at `slideIndex`: update its ```slide
    *  JSON block in place, insert one at the top of the slide when missing, or
    *  remove it when all settings are cleared. */
@@ -976,6 +1054,11 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     const slide = slides[idx] || { blocks: [] };
     const pageId = pageData?.id || (state.selection.kind === "page" ? state.selection.id : "");
     const counter = el("span", { class: "slides-preview-counter" }, `Slide ${idx + 1} of ${slides.length}`);
+    const helpBtn = el("button", {
+      class: "small-btn slides-help-btn", type: "button", title: "Slide syntax help — boxes, columns, steps",
+      "aria-label": "Slide syntax help", "aria-haspopup": "dialog",
+      onmousedown: (e: any) => { e.preventDefault(); e.stopPropagation(); openSlideHelpPopover(helpBtn); },
+    }, el("span", { class: "mi", "aria-hidden": "true" }, "help"));
     const settingsBtn = !currentReadonly() ? el("button", {
       class: "small-btn slides-settings-btn", type: "button", title: "Slide settings", "aria-label": "Slide settings",
       onmousedown: (e: any) => { e.preventDefault(); e.stopPropagation(); openSlideSettingsPopover(idx, settingsBtn); },
@@ -993,7 +1076,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     const canvas = renderSlideCanvas(slide.blocks, { pageId, ...slideThemeOptsForPage(pageData) });
     canvas.classList.add("slides-preview-canvas");
     host.replaceChildren(
-      el("div", { class: "slides-preview-head" }, counter, el("div", { class: "slides-preview-actions" }, settingsBtn, secondBtn, presentBtn)),
+      el("div", { class: "slides-preview-head" }, counter, el("div", { class: "slides-preview-actions" }, helpBtn, settingsBtn, secondBtn, presentBtn)),
       canvas,
       el("div", { class: "slides-preview-hint" }, "Type --- on its own line to start a new slide, and +++ for a step within a slide."),
     );
@@ -1837,6 +1920,7 @@ export function createSlidesPagesFeature(ctx: SlidesPagesContext) {
     refreshSlideDrawingViews, refreshSlideInlineViews, slideInlineNode, renderSlideListGroup,
     renderSlideImageBlock, renderSlideTableBlock, renderSlideInlineDatabase, renderSlideGroup,
     slideThemeOptsForPage, renderSlideCanvas, activeSlideIndexForPage, closeSlideSettingsPopover,
+    closeSlideHelpPopover, openSlideHelpPopover,
     patchSlideSettings, setSlideSpeakerNotes, pickSlideBackgroundImage, slideLayoutMini,
     positionSlidesSettingsPopover, openSlideSettingsPopover, renderSlidesPreviewPanel,
     scheduleSlidesPreviewUpdate, updateSlidesPreview, closeSlidesPlayer, detachSlideTransitionCanvas,

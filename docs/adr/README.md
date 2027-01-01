@@ -194,3 +194,4 @@ status line.
 | [0161](0161-quiz-date-wheel-picker-and-single-auto-submit.md) | Quiz date questions use an animated calendar scroll-wheel picker with a live readout; single-answer questions auto-submit on pick (phone, host, room) | accepted |
 | [0162](0162-linux-window-controls-side.md) | Configurable side (left/right) for the custom top bar window controls on Linux | accepted |
 | [0163](0163-box-editor-controls-and-paste-containers.md) | Editor **Box ▸** menu (wrap/unwrap, variants, title) via `box-model.js`; markdown paste keeps `:::` container metadata; Cards grouping rule documented | accepted |
+| [0164](0164-slide-syntax-help-popover.md) | Slide preview header **?** button opens a slide syntax help popover (dividers, steps, boxes, columns, nesting, Cards rule, example) from `slide-help-model.js` | accepted |
