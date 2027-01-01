@@ -12,7 +12,7 @@ function transferableBlock(block) {
   const out = {};
   for (const [key, value] of Object.entries(block || {})) {
     if (key.startsWith("__")) continue;
-    if (key === "columns" || key === "column" || key === "column_group") continue;
+    if (key === "columns" || key === "column" || key === "column_group" || key === "column_weight" || key === "box_group" || key === "box_variant" || key === "box_title") continue;
     out[key] = clone(value);
   }
   return out;

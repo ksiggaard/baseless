@@ -309,9 +309,58 @@ function groupSlideBlocksBasic(blocks) {
   return out;
 }
 
+/** A copy of a block without its box metadata (for grouping a box's inner blocks). */
+function stripBox(b) {
+  if (!b || (!b.box_group && !b.box_variant && !b.box_title)) return b;
+  const { box_group, box_variant, box_title, ...rest } = b;
+  return rest;
+}
+
+/** Split a row of blocks into a box-wrapped row? A box wrapping a whole
+ *  column row means every block of the row shares the same box_group. */
+function rowBoxGroup(rowBlocks) {
+  if (!rowBlocks.length) return null;
+  const g = rowBlocks[0].box_group || null;
+  if (!g) return null;
+  return rowBlocks.every((b) => (b.box_group || null) === g) ? g : null;
+}
+
+/** Group blocks (a column's blocks or a box's blocks or plain content):
+ *  consecutive blocks sharing a box_group become a `box` group, otherwise
+ *  basic groups (lists, images, single blocks). */
+function groupSlideBlocksWithBoxes(blocks) {
+  const out = [];
+  const list = Array.isArray(blocks) ? blocks : [];
+  let i = 0;
+  while (i < list.length) {
+    const b = list[i];
+    if (b && b.box_group) {
+      const group = b.box_group;
+      const inner = [];
+      let j = i;
+      while (j < list.length && list[j].box_group === group) { inner.push(list[j]); j++; }
+      out.push({
+        kind: "box",
+        variant: b.box_variant || "note",
+        title: b.box_title || "",
+        blocks: inner,
+        children: groupSlideBlocksWithBoxes(inner.map(stripBox)),
+      });
+      i = j;
+      continue;
+    }
+    let j = i;
+    while (j < list.length && !(list[j] && list[j].box_group)) j++;
+    out.push(...groupSlideBlocksBasic(list.slice(i, j)));
+    i = j;
+  }
+  return out;
+}
+
 /** Group a slide's blocks: consecutive images -> image grid, consecutive list
- *  items -> list group, manual column rows (`::: columns`) -> a columns group,
- *  everything else stays one group per block. */
+ *  items -> list group, boxes (`::: box`) -> a box group (columns inside a box
+ *  are a child columns group), manual column rows (`::: columns`) -> a columns
+ *  group (with optional `weights`), everything else stays one group per block. */
 export function groupSlideBlocks(blocks) {
   const meaningful = (Array.isArray(blocks) ? blocks : []).filter(isMeaningfulBlock);
   const out = [];
@@ -330,16 +379,51 @@ export function groupSlideBlocks(blocks) {
         rowBlocks.push(next);
         j++;
       }
+      const boxWrapper = rowBoxGroup(rowBlocks);
       const columns = [];
+      const weights = [];
       for (let c = 0; c < n; c++) {
-        columns.push(groupSlideBlocksBasic(rowBlocks.filter((x) => (x.column || 0) === c)));
+        const colBlocks = rowBlocks.filter((x) => (x.column || 0) === c);
+        columns.push(groupSlideBlocksWithBoxes(colBlocks.map((x) => (boxWrapper ? { ...x, box_group: undefined, box_variant: undefined, box_title: undefined } : x))));
+        const weightsInCol = colBlocks.map((x) => Number(x.column_weight) || 1);
+        weights.push(Math.max(1, Math.min(4, Math.max(...weightsInCol, 1))));
       }
-      out.push({ kind: "columns", columns, columnsCount: n });
+      const columnsGroup = { kind: "columns", columns, columnsCount: n, weights };
+      if (boxWrapper) {
+        const first = rowBlocks[0];
+        out.push({
+          kind: "box",
+          variant: first.box_variant || "note",
+          title: first.box_title || "",
+          blocks: rowBlocks,
+          children: [columnsGroup],
+        });
+      } else {
+        out.push(columnsGroup);
+      }
+      i = j;
+      continue;
+    }
+    if (b.box_group) {
+      const group = b.box_group;
+      const inner = [];
+      let j = i;
+      while (j < meaningful.length && (meaningful[j].columns || 0) < 2 && meaningful[j].box_group === group) {
+        inner.push(meaningful[j]);
+        j++;
+      }
+      out.push({
+        kind: "box",
+        variant: b.box_variant || "note",
+        title: b.box_title || "",
+        blocks: inner,
+        children: groupSlideBlocksWithBoxes(inner.map(stripBox)),
+      });
       i = j;
       continue;
     }
     let j = i;
-    while (j < meaningful.length && (meaningful[j].columns || 0) < 2) j++;
+    while (j < meaningful.length && (meaningful[j].columns || 0) < 2 && !meaningful[j].box_group) j++;
     out.push(...groupSlideBlocksBasic(meaningful.slice(i, j)));
     i = j;
   }
@@ -368,8 +452,12 @@ export function slideLayoutFor(blocks, settings = null) {
     return !!info && info.style === "embed" && !!(info.meta?.videoId || youtubeId(info.url));
   });
   const hasMedia = hasLinkVideo || meaningful.some((b) => b.type === "image" || b.type === "video" || b.type === "drawing");
+  // An explicit `::: box` already draws its own grouped card, so a slide with
+  // a box is not auto-converted into a cards grid (cards layout still works
+  // when chosen explicitly).
+  const hasBox = meaningful.some((b) => !!b.box_group);
   const bodyGroups = groups.filter((g) => !HEADING_TYPES.has(g.kind));
-  if (!hasMedia && bodyGroups.length >= 2) return "cards";
+  if (!hasMedia && !hasBox && bodyGroups.length >= 2) return "cards";
   if (hasMedia) return "media";
   return "content";
 }

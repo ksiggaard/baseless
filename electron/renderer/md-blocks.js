@@ -83,6 +83,19 @@ export function parseMarkdownBlocks(md) {
       continue;
     }
 
+    // Containers: `::: columns` (with `::: column [weight]` sections) and
+    // `::: box [variant] [title]` cards; they may nest (boxes in columns,
+    // columns in boxes). Mirrors core/src/blocks/markdown.rs.
+    if (t === "::: columns" || t === "::: box" || t.startsWith("::: box ")) {
+      const parsed = parseContainerBlocks(lines, i);
+      if (parsed) {
+        flush();
+        blocks.push(...parsed.blocks);
+        i = parsed.next;
+        continue;
+      }
+    }
+
     if (t.trim() === "") { flush(); i++; continue; }
     if (isEmptyParagraphMarker(t)) { flush(); blocks.push({ type: "paragraph", text: "" }); i++; continue; }
 
@@ -217,4 +230,115 @@ export function todoInputRule(text) {
   const m = /^(?:[-*] )?\[( |x|X)?\] (.*)$/.exec(s);
   if (!m) return null;
   return { checked: m[1] === "x" || m[1] === "X", text: m[2] };
+}
+
+let containerSeq = 0;
+function nextContainerId(prefix) {
+  containerSeq += 1;
+  return `${prefix}-${containerSeq}`;
+}
+
+function isBoxOpenLine(lt) {
+  return lt === "::: box" || lt.startsWith("::: box ");
+}
+function isContainerOpenLine(lt) {
+  return lt === "::: columns" || isBoxOpenLine(lt);
+}
+function isColumnOpenLine(lt) {
+  return lt === "::: column" || lt.startsWith("::: column ");
+}
+function normalizeBoxVariant(word) {
+  const w = String(word || "").trim().toLowerCase();
+  if (w === "tip" || w === "hint") return "tip";
+  if (w === "warn" || w === "warning" || w === "caution") return "warn";
+  if (w === "success" || w === "ok" || w === "done") return "success";
+  if (w === "danger" || w === "error" || w === "important") return "danger";
+  return "note";
+}
+function parseBoxHeaderClient(lt) {
+  const rest = lt.replace(/^::: box\s*/, "").trim();
+  if (!rest) return { variant: "note", title: "" };
+  const sp = rest.search(/\s/);
+  const first = sp < 0 ? rest : rest.slice(0, sp);
+  const after = sp < 0 ? "" : rest.slice(sp).trim();
+  if (/^(note|tip|hint|warn|warning|caution|success|ok|done|danger|error|important)$/i.test(first)) {
+    return { variant: normalizeBoxVariant(first), title: after };
+  }
+  return { variant: "note", title: rest };
+}
+function parseColumnWeightClient(lt) {
+  const m = /^::: column\s+(\d+)/.exec(lt);
+  const n = m ? Number(m[1]) : 1;
+  return Math.max(1, Math.min(4, Number.isFinite(n) ? n : 1));
+}
+
+/** Index of the matching `:::` closer for a container opened at `start`. */
+function findContainerEnd(lines, start) {
+  const stack = [lines[start].trim() === "::: columns" ? "columns" : "box"];
+  for (let j = start + 1; j < lines.length; j++) {
+    const lt = lines[j].trim();
+    if (isBoxOpenLine(lt)) stack.push("box");
+    else if (lt === "::: columns") stack.push("columns");
+    else if (isColumnOpenLine(lt) && stack[stack.length - 1] === "columns") stack.push("column");
+    else if (lt === ":::") {
+      stack.pop();
+      if (stack.length === 0) return j;
+    }
+  }
+  return -1;
+}
+
+function parseContainerBlocks(lines, start) {
+  const head = lines[start].trim();
+  const end = findContainerEnd(lines, start);
+  if (end < 0) return null;
+  const body = lines.slice(start + 1, end);
+  const next = end + 1;
+  if (isBoxOpenLine(head)) {
+    const { variant, title } = parseBoxHeaderClient(head);
+    if (!body.some((l) => l.trim())) return { blocks: [], next };
+    const group = nextContainerId("box");
+    const inner = parseMarkdownBlocks(body.join("\n"));
+    return {
+      blocks: inner.map((b) => ({ ...b, box_group: group, box_variant: variant, box_title: title })),
+      next,
+    };
+  }
+  // `::: columns` with `::: column [weight]` sections.
+  const sections = [];
+  const stack = ["columns"];
+  let open = null;
+  for (let i = 0; i < body.length; i++) {
+    const lt = body[i].trim();
+    if (isBoxOpenLine(lt)) stack.push("box");
+    else if (lt === "::: columns") stack.push("columns");
+    else if (isColumnOpenLine(lt) && stack[stack.length - 1] === "columns") {
+      if (open) sections.push({ weight: open.weight, lines: body.slice(open.start, i) });
+      stack.push("column");
+      open = { weight: parseColumnWeightClient(lt), start: i + 1 };
+    } else if (lt === ":::") {
+      const top = stack.pop();
+      if (top === "column" && open) {
+        sections.push({ weight: open.weight, lines: body.slice(open.start, i) });
+        open = null;
+      } else if (top === "columns" && stack.length === 0) {
+        break;
+      }
+    }
+  }
+  if (open) sections.push({ weight: open.weight, lines: body.slice(open.start, body.length) });
+  if (!sections.length) return { blocks: parseMarkdownBlocks(body.join("\n")), next };
+  if (sections.length === 1) return { blocks: parseMarkdownBlocks(sections[0].lines.join("\n")), next };
+  const take = Math.min(4, sections.length);
+  const n = take;
+  const group = nextContainerId("col");
+  const out = [];
+  const pushSection = (sec, ci) => {
+    let inner = parseMarkdownBlocks(sec.lines.join("\n"));
+    if (!inner.length) inner = [{ type: "paragraph", text: "" }];
+    for (const b of inner) out.push({ ...b, columns: n, column: ci, column_group: group, column_weight: sec.weight });
+  };
+  sections.slice(0, take).forEach((sec, ci) => pushSection(sec, ci));
+  sections.slice(take).forEach((sec) => pushSection(sec, n - 1));
+  return { blocks: out, next };
 }

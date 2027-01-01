@@ -189,3 +189,4 @@ status line.
 | [0156](0156-ai-multimodal-images-and-capabilities.md) | AI assistant image attachments (attach/paste/drop/page images), provider image parts, model capability table and prompt/UI hints (vision vs text-only vs unknown) | accepted |
 | [0157](0157-ai-internet-images-with-permission.md) | Assistant downloads internet images via `web_image` with per-image confirmation (allow-once / allow-site-per-chat), `set_cover` tool, injection into pages/covers/slides/quizzes; inline remote images also ask | accepted |
 | [0158](0158-diagnostics-logs.md) | Warning/error-only diagnostics logs (NDJSON, 30-day retention) with hidden Settings → Application viewer, GitHub issue drafting, and AI `read_logs` tool | accepted |
+| [0159](0159-markdown-columns-boxes-containers.md) | Markdown containers for slides/pages: `::: box [variant] [title]` cards, weighted `::: column N` widths, nested boxes/columns; slide + editor rendering | accepted |

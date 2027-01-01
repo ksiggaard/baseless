@@ -439,3 +439,21 @@ button.home-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var
 .slides-player-overlay.presenter-mode .slides-player-overview-btn { display: none !important; }
 .slides-player-overlay.presenter-mode .slides-player-stage { padding: 20px; }
 .slides-player-overlay.presenter-mode .slides-player-stage .slide-canvas { width: min(94vw, calc((100vh - 40px) * 16 / 9)); max-height: calc(100vh - 40px); }
+/* Markdown container boxes (`::: box`) and weighted columns (`::: column N`). */
+.slide-columns-weighted { align-items: stretch; }
+.slide-column[data-column-weight] { min-width: 0; }
+.slide-box { min-width: 0; display: flex; flex-direction: column; gap: 1.1cqw; padding: 2.2cqw 2.6cqw; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-left: 0.5cqw solid var(--accent); border-radius: 1.8cqw; background: color-mix(in srgb, var(--accent) 9%, var(--panel-alt)); }
+.slide-box-title { font-size: 2.2cqw; font-weight: 700; color: var(--accent); letter-spacing: 0.01em; }
+.slide-box-body { min-width: 0; display: flex; flex-direction: column; gap: 1.2cqw; }
+.slide-box .slide-paragraph, .slide-box .slide-list-group { font-size: 2.05cqw; }
+.slide-box-tip { border-color: color-mix(in srgb, var(--success) 45%, var(--line)); border-left-color: var(--success); background: color-mix(in srgb, var(--success) 9%, var(--panel-alt)); }
+.slide-box-tip .slide-box-title { color: var(--success); }
+.slide-box-warn { border-color: color-mix(in srgb, var(--warning) 45%, var(--line)); border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 9%, var(--panel-alt)); }
+.slide-box-warn .slide-box-title { color: var(--warning); }
+.slide-box-success { border-color: color-mix(in srgb, var(--success) 45%, var(--line)); border-left-color: var(--success); background: color-mix(in srgb, var(--success) 9%, var(--panel-alt)); }
+.slide-box-success .slide-box-title { color: var(--success); }
+.slide-box-danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--panel-alt)); }
+.slide-box-danger .slide-box-title { color: var(--danger); }
+.slide-has-background .slide-box { background: rgba(12, 16, 24, 0.58); border-color: rgba(255, 255, 255, 0.22); border-left-color: var(--accent); }
+.slide-has-background.slide-bg-light .slide-box { background: rgba(255, 255, 255, 0.72); border-color: rgba(20, 24, 33, 0.18); border-left-color: var(--accent); }
+.slide-card-box { border-radius: 2.2cqw; }
