@@ -41,6 +41,7 @@ import { AI_PROVIDERS, mergeAiPrefs, validateAiConfig, publicAiPrefs, readAiPref
 import { readWorkspaceAi, writeWorkspaceInstructions, writeWorkspaceMemory, saveWorkspaceSkill, deleteWorkspaceSkill, readClientMemory, writeClientMemory, readAiChats, writeAiChats } from "./ai-workspace.js";
 import { callProvider, claudeCliAvailable } from "./ai-providers.js";
 import { buildSystemPrompt } from "./ai-prompt.js";
+import { aiModelCapabilities, prepareMessagesForCapability } from "./ai-capabilities.js";
 import { buildAiAssistRequest } from "./ai-assist.js";
 import { AI_TOOLS } from "./ai-tools.js";
 import { aiModeTools, normalizeAiMode } from "./ai-modes.js";
@@ -394,8 +395,10 @@ function aiHasClaudeCli() {
   return claudeCliCache;
 }
 function aiPrefsInfo() {
+  const prefs = getAiPrefs();
   return {
-    ...publicAiPrefs(getAiPrefs()),
+    ...publicAiPrefs(prefs),
+    capabilities: aiModelCapabilities(prefs),
     claudeCliAvailable: aiHasClaudeCli(),
     providers: AI_PROVIDERS.map((p) => ({ ...p })),
   };
@@ -1152,6 +1155,7 @@ app.whenReady().then(async () => {
       const meta = readWorkspaceMeta(currentRoot);
       const mode = normalizeAiMode(payload.mode);
       const tools = aiModeTools(mode);
+      const capabilities = aiModelCapabilities(prefs);
       const systemPrompt = buildSystemPrompt({
         workspaceName: meta.name,
         platform: process.platform,
@@ -1163,14 +1167,18 @@ app.whenReady().then(async () => {
         tools,
         includeToolSchemas: prefs.provider === "claude-cli",
         mode,
+        capabilities,
       });
+      // Text-only models cannot see images: attachments are dropped and the
+      // assistant is told images were attached (so it tells the user and asks).
+      const prepared = prepareMessagesForCapability(Array.isArray(payload.messages) ? payload.messages : [], capabilities);
       const result = await callProvider(prefs, {
         systemPrompt,
-        messages: Array.isArray(payload.messages) ? payload.messages : [],
+        messages: prepared.messages,
         tools,
         cwd: currentRoot,
       }, { claudeCliAvailable: aiHasClaudeCli() });
-      return { ok: true, content: result.content || "", toolCalls: result.toolCalls || [] };
+      return { ok: true, content: result.content || "", toolCalls: result.toolCalls || [], capabilities, omittedImages: prepared.omittedImages };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }

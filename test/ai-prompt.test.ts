@@ -57,3 +57,17 @@ test("system prompt clips oversized context so a request stays bounded", () => {
   assert.ok(prompt.length < 90000, `prompt too large: ${prompt.length}`);
   assert.match(prompt, /truncated/);
 });
+
+test("system prompt tells the assistant the configured model's image capabilities", () => {
+  const vision = buildSystemPrompt({ capabilities: { provider: "anthropic", providerLabel: "Anthropic", model: "claude-sonnet-4-5", canViewImages: true } });
+  assert.match(vision, /Model capabilities/i);
+  assert.match(vision, /Current model: Anthropic \(claude-sonnet-4-5\)/);
+  assert.match(vision, /CAN view images/);
+  const blind = buildSystemPrompt({ capabilities: { provider: "openai", providerLabel: "OpenAI", model: "gpt-3.5-turbo", canViewImages: false } });
+  assert.match(blind, /CANNOT view images/);
+  assert.match(blind, /ask them to describe/i);
+  assert.match(blind, /cannot see images/i);
+  const unknown = buildSystemPrompt({ capabilities: { provider: "openai-compatible", providerLabel: "OpenAI-compatible", model: "m", canViewImages: "unknown" } });
+  assert.match(unknown, /unknown/i);
+  assert.doesNotMatch(buildSystemPrompt({}), /Model capabilities/, "no capability section without capability info");
+});

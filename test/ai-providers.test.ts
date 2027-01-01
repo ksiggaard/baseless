@@ -197,3 +197,82 @@ test("Claude CLI provider uses no built-in tools and parses JSON tool calls", as
     /Not logged in/,
   );
 });
+
+test("image attachments are mapped to provider image parts (Anthropic base64 blocks, OpenAI image_url parts)", () => {
+  const img = { name: "photo.png", mime: "image/png", data: "aGVsbG8=" };
+  const withImage = [
+    { role: "user", content: "What is in this picture?", attachments: [img] },
+    { role: "assistant", content: "A cat." },
+    { role: "user", content: "And now?" },
+  ];
+  // Anthropic: image block (base64 source) before the text block on the user turn.
+  const a = toAnthropicMessages(withImage);
+  assert.equal(a[0].role, "user");
+  assert.equal(a[0].content[0].type, "image");
+  assert.deepEqual(a[0].content[0].source, { type: "base64", media_type: "image/png", data: "aGVsbG8=" });
+  assert.equal(a[0].content[1].type, "text");
+  assert.equal(a[0].content[1].text, "What is in this picture?");
+  assert.equal(a[1].role, "assistant");
+  // A user message without attachments stays a plain text block.
+  assert.equal(a[2].content[0].type, "text");
+  assert.equal(a[2].content[0].text, "And now?");
+  // OpenAI-compatible: content parts with image_url data URL, text part kept.
+  const o = toOpenAiMessages(withImage, "System rules");
+  assert.equal(o[0].role, "system");
+  const userParts = o[1].content;
+  assert.ok(Array.isArray(userParts), "multimodal user message uses content parts");
+  assert.deepEqual(userParts[0], { type: "text", text: "What is in this picture?" });
+  assert.deepEqual(userParts[1], { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } });
+  // Tool calls/results still map alongside images.
+  const mapped = toOpenAiMessages([
+    { role: "user", content: "hi", attachments: [img] },
+    { role: "assistant", content: "", toolCalls: [{ id: "t1", name: "read_page", arguments: { id: "DOC-1" } }] },
+    { role: "tool", toolCallId: "t1", name: "read_page", content: "{}" },
+  ], "s");
+  assert.equal(mapped[2].tool_calls[0].function.name, "read_page");
+  assert.equal(mapped[3].role, "tool");
+});
+
+test("attachments are sanitized: only image mime types with base64 data are kept and the CLI notes them as text-only", () => {
+  const dirty = [{ role: "user", content: "see", attachments: [
+    { mime: "image/png", data: "aGVsbG8=", name: "ok.png" },
+    { mime: "application/pdf", data: "JVBERi0=", name: "doc.pdf" },
+    { mime: "image/jpeg", data: "", name: "empty.jpg" },
+    { mime: "image/webp", data: "AAAA", name: "w.webp" },
+  ] }];
+  const a = toAnthropicMessages(dirty);
+  const images = a[0].content.filter((b: any) => b.type === "image");
+  assert.equal(images.length, 2, "non-image and empty attachments are dropped");
+  assert.deepEqual(images.map((b: any) => b.source.media_type), ["image/png", "image/webp"]);
+  const o = toOpenAiMessages(dirty, "s");
+  assert.equal(o[1].content.filter((p: any) => p.type === "image_url").length, 2);
+  // The Claude CLI prompt cannot carry images: it says so instead of silently dropping them.
+  const prompt = buildClaudeCliPrompt({ systemPrompt: "s", messages: dirty, tools: [] });
+  assert.match(prompt, /1 image attachment|image attachment/i);
+  assert.match(prompt, /cannot|text-only|not shown|omitted/i);
+  assert.doesNotMatch(prompt, /aGVsbG8=/, "image bytes are never embedded in the CLI text prompt");
+});
+
+test("callProvider sends image attachments in the provider request body", async () => {
+  const img = { name: "photo.png", mime: "image/png", data: "aGVsbG8=" };
+  const messages = [{ role: "user", content: "What is this?", attachments: [img] }];
+  let body: any = null;
+  await callProvider({ enabled: true, provider: "anthropic", apiKey: "k" }, { systemPrompt: "s", messages, tools: [] }, {
+    fetchImpl: async (_url: string, init: any) => {
+      body = JSON.parse(init.body);
+      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify({ content: [{ type: "text", text: "ok" }] }) };
+    },
+  });
+  assert.equal(body.messages[0].content[0].type, "image");
+  assert.equal(body.messages[0].content[0].source.media_type, "image/png");
+  assert.equal(body.messages[0].content[1].text, "What is this?");
+  await callProvider({ enabled: true, provider: "openai", apiKey: "k" }, { systemPrompt: "s", messages, tools: [] }, {
+    fetchImpl: async (_url: string, init: any) => {
+      body = JSON.parse(init.body);
+      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify({ choices: [{ message: { content: "ok" } }] }) };
+    },
+  });
+  const user = body.messages.find((m: any) => m.role === "user");
+  assert.equal(user.content[1].type, "image_url");
+  assert.equal(user.content[1].image_url.url, "data:image/png;base64,aGVsbG8=");
+});

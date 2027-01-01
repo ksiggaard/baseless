@@ -77,9 +77,14 @@ test("Plan is read-only, Web can write the current page and create new typed dat
   }
   const allNames = AI_TOOLS.map((t: any) => t.name);
   const buildNames = aiModeTools("build").map((t: any) => t.name);
+  // web_image (internet image download, always confirmed) is available in Build and Web.
+  const imageTools = ["web_image"];
   assert.deepEqual(buildNames, allNames.filter((name: string) => !webTools.includes(name)));
-  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools, "update_page", "create_drawing", "create_database", "add_column", "add_row"]);
+  assert.ok(buildNames.includes("web_image"));
+  assert.deepEqual(aiModeTools("web").map((t: any) => t.name), [...workspaceReads, ...webTools, ...imageTools, "update_page", "create_drawing", "create_database", "add_column", "add_row"]);
   assert.equal(aiModeTools("plan").length, workspaceReads.length);
+  assert.equal(aiModeAllowsTool("plan", "web_image"), false, "plan cannot download images from the internet");
+  assert.equal(isReadOnlyAiTool("web_image"), false, "web_image writes workspace assets");
 });
 
 test("mode prompts describe safety rules, workspace link tables, web sources and untrusted content", () => {
@@ -160,4 +165,19 @@ test("renderer uses a compact mode selector and Shift+Tab instead of tab-like mo
   assert.match(databasesAdr, /typed propert|properties/i);
   assert.match(drawingsAdr, /create_drawing/);
   assert.match(drawingsAdr, /drawing/i);
+});
+
+test("mode prompts describe web_image (with permission) and image injection for pages, covers, slides and quizzes", () => {
+  const build = aiModePrompt("build");
+  assert.match(build, /web_image/);
+  assert.match(build, /permission|allows|allow/i);
+  assert.match(build, /cover/i);
+  assert.match(build, /slide/i);
+  assert.match(build, /quiz/i);
+  assert.match(build, /assets\//);
+  assert.match(build, /Never embed a remote/i);
+  const web = aiModePrompt("web");
+  assert.match(web, /web_image/);
+  assert.match(web, /assets\//);
+  assert.match(web, /cover/i);
 });

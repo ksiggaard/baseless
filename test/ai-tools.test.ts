@@ -80,3 +80,24 @@ test("describeToolCall gives a short human summary for confirmations and activit
   assert.match(describeToolCall("web_fetch", { url: "https://example.com" }), /Read web page.*example\.com/);
   assert.ok(describeToolCall("list_workspace", {}).length > 3);
 });
+
+test("web_image downloads internet images with per-image permission and set_cover sets page/database covers", () => {
+  const webImage = aiTool("web_image") as any;
+  assert.ok(webImage, "web_image tool exists");
+  assert.deepEqual(webImage.inputSchema.required, ["url"]);
+  assert.ok(webImage.inputSchema.properties.url, "web_image takes a url");
+  assert.ok(webImage.inputSchema.properties.alt, "web_image takes an optional alt");
+  assert.match(webImage.description, /download|save/i);
+  assert.match(webImage.description, /assets\//);
+  assert.match(webImage.description, /permission|confirm|ask/i);
+  assert.match(webImage.description, /cover|slide|quiz/i);
+  // Every web_image call asks the user before downloading.
+  assert.equal(toolRequiresConfirmation("web_image", { url: "https://example.com/a.jpg" }), true);
+  assert.match(describeToolCall("web_image", { url: "https://example.com/a.jpg" }), /image.*example\.com/i);
+  const setCover = aiTool("set_cover") as any;
+  assert.ok(setCover, "set_cover tool exists");
+  assert.deepEqual([...setCover.inputSchema.required].sort(), ["cover", "id", "kind"]);
+  assert.match(setCover.description, /cover/i);
+  assert.equal(toolRequiresConfirmation("set_cover", { kind: "page", id: "P1", cover: "assets/x.png" }), false);
+  assert.match(describeToolCall("set_cover", { kind: "page", id: "P1", cover: "assets/x.png" }), /cover.*P1/i);
+});
