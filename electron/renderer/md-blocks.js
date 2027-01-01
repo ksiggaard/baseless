@@ -217,7 +217,33 @@ export function looksLikeMarkdown(text) {
   const s = String(text ?? "");
   if (s.includes("\n")) return true;
   const t = s.trimStart();
-  return /^(#{1,4} )/.test(t) || /^[-*] \[[ xX]\] /.test(t) || /^[-*] /.test(t) || /^\d+[.)] /.test(t) || /^> /.test(t) || /^-{3,}$/.test(t) || /^```/.test(t) || /^!\[[^\]]*\]\(assets\//.test(t) || /^\[audio\]\(assets\//.test(t) || /^\[video\]\(assets\//.test(t) || /^\[\[[A-Za-z0-9_-]+\]\]$/.test(t);
+  return /^(#{1,4} )/.test(t) || /^[-*] \[[ xX]\] /.test(t) || /^[-*] /.test(t) || /^\d+[.)] /.test(t) || /^> /.test(t) || /^-{3,}$/.test(t) || /^```/.test(t) || /^::: /.test(t) || /^!\[[^\]]*\]\(assets\//.test(t) || /^\[audio\]\(assets\//.test(t) || /^\[video\]\(assets\//.test(t) || /^\[\[[A-Za-z0-9_-]+\]\]$/.test(t);
+}
+
+/** Optional fields a parsed markdown block can carry beyond `{type, text}`. */
+const PARSED_BLOCK_EXTRA_FIELDS = [
+  "checked", "depth", "lang", "line_numbers", "preview_only", "caption",
+  "columns", "column", "column_group", "column_weight",
+  "box_group", "box_variant", "box_title",
+];
+
+/**
+ * Turn a block parsed from pasted markdown (`parseMarkdownBlocks`) into an
+ * editor block, keeping the optional block fields and container metadata
+ * (`::: columns` / `::: box`) so pasted containers stay grouped.
+ * @param {any} parsed
+ * @returns {any}
+ */
+export function parsedBlockToEditor(parsed) {
+  const out = { type: parsed.type, text: parsed.text };
+  for (const key of PARSED_BLOCK_EXTRA_FIELDS) {
+    const value = parsed[key];
+    if (value === undefined) continue;
+    if (key === "checked" && parsed.type !== "todo") continue;
+    if (key === "depth" && !value) continue;
+    out[key] = value;
+  }
+  return out;
 }
 
 /**

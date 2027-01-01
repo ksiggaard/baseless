@@ -11,7 +11,10 @@ import { parseImageLine, formatImageLine } from "../image-block.js";
 import { isChartLang } from "../chart-model.js";
 import { copyClipboardText } from "../clipboard.js";
 import { placeMenu, fitMenuInViewport } from "../menu-place.js";
+import { BOX_VARIANTS, BOX_VARIANT_LABELS } from "../box-model.js";
 import type { ElBuilder } from "./types.js";
+
+const BOX_MENU_VARIANTS = BOX_VARIANTS.map((v) => [v, BOX_VARIANT_LABELS[v] || v] as const);
 
 export interface BlockControlsContext {
   el: ElBuilder;
@@ -24,6 +27,7 @@ export interface BlockControlsContext {
   blocksCommit: any;
   closeMermaidBgMenu: any;
   columnsOp: any;
+  boxOp: any;
   copyBlocks: any;
   currentReadonly: any;
   deleteBlocksByUids: any;
@@ -67,7 +71,7 @@ export interface BlockControlsContext {
 }
 
 export function createBlockControlsFeature(ctx: BlockControlsContext) {
-  const { el, state, api, applyBlockNav, applyLinkBlock, blockEditorData, blockIsFullWidth, blocksCommit, closeMermaidBgMenu, columnsOp, copyBlocks, currentReadonly, deleteBlocksByUids, deleteSelectedBlocks, editableTextLength, editorBlocks, exportMermaidSvg, focusBlock, getAppClipboard, getBlockCommands, getListTypes, highlightCode, markMainStale, mermaidDiagramTitle, moveOrCopyWithBlocksToPage, newBlock, openChartConfigDialog, openImageAnnotator, openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks, renderBlockRow, rerenderMain, scheduleChartRender, scheduleCodeAutoSize, scheduleCodeHighlight, scheduleMermaidRender, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard, setTablerIcon, showToast, slidesCollapsedSet, tableCommit, tableRerender, toggleBlockFullWidth, updateCodeHighlight, updateSlidesPreview, workspaceReadonly, CODE_LANGUAGES } = ctx;
+  const { el, state, api, applyBlockNav, applyLinkBlock, blockEditorData, blockIsFullWidth, blocksCommit, closeMermaidBgMenu, columnsOp, boxOp, copyBlocks, currentReadonly, deleteBlocksByUids, deleteSelectedBlocks, editableTextLength, editorBlocks, exportMermaidSvg, focusBlock, getAppClipboard, getBlockCommands, getListTypes, highlightCode, markMainStale, mermaidDiagramTitle, moveOrCopyWithBlocksToPage, newBlock, openChartConfigDialog, openImageAnnotator, openMermaidBgMenu, openMermaidFullscreen, pasteCopiedBlocks, renderBlockRow, rerenderMain, scheduleChartRender, scheduleCodeAutoSize, scheduleCodeHighlight, scheduleMermaidRender, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard, setTablerIcon, showToast, slidesCollapsedSet, tableCommit, tableRerender, toggleBlockFullWidth, updateCodeHighlight, updateSlidesPreview, workspaceReadonly, CODE_LANGUAGES } = ctx;
   let blockMenu: any = null; // { uid, x, y, submenu: null|"turn" }
 
   function closeBlockMenu() {
@@ -327,7 +331,63 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
         blockMenu.submenu = blockMenu.submenu === "columns" ? null : "columns";
         renderBlockMenu();
       }, "", "columns") : "",
+      item("Box ▸", () => {
+        blockMenu.submenu = blockMenu.submenu === "box" ? null : "box";
+        renderBlockMenu();
+      }, "", "box"),
     );
+
+    if (blockMenu.submenu === "box") {
+      const boxed = !!block.box_group;
+      const boxVariant = boxed ? (block.box_variant || "note") : "note";
+      const boxTitle = boxed ? String(block.box_title || "") : "";
+      const sub = el("div", { class: "block-menu block-submenu" });
+      const boxItem = (label: any, op: any, disabled: any, icon: any, checked: any = false) =>
+        el("button", {
+          class: `block-menu-item${disabled ? " disabled" : ""}${checked ? " current" : ""}`,
+          onmousedown: (e: any) => {
+            e.preventDefault();
+            if (disabled) return;
+            const focusUid = boxOp(block, blocks, op);
+            if (focusUid == null) return;
+            closeBlockMenu();
+            blocksCommit();
+            rerenderMain();
+            focusBlock(block.__uid, "end");
+          },
+        },
+          el("span", { class: "block-menu-icon mi", "aria-hidden": "true" }, icon),
+          el("span", { class: "block-menu-label" }, label));
+      const titleInput = el("input", {
+        class: "block-menu-input", type: "text", value: boxTitle, placeholder: "Box title",
+        "aria-label": "Box title",
+        disabled: boxed ? null : "disabled",
+        onmousedown: (e: any) => e.stopPropagation(),
+        onkeydown: (e: any) => {
+          e.stopPropagation();
+          if (e.key === "Enter") { e.preventDefault(); titleInput.blur(); }
+        },
+        onblur: (e: any) => {
+          const focusUid = boxOp(block, blocks, `title:${e.target.value}`);
+          if (focusUid == null) return;
+          closeBlockMenu();
+          blocksCommit();
+          rerenderMain();
+          focusBlock(block.__uid, "end");
+        },
+      });
+      sub.append(
+        boxItem(boxed ? "Remove box" : "Wrap in box", boxed ? "unwrap" : "wrap", false, boxed ? "box-off" : "box"),
+        el("div", { class: "menu-sep" }),
+        ...BOX_MENU_VARIANTS.map(([variant, label]) =>
+          boxItem(label, `variant:${variant}`, !boxed, boxed && boxVariant === variant ? "check" : "circle", boxed && boxVariant === variant)),
+        el("div", { class: "menu-sep" }),
+        el("div", { class: "block-menu-field" },
+          el("span", { class: "block-menu-label" }, "Title"),
+          titleInput),
+      );
+      menu.append(sub);
+    }
 
     if (blockMenu.submenu === "columns" && !multi) {
       const inRow = (block.columns || 0) >= 2;

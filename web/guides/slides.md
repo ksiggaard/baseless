@@ -61,7 +61,9 @@ Open **Slide settings** (the gear in the preview or the tune button on a slide h
 | **Center** | Content centred horizontally and vertically |
 | **Cover** | Centred cover title — great over a background image |
 
-With **Auto**, a single `h1` becomes a title slide, a single `h2`–`h4` becomes a section slide, two or more consecutive images become an image grid, any slide with media gets the media layout, multiple independent body blocks become cards, and everything else is plain content.
+With **Auto**, a single `h1` becomes a title slide, a single `h2`–`h4` becomes a section slide, two or more consecutive images become an image grid, any slide with media gets the media layout, multiple independent body groups become cards, and everything else is plain content.
+
+**Controlling what becomes a card.** The Cards layout makes one card per *group* of body blocks — a list, a run of consecutive images, a single block, or a `::: box`. So a slide with a bullet list followed by three separate paragraphs shows four cards. To make those paragraphs share one card, wrap them in a `::: box` (right-click a block → **Box ▸ → Wrap in box**, or write `::: box` … `:::` in markdown, or select the blocks first to box them together), or choose the **Content** layout instead.
 
 ## Backgrounds, theme and transitions
 
@@ -168,6 +170,8 @@ In the **Cards** layout each box is already one card, so you don't get a card in
 ### Nesting
 
 Containers nest freely: a box inside a column, a columns row inside a box, side-by-side boxes in columns. On an ordinary page the same rules apply.
+
+The block handle menu's **Box ▸** does the same grouping without typing markdown: **Wrap in box** / **Remove box**, a colour variant, and an editable box title. A box around the blocks of a slide is one group, so in the Cards layout it becomes one card holding all of them.
 
 ### Combining with settings and rich blocks
 

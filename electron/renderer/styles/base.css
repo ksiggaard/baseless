@@ -567,6 +567,11 @@ body.row-marquee-active, body.row-marquee-active * { cursor: crosshair !importan
 body.marquee-active { cursor: crosshair !important; user-select: none !important; }
 body.marquee-active * { user-select: none !important; }
 .block-menu-head { font-size: 11px; color: var(--muted); padding: 4px 10px 6px; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
+.block-menu-field { display: flex; align-items: center; gap: 8px; padding: 4px 10px 6px; }
+.block-menu-field .block-menu-label { flex: none; font-size: 12px; color: var(--muted); }
+.block-menu-input { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-alt); color: var(--text); font: inherit; font-size: 12px; }
+.block-menu-input:focus { outline: none; border-color: var(--accent); }
+.block-menu-input:disabled { opacity: .45; }
 /* ---- Code blocks: language picker, highlight layer, line numbers, copy ---- */
 .code-block { position: relative; flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--code-panel); overflow: hidden; }
 /* Toolbar is an overlay (not a header bar): the language label is always shown
@@ -997,6 +1002,11 @@ h1.view-title { border-bottom: 0; }
 /* Markdown container cards (`::: box`) in the block editor. */
 .block-box { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; padding: 8px 12px 10px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .block-box-title { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.01em; }
+.block-box-title-input { width: 100%; box-sizing: border-box; padding: 2px 6px; margin: 0 0 0 -6px; border: 1px solid transparent; border-radius: 5px; background: transparent; font: inherit; font-size: 12px; font-weight: 700; color: inherit; letter-spacing: 0.01em; outline: none; }
+.block-box-title-input::placeholder { color: color-mix(in srgb, currentColor 45%, transparent); font-weight: 600; opacity: 0; }
+.block-box:hover .block-box-title-input::placeholder, .block-box-title-input:focus::placeholder { opacity: 1; }
+.block-box-title-input:hover { border-color: color-mix(in srgb, currentColor 30%, transparent); }
+.block-box-title-input:focus { border-color: color-mix(in srgb, currentColor 55%, transparent); background: color-mix(in srgb, currentColor 6%, transparent); }
 .block-box-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .block-box-tip { border-color: color-mix(in srgb, var(--success) 42%, var(--line)); border-left-color: var(--success); background: color-mix(in srgb, var(--success) 6%, var(--panel)); }
 .block-box-tip .block-box-title { color: var(--success); }
