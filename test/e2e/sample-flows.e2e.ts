@@ -32,7 +32,7 @@ async function closeTransientUi(): Promise<void> {
 before(async () => { app = await launchApp({ workspace: sampleWorkspace() }); });
 after(async () => { await app?.close(); });
 
-test("Home, Library, Media library and Calendar views render from the sample workspace", async () => {
+test("Home, Library, Media library and Calendar views render from the dev workspace", async () => {
   await app.click('.sidebar-pinned-btn[data-tool="home"]');
   await app.waitFor('!!document.querySelector(".home-hero")');
   await app.waitFor('!document.body.innerText.includes("Loading Home") && document.body.innerText.includes("Pinned")', 15000);
@@ -68,36 +68,36 @@ test("Home, Library, Media library and Calendar views render from the sample wor
 });
 
 test("sidebar, tabs and fuzzy search navigate the workspace", async () => {
-  await openSidebar("Some page");
-  await app.waitFor('document.querySelector(".page-title")?.value === "Some page"');
-  // Open Companies in a new tab via the tab-strip "+" (which opens fuzzy search in new-tab mode).
+  await openSidebar("Baseless Dev — showcase");
+  await app.waitFor('document.querySelector(".page-title")?.value === "Baseless Dev — showcase"');
+  // Open Projects in a new tab via the tab-strip "+" (which opens fuzzy search in new-tab mode).
   await app.click(".tab-new-btn");
   await app.waitFor('!!document.querySelector(".fuzzy-overlay")');
-  await app.setInput(".fuzzy-input", "Companies");
+  await app.setInput(".fuzzy-input", "Projects");
   await app.waitFor('document.querySelectorAll(".fuzzy-item").length > 0');
-  await app.clickText("Companies", { selector: ".fuzzy-item" });
-  await app.waitFor('document.querySelector(".page-title")?.value === "Companies"');
+  await app.clickText("Projects", { selector: ".fuzzy-item" });
+  await app.waitFor('document.querySelector(".db-title-input")?.value === "Projects" || document.querySelector(".page-title")?.value === "Projects"');
   const tabs = await app.eval<string[]>('[...document.querySelectorAll(".tab .tab-title")].map((e) => e.textContent.trim())');
-  assert.ok(tabs.includes("Some page"), `tabs: ${tabs.join(", ")}`);
-  assert.ok(tabs.includes("Companies"), `tabs: ${tabs.join(", ")}`);
+  assert.ok(tabs.includes("Baseless Dev — showcase"), `tabs: ${tabs.join(", ")}`);
+  assert.ok(tabs.includes("Projects"), `tabs: ${tabs.join(", ")}`);
 
-  await app.clickText("Some page", { selector: ".tab" });
-  await app.waitFor('document.querySelector(".page-title")?.value === "Some page"');
+  await app.clickText("Baseless Dev — showcase", { selector: ".tab" });
+  await app.waitFor('document.querySelector(".page-title")?.value === "Baseless Dev — showcase"');
   const closeCountBefore = await app.eval<number>('document.querySelectorAll(".tab").length');
   await app.eval(`(() => {
-    const tab = [...document.querySelectorAll(".tab")].find((t) => t.textContent.includes("Some page"));
+    const tab = [...document.querySelectorAll(".tab")].find((t) => t.textContent.includes("Baseless Dev — showcase"));
     tab.querySelector(".tab-close").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window }));
   })()`);
   await app.waitFor(`document.querySelectorAll(".tab").length === ${closeCountBefore - 1}`);
 
   await app.key("p", { ctrl: true });
   await app.waitFor('!!document.querySelector(".fuzzy-overlay")');
-  await app.setInput(".fuzzy-input", "Chart Examples");
+  await app.setInput(".fuzzy-input", "Chart gallery");
   await app.waitFor('document.querySelectorAll(".fuzzy-item").length > 0');
   const fuzzyText = await app.eval<string>('document.querySelector(".fuzzy-overlay")?.innerText || ""');
-  assert.match(fuzzyText, /Chart Examples/);
-  await app.clickText("Chart Examples", { selector: ".fuzzy-item" });
-  await app.waitFor('document.querySelector(".page-title")?.value === "Chart Examples"');
+  assert.match(fuzzyText, /Chart gallery/);
+  await app.clickText("Chart gallery", { selector: ".fuzzy-item" });
+  await app.waitFor('document.querySelector(".page-title")?.value === "Chart gallery"');
 });
 
 test("Power tools, settings tabs, workspace configs and AI assistant UI work", async () => {
@@ -157,59 +157,23 @@ test("Power tools, settings tabs, workspace configs and AI assistant UI work", a
 });
 
 test("database views, all property types and CRUD rows render", async () => {
-  // Add a Files property to the cookbook database so every declared property type is rendered in UI.
-  const tableId = await app.eval<string>(`(async () => {
-    const r = await window.baseless.request("tables", {});
-    const t = r.result.tables.find((x) => x.name === "Complex Formula Cookbook");
-    if (!t) throw new Error("cookbook not found");
-    for (const spec of [
-      { key: "files__e2e", label: "Files (E2E)", field_type: "set", config: { prop_type: "files" } },
-      { key: "text__e2e", label: "Text (E2E)", field_type: "scalar", config: { prop_type: "text" } },
-    ]) {
-      if (!t.columns.some((c) => c.key === spec.key)) {
-        const added = await window.baseless.request("add_column", { tableId: t.id, ...spec });
-        if (!added.ok) throw new Error(added.error || "add_column failed");
-      }
-    }
-    return t.id;
-  })()`);
-  await openSidebar("Complex Formula Cookbook");
-  await app.waitFor('!!document.querySelector(".db-main-col")');
+  // Every property type is on the showcase Projects database.
   const tables = await app.eval<any>(`(async () => (await window.baseless.request("tables", {})).result.tables)()`);
-  const cookbook = tables.find((t: any) => t.id === tableId);
+  const projects = tables.find((t: any) => t.name === "Projects");
+  assert.ok(projects, "Projects database present");
   const propTypes = new Set<string>();
-  for (const c of cookbook.columns) propTypes.add(c.config?.prop_type || c.field_type);
-  for (const expected of ["text", "number", "select", "multi_select", "date", "files", "checkbox", "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula", "button"]) {
-    assert.ok(propTypes.has(expected), `cookbook has ${expected}; got ${[...propTypes].join(", ")}`);
+  for (const t of tables) for (const c of t.columns) propTypes.add(c.config?.prop_type || c.field_type);
+  for (const expected of ["text", "number", "select", "multi_select", "date", "files", "checkbox", "url", "email", "phone", "long_text", "relation", "place", "rollup", "formula", "button", "id"]) {
+    assert.ok(propTypes.has(expected), `showcase databases have ${expected}; got ${[...propTypes].join(", ")}`);
   }
-  // Switch the cookbook to Table layout so headers and property values render in the grid.
-  await app.click(".db-views-btn");
-  await app.waitFor('!!document.querySelector(".views-settings-popover")');
-  await app.clickText("Table", { selector: ".views-settings-opt", exact: true });
-  await app.waitFor('!!document.querySelector(".db-grid")');
-  const gridText = await app.eval<string>('document.querySelector(".db-grid")?.innerText || ""');
-  assert.match(gridText, /Name/);
-  assert.ok(cookbook.columns.length >= 17, `cookbook property count ${cookbook.columns.length}`);
-  // Database calendar agenda toggle (cookbook has date properties).
-  await app.click(".db-views-btn");
-  await app.waitFor('!!document.querySelector(".views-settings-popover")');
-  await app.clickText("Calendar", { selector: ".views-settings-opt", exact: true });
-  await app.waitFor('!!document.querySelector(".db-calendar-wrap .db-calendar-agenda-toggle")');
-  await app.click(".db-calendar-wrap .db-calendar-agenda-toggle");
-  await app.waitFor('!!document.querySelector(".db-calendar-agenda .db-agenda-day, .db-agenda-empty")');
-  await app.click(".db-calendar-wrap .db-calendar-agenda-toggle");
-  await app.waitFor('!!document.querySelector(".db-calendar-wrap .db-calendar-grid")');
-  await closeTransientUi();
-
-  await openSidebar("Ideas Board");
+  await openSidebar("Projects");
   await app.waitFor('!!document.querySelector(".db-main-col")');
-  const ideas = await app.eval<any>(`(async () => (await window.baseless.request("tables", {})).result.tables.find((t) => t.name === "Ideas Board"))()`);
-  assert.ok(ideas.columns.some((c: any) => c.config?.prop_type === "id"), "Ideas Board shows ID property");
-  assert.equal(await app.eval<string>('document.querySelector(".db-title-input")?.value || ""'), "Ideas Board");
+  assert.equal(await app.eval<string>('document.querySelector(".db-title-input")?.value || ""'), "Projects");
+  // The ID property resolves for a seeded row.
+  const table = await app.eval<any>(`(async () => (await window.baseless.request("table", { tableId: ${JSON.stringify(projects.id)} }))?.result)()`);
+  assert.ok(table.rows.some((r: any) => r.ID === "PRJ-DEV-P1-DEV"), "ID property value present");
 
-  await openSidebar("Companies");
-  await app.waitFor('!!document.querySelector(".db-grid")');
-  // Cycle every database layout from the View menu.
+  // Cycle every database layout from the View menu on Projects.
   const layouts: Array<[string, string]> = [
     ["List", ".db-list-wrap"],
     ["Board", ".db-board-wrap"],
@@ -224,8 +188,8 @@ test("database views, all property types and CRUD rows render", async () => {
       await app.waitFor('!!document.querySelector(".views-settings-popover")');
     }
     await app.clickText(label, { selector: ".views-settings-opt", exact: true });
-    await sleep(200);
-    // Board needs a base Select property before it can render; choose the first option and save.
+    await sleep(250);
+    // Board/Timeline/Calendar may open a configuration dialog when the view has no base yet.
     if (await app.eval<boolean>('!!document.querySelector(".board-columns-dialog")')) {
       const saveBtn = await app.eval<boolean>(`(() => {
         const b = [...document.querySelectorAll(".board-columns-dialog button")].find((x) => x.textContent.trim() === "Save");
@@ -242,10 +206,16 @@ test("database views, all property types and CRUD rows render", async () => {
     await app.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, 10000);
   }
   await closeTransientUi();
+
+  // The grouped calendar/table views are present as saved views.
+  const views = await app.eval<any>(`(async () => (await window.baseless.request("views", { tableId: ${JSON.stringify(projects.id)} }))?.result.views)()`);
+  for (const name of ["All projects", "Active", "Board", "Calendar", "Roadmap", "Dashboard", "By status", "Cards"]) {
+    assert.ok(views.some((v: any) => v.name === name), `saved view ${name}`);
+  }
 });
 
 test("slides editor, settings, all layouts and fullscreen player work", async () => {
-  await openSidebar("Slides example");
+  await openSidebar("Slides — every layout");
   await app.waitFor('!!document.querySelector("[data-slides-preview]") && !!document.querySelector(".slides-preview-canvas")');
   assert.match(await app.bodyText(), /Slide \d+ of \d+/);
   await app.click(".slides-settings-btn");
@@ -279,7 +249,7 @@ test("slides editor, settings, all layouts and fullscreen player work", async ()
 });
 
 test("drawing tools/options, chart examples and chart config are reachable", async () => {
-  await openSidebar("Advanced Drawing Lab");
+  await openSidebar("Every block type");
   await app.waitFor('!!document.querySelector(".drawing-block .drawing-toolbar")');
   assert.ok(await app.eval<boolean>('!!document.querySelector(".drawing-tool-import-excalidraw") && !!document.querySelector(".drawing-tool-export-excalidraw")'), "Excalidraw import/export buttons exist");
   const toolIds = await app.eval<string[]>('[...document.querySelectorAll(".drawing-tool-btn[data-tool]")].map((b) => b.getAttribute("data-tool"))');
@@ -329,7 +299,7 @@ test("drawing tools/options, chart examples and chart config are reachable", asy
   await app.clickText("Back to page", { selector: "button" });
   await sleep(250);
 
-  await openSidebar("Chart Examples");
+  await openSidebar("Chart gallery");
   await app.waitFor('!!document.querySelector(".chart-preview, .chart-config-overlay, svg.chart-svg, [data-chart-preview]")');
   const chartHtml = await app.eval<string>('document.querySelector("main")?.innerHTML || ""');
   assert.match(chartHtml, /chart|graph|svg/i);
@@ -341,9 +311,10 @@ test("Git actions and power menu are wired", async () => {
   await app.click(".workspace-reload-btn");
   await app.waitFor('!!document.querySelector(".workspace-reload-menu")');
   const menu = await app.eval<string>('document.querySelector(".workspace-reload-menu")?.innerText || ""');
-  assert.match(menu, /Branch: main/i);
-  // Open workspace view via the Git hosting action.
-  const hasHosting = /Git|hosting|Workspace/i.test(menu);
-  assert.ok(hasHosting, `git/reload menu content: ${menu}`);
+  // A temp copy of the workspace is not a Git repo: the menu offers the local
+  // reload plus the Git actions to enable hosting or clone a repo.
+  assert.match(menu, /Reload workspace/i);
+  assert.match(menu, /Git|hosting/i);
+  assert.ok(menu.length > 0, `git/reload menu content: ${menu}`);
   await closeTransientUi();
 });

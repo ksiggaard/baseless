@@ -37,7 +37,7 @@ build or split a cohesive module artificially.
   invariants. Split by responsibility, not by line count.
 - **Exempt from size discussion:** generated/bundled files (`*.bundle.js`,
   `dist/`, `core/target/`), vendored/font/icon/emoji data tables, snapshots,
-  roadmap/guide workspaces (`docs/guide/`, `samples/`), and intentional data
+  roadmap/guide/dev workspaces (`docs/guide/`, `dev-workspace/`), and intentional data
   files. CSS follows the same spirit: new feature styles belong near their
   feature or in a scoped file when practical; don't churn unrelated styles.
 
@@ -125,7 +125,7 @@ core (Rust)  →  protocol / IPC  →  Electron main adapters  →  preload brid
   `npm run test:ts`, `npm run typecheck`, and relevant `node --check` syntax
   checks. CI (`.github/workflows/test.yml`) enforces these on every PR;
   release builds are gated on the same tests.
-- If a change touches protocol/UI, run the app on `samples/acme` as described
+- If a change touches protocol/UI, run the app on `dev-workspace` as described
   in `docs/how-we-work.md`.
 
 ## 6. Applying guidelines to legacy code

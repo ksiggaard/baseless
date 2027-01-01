@@ -206,7 +206,7 @@ Adjacent targets outside `app.js`:
   tabler/special-tabs tests. `app.js`: 30,462 → **29,853 lines** (running total
   **10,442 extracted**; below the 30K milestone).
 - **2026-12-30 — runtime smoke fixes:** ran the Electron app against
-  `samples/acme` and fixed extracted-feature wiring gaps surfaced at runtime:
+  `dev-workspace` (then `samples/acme`) and fixed extracted-feature wiring gaps surfaced at runtime:
   chart tooltip hidden helper, revision function init order, page/sidebar
   cross-feature helpers (revision, audio, Mermaid menu, slides, timeline,
   compact sidebar, workspace-menu outside-close, presence key), and active

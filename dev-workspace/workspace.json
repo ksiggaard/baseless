@@ -1,0 +1,42 @@
+{
+  "name": "Baseless Dev",
+  "readonly": false,
+  "schema_version": 1,
+  "sections": [
+    {
+      "id": "SEC-DEV-START",
+      "name": "Start here"
+    },
+    {
+      "id": "SEC-DEV-FEATURES",
+      "name": "Features"
+    },
+    {
+      "id": "SEC-DEV-DATA",
+      "name": "Databases"
+    },
+    {
+      "id": "SEC-DEV-PLAY",
+      "name": "Slides & quizzes"
+    },
+    {
+      "id": "SEC-DEV-GALLERY",
+      "name": "Drawings & media"
+    }
+  ],
+  "icon": "material:construction",
+  "icon_color": "amber",
+  "home": {
+    "enabled": true,
+    "show_recent": true,
+    "show_dates": true,
+    "show_insights": true,
+    "show_pinned": true,
+    "pinned": [
+      {
+        "kind": "page",
+        "id": "DOC-DEV-OVERVIEW"
+      }
+    ]
+  }
+}

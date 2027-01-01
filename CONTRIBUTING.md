@@ -45,7 +45,7 @@ with Cargo. If you use `mise`, prefix Cargo commands with
 ```bash
 npm install
 cargo build --release --manifest-path core/Cargo.toml
-BASELESS_ROOT=$(pwd)/samples/acme npm start -- --prod
+BASELESS_ROOT=$(pwd)/dev-workspace npm start -- --prod
 ```
 
 Useful checks:
@@ -86,7 +86,7 @@ packaging details.
    UI changes. Keep the PR description honest about limitations and breaking
    changes.
 
-For UI or protocol changes, run the app against `samples/acme` and manually
+For UI or protocol changes, run the app against `dev-workspace` and manually
 check the affected flow in addition to the automated tests. Report the
 commands and results you ran in the PR.
 

@@ -20,7 +20,7 @@ The harness in `test/e2e/harness.ts`:
 
 - launches Electron on a random remote-debugging port with an isolated
   `XDG_CONFIG_HOME`;
-- copies `samples/acme` (or creates a fresh workspace) in a temp directory so
+- copies `dev-workspace/` (or creates a fresh workspace) in a temp directory so
   tests never mutate the repository;
 - opens a page target over CDP, fails on uncaught renderer exceptions/console
   errors, and exposes DOM clicks, keyboard shortcuts, input edits and waits;
