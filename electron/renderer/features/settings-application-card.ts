@@ -3,7 +3,7 @@ import { normalizeImageQuality, MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY, MAX_IMAGE_
 import type { SettingsContext } from "./settings-types.js";
 
 export function renderApplicationSettingsCard(ctx: SettingsContext): any {
-  const { el, state, api, showToast, render, adoptUiPrefs, formatShortcut, platform } = ctx;
+  const { el, state, api, showToast, render, adoptUiPrefs, formatShortcut, platform, openLogs } = ctx;
   const prefs = state.uiPrefs || {};
   const canHide = prefs.canHideAppMenu !== false;
   const customTopBarBox = el("input", { type: "checkbox", checked: prefs.customTopBar === true });
@@ -214,5 +214,15 @@ export function renderApplicationSettingsCard(ctx: SettingsContext): any {
     el("label", { class: "settings-check" }, webBox, el("span", {}, "Enable LAN web sharing for this installation (off by default)")),
     el("div", { class: "form-hint" }, "Each workspace must also allow web sharing in Workspace settings, and you must explicitly start/stop it there. No internet exposure, no file uploads, no raw SQL; web writes require a sharing password."),
   );
-  return [topBarCard, menuCard, imageCard, authorCard, mcpCard, webCard];
+  // Diagnostics are for rare troubleshooting: hidden at the bottom of the
+  // Application tab, opening a modal rather than adding a Settings tab.
+  const diagnosticsCard = el("section", { class: "welcome-card settings-diagnostics-card" },
+    el("h2", { class: "welcome-h2" }, "Diagnostics & logs"),
+    el("p", { class: "welcome-p" }, "If something goes wrong, Baseless records warnings and errors (never normal activity) and keeps them for 30 days. Most people never need this."),
+    el("div", { class: "settings-diagnostics-actions" },
+      el("button", { class: "small-btn settings-logs-btn", type: "button", onclick: () => openLogs?.() }, "View logs"),
+    ),
+    el("div", { class: "form-hint" }, "View recent warnings and errors, copy them, or draft a GitHub issue from them. The assistant can also read the logs with its read_logs tool."),
+  );
+  return [topBarCard, menuCard, imageCard, authorCard, mcpCard, webCard, diagnosticsCard];
 }

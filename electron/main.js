@@ -16,6 +16,8 @@ import { syncGuide } from "./guide-sync.js";
 import { workspaceIndexPath } from "./workspace-index.js";
 import { touchRecent, resolvedRecents, removeRecent, readRecents, writeActiveWorkspace, startupWorkspaceRoot } from "./recents.js";
 import { CoreClient, resolveCoreBin } from "./core-client.js";
+import { createLogWriter } from "./logs.js";
+import { planGithubIssue } from "./log-model.js";
 import { mcpConfigInfo } from "./mcp-config.js";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -224,6 +226,38 @@ let currentMigrations = null;
 function dataDir() {
   return join(app.getPath("userData"), "baseless");
 }
+
+// Diagnostics log (warnings and errors only, 30-day retention). Created lazily
+// once Electron's userData path is available.
+let appLogs = null;
+function logsDirPath() {
+  return join(dataDir(), "logs");
+}
+function getLogs() {
+  if (!appLogs) {
+    appLogs = createLogWriter(logsDirPath(), {
+      appVersion,
+      platform: process.platform,
+      workspace: () => currentRoot || "",
+    });
+  }
+  return appLogs;
+}
+function logWarn(source, message, extra = {}) {
+  try { return getLogs().write("warn", source, message, extra); } catch { return null; }
+}
+function logError(source, message, extra = {}) {
+  try { return getLogs().write("error", source, message, extra); } catch { return null; }
+}
+function logFromError(source, err, extra = {}) {
+  const message = String((err && err.message) || err || "Unknown error");
+  const stack = err && err.stack ? String(err.stack) : "";
+  return logError(source, message, { ...extra, ...(stack ? { stack } : {}) });
+}
+process.on("uncaughtException", (err) => { logFromError("main", err, { context: "uncaughtException" }); });
+process.on("unhandledRejection", (reason) => {
+  logFromError("main", reason instanceof Error ? reason : new Error(String(reason)), { context: "unhandledRejection" });
+});
 
 let uiPrefs = null;
 function uiPrefsFile() {
@@ -557,7 +591,10 @@ async function openRoot(root, { fresh = false, remember = true } = {}) {
   const index = workspaceIndexPath(root);
   mkdirSync(join(root, "local"), { recursive: true });
   core?.stop();
-  core = new CoreClient({ root, index, bin: resolveCoreBin(appDir, app.isPackaged) }).start();
+  core = new CoreClient({
+    root, index, bin: resolveCoreBin(appDir, app.isPackaged),
+    onLog: (line) => { logWarn("core", line.message); },
+  }).start();
   currentRoot = root;
   startWorkspaceWatch(root);
   currentMigrations = null;
@@ -767,6 +804,14 @@ function createWindow(openTarget, fromWindow) {
     const template = editContextMenuTemplate(params);
     if (!template) return;
     Menu.buildFromTemplate(template).popup({ window: win });
+  });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    logError("renderer", `Renderer process gone (${(details && details.reason) || "unknown"})`, { context: { exitCode: details && details.exitCode } });
+  });
+  win.webContents.on("unresponsive", () => { logWarn("renderer", "Window became unresponsive"); });
+  win.webContents.on("did-fail-load", (_event, code, desc, url) => {
+    if (!url || url.startsWith("devtools://")) return;
+    logWarn("renderer", `Failed to load ${url} (${code} ${desc || ""})`.trim());
   });
   const thisWin = win;
   const applyZoom = () => {
@@ -1141,6 +1186,7 @@ app.whenReady().then(async () => {
       }, { claudeCliAvailable: aiHasClaudeCli() });
       return { ok: true, reply: (res && res.content) || "(empty reply)" };
     } catch (e) {
+      logFromError("ai", e, { context: "ai:test" });
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
@@ -1180,6 +1226,7 @@ app.whenReady().then(async () => {
       }, { claudeCliAvailable: aiHasClaudeCli() });
       return { ok: true, content: result.content || "", toolCalls: result.toolCalls || [], capabilities, omittedImages: prepared.omittedImages };
     } catch (e) {
+      logFromError("ai", e, { context: "ai:chat" });
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
@@ -1207,6 +1254,7 @@ app.whenReady().then(async () => {
       }, { claudeCliAvailable: aiHasClaudeCli() });
       return { ok: true, content: result.content || "" };
     } catch (e) {
+      logFromError("ai", e, { context: "ai:generate" });
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
@@ -1637,6 +1685,68 @@ app.whenReady().then(async () => {
   // Clipboard writes from the renderer. navigator.clipboard.writeText is denied
   // by the permission handlers above, so "Copy link" and similar actions go
   // through Electron's native clipboard instead of silently failing.
+  // Diagnostics logs (warnings/errors only). Writes are accepted from the
+  // app renderer only, and are rate limited to avoid a console-error loop
+  // flooding the files.
+  const logWriteWindow = { start: 0, count: 0 };
+  ipcMain.handle("logs:write", async (e, payload = {}) => {
+    try {
+      const url = String((e && e.sender && e.sender.getURL && e.sender.getURL()) || "");
+      if (!url.startsWith("file://")) return { ok: false, error: "logs are only accepted from the app window" };
+      const now = Date.now();
+      if (now - logWriteWindow.start > 60_000) { logWriteWindow.start = now; logWriteWindow.count = 0; }
+      logWriteWindow.count += 1;
+      if (logWriteWindow.count > 120) return { ok: false, error: "rate limited" };
+      const p = payload && typeof payload === "object" ? payload : {};
+      const level = p.level === "warn" || p.level === "warning" ? "warn" : "error";
+      const source = String(p.source || "renderer").slice(0, 40);
+      const message = String(p.message || "").trim();
+      if (!message) return { ok: false };
+      const extra = {};
+      if (p.stack) extra.stack = String(p.stack);
+      if (p.context !== undefined && p.context !== null) extra.context = p.context;
+      const entry = getLogs().write(level, source, message, extra);
+      return { ok: true, stored: !!entry };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  });
+  ipcMain.handle("logs:read", async (_e, opts = {}) => {
+    try {
+      const o = opts && typeof opts === "object" ? opts : {};
+      const r = getLogs().read({
+        levels: o.levels || o.level || "all",
+        days: Number.isFinite(Number(o.days)) && Number(o.days) > 0 ? Number(o.days) : undefined,
+        limit: Number.isFinite(Number(o.limit)) ? Number(o.limit) : 200,
+        query: typeof o.query === "string" ? o.query : "",
+      });
+      return { ok: true, ...r, dir: logsDirPath(), appVersion, platform: process.platform };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  });
+  ipcMain.handle("logs:clear", async () => {
+    try { getLogs().flushNow(); getLogs().clear(); return { ok: true }; }
+    catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+  });
+  ipcMain.handle("logs:reveal", async () => {
+    try {
+      const dir = logsDirPath();
+      mkdirSync(dir, { recursive: true });
+      const err = await shell.openPath(dir);
+      return err ? { ok: false, error: err } : { ok: true, dir };
+    } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+  });
+  ipcMain.handle("logs:open-issue", async (_e, payload = {}) => {
+    try {
+      const plan = planGithubIssue({ title: payload && payload.title, body: payload && payload.body });
+      if (plan.copyBody) clipboard.writeText(plan.body);
+      await shell.openExternal(plan.url);
+      return { ok: true, url: plan.url, copyBody: plan.copyBody };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  });
   ipcMain.handle("clipboard:write-text", async (e, text) => {
     const sender = e && e.sender;
     const url = sender && sender.getURL ? sender.getURL() : "";
@@ -2025,6 +2135,7 @@ app.whenReady().then(async () => {
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
+app.on("before-quit", () => { try { appLogs?.flushNow(); } catch { /* ignore */ } });
 app.on("before-quit", () => { try { webServer?.stop("app-quit"); } catch { /* ignore */ } });
 app.on("window-all-closed", () => {
   try { webServer?.stop("app-quit"); } catch { /* ignore */ }

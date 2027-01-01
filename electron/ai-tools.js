@@ -54,6 +54,16 @@ export const AI_TOOLS = [
     }, ["topics"]),
   },
   {
+    name: "read_logs",
+    description: "Read the app's own diagnostics log: recent warnings and errors (only warnings/errors are recorded, kept 30 days as NDJSON files in the app data folder). Use it when the user reports a crash, an error message or a bug so you can diagnose and fix the cause; returns entries newest-first plus the log folder path. Read-only.",
+    inputSchema: schema({
+      level: { type: "string", enum: ["all", "error", "warn"], description: "Filter by level (default all)" },
+      days: num("Only entries from the last N days (default 30)"),
+      limit: num("Maximum entries (default 100, max 500)"),
+      query: str("Optional text filter"),
+    }),
+  },
+  {
     name: "open_item",
     description: "Navigate the app UI to a page, database, Library, Settings or Workspace view.",
     inputSchema: schema({

@@ -4,10 +4,11 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 
 export class CoreClient {
-  constructor({ root, index, bin }) {
+  constructor({ root, index, bin, onLog = null }) {
     this.root = root;
     this.index = index;
     this.bin = bin;
+    this.onLog = typeof onLog === "function" ? onLog : null;
     this.proc = null;
     this.nextId = 1;
     this.pending = new Map();
@@ -28,8 +29,21 @@ export class CoreClient {
     this.proc = child;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => this._onData(chunk));
-    child.stderr.on("data", (d) => process.stderr.write(`[core] ${d}`));
-    child.on("error", (err) => this._failAll(new Error(`core failed to start: ${(err && err.message) || err}`)));
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d) => {
+      process.stderr.write(`[core] ${d}`);
+      // Forward actual core warnings/errors (not every stderr line) to the app log.
+      for (const line of String(d).split(/\r?\n/)) {
+        const t = line.trim();
+        if (t && /\b(warn(ing)?|error|panic|fatal)\b/i.test(t) && this.onLog) {
+          try { this.onLog({ level: /\b(warn(ing)?)\b/i.test(t) && !/\b(error|panic|fatal)\b/i.test(t) ? "warn" : "error", message: t }); } catch { /* ignore */ }
+        }
+      }
+    });
+    child.on("error", (err) => {
+      if (this.onLog) { try { this.onLog({ level: "error", message: `core failed to start: ${(err && err.message) || err}` }); } catch { /* ignore */ } }
+      this._failAll(new Error(`core failed to start: ${(err && err.message) || err}`));
+    });
     child.stdin.on("error", (err) => this._failAll(new Error(`core input failed: ${(err && err.message) || err}`)));
     child.on("exit", (code) => this._failAll(new Error(`core exited (${code})`)));
     return this;

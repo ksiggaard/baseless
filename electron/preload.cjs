@@ -136,4 +136,9 @@ contextBridge.exposeInMainWorld("baseless", {
   revealUpdate: (path) => ipcRenderer.invoke("updates:reveal", path),
   onUpdateAvailable: (cb) => ipcRenderer.on("updates:available", (_e, info) => cb(info)),
   onUpdateProgress: (cb) => ipcRenderer.on("updates:download-progress", (_e, progress) => cb(progress)),
+  logsWrite: (payload) => ipcRenderer.invoke("logs:write", payload || {}),
+  logsRead: (opts) => ipcRenderer.invoke("logs:read", opts || {}),
+  logsClear: () => ipcRenderer.invoke("logs:clear"),
+  logsReveal: () => ipcRenderer.invoke("logs:reveal"),
+  logsOpenIssue: (payload) => ipcRenderer.invoke("logs:open-issue", payload || {}),
 });

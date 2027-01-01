@@ -8,6 +8,7 @@ import { isSuperMenuShortcut } from "../super-menu.js";
 import type { ElBuilder } from "./types.js";
 
 export interface AppShellContext {
+  renderDiagnosticsOverlay?: () => void;
   adoptMeta: any;
   adoptOmarchyTheme: any;
   adoptUiPrefs: any;
@@ -165,6 +166,7 @@ export function createAppShellFeature(ctx: AppShellContext) {
       ),
     );
     syncAiPanel(contentBody, oldPanel, oldOpen);
+    if (typeof ctx.renderDiagnosticsOverlay === "function") ctx.renderDiagnosticsOverlay();
     if (modal) {
       state.selection = modalSelection;
       renderCardModal();
