@@ -11,18 +11,32 @@ import { PROPERTY_TYPES } from "../electron/renderer/properties-model.js";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const committed = join(repoRoot, "dev-workspace");
 
+// Runtime state the app writes when it opens/uses the workspace is not part
+// of the committed showcase: `.baseless/` (local metadata, chats), `local/`
+// (disposable index) and the `last_client` version stamped into workspace.json.
+const RUNTIME_DIRS = new Set([".baseless", "local"]);
+
 function walk(dir: string, base = dir, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, base, out);
-    else out.push(relative(base, p));
+    if (statSync(p).isDirectory()) {
+      if (p === dir ? RUNTIME_DIRS.has(name) : RUNTIME_DIRS.has(relative(base, p).split("/")[0]!)) continue;
+      walk(p, base, out);
+    } else out.push(relative(base, p));
   }
   return out.sort();
 }
 
+function normalized(rel: string, bytes: Buffer): Buffer {
+  if (rel !== "workspace.json") return bytes;
+  const meta = JSON.parse(bytes.toString("utf8"));
+  delete meta.last_client;
+  return Buffer.from(JSON.stringify(meta, null, 2) + "\n");
+}
+
 function readTree(root: string): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
-  for (const rel of walk(root)) out.set(rel, readFileSync(join(root, rel)));
+  for (const rel of walk(root)) out.set(rel, normalized(rel, readFileSync(join(root, rel))));
   return out;
 }
 

@@ -1,3 +1,4 @@
+pub mod ai_feature_guide;
 pub mod blocks;
 pub mod compact;
 pub mod create;
