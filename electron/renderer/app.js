@@ -676,7 +676,7 @@ const {
   closeBlockMenu, blockMenuGroup, renderBlockMenu, turnBlockInto, indentBlock, outdentBlock,
   setActiveBlock, refreshNumberedMarkers, replaceBlockRowInPlace, insertBlockRowInPlace,
   setSpoilerRevealed, appendBlockRowToEditor, appendNewSlideToEditor, insertBlockBelow,
-  renderCodeBlock, onCodeKeydown, newColumnGroupId, columnRowOf, newEmptyBlock,
+  renderCodeBlock, onCodeKeydown, newColumnGroupId, columnRowOf, newEmptyBlock, inheritContainerFields,
   getBlockMenu, setBlockMenu,
 } = blockControlsFeature;
 const aiPanelFeature = createAiPanelFeature({
@@ -840,7 +840,7 @@ const blockRowViewFeature = createBlockRowViewFeature({
   fetchLinkMeta, filteredCommands, focusBlock, getAudioRecording, getBlockMenu,
   getBodySaveTimer: () => appRuntimeFeature.getBodySaveTimer(), getListTypes: () => appRuntimeFeature.getListTypes(),
   getNonEditableBlocks: () => appRuntimeFeature.getNonEditableBlocks(), getSlash: () => editorCommandsFeature.getSlash(),
-  getVideoRecording, indentBlock, inlineKeyFor: (...args) => appRuntimeFeature.inlineKeyFor(...args), insertBlockBelow, insertBlockRowInPlace,
+  getVideoRecording, indentBlock, inheritContainerFields, inlineKeyFor: (...args) => appRuntimeFeature.inlineKeyFor(...args), insertBlockBelow, insertBlockRowInPlace,
   insertImageFromFile, insertImageFromUrlBlock, isButtonBlockLang, isMultiBlockSelection,
   loadInlineTable: (...args) => appRuntimeFeature.loadInlineTable(...args), markdownInputRule, newBlock: (...args) => appRuntimeFeature.newBlock(...args), onRecordingPage, openElement: (...args) => appRuntimeFeature.openElement(...args), openInlineDatabase: (...args) => appRuntimeFeature.openInlineDatabase(...args),
   openLinkChooser, openSlash, outdentBlock, plainTextOfMarkdown, rangeFragmentMarkdown,

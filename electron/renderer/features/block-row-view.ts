@@ -49,6 +49,7 @@ export interface BlockRowViewContext {
   getNonEditableBlocks: () => any;
   getSlash: () => any;
   getVideoRecording: any;
+  inheritContainerFields: (to: any, from: any) => void;
   indentBlock: any;
   inlineKeyFor: any;
   insertBlockBelow: any;
@@ -106,7 +107,7 @@ export interface BlockRowViewContext {
 }
 
 export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
-  const { applyBlockNav, applyCommand, applyLinkBlock, beginCaretDrag, blockEditorData, blockIsFullWidth, blocksCommit, caretClientRect, caretOffsetInEditable, clearBlockSelection, closeBlockMenu, closeSlash, currentReadonly, defaultTypeIcon, deleteMultiBlockSelection, deleteSelectedBlocks, domToMarkdown, editableTextLength, editorBlocks, ensureInlineScope, extendCaretSelection, extendSelectionAcrossBlocks, fetchLinkMeta, filteredCommands, focusBlock, getAudioRecording, getBlockMenu, getBodySaveTimer, getListTypes, getNonEditableBlocks, getSlash, getVideoRecording, indentBlock, inlineKeyFor, insertBlockBelow, insertBlockRowInPlace, insertImageFromFile, insertImageFromUrlBlock, isButtonBlockLang, isMultiBlockSelection, loadInlineTable, markdownInputRule, newBlock, onRecordingPage, openElement, openInlineDatabase, openLinkChooser, openSlash, outdentBlock, plainTextOfMarkdown, rangeFragmentMarkdown, removeBlockWithKeyboard, renderAudioBlock, renderAudioRecordingBlock, renderBlockMenu, renderButtonBlock, renderCodeBlock, renderDbViewTabs, renderDrawingBlock, renderEditableTable, renderGraphBlock, renderIconEl, renderImageBlock, renderLinkBlock, renderMathBlock, renderSlashMenu, renderSummaryBlock, renderTableBlock, renderVideoBlock, renderVideoRecordingBlock, replaceBlockRowInPlace, rerenderMain, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard, selectEditableContents, selectWordAtPoint, setActiveBlock, setBlockMenu, setEditableInlineHtml, setSpoilerRevealed, showToast, startBlockDrag, state, syncEditableInlineRendering, el } = ctx;
+  const { applyBlockNav, applyCommand, applyLinkBlock, beginCaretDrag, blockEditorData, blockIsFullWidth, blocksCommit, caretClientRect, caretOffsetInEditable, clearBlockSelection, closeBlockMenu, closeSlash, currentReadonly, defaultTypeIcon, deleteMultiBlockSelection, deleteSelectedBlocks, domToMarkdown, editableTextLength, editorBlocks, ensureInlineScope, extendCaretSelection, extendSelectionAcrossBlocks, fetchLinkMeta, filteredCommands, focusBlock, getAudioRecording, getBlockMenu, getBodySaveTimer, getListTypes, getNonEditableBlocks, getSlash, getVideoRecording, inheritContainerFields, indentBlock, inlineKeyFor, insertBlockBelow, insertBlockRowInPlace, insertImageFromFile, insertImageFromUrlBlock, isButtonBlockLang, isMultiBlockSelection, loadInlineTable, markdownInputRule, newBlock, onRecordingPage, openElement, openInlineDatabase, openLinkChooser, openSlash, outdentBlock, plainTextOfMarkdown, rangeFragmentMarkdown, removeBlockWithKeyboard, renderAudioBlock, renderAudioRecordingBlock, renderBlockMenu, renderButtonBlock, renderCodeBlock, renderDbViewTabs, renderDrawingBlock, renderEditableTable, renderGraphBlock, renderIconEl, renderImageBlock, renderLinkBlock, renderMathBlock, renderSlashMenu, renderSummaryBlock, renderTableBlock, renderVideoBlock, renderVideoRecordingBlock, replaceBlockRowInPlace, rerenderMain, scheduleSlidesPreviewUpdate, scheduleQuizPreviewUpdate, selectBlockForKeyboard, selectEditableContents, selectWordAtPoint, setActiveBlock, setBlockMenu, setEditableInlineHtml, setSpoilerRevealed, showToast, startBlockDrag, state, syncEditableInlineRendering, el } = ctx;
   function renderInlineDatabaseBlock(block: any, uid: any, blocks: any) {
     const sel = state.selection;
     const config = parseInlineConfig(block.text);
@@ -993,6 +994,9 @@ export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
       const next = newBlock(nextType === "todo" ? "todo" : nextType, right, false, getListTypes().has(nextType) ? (block.depth || 0) : 0);
       const data = blockEditorData();
       next.__uid = data.__uid.next++;
+      // A split inside a column cell or box keeps the new block in the same
+      // column/box (otherwise the row run would be broken by a plain block).
+      inheritContainerFields(next, block);
       if (next.type === "spoiler") state.revealedSpoilers.add(String(next.__uid));
       blocks.splice(index + 1, 0, next);
       blocksCommit();
@@ -1012,13 +1016,26 @@ export function createBlockRowViewFeature(ctx: BlockRowViewContext) {
 
     // Backspace/Delete: empty blocks (including list items and the first
     // block) delete directly; non-text blocks delete as a whole; at text edges
-    // merge with the adjacent text block.
+    // merge with the adjacent text block. Blocks in different column cells or
+    // boxes never merge across the container boundary.
     if (e.key === "Backspace" || e.key === "Delete") {
       const atStart = e.key === "Backspace" ? caretAtStart() : false;
       const atEnd = e.key === "Delete" ? caretAtEnd() : false;
-      const intent = e.key === "Backspace"
+      const sameCell = (a: any) => {
+        if (!a) return false;
+        if ((a.box_group || null) !== (block.box_group || null)) return false;
+        const aCols = a.columns || 0;
+        const bCols = block.columns || 0;
+        if (aCols !== bCols) return false;
+        if (aCols < 2) return true;
+        return (a.column || 0) === (block.column || 0) && (a.column_group || null) === (block.column_group || null);
+      };
+      let intent = e.key === "Backspace"
         ? backspaceIntent(block, index, blocks, atStart)
         : deleteIntent(block, index, blocks, atEnd);
+      if ((intent === "merge-prev" && !sameCell(blocks[index - 1])) || (intent === "merge-next" && !sameCell(blocks[index + 1]))) {
+        intent = "none";
+      }
       if (intent === "delete") {
         e.preventDefault();
         removeBlockWithKeyboard(block, blocks);

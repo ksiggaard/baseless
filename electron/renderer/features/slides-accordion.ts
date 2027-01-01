@@ -210,15 +210,24 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
 
   /** Render block rows for a list of blocks (a whole page or one slide):
    *  boxes (`::: box`) wrap their block rows in a card, column groups become
-   *  a CSS grid row (with `::: column N` weights). */
-  function renderBlockRowsForList(blocks: any, list: any) {
+   *  a CSS grid row (with `::: column N` weights).
+   *  Rows are rendered from the REAL block objects (never copies) so edits,
+   *  `blocks.indexOf`, `+`/Enter insertion and the active-block/slide preview
+   *  all work inside columns and boxes too. `ctx` says which container
+   *  metadata is already rendered by an outer call:
+   *   - `plainColumns`: blocks of a column row being rendered as cells — their
+   *     `columns`/`column` fields are ignored (they render as ordinary rows).
+   *   - `skipBoxGroups`: box groups already wrapped by an outer call. */
+  function renderBlockRowsForList(blocks: any, list: any, ctx: any = {}) {
     const items = Array.isArray(list) ? list : [];
     const out: any[] = [];
+    const plainColumns: Set<any> = ctx.plainColumns || new Set();
+    const skipBoxGroups: Set<string> = ctx.skipBoxGroups || new Set();
     let i = 0;
     while (i < items.length) {
       const b = items[i];
       if (!b || b.type === "divider") { i++; continue; }
-      if ((b.columns || 0) >= 2) {
+      if ((b.columns || 0) >= 2 && !plainColumns.has(b)) {
         const row = columnRowOf(b, blocks);
         if (!row) {
           out.push(renderBlockRow(b, blocks.indexOf(b), blocks));
@@ -229,17 +238,20 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
         const rowSet = new Set(row.rowBlocks);
         // A box wrapping the whole row is the outer container.
         const rowBox = row.rowBlocks[0]?.box_group && row.rowBlocks.every((x: any) => x.box_group === row.rowBlocks[0].box_group) ? row.rowBlocks[0].box_group : null;
+        // Inside the cells the row's own metadata is already rendered: ignore
+        // it (and the row-level box wrap), but still group boxes inside a cell.
+        const cellCtx = {
+          plainColumns: rowSet,
+          skipBoxGroups: rowBox ? new Set([...skipBoxGroups, rowBox]) : skipBoxGroups,
+        };
         const cells = [];
         const weights: number[] = [];
         for (let c = 0; c < n; c++) {
           const colBlocks = row.rowBlocks.filter((x: any) => (x.column || 0) === c);
           const w = Math.max(1, Math.min(4, Number(colBlocks[0]?.column_weight) || 1));
           weights.push(w);
-          // A column's blocks still carry the row's column metadata; strip it
-          // so they render as ordinary rows inside the cell.
-          const cellBlocks = colBlocks.map((cb: any) => ({ ...cb, columns: 0, column: 0, column_group: undefined, column_weight: undefined, ...(rowBox ? { box_group: undefined, box_variant: undefined, box_title: undefined } : {}) }));
           cells.push(el("div", { class: "column-cell", "data-column": String(c), "data-column-weight": String(w) },
-            ...renderBlockRowsForList(blocks, cellBlocks),
+            ...renderBlockRowsForList(blocks, colBlocks, cellCtx),
           ));
         }
         const weighted = weights.some((w) => w > 1);
@@ -257,13 +269,15 @@ export function createSlidesAccordionFeature(ctx: SlidesAccordionContext) {
         i = j;
         continue;
       }
-      if (b.box_group) {
+      if (b.box_group && !skipBoxGroups.has(b.box_group)) {
         const group = b.box_group;
         const inner = [];
         let j = i;
-        while (j < items.length && items[j] && items[j].box_group === group && (items[j].columns || 0) < 2) { inner.push(items[j]); j++; }
-        const boxBlocks = inner.map((x: any) => ({ ...x, box_group: undefined, box_variant: undefined, box_title: undefined }));
-        out.push(boxWrap(b, renderBlockRowsForList(blocks, boxBlocks)));
+        while (j < items.length && items[j] && items[j].box_group === group) { inner.push(items[j]); j++; }
+        out.push(boxWrap(b, renderBlockRowsForList(blocks, inner, {
+          plainColumns,
+          skipBoxGroups: new Set([...skipBoxGroups, group]),
+        })));
         i = j;
         continue;
       }
