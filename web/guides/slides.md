@@ -63,7 +63,7 @@ Open **Slide settings** (the gear in the preview or the tune button on a slide h
 
 With **Auto**, a single `h1` becomes a title slide, a single `h2`–`h4` becomes a section slide, two or more consecutive images become an image grid, any slide with media gets the media layout, multiple independent body groups become cards, and everything else is plain content.
 
-**Controlling what becomes a card.** The Cards layout makes one card per *group* of body blocks — a list, a run of consecutive images, a single block, or a `::: box`. So a slide with a bullet list followed by three separate paragraphs shows four cards. To make those paragraphs share one card, wrap them in a `::: box` (right-click a block → **Box ▸ → Wrap in box**, or write `::: box` … `:::` in markdown, or select the blocks first to box them together), or choose the **Content** layout instead.
+**Controlling what becomes a card.** The Cards layout makes one card per *group* of body blocks — a list, a run of consecutive images, a single block, or a `::: box`. So a slide with a bullet list followed by three separate paragraphs shows four cards. To make those paragraphs share one card, wrap them in a `::: box`: right-click a block → **Box ▸ → Wrap in box** (wrapping a list item wraps the whole list; select several blocks first to box them together), or type `::: box` on one line, the content, and `:::` on its own line — the typed lines convert into a real box as soon as you type the closing `:::` — or choose the **Content** layout instead. The **?** button in the preview header shows a syntax cheat sheet with a copyable example.
 
 ## Backgrounds, theme and transitions
 

@@ -195,3 +195,4 @@ status line.
 | [0162](0162-linux-window-controls-side.md) | Configurable side (left/right) for the custom top bar window controls on Linux | accepted |
 | [0163](0163-box-editor-controls-and-paste-containers.md) | Editor **Box ▸** menu (wrap/unwrap, variants, title) via `box-model.js`; markdown paste keeps `:::` container metadata; Cards grouping rule documented | accepted |
 | [0164](0164-slide-syntax-help-popover.md) | Slide preview header **?** button opens a slide syntax help popover (dividers, steps, boxes, columns, nesting, Cards rule, example) from `slide-help-model.js` | accepted |
+| [0165](0165-typed-container-markdown-in-editor.md) | Typed `::: box` / `::: columns` lines in the editor convert into containers at the closing `:::` line; wrapping a list item boxes the whole list; help popover is wide + two columns | accepted |

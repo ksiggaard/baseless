@@ -32,6 +32,18 @@ test("slide syntax help explains dividers, steps, boxes, columns, nesting and th
   // Nesting and the editor menu.
   assert.match(allText, /nest/i);
   assert.match(allText, /Box ▸/);
+  // Typing the syntax in the editor converts at the closing ::: line.
+  assert.match(allText, /typ(e|ing).*:::( close| closer| line)?/i);
+  assert.match(allText, /convert/i);
+});
+
+test("slide syntax help is wide and flows into two columns instead of one tall list", () => {
+  assert.match(css, /\.slides-help-popover\s*\{[^}]*width:\s*7[0-9]{2}px/);
+  assert.match(css, /\.slides-help-popover\s*\{[^}]*max-height:\s*calc\(100vh - 24px\)/);
+  // Sections flow in CSS columns (so the popover is not one tall stack).
+  assert.match(css, /\.slides-help-columns\s*\{[^}]*column-count:\s*2|\.slides-help-columns\s*\{[^}]*columns:\s*2/);
+  assert.match(css, /\.slides-help-section\s*\{[^}]*break-inside:\s*avoid/);
+  assert.match(slidesPages, /slides-help-columns/);
 });
 
 test("slide syntax example is valid markdown containers the renderer parser understands", async () => {

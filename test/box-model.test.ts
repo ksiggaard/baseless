@@ -39,6 +39,33 @@ test("boxTargetBlocks resolves a plain block, a box group and a column row", () 
   assert.deepEqual(boxTargetBlocks(blocks[1], blocks).map((b: any) => b.text), ["L", "R"]);
 });
 
+test("boxTargetBlocks wraps the whole contiguous list run for a list item", () => {
+  const blocks = withUid([
+    B("h2", "Title"),
+    B("bullet", "one"),
+    B("bullet", "two"),
+    B("bullet", "three"),
+    B("paragraph", "after"),
+  ]);
+  // A list is one layout group, so wrapping any item wraps the whole list.
+  assert.deepEqual(boxTargetBlocks(blocks[2], blocks).map((b: any) => b.text), ["one", "two", "three"]);
+  // A selection still wins over the list run.
+  const selection = new Set([blocks[1].__uid, blocks[2].__uid]);
+  assert.deepEqual(boxTargetBlocks(blocks[1], blocks, selection).map((b: any) => b.text), ["one", "two"]);
+});
+
+test("boxOp wraps a list of bullets as one box and the whole list unwraps together", () => {
+  const blocks = ids([B("h2", "Title"), B("bullet", "one"), B("bullet", "two"), B("paragraph", "after")]);
+  const res = boxOp(blocks[1], blocks, "wrap", { newGroupId: () => "listbox" });
+  assert.ok(res);
+  assert.equal(blocks[0].box_group, undefined);
+  assert.equal(blocks[1].box_group, "listbox");
+  assert.equal(blocks[2].box_group, "listbox");
+  assert.equal(blocks[3].box_group, undefined);
+  assert.equal(boxOp(blocks[2], blocks, "unwrap")!.focusUid, 3);
+  for (const b of blocks) assert.equal(b.box_group, undefined);
+});
+
 test("boxOp wraps a block into a new box and unwraps it again", () => {
   const blocks = ids([B("h2", "Title"), B("paragraph", "one"), B("paragraph", "two")]);
   const seq = { n: 0 };

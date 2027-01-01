@@ -43,8 +43,26 @@ function columnRowRunOf(block, blocks) {
   return { start, end, blocks: list.slice(start, end) };
 }
 
+const isListType = (type) => type === "bullet" || type === "numbered" || type === "todo";
+
+/** The contiguous run of list items around `block` (null when `block` is not
+ *  a list item). Slides group consecutive list items as one list group, so a
+ *  box action on a list item targets the whole list. */
+function listRunOf(block, blocks) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  if (!block || !isListType(block.type)) return null;
+  const idx = list.indexOf(block);
+  if (idx < 0) return null;
+  let start = idx;
+  while (start > 0 && list[start - 1] && isListType(list[start - 1].type)) start--;
+  let end = idx + 1;
+  while (end < list.length && list[end] && isListType(list[end].type)) end++;
+  return { start, end, blocks: list.slice(start, end) };
+}
+
 /** Blocks that a box action on `block` applies to: the box group when boxed,
- *  otherwise the column row when in one, otherwise the selected block(s). */
+ *  otherwise the column row when in one, otherwise the selected block(s),
+ *  otherwise a list item's whole list, otherwise the block itself. */
 export function boxTargetBlocks(block, blocks, selection = null) {
   const list = Array.isArray(blocks) ? blocks : [];
   const inBox = boxRunOf(block, list);
@@ -55,6 +73,8 @@ export function boxTargetBlocks(block, blocks, selection = null) {
     const picked = list.filter((b) => b && (selection.has(b.__uid) || selection.has(String(b.__uid))));
     if (picked.length) return picked;
   }
+  const listRun = listRunOf(block, list);
+  if (listRun) return listRun.blocks;
   return block ? [block] : [];
 }
 

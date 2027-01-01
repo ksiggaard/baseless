@@ -21,3 +21,4 @@ export declare function parseMarkdownBlocks(md: string): ParsedBlock[];
 export declare function looksLikeMarkdown(text: string): boolean;
 export declare function todoInputRule(text: string): { checked: boolean; text: string } | null;
 export declare function parsedBlockToEditor(parsed: ParsedBlock): Record<string, unknown>;
+export declare function parseBoxHeader(line: string): { variant: string; title: string };
