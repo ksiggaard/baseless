@@ -16,6 +16,9 @@ const GUIDE_SLUGS = [
   "s3-storage",
   "sharing-and-ai",
   "workspace-and-backup",
+  "block-types",
+  "slides",
+  "quizzes",
 ];
 const ALL_DOC_SLUGS = [...GUIDE_SLUGS, "reference"];
 
