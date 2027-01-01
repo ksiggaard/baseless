@@ -103,9 +103,21 @@ export function normalizeQuizQuestionSettings(raw = {}) {
     const dim = Number(raw.backgroundDim);
     if (Number.isFinite(dim) && dim >= 0 && dim <= 100) out.backgroundDim = Math.round(dim);
   }
-  if (raw.type === "single" || raw.type === "multiple" || raw.type === "number") out.type = raw.type;
-  if (raw.type === "number" || raw.answer !== undefined) {
-    if (raw.answer !== undefined && raw.answer !== null && raw.answer !== "") {
+  if (raw.type === "single" || raw.type === "multiple" || raw.type === "number" || raw.type === "ordering" || raw.type === "date") out.type = raw.type;
+  if (raw.type === "ordering" || raw.items !== undefined) {
+    if (Array.isArray(raw.items) && raw.items.length) {
+      const items = raw.items.map((t) => (typeof t === "string" ? t.trim() : String(t?.text ?? "").trim())).filter(Boolean);
+      if (items.length) out.items = items;
+    }
+  }
+  if (raw.type === "date" || raw.precision !== undefined || raw.answer !== undefined) {
+    if (DATE_PRECISIONS.includes(raw.precision)) out.precision = raw.precision;
+  }
+  if (raw.type === "number" || raw.type === "date" || raw.answer !== undefined) {
+    if (raw.type === "date") {
+      if (typeof raw.answer === "string" && raw.answer.trim()) out.answer = raw.answer.trim();
+      else if (typeof raw.answer === "number" && Number.isFinite(raw.answer)) out.answer = raw.answer;
+    } else if (raw.answer !== undefined && raw.answer !== null && raw.answer !== "") {
       const n = Number(raw.answer);
       if (Number.isFinite(n)) out.answer = n;
     }
@@ -137,7 +149,7 @@ export function normalizeQuizQuestionSettings(raw = {}) {
     const d = toInt(raw.answerDelay, NaN, 0, 120);
     if (Number.isFinite(d)) out.answerDelay = d;
   }
-  if (raw.scoring === "partial" || raw.scoring === "all_or_nothing" || raw.scoring === "proximity" || raw.scoring === "closest") out.scoring = raw.scoring;
+  if (raw.scoring === "partial" || raw.scoring === "all_or_nothing" || raw.scoring === "proximity" || raw.scoring === "closest" || raw.scoring === "exact") out.scoring = raw.scoring;
   if (raw.points !== undefined && raw.points !== null && raw.points !== "") {
     const pts = Number(raw.points);
     if (Number.isFinite(pts) && pts >= 0 && pts <= 1000000) out.points = Math.round(pts);
@@ -567,12 +579,15 @@ export function removeQuestion(blocks, index) {
 
 function parseQuestion(blocks, index, pageSettings) {
   const settingsBlock = blocks.find((b) => isQuizSettingsBlock(b));
+  let rawSettings = {};
   let settings = {};
   let settingsError = "";
   if (settingsBlock) {
     const parsed = parseQuizSettingsBlock(settingsBlock);
-    if (parsed) settings = parsed;
-    else settingsError = "invalid quiz settings block";
+    if (parsed) {
+      settings = parsed;
+      try { rawSettings = JSON.parse(settingsBlock.text || ""); } catch { rawSettings = {}; }
+    } else settingsError = "invalid quiz settings block";
   }
   const delimiterIdx = blocks.findIndex((b) => isQuizAnswerDelimiter(b));
   const promptBlocks = blocks.filter((b, i) => !isQuizSettingsBlock(b) && b && b.type !== "divider" && b.type !== "todo"
@@ -586,8 +601,35 @@ function parseQuestion(blocks, index, pageSettings) {
   let type = settings.type;
   if (!type) type = correctCount > 1 ? "multiple" : "single";
   const isNumber = type === "number";
+  const isOrdering = type === "ordering";
+  const isDate = type === "date";
   const errors = [];
   if (settingsError) errors.push(settingsError);
+  let orderingItems = [];
+  if (isOrdering) {
+    // Ordering items come from the settings `items` array; when absent, fall
+    // back to the prompt list blocks (bullets/numbered/headings) so items can
+    // also be edited as normal blocks.
+    let texts = Array.isArray(settings.items) ? settings.items.map((t) => String(t || "").trim()).filter(Boolean) : [];
+    if (!texts.length) {
+      texts = promptBlocks
+        .filter((b) => b && (b.type === "bullet" || b.type === "numbered" || b.type === "h3" || b.type === "h4") && String(b.text || "").trim())
+        .map((b) => String(b.text).trim());
+    }
+    orderingItems = texts.map((text, i) => ({ id: `i${i + 1}`, text, index: i }));
+    if (orderingItems.length < 3) errors.push("ordering question needs at least three items");
+  }
+  if (isDate) {
+    const prec = DATE_PRECISIONS.includes(settings.precision) ? settings.precision : null;
+    if (!prec) errors.push("date question needs a precision (century, decade, year, month or day)");
+    const answer = parseDateAnswer(settings.answer);
+    if (!answer) {
+      const rawYear = typeof settings.answer === "number" ? settings.answer : Number(String(settings.answer ?? "").split("-").slice(0, 2).join("-").replace(/^-(\d)/, "-$1"));
+      if (Number.isFinite(rawYear) && (rawYear < DATE_MIN_YEAR || rawYear > DATE_MAX_YEAR)) errors.push("date question answer is out of range");
+      else errors.push("date question needs a valid answer date");
+    }
+    if (settings.min !== undefined && settings.max !== undefined && settings.min > settings.max) errors.push("date question min is greater than max");
+  }
   if (isNumber) {
     if (typeof settings.answer !== "number" || !Number.isFinite(settings.answer)) errors.push("number question needs a numeric answer");
     if (settings.min !== undefined && settings.max !== undefined && settings.min > settings.max) errors.push("number question min is greater than max");
@@ -595,7 +637,7 @@ function parseQuestion(blocks, index, pageSettings) {
     if (!Number.isFinite(step) || step <= 0) step = 1;
     // Number questions ignore leftover answer to-do blocks (so switching a
     // question to number and back to single/multiple keeps the options).
-  } else {
+  } else if (!isOrdering && !isDate) {
     if (options.length < 2) errors.push("needs at least two answer options");
     if (correctCount < 1) errors.push("needs at least one correct answer");
     if (type === "single" && correctCount !== 1) errors.push("single-answer question needs exactly one correct answer");
@@ -633,8 +675,25 @@ function parseQuestion(blocks, index, pageSettings) {
     videoStartOverride,
     videoEndOverride,
     hasDelimiter: delimiterIdx >= 0,
-    options: isNumber ? [] : options,
-    correctCount: isNumber ? 0 : correctCount,
+    options: isNumber || isOrdering || isDate ? [] : options,
+    correctCount: isNumber || isOrdering || isDate ? 0 : correctCount,
+    ...(isOrdering ? {
+      items: orderingItems,
+    } : {}),
+    ...(isDate ? {
+      precision: DATE_PRECISIONS.includes(settings.precision) ? settings.precision : "year",
+      // The answer is kept as the raw date string ("1969-07-20", "1969-07",
+      // 1969, "1960s") plus its parsed date at this precision; the room snaps
+      // a richer date down to the question's precision.
+      answer: typeof rawSettings.answer === "string" ? rawSettings.answer.trim()
+        : typeof rawSettings.answer === "number" && Number.isFinite(rawSettings.answer) ? rawSettings.answer
+        : settings.answer ?? null,
+      parsedDate: settings.precision === "century"
+        ? parseDateAnswer(centuryMidpoint(parseDateAnswer(settings.answer)?.year))
+        : parseDateAnswer(settings.answer),
+      min: typeof settings.min === "number" && Number.isFinite(settings.min) ? settings.min : null,
+      max: typeof settings.max === "number" && Number.isFinite(settings.max) ? settings.max : null,
+    } : {}),
     ...(isNumber ? {
       answer: typeof settings.answer === "number" && Number.isFinite(settings.answer) ? settings.answer : null,
       unit: settings.unit || "",
@@ -647,7 +706,13 @@ function parseQuestion(blocks, index, pageSettings) {
     } : {}),
     timeLimit: settings.timeLimit !== undefined ? settings.timeLimit : pageSettings.defaultTimeLimit,
     answerDelay,
-    scoring: isNumber ? (settings.scoring === "proximity" || settings.scoring === "closest" || settings.scoring === "all_or_nothing" || settings.scoring === "partial" ? settings.scoring : "closest") : (settings.scoring || pageSettings.scoring),
+    scoring: isNumber
+      ? (settings.scoring === "proximity" || settings.scoring === "closest" || settings.scoring === "all_or_nothing" || settings.scoring === "partial" ? settings.scoring : "closest")
+      : isOrdering
+        ? (settings.scoring === "partial" ? "partial" : "exact")
+        : isDate
+          ? (settings.scoring === "closest" ? "closest" : "proximity")
+          : (settings.scoring || pageSettings.scoring),
     scoringOverride: settings.scoring || "",
     points: settings.points !== undefined ? settings.points : 1000,
     explanation: settings.explanation || "",
@@ -724,7 +789,7 @@ export function parseQuizPage(pageData = {}) {
     if (seen.has(q.id)) errors.push(`duplicate question id: ${q.id}`);
     seen.add(q.id);
     if (!q.valid) errors.push(`question ${q.index + 1}: ${q.error}`);
-    if (!q.hasDelimiter && q.type !== "number") warnings.push(`question ${q.index + 1}: add ??? before the answers`);
+    if (!q.hasDelimiter && q.type !== "number" && q.type !== "ordering" && q.type !== "date") warnings.push(`question ${q.index + 1}: add ??? before the answers`);
   }
   if (!questions.length) errors.push("quiz has no questions");
   return { settings, questions, rounds, errors, warnings };
@@ -739,6 +804,12 @@ export function quizIntroMeta(question) {
   if (kind === "number") {
     return { kind: "number", icon: "🎯", title: "Closest number", hint: "How close can you get? The closest guess wins!" };
   }
+  if (kind === "ordering") {
+    return { kind: "ordering", icon: "🔢", title: "Put in order", hint: "Arrange the items in the right order." };
+  }
+  if (kind === "date") {
+    return { kind: "date", icon: "📅", title: "Pick a date", hint: "Drag the timeline — how close can you get?" };
+  }
   if (kind === "multiple") {
     return { kind: "multiple", icon: "✅", title: "Multiple answers", hint: "Select every correct answer — more than one may apply." };
   }
@@ -752,6 +823,20 @@ export function quizAnswerExpectation(question) {
       kind: "number",
       badge: "Closest guess",
       instruction: "Guess the number.",
+    };
+  }
+  if (q.type === "ordering") {
+    return {
+      kind: "ordering",
+      badge: "Put in order",
+      instruction: q.scoring === "partial" ? "Put the items in the right order — each item in the right place earns points." : "Put the items in the right order — only the exact order gets points.",
+    };
+  }
+  if (q.type === "date") {
+    return {
+      kind: "date",
+      badge: "Pick a date",
+      instruction: q.scoring === "closest" ? "Pick a date on the timeline — the closest date wins." : "Pick a date on the timeline — closer earns more points.",
     };
   }
   const hasCount = q.correctCount !== undefined && q.correctCount !== null;
@@ -843,6 +928,8 @@ export function checkQuizPage(pageData = {}) {
     options: q.options.map((o) => ({ text: o.text, correct: o.correct })),
     correctCount: q.correctCount,
     ...(q.type === "number" ? { answer: q.answer, unit: q.unit, step: q.step, min: q.min, max: q.max, thousands: q.thousands, decimals: q.decimals, input: q.input } : {}),
+    ...(q.type === "ordering" ? { items: q.items.map((it) => it.text), scoring: q.scoring } : {}),
+    ...(q.type === "date" ? { precision: q.precision, answer: q.answer ? formatDateAnswer(q.answer.year, q.answer.month, q.answer.day, q.precision) : "", min: q.min, max: q.max } : {}),
     hasDelimiter: q.hasDelimiter,
     timeLimit: q.timeLimit,
     answerDelay: q.answerDelay,
@@ -1070,4 +1157,284 @@ export function scoreNumberGuesses(question, guesses, pageSettings = {}, remaini
     return { id: g.id, name: g.name || "", value: g.value, distance: Number.isFinite(g.distance) ? g.distance : null, winner, points: earned, correct: winner, matched: winner ? 1 : 0 };
   });
   return { target, winnerIds, results };
+}
+
+// ---------------------------------------------------------------------------
+// Ordering questions ("Put these in the right order")
+// ---------------------------------------------------------------------------
+
+/** Item ids in the correct order for an ordering question. */
+export function orderingItemIds(question) {
+  const items = Array.isArray(question && question.items) ? question.items : [];
+  return items
+    .slice()
+    .sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0))
+    .map((it) => String(it.id));
+}
+
+/**
+ * Score an ordering answer (`order` is the player's list of item ids).
+ * `exact` awards full points only when the order matches; `partial`
+ * awards points × (items in the correct position / total items).
+ */
+export function scoreOrderingAnswer(question, order, remainingRatio = 1, pageSettings = {}) {
+  const correct = orderingItemIds(question);
+  const given = (Array.isArray(order) ? order : []).map(String);
+  const total = correct.length;
+  const placed = given.length > 0 && given.length <= total && new Set(given).size === given.length && given.every((id) => correct.includes(id));
+  let matched = 0;
+  const hits = new Array(total).fill(false);
+  if (placed) {
+    for (let i = 0; i < given.length; i++) if (given[i] === correct[i]) { matched++; hits[i] = true; }
+  }
+  const allCorrect = total > 0 && matched === total;
+  const points = Number.isFinite(Number(question && question.points)) ? Math.max(0, Number(question.points)) : 1000;
+  const scoring = question && question.scoring === "partial" ? "partial" : "exact";
+  let base = 0;
+  if (allCorrect) base = points;
+  else if (scoring === "partial" && placed && total > 0) base = (matched / total) * points;
+  const useSpeed = pageSettings && pageSettings.speedBonus !== false;
+  const ratio = Math.max(0, Math.min(1, Number.isFinite(Number(remainingRatio)) ? Number(remainingRatio) : 1));
+  const factor = useSpeed ? 0.5 + 0.5 * ratio : 1;
+  return {
+    points: Math.round(base * factor),
+    basePoints: Math.round(base),
+    correct: allCorrect,
+    matched,
+    hits,
+    placed,
+    totalCorrect: total,
+    scoring,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Date questions ("Pick a date" on a timeline)
+// ---------------------------------------------------------------------------
+
+export const DATE_PRECISIONS = ["century", "decade", "year", "month", "day"];
+export const DATE_MIN_YEAR = 1;
+export const DATE_MAX_YEAR = 2100;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PRECISION_UNIT_MS = Object.freeze({
+  century: 365.25 * DAY_MS * 100,
+  decade: 365.25 * DAY_MS * 10,
+  year: 365.25 * DAY_MS,
+  month: 30.4375 * DAY_MS,
+  day: DAY_MS,
+});
+
+/** Approximate length of one step of `precision` in milliseconds. */
+export function datePrecisionUnitMs(precision) {
+  return PRECISION_UNIT_MS[precision] || PRECISION_UNIT_MS.year;
+}
+
+/** Proximity tolerance for a date question: half a unit of its precision. */
+export function dateToleranceMs(precision) {
+  return datePrecisionUnitMs(precision) * 0.5;
+}
+
+function utcMs(year, month = 1, day = 1) {
+  const y = Math.max(DATE_MIN_YEAR, Math.min(DATE_MAX_YEAR + 1, Math.trunc(Number(year))));
+  const d = new Date(0);
+  d.setUTCFullYear(y, Math.max(0, Math.min(11, Math.trunc(Number(month) || 1) - 1)), Math.max(1, Math.min(31, Math.trunc(Number(day) || 1))));
+  d.setUTCHours(12, 0, 0, 0); // noon UTC so local time zones do not shift the day
+  return { ms: d.getTime(), date: d };
+}
+
+/**
+ * Parse a date answer or guess ("-500", "440", "1969-07-20", "1969-07",
+ * "1960s", "1900s", a number or a Date) into `{ year, month, day, ms }`.
+ */
+export function parseDateAnswer(value) {
+  let year = null, month = 1, day = 1;
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    const d = new Date(value.getTime());
+    d.setUTCHours(12, 0, 0, 0);
+    year = d.getUTCFullYear(); month = d.getUTCMonth() + 1; day = d.getUTCDate();
+  } else if (typeof value === "number" && Number.isFinite(value)) {
+    year = Math.trunc(value);
+  } else if (typeof value === "string") {
+    const s = value.trim();
+    let m = /^(-?\d{1,4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(s);
+    if (m) {
+      year = Number(m[1]); month = m[2] ? Number(m[2]) : 1; day = m[3] ? Number(m[3]) : 1;
+      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    } else {
+      m = /^(\d{3,4})s$/i.exec(s);
+      if (!m) return null;
+      const decade = Number(m[1]) - (Number(m[1]) % 10);
+      year = decade; // the instant at the start of the decade (also the decade's midpoint convention for centuries)
+    }
+  }
+  if (year == null || !Number.isFinite(year)) return null;
+  if (year < DATE_MIN_YEAR || year > DATE_MAX_YEAR) return null;
+  const { ms, date } = utcMs(year, month, day);
+  return { year, month, day, ms };
+}
+
+/** The representative instant of the century containing `year` (1400s → 1450). */
+export function centuryMidpoint(year) {
+  const y = Math.trunc(Number(year));
+  if (!Number.isFinite(y)) return y;
+  return Math.floor(y / 100) * 100 + 50;
+}
+
+/** Format a date at the question's precision: "1969", "1969-07", "1969-07-20", "1969-07-20", "1960s", "20th c.". */
+export function formatDateAnswer(year, month, day, precision = "year") {
+  const y = Math.trunc(Number(year));
+  const mm = String(Math.max(1, Math.min(12, Math.trunc(Number(month) || 1)))).padStart(2, "0");
+  const dd = String(Math.max(1, Math.min(31, Math.trunc(Number(day) || 1)))).padStart(2, "0");
+  if (precision === "century") {
+    const start = Math.floor(y / 100) * 100;
+    return `${start}s`;
+  }
+  if (precision === "decade") return `${Math.floor(y / 10) * 10}s`;
+  if (precision === "month") return `${y}-${mm}`;
+  if (precision === "day") return `${y}-${mm}-${dd}`;
+  return String(y);
+}
+
+/** Timeline bounds for a date question: uses min/max when set; derives a
+ *  friendly range around the answer otherwise. */
+export function dateTimelineRange(question = {}) {
+  const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
+  const answer = parseDateAnswer(question.answer);
+  let min = typeof question.min === "number" && Number.isFinite(question.min) ? question.min : null;
+  let max = typeof question.max === "number" && Number.isFinite(question.max) ? question.max : null;
+  const ay = answer ? answer.year : 2000;
+  const spanByPrecision = { century: 200, decade: 60, year: 20, month: 10, day: 4 }[precision] || 20;
+  if (min == null && max == null) { min = ay - spanByPrecision; max = ay + spanByPrecision; }
+  else if (min == null) min = max - spanByPrecision * 2;
+  else if (max == null) max = min + spanByPrecision * 2;
+  min = Math.max(DATE_MIN_YEAR, Math.round(min));
+  max = Math.min(DATE_MAX_YEAR, Math.round(max));
+  if (max <= min) max = min + 1;
+  return { min, max, precision, step: max - min > 100 ? (max - min) / 100 : 1 };
+}
+
+/**
+ * Rank date guesses against the question's target date. Proximity (default):
+ * the closest guess gets full points and others earn
+ * `points × ½ / (1 + distance / tolerance)` where tolerance is half a unit of
+ * the question's precision (farther guesses fade toward 0 but always earn
+ * something). Closest: the closest guess(es) win all points; ties share.
+ * Speed bonus scales earned points like the other question types.
+ */
+export function scoreDateGuesses(question, guesses, pageSettings = {}, remainingRatio = 1, perGuess = null) {
+  const q = question || {};
+  const precision = DATE_PRECISIONS.includes(q.precision) ? q.precision : "year";
+  // `q.answer` may be a parsed date, a raw date string or a number.
+  const rawTarget = q.answer && typeof q.answer === "object" && q.answer.year != null
+    ? parseDateAnswer(`${Math.trunc(Number(q.answer.year))}${q.answer.month != null ? `-${String(Math.max(1, Math.min(12, Math.trunc(Number(q.answer.month))))).padStart(2, "0")}` : ""}${q.answer.month != null && q.answer.day != null ? `-${String(Math.max(1, Math.min(31, Math.trunc(Number(q.answer.day))))).padStart(2, "0")}` : ""}`)
+    : parseDateAnswer(q.answer);
+  const target = rawTarget ? snapDateToPrecision(rawTarget, precision) : null;
+  const tolerance = dateToleranceMs(precision);
+  const points = Number.isFinite(Number(q.points)) ? Math.max(0, Number(q.points)) : 1000;
+  const list = (Array.isArray(guesses) ? guesses : [])
+    .map((g) => {
+      const parsed = snapDateToPrecision(parseDateAnswer(g && g.value), precision);
+      return { ...g, value: parsed ? g && g.value : null, parsed, distance: parsed && target ? dateDistanceMs(parsed, target) : null };
+    })
+    .filter((g) => g.id != null);
+  if (!target) return { target: null, precision, tolerance, winnerIds: [], results: [], maxDistance: 0 };
+  const finite = list.filter((g) => g.distance != null);
+  if (!finite.length) {
+    return { target: formatDateAnswer(target.year, target.month, target.day, precision), precision, tolerance, winnerIds: [], results: list.map((g) => ({ id: g.id, name: g.name || "", value: null, distance: null, winner: false, points: 0, correct: false })), maxDistance: 0 };
+  }
+  const minDist = Math.min(...finite.map((g) => g.distance));
+  const maxDist = Math.max(...finite.map((g) => g.distance));
+  const winnerIds = finite.filter((g) => g.distance === minDist).map((g) => g.id);
+  const useSpeed = pageSettings && pageSettings.speedBonus !== false;
+  const scoring = q.scoring === "closest" ? "closest" : "proximity";
+  // Proximity: the closest gets full points; every other guess earns
+  // `points × ½ / (1 + distance / tolerance)` — half points right next to the
+  // answer (within the precision tolerance), fading smoothly with distance.
+  const results = list.map((g) => {
+    const winner = winnerIds.includes(g.id);
+    const at = typeof perGuess === "function" ? perGuess(g.id) : null;
+    const fallback = Number.isFinite(Number(remainingRatio)) ? Number(remainingRatio) : 1;
+    const guessRatio = useSpeed && at != null && q.timeLimit > 0 && typeof at.startedAt === "number" && typeof at.deadlineAt === "number"
+      ? Math.max(0, Math.min(1, (at.deadlineAt - Number(at.at || at.startedAt)) / (q.timeLimit * 1000)))
+      : fallback;
+    const f = useSpeed ? 0.5 + 0.5 * Math.max(0, Math.min(1, guessRatio)) : 1;
+    let base = 0;
+    if (g.distance != null) {
+      if (scoring === "closest") base = winner ? points : 0;
+      else if (g.distance === 0) base = points;
+      else base = points * 0.5 / (1 + g.distance / tolerance);
+    }
+    const earned = Math.round(base * f);
+    return {
+      id: g.id,
+      name: g.name || "",
+      value: g.parsed ? formatDateAnswer(g.parsed.year, g.parsed.month, g.parsed.day, precision) : null,
+      distance: g.distance,
+      distanceLabel: g.distance == null ? null : formatDateDistance(g.distance),
+      winner: scoring === "closest" ? winner : g.distance === minDist,
+      points: earned,
+      correct: winner || (scoring === "proximity" && g.distance === minDist),
+      matched: winner ? 1 : 0,
+    };
+  });
+  return {
+    target: formatDateAnswer(target.year, target.month, target.day, precision),
+    precision,
+    tolerance,
+    scoring,
+    winnerIds,
+    maxDistance: maxDist,
+    results,
+  };
+}
+
+/** Re-parse a question's raw `answer` into candidate date instants (day, then
+ *  month, then year) so a target stored in a richer precision (before the
+ *  question's precision was changed) still resolves at the question precision. */
+function parsedDateInstants(q) {
+  const out = [];
+  const raw = q.rawAnswer !== undefined ? q.rawAnswer : q.answer;
+  const s = typeof raw === "string" ? raw.trim() : typeof raw === "number" && Number.isFinite(raw) ? String(Math.trunc(raw)) : "";
+  if (!s) return out;
+  const m = /^(-?\d{1,4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(s);
+  if (m) {
+    const y = Number(m[1]);
+    if (m[3]) { const p = parseDateAnswer(`${m[1]}-${m[2]}-${m[3]}`); if (p) out.push(p); }
+    if (m[2]) { const p = parseDateAnswer(`${m[1]}-${m[2]}`); if (p) out.push(p); }
+    const p = parseDateAnswer(y); if (p) out.push(p);
+  } else {
+    const p = parseDateAnswer(s); if (p) out.push(p);
+  }
+  return out;
+}
+
+/** Snap a parsed date to the coarse grid of `precision` so a month guess is
+ *  compared on the same footing as a month-precision answer. */
+function snapDateToPrecision(date, precision) {
+  if (!date) return date;
+  if (precision === "month") return parseDateAnswer(`${date.year}-${String(date.month).padStart(2, "0")}`) || date;
+  if (precision === "year" || precision === "decade" || precision === "century") return parseDateAnswer(date.year) || date;
+  return parseDateAnswer(`${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`) || date;
+}
+
+/** Distance in ms between two parsed dates. */
+export function dateDistanceMs(guess, target) {
+  if (!guess || !target || !Number.isFinite(Number(guess.ms)) || !Number.isFinite(Number(target.ms))) return null;
+  return Math.abs(Number(guess.ms) - Number(target.ms));
+}
+
+/** Human-readable distance between a guess and the target date. */
+export function formatDateDistance(ms) {
+  const n = Math.abs(Number(ms));
+  if (!Number.isFinite(n)) return "—";
+  if (n < DAY_MS * 0.5) return "exact date";
+  const days = Math.round(n / DAY_MS);
+  if (days < 60) return `${days} day${days === 1 ? "" : "s"}`;
+  const months = Math.round(days / 30.4375);
+  if (months < 24) return `${months} month${months === 1 ? "" : "s"}`;
+  const years = Math.round(n / PRECISION_UNIT_MS.year);
+  if (years < 100) return `${years} year${years === 1 ? "" : "s"}`;
+  if (years < 1000) return `${(years / 10).toFixed(1).replace(/\.0$/, "")} decades`;
+  return `${Math.round(years / 100)} centuries`;
 }

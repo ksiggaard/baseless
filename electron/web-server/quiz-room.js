@@ -1,6 +1,6 @@
 // Ephemeral, in-memory quiz room state machine. No filesystem, network or
 // Electron imports: the LAN server, desktop host player and tests share it.
-import { scoreQuizAnswer, scoreNumberGuesses, splitPromptBlocks } from "../renderer/quiz-model.js";
+import { scoreQuizAnswer, scoreNumberGuesses, scoreOrderingAnswer, scoreDateGuesses, parseDateAnswer, formatDateAnswer, dateTimelineRange, orderingItemIds, splitPromptBlocks } from "../renderer/quiz-model.js";
 
 function shuffled(list, random) {
   const out = [...list];
@@ -20,8 +20,15 @@ export const INTRO_MIN_MS = 250;
 // (badge pop + title + hint + exit animation) before the question starts.
 export const INTRO_DEFAULT_MS = 2200;
 
-export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "", now = () => Date.now(), random = Math.random, introMs = undefined }) {
+export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "", now = () => Date.now(), random = Math.random, introMs = undefined, testMode = false }) {
   const settings = { ...(quiz?.settings || {}) };
+  // Test mode: simulated players play via the normal answer path so the host
+  // can try a quiz (or a single question) without phones or starting over.
+  const isTest = !!testMode;
+  const SIM_NAMES = ["Ada", "Grace", "Linus", "Margaret", "Alan", "Katherine", "Dennis", "Barbara"];
+  const SIM_EMOJIS = ["🦊", "🐼", "🦉", "🦁", "🐸", "🦄"];
+  const SIM_COLORS = ["#4f8cff", "#4fb286", "#e6a23c", "#e05d6f", "#c07be0", "#3fb7c8"];
+  let simSeq = 0;
   // Question-type intro cue: a short "Single answer / Multiple answers /
   // Closest number" transition that plays *before* a question starts. Enabled
   // via the page setting `quiz_intro_animate` (settings.intro) or an explicit
@@ -41,7 +48,52 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     ...q,
     options: settings.shuffleAnswers ? shuffled(q.options, random) : [...q.options],
   }));
-  const questions = settings.shuffleQuestions ? shuffled(baseQuestions, random) : baseQuestions;
+  const questions = (settings.shuffleQuestions ? shuffled(baseQuestions, random) : baseQuestions).map((q) => {
+    // Ordering questions: shuffle the display order so the correct sequence is
+    // not listed verbatim; the item ids still carry the correct order.
+    if (q && q.type === "ordering" && Array.isArray(q.items) && q.items.length > 1) {
+      const items = pushedApart(q.items, random);
+      return { ...q, items };
+    }
+    // Date questions: the parsed question answer is already in the page's
+    // quiz model; keep it for scoring at the question's precision.
+    if (q && q.type === "date") {
+      return {
+        ...q,
+        datePrecision: q.precision || "year",
+        dateAnswer: q.parsedDate || q.answer || null,
+      };
+    }
+    return q;
+  });
+
+  /** Recover the target date instant for a date question: the parsed date
+   *  at the question's precision (falls back to parsing the raw answer). */
+  function questionDateTarget(q) {
+    if (!q) return null;
+    if (q.dateAnswer && typeof q.dateAnswer === "object" && q.dateAnswer.year != null) return q.dateAnswer;
+    if (typeof q.answer === "string" || typeof q.answer === "number") return parseDateAnswer(q.answer);
+    if (q.answer && typeof q.answer === "object" && q.answer.year != null) return q.answer;
+    return null;
+  }
+
+  function displayItems(q) {
+    return Array.isArray(q && q.items) ? q.items : [];
+  }
+
+  /** Shuffle items and make sure the display order is not the correct order. */
+  function pushedApart(items, rnd) {
+    const correct = items.slice().sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0)).map((it) => it.id);
+    let mixed = shuffled(items, rnd);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const ids = mixed.map((it) => it.id);
+      const same = ids.every((id, i) => id === correct[i]);
+      const reverse = ids.every((id, i) => id === correct[correct.length - 1 - i]);
+      if (!same && !reverse) break;
+      mixed = shuffled(items, rnd);
+    }
+    return mixed;
+  }
   const players = new Map();
   let phase = "lobby";
   let revision = 0;
@@ -68,11 +120,13 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     if (!q) return null;
     const showOptions = (optionsReady && phase === "question") || phase === "results" || phase === "finished";
     const isNumber = q.type === "number";
+    const isOrdering = q.type === "ordering";
+    const isDate = q.type === "date";
     const base = {
       id: q.id,
       index: questionIndex,
       type: q.type,
-      kind: isNumber ? "number" : q.type === "multiple" ? "multiple" : "single",
+      kind: isNumber ? "number" : isOrdering ? "ordering" : isDate ? "date" : q.type === "multiple" ? "multiple" : "single",
       promptText: q.promptText,
       // Headline + following paragraphs, so host and phones style the first
       // prompt block as the headline and the rest as smaller body text.
@@ -82,14 +136,23 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       timeLimit: q.timeLimit,
       answerDelay: q.answerDelay || 0,
       points: q.points,
-      options: isNumber
+      options: isNumber || isOrdering || isDate
         ? []
         : (showOptions
           ? q.options.map((o) => (includeCorrect ? { id: o.id, text: o.text, correct: !!o.correct } : { id: o.id, text: o.text }))
           : []),
       ...(isNumber ? { unit: q.unit || "", step: q.step || 1, min: q.min ?? null, max: q.max ?? null, thousands: q.thousands !== false, decimals: q.decimals ?? null, input: q.input === "slider" ? "slider" : "stepper", scoring: q.scoring || "closest" } : {}),
+      // Ordering questions send the items in a shuffled display order (the
+      // correct order is fixed by the item ids, never by the display order).
+      ...(isOrdering ? { items: (displayItems(q)).map((it) => ({ id: it.id, text: it.text })), scoring: q.scoring === "partial" ? "partial" : "exact", points: q.points } : {}),
+      ...(isDate ? { precision: q.datePrecision || "year", timeline: dateTimelineRange({ precision: q.datePrecision || "year", answer: questionDateTarget(q), min: q.min, max: q.max }), scoring: q.scoring === "closest" ? "closest" : "proximity", points: q.points } : {}),
     };
     if (isNumber && (includeCorrect || phase !== "question")) base.answer = q.answer;
+    if (isDate && phase === "results" || isDate && phase === "finished") {
+      const t = questionDateTarget(q);
+      base.answer = t ? formatDateAnswer(t.year, t.month, t.day, q.datePrecision || q.precision || "year") : "";
+    }
+    if (isOrdering && (phase === "results" || phase === "finished")) base.correctOrder = orderingItemIds(q);
     return base;
   }
 
@@ -254,6 +317,67 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     return player;
   }
 
+  /** Turn a joined player into a simulated player (used at room creation). */
+  function markSimulated(id) {
+    const p = players.get(String(id || ""));
+    if (p) p.simulated = true;
+    return p || null;
+  }
+
+  /** Add a simulated player for test mode (returns the player or null). */
+  function addSimulatedPlayer(name) {
+    if (!isTest) return null;
+    const pid = `sim${++simSeq}`;
+    const label = String(name || "").trim().slice(0, 64) || SIM_NAMES[(simSeq - 1) % SIM_NAMES.length];
+    const color = SIM_COLORS[(simSeq - 1) % SIM_COLORS.length];
+    const emoji = SIM_EMOJIS[(simSeq - 1) % SIM_EMOJIS.length];
+    const player = addPlayer(pid, label, color, emoji);
+    if (player) player.simulated = true;
+    return player;
+  }
+
+  /** Let a simulated player answer the open question. With an explicit
+   *  payload (option ids / item order / date) it is submitted as-is; without
+   *  one a heuristic answer is generated (often right for single-answer, a
+   *  spread for multiple, mostly-correct order, near the answer for dates). */
+  function simulatedAnswer(playerId, at = now(), explicit = undefined) {
+    const p = players.get(String(playerId || ""));
+    if (!p || !p.simulated) return { ok: false, error: "unknown simulated player" };
+    const q = currentQuestion();
+    if (phase !== "question" || !q) return { ok: false, error: "no open question" };
+    let payload = explicit;
+    if (payload === undefined) {
+      if (q.type === "number") payload = [Number.isFinite(Number(q.answer)) ? Number(q.answer) + (random() < 0.5 ? -1 : 1) * Math.max(1, Math.round(Math.abs(Number(q.answer) || 10) * 0.08 * (0.4 + random()))) : 0];
+      else if (q.type === "ordering") {
+        const ids = orderingItemIds(q);
+        const n = ids.length;
+        const out = ids.slice();
+        if (random() > 0.35 && n > 1) { const i = Math.floor(random() * (n - 1)); [out[i], out[i + 1]] = [out[i + 1], out[i]]; }
+        payload = out;
+      } else if (q.type === "date") {
+        const precision = q.datePrecision || q.precision || "year";
+        const base = questionDateTarget(q);
+        const offsetUnits = [0, 1, 2, 5, 10][Math.floor(random() * 5)] * (random() < 0.5 ? -1 : 1);
+        const parsed = base ? { year: base.year + Math.round(offsetUnits * (precision === "year" || precision === "day" || precision === "month" ? 1 : precision === "decade" ? 10 : 100)) } : { year: 1900 };
+        payload = [formatDateAnswer(parsed.year, 1, 1, precision === "month" ? "month" : precision === "day" ? "day" : "year")];
+      } else {
+        const options = q.options || [];
+        const correct = options.filter((o) => o.correct);
+        const wrong = options.filter((o) => !o.correct);
+        let choose = [];
+        if (q.type === "single") {
+          choose = [random() < 0.6 || !wrong.length ? (correct[0] || options[0]) : wrong[Math.floor(random() * wrong.length)]];
+        } else {
+          for (const o of correct) if (random() < 0.7) choose.push(o);
+          if (random() < 0.25 && wrong.length) choose.push(wrong[Math.floor(random() * wrong.length)]);
+          if (!choose.length) choose = [options[Math.floor(random() * options.length)]];
+        }
+        payload = choose.filter(Boolean).map((o) => o.id);
+      }
+    }
+    return submitAnswer(playerId, q.id, payload, at);
+  }
+
   function verifyPasscode(input) {
     if (!joinPasscode) return true;
     return String(input || "").trim().toUpperCase() === joinPasscode;
@@ -292,6 +416,8 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   function lock(at = now()) {
     if (phase !== "question") return false;
     scoreOpenNumberQuestion(at);
+    scoreOpenOrderingQuestion(at);
+    scoreOpenDateQuestion(at);
     phase = "results";
     lockedAt = at;
     resultsAt = at;
@@ -323,6 +449,54 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       a.points = r.points;
       a.correct = r.winner;
       a.distance = r.distance;
+      p.score += r.points;
+    }
+  }
+
+  /** Ordering answers are scored when the question locks (placement scoring
+   *  needs the final permutation and the speed bonus per player). */
+  function scoreOpenOrderingQuestion(at) {
+    const q = currentQuestion();
+    if (!q || q.type !== "ordering") return;
+    for (const p of players.values()) {
+      const a = p.answers.get(q.id);
+      if (!a || !Array.isArray(a.order)) continue;
+      const ratio = deadlineAt != null && q.timeLimit > 0 && startedAt != null
+        ? Math.max(0, Math.min(1, (deadlineAt - Number(a.at ?? at)) / (q.timeLimit * 1000)))
+        : 1;
+      const res = scoreOrderingAnswer(q, a.order, ratio, settings);
+      a.points = res.points;
+      a.correct = res.correct;
+      a.matched = res.matched;
+      a.hits = res.hits;
+      p.score += res.points;
+    }
+  }
+
+  /** Date guesses are ranked when the question locks: proximity or closest. */
+  function scoreOpenDateQuestion(at) {
+    const q = currentQuestion();
+    if (!q || q.type !== "date") return;
+    const guesses = [];
+    for (const p of players.values()) {
+      const a = p.answers.get(q.id);
+      if (a && typeof a.value === "string") guesses.push({ id: p.id, name: p.name, value: a.value });
+    }
+    if (!guesses.length) return;
+    const scored = dateScoreFor(q, guesses, (id) => {
+      const p = players.get(String(id));
+      const a = p ? p.answers.get(q.id) : null;
+      return a ? { at: a.at, startedAt, deadlineAt } : null;
+    });
+    for (const r of scored.results) {
+      const p = players.get(String(r.id));
+      const a = p ? p.answers.get(q.id) : null;
+      if (!p || !a) continue;
+      a.points = r.points;
+      a.correct = r.correct;
+      a.winner = r.winner;
+      a.distance = r.distance;
+      a.distanceLabel = r.distanceLabel ?? null;
       p.score += r.points;
     }
   }
@@ -364,6 +538,17 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
         if (Number.isFinite(value) && ex.value === value) return { ok: true, accepted: true, duplicate: true };
         if (Number.isFinite(value)) return { ok: false, error: "already answered" };
       }
+      if (ex && qq && qq.type === "ordering") {
+        const ids = (Array.isArray(optionIds) ? optionIds : []).map(String);
+        const same = ex.order.length === ids.length && ex.order.every((id, i) => id === ids[i]);
+        return same ? { ok: true, accepted: true, duplicate: true } : { ok: false, error: "already answered" };
+      }
+      if (ex && qq && qq.type === "date") {
+        const parsed = parseDateAnswer(Array.isArray(optionIds) ? optionIds[0] : optionIds);
+        const value = parsed ? formatDateAnswer(parsed.year, parsed.month, parsed.day, qq.datePrecision || qq.precision || "year") : null;
+        if (value && ex.value === value) return { ok: true, accepted: true, duplicate: true };
+        if (value) return { ok: false, error: "already answered" };
+      }
       return { ok: false, error: "question is not open" };
     }
     const q = currentQuestion();
@@ -372,6 +557,47 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     if (deadlineAt != null && at >= deadlineAt) {
       lock(at);
       return { ok: false, error: "time is up" };
+    }
+    if (q.type === "ordering") {
+      const ids = (Array.isArray(optionIds) ? optionIds : []).map(String);
+      const validIds = new Set(displayItems(q).map((it) => it.id));
+      if (!ids.length) return { ok: false, error: "answer is empty" };
+      if (ids.length !== validIds.size || new Set(ids).size !== ids.length || ids.some((id) => !validIds.has(id))) {
+        return { ok: false, error: "invalid order" };
+      }
+      const existing = p.answers.get(q.id);
+      if (existing) {
+        const same = existing.order.length === ids.length && existing.order.every((id, i) => id === ids[i]);
+        return same ? { ok: true, accepted: true, duplicate: true } : { ok: false, error: "already answered" };
+      }
+      p.answers.set(q.id, { optionIds: [], order: ids, at, points: 0, correct: false, matched: 0 });
+      const everyoneAnswered = players.size > 0 && [...players.values()].every((pl) => pl.answers.has(q.id));
+      if (everyoneAnswered) {
+        lock(at);
+        return { ok: true, accepted: true, duplicate: false, locked: true };
+      }
+      bump();
+      return { ok: true, accepted: true, duplicate: false };
+    }
+    if (q.type === "date") {
+      const raw = Array.isArray(optionIds) ? optionIds[0] : optionIds;
+      const parsed = parseDateAnswer(raw);
+      if (!parsed) return { ok: false, error: "pick a date" };
+      const precision = q.datePrecision || q.precision || "year";
+      const value = formatDateAnswer(parsed.year, parsed.month, parsed.day, precision);
+      const existing = p.answers.get(q.id);
+      if (existing) {
+        const same = existing.value === value;
+        return same ? { ok: true, accepted: true, duplicate: true } : { ok: false, error: "already answered" };
+      }
+      p.answers.set(q.id, { optionIds: [], value, at, points: 0, correct: false, matched: 0 });
+      const everyoneAnswered = players.size > 0 && [...players.values()].every((pl) => pl.answers.has(q.id));
+      if (everyoneAnswered) {
+        lock(at);
+        return { ok: true, accepted: true, duplicate: false, locked: true };
+      }
+      bump();
+      return { ok: true, accepted: true, duplicate: false };
     }
     if (q.type === "number") {
       const raw = Array.isArray(optionIds) ? optionIds[0] : optionIds;
@@ -508,6 +734,70 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     };
   }
 
+  function orderingResults(q) {
+    if (!q || q.type !== "ordering") return null;
+    const correct = orderingItemIds(q);
+    const textById = new Map(displayItems(q).map((it) => [String(it.id), it.text]));
+    const rows = [];
+    for (const p of players.values()) {
+      const a = p.answers.get(q.id);
+      if (!a || !Array.isArray(a.order)) continue;
+      let res;
+      if (Array.isArray(a.hits)) res = { points: a.points, correct: a.correct, matched: a.matched, hits: a.hits };
+      else {
+        const r = scoreOrderingAnswer(q, a.order, 1, { speedBonus: false });
+        res = { points: r.points, correct: r.correct, matched: r.matched, hits: r.hits };
+      }
+      rows.push({
+        id: p.id, name: p.name, color: p.color, emoji: p.emoji,
+        order: a.order.slice(),
+        texts: a.order.map((id) => textById.get(String(id)) || ""),
+        hits: res.hits,
+        matched: res.matched,
+        correct: !!a.correct,
+        points: a.points,
+      });
+    }
+    rows.sort((x, y) => y.points - x.points || y.matched - x.matched || x.name.localeCompare(y.name));
+    return {
+      scoring: q.scoring === "partial" ? "partial" : "exact",
+      correctOrder: correct,
+      correctTexts: correct.map((id) => textById.get(String(id)) || ""),
+      results: rows,
+    };
+  }
+
+  /** Shared date-scoring call: the prepared `dateAnswer` instant must win over
+   *  any flattened `answer` string on the question object. */
+  function dateScoreFor(q, guesses, perGuess = null) {
+    const qq = {
+      ...q,
+      precision: q.datePrecision || q.precision || "year",
+      scoring: q.scoring === "closest" ? "closest" : "proximity",
+      answer: questionDateTarget(q),
+    };
+    delete qq.dateAnswer;
+    return scoreDateGuesses(qq, guesses, settings, 1, perGuess);
+  }
+
+  function dateResults(q) {
+    if (!q || q.type !== "date") return null;
+    const guesses = [];
+    for (const p of players.values()) {
+      const a = p.answers.get(q.id);
+      if (a && typeof a.value === "string") guesses.push({ id: p.id, name: p.name, value: a.value });
+    }
+    const scored = dateScoreFor(q, guesses);
+    return {
+      target: scored.target,
+      precision: scored.precision,
+      tolerance: scored.tolerance,
+      scoring: scored.scoring || (q.scoring === "closest" ? "closest" : "proximity"),
+      winnerIds: scored.winnerIds,
+      results: scored.results,
+    };
+  }
+
   /** Per-question summary shown on the results screen: the correct answer,
    *  how the answers were distributed and which player (colour/emoji) chose
    *  each option. Host and phones both read this. */
@@ -529,6 +819,38 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
           return { id: r.id, name: r.name, color: p ? p.color : "", emoji: p ? p.emoji : "", value: r.value, distance: r.distance, winner: r.winner, points: r.points };
         }),
         totalAnswered: (nr.results || []).length,
+        playerCount: players.size,
+      };
+    }
+    if (q.type === "ordering") {
+      const orr = orderingResults(q);
+      return {
+        kind: "ordering",
+        scoring: orr.scoring,
+        correctOrder: orr.correctOrder,
+        correctTexts: orr.correctTexts,
+        results: (orr.results || []).map((r) => {
+          const p = players.get(String(r.id));
+          return { ...r, color: p ? p.color : "", emoji: p ? p.emoji : "" };
+        }),
+        totalAnswered: (orr.results || []).length,
+        playerCount: players.size,
+      };
+    }
+    if (q.type === "date") {
+      const dr = dateResults(q);
+      return {
+        kind: "date",
+        target: dr.target,
+        precision: dr.precision,
+        tolerance: dr.tolerance,
+        scoring: dr.scoring,
+        winnerIds: dr.winnerIds,
+        results: (dr.results || []).map((r) => {
+          const p = players.get(String(r.id));
+          return { ...r, color: p ? p.color : "", emoji: p ? p.emoji : "" };
+        }),
+        totalAnswered: (dr.results || []).length,
         playerCount: players.size,
       };
     }
@@ -604,9 +926,11 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       lockedAt,
       question: q ? publicQuestion(revealed || includeCorrect) : null,
       ...(revealed && q ? {
-        correctIds: q.type === "number" ? undefined : q.options.filter((o) => o.correct).map((o) => o.id),
-        results: q.type === "number" ? undefined : questionResults(q),
+        correctIds: q.type === "number" || q.type === "ordering" || q.type === "date" ? undefined : q.options.filter((o) => o.correct).map((o) => o.id),
+        results: q.type === "number" || q.type === "ordering" || q.type === "date" ? undefined : questionResults(q),
         numberResults: q.type === "number" ? numberResults(q) : undefined,
+        orderingResults: q.type === "ordering" ? orderingResults(q) : undefined,
+        dateResults: q.type === "date" ? dateResults(q) : undefined,
         questionSummary: questionSummary(q),
         leaderboard: leaderboard(),
       } : {}),
@@ -619,11 +943,14 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       const a = q ? p.answers.get(q.id) : null;
       return {
         id: p.id, name: p.name, color: p.color, emoji: p.emoji, score: p.score,
+        ...(isTest ? { simulated: !!p.simulated } : {}),
         answered: !!a, pointsGained: a ? a.points : 0, correct: !!(a && a.correct),
         ...(q && q.type === "number" ? { guess: a && typeof a.value === "number" ? a.value : null, distance: a && typeof a.distance === "number" ? a.distance : null } : {}),
+        ...(q && q.type === "ordering" ? { order: a && Array.isArray(a.order) ? a.order.slice() : null, matched: a && typeof a.matched === "number" ? a.matched : null } : {}),
+        ...(q && q.type === "date" ? { date: a && typeof a.value === "string" ? a.value : null, distance: a && typeof a.distance === "number" ? a.distance : null, distanceLabel: a && a.distanceLabel != null ? a.distanceLabel : null } : {}),
       };
     });
-    return { ...baseState(true), host: true, joinPasscode, players: playersOut };
+    return { ...baseState(true), host: true, joinPasscode, players: playersOut, testMode: isTest };
   }
 
   function playerState(playerId) {
@@ -633,7 +960,12 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const answer = q ? p.answers.get(q.id) : null;
     return {
       ...baseState(),
-      you: { id: p.id, name: p.name, color: p.color, emoji: p.emoji, score: p.score, answered: !!answer, ...(q && q.type === "number" && answer && typeof answer.value === "number" ? { guess: answer.value } : {}) },
+      you: {
+        id: p.id, name: p.name, color: p.color, emoji: p.emoji, score: p.score, answered: !!answer,
+        ...(q && q.type === "number" && answer && typeof answer.value === "number" ? { guess: answer.value } : {}),
+        ...(q && q.type === "ordering" && answer && Array.isArray(answer.order) ? { order: answer.order.slice() } : {}),
+        ...(q && q.type === "date" && answer && typeof answer.value === "string" ? { date: answer.value } : {}),
+      },
     };
   }
 
@@ -645,8 +977,11 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     bump();
   }
 
+  if (isTest) { addSimulatedPlayer("Ada"); addSimulatedPlayer("Grace"); }
+
   return {
     addPlayer, removePlayer, verifyPasscode, hasMediaPath, start, lock, advance, finish, submitAnswer, tick,
+    addSimulatedPlayer, markSimulated, simulatedAnswer,
     hostCommand, hostState, playerState, dispose,
     get code() { return code; },
     get hostToken() { return hostToken; },
@@ -657,6 +992,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     get questionCount() { return questions.length; },
     get playerCount() { return players.size; },
     get settings() { return settings; },
+    get testMode() { return isTest; },
     get deadlineAt() { return deadlineAt; },
     get autoAdvanceAt() { return autoAdvanceAt; },
   };

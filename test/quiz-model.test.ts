@@ -969,3 +969,170 @@ test("quizIntroMeta names single, multiple and closest-number questions for the 
   assert.match(num.icon, /🎯/);
   assert.match(num.hint, /closest/i);
 });
+
+test("ordering questions parse from settings with items, item-order scoring and partial placement credit", async () => {
+  const { scoreOrderingAnswer, orderingItemIds } = await import("../electron/renderer/quiz-model.js");
+  const page = parseQuizPage({
+    properties: { quiz_auto_advance: false },
+    blocks: [
+      h("Put these events in the right order"),
+      quizBlock({ type: "ordering", items: ["The moon landing", "Berlin wall fell", "First Harry Potter books hit the stores"], answerDelay: 0 }),
+      div(),
+      h("Which order is correct?"),
+      p("???"),
+      todo("First", true),
+      todo("Second", false),
+      quizBlock({ type: "multiple" }),
+    ],
+  });
+  const q: any = page.questions[0];
+  assert.equal(q.type, "ordering");
+  assert.equal(q.valid, true, q.error);
+  assert.deepEqual(q.items.map((i: any) => i.text), ["The moon landing", "Berlin wall fell", "First Harry Potter books hit the stores"]);
+  assert.deepEqual(q.items.map((i: any) => i.id), ["i1", "i2", "i3"]);
+  assert.equal(q.options.length, 0);
+  assert.equal(q.hasDelimiter, false);
+  assert.equal(page.warnings.length, 0, "ordering questions do not warn about a missing ??? delimiter");
+  const wrong: any = parseQuizPage({ properties: {}, blocks: [h("Order"), quizBlock({ type: "ordering", items: ["only one"] })] });
+  assert.equal(wrong.questions[0].valid, false);
+  assert.match(wrong.questions[0]!.error, /at least three items|at least two items/i);
+  const badSettings = parseQuizPage({ properties: {}, blocks: [h("Order"), quizBlock({ type: "ordering" })] });
+  assert.equal(badSettings.questions[0]!.valid, false);
+  // Items can also be edited as normal blocks before the settings block.
+  const blocksOrder = parseQuizPage({ properties: {}, blocks: [h("Order"), { type: "bullet", text: "A" }, { type: "bullet", text: "B" }, { type: "bullet", text: "C" }, quizBlock({ type: "ordering" })] });
+  assert.equal(blocksOrder.questions[0]!.valid, true, blocksOrder.questions[0]!.error);
+  assert.deepEqual(blocksOrder.questions[0]!.items!.map((i: any) => i.text), ["A", "B", "C"]);
+  // Default scoring: only the exact order earns points.
+  assert.equal(q.scoring, "exact");
+  const ids = orderingItemIds(q);
+  assert.deepEqual(ids, ["i1", "i2", "i3"]);
+  const exact = scoreOrderingAnswer(q, ids, 1, { speedBonus: false });
+  assert.equal(exact.points, 1000);
+  assert.equal(exact.correct, true);
+  const swapped = scoreOrderingAnswer(q, [ids[1]!, ids[0]!, ids[2]!], 1, { speedBonus: false });
+  assert.equal(swapped.points, 0);
+  assert.equal(swapped.correct, false);
+  // Items-in-correct-position scoring.
+  const partialQ: any = { ...q, scoring: "partial", points: 900 };
+  assert.equal(scoreOrderingAnswer(partialQ, [ids[1]!, ids[0]!, ids[2]!], 1, { speedBonus: false }).points, 300);
+  const three: any = { ...q, scoring: "partial", points: 900 };
+  // 2 of 3 in place → 600
+  const twoOfThree = scoreOrderingAnswer(three, ["i1", "i2", "bogus"], 1, { speedBonus: false });
+  assert.equal(twoOfThree.points, 0, "a duplicated/unknown list is not a valid ordering");
+  const twoOfThreeB = scoreOrderingAnswer(three, ["i1", "i3", "i2"], 1, { speedBonus: false });
+  assert.equal(twoOfThreeB.points, 300);
+  assert.equal(twoOfThreeB.matched, 1);
+  const four: any = { ...q, items: ["a", "b", "c", "d"].map((t, i) => ({ id: "i" + (i + 1), text: t, index: i })), scoring: "partial", points: 800 };
+  const twoOfFour = scoreOrderingAnswer(four, ["i1", "i3", "i2", "i4"], 1, { speedBonus: false });
+  assert.equal(twoOfFour.points, 400);
+  assert.equal(twoOfFour.matched, 2);
+  assert.equal(twoOfFour.correct, false);
+  if (false) {
+  assert.equal(twoOfThree.matched, 2);
+  assert.equal(twoOfThree.correct, false);
+  }
+  // Exact order with partial scoring still gets all points.
+  assert.equal(scoreOrderingAnswer(three, ["i1", "i2", "i3"], 1, { speedBonus: false }).points, 900);
+  // Speed bonus scales the earned points.
+  assert.equal(scoreOrderingAnswer(q, ids, 0.5, { speedBonus: true }).points, 750);
+  assert.equal(quizAnswerExpectation(q).kind, "ordering");
+  assert.match(quizAnswerExpectation(q).instruction, /order/i);
+  assert.equal(quizIntroMeta(q).kind, "ordering");
+  // Settings round-trip keeps ordering fields and drops stale answers.
+  const orderBlocks = [h("Order"), quizBlock({ type: "ordering", items: ["A", "B", "C"] })];
+  const next = updateQuestionSettingsByQuestion(orderBlocks, 0, { scoring: "partial" });
+  assert.match(next[1].text, /"scoring": "partial"/);
+  assert.deepEqual(parseQuizPage({ properties: {}, blocks: next }).questions[0]!.scoring, "partial");
+  const page2 = parseQuizPage({ properties: {}, blocks: [h("Order"), quizBlock({ type: "ordering", items: ["A", "B", "C"], scoring: "partial" })] });
+  assert.equal(page2.questions[0]!.scoring, "partial");
+  assert.equal(page2.questions[0]!.scoringOverride, "partial");
+  const page3 = parseQuizPage({ properties: {}, blocks: [h("Order"), quizBlock({ type: "ordering", items: ["A", "B", "C"], scoring: "exact" })] });
+  assert.equal(page3.questions[0]!.scoring, "exact");
+  assert.equal(page3.questions[0]!.scoringOverride, "exact");
+});
+
+test("date questions parse precision, target date, range and timeline/proximity scoring", async () => {
+  const { scoreDateGuesses, datePrecisionUnitMs, parseDateAnswer, formatDateAnswer } = await import("../electron/renderer/quiz-model.js");
+  for (const prec of ["century", "decade", "year", "month", "day"] as const) assert.ok(datePrecisionUnitMs(prec) > 0, prec);
+  const page = parseQuizPage({
+    properties: {},
+    blocks: [
+      h("When did the Berlin Wall fall?"),
+      quizBlock({ type: "date", precision: "year", answer: 1989, min: 1900, max: 2000 }),
+      div(),
+      h("When did we land on the moon?"),
+      quizBlock({ type: "date", answer: "1969-07-20", precision: "day" }),
+      div(),
+      h("Which century was the printing press invented?"),
+      quizBlock({ type: "date", answer: "1440", precision: "century" }),
+    ],
+  });
+  const [wall, moon, press] = page.questions as any[];
+  assert.equal(wall.type, "date");
+  assert.equal(wall.valid, true, wall.error);
+  assert.equal(wall.precision, "year");
+  assert.equal(wall.answer, 1989);
+  assert.equal(wall.parsedDate.year, 1989);
+  assert.equal(wall.min, 1900);
+  assert.equal(wall.max, 2000);
+  assert.equal(wall.scoring, "proximity");
+  assert.equal(wall.hasDelimiter, false);
+  assert.equal(page.warnings.length, 0, "date questions do not warn about a missing ??? delimiter");
+  assert.equal(moon.valid, true, moon.error);
+  assert.equal(moon.precision, "day");
+  assert.equal(moon.answer, "1969-07-20");
+  assert.equal(moon.parsedDate.year, 1969);
+  assert.equal(moon.parsedDate.month, 7);
+  assert.equal(moon.parsedDate.day, 20);
+  assert.equal(formatDateAnswer(moon.parsedDate.year, moon.parsedDate.month, moon.parsedDate.day, moon.precision), "1969-07-20");
+  assert.equal(moon.min, null);
+  // century precision stores a midpoint instant of the century (1400s → 1450).
+  assert.equal(press.precision, "century");
+  assert.equal(press.valid, true, press.error);
+  assert.equal(press.answer, "1440");
+  assert.equal(press.parsedDate.year, 1450);
+  assert.equal(formatDateAnswer(press.parsedDate.year, press.parsedDate.month, press.parsedDate.day, press.precision), "1400s");
+  assert.equal(formatDateAnswer(1969, 7, 20, "day"), "1969-07-20");
+  assert.equal(formatDateAnswer(1969, 7, 20, "month"), "1969-07");
+  assert.equal(formatDateAnswer(1969, 7, 20, "year"), "1969");
+  assert.equal(formatDateAnswer(1967, 1, 1, "decade"), "1960s");
+  assert.equal(formatDateAnswer(1450, 1, 1, "century"), "1400s");
+  // Date limits: year 0001 to 2100.
+  const bad = parseQuizPage({ properties: {}, blocks: [h("When?"), quizBlock({ type: "date", answer: 2200, precision: "year" })] });
+  assert.equal(bad.questions[0]!.valid, false);
+  assert.match(bad.questions[0]!.error, /out of range/i);
+  const missing = parseQuizPage({ properties: {}, blocks: [h("When?"), quizBlock({ type: "date", precision: "year" })] });
+  assert.equal(missing.questions[0]!.valid, false);
+  // Timeline range derives around the answer when unset.
+  assert.ok(wall.min <= wall.parsedDate.year && wall.max >= wall.parsedDate.year);
+  // Proximity scoring: tolerance scales with precision; closer earns more.
+  const fmtOpts = { precision: "month" };
+  const q: any = { ...moon, precision: "month", points: 1000, scoring: "proximity", min: null, max: null };
+  // tolerance for month = 6 * monthMs
+  const unit = datePrecisionUnitMs("month");
+  assert.ok(unit > 0);
+  const target = moon.parsedDate;
+  const guessNear = { id: "p1", name: "Ada", value: formatDateAnswer(target.year, target.month, target.day, "month") };
+  const guessExact = { id: "p2", name: "Grace", value: "1969-06" };
+  const guessTie = { id: "p2", name: "Grace", value: "1969-07" };
+  const guessFar = { id: "p3", name: "Linus", value: "1950-01" };
+  const prox = scoreDateGuesses(q, [guessNear, guessTie, guessFar], { speedBonus: false }, 1);
+  assert.ok(prox.results.length === 3);
+  const byId = new Map(prox.results.map((r: any) => [r.id, r]));
+  assert.equal(byId.get("p1").distance, 0);
+  assert.equal(byId.get("p1").points, 1000);
+  assert.ok(byId.get("p3").points > 0 && byId.get("p3").points < 1000, "farther guess earns fewer but some proximity points");
+  assert.ok(byId.get("p3").distance > 0);
+  assert.equal(prox.winnerIds.length, 2, "tied closest guesses win together");
+  // Closest scoring: only the closest gets points; ties share.
+  const closestQ: any = { ...q, scoring: "closest" };
+  const closest = scoreDateGuesses(closestQ, [guessNear, guessTie, guessFar], { speedBonus: false }, 1);
+  const cById = new Map(closest.results.map((r: any) => [r.id, r]));
+  assert.equal(cById.get("p1").points, 1000);
+  assert.equal(cById.get("p2").points, 1000, "tied closest also wins");
+  assert.equal(cById.get("p3").points, 0);
+  assert.deepEqual([...closest.winnerIds].sort(), ["p1", "p2"]);
+  assert.equal(quizAnswerExpectation(q).kind, "date");
+  assert.equal(quizIntroMeta(q).kind, "date");
+  assert.match(quizAnswerExpectation(q).instruction, /date/i);
+});

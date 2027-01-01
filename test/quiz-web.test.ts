@@ -300,3 +300,100 @@ test("LAN quiz room opens each question with the question-type intro before opti
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("LAN quiz server accepts ordering and date answers through /api/quiz/answer and reveals results", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-quiz-web-new-"));
+  const quizPage = {
+    id: "Q2",
+    title: "New types",
+    private: false,
+    locked: false,
+    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_speed_bonus: false, quiz_intro_animate: false },
+    blocks: [
+      h("Put these in order"),
+      quizBlock({ type: "ordering", items: ["Moon landing", "Berlin wall fell", "Obama elected"], timeLimit: 0, answerDelay: 0, points: 900 }),
+      { type: "divider" },
+      h("When did the Berlin Wall fall?"),
+      quizBlock({ type: "date", precision: "year", answer: 1989, min: 1900, max: 2000, timeLimit: 0, answerDelay: 0, points: 700 }),
+    ],
+  };
+  const core = {
+    async request(cmd: string, args: any = {}) {
+      if (cmd === "workspace_info") return { allow_web: true, allow_web_writes: true };
+      if (cmd === "page") return JSON.parse(JSON.stringify(quizPage));
+      throw new Error(`denied command ${cmd}`);
+    },
+  };
+  const port = 49600 + Math.floor(Math.random() * 400);
+  const server = createWebShareServer({ core: core as any, getRoot: () => dir, configFile: join(dir, "web-server.json") });
+  try {
+    await server.start({ bindAddress: "127.0.0.1", port, password: "pw" });
+    const share: any = await server.addShare({ kind: "quiz", targetId: "Q2", permission: "read", title: "New types" });
+    const origin = `http://127.0.0.1:${port}`;
+    const hostInfo: any = server.quizState(share.token, true);
+    const passcode = hostInfo.joinPasscode;
+    const join = async (name: string) => {
+      const r = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name, passcode }) });
+      const body: any = await r.json();
+      return { body, cookie: (r.headers.get("set-cookie") || "").split(";")[0]! };
+    };
+    const ada = await join("Ada");
+    const grace = await join("Grace");
+    assert.equal(server.quizCommand(share.token, "start").ok, true);
+    const stateQ: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(stateQ.quiz.question.type, "ordering");
+    assert.equal(stateQ.quiz.question.kind, "ordering");
+    assert.equal(stateQ.quiz.question.items.length, 3);
+    assert.equal(stateQ.quiz.question.correctOrder, undefined, "correct order hidden while open");
+    const qid = stateQ.quiz.question.id;
+    const post = (who: any, body: any) => fetch(`${origin}/api/quiz/answer`, {
+      method: "POST",
+      headers: { cookie: who.cookie, "content-type": "application/json", origin, "x-csrf-token": who.body.csrf },
+      body: JSON.stringify({ questionId: qid, ...body }),
+    });
+    const bad = await post(ada, { optionIds: ["i1"] });
+    assert.equal(bad.status, 400);
+    const a1 = await post(ada, { optionIds: ["i1", "i2", "i3"] });
+    assert.equal(a1.status, 200);
+    const b1 = await post(grace, { optionIds: ["i2", "i1", "i3"] });
+    assert.equal(b1.status, 200);
+    const res1: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(res1.quiz.phase, "results");
+    assert.equal(res1.quiz.questionSummary.kind, "ordering");
+    assert.deepEqual(res1.quiz.orderingResults.correctOrder, ["i1", "i2", "i3"]);
+    const rows1 = new Map<string, any>(res1.quiz.orderingResults.results.map((r: any) => [r.name, r]));
+    assert.equal(rows1.get("Ada").points, 900);
+    assert.equal(rows1.get("Grace").points, 0);
+    assert.equal(res1.quiz.you.score, 900);
+    // Next question: date.
+    assert.equal(server.quizCommand(share.token, "next").ok, true);
+    const stateQ2: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(stateQ2.quiz.question.type, "date");
+    assert.equal(stateQ2.quiz.question.kind, "date");
+    assert.equal(stateQ2.quiz.question.answer, undefined, "date target hidden while open");
+    assert.equal(stateQ2.quiz.question.timeline.min, 1900);
+    const qid2 = stateQ2.quiz.question.id;
+    const post2 = (who: any, value: any) => fetch(`${origin}/api/quiz/answer`, {
+      method: "POST",
+      headers: { cookie: who.cookie, "content-type": "application/json", origin, "x-csrf-token": who.body.csrf },
+      body: JSON.stringify({ questionId: qid2, value }),
+    });
+    const badDate = await post2(ada, "not a date");
+    assert.equal(badDate.status, 400);
+    const a2 = await post2(ada, "1989");
+    assert.equal(a2.status, 200);
+    const b2 = await post2(grace, "1979");
+    assert.equal(b2.status, 200);
+    const res2: any = await (await fetch(`${origin}/api/quiz/state`, { headers: { cookie: ada.cookie } })).json();
+    assert.equal(res2.quiz.phase, "results");
+    assert.equal(res2.quiz.dateResults.target, "1989");
+    assert.equal(res2.quiz.questionSummary.kind, "date");
+    const rows2 = new Map<string, any>(res2.quiz.dateResults.results.map((r: any) => [r.name, r]));
+    assert.equal(rows2.get("Ada").points, 700);
+    assert.ok(rows2.get("Grace").points > 0 && rows2.get("Grace").points < 700);
+    assert.equal(res2.quiz.you.date, "1989");
+  } finally {
+    try { server.stop("cleanup"); } catch { /* ignore */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
