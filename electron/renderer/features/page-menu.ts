@@ -1,5 +1,6 @@
 // Page/database context menu: type, layout, properties, export, delete and
 // database actions, plus submenu rendering helpers.
+import { fitMenuInViewport } from "../menu-place.js";
 import { isElementLocked, isElementPrivate, formatShortcut } from "../workspace-ui.js";
 import { normalizeViewOptions, DENSITIES, FONTS, MAX_WIDTH_MIN, validateMaxWidth } from "../view-options.js";
 import { SLIDES_PAGE_TYPE } from "../slides-model.js";
@@ -489,8 +490,7 @@ export function createPageMenuFeature(ctx: PageMenuContext) {
     document.body.append(menu);
     requestAnimationFrame(() => {
       const r = menu.getBoundingClientRect();
-      if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-      if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    fitMenuInViewport(menu);
       renderPageTypeSubmenu();
       renderLayoutSubmenu();
       renderRowLimitSubmenu();

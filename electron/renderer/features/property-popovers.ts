@@ -1,4 +1,5 @@
 // Typed property popovers/menus, layout/style dialogs and property rows.
+import { fitMenuInViewport } from "../menu-place.js";
 import { formatShortcut, isElementPrivate } from "../workspace-ui.js";
 import { canStoreFile } from "../content-settings.js";
 import { PAGE_PROPERTY_SIZES, PAGE_PROPERTY_MODES, PAGE_STYLE_COLORS, PAGE_STYLE_OPS, normalizePageLayout, updatePageLayoutTab, removePageLayoutTab, addPageLayoutTab, addPageLayoutSection, updatePageLayoutSection, removePageLayoutSection, movePageLayoutProperty, insertPageLayoutProperty, reorderPageLayoutProperty, reorderPageLayoutSection, movePageLayoutSection, movePageLayoutTab, reorderPageLayoutTab, updatePageLayoutProperty, normalizePagePropertyStyle, pagePropertyStyleColor, mergePageLayoutFrom, pageLayoutPropertyOptions, pagePropertyMeterPercent } from "../property-layout-model.js";
@@ -90,8 +91,7 @@ export function createPropertyPopoversFeature(ctx: PropertyPopoversContext) {
     propPopoverEl = pop;
     requestAnimationFrame(() => {
       const pr = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
     });
     setTimeout(() => document.addEventListener("mousedown", onPropPopoverDown, true), 0);
     pop.addEventListener("keydown", (e: any) => { if (e.key === "Escape") { e.preventDefault(); closePropPopover(); } });
@@ -347,8 +347,7 @@ export function createPropertyPopoversFeature(ctx: PropertyPopoversContext) {
     document.body.append(pop);
     requestAnimationFrame(() => {
       const r = pop.getBoundingClientRect();
-      if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-      if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    fitMenuInViewport(pop);
     });
     const onDown = (e: any) => { if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; } if (e.target.closest?.(".prop-menu")) return; close(); closeSub(); document.removeEventListener("mousedown", onDown, true); };
     setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);
@@ -494,8 +493,7 @@ export function createPropertyPopoversFeature(ctx: PropertyPopoversContext) {
     document.body.append(pop);
     requestAnimationFrame(() => {
       const r = pop.getBoundingClientRect();
-      if (r.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-      if (r.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    fitMenuInViewport(pop);
     });
     const onDown = (e: any) => { if (!pop.isConnected) { document.removeEventListener("mousedown", onDown, true); return; } if (e.target.closest?.(".prop-menu")) return; close(); closeSub(); document.removeEventListener("mousedown", onDown, true); };
     setTimeout(() => document.addEventListener("mousedown", onDown, true), 0);

@@ -1,5 +1,6 @@
 // New-page menu, element creation, SQL query, reference/relation pickers,
 // inline database config mutations, table requests and add-column dialog.
+import { fitMenuInViewport } from "../menu-place.js";
 import { isElementLocked } from "../workspace-ui.js";
 import { normalizePageLayout, insertPageLayoutProperty } from "../property-layout-model.js";
 import { filterIsEmpty, applyFilter, isTitleColumnDef } from "../filter-model.js";
@@ -344,8 +345,7 @@ export function createNewPageCommandsFeature(ctx: NewPageCommandsContext) {
     requestAnimationFrame(() => {
       if (!pop.isConnected) return;
       const pr = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
     });
     relationPickerCandidates(tableId, displayProperties, filter).then((rows: any) => { items = rows; draw(); });
     draw();

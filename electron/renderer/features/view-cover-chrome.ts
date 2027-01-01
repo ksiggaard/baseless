@@ -1,5 +1,6 @@
 // View chrome and cover controls: top bar/chrome rendering, breadcrumbs,
 // private badges, cover gradients/upload/URL/reposition and element menu.
+import { fitMenuInViewport } from "../menu-place.js";
 import { breadcrumbChain } from "../view-chrome.js";
 import { formatShortcut, isElementPrivate } from "../workspace-ui.js";
 import { canStoreFile } from "../content-settings.js";
@@ -302,8 +303,7 @@ export function createViewCoverChromeFeature(ctx: ViewCoverChromeContext) {
     document.body.append(pop);
     requestAnimationFrame(() => {
       const pr = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 6)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
       (tab === "link" ? urlInput : dropZone).focus?.();
     });
     // Close on outside click (deferred so the opening mousedown doesn't close it).

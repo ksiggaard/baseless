@@ -1,5 +1,6 @@
 // Migrated app runtime: state navigation, loading/saving, table/database views,
 // block model, view tabs/layouts/settings, properties panel and table resize.
+import { fitMenuInViewport } from "../menu-place.js";
 import { resolveWindowControlsSide } from "../window-controls.js";
 
 export function createAppRuntimeFeature(ctx: any) {
@@ -2896,8 +2897,7 @@ export function createAppRuntimeFeature(ctx: any) {
     menu.style.top = `${Math.round(r.bottom + 4)}px`;
     requestAnimationFrame(() => {
       const mr: any = menu.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-      if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+    fitMenuInViewport(menu, { anchorTop: r.top });
     });
     setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
@@ -3121,8 +3121,7 @@ export function createAppRuntimeFeature(ctx: any) {
     requestAnimationFrame(() => {
       if (!menu.isConnected) return;
       const mr: any = menu.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-      if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, r.top - mr.height - 4)}px`;
+    fitMenuInViewport(menu, { anchorTop: r.top });
     });
     setTimeout(() => {
       if (!menu.isConnected) return;
@@ -4856,8 +4855,7 @@ export function createAppRuntimeFeature(ctx: any) {
     requestAnimationFrame(() => {
       const pr: any = pop.getBoundingClientRect();
       if (pr.left < 8) pop.style.left = "8px";
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+    fitMenuInViewport(pop);
     });
     setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
@@ -4944,8 +4942,7 @@ export function createAppRuntimeFeature(ctx: any) {
     requestAnimationFrame(() => {
       const pr: any = pop.getBoundingClientRect();
       if (pr.left < 8) pop.style.left = "8px";
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+    fitMenuInViewport(pop);
     });
     setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
@@ -5434,8 +5431,7 @@ export function createAppRuntimeFeature(ctx: any) {
       requestAnimationFrame(() => {
         if (!pop.isConnected) return;
         const pr: any = pop.getBoundingClientRect();
-        if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-        if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+        fitMenuInViewport(pop, { anchorTop: r.top });
       });
     };
     const saveDatabaseOptions: any = async (patch: any) => {
@@ -5926,8 +5922,7 @@ export function createAppRuntimeFeature(ctx: any) {
     document.body.append(menu);
     requestAnimationFrame(() => {
       const r: any = menu.getBoundingClientRect();
-      if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
-      if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    fitMenuInViewport(menu);
     });
     setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
@@ -6019,9 +6014,7 @@ export function createAppRuntimeFeature(ctx: any) {
     draw();
     document.body.append(pop);
     requestAnimationFrame(() => {
-      const pr: any = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, r.left - pr.width - 6)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+      fitMenuInViewport(pop, { anchorTop: r.top, anchorRight: r.left, rightAligned: true, gap: 6 });
     });
     setTimeout(() => { document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey, true); }, 0);
     pop.addEventListener("mousedown", (e: any) => e.stopPropagation());
@@ -6645,8 +6638,7 @@ export function createAppRuntimeFeature(ctx: any) {
     pop.style.top = `${Math.round(r.bottom + 4)}px`;
     requestAnimationFrame(() => {
       const pr: any = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
     });
     setTimeout(() => document.addEventListener("mousedown", onDoc, true), 0);
     pop.addEventListener("keydown", (e: any) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
@@ -6926,8 +6918,7 @@ export function createAppRuntimeFeature(ctx: any) {
     pop.style.top = `${Math.round(r.bottom + 4)}px`;
     requestAnimationFrame(() => {
       const pr: any = pop.getBoundingClientRect();
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - pr.height - 4)}px`;
+    fitMenuInViewport(pop, { anchorTop: r.top });
     });
     setTimeout(() => document.addEventListener("mousedown", onDoc, true), 0);
     pop.addEventListener("keydown", (e: any) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
@@ -7089,8 +7080,7 @@ export function createAppRuntimeFeature(ctx: any) {
     requestAnimationFrame(() => {
       const pr: any = pop.getBoundingClientRect();
       if (pr.left < 8) pop.style.left = "8px";
-      if (pr.right > window.innerWidth - 8) pop.style.left = `${Math.max(8, window.innerWidth - pr.width - 8)}px`;
-      if (pr.bottom > window.innerHeight - 8) pop.style.top = `${Math.max(8, window.innerHeight - pr.height - 8)}px`;
+    fitMenuInViewport(pop);
     });
     setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);

@@ -198,7 +198,7 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .sidebar-ctl { background: transparent; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; width: 20px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; }
 .sidebar-ctl:hover { color: var(--text); background: var(--chip); }
 .sidebar-ctl.sidebar-dots { font-size: 14px; letter-spacing: -1px; }
-.sidebar-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 210px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; }
+.sidebar-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 210px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; max-height: calc(100vh - 16px); overflow-y: auto; }
 .sidebar-menu-item { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
 .sidebar-menu-item:hover { background: var(--selected); }
 .sidebar-menu-item.danger { color: var(--danger); }
@@ -242,7 +242,7 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .prow { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .prow-key { font-size: 11px; color: var(--muted); }
 .prow-val { font-size: 12px; color: var(--text); word-break: break-all; }
-.page-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 210px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; }
+.page-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 210px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; max-height: calc(100vh - 16px); overflow-y: auto; }
 .page-menu-item { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
 .page-menu-item:hover { background: var(--selected); }
 .page-menu-item.danger { color: var(--danger); }
@@ -449,7 +449,7 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .block-ctl:hover { color: var(--text); background: var(--chip); }
 /* Six-dot drag glyph (2 columns × 3 rows) drawn with a repeating radial gradient. */
 .block-handle-dots { display: block; width: 8px; height: 12px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 4px; background-repeat: repeat; background-position: 0 0; }
-.block-menu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 190px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; }
+.block-menu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 190px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; max-height: calc(100vh - 16px); overflow-y: auto; }
 .block-submenu { width: 170px; }
 .block-menu-item { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
 .block-menu-item:hover { background: var(--selected); }
